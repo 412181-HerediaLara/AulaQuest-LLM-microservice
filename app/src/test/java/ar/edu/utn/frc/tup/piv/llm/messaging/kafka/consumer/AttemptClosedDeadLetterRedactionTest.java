@@ -54,8 +54,14 @@ class AttemptClosedDeadLetterRedactionTest {
           evaluation,
           availability,
           new ObjectMapper(),
-          new AttemptEvaluationGuard(evaluation, jdbc));
+          new AttemptEvaluationGuard(), transactionManager());
   private final List<ListAppender<ILoggingEvent>> appenders = new ArrayList<>();
+
+  private static org.springframework.transaction.PlatformTransactionManager transactionManager() {
+    var manager = mock(org.springframework.transaction.PlatformTransactionManager.class);
+    when(manager.getTransaction(any())).thenReturn(new org.springframework.transaction.support.SimpleTransactionStatus());
+    return manager;
+  }
 
   @BeforeEach
   void captureTheLogs() {

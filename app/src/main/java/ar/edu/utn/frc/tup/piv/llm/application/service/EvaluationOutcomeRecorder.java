@@ -21,6 +21,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
+import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -183,11 +184,15 @@ public class EvaluationOutcomeRecorder {
    * @param attempt intento a evaluar
    * @return {@code true} si quedó esperando la bolsa */
   public boolean deferToBudget(ClosedAttempt attempt) {
+    return deferToBudget(attempt, Runnable::run);
+  }
+
+  private boolean deferToBudget(ClosedAttempt attempt, Consumer<Runnable> writes) {
     if (!availability.budgetExhausted(attempt.courseCohortId())) {
       return false;
     }
     LOG.warn("Intento {} esperando: la bolsa del curso se gastó", attempt.attemptId());
-    park(attempt, COURSE_BUDGET_EXHAUSTED);
+    writes.accept(() -> park(attempt, COURSE_BUDGET_EXHAUSTED));
     return true;
   }
 
@@ -195,12 +200,12 @@ public class EvaluationOutcomeRecorder {
   // espera al motor de reglas. Como la bolsa, no publica SCORE_DEFERRED, no
   // abre incidente ni consume reintentos. Privado: exige availability, que
   // unlessCourseWaits ya comprobó.
-  private boolean deferToRulesEngine(ClosedAttempt attempt) {
+  private boolean deferToRulesEngine(ClosedAttempt attempt, Consumer<Runnable> writes) {
     if (availability.engineFor(attempt.courseCohortId()) != EvaluationEngine.RULES) {
       return false;
     }
     LOG.info("Intento {} esperando el motor de reglas: el curso es sin IA", attempt.attemptId());
-    park(attempt, RULES_ENGINE_PENDING);
+    writes.accept(() -> park(attempt, RULES_ENGINE_PENDING));
     return true;
   }
 
@@ -225,13 +230,23 @@ public class EvaluationOutcomeRecorder {
    * @return {@code RULES_PENDING}, {@code BUDGET_PENDING} o lo que evalúe */
   public EvaluationOutcome unlessCourseWaits(
       ClosedAttempt attempt, Supplier<EvaluationOutcome> evaluate) {
+    return unlessCourseWaits(attempt, evaluate, Runnable::run);
+  }
+
+  /** Consulta el modo remoto antes de abrir una transacción de persistencia.
+   * @param attempt intento
+   * @param evaluate invocación sin transacción
+   * @param writes frontera corta de persistencia
+   * @return resultado o espera institucional */
+  public EvaluationOutcome unlessCourseWaits(
+      ClosedAttempt attempt, Supplier<EvaluationOutcome> evaluate, Consumer<Runnable> writes) {
     if (availability == null) {
       return evaluate.get();
     }
-    if (deferToRulesEngine(attempt)) {
+    if (deferToRulesEngine(attempt, writes)) {
       return EvaluationOutcome.RULES_PENDING;
     }
-    return deferToBudget(attempt) ? EvaluationOutcome.BUDGET_PENDING : evaluate.get();
+    return deferToBudget(attempt, writes) ? EvaluationOutcome.BUDGET_PENDING : evaluate.get();
   }
 
   /** Devuelve a la cola, en orden de llegada, los intentos estacionados de los

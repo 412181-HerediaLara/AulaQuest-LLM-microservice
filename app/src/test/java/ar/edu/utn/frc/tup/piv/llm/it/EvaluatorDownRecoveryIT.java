@@ -357,7 +357,7 @@ class EvaluatorDownRecoveryIT extends AbstractIntegrationIT {
 
   private EvaluationOutcome evaluateAsConsumer(ClosedAttempt attempt) {
     // El consumidor de ATTEMPT_CLOSED evalúa dentro de su transacción.
-    return new TransactionTemplate(transactionManager).execute(status -> evaluation.evaluate(attempt));
+    return evaluation.evaluate(attempt);
   }
 
   private ClosedAttempt attempt() {

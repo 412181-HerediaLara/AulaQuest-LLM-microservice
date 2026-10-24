@@ -98,7 +98,7 @@ class EvaluationWithDetailedPromptIT extends AbstractIntegrationIT {
     ArrayNode transcript = json.createArrayNode();
     transcript.addObject().put("role", "user").put("content", "cómo recorro un árbol");
     var attempt = new ClosedAttempt(UUID.randomUUID(), course, UUID.randomUUID(), UUID.randomUUID(), transcript);
-    new TransactionTemplate(transactionManager).executeWithoutResult(status -> evaluation.evaluate(attempt));
+    evaluation.evaluate(attempt);
     return jdbc.queryForMap("select rubric_version_id, prompt_version, effective_prompt"
         + " from llm.published_evaluations where attempt_id = ?", attempt.attemptId());
   }

@@ -34,7 +34,7 @@ public class KafkaConsumedEventsRepository {
           consumerGroup) == 1;
   }
 
-  /** Consulta sin reservar: el evento solo queda consumido junto con su efecto durable.
+  /** Consulta sin reservar; la marca confirma junto con el efecto durable.
    * @param eventId identidad del envelope
    * @return si su procesamiento ya confirmó */
   public boolean wasConsumed(UUID eventId) {

@@ -27,13 +27,14 @@ import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.messaging.handler.annotation.Headers;
 import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** Consumidor idempotente (LLM-EP01-H07) de {@code ATTEMPT_CLOSED} en {@code
  * llm.events}, publicado por practice-service (Tema 05). Los demás eventType
  * del tópico (incluidos los propios) se ignoran sin reservar. Aplica CA2-CA4
  * (dedupe, {@code event_dead_letter} y {@code ATTEMPT_CLOSED_REJECTED}) y
- * dispara la evaluación ({@link AttemptEvaluationService}). Una transacción. */
+ * dispara la evaluación sin mantener una transacción durante la IA. */
 @Component
 @ConditionalOnProperty(prefix = "llm.kafka", name = "enabled", havingValue = "true")
 public class PracticeAttemptClosedListener {
@@ -60,26 +61,24 @@ public class PracticeAttemptClosedListener {
   private final ObjectMapper mapper;
   /** Deja en la cola de reintentos el intento cuya evaluación falla sin esperarlo. */
   private final AttemptEvaluationGuard guard;
+  /** Solo las compuertas locales y la marca de consumo usan transacciones cortas. */
+  private final TransactionTemplate transactions;
 
-  /** @param consumedEventsParam repositorio de deduplicación de eventos
-   * @param rejectionsParam dead-letter y aviso de los eventos inválidos
-   * @param evaluationParam servicio que evalúa el intento cerrado
-   * @param availabilityParam compuerta de calibración previa a la evaluación
-   * @param mapperParam parser del envelope del evento
-   * @param guardParam aísla los errores inesperados de la evaluación */
-  public PracticeAttemptClosedListener(
+  PracticeAttemptClosedListener(
       KafkaConsumedEventsRepository consumedEventsParam,
       AttemptClosedRejectionNotifier rejectionsParam,
       AttemptEvaluationService evaluationParam,
       EvaluationAvailabilityService availabilityParam,
       ObjectMapper mapperParam,
-      AttemptEvaluationGuard guardParam) {
+      AttemptEvaluationGuard guardParam,
+      PlatformTransactionManager manager) {
     this.consumedEvents = consumedEventsParam;
     this.rejections = rejectionsParam;
     this.evaluation = evaluationParam;
     this.availability = availabilityParam;
     this.mapper = mapperParam;
     this.guard = guardParam;
+    this.transactions = new TransactionTemplate(manager);
   }
 
   /** Valida, dedupe y procesa un evento de {@code llm.events}: otro
@@ -89,7 +88,6 @@ public class PracticeAttemptClosedListener {
    * @param key clave del mensaje Kafka, si viene informada
    * @param headers headers del mensaje, con traceparent y X-Request-Id */
   @KafkaListener(topics = KafkaTopics.LLM_EVENTS, groupId = CONSUMER_GROUP)
-  @Transactional
   public void onMessage(
       @Payload String rawValue,
       @Header(value = "kafka_receivedMessageKey", required = false) String key,
@@ -100,6 +98,8 @@ public class PracticeAttemptClosedListener {
         new Correlation(
             text(headers.get(IdentityHeaders.TRACEPARENT)),
             text(headers.get(IdentityHeaders.REQUEST_ID)));
+    String previousRequest = MDC.get(TraceContext.REQUEST_ID_MDC_KEY);
+    String previousTrace = MDC.get(TraceContext.TRACEPARENT_MDC_KEY);
     // Correlación en el MDC desde el inicio: los rechazos se loguean con su
     // X-Request-Id y los SCORE_* que encole KafkaEventProducer la heredan.
     // Un header mal formado no entra al log.
@@ -112,8 +112,8 @@ public class PracticeAttemptClosedListener {
     try {
       process(rawValue, key, correlation);
     } finally {
-      MDC.remove(TraceContext.REQUEST_ID_MDC_KEY);
-      MDC.remove(TraceContext.TRACEPARENT_MDC_KEY);
+      restore(TraceContext.REQUEST_ID_MDC_KEY, previousRequest);
+      restore(TraceContext.TRACEPARENT_MDC_KEY, previousTrace);
     }
   }
 
@@ -145,26 +145,38 @@ public class PracticeAttemptClosedListener {
       return;
     }
 
-    boolean isNew =
-        consumedEvents.tryReserve(eventId, KafkaTopics.LLM_EVENTS, eventType, CONSUMER_GROUP);
-    if (!isNew) {
+    if (consumedEvents.wasConsumed(eventId)) {
       LOG.info("Evento duplicado ignorado [eventId={}, eventType={}]", eventId, eventType);
       return;
     }
 
     ClosedAttempt attempt = closedAttempt(envelope.path("payload"));
     if (attempt == null) {
-      rejections.reject(
-          message,
-          AttemptClosedRejection.INVALID_PAYLOAD,
-          "ATTEMPT_CLOSED sin attempt_id, course_cohort_id, learner_id o transcript válidos");
+      transactions.executeWithoutResult(status -> {
+        rejections.reject(message, AttemptClosedRejection.INVALID_PAYLOAD,
+            "ATTEMPT_CLOSED sin attempt_id, course_cohort_id, learner_id o transcript válidos");
+        consumedEvents.tryReserve(eventId, KafkaTopics.LLM_EVENTS, eventType, CONSUMER_GROUP);
+      });
       return;
     }
     // La compuerta va fuera del guard: si falla, el aviso se reentrega y no se
-    // evalúa sin ella. Solo la evaluación se aísla (CA3 #367): el guard deshace
-    // lo que quedó a medias y encola el intento para reintentarlo.
-    if (!gateHandled(attempt, eventId, message)) {
+    // evalúa sin ella. La evaluación mantiene su claim durable (CA3 #367):
+    // conserva lo que quedó pendiente para una recuperación con propietario válido.
+    boolean handled = Boolean.TRUE.equals(transactions.execute(status -> gateHandled(attempt, eventId, message)));
+    if (!handled) {
       guard.run(attempt, () -> evaluate(attempt, eventId, eventType));
+    }
+    // El resultado y su outbox ya son durables. Una caída antes de esta marca
+    // reentrega el evento, pero el claim/resultado existente impide otra inferencia.
+    transactions.executeWithoutResult(status ->
+        consumedEvents.tryReserve(eventId, KafkaTopics.LLM_EVENTS, eventType, CONSUMER_GROUP));
+  }
+
+  private static void restore(String key, String previous) {
+    if (previous == null) {
+      MDC.remove(key);
+    } else {
+      MDC.put(key, previous);
     }
   }
 

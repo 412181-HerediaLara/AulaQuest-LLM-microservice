@@ -81,7 +81,7 @@ class EvaluationRubricFallbackIT extends AbstractIntegrationIT {
     ArrayNode transcript = json.createArrayNode();
     transcript.addObject().put("role", "user").put("content", "cómo recorro un árbol");
     var attempt = new ClosedAttempt(UUID.randomUUID(), course, UUID.randomUUID(), null, transcript);
-    new TransactionTemplate(transactionManager).executeWithoutResult(status -> evaluation.evaluate(attempt));
+    evaluation.evaluate(attempt);
     return jdbc.queryForObject("select rubric_version_id from llm.published_evaluations where attempt_id = ?",
         UUID.class, attempt.attemptId());
   }

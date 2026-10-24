@@ -333,7 +333,7 @@ class DeferredEvaluationScopeNotifierIT extends AbstractIntegrationIT {
         new ClosedAttempt(
             attemptId, cohortId, UUID.randomUUID(), UUID.randomUUID(),
             json.createArrayNode().add("mensaje"));
-    return new TransactionTemplate(transactionManager).execute(status -> evaluation.evaluate(attempt));
+    return evaluation.evaluate(attempt);
   }
 
   /** Fuerza el diferimiento por indisponibilidad del evaluador sin llamar a la red. */
