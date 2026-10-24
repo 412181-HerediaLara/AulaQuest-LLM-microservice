@@ -136,7 +136,9 @@ class OpenAnswerJudgeRecorderTest {
         if (port.failure == null) {
           break;
         }
-        Thread.sleep(delayMs * attempt);
+        if (attempt < ATTEMPTS) {
+          Thread.sleep(delayMs * attempt);
+        }
       }
       if (port.failure != null) {
         failed.add(testCase.id());
@@ -155,8 +157,13 @@ class OpenAnswerJudgeRecorderTest {
     Files.createDirectories(dir);
     Path target = dir.resolve(OpenAnswerCorpus.fileNameFor(model));
     Path temp = Files.createTempFile(dir, "recording", ".tmp");
-    Files.write(temp, lines, StandardCharsets.UTF_8);
-    return Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+    try {
+      Files.write(temp, lines, StandardCharsets.UTF_8);
+      return Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+    } finally {
+      // Si el move falló, el temporal no queda en la carpeta commiteada.
+      Files.deleteIfExists(temp);
+    }
   }
 
   /** Llama al proveedor real como lo hace {@code LangChain4jModelAdapter} y guarda el prompt y el texto. */
@@ -183,10 +190,14 @@ class OpenAnswerJudgeRecorderTest {
     @Override
     public ModelInvocationResult invoke(ResolvedModelInvocation invocation) {
       prompt = OpenAnswerCorpusJudge.providerPrompt(invocation);
-      var settings = new InferenceSettings("runtime-v2", null, null, null, null, false, maxOutputTokens);
+      // Como LangChain4jModelAdapter: el menor entre el tope pedido y el del evaluador.
+      int cap = invocation.maxOutputTokens() == null
+          ? maxOutputTokens : Math.min(invocation.maxOutputTokens(), maxOutputTokens);
+      var settings = new InferenceSettings("runtime-v2", null, null, null, null, false, cap);
       try {
+        // Sin reintentos del proveedor, como el juez con plazo en producción: los reintentos son los de record.
         ProviderReply reply = adapter.invoke(credential, new ProviderInvocation(invocation.request().modelId(),
-            prompt, settings, invocation.request().timeout(), null, invocation.request().providerRetriesAllowed()));
+            prompt, settings, invocation.request().timeout(), null, false));
         text = reply.text();
         return new ModelInvocationResult(text, "recorded", invocation.request().modelId(), 0, 0);
       } catch (RuntimeException e) {

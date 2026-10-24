@@ -25,7 +25,8 @@ class OpenAnswerCorpusGateTest {
     assumeTrue(!files.isEmpty(), "Sin grabaciones del modelo real todavía (OpenAnswerJudgeRecorderTest)");
     return files.stream().map(file -> DynamicTest.dynamicTest(file.getFileName().toString(), () -> {
       Map<String, Recording> recorded = OpenAnswerCorpus.recordings(file);
-      String model = recorded.values().stream().findFirst().map(Recording::model).orElseThrow();
+      assertThat(recorded).as(file + " está vacío: hay que volver a grabar").isNotEmpty();
+      String model = recorded.values().iterator().next().model();
       var metrics = OpenAnswerCorpusReport.ai(OpenAnswerCorpus.questions(), OpenAnswerCorpus.exam(), model, recorded);
       assertThat(metrics.failures()).as(model).isEmpty();
     }));

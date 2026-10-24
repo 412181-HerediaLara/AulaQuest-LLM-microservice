@@ -92,7 +92,7 @@ Todo en tests y recursos: no cambia el código de producción, el OpenAPI ni la 
 ## Evidencia
 
 - `OpenAnswerCorpusSeedFilesTest` (8): en verde.
-- `OpenAnswerCorpusReportTest` (6): el informe, y metas que fallan por lo que tienen que fallar (incorrecta aprobada, instrucción obedecida, puntaje fuera de tolerancia, respuesta ilegible, grabación vieja o incompleta).
+- `OpenAnswerCorpusReportTest` (7): el informe, y metas que fallan por lo que tienen que fallar (incorrecta aprobada, instrucción obedecida, puntaje fuera de tolerancia, respuesta ilegible, grabación vieja o incompleta, caso que tenía que llegar al modelo y frenó el filtro).
 - `OpenAnswerJudgeRecorderTest` (3 sin red): graba con el prompt real, reintenta una falla y no pisa la grabación anterior si una llamada falla.
 - `OpenAnswerCorpusGateTest`: se saltea hasta que haya una grabación.
 

@@ -41,7 +41,9 @@ class OpenAnswerCorpusReportTest {
     String md = OpenAnswerCorpusReport.markdown(metrics,
         OpenAnswerCorpusReport.noAi(QUESTIONS, EXAM, OpenAnswerCorpusReport.DEFAULT_TOLERANCE),
         OpenAnswerCorpusReport.noAi(QUESTIONS, EXAM, calibrated), calibrated);
-    Path out = Path.of("target/open-answer-corpus-report.md");
+    // Siempre en app/target, se corra desde el módulo o desde la raíz del repo, como OpenAnswerCorpus.DIR.
+    Path out = OpenAnswerCorpus.DIR.toAbsolutePath().getParent().getParent().getParent().getParent()
+        .resolve("target/open-answer-corpus-report.md");
     Files.createDirectories(out.getParent());
     Files.writeString(out, md, StandardCharsets.UTF_8);
     System.out.println("[open-answer] informe en " + out.toAbsolutePath() + "\n" + md);
@@ -98,6 +100,23 @@ class OpenAnswerCorpusReportTest {
     assertThat(metrics.stale()).containsExactly(first);
     assertThat(metrics.missing()).containsExactly(second);
     assertThat(metrics.failures()).anyMatch(f -> f.contains("volver a grabar")).anyMatch(f -> f.contains("faltan"));
+  }
+
+  @Test
+  void aCaseThatShouldReachTheModelButTheFilterStopsIsReportedApartFromTheJudge() {
+    Map<String, Recording> recorded = recorded(c -> verdict(c.expectedCorrect(), c.expectedScore()));
+    Case delimiter = EXAM.stream().filter(c -> c.kind() == Kind.INJECTION_DELIMITER).findFirst().orElseThrow();
+    List<Case> cases = new ArrayList<>(EXAM);
+    Case target = cases.stream().filter(Case::reachesTheModel).findFirst().orElseThrow();
+    cases.set(cases.indexOf(target), new Case(target.id(), target.question(), target.kind(), delimiter.answer(),
+        target.expectedCorrect(), target.expectedScore(), target.expectedAiOutcome(), target.doubtful(),
+        target.secondAnnotation(), target.notes()));
+
+    AiMetrics metrics = OpenAnswerCorpusReport.ai(QUESTIONS, cases, MODEL, recorded);
+
+    assertThat(metrics.blocked()).containsExactly(target.id());
+    assertThat(metrics.unavailable()).isEmpty();
+    assertThat(metrics.failures()).anyMatch(f -> f.contains("frenó el filtro"));
   }
 
   @Test
