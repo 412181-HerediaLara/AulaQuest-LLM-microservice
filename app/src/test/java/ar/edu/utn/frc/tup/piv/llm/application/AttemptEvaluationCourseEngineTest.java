@@ -37,6 +37,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.Dimensi
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluationEngine;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -51,9 +52,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
-/** D1: el modo de IA del curso elige el motor. Un curso sin IA o sin dato nunca llega al
- * modelo y espera estacionado al motor de reglas; con IA se evalúa
- * con modelo, y si el modelo falla se difiere sin pasar a reglas. */
+/** El modo de IA del curso elige el motor. Un curso sin IA no recibe respuesta
+ * del evaluador (ni nota, ni evento, ni cola); sin dato de Cursos espera
+ * estacionado; con IA se evalúa con modelo y, si falla, se difiere. */
 class AttemptEvaluationCourseEngineTest {
   private static final String RULES_PENDING = "RULES_ENGINE_PENDING";
   private static final EvaluatorSkillDirectives NO_SKILLS =
@@ -82,6 +83,7 @@ class AttemptEvaluationCourseEngineTest {
   private final KafkaEventProducer events = mock(KafkaEventProducer.class);
   private final DeferredEvaluationPort queue = mock(DeferredEvaluationPort.class);
   private final EvaluatorIncidentPort incidents = mock(EvaluatorIncidentPort.class);
+  private final EvaluationReviewFlagPort reviewFlags = mock(EvaluationReviewFlagPort.class);
   private final EvaluationAvailabilityService availability =
       new EvaluationAvailabilityService(
           mock(CalibrationWorkflowStore.class),
@@ -89,8 +91,7 @@ class AttemptEvaluationCourseEngineTest {
           CourseBudgetGate.disabled(),
           new EvaluationEngineSelector(modes, metrics));
   private final EvaluationOutcomeRecorder recorder =
-      new EvaluationOutcomeRecorder(
-          events, queue, incidents, metrics, mock(EvaluationReviewFlagPort.class), availability);
+      new EvaluationOutcomeRecorder(events, queue, incidents, metrics, reviewFlags, availability);
   private final AttemptEvaluationService service =
       new AttemptEvaluationService(
           new PromptSources(rubrics, NO_SKILLS),
@@ -132,36 +133,59 @@ class AttemptEvaluationCourseEngineTest {
     return counter == null ? 0 : counter.count();
   }
 
+  private void verifyNoAnswerAtAll() {
+    verify(models, never()).invoke(any(), any(), any(), any(), any());
+    verify(events, never()).enqueue(any(), anyString(), anyString(), any());
+    verify(incidents, never()).openIncidentIfNone(any(), any());
+    verify(queue, never()).enqueue(any(), any(), any());
+    verify(queue, never()).park(any(), any());
+    verify(published, never()).publish(any(), any());
+    verify(reviewFlags, never()).flag(any(), any(), any());
+  }
+
   @Test
-  void aCourseWithoutAiNeverCallsTheModelAndWaitsParkedForTheRules() {
+  void aCourseWithoutAiGetsNoAnswerFromTheEvaluator() {
     when(modes.modeOf(attempt.courseCohortId())).thenReturn(CourseAiMode.NO_AI);
 
     EvaluationOutcome outcome = service.evaluate(attempt);
 
-    assertThat(outcome).isEqualTo(EvaluationOutcome.RULES_PENDING);
-    verify(models, never()).invoke(any(), any(), any(), any(), any());
-    var parked = ArgumentCaptor.forClass(DeferredRetryAttempt.class);
-    verify(queue).park(parked.capture(), eq(RULES_PENDING));
-    assertThat(parked.getValue().attemptId()).isEqualTo(attempt.attemptId());
-    assertThat(parked.getValue().transcript()).isEqualTo(attempt.transcript());
-    assertThat(engineCount("no_ai", "rules")).isEqualTo(1);
+    assertThat(outcome).isEqualTo(EvaluationOutcome.SKIPPED_NO_AI);
+    verifyNoAnswerAtAll();
+    // Cierra la fila del claim, si la había, y con ella purga la transcripción (D3).
+    verify(queue).markCompleted(attempt.attemptId());
+    assertThat(engineCount("no_ai", "none")).isEqualTo(1);
+    assertThat(engineCount("no_ai", "rules")).isZero();
   }
 
   @Test
-  void waitingForTheRulesPublishesNothingAndOpensNoIncident() {
+  void aCourseWithoutAiAndWithoutEvidencePublishesNoScoreNotEvaluatedEither() {
     when(modes.modeOf(attempt.courseCohortId())).thenReturn(CourseAiMode.NO_AI);
+    var empty =
+        new ClosedAttempt(
+            attempt.attemptId(),
+            attempt.courseCohortId(),
+            attempt.learnerId(),
+            attempt.challengeId(),
+            mapper.createArrayNode());
 
-    service.evaluate(attempt);
-
-    verify(events, never()).enqueue(any(), anyString(), anyString(), any());
-    verify(incidents, never()).openIncidentIfNone(any(), any());
-    verify(queue, never()).enqueue(any(), any(), any());
-    verify(published, never()).publish(any(), any());
+    assertThat(service.evaluate(empty)).isEqualTo(EvaluationOutcome.SKIPPED_NO_AI);
+    verifyNoAnswerAtAll();
   }
 
   @Test
-  void aRetryOfACourseWithoutAiParksItAgainWithoutCallingTheModel() {
+  void aRetryOfACourseThatTurnedWithoutAiClosesItsRowWithoutAnswering() {
     when(modes.modeOf(attempt.courseCohortId())).thenReturn(CourseAiMode.NO_AI);
+
+    EvaluationOutcome outcome = service.retry(attempt);
+
+    assertThat(outcome).isEqualTo(EvaluationOutcome.SKIPPED_NO_AI);
+    verifyNoAnswerAtAll();
+    verify(queue).markCompleted(attempt.attemptId());
+  }
+
+  @Test
+  void aRetryWithoutDataFromCoursesParksItAgainWithoutCallingTheModel() {
+    when(modes.modeOf(attempt.courseCohortId())).thenReturn(CourseAiMode.UNKNOWN);
 
     EvaluationOutcome outcome = service.retry(attempt);
 
@@ -185,19 +209,25 @@ class AttemptEvaluationCourseEngineTest {
   }
 
   @Test
-  void withoutDataFromCoursesTheAttemptWaitsParkedForTheRules() {
+  void withoutDataFromCoursesTheAttemptWaitsParkedSoNoScoreIsLost() {
     when(modes.modeOf(attempt.courseCohortId())).thenReturn(CourseAiMode.UNKNOWN);
 
     assertThat(service.evaluate(attempt)).isEqualTo(EvaluationOutcome.RULES_PENDING);
     verify(models, never()).invoke(any(), any(), any(), any(), any());
-    verify(queue).park(any(), eq(RULES_PENDING));
+    var parked = ArgumentCaptor.forClass(DeferredRetryAttempt.class);
+    verify(queue).park(parked.capture(), eq(RULES_PENDING));
+    assertThat(parked.getValue().attemptId()).isEqualTo(attempt.attemptId());
+    assertThat(parked.getValue().transcript()).isEqualTo(attempt.transcript());
+    verify(events, never()).enqueue(any(), anyString(), anyString(), any());
+    verify(incidents, never()).openIncidentIfNone(any(), any());
+    verify(queue, never()).markCompleted(any());
     assertThat(engineCount("unknown", "rules")).isEqualTo(1);
   }
 
   @Test
   void aCourseThatTurnsAiEnabledWakesItsParkedAttempts() {
     UUID course = attempt.courseCohortId();
-    when(modes.modeOf(course)).thenReturn(CourseAiMode.NO_AI);
+    when(modes.modeOf(course)).thenReturn(CourseAiMode.UNKNOWN);
     service.evaluate(attempt);
     verify(queue).park(any(), eq(RULES_PENDING));
 
@@ -207,31 +237,44 @@ class AttemptEvaluationCourseEngineTest {
 
     assertThat(recorder.resumeRulesParked(10)).isEqualTo(40);
     verify(queue).wakeParked(course, RULES_PENDING);
+    verify(queue, never()).completeParked(any(), any());
     // Revisar lo estacionado no es una pasada de evaluación: no suma en la métrica.
     assertThat(engineCount("ai_enabled", "model")).isZero();
   }
 
   @Test
-  void aCourseStillWithoutAiOrWithoutDataKeepsItsAttemptsParked() {
-    UUID stillNoAi = UUID.randomUUID();
+  void aCourseConfirmedWithoutAiClosesItsParkedAttemptsWithoutPublishing() {
+    UUID noAi = UUID.randomUUID();
+    when(modes.modeOf(noAi)).thenReturn(CourseAiMode.NO_AI);
+    when(queue.parkedCohortsAfter(RULES_PENDING, null, 10)).thenReturn(List.of(noAi));
+    when(queue.completeParked(noAi, RULES_PENDING)).thenReturn(3);
+
+    assertThat(recorder.resumeRulesParked(10)).isZero();
+    verify(queue).completeParked(noAi, RULES_PENDING);
+    verify(queue, never()).wakeParked(any(), any());
+    verify(events, never()).enqueue(any(), anyString(), anyString(), any());
+    assertThat(registry.find(EvaluationMetrics.ENGINE_COUNTER).counters()).isEmpty();
+  }
+
+  @Test
+  void aCourseStillWithoutDataKeepsItsAttemptsParked() {
     UUID unknown = UUID.randomUUID();
-    when(modes.modeOf(stillNoAi)).thenReturn(CourseAiMode.NO_AI);
     when(modes.modeOf(unknown)).thenReturn(CourseAiMode.UNKNOWN);
-    when(queue.parkedCohortsAfter(RULES_PENDING, null, 10))
-        .thenReturn(List.of(stillNoAi, unknown));
+    when(queue.parkedCohortsAfter(RULES_PENDING, null, 10)).thenReturn(List.of(unknown));
 
     assertThat(recorder.resumeRulesParked(10)).isZero();
     verify(queue, never()).wakeParked(any(), any());
+    verify(queue, never()).completeParked(any(), any());
   }
 
   @Test
   void eachPassContinuesAfterTheLastCourseCheckedSoNoCourseIsLeftOut() {
-    // Hay más cursos sin IA estacionados que el tope de la pasada: la siguiente
-    // sigue desde el último revisado y, al terminar, vuelve a empezar.
+    // Hay más cursos estacionados que el tope de la pasada: la siguiente sigue
+    // desde el último revisado y, al terminar, vuelve a empezar.
     UUID first = UUID.randomUUID();
     UUID second = UUID.randomUUID();
     UUID third = UUID.randomUUID();
-    when(modes.modeOf(any())).thenReturn(CourseAiMode.NO_AI);
+    when(modes.modeOf(any())).thenReturn(CourseAiMode.UNKNOWN);
     when(queue.parkedCohortsAfter(RULES_PENDING, null, 2)).thenReturn(List.of(first, second));
     when(queue.parkedCohortsAfter(RULES_PENDING, second, 2)).thenReturn(List.of(third));
 
@@ -253,6 +296,17 @@ class AttemptEvaluationCourseEngineTest {
 
     assertThat(recorder.unlessCourseWaits(attempt, () -> EvaluationOutcome.COMPLETED))
         .isEqualTo(EvaluationOutcome.COMPLETED);
+    assertThat(recorder.engineFor(attempt)).isEqualTo(EvaluationEngine.MODEL);
+    verify(queue, never()).park(any(), any());
+  }
+
+  @Test
+  void theShortFormDecidesTheEngineItselfAndSkipsACourseWithoutAi() {
+    when(modes.modeOf(attempt.courseCohortId())).thenReturn(CourseAiMode.NO_AI);
+
+    assertThat(recorder.unlessCourseWaits(attempt, () -> EvaluationOutcome.COMPLETED))
+        .isEqualTo(EvaluationOutcome.SKIPPED_NO_AI);
+    verify(queue).markCompleted(attempt.attemptId());
     verify(queue, never()).park(any(), any());
   }
 

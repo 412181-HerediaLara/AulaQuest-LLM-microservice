@@ -9,13 +9,18 @@ public enum EvaluationEngine {
   /** Modelo evaluador, por el AI Gateway. */
   MODEL,
   /** Motor de reglas, sin ningún modelo. */
-  RULES;
+  RULES,
+  /** Ninguno: un curso sin IA no recibe respuesta del evaluador. */
+  NONE;
 
-  /** Sin dato del curso o sin IA se evalúa con reglas (D1). Solo con IA explícita
-   * se evalúa con modelo.
+  /** Con IA se evalúa con modelo; sin IA confirmada no se evalúa; sin dato
+   * del curso el intento espera estacionado (no se pierden notas).
    * @param mode modo de IA del curso, o null si no se pudo resolver
-   * @return {@code MODEL} solo si el curso tiene IA habilitada; si no, {@code RULES} */
+   * @return {@code MODEL}, {@code NONE} con {@code NO_AI} y si no {@code RULES} */
   public static EvaluationEngine forCourse(CourseAiMode mode) {
-    return mode == CourseAiMode.AI_ENABLED ? MODEL : RULES;
+    if (mode == CourseAiMode.AI_ENABLED) {
+      return MODEL;
+    }
+    return mode == CourseAiMode.NO_AI ? NONE : RULES;
   }
 }

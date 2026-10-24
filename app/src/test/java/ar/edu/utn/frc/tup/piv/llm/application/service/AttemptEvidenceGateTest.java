@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AttemptEvaluationLookupPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationOutcome;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluationEngine;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -68,5 +69,25 @@ class AttemptEvidenceGateTest {
 
     assertThat(admission.closed()).isFalse();
     assertThat(admission.usable()).isNotNull();
+  }
+
+  @Test
+  void aCourseWithoutAiIsClosedBeforeLookingAtAnything() {
+    when(outcomes.skipWithoutAi(any(), any())).thenReturn(EvaluationOutcome.SKIPPED_NO_AI);
+
+    var admission = gate.resolve(attempt, EvaluationEngine.NONE);
+
+    assertThat(admission.closedAs()).isEqualTo(EvaluationOutcome.SKIPPED_NO_AI);
+    verify(published, never()).lockAttempt(any());
+    verify(outcomes, never()).recordNotEvaluated(any(), any());
+  }
+
+  @Test
+  void anyOtherEngineGoesThroughTheUsualEvidenceCheck() {
+    var admission = gate.resolve(attempt, EvaluationEngine.RULES);
+
+    assertThat(admission.closed()).isFalse();
+    verify(published).lockAttempt(attempt.attemptId());
+    verify(outcomes, never()).skipWithoutAi(any(), any());
   }
 }

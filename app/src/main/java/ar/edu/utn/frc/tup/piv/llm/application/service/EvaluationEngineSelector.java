@@ -9,8 +9,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /** Elige el motor de evaluación del intento según el modo de IA de su curso,
- * que informa Cursos. Sin dato o ante un fallo al consultarlo se evalúa con
- * reglas (D1): el evaluador trata {@code UNKNOWN} como sin IA. */
+ * que informa Cursos. Sin IA confirmada no se evalúa; sin dato o ante un fallo
+ * al consultarlo ({@code UNKNOWN}) el intento espera, nunca se descarta. */
 @Component
 public class EvaluationEngineSelector {
   /** Logger del aviso operativo cuando el modo no se pudo consultar. */
@@ -37,7 +37,7 @@ public class EvaluationEngineSelector {
   /** Elige el motor de una pasada de evaluación y la cuenta en
    * {@code llm.evaluator.engine}: cada evaluación y cada reintento suman uno.
    * @param courseCohortId curso/cohorte del intento
-   * @return {@code MODEL} solo con IA informada; si no, {@code RULES} */
+   * @return {@code MODEL} con IA, {@code NONE} sin IA y {@code RULES} sin dato */
   public EvaluationEngine engineFor(UUID courseCohortId) {
     CourseAiMode mode = modeOf(courseCohortId);
     EvaluationEngine engine = EvaluationEngine.forCourse(mode);
@@ -45,13 +45,12 @@ public class EvaluationEngineSelector {
     return engine;
   }
 
-  /** Si Cursos informa el curso con IA de forma explícita. Sin contarlo en la
-   * métrica, y sin dato es falso: una falla de Cursos no despierta lo que
-   * espera al motor de reglas.
+  /** Modo que informa Cursos, sin contarlo en la métrica: revisar lo
+   * estacionado no es una pasada de evaluación.
    * @param courseCohortId curso/cohorte con intentos estacionados
-   * @return {@code true} solo con {@code AI_ENABLED} */
-  public boolean aiEnabled(UUID courseCohortId) {
-    return modeOf(courseCohortId) == CourseAiMode.AI_ENABLED;
+   * @return el modo, o {@code UNKNOWN} sin dato o con Cursos caído */
+  public CourseAiMode courseMode(UUID courseCohortId) {
+    return modeOf(courseCohortId);
   }
 
   private CourseAiMode modeOf(UUID courseCohortId) {
@@ -60,7 +59,7 @@ public class EvaluationEngineSelector {
       return mode == null ? CourseAiMode.UNKNOWN : mode;
     } catch (RuntimeException failure) {
       LOG.warn(
-          "No se pudo consultar el modo de IA del curso {}; se evalúa con reglas [tipo={}]",
+          "No se pudo consultar el modo de IA del curso {}; el intento espera [tipo={}]",
           courseCohortId,
           failure.getClass().getSimpleName());
       return CourseAiMode.UNKNOWN;

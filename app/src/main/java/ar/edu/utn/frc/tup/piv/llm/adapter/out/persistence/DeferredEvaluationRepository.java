@@ -203,6 +203,25 @@ public class DeferredEvaluationRepository {
         reason);
   }
 
+  /** Cierra sin evaluar los intentos estacionados de un curso que quedó sin
+   * IA y purga su transcripción (D3), como {@link #markCompleted}.
+   * @param courseCohortId curso confirmado sin IA
+   * @param reason motivo con el que esperaban
+   * @return intentos cerrados */
+  public int completeParked(UUID courseCohortId, String reason) {
+    return jdbc.update(
+        """
+        update llm.deferred_evaluations
+        set state = 'COMPLETED', transcript = null, next_retry_at = null,
+            next_attempt_at = null, lease_id = null, lease_until = null,
+            completed_at = now(), updated_at = now()
+        where course_cohort_id = ? and state = 'DEFERRED'
+          and next_retry_at is null and next_attempt_at is null and last_reason = ?
+        """,
+        courseCohortId,
+        reason);
+  }
+
   /** Completa el reproceso pendiente sólo después de recibir el transcript de origen.
    * @param attemptId intento cuyo origen reenvió el transcript */
   private void resumeWaitingReprocessing(UUID attemptId) {

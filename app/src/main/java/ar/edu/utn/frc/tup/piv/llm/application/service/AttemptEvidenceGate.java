@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AttemptEvaluationLookupPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationOutcome;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluationEngine;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -36,6 +37,18 @@ final class AttemptEvidenceGate {
     boolean closed() {
       return closedAs != null;
     }
+  }
+
+  /** Como {@link #resolve(ClosedAttempt)}, salvo que el curso sea sin IA: ahí
+   * cierra el intento sin publicar nada ni mirar su evidencia.
+   * @param attempt intento cerrado que se quiere evaluar
+   * @param engine motor elegido en esta pasada
+   * @return los turnos a evaluar, o con qué resultado ya quedó cerrado */
+  Admission resolve(ClosedAttempt attempt, EvaluationEngine engine) {
+    if (engine == EvaluationEngine.NONE) {
+      return new Admission(null, outcomes.skipWithoutAi(attempt, Runnable::run));
+    }
+    return resolve(attempt);
   }
 
   /** Resuelve el intento y deja asentado el resultado: escribe, porque publica

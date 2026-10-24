@@ -11,8 +11,8 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
-/** D1: el motor sale del dato de Cursos; sin dato, con un dato nulo o con
- * Cursos caído se evalúa con reglas, y cada elección queda en la métrica. */
+/** El motor sale del dato de Cursos: sin IA no se evalúa; sin dato, con un
+ * dato nulo o con Cursos caído el intento espera, y cada elección se cuenta. */
 class EvaluationEngineSelectorTest {
   private final UUID course = UUID.randomUUID();
   private final CourseAiModePort modes = mock(CourseAiModePort.class);
@@ -39,15 +39,16 @@ class EvaluationEngineSelectorTest {
   }
 
   @Test
-  void aCourseWithoutAiUsesTheRules() {
+  void aCourseWithoutAiIsSkippedAndCountedAsNone() {
     when(modes.modeOf(course)).thenReturn(CourseAiMode.NO_AI);
 
-    assertThat(selector.engineFor(course)).isEqualTo(EvaluationEngine.RULES);
-    assertThat(counted("no_ai", "rules")).isEqualTo(1);
+    assertThat(selector.engineFor(course)).isEqualTo(EvaluationEngine.NONE);
+    assertThat(counted("no_ai", "none")).isEqualTo(1);
+    assertThat(counted("no_ai", "rules")).isZero();
   }
 
   @Test
-  void withoutDataFromCoursesTheRulesAreUsedUnderD1() {
+  void withoutDataFromCoursesTheAttemptWaitsWithTheRulesEngine() {
     when(modes.modeOf(course)).thenReturn(CourseAiMode.UNKNOWN);
 
     assertThat(selector.engineFor(course)).isEqualTo(EvaluationEngine.RULES);
@@ -63,7 +64,7 @@ class EvaluationEngineSelectorTest {
   }
 
   @Test
-  void aFailureReadingTheModeUsesRulesInsteadOfLosingTheAttempt() {
+  void aFailureReadingTheModeWaitsInsteadOfSkippingTheAttempt() {
     when(modes.modeOf(course)).thenThrow(new IllegalStateException("cursos caído"));
 
     assertThat(selector.engineFor(course)).isEqualTo(EvaluationEngine.RULES);
@@ -75,11 +76,11 @@ class EvaluationEngineSelectorTest {
     var modelOnly = EvaluationEngineSelector.modelOnly();
 
     assertThat(modelOnly.engineFor(course)).isEqualTo(EvaluationEngine.MODEL);
-    assertThat(modelOnly.aiEnabled(course)).isTrue();
+    assertThat(modelOnly.courseMode(course)).isEqualTo(CourseAiMode.AI_ENABLED);
   }
 
   @Test
-  void onlyAnExplicitAiCourseCountsAsAiEnabledAndTheCheckIsNotCounted() {
+  void theParkedCourseModeIsReadWithoutCountingItAndAFailureIsUnknown() {
     UUID noAi = UUID.randomUUID();
     UUID unknown = UUID.randomUUID();
     UUID failing = UUID.randomUUID();
@@ -88,10 +89,10 @@ class EvaluationEngineSelectorTest {
     when(modes.modeOf(unknown)).thenReturn(CourseAiMode.UNKNOWN);
     when(modes.modeOf(failing)).thenThrow(new IllegalStateException("cursos caído"));
 
-    assertThat(selector.aiEnabled(course)).isTrue();
-    assertThat(selector.aiEnabled(noAi)).isFalse();
-    assertThat(selector.aiEnabled(unknown)).isFalse();
-    assertThat(selector.aiEnabled(failing)).isFalse();
+    assertThat(selector.courseMode(course)).isEqualTo(CourseAiMode.AI_ENABLED);
+    assertThat(selector.courseMode(noAi)).isEqualTo(CourseAiMode.NO_AI);
+    assertThat(selector.courseMode(unknown)).isEqualTo(CourseAiMode.UNKNOWN);
+    assertThat(selector.courseMode(failing)).isEqualTo(CourseAiMode.UNKNOWN);
     assertThat(registry.find(EvaluationMetrics.ENGINE_COUNTER).counters()).isEmpty();
   }
 }

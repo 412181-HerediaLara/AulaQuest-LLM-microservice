@@ -43,6 +43,14 @@ public interface DeferredEvaluationPort {
    */
   int wakeParked(UUID courseCohortId, String reason);
 
+  /** Closes a course's parked attempts without evaluating them, purging their
+   * transcripts.
+   * @param courseCohortId course confirmed without AI
+   * @param reason reason the attempts were parked with
+   * @return attempts closed
+   */
+  int completeParked(UUID courseCohortId, String reason);
+
   /** Marks the attempt row as completed.
    * @param attemptId attempt whose row closes
    * @return incident id carried by the closed row, if any
