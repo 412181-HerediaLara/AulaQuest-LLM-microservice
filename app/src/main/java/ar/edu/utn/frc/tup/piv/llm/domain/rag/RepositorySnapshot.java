@@ -13,4 +13,15 @@ public record RepositorySnapshot(
     String canonicalUrl,
     String license,
     List<ExtractedPage> pages,
-    List<RepositoryFile> files) { }
+    List<RepositoryFile> files) {
+
+  @Override
+  public List<ExtractedPage> pages() {
+    return pages == null ? List.of() : List.copyOf(pages);
+  }
+
+  @Override
+  public List<RepositoryFile> files() {
+    return files == null ? List.of() : List.copyOf(files);
+  }
+}

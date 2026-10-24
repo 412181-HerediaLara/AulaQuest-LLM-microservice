@@ -51,4 +51,16 @@ public record RepositoryProperties(
     return timeout == null || timeout.isNegative() || timeout.isZero()
         ? Duration.ofSeconds(DEFAULT_TIMEOUT_SECONDS) : timeout;
   }
+
+  @Override
+  public String toString() {
+    return "RepositoryProperties[apiBaseUrl=" + apiBaseUrl
+        + ", token=" + (hasToken() ? "***" : "")
+        + ", maxFiles=" + maxFiles
+        + ", maxTextBytes=" + maxTextBytes
+        + ", maxFileBytes=" + maxFileBytes
+        + ", maxDepth=" + maxDepth
+        + ", indexSourceCode=" + indexSourceCode
+        + ", timeout=" + timeout + "]";
+  }
 }

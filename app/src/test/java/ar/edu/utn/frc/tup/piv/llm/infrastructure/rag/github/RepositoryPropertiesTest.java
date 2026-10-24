@@ -32,6 +32,26 @@ class RepositoryPropertiesTest {
         .isEqualTo(new RepositoryLimits(200, 10_000_000, 5_000_000, 10));
   }
 
+  @Test
+  void redactsTheTokenFromToString() {
+    RepositoryProperties properties = new RepositoryProperties(
+        "https://api.github.com", "ghp_secreto", 10, 1_000L, 500L, 4, false,
+        Duration.ofSeconds(30));
+
+    assertThat(properties.toString())
+        .contains("token=***")
+        .doesNotContain("ghp_secreto");
+  }
+
+  @Test
+  void anEmptyTokenIsShownAsEmpty() {
+    RepositoryProperties properties = new RepositoryProperties(
+        "https://api.github.com", "", 10, 1_000L, 500L, 4, false,
+        Duration.ofSeconds(30));
+
+    assertThat(properties.toString()).contains("token=").doesNotContain("***");
+  }
+
   private static RepositoryProperties properties(Duration timeout) {
     return new RepositoryProperties(
         "https://api.github.com", "", 200, 10_000_000, 5_000_000, 10, false, timeout);

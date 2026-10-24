@@ -66,6 +66,9 @@ public class CourseMaterialListener {
   /** Algoritmo de huella admitido por el contrato. */
   private static final String SHA_256 = "SHA-256";
   /** Servicio dueño del material, exigido por el contrato §5.2. */
+  /** Longitud máxima de `rag_documents.file_name`. */
+  private static final int MAX_FILE_NAME_LENGTH = 255;
+
   private static final String OWNER_SERVICE = "courses-service";
   /** Único proveedor de repositorios admitido por el contrato. */
   private static final String GITHUB_PROVIDER = "GITHUB";
@@ -381,7 +384,7 @@ public class CourseMaterialListener {
       sourceRef = isBlank(commitSha) ? parsed.ref() : commitSha;
       sourcePath = isBlank(path) ? parsed.path() : path;
       sourceLicense = license;
-      displayName = isBlank(title) ? parsed.repo() : title;
+      displayName = displayNameFor(title, parsed.repo());
       canonicalUrl = RepositoryUrl.canonical(new RepositoryRef(
           parsed.owner(), parsed.repo(), sourceRef, sourcePath));
     }
@@ -469,6 +472,15 @@ public class CourseMaterialListener {
       return "COURSE_MATERIAL_PUBLISHED con url de LINK de GitHub; usar source_type REPOSITORY";
     }
     return sourceType == SourceType.REPOSITORY ? rejectRepository(external) : null;
+  }
+
+  /** @param title título declarado, o vacío
+   * @param fallback nombre de respaldo
+   * @return el nombre para mostrar, recortado al máximo de la columna */
+  private static String displayNameFor(String title, String fallback) {
+    String value = isBlank(title) ? fallback : title.trim();
+    return value.length() <= MAX_FILE_NAME_LENGTH
+        ? value : value.substring(0, MAX_FILE_NAME_LENGTH);
   }
 
   /** @param url URL declarada

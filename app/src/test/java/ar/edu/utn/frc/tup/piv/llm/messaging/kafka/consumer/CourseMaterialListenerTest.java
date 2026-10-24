@@ -1005,6 +1005,33 @@ class CourseMaterialListenerTest {
   }
 
   @Test
+  void aLongRepositoryTitleIsTruncatedToTheColumnLimit() {
+    CourseMaterialListener repositoryListener = newListener(false, false, true);
+    when(materialIngestion.enqueue(any(), any())).thenReturn(Optional.empty());
+    UUID cohort = UUID.randomUUID();
+    String commit = "9c1f2ab7e4d3c8b5a6f7e8d9c0b1a2f3e4d5c6b7";
+    String title = "x".repeat(300);
+    String payload =
+        "{\"material_id\":\"" + UUID.randomUUID() + "\",\"version\":1,"
+            + "\"source_type\":\"REPOSITORY\",\"title\":\"" + title + "\","
+            + "\"url\":\"https://github.com/utn-frc/apuntes/tree/" + commit + "\","
+            + "\"repository\":{\"provider\":\"GITHUB\",\"owner\":\"utn-frc\","
+            + "\"repo\":\"apuntes\",\"ref\":\"main\",\"commit_sha\":\"" + commit + "\"},"
+            + "\"course_cohort_id\":\"" + cohort + "\","
+            + "\"ownership\":{\"uploaded_by\":\"" + UUID.randomUUID() + "\","
+            + "\"owner_service\":\"courses-service\"},"
+            + "\"published_at\":\"2026-10-16T18:46:30Z\"}";
+
+    repositoryListener.onMessage(
+        envelope("COURSE_MATERIAL_PUBLISHED", payload), cohort.toString(), headers());
+
+    ArgumentCaptor<ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob.Source> source =
+        ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob.Source.class);
+    verify(materialIngestion).enqueue(eq(cohort), source.capture());
+    assertThat(source.getValue().fileName()).hasSize(255);
+  }
+
+  @Test
   void aRepositoryMaterialWithACommitShaDifferentFromTheUrlGoesToDeadLetter() {
     CourseMaterialListener repositoryListener = newListener(false, false, true);
     UUID cohort = UUID.randomUUID();
