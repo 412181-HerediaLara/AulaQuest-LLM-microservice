@@ -1,10 +1,17 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.22.1
+  version: 4.23.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.23.0 (aditivo)
+
+    La key personal del docente sirve en más funciones (ADR-029). `PUT`/`DELETE /courses/{courseId}/personal-keys/{function}` y el campo `function` de las activaciones suman los usos `moderator` (clasificador del tutor), `authoring` (generador de prácticos), `practical_grader`, `open_answer_grader`, `agent` (el @agente, con su key aparte de la del tutor) y `evaluator` (evaluadores con el mismo modelo ya calibrado). Todos son uno por curso salvo `generator`, que sigue siendo uno por docente. Un valor fuera de la lista responde 422 con `allowed`.
+    Cambio de comportamiento: solo se activan los modelos recomendados para la función ("Probar conexión" ya los publica como `recommended_for`); donde no hay recomendado se acepta cualquier modelo de chat. Un modelo que no lo es responde 422 `LLM_DEPLOYMENT_KIND_MISMATCH` con `params.recommended`. Para `evaluator` solo se acepta el mismo modelo que el evaluador activo del curso.
+    `PersonalKeyActivation.status` suma `SUSPENDED` y la activación suma `suspended_reason` (`PROVIDER_ECONOMIC_QUOTA` o `REPEATED_FAILURES`), `suspended_at` y `suspended_until` (solo para su dueño; la del saldo agotado no tiene `suspended_until`). Nuevo `POST /courses/{courseId}/personal-keys/{function}/probe`: una inferencia real con mi key que, si anda, la reabre. Nuevo `GET /me/ai-consumption/credentials`: mis keys personales con su saldo y lo que gastaron en el período; lo ve solo su dueño.
+    Migraciones V186 (usos nuevos y un índice único por curso para cada uno) y V187 (`REPEATED_FAILURES`, `suspended_until`, `consecutive_failures` y `backoff_minutes` en `credential_economic_availability`).
 
     ## Cambios de la 4.22.1 (integración aditiva)
 
@@ -229,7 +236,7 @@ info:
     Inferencia para Desafíos Prácticos (Tema 05), acordada en el borrador 0.2.0: `POST /v1/courses/{course_cohort_id}/inferences`, `GET .../inferences/{inference_id}` y `POST .../inferences/{inference_id}/cancellation`. Solo el servicio `practical-challenge-service` con el scope `llm.inference.invoke` y `purpose: PRACTICAL_GRADER`. La operación se guarda antes de despachar (202, o 200 si el cuerpo es idéntico; otro cuerpo con el mismo `inference_id` da 422 `idempotency_key_reused`). `llm-service` no interpreta la salida: devuelve el texto exacto en `output.raw_text`, también con `schema_valid: false` y con `OUTPUT_TRUNCATED`; la única excepción es un solo bloque markdown con JSON válido, que va sin la envoltura (4.17.2). Todo está apagado salvo `llm.inference.practical.enabled=true` (apagado responde 404). Migraciones V176 (operaciones) y V177 (reservas de la bolsa propia y dominio `practical_grader` en `ai_call_log`).
 
     Key personal del docente ("Mis keys", alcance USER): se usa solo para lo que genera él y para el tutor de los alumnos, y se activa por curso.
-    Nuevo `GET /courses/{courseId}/personal-keys` y `PUT`/`DELETE /courses/{courseId}/personal-keys/{function}` (`generator` o `tutor`). El tutor es uno solo por curso: la última activación reemplaza a la anterior.
+    Nuevo `GET /courses/{courseId}/personal-keys` y `PUT`/`DELETE /courses/{courseId}/personal-keys/{function}` (`generator` o `tutor`; desde la 4.23.0 también los demás usos). El tutor es uno solo por curso: la última activación reemplaza a la anterior.
     Las funciones del curso (tutor, moderador, evaluador, embeddings) y las asignaciones globales responden 422 con un modelo de key personal. `GET /courses/{courseId}/model-deployments` deja de listar modelos de keys personales; `mine` queda deprecado y siempre en false.
     No es compatible hacia atrás en permisos: `PUT`/`DELETE /courses/{courseId}/model-assignments/{function}` y las escrituras de `/courses/{courseId}/provider-credentials/**` y `DELETE /courses/{courseId}/model-deployments/{id}` pasan a ser solo de un usuario ADMIN (el docente recibe 403; un servicio conserva su regla). Las lecturas no cambian.
     `POST /courses/{courseId}/ai-setup` queda deprecado: responde 422 sin hacer nada.
@@ -1063,28 +1070,36 @@ paths:
       responses: {'401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/personal-keys:
     get:
-      summary: '"Tu key en este curso": the caller''s generator activation and the course tutor activation'
-      description: 'Active human teacher of the course. The owner sees the model, the key name and the last failure of the key in the course (24 h); another teacher only sees whose tutor it is (owner_user_id), never key data.'
+      summary: '"Tu key en este curso": the caller''s generator activation and the activations of the course'
+      description: 'Active human teacher of the course. The owner sees the model, the key name and the last failure of the key in the course (24 h); another teacher only sees whose key it is (owner_user_id) and its status, never key data. status SUSPENDED means the platform cut the key (balance exhausted, or repeated failures until suspended_until); the system key is used meanwhile.'
       operationId: listCoursePersonalKeys
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       responses: {'200': {description: Activations visible to the caller, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyActivationPage'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/personal-keys/{function}:
     put:
-      summary: 'Activate a model of one of my personal keys for my generator or for the course tutor'
-      description: 'Only a human teacher, with a chat model of one of their own active keys. generator: only the requests of that teacher use it, and if the key fails the request fails with PERSONAL_KEY_FAILED (no fallback). tutor: the students of the course use it; one per course and the last activation replaces the previous one; needs write permission in the course; if the key fails the tutor goes on with the platform key. Neither counts against the course budget nor the platform caps; the tutor keeps a per-student cap equal to the student allocation.'
+      summary: 'Activate a model of one of my personal keys for my generator or for a function of the course'
+      description: 'Only a human teacher, with a chat model of one of their own active keys that is recommended for the function (any chat model where none is recommended; evaluator: only the same model as the active evaluator of the course). moderator, authoring, practical_grader, open_answer_grader, agent and evaluator work like the tutor: one per course, the last activation replaces the previous one, needs write permission in the course, and if the key fails or is suspended the call goes on with the platform key (evaluator: with the same model on the platform credential). The student cap applies to what students see, not to authoring. generator: only the requests of that teacher use it, and if the key fails the request fails with PERSONAL_KEY_FAILED (no fallback). tutor: the students of the course use it; one per course and the last activation replaces the previous one; needs write permission in the course; if the key fails the tutor goes on with the platform key. Neither counts against the course budget nor the platform caps; the tutor keeps a per-student cap equal to the student allocation.'
       operationId: activateCoursePersonalKey
       security: [{gatewayUser: []}]
-      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [generator, tutor]}}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [generator, tutor, moderator, authoring, practical_grader, open_answer_grader, agent, evaluator]}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyActivationInput'}}}}
-      responses: {'200': {description: The activation as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyActivation'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {description: 'Another function, a model that does not exist, is not of one of my keys, is not enabled or is not a chat model', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '503': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: The activation as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyActivation'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {description: 'Another function, a model that does not exist, is not of one of my keys, is not enabled, is not a chat model or is not a recommended one (LLM_DEPLOYMENT_KIND_MISMATCH with params.recommended)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '503': {$ref: '#/components/responses/Problem'}}
     delete:
       summary: 'Stop using a personal key: my generator, or the course tutor whoever activated it'
       description: 'Human teacher only. generator: removes the caller''s activation. tutor: any teacher with write permission in the course can remove it and the tutor goes back to the platform key.'
       operationId: deactivateCoursePersonalKey
       security: [{gatewayUser: []}]
-      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [generator, tutor]}}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [generator, tutor, moderator, authoring, practical_grader, open_answer_grader, agent, evaluator]}}]
       responses: {'204': {description: No activation left}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/personal-keys/{function}/probe:
+    post:
+      summary: 'Probar: a real inference with my personal key, which reopens it if it was suspended'
+      description: 'Only the teacher who activated the key, with write permission in the course for the shared functions. Sends a fixed message with the activated model. If it answers, the suspension (balance exhausted or repeated failures) is lifted, the failure count restarts and the reopening is audited. If the provider fails, its error is returned and the key stays as it was.'
+      operationId: probeCoursePersonalKey
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [generator, tutor, moderator, authoring, practical_grader, open_answer_grader, agent, evaluator]}}]
+      responses: {'200': {description: The activation as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyActivation'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/agent:
     get:
       summary: 'Whether the @agente answers the mentions of the course channel and the forums'
@@ -3495,6 +3510,15 @@ paths:
           "$ref": "#/components/responses/ConsumptionProblem"
         "503":
           "$ref": "#/components/responses/ConsumptionProblem"
+  /me/ai-consumption/credentials:
+    get:
+      tags: [AI consumption]
+      summary: My personal keys with their balance and what each one spent in the period
+      description: 'Human teacher only; each teacher sees only their own keys. Same items as GET /admin/consumption/credentials (balance does not depend on the period; period_spent_usd is what the key spent between from and to, in any course and function where it was activated).'
+      operationId: listMyAiCredentialFunds
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/ConsumptionFrom'}, {$ref: '#/components/parameters/ConsumptionTo'}, {name: include_non_ai, in: query, required: false, schema: {type: string, enum: ['true', 'false']}}]
+      responses: {'200': {description: One item per personal key of the caller, content: {application/json: {schema: {$ref: '#/components/schemas/CredentialFundsPage'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /me/ai-consumption:
     get:
       tags: ["AI consumption"]
@@ -8258,10 +8282,13 @@ components:
       type: object
       required: [function, owner_user_id, mine, status, updated_at]
       properties:
-        function: {type: string, enum: [generator, tutor]}
+        function: {type: string, enum: [generator, tutor, moderator, authoring, practical_grader, open_answer_grader, agent, evaluator]}
         owner_user_id: {type: string, format: uuid, description: Teacher who activated it}
         mine: {type: boolean}
-        status: {type: string, enum: [ACTIVE, UNAVAILABLE], description: 'UNAVAILABLE when the key or the model was disabled or removed; then the platform key is used'}
+        status: {type: string, enum: [ACTIVE, UNAVAILABLE, SUSPENDED], description: 'UNAVAILABLE when the key or the model was disabled or removed; SUSPENDED when the platform cut the key (see suspended_reason); then the platform key is used'}
+        suspended_reason: {type: string, nullable: true, enum: [PROVIDER_ECONOMIC_QUOTA, REPEATED_FAILURES], description: 'Why the key is suspended; only for its owner. PROVIDER_ECONOMIC_QUOTA is lifted by rotating the key or with Probar; REPEATED_FAILURES ends by itself at suspended_until or with Probar'}
+        suspended_at: {type: string, format: date-time, nullable: true, description: 'Only for its owner'}
+        suspended_until: {type: string, format: date-time, nullable: true, description: 'Only for REPEATED_FAILURES: 3 failures in a row cut the key 10 minutes, doubling up to 60; a success restarts the count'}
         model:
           type: object
           description: Only for its owner
