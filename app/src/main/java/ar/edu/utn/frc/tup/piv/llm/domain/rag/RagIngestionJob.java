@@ -35,7 +35,8 @@ public record RagIngestionJob(Identity identity, Source source, Progress progres
       String language,
       String sourceRef,
       String sourcePath,
-      String license) {
+      String license,
+      String resolvedRevision) {
 
     /** @param contentIdArg identidad del material
      * @param sourceTypeArg tipo de origen
@@ -52,7 +53,48 @@ public record RagIngestionJob(Identity identity, Source source, Progress progres
         Correlation correlationArg) {
       this(
           contentIdArg, sourceTypeArg, urlArg, transcriptUrlArg, versionArg, correlationArg,
-          null, null, null, null, null, null, null, null, null, null, null);
+          null, null, null, null, null, null, null, null, null, null, null, null);
+    }
+
+    /** Compatibilidad con los orígenes sin revisión resuelta.
+     * @param contentIdArg identidad del material
+     * @param sourceTypeArg tipo de origen
+     * @param urlArg fuente a descargar
+     * @param transcriptUrlArg transcripción de Cursos, o {@code null}
+     * @param versionArg versión del material
+     * @param correlationArg trazabilidad del trabajo
+     * @param objectRefArg referencia al objeto en storage
+     * @param contentHashArg hash del contenido declarado
+     * @param mediaTypeArg tipo MIME declarado
+     * @param fileNameArg nombre del archivo
+     * @param sizeBytesArg tamaño en bytes
+     * @param unitArg unidad pedagógica
+     * @param topicArg tema pedagógico
+     * @param languageArg idioma ISO 639-1
+     * @param sourceRefArg ref pedida al repositorio
+     * @param sourcePathArg subdirectorio pedido
+     * @param licenseArg licencia declarada */
+    public Source(
+        String contentIdArg,
+        SourceType sourceTypeArg,
+        String urlArg,
+        String transcriptUrlArg,
+        int versionArg,
+        Correlation correlationArg,
+        String objectRefArg,
+        String contentHashArg,
+        String mediaTypeArg,
+        String fileNameArg,
+        Long sizeBytesArg,
+        String unitArg,
+        String topicArg,
+        String languageArg,
+        String sourceRefArg,
+        String sourcePathArg,
+        String licenseArg) {
+      this(contentIdArg, sourceTypeArg, urlArg, transcriptUrlArg, versionArg, correlationArg,
+          objectRefArg, contentHashArg, mediaTypeArg, fileNameArg, sizeBytesArg, unitArg, topicArg,
+          languageArg, sourceRefArg, sourcePathArg, licenseArg, null);
     }
 
     /** @param revision revisión resuelta del repositorio, o {@code null}
@@ -61,7 +103,7 @@ public record RagIngestionJob(Identity identity, Source source, Progress progres
       return new Source(
           contentId, sourceType, url, transcriptUrl, version, correlation, objectRef, contentHash,
           mediaType, fileName, sizeBytes, unit, topic, language,
-          revision == null || revision.isBlank() ? sourceRef : revision, sourcePath, license);
+          sourceRef, sourcePath, license, revision);
     }
   }
 
@@ -135,6 +177,11 @@ public record RagIngestionJob(Identity identity, Source source, Progress progres
   /** @return licencia declarada del material, o {@code null} */
   public String license() {
     return source.license();
+  }
+
+  /** @return commit SHA resuelto al indexar, o {@code null} */
+  public String resolvedRevision() {
+    return source.resolvedRevision();
   }
 
   /** @return contexto de traza propagado al trabajo, o {@code null} */

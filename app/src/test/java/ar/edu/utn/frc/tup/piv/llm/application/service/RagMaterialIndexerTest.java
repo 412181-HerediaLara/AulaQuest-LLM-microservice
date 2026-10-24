@@ -121,10 +121,8 @@ class RagMaterialIndexerTest {
   }
 
   @Test
-  void reusingIdenticalContentUpdatesTheMaterialsUnitAndTopic() {
-    // Híbrido A+C: el hash evita re-vectorizar, pero la unidad/tema de la nueva
-    // subida quedan en el enlace del material, no en el archivo canónico si está
-    // compartido.
+  void reusingIdenticalContentDoesNotWriteUnitOrTopic() {
+    // Contrato 1.6.0: unit y topic quedaron deprecated y no se aplican al RAG.
     RagIngestionJob job = jobWithMetadata("Pradera.pdf", "Unidad I", "Pradera");
     byte[] bytes = "%PDF-1.7 mismo contenido".getBytes(StandardCharsets.UTF_8);
     String hash = sha256(bytes);
@@ -141,7 +139,7 @@ class RagMaterialIndexerTest {
             job.courseCohortId(),
             job.contentId(),
             alreadyIndexed.id(),
-            new MaterialMetadata("Pradera.pdf", "Unidad I", "Pradera"));
+            new MaterialMetadata("Pradera.pdf", null, null));
     verify(embeddings, never()).embedBatch(anyList(), any());
   }
 

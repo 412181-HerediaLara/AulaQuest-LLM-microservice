@@ -192,7 +192,7 @@ public class RagDocumentRepository
         source.objectRef(),
         source.unit(),
         source.topic(),
-        source.sourceRef(),
+        source.resolvedRevision() != null ? source.resolvedRevision() : source.sourceRef(),
         source.license());
     return document;
   }
