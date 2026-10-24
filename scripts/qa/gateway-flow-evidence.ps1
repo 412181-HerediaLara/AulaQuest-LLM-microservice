@@ -43,8 +43,10 @@ try {
     )
     $cases = @()
     $reportFiles = Get-ChildItem -Path . -Recurse -Filter 'TEST-*.xml' -File |
-        Where-Object { $_.FullName -match '[\\/]target[\\/](surefire|failsafe)-reports[\\/]'
-            -and $_.LastWriteTimeUtc -ge $GateStartedAt.UtcDateTime }
+        Where-Object {
+            ($_.FullName -match '[\\/]target[\\/](surefire|failsafe)-reports[\\/]') -and
+            ($_.LastWriteTimeUtc -ge $GateStartedAt.UtcDateTime)
+        }
     foreach ($file in $reportFiles) {
         [xml]$document = Get-Content -LiteralPath $file.FullName -Raw
         foreach ($test in $document.testsuite.testcase) {

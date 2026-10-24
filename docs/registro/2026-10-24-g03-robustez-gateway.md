@@ -26,7 +26,9 @@ su ejecución; una integración local con proveedor simulado no es una E2E inter
 | Primer gate integral | Falló en una expectativa de mensaje obsoleta | `ProviderErrorRedactionTest` esperaba el detalle genérico, mientras el handler preserva el rechazo seguro y específico; se actualizó el test y se eliminó un `code` duplicado del OpenAPI. |
 | Segundo gate integral | Falló en un fixture de atribución | `AiCallAttributionPropagationTest` configuraba el generador global, pero la invocación con cohorte resuelve su asignación por curso; se completó el fixture y pasó focalmente. |
 | Tercer gate integral | Detectó dos regresiones de compatibilidad | `RequestIdAsyncApiContractTest` fijaba la versión anterior al `reason_code` aditivo (9.12.0). `EvaluatorOutputGuardTest` exigía dimensión y largo del solapamiento en el log; se conservaron como metadatos sanitizados, sin registrar contenido. Ambas pruebas pasaron focalmente. |
-| Gate definitivo del incremento | Verificar en la entrega del HEAD final | Los resultados se toman de los reportes Surefire/Failsafe, Checkstyle, PMD y JaCoCo de esa ejecución, no de este registro previo. |
+| Gate integral tras integrar `fd0b8a518` | Aprobado sobre el código corregido | `clean compile` y `clean verify -Dintegration=true`: 8.117 unitarias (11 omitidas), 1.680 IT (2 omitidas), sin fallos ni errores; PostgreSQL y Kafka Testcontainers ejecutados. Checkstyle y PMD: 0 violaciones. JaCoCo app: 96,13 % instrucciones, 95,90 % líneas, 85,73 % ramas; `jacoco:check@check` aprobado. |
+| Matriz ejecutada F01–F29 | 29 recorridos con escenarios seleccionados aprobados | `gateway-flow-evidence.ps1` leyó 1.233 XML de la tanda limpia; no equipara esas selecciones a cobertura exhaustiva ni a E2E interservicios. Las 13 omisiones se informan por separado. |
+| Gate definitivo del incremento | Confirmar contra el HEAD de entrega | Tras corregir el parser del script de evidencia se repetirá el gate para que corresponda al árbol definitivo; usar los reportes de esa última ejecución. |
 
 ## Concurrencia conocida al iniciar
 
