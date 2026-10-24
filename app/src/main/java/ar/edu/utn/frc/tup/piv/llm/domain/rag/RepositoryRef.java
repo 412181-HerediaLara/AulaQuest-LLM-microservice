@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.rag;
 
+import java.util.regex.Pattern;
+
 /** Referencia canónica a un repositorio de GitHub y, opcionalmente, a un
  * subdirectorio y a una revisión concreta.
  * @param owner propietario del repositorio
@@ -8,8 +10,13 @@ package ar.edu.utn.frc.tup.piv.llm.domain.rag;
  * @param path subdirectorio relativo a la raíz; vacío para el repo completo */
 public record RepositoryRef(String owner, String repo, String ref, String path) {
 
-  /** Constructor defensivo: owner, repo y ref son obligatorios y la ruta se
-   * normaliza sin barras iniciales ni finales.
+  /** Caracteres admitidos en owner y repo. */
+  private static final Pattern REPOSITORY_SEGMENT = Pattern.compile("^[A-Za-z0-9_.-]+$");
+
+  /** Caracteres admitidos en una revisión. */
+  private static final Pattern REF = Pattern.compile("^[A-Za-z0-9._/-]+$");
+
+  /** Constructor defensivo: valida segmentos y normaliza la ruta.
    * @param ownerParam propietario del repositorio
    * @param repoParam nombre del repositorio
    * @param refParam rama, tag o commit SHA
@@ -18,6 +25,13 @@ public record RepositoryRef(String owner, String repo, String ref, String path) 
     owner = requireText(owner, "owner");
     repo = requireText(repo, "repo");
     ref = requireText(ref, "ref");
+    if (!REPOSITORY_SEGMENT.matcher(owner).matches()
+        || !REPOSITORY_SEGMENT.matcher(repo).matches()) {
+      throw new IllegalArgumentException("owner o repo tienen caracteres inválidos");
+    }
+    if (!REF.matcher(ref).matches()) {
+      throw new IllegalArgumentException("ref tiene caracteres inválidos");
+    }
     path = normalizePath(path);
   }
 
@@ -42,7 +56,8 @@ public record RepositoryRef(String owner, String repo, String ref, String path) 
   }
 
   /** @param value ruta a normalizar
-   * @return la ruta sin barras iniciales ni finales, o cadena vacía */
+   * @return la ruta sin barras iniciales ni finales
+   * @throws IllegalArgumentException si la ruta escapa del repositorio */
   private static String normalizePath(String value) {
     if (value == null) {
       return "";
@@ -53,6 +68,9 @@ public record RepositoryRef(String owner, String repo, String ref, String path) 
     }
     while (trimmed.endsWith("/")) {
       trimmed = trimmed.substring(0, trimmed.length() - 1);
+    }
+    if (trimmed.contains("..") || trimmed.contains("\\")) {
+      throw new IllegalArgumentException("La ruta del repositorio no es válida");
     }
     return trimmed;
   }

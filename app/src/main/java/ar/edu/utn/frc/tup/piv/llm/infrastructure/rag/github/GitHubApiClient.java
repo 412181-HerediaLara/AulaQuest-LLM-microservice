@@ -75,7 +75,7 @@ final class GitHubApiClient {
       return ref.ref().toLowerCase(java.util.Locale.ROOT);
     }
     JsonNode commit =
-        get(REPOS_PATH + ref.owner() + "/" + ref.repo() + "/commits/" + ref.ref());
+        get(REPOS_PATH + ref.owner() + "/" + ref.repo() + "/commits/" + encode(ref.ref()));
     return commit.path("sha").asText();
   }
 
@@ -151,6 +151,12 @@ final class GitHubApiClient {
         ? TOO_MANY_REQUESTS : response.statusCode();
   }
 
+  /** @param value valor a codificar
+   * @return el valor URL-encoded con espacios como {@code %20} */
+  private static String encode(String value) {
+    return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20");
+  }
+
   /** @param path ruta a codificar por segmentos
    * @return la ruta con cada segmento URL-encoded */
   private static String encodePath(String path) {
@@ -159,7 +165,7 @@ final class GitHubApiClient {
       if (!encoded.isEmpty()) {
         encoded.append('/');
       }
-      encoded.append(URLEncoder.encode(segment, StandardCharsets.UTF_8).replace("+", "%20"));
+      encoded.append(encode(segment));
     }
     return encoded.toString();
   }
