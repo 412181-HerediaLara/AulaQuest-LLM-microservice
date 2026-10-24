@@ -20,6 +20,20 @@ class CalibrationMetricsServiceTest {
   private final UUID run = UUID.randomUUID();
 
   @Test
+  void showsTheCurrentPar14LimitInsteadOfThePersistedOne() throws Exception {
+    var par14 = new ar.edu.utn.frc.tup.piv.llm.application.parameter.Par14Thresholds();
+    par14.update(new com.fasterxml.jackson.databind.ObjectMapper().readTree("{\"average\":5,\"dimension\":7}"), 1);
+    var withPar14 = new CalibrationMetricsService(port, par14);
+    var metric = new DimensionMetric(run, UUID.randomUUID(), "AUTONOMY", BigDecimal.valueOf(90),
+        BigDecimal.valueOf(60), BigDecimal.valueOf(30), BigDecimal.TEN);
+    when(port.belongsToCourse(course, run)).thenReturn(true);
+    when(port.findDimensionsByRun(run)).thenReturn(List.of(metric));
+
+    assertThat(withPar14.findDimensions(course, run)).singleElement()
+        .extracting(DimensionMetric::threshold).isEqualTo(BigDecimal.valueOf(7));
+  }
+
+  @Test
   void returnsDimensionMetricsOfAnOwnedRun() {
     var metric = new DimensionMetric(run, UUID.randomUUID(), "AUTONOMY", BigDecimal.valueOf(90),
         BigDecimal.valueOf(60), BigDecimal.valueOf(30), BigDecimal.TEN);

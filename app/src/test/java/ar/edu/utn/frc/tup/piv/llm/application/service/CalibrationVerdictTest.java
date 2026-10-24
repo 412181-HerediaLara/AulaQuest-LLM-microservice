@@ -12,6 +12,16 @@ class CalibrationVerdictTest {
       new CalibrationVerdict.Worst(1, "PROGRESSION", 30);
 
   @Test
+  void theMessageQuotesTheThresholdsThatDecidedTheRun() {
+    var limits = new ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Thresholds(new BigDecimal("2.5"), 7);
+
+    String detail = CalibrationVerdict.explain("m", new BigDecimal("3"), 8, null, limits);
+
+    assertThat(detail).contains("(máximo 2.5)").contains("(máximo 7)");
+    assertThat(CalibrationVerdict.explain("m", new BigDecimal("2"), 7, null, limits)).isNull();
+  }
+
+  @Test
   void passingRunNeedsNoExplanation() {
     assertThat(CalibrationVerdict.explain("gpt-4o", new BigDecimal("5.0000"), 10, null)).isNull();
   }

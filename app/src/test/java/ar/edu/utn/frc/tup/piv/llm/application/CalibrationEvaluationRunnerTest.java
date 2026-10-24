@@ -9,6 +9,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.Par14Thresholds;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationCaseResultPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunProgressPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EffectiveRubricConfigurationPort;
@@ -38,6 +39,7 @@ import org.junit.jupiter.api.Test;
  */
 class CalibrationEvaluationRunnerTest {
   private final ObjectMapper mapper = new ObjectMapper();
+  private final Par14Thresholds limits = new Par14Thresholds();
   private final UUID runId = UUID.randomUUID();
   private final UUID rubricVersionId = UUID.randomUUID();
   private final UUID goldenSetVersionId = UUID.randomUUID();
@@ -80,6 +82,34 @@ class CalibrationEvaluationRunnerTest {
 
     verify(workflow).finish(runId, true);
     verify(caseResults).record(any());
+  }
+
+  @Test
+  void aStricterPar14MakesTheSameCloseRunFail() throws Exception {
+    limits.update(mapper.readTree("{\"average\":0.5,\"dimension\":0}"), 1);
+    var models = mock(ModelInvocationService.class);
+    when(models.invokeEvaluator(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any(EvaluatorInvocationOptions.class)))
+        .thenAnswer(invocation -> new ModelInvocationResult(
+            structuredScores(71, invocation.<EvaluatorInvocationOptions>getArgument(4).expectedProfileHash()), "fake", "fake-evaluator-v1"));
+    var workflow = mock(CalibrationWorkflowService.class);
+
+    runnerWith(mock(CalibrationCaseResultPort.class), models, workflow, humanScoresAllSeventy()).run(runId);
+
+    verify(workflow).finish(runId, false);
+  }
+
+  @Test
+  void aLooserPar14MakesTheSameFarRunPass() throws Exception {
+    limits.update(mapper.readTree("{\"average\":100,\"dimension\":100}"), 1);
+    var models = mock(ModelInvocationService.class);
+    when(models.invokeEvaluator(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any(EvaluatorInvocationOptions.class)))
+        .thenAnswer(invocation -> new ModelInvocationResult(
+            structuredScores(10, invocation.<EvaluatorInvocationOptions>getArgument(4).expectedProfileHash()), "fake", "fake-evaluator-v1"));
+    var workflow = mock(CalibrationWorkflowService.class);
+
+    runnerWith(mock(CalibrationCaseResultPort.class), models, workflow, humanScoresAllSeventy()).run(runId);
+
+    verify(workflow).finish(runId, true);
   }
 
   @Test
@@ -186,7 +216,8 @@ class CalibrationEvaluationRunnerTest {
         models,
         workflow,
         mapper,
-        1000);
+        1000,
+        limits);
   }
 
   private String humanScoresAllSeventy() {

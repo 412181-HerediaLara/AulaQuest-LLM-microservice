@@ -133,7 +133,10 @@ channels:
       Dominio Administración (Tema 12). Consumido por llm-service: los valores de los parámetros `t07.*` que
       Backoffice fija (PARAMETER_DEFINITION_CREATED y GLOBAL_CONFIGURATION_CHANGED), con el grupo propio
       `tema-07-llm-service-parameter-group`. Filtra por event_type, ignora el resto y las claves que no declaró, y
-      descarta con aviso un mensaje roto sin frenar la partición. Propuesto: cambio de modelo (MODEL_CHANGED).
+      descarta con aviso un mensaje roto sin frenar la partición. También lee PAR-14 (`param_key: PAR-14`,
+      `value: {average, dimension}`): el MAE máximo y el mayor error individual con los que aprueba una
+      calibración; sin valor válido rigen 5 y 10 y queda un aviso en el log. Propuesto: cambio de modelo
+      (MODEL_CHANGED).
     messages:
       modelChanged: { $ref: '#/components/messages/ModelChanged' }
       parameterDefinitionCreated: { $ref: '#/components/messages/ParameterValueEvent' }
@@ -1297,7 +1300,10 @@ components:
 #   `tema-07-llm-service-parameter-group`. Los topics se configuran con `llm.parameters.events-topic` y
 #   `llm.parameters.administration-topic`. La forma del payload de la declaración es propuesta a Backoffice;
 #   las dos claves iniciales (tope de mensajes por desafío y consultas diarias del tutor) están READY: el código ya lee el valor publicado. Aditivo: no
-#   toca eventos existentes ni el envelope. `MODEL_CHANGED` sigue propuesto.
+#   toca eventos existentes ni el envelope. `MODEL_CHANGED` sigue propuesto. Además (#291) la calibración
+#   deja de usar 5 y 10 fijos: lee PAR-14 (`average`, `dimension`) del mismo evento
+#   `GLOBAL_CONFIGURATION_CHANGED` de `administration.events`; el `failure_code` sigue siendo
+#   `PAR14_NOT_MET`.
 # - **v9.11.1 (2026-10-23):** corrección del contrato de la v9.11.0: se acotan `context_id` y
 #   `message_id` a 128 caracteres y `sender_role` a 32 (los anchos de `agent_mentions`), y
 #   `recent_messages` debe ser un array. Un payload fuera de tope va a `event_dead_letter` en vez

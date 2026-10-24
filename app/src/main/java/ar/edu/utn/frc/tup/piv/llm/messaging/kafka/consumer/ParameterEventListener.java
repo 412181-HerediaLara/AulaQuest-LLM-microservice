@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
 
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.Par14Thresholds;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.ParameterCache;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -32,14 +33,19 @@ public class ParameterEventListener {
 
   /** Valores vigentes de los parámetros. */
   private final ParameterCache cache;
+  /** Umbrales de calibración (PAR-14). */
+  private final Par14Thresholds par14;
   /** Parser del envelope. */
   private final ObjectMapper mapper;
 
   /** @param cacheParam caché de valores
+   * @param par14Param umbrales de calibración (PAR-14)
    * @param mapperParam parser del envelope */
   public ParameterEventListener(ParameterCache cacheParam,
+      Par14Thresholds par14Param,
       ObjectMapper mapperParam) {
     cache = cacheParam;
+    par14 = par14Param;
     mapper = mapperParam;
   }
 
@@ -61,7 +67,10 @@ public class ParameterEventListener {
         return;
       }
       String key = payload.get("param_key").asText();
-      if (!cache.update(key, value.asText(), payload.get("version").asLong())) {
+      long version = payload.get("version").asLong();
+      if (Par14Thresholds.KEY.equals(key)) {
+        par14.update(value, version);
+      } else if (!cache.update(key, value.asText(), version)) {
         LOG.debug("Parámetro ignorado (ajeno o versión vieja) [{}]", key);
       }
     } catch (Exception malformed) {
