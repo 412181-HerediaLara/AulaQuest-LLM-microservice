@@ -254,12 +254,15 @@ final class RagVisualIndexer {
 
   /** @param startNanos instante de inicio del OCR del documento
    * @return el presupuesto restante, o {@code null} si el OCR no tiene tope */
-  private Duration remainingOcrBudget(long startNanos) {
+  Duration remainingOcrBudget(long startNanos) {
     if (maxOcrNanos <= 0) {
       return null;
     }
     long remaining = maxOcrNanos - (System.nanoTime() - startNanos);
-    return remaining <= 0 ? Duration.ZERO : Duration.ofNanos(remaining);
+    // Nunca ZERO: `OcrBudget` interpreta ZERO explícito como "sin tope", así que
+    // devolverlo al agotarse habilitaría una llamada sin plazo justo cuando el
+    // presupuesto ya no alcanza. Con 1 ns el OCR vence de inmediato.
+    return remaining <= 0 ? Duration.ofNanos(1) : Duration.ofNanos(remaining);
   }
 
   /** @param elapsedNanos tiempo transcurrido del OCR en el documento

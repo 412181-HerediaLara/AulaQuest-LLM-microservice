@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.infrastructure.rag.github;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidDocumentSourceException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MarkdownExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryFile;
@@ -112,7 +113,10 @@ public final class GitHubRepositoryExtractionAdapter implements RepositoryExtrac
       RepositoryFileSelector.Candidate candidate, byte[] bytes, String commit, int offset) {
     try {
       return Optional.of(decode(candidate, bytes, commit, offset));
-    } catch (IOException unreadable) {
+    } catch (IOException | InvalidDocumentSourceException unreadable) {
+      // El extractor de producción rechaza un archivo cifrado, de un tipo no
+      // permitido o que supera su límite con InvalidDocumentSourceException, no
+      // con IOException. En ambos casos se excluye el archivo, no el snapshot.
       return Optional.empty();
     }
   }

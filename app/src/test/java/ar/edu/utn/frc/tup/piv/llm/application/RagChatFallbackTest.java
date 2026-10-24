@@ -25,6 +25,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.LexicalSearchPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
@@ -164,6 +165,20 @@ class RagChatFallbackTest {
     assertThat(response.fuentes()).hasSize(2);
     verify(models, never())
         .invokeWithActor(any(), anyString(), anyString(), any(), nullable(CallerIdentity.class));
+  }
+
+  @Test
+  void anOpenBreakerOnEmbeddingsFallsBackToLexical() {
+    when(embeddings.embed(anyString(), any()))
+        .thenThrow(new ProviderUnavailableException("circuit breaker abierto"));
+    when(lexicalSearch.searchTopK(any(), anyList(), anyString(), anyInt()))
+        .thenReturn(List.of(chunk("evidencia léxica uno", 0.80), chunk("evidencia léxica dos", 0.60)));
+
+    var response = ask("¿cómo se balancea un árbol AVL?");
+
+    assertThat(response.estado()).isEqualTo("OK");
+    assertThat(response.tokensGastados()).isZero();
+    assertThat(response.respuesta()).contains("evidencia léxica uno");
   }
 
   @Test

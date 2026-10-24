@@ -102,6 +102,38 @@ class RagIngestionServiceTest {
   }
 
   @Test
+  void aFileNameLongerThanTheColumnIsTruncatedBeforePersisting() throws Exception {
+    String pageText =
+        "Contenido de la página uno, con longitud suficiente (más de 100 caracteres) para "
+            + "que TextChunker no descarte el fragmento por ser demasiado corto.";
+    DocumentExtractionPort extractor = mock(DocumentExtractionPort.class);
+    when(extractor.extractTextWithPages(any()))
+        .thenReturn(new ExtractedDocument(1, List.of(new ExtractedPage(1, pageText)), pageText));
+    DiagramDetectionPort diagrams = mock(DiagramDetectionPort.class);
+    when(diagrams.detectImages(any())).thenReturn(List.of());
+    VectorStorePort vectorStore = mock(VectorStorePort.class);
+    RagDocumentRepository documents = mock(RagDocumentRepository.class);
+    when(documents.save(any(), any())).thenAnswer(invocation -> invocation.getArgument(0));
+    EmbeddingInvocationService embeddings = mock(EmbeddingInvocationService.class);
+    when(embeddings.embedBatch(anyList(), any()))
+        .thenReturn(List.of(new EmbeddingResult(new float[768], "fake", "fake-embedding-768")));
+    RagIngestionService service =
+        buildService(extractor, diagrams, vectorStore, documents, embeddings);
+
+    RagDocument result =
+        service.upload(
+            UUID.randomUUID(),
+            "x".repeat(300) + ".pdf",
+            fakePdf("contenido pdf simulado"),
+            UUID.randomUUID(),
+            actor);
+
+    // La columna es VARCHAR(255): un nombre más largo no puede llegar a la
+    // escritura ni al hash de idempotencia.
+    assertThat(result.fileName()).hasSize(255);
+  }
+
+  @Test
   void uploadPersistsTheDocumentBeforeIndexingItsChunks() throws Exception {
     String pageText =
         "Contenido de la página uno, con longitud suficiente (más de 100 caracteres) para "

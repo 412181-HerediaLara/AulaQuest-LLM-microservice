@@ -263,4 +263,15 @@ class RagVisualIndexerTest {
 
     assertThat(indexer.budgetExhausted(Long.MAX_VALUE)).isFalse();
   }
+
+  @Test
+  void anExhaustedBudgetIsNeverReportedAsUnlimited() {
+    RagVisualIndexer indexer = indexer(mock(OcrPort.class), 200, Duration.ofMillis(50));
+
+    // El OCR empezó hace 10 s: el presupuesto restante es negativo. Debe salir
+    // un plazo mínimo positivo, nunca ZERO (que OcrBudget lee como "sin tope").
+    Duration remaining = indexer.remainingOcrBudget(System.nanoTime() - Duration.ofSeconds(10).toNanos());
+
+    assertThat(remaining).isNotNull().isPositive();
+  }
 }

@@ -1,7 +1,5 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
-import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagChatAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagChatDocumentQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
@@ -37,7 +35,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -84,8 +81,6 @@ public class RagChatService {
   private static final int CITATION_SNIPPET_LENGTH = 180;
   /** Caracteres estimados por token, para el cálculo de tokens gastados. */
   private static final int ESTIMATED_CHARS_PER_TOKEN = 4;
-  /** Cantidad de mensajes recientes incluidos como historial en el prompt. */
-  private static final int HISTORY_WINDOW = 4;
 
   /** Invocación al modelo tutor, vía AI Gateway. */
   private final ModelInvocationService models;
@@ -126,6 +121,8 @@ public class RagChatService {
   private CourseAiGuard guard;
   /** Identidad, replay y admisión opt-in. */
   private final RagChatInvocation invocation;
+  /** Resolución de la conversación del alumno y su historial. */
+  private final RagChatConversations conversationRegistry;
 
   /** @param embeddings vectorización de la pregunta del alumno
    * @param vectorStore almacén vectorial de búsqueda por similitud
@@ -231,6 +228,8 @@ public class RagChatService {
             this.metrics);
     this.modalitySelector = retrieval.modalitySelector();
     this.review = new RagAnswerReview(bookkeeping.metrics());
+    this.conversationRegistry =
+        new RagChatConversations(this.conversations, this.messages, this.documents);
     this.modelTimeout = Duration.ofMillis(timeouts.modelTimeoutMs());
     this.embeddingTimeout = Duration.ofMillis(timeouts.embeddingTimeoutMs());
     this.systemPromptTemplate = RagChatSupport.readPrompt("system-v2.txt");
@@ -309,21 +308,14 @@ public class RagChatService {
           new Sources(List.of(), request.conversacionId()));
     }
 
+    Answering answering = new Answering(request, actor, authorizedDocIds, docKey);
     var cached = invocation.enabled(request) ? Optional.<Response>empty()
         : guardrail.getCachedResponse(docKey, request.pregunta());
     if (cached.isPresent()) {
-      Response hit = cached.get();
-      return new Response(
-          new Answer(
-              hit.respuesta(),
-              hit.estado(),
-              "Respuesta servida desde caché en memoria (0 tokens gastados)."),
-          new Usage(0, true, hit.rolTutor()),
-          new Sources(hit.fuentes(), hit.conversacionId()));
+      return fromCache(cached.get(), answering);
     }
 
     SupportPolicy policy = supportPolicies.current();
-    Answering answering = new Answering(request, actor, authorizedDocIds, docKey);
 
     // Curso sin IA: búsqueda con el embedding local y síntesis extractiva (0 tokens).
     if (!courseHasAi) {
@@ -348,6 +340,25 @@ public class RagChatService {
         () -> respondWithAi(answering, policy));
   }
 
+  /** Hit de caché (#679): texto y citas, con la conversación del alumno.
+   * @param hit respuesta cacheada
+   * @param answering consulta autorizada del alumno
+   * @return la respuesta con la conversación del consultante */
+  private Response fromCache(Response hit, Answering answering) {
+    var request = answering.request();
+    Conversation conversation =
+        conversationRegistry.resolve(request, answering.authorizedDocIds());
+    messages.save(Message.de(conversation.id(), Message.ROL_ALUMNO, request.pregunta()));
+    messages.save(Message.de(conversation.id(), Message.ROL_TUTOR, hit.respuesta()));
+    return new Response(
+        new Answer(
+            hit.respuesta(),
+            hit.estado(),
+            "Respuesta servida desde caché en memoria (0 tokens gastados)."),
+        new Usage(0, true, hit.rolTutor()),
+        new Sources(hit.fuentes(), conversation.id()));
+  }
+
   private Response respondWithAi(Answering answering, SupportPolicy policy) {
     var request = answering.request();
     var actor = answering.actor();
@@ -358,11 +369,15 @@ public class RagChatService {
       queryEmbedding = AiCallScope.with(
           RagChatInvocation.attribution(request.courseCohortId()),
           () -> embeddings.embed(request.pregunta(), embeddingTimeout));
-    } catch (EmbeddingTimeoutException | InvalidEmbeddingException | ProviderException exception) {
+    } catch (EmbeddingTimeoutException
+        | InvalidEmbeddingException
+        | ProviderUnavailableException
+        | ProviderException exception) {
       // LLM-EP09-H10 (T12): ante un fallo del proveedor de embeddings se reintenta
       // por el camino léxico si el fallback está habilitado (mismo contrato).
-      // ProviderException incluido: una caída del proveedor (incluido onnx-local)
-      // degrada a léxico; nunca se responde 503 por los embeddings.
+      // ProviderException y ProviderUnavailableException incluidos: una caída del
+      // proveedor (breaker abierto, onnx-local caído) degrada a léxico; nunca se
+      // responde 503 por los embeddings.
       if (modalitySelector.fallbackEnabled()) {
         LOG.warn(
             "Chat RAG degradado a recuperación léxica (embeddings no disponibles)"
@@ -480,8 +495,8 @@ public class RagChatService {
     List<SourceCitation> fuentes =
         RagCitationFactory.build(citationChunks, CITATION_SNIPPET_LENGTH);
 
-    Conversation conversation = resolveConversation(request, authorizedDocIds);
-    List<Message> historicoReciente = recentHistory(conversation.id());
+    Conversation conversation = conversationRegistry.resolve(request, authorizedDocIds);
+    List<Message> historicoReciente = conversationRegistry.recentHistory(conversation.id());
     messages.save(Message.de(conversation.id(), Message.ROL_ALUMNO, request.pregunta()));
 
     String systemPrompt =
@@ -569,7 +584,7 @@ public class RagChatService {
     List<SourceCitation> fuentes =
         RagCitationFactory.build(citationChunks, CITATION_SNIPPET_LENGTH);
 
-    Conversation conversation = resolveConversation(request, authorizedDocIds);
+    Conversation conversation = conversationRegistry.resolve(request, authorizedDocIds);
     messages.save(Message.de(conversation.id(), Message.ROL_ALUMNO, request.pregunta()));
 
     String respuestaTexto = ExtractiveAnswerSynthesizer.synthesize(evidence);
@@ -659,41 +674,6 @@ public class RagChatService {
                 insufficient.supportingChunks(), insufficient.requiredChunks())),
         new Usage(0, false, DEFAULT_TUTOR_ROLE),
         new Sources(List.of(), request.conversacionId()));
-  }
-
-  private Conversation resolveConversation(Request request, List<UUID> docIds) {
-    if (request.conversacionId() != null) {
-      Optional<Conversation> existing = conversations.findById(request.conversacionId());
-      if (existing.isPresent()) {
-        Conversation conversation = existing.get();
-        // Aislamiento entre cohortes: reutilizar una conversación de otro curso filtraria
-        // historial de otra cohorte al prompt del tutor.
-        if (!request.courseCohortId().equals(conversation.courseCohortId())) {
-          throw new CodedException(
-              CatalogCodes.LLM_CONVERSATION_COURSE_MISMATCH,
-              "La conversación no pertenece a este curso",
-              Map.of("courseId", String.valueOf(request.courseCohortId())));
-        }
-        return conversation;
-      }
-    }
-    return conversations.save(nuevaConversacion(request, docIds));
-  }
-
-  private Conversation nuevaConversacion(Request request, List<UUID> docIds) {
-    String titulo =
-        docIds.size() == 1
-            ? documents
-                .findById(docIds.get(0))
-                .map(d -> "Tutoría: " + d.fileName())
-                .orElse("Tutoría RAG")
-            : "Tutoría Multi-Fuente (" + docIds.size() + " fuentes)";
-    return Conversation.nueva(request.courseCohortId(), request.learnerId(), null, titulo);
-  }
-
-  private List<Message> recentHistory(UUID conversationId) {
-    List<Message> all = messages.findByConversationId(conversationId);
-    return all.subList(Math.max(0, all.size() - HISTORY_WINDOW), all.size());
   }
 
   /** Espejo de `RagChatRequest` del contrato v1.

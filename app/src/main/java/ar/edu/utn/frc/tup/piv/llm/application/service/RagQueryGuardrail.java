@@ -186,6 +186,7 @@ public class RagQueryGuardrail {
 
     String key = sessionKey != null ? sessionKey : "default_user";
     Instant now = Instant.now();
+    pruneSessions(now);
     Instant lastTime = lastRequestTimes.get(key);
     if (lastTime != null && now.toEpochMilli() - lastTime.toEpochMilli() < COOLDOWN_MS) {
       return ValidationResult.blocked(
@@ -213,6 +214,19 @@ public class RagQueryGuardrail {
     }
 
     return ValidationResult.ok();
+  }
+
+  /** Descarta las marcas de sesión que ya salieron de la ventana de cooldown.
+   * Sin esta poda el mapa acumularía una entrada por alumno para siempre; con
+   * ella queda acotado a las sesiones activas en la ventana.
+   * @param now instante de la consulta en curso */
+  void pruneSessions(Instant now) {
+    lastRequestTimes.values().removeIf(last -> now.toEpochMilli() - last.toEpochMilli() >= COOLDOWN_MS);
+  }
+
+  /** @return cantidad de sesiones con marca vigente; solo para pruebas */
+  int trackedSessions() {
+    return lastRequestTimes.size();
   }
 
   /** @param cacheKey clave de fuentes autorizadas (curso + documentos)

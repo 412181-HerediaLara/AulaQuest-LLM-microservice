@@ -38,9 +38,10 @@ final class LocalProviderCall {
     }
   }
 
-  // La clave llega del despliegue y no siempre con el case canonical. Igual
-  // criterio que ProviderRegistry: sin normalizar, "ONNX-LOCAL" consumiría el
-  // tope diario de una llamada que no cuesta nada.
+  // La clave llega del despliegue y no siempre con el case canonical. Más
+  // tolerante que ProviderRegistry (que valida antes de normalizar): acá no se
+  // rechaza una variante, se la exime igual. Sin esto, "ONNX-LOCAL" consumiría
+  // el tope diario de una llamada que no cuesta nada.
   /** @param provider clave del proveedor resuelta por el Gateway
    * @return {@code true} si la llamada corre en proceso */
   private static boolean isInProcess(String provider) {

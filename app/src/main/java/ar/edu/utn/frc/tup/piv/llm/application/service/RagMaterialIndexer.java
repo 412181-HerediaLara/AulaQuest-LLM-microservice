@@ -484,17 +484,21 @@ public class RagMaterialIndexer {
    * @return nombre visible, acotado al largo de la columna */
   private String materialName(RagIngestionJob.Source source, String contentId) {
     if (source.fileName() != null && !source.fileName().isBlank()) {
-      return truncate(source.fileName());
+      return truncateFileName(source.fileName());
     }
     String base =
         source.url() != null && !source.url().isBlank() ? source.url() : "Material " + contentId;
     if (source.sourceType() == SourceType.VIDEO) {
       base = "Video " + base;
     }
-    return truncate(base);
+    return truncateFileName(base);
   }
 
-  private static String truncate(String name) {
+  /** Acota el nombre visible al largo de la columna ({@code VARCHAR(255)}).
+   * Compartido por la ingesta asíncrona y la subida sincrónica.
+   * @param name nombre propuesto
+   * @return el nombre, truncado si excede el largo de la columna */
+  static String truncateFileName(String name) {
     return name.length() > FILE_NAME_MAX_LENGTH
         ? name.substring(0, FILE_NAME_MAX_LENGTH)
         : name;

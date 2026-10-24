@@ -298,6 +298,11 @@ public class RagIngestionService {
 
     uploadValidator.validateContent(bytes, fileName);
 
+    // Se acota ANTES del hash y de la vectorización: la columna es VARCHAR(255),
+    // y persistir un nombre más largo fallaba con 500 después de pagar el
+    // proveedor. Mismo criterio que la ingesta asíncrona.
+    String materialName = RagMaterialIndexer.truncateFileName(fileName);
+
     UUID userId = actor != null ? actor.delegatedUserId() : null;
     AiCallAttribution attribution = new AiCallAttribution(AiCallDomain.RAG, courseCohortId, userId);
     AtomicReference<IOException> failure = new AtomicReference<>();
@@ -306,7 +311,7 @@ public class RagIngestionService {
             attribution,
             () -> {
               try {
-                return doUpload(courseCohortId, fileName, bytes, idempotencyKey, actor);
+                return doUpload(courseCohortId, materialName, bytes, idempotencyKey, actor);
               } catch (IOException e) {
                 failure.set(e);
                 return null;

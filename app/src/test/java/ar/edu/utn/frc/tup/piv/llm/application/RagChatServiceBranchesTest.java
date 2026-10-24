@@ -36,6 +36,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
@@ -156,6 +157,19 @@ class RagChatServiceBranchesTest {
     verify(messages, never()).save(any());
     verify(models, never())
         .invokeWithActor(any(), anyString(), anyString(), any(), nullable(CallerIdentity.class));
+  }
+
+  @Test
+  void anOpenBreakerOnEmbeddingsYieldsUnavailableWithoutFallback() {
+    UUID id = UUID.randomUUID();
+    activeDocs(doc(id, "a.pdf"));
+    when(embeddings.embed(anyString(), any()))
+        .thenThrow(new ProviderUnavailableException("circuit breaker abierto"));
+
+    var r = service.responder(req(List.of(id), UUID.randomUUID()), UUID.randomUUID(), actor());
+
+    assertThat(r.estado()).isEqualTo("UNAVAILABLE");
+    verify(messages, never()).save(any());
   }
 
   @Test
@@ -469,5 +483,28 @@ class RagChatServiceBranchesTest {
         ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk.nuevo(
                 UUID.randomUUID(), UUID.randomUUID(), "material.pdf", 1, 0, "contenido del material")
             .conSimilitud(0.9));
+  }
+
+  @Test
+  void aCachedAnswerKeepsEachStudentInTheirOwnConversation() {
+    UUID id = UUID.randomUUID();
+    activeDocs(doc(id, "a.pdf"));
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
+    when(models.invokeWithActor(any(), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
+        .thenReturn(new ModelInvocationResult("respuesta", "p", "m"));
+
+    // Mismo curso, mismas fuentes y misma pregunta; distinto alumno.
+    var primera = service.responder(req(List.of(id), null), UUID.randomUUID(), actor());
+    var segunda = service.responder(req(List.of(id), null), UUID.randomUUID(), actor());
+
+    assertThat(primera.cached()).isFalse();
+    // La segunda sí reutiliza el texto (0 tokens)…
+    assertThat(segunda.cached()).isTrue();
+    assertThat(segunda.tokensGastados()).isZero();
+    assertThat(segunda.respuesta()).isEqualTo(primera.respuesta());
+    // …pero nunca la conversación del primero.
+    assertThat(segunda.conversacionId()).isNotEqualTo(primera.conversacionId());
+    // Y el intercambio queda en la conversación del segundo (2 mensajes por consulta).
+    verify(messages, org.mockito.Mockito.times(4)).save(any(Message.class));
   }
 }
