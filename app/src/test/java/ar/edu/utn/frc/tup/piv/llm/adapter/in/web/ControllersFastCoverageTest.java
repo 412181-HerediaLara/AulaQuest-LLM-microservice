@@ -65,6 +65,8 @@ class ControllersFastCoverageTest {
   @MockBean private GatewayExecutor gatewayExecutor;
   @MockBean private CourseAiGuard courseAiGuard;
   @MockBean private IdempotentDraftCreation idempotentDrafts;
+  @MockBean
+  private ar.edu.utn.frc.tup.piv.llm.application.service.AiCredentialFundsService aiCredentialFundsService;
 
   @Test
   void testEndpoints() throws Exception {

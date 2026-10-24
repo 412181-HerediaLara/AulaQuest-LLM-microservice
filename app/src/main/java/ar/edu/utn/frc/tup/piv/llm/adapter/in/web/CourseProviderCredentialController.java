@@ -8,11 +8,17 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProviderCredentialAdminControll
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProviderCredentialAdminController.SecretStoreStatusResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProviderCredentialAdminController.UpdateCredential;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProviderCredentialController.ProviderPage;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.CredentialFundsItem;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.FundsChanges;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.KeyFundsResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.ProviderFundsRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.CredentialSummaryResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.ProviderDescriptorResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRegistry;
+import ar.edu.utn.frc.tup.piv.llm.application.service.AiCredentialFundsService.KeyAccess;
+import ar.edu.utn.frc.tup.piv.llm.application.service.AiCredentialFundsService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialService;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -29,6 +35,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
@@ -57,19 +64,25 @@ public class CourseProviderCredentialController {
   /** Protocolos instalados. */
   private final ProviderRegistry registry;
 
+  /** Saldo aproximado de cada key. */
+  private final AiCredentialFundsService funds;
+
   /** @param credentialsParam alta de credenciales
    * @param adminParam mantenimiento de credenciales
    * @param authorizationParam autorización base
    * @param coursesParam autorización de docente del curso
-   * @param registryParam protocolos instalados */
+   * @param registryParam protocolos instalados
+   * @param fundsParam saldo aproximado de cada key */
   public CourseProviderCredentialController(
       ProviderCredentialService credentialsParam, ProviderCredentialAdminService adminParam,
-      GoldenSetAuthorization authorizationParam, CourseAuthorization coursesParam, ProviderRegistry registryParam) {
+      GoldenSetAuthorization authorizationParam, CourseAuthorization coursesParam, ProviderRegistry registryParam,
+      AiCredentialFundsService fundsParam) {
     this.credentials = credentialsParam;
     this.admin = adminParam;
     this.authorization = authorizationParam;
     this.courses = coursesParam;
     this.registry = registryParam;
+    this.funds = fundsParam;
   }
 
   /** Paso 1 del alta de una clave del curso: el docente no puede leer la ruta
@@ -101,8 +114,9 @@ public class CourseProviderCredentialController {
   @GetMapping("/provider-credentials")
   public CourseCredentialPage list(@PathVariable UUID courseId) {
     courses.requireCourseManager(courseId, authorization::require);
+    Map<UUID, KeyFundsResponse> balances = KeyFundsResponse.byKey(funds.balances(KeyAccess.course(courseId), false));
     return new CourseCredentialPage(admin.cards(courseId).stream()
-        .map(card -> card(card.view(), card.models(), card.usages())).toList());
+        .map(card -> card(card.view(), card.models(), card.usages(), balances.get(card.view().id()))).toList());
   }
 
   /** @param courseId curso
@@ -117,7 +131,7 @@ public class CourseProviderCredentialController {
         request.configuration() == null ? Map.of() : request.configuration(),
         request.secrets() == null ? Map.of() : request.secrets(), courseId), actor.delegatedUserId());
     return new CredentialSummaryResponse(saved.id(), saved.providerKey(), saved.displayName(), saved.configuration(),
-        saved.mask(), saved.state(), saved.createdAt(), null, List.of(), List.of());
+        saved.mask(), saved.state(), saved.createdAt(), null, List.of(), List.of(), null);
   }
 
   /** @param courseId curso
@@ -154,7 +168,7 @@ public class CourseProviderCredentialController {
     var view = admin.update(courseId, id,
         new ProviderCredentialAdminService.CredentialEdit(request.displayName(), request.configuration()),
         actor.delegatedUserId());
-    return card(view, admin.models(id), admin.usages(id));
+    return card(view, admin.models(id), admin.usages(id), null);
   }
 
   /** @param courseId curso
@@ -167,7 +181,7 @@ public class CourseProviderCredentialController {
       @PathVariable UUID courseId, @PathVariable UUID id, @Valid @RequestBody RotateSecret request) {
     var actor = courses.requireCourseAiAdmin(courseId, authorization::require);
     var view = admin.rotate(courseId, id, request.secrets(), actor.delegatedUserId());
-    return card(view, admin.models(id), admin.usages(id));
+    return card(view, admin.models(id), admin.usages(id), null);
   }
 
   /** @param courseId curso
@@ -203,12 +217,45 @@ public class CourseProviderCredentialController {
   }
 
   static CredentialSummaryResponse card(ProviderCredentialAdminService.CredentialView view,
-      List<ProviderCredentialAdminService.RegisteredModel> models, List<ProviderCredentialAdminService.Usage> usages) {
+      List<ProviderCredentialAdminService.RegisteredModel> models, List<ProviderCredentialAdminService.Usage> usages,
+      KeyFundsResponse keyFunds) {
     return new CredentialSummaryResponse(view.id(), view.providerKey(), view.displayName(), view.configuration(),
         view.mask(), view.state(), view.createdAt(), view.rotatedAt(),
         models.stream().map(m -> new CredentialSummaryResponse.Model(m.id(), m.modelId(), m.kind())).toList(),
         usages.stream().map(u -> new CredentialSummaryResponse.Usage(
-            u.function(), u.role(), u.deploymentId(), u.modelId(), u.courseCohortId())).toList());
+            u.function(), u.role(), u.deploymentId(), u.modelId(), u.courseCohortId())).toList(),
+        keyFunds);
+  }
+
+  /** Corregir saldo: fija el saldo actual de una key del curso (2026-10-23).
+   * @param courseId curso
+   * @param id key del curso
+   * @param idempotencyKey UUID que identifica el pedido; obligatorio
+   * @param body saldo actual y motivo
+   * @return el saldo de la key tras la corrección */
+  @PutMapping("/provider-credentials/{id}/funds")
+  public CredentialFundsItem correctFunds(@PathVariable UUID courseId, @PathVariable UUID id,
+      @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
+      @RequestBody ProviderFundsRequest body) {
+    var actor = courses.requireCourseAiAdmin(courseId, authorization::require);
+    return CredentialFundsItem.from(
+        funds.correct(KeyAccess.course(courseId), id, FundsChanges.of(body, idempotencyKey), actor));
+  }
+
+  /** Agregar saldo: suma una recarga a una key del curso.
+   * @param courseId curso
+   * @param id key del curso
+   * @param idempotencyKey UUID que identifica el pedido; obligatorio
+   * @param body monto recargado y motivo
+   * @return el saldo de la key tras la recarga */
+  @PostMapping("/provider-credentials/{id}/funds/top-ups")
+  @ResponseStatus(HttpStatus.CREATED)
+  public CredentialFundsItem topUpFunds(@PathVariable UUID courseId, @PathVariable UUID id,
+      @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
+      @RequestBody ProviderFundsRequest body) {
+    var actor = courses.requireCourseAiAdmin(courseId, authorization::require);
+    return CredentialFundsItem.from(
+        funds.topUp(KeyAccess.course(courseId), id, FundsChanges.of(body, idempotencyKey), actor));
   }
 
   static ConnectionTestResponse response(ProviderCredentialAdminService.ConnectionResult result) {
