@@ -37,8 +37,8 @@ llm:
       api-key: ""
       base-url: ""
       model: ""
-    onnx-local:
-      enabled: false
+    # onnx-local is not overridden: the RAG embeds in process and the deployment decides it
+    # through LLM_ONNX_LOCAL_ENABLED (ADR-023), with no secret involved.
   generator:
     demo-material:
       path: ""
@@ -65,9 +65,8 @@ llm:
         api-key: ""
       llama-guard:
         enabled: false
-    fallback:
-      deterministic:
-        enabled: false
+    # The deterministic fallback is not overridden: it needs no provider or secret, and it is
+    # what decides when the AI is out of service or not assigned yet.
   kafka:
     enabled: ${LLM_KAFKA_ENABLED}
   demo:

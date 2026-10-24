@@ -36,7 +36,6 @@ key in Compose.
 | `LLM_USERS_BASE_URL` / `LLM_COURSES_BASE_URL` | The platform service URLs, normally through the Gateway | Resolves M2M tokens, memberships, and course permissions. |
 | `LLM_CHALLENGES_BASE_URL` | The owning service URL, when the real adapter is available | Kept explicit even while challenge enablement is disabled. |
 | `LLM_MODERATION_CONTEXTUAL_URL` / `LLM_MODERATION_OMNI_URL` | Approved moderation integration URLs | Required by the production configuration binding; keys still come from the approved secret path. |
-| `GROQ_BASE_URL` / `GROQ_MODEL` | Approved legacy moderation metadata | Non-secret adapter settings; they do not bootstrap a provider credential. |
 | `LLM_GENERATOR_JOBS_ENABLED` | An explicit `true`/`false` decision | Keeps generation startup behavior intentional. |
 | `KAFKA_BOOTSTRAP` / `LLM_KAFKA_ENABLED` | The broker endpoint and an explicit `true`/`false` decision | Makes event consumption/publication intentional in production. |
 

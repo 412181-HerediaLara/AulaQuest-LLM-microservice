@@ -60,6 +60,9 @@ class ProductionProfileConfigurationTest {
     assertThat(properties.getProperty("llm.provider.groq.model")).isEqualTo("");
     assertThat(properties.getProperty("llm.demo.institutional-calibration.enabled"))
         .isEqualTo("false");
+    // Operational switches without secrets stay with the deployment, not with the profile.
+    assertThat(properties.getProperty("llm.provider.onnx-local.enabled")).isNull();
+    assertThat(properties.getProperty("llm.moderation.fallback.deterministic.enabled")).isNull();
   }
 
   @Test

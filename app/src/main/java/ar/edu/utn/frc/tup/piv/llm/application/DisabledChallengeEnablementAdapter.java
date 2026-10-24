@@ -17,6 +17,11 @@ import org.springframework.stereotype.Component;
 @Profile({"default", "prod"})
 public final class DisabledChallengeEnablementAdapter implements ChallengeEnablementPort {
 
+  /** Creates the fail-closed adapter; only Spring instantiates it. */
+  DisabledChallengeEnablementAdapter() {
+    // Nothing to initialize: every call is rejected.
+  }
+
   /**
    * Rejects enablement without mutating local calibration assignments.
    *

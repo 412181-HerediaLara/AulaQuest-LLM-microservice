@@ -251,8 +251,6 @@ services:
       # Provider keys are stored in Vault; this legacy value remains empty unless
       # an approved migration explicitly supplies it.
       GROQ_API_KEY: ""
-      GROQ_BASE_URL: "${GROQ_BASE_URL:?Set GROQ_BASE_URL in .env}"
-      GROQ_MODEL: "${GROQ_MODEL:?Set GROQ_MODEL in .env}"
       LLM_MODERATION_CONTEXTUAL_API_KEY: ""
       LLM_MODERATION_LLAMA_GUARD_API_KEY: ""
       # JWKS a través del API Gateway (nunca a users-service directo)
