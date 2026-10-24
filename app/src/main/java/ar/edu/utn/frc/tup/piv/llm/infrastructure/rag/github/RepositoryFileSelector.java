@@ -47,13 +47,16 @@ final class RepositoryFileSelector {
       ".git", "node_modules", "dist", "build", "target", "vendor",
       "test", "tests", "__tests__", "spec");
 
+  /** Nombre del índice raíz. */
+  private static final String README = "README.md";
+
   /** Archivos de bloqueo de dependencias, sin valor para el material. */
   private static final Set<String> EXCLUDED_FILES = Set.of(
       "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "poetry.lock",
       "pipfile.lock", "go.sum", "cargo.lock");
 
   /** Orden de prioridad de la selección. */
-  private static final Comparator<Candidate> PRIORITY = Comparator
+  private static final Comparator<Candidate> ORDER = Comparator
       .comparingInt((Candidate candidate) -> priority(candidate.path()))
       .thenComparing(Candidate::path);
 
@@ -89,7 +92,7 @@ final class RepositoryFileSelector {
       }
       eligible.add(new Candidate(path, node.path("sha").asText(), mediaType(path), size));
     }
-    eligible.sort(PRIORITY);
+    eligible.sort(ORDER);
     List<Candidate> selected = new ArrayList<>();
     for (Candidate candidate : eligible) {
       if (selected.size() >= limits.maxFiles()) {
@@ -105,7 +108,7 @@ final class RepositoryFileSelector {
   /** @param path ruta del archivo
    * @return la prioridad de selección */
   private static int priority(String path) {
-    if ("README.md".equals(path)) {
+    if (README.equals(path)) {
       return 0;
     }
     return path.startsWith("docs/") ? 1 : 2;

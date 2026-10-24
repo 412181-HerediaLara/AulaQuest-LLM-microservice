@@ -38,7 +38,7 @@ final class RepositoryMaterialExtractor {
 
   /** @param job trabajo REPOSITORY reclamado
    * @return las páginas listas para indexar
-   * @throws MaterialRejectionException si el repositorio no tiene contenido indexable */
+   * @throws MaterialRejectionException si no hay contenido indexable */
   List<ExtractedPage> extract(RagIngestionJob job) {
     RepositorySnapshot snapshot = extraction.extract(
         job.url(), job.sourceRef(), job.sourcePath(), limits);

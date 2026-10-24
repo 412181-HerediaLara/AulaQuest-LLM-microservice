@@ -242,7 +242,8 @@ public class RagIngestionJobWorker {
    * @param downloads descargas de Cursos y del almacenamiento (FILE/VIDEO)
    * @param videoTranscript subtítulos del proveedor (VIDEO)
    * @param documents extractores de archivos (FILE)
-   * @param repository extractor de repositorios (REPOSITORY) */
+   * @param repository extractor de repositorios (REPOSITORY)
+   * @param repositoryLimits límites configurados del origen */
   public record Extractors(
       UrlExtractionPort urlExtraction,
       Downloads downloads,
