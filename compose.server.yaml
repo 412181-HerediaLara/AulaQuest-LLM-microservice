@@ -174,7 +174,7 @@ services:
       LLM_COURSES_SERVICE_TOKEN: "${LLM_COURSES_SERVICE_TOKEN:-}"
       # users-service vía Gateway: emisión del token M2M y directorio de destinatarios.
       LLM_USERS_BASE_URL: "${LLM_USERS_BASE_URL:-${GATEWAY_URL:-http://tpi-plataforma.tail767776.ts.net:8080}}"
-      # Agente @tupbot: con false cita todo el material del curso sin filtrar por secciones de Cursos.
+      # Agente @agente: con false cita todo el material del curso sin filtrar por secciones de Cursos.
       # Solo mientras Users no emita a llm-service los scopes course.sections.read y
       # course.restrictions.read (hoy los rechaza con 400 y el agente no cita nada).
       LLM_AGENT_PUBLIC_MATERIAL_FILTER: "${LLM_AGENT_PUBLIC_MATERIAL_FILTER:-true}"

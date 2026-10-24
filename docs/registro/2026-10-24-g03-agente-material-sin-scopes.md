@@ -1,6 +1,6 @@
 # El agente puede citar todo el material mientras Identity no otorgue los scopes de secciones
 
-Fecha: 2026-10-24. Épica «#345 · G03 Evaluador» / agente `@tupbot` (EP-13). Responsable: Constantino Picco.
+Fecha: 2026-10-24. Épica «#345 · G03 Evaluador» / agente `@agente` (EP-13). Responsable: Constantino Picco.
 Rama: `fix/agente-material-sin-scopes` (desde `develop` 0a5f8a362).
 
 ## Decisión anterior
@@ -16,7 +16,7 @@ Rama: `fix/agente-material-sin-scopes` (desde `develop` 0a5f8a362).
 
 ## Motivo
 
-El informe «Caminos con IA y sin IA» del 2026-10-24 marcó `FALLA` en la mención `@tupbot` con IA: responde «No
+El informe «Caminos con IA y sin IA» del 2026-10-24 marcó `FALLA` en la mención `@agente` con IA: responde «No
 encontré esto en el material» aunque el material lo tiene. Verificado en el server 2 el 2026-10-24 (solo lectura):
 
 1. Users rechaza el token: `POST /api/users/public/auth/token` con `scope=course.sections.read` responde 400
