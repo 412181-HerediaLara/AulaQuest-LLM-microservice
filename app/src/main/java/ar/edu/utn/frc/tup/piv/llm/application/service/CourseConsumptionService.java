@@ -5,9 +5,11 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.ConsumptionPoint;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ConsumptionTotals;
 import ar.edu.utn.frc.tup.piv.llm.application.model.DomainConsumption;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ProviderConsumption;
+import ar.edu.utn.frc.tup.piv.llm.application.model.StudentUsagePage;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseConsumptionQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.UserConsumptionAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CourseConsumptionQuery;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CourseStudentUsageQuery;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.Granularity;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
@@ -85,6 +87,21 @@ public final class CourseConsumptionService {
       start = granularity.next(start);
     }
     return List.copyOf(points);
+  }
+
+  /** @param query cohorte, período y página autorizados
+   * @param actor identidad confiable
+   * @return la página de alumnos con uso del tutor; lista vacía si no hubo */
+  public StudentUsagePage students(CourseStudentUsageQuery query, CallerIdentity actor) {
+    var details = mapper.createObjectNode().put("course_cohort_id", query.courseCohortId().toString())
+        .put("from", query.filter().from().toString()).put("to", query.filter().to().toString())
+        .put("include_non_ai", query.filter().includeNonAi())
+        .put("page", query.page()).put("size", query.size());
+    auditLog.record("consumption.course.students.queried", "ai-consumption-course", query.courseCohortId(),
+        actor, details.toString());
+    var rows = queries.students(query);
+    boolean hasMore = rows.size() > query.size();
+    return new StudentUsagePage(hasMore ? rows.subList(0, query.size()) : rows, hasMore);
   }
 
   private void audit(CourseConsumptionQuery query, CallerIdentity actor, String operation, Granularity granularity) {
