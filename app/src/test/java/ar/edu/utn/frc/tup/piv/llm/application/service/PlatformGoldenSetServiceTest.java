@@ -10,11 +10,11 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PlatformGoldenSetRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditRecordPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.PlatformGoldenSetPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseGoldenSetService.GoldenSetSizeException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseGoldenSetService.InvalidReferenceScoresException;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetVersion;
@@ -39,7 +39,7 @@ class PlatformGoldenSetServiceTest {
   private static final String FIVE =
       "{\"AUTONOMY\":80,\"CLARITY\":70,\"PROGRESSION\":60,\"COMPLIANCE\":90,\"EFFICIENCY\":50}";
 
-  private final PlatformGoldenSetRepository goldenSets = mock(PlatformGoldenSetRepository.class);
+  private final PlatformGoldenSetPort goldenSets = mock(PlatformGoldenSetPort.class);
   private final AuditRecordPort audit = mock(AuditRecordPort.class);
   private final CalibrationExpirationService expirations = mock(CalibrationExpirationService.class);
   private final PlatformGoldenSetService service =

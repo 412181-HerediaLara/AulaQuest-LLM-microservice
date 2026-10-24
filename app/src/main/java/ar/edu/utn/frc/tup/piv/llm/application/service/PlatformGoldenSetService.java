@@ -1,11 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PlatformGoldenSetRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditRecordPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.PlatformGoldenSetPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseGoldenSetService.GoldenSetSizeException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseGoldenSetService.InvalidReferenceScoresException;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetVersion;
@@ -45,7 +45,7 @@ public class PlatformGoldenSetService {
   /** Entidad auditada en las operaciones sobre un caso. */
   private static final String AUDIT_ENTITY_CASE = "golden-set-case";
   /** Golden sets de alcance plataforma. */
-  private final PlatformGoldenSetRepository goldenSets;
+  private final PlatformGoldenSetPort goldenSets;
   /** Auditoría; nula en tests. */
   private final AuditRecordPort audit;
   /** Vence las corridas institucionales al publicar otra versión; nulo en tests. */
@@ -55,7 +55,7 @@ public class PlatformGoldenSetService {
    * @param auditParam auditoría
    * @param expirationsParam expiración de calibraciones */
   @Autowired
-  public PlatformGoldenSetService(PlatformGoldenSetRepository goldenSetsParam,
+  public PlatformGoldenSetService(PlatformGoldenSetPort goldenSetsParam,
       AuditRecordPort auditParam, CalibrationExpirationService expirationsParam) {
     this.goldenSets = goldenSetsParam;
     this.audit = auditParam;
@@ -64,7 +64,7 @@ public class PlatformGoldenSetService {
 
   /** Sin auditoría ni expiración, para tests.
    * @param goldenSetsParam golden sets de alcance plataforma */
-  public PlatformGoldenSetService(PlatformGoldenSetRepository goldenSetsParam) {
+  public PlatformGoldenSetService(PlatformGoldenSetPort goldenSetsParam) {
     this(goldenSetsParam, null, null);
   }
 

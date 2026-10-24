@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.PlatformGoldenSetPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetVersion;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetView;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseInput;
@@ -17,7 +18,7 @@ import org.springframework.stereotype.Repository;
  * como base. Misma tabla y mismo ciclo que el de curso, sin curso dueño. Los
  * casos y el JSON se leen con los lectores del repositorio de curso. */
 @Repository
-public class PlatformGoldenSetRepository {
+public class PlatformGoldenSetRepository implements PlatformGoldenSetPort {
   /** Versión y familia vigentes de alcance plataforma. */
   private static final String PLATFORM_FAMILY =
       " f.scope = 'PLATFORM' and f.course_id is null and f.deleted_at is null"
@@ -55,6 +56,7 @@ public class PlatformGoldenSetRepository {
   }
 
   /** @return las versiones institucionales con sus casos, por nombre y versión */
+  @Override
   public List<CourseGoldenSetView> list() {
     return jdbc.query(
         VERSION_HEADER + PLATFORM_FAMILY + " order by f.name, v.version_no desc",
@@ -64,6 +66,7 @@ public class PlatformGoldenSetRepository {
   /** @param name nombre de la familia
    * @param actorId admin que la crea
    * @return el primer borrador de la familia nueva */
+  @Override
   public CourseGoldenSetVersion createDraft(String name, UUID actorId) {
     UUID familyId = UUID.randomUUID();
     UUID versionId = UUID.randomUUID();
@@ -80,6 +83,7 @@ public class PlatformGoldenSetRepository {
 
   /** @param versionId versión institucional
    * @return la versión con el detalle de sus casos, si existe */
+  @Override
   public Optional<GoldenSetDetail> findDetail(UUID versionId) {
     return jdbc.query(VERSION_HEADER + " v.id = ? and" + PLATFORM_FAMILY,
             (rs, row) -> new GoldenSetDetail(
@@ -98,6 +102,7 @@ public class PlatformGoldenSetRepository {
 
   /** @param versionId versión institucional
    * @return la cabecera de la versión, si existe */
+  @Override
   public Optional<CourseGoldenSetVersion> findVersion(UUID versionId) {
     return jdbc.query(VERSION_HEADER + " v.id = ? and" + PLATFORM_FAMILY,
             (rs, row) -> new CourseGoldenSetVersion(
@@ -113,6 +118,7 @@ public class PlatformGoldenSetRepository {
   /** @param versionId borrador institucional
    * @param input caso a agregar
    * @return el caso agregado, o vacío si la versión no es un borrador institucional */
+  @Override
   public Optional<GoldenSetCaseSummary> addDraftCase(UUID versionId, GoldenSetCaseInput input) {
     UUID id = UUID.randomUUID();
     int inserted = jdbc.update(
@@ -136,6 +142,7 @@ public class PlatformGoldenSetRepository {
    * @param caseId caso del borrador
    * @param input contenido nuevo del caso
    * @return el caso actualizado, o vacío si no está en un borrador institucional */
+  @Override
   public Optional<GoldenSetCaseSummary> updateDraftCase(
       UUID versionId, UUID caseId, GoldenSetCaseInput input) {
     int updated = jdbc.update(
@@ -157,6 +164,7 @@ public class PlatformGoldenSetRepository {
   /** @param versionId borrador institucional
    * @param caseId caso a quitar
    * @return si se quitó: el caso existe y su versión es un borrador institucional */
+  @Override
   public boolean deleteDraftCase(UUID versionId, UUID caseId) {
     return jdbc.update(
         "delete from llm.golden_set_cases c using llm.golden_set_versions v,"
@@ -167,6 +175,7 @@ public class PlatformGoldenSetRepository {
 
   /** @param versionId borrador institucional
    * @return si se publicó: existía y era un borrador institucional */
+  @Override
   public boolean publishDraft(UUID versionId) {
     return jdbc.update(
         "update llm.golden_set_versions v set state = 'PUBLISHED', published_at = now()"
@@ -179,6 +188,7 @@ public class PlatformGoldenSetRepository {
    * @param actorId admin que crea el borrador
    * @return el borrador nuevo con los casos copiados; vacío si la base no está
    *     publicada */
+  @Override
   public Optional<CourseGoldenSetVersion> createNextDraft(UUID publishedVersionId, UUID actorId) {
     List<UUID> family = jdbc.query(
         "select f.id from llm.golden_set_versions v join llm.golden_set_families f"
@@ -205,6 +215,7 @@ public class PlatformGoldenSetRepository {
    * @param versionId borrador a borrar
    * @param actorId admin que lo borra
    * @return si se borró */
+  @Override
   public boolean softDeleteUnusedDraft(UUID versionId, UUID actorId) {
     return jdbc.update(
         "update llm.golden_set_versions v set deleted_at = now(), deleted_by_user_id = ?"
