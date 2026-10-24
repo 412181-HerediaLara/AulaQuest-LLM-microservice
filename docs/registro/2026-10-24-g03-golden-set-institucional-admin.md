@@ -47,7 +47,7 @@ Rama: `feature/golden-set-institucional-admin` (desde `develop` 1f86f9165).
    `LLM_CANDIDATE_NOT_FOUND` con el motivo. Así una corrida aprobada siempre puede promover su modelo.
 
 Sin migración: las tablas `golden_set_families` (scope `PLATFORM`, `course_id` nulo), `golden_set_versions` y
-`golden_set_cases` ya existían. OpenAPI 4.19.0 (aditivo): las nueve rutas, el parámetro
+`golden_set_cases` ya existían. OpenAPI 4.20.0 (aditivo): las nueve rutas, el parámetro
 `InstitutionalGoldenSetVersionId`, el esquema `EvaluatorPromotion` y `InstitutionalRunDetail.evaluator_promotion`.
 Sin cambios en AsyncAPI ni dependencias nuevas.
 
@@ -71,5 +71,5 @@ Sin cambios en AsyncAPI ni dependencias nuevas.
 - IT con Postgres: `AdminGoldenSetControllerIT` (crear, 409 al publicar con dos casos y 400 con puntajes incompletos, publicar,
   409 al tocar una publicada, el perfil institucional la acepta, la versión siguiente copia los casos, un curso
   la ve como base, 403 para un docente), más `PlatformCalibrationIT`, `GoldenSetFlowIT`, `CredentialFlowIT` y
-  `AllEndpointsRequireIdentityIT` (inventario 314 → 323).
+  `AllEndpointsRequireIdentityIT` (inventario 319 → 328).
 - Gate de `AGENTS.md` §6.D: ver el PR.

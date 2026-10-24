@@ -41,7 +41,8 @@ class CourseControllersTest {
   private final CourseAuthorization courses = mock(CourseAuthorization.class);
   private final ProviderRegistry registry = mock(ProviderRegistry.class);
   private final CourseProviderCredentialController keys =
-      new CourseProviderCredentialController(credentials, admin, authorization, courses, registry);
+      new CourseProviderCredentialController(credentials, admin, authorization, courses, registry,
+          mock(ar.edu.utn.frc.tup.piv.llm.application.service.AiCredentialFundsService.class));
   private final CourseModelAssignmentController models =
       new CourseModelAssignmentController(assignments, authorization, courses);
 

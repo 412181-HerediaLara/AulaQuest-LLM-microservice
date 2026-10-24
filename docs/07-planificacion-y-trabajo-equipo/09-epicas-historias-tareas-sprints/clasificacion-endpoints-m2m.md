@@ -389,7 +389,7 @@ Estos controles locales no certifican la sanitización de headers del Gateway de
 ## 12. Adenda 2026-10-24 — Golden set institucional del admin
 
 Nueve rutas aditivas bajo `/api/llm/admin/golden-sets`, con la misma guarda que la calibración
-institucional. El inventario esperado de AllEndpointsRequireIdentityIT pasa de 314 a 323, con la
+institucional. El inventario esperado de AllEndpointsRequireIdentityIT pasa de 319 a 328 (319 tras el saldo por key), con la
 tolerancia de tres operaciones. Registro:
 [g03-golden-set-institucional-admin](../../registro/2026-10-24-g03-golden-set-institucional-admin.md).
 

@@ -98,7 +98,9 @@ class ApiKeyCustodyTest {
                 mock(ar.edu.utn.frc.tup.piv.llm.application.service
                     .ProviderCredentialAdminService.class)),
             auth,
-            mock(EvaluatorModelEvents.class));
+            mock(EvaluatorModelEvents.class),
+            ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor.disabled(),
+            mock(ar.edu.utn.frc.tup.piv.llm.application.service.AiCredentialFundsService.class));
 
     var response =
         controller.create(
