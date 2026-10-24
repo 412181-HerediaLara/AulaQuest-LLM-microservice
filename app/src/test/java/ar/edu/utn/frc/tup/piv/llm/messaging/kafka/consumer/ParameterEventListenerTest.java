@@ -1,0 +1,66 @@
+package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.ParameterCache;
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.ParameterCatalog;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+
+class ParameterEventListenerTest {
+  private static final String KEY = ParameterCatalog.CHAT_MAX_MESSAGES_PER_EXERCISE;
+  private final ParameterCache cache = new ParameterCache();
+  private final ParameterEventListener listener = new ParameterEventListener(cache, new ObjectMapper());
+
+  private static String event(String type, String payload) {
+    return "{\"event_type\":\"" + type + "\",\"payload\":" + payload + "}";
+  }
+
+  @Test
+  void aGlobalConfigurationChangeUpdatesTheValue() {
+    listener.onMessage(event("GLOBAL_CONFIGURATION_CHANGED", "{\"param_key\":\"" + KEY + "\",\"value\":20,\"version\":2}"));
+
+    assertThat(cache.integer(KEY)).isEqualTo(20);
+  }
+
+  @Test
+  void aDefinitionCreatedFallsBackToItsDefaultValue() {
+    listener.onMessage(event("PARAMETER_DEFINITION_CREATED",
+        "{\"param_key\":\"" + KEY + "\",\"default_value\":\"12\",\"version\":1}"));
+
+    assertThat(cache.integer(KEY)).isEqualTo(12);
+  }
+
+  @Test
+  void anOutOfOrderOlderVersionDoesNotOverwrite() {
+    listener.onMessage(event("GLOBAL_CONFIGURATION_CHANGED", "{\"param_key\":\"" + KEY + "\",\"value\":30,\"version\":5}"));
+    listener.onMessage(event("GLOBAL_CONFIGURATION_CHANGED", "{\"param_key\":\"" + KEY + "\",\"value\":8,\"version\":4}"));
+
+    assertThat(cache.integer(KEY)).isEqualTo(30);
+  }
+
+  @Test
+  void foreignEventsAndUnknownKeysAreIgnoredWithoutFailing() {
+    assertThatCode(() -> {
+      listener.onMessage(event("SOMETHING_ELSE", "{\"param_key\":\"" + KEY + "\",\"value\":99,\"version\":9}"));
+      listener.onMessage(event("GLOBAL_CONFIGURATION_CHANGED", "{\"param_key\":\"PAR-02\",\"value\":1,\"version\":1}"));
+      listener.onMessage(event("GLOBAL_CONFIGURATION_CHANGED", "{\"param_key\":\"t07.nope\",\"value\":1,\"version\":1}"));
+    }).doesNotThrowAnyException();
+
+    assertThat(cache.integer(KEY)).isEqualTo(15);
+  }
+
+  @Test
+  void brokenOrIncompleteMessagesAreDiscardedWithoutFailing() {
+    assertThatCode(() -> {
+      listener.onMessage("{not json");
+      listener.onMessage("");
+      listener.onMessage(event("GLOBAL_CONFIGURATION_CHANGED", "{\"value\":1,\"version\":1}"));
+      listener.onMessage(event("GLOBAL_CONFIGURATION_CHANGED", "{\"param_key\":\"" + KEY + "\",\"version\":1}"));
+      listener.onMessage(event("GLOBAL_CONFIGURATION_CHANGED", "{\"param_key\":\"" + KEY + "\",\"value\":1}"));
+    }).doesNotThrowAnyException();
+
+    assertThat(cache.integer(KEY)).isEqualTo(15);
+  }
+}
