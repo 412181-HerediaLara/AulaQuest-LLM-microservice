@@ -13,26 +13,4 @@ public record RepositorySnapshot(
     String canonicalUrl,
     String license,
     List<ExtractedPage> pages,
-    List<RepositoryFile> files) {
-
-  /** @param commitShaParam commit leído
-   * @param canonicalUrlParam URL canónica
-   * @param licenseParam licencia, o {@code null}
-   * @param pagesParam páginas extraídas
-   * @param filesParam archivos detectados */
-  public RepositorySnapshot(
-      String commitSha,
-      String canonicalUrl,
-      String license,
-      List<ExtractedPage> pages,
-      List<RepositoryFile> files) {
-    if (commitSha == null || commitSha.isBlank()) {
-      throw new IllegalArgumentException("La revisión del repositorio es obligatoria");
-    }
-    this.commitSha = commitSha;
-    this.canonicalUrl = canonicalUrl;
-    this.license = license;
-    this.pages = pages == null ? List.of() : List.copyOf(pages);
-    this.files = files == null ? List.of() : List.copyOf(files);
-  }
-}
+    List<RepositoryFile> files) { }

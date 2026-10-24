@@ -484,13 +484,13 @@ public class RagIngestionJobWorker {
         snapshot, Set.of(), StructureMode.STRICT);
     if (!report.valid()) {
       throw new MaterialRejectionException(
-          INVALID_SOURCE,
+          "INVALID_FILE",
           "La estructura del repositorio no cumple la convención: "
               + report.issues().get(0).code());
     }
     if (snapshot.pages().isEmpty()) {
       throw new MaterialRejectionException(
-          INVALID_SOURCE,
+          "INVALID_FILE",
           "El repositorio no tiene archivos indexables");
     }
     return new Extraction(snapshot.pages(), null);
