@@ -33,8 +33,13 @@ import org.springframework.stereotype.Component;
 @Component
 public final class MarkdownExtractionAdapter implements MarkdownExtractionPort {
 
-  /** Parser de CommonMark compartido: es stateless y thread-safe. */
-  private static final Parser PARSER = Parser.builder().build();
+  /** Parser de CommonMark; es stateless y thread-safe. */
+  private final Parser parser;
+
+  /** Crea el extractor con su parser. */
+  public MarkdownExtractionAdapter() {
+    this.parser = Parser.builder().build();
+  }
 
   @Override
   public List<ExtractedPage> extract(
@@ -42,7 +47,7 @@ public final class MarkdownExtractionAdapter implements MarkdownExtractionPort {
     if (markdown == null || markdown.isBlank()) {
       return List.of();
     }
-    Node document = PARSER.parse(markdown);
+    Node document = parser.parse(markdown);
     List<Section> sections = new ArrayList<>();
     StringBuilder body = new StringBuilder();
     List<String> headings = new ArrayList<>();
@@ -114,11 +119,8 @@ public final class MarkdownExtractionAdapter implements MarkdownExtractionPort {
       renderChildren(node, out);
     } else if (node instanceof Link) {
       renderChildren(node, out);
-    } else if (node instanceof Image || node instanceof HtmlBlock
-        || node instanceof HtmlInline || node instanceof ThematicBreak) {
-      // Se descarta: una imagen no aporta texto recuperable y el HTML no se confía.
-      return;
-    } else {
+    } else if (!(node instanceof Image) && !(node instanceof HtmlBlock)
+        && !(node instanceof HtmlInline) && !(node instanceof ThematicBreak)) {
       renderChildren(node, out);
     }
   }

@@ -9,11 +9,4 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties(prefix = "llm.rag.sources")
 public record RagSourceProperties(
     boolean linkEnabled, boolean videoEnabled, boolean repositoryEnabled) {
-
-  /** Compatibilidad con la configuración previa a REPOSITORY.
-   * @param linkEnabledParam {@code true} para consumir LINK
-   * @param videoEnabledParam {@code true} para consumir VIDEO */
-  public RagSourceProperties(boolean linkEnabledParam, boolean videoEnabledParam) {
-    this(linkEnabledParam, videoEnabledParam, false);
-  }
 }

@@ -1,0 +1,135 @@
+package ar.edu.utn.frc.tup.piv.llm.infrastructure.rag.github;
+
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryExtractionException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryRef;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+
+/** Cliente HTTP mínimo de la API REST de GitHub. Aísla status, token y JSON. */
+final class GitHubApiClient {
+
+  /** Prefijo de los recursos de repositorio. */
+  private static final String REPOS_PATH = "/repos/";
+
+  /** Cantidad de caracteres de un SHA-1 de Git. */
+  private static final int GIT_SHA_LENGTH = 40;
+
+  /** Primer status 2xx. */
+  private static final int SUCCESS_MIN = 200;
+
+  /** Primer status fuera de 2xx. */
+  private static final int SUCCESS_MAX = 300;
+
+  /** Status para una petición que el proveedor no puede procesar. */
+  private static final int UNPROCESSABLE_ENTITY = 422;
+
+  /** Cliente HTTP sin estado compartido. */
+  private final HttpClient http;
+
+  /** Configuración del origen. */
+  private final RepositoryProperties properties;
+
+  /** JSON de la API. */
+  private final ObjectMapper json;
+
+  /** @param propertiesParam configuración del origen
+   * @param jsonParam mapeador JSON */
+  GitHubApiClient(RepositoryProperties propertiesParam, ObjectMapper jsonParam) {
+    this.properties = propertiesParam;
+    this.json = jsonParam;
+    this.http = HttpClient.newBuilder()
+        .connectTimeout(propertiesParam.effectiveTimeout())
+        .build();
+  }
+
+  /** @param ref repositorio
+   * @return metadata del repositorio, incluida su licencia */
+  JsonNode repository(RepositoryRef ref) {
+    return get(REPOS_PATH + ref.owner() + "/" + ref.repo());
+  }
+
+  /** @param ref repositorio con la rama, tag o SHA pedido
+   * @return el commit SHA resuelto */
+  String resolveCommit(RepositoryRef ref) {
+    if (ref.ref().matches("[0-9a-fA-F]{" + GIT_SHA_LENGTH + "}")) {
+      return ref.ref().toLowerCase(java.util.Locale.ROOT);
+    }
+    JsonNode commit =
+        get(REPOS_PATH + ref.owner() + "/" + ref.repo() + "/commits/" + ref.ref());
+    return commit.path("sha").asText();
+  }
+
+  /** @param ref repositorio
+   * @param commit revisión resuelta
+   * @return el árbol recursivo de Git */
+  JsonNode tree(RepositoryRef ref, String commit) {
+    return get(REPOS_PATH + ref.owner() + "/" + ref.repo() + "/git/trees/" + commit
+        + "?recursive=1");
+  }
+
+  /** @param ref repositorio
+   * @param commit revisión resuelta
+   * @param path ruta del archivo
+   * @return el contenido decodificado */
+  byte[] contents(RepositoryRef ref, String commit, String path) {
+    JsonNode content = get(
+        REPOS_PATH + ref.owner() + "/" + ref.repo() + "/contents/" + encodePath(path)
+            + "?ref=" + commit);
+    String payload = content.path("content").asText("");
+    try {
+      return Base64.getMimeDecoder().decode(payload);
+    } catch (IllegalArgumentException invalid) {
+      throw new RepositoryExtractionException(ref.owner() + "/" + ref.repo(),
+          UNPROCESSABLE_ENTITY, invalid);
+    }
+  }
+
+  /** @param path ruta relativa a la API
+   * @return el JSON de la respuesta
+   * @throws RepositoryExtractionException si el status no es 2xx */
+  private JsonNode get(String path) {
+    URI uri = URI.create(properties.normalizedBaseUrl() + path);
+    HttpRequest.Builder request = HttpRequest.newBuilder(uri)
+        .timeout(properties.effectiveTimeout())
+        .header("Accept", "application/vnd.github+json")
+        .header("User-Agent", "llm-service-rag")
+        .GET();
+    if (properties.hasToken()) {
+      request.header("Authorization", "Bearer " + properties.token());
+    }
+    try {
+      HttpResponse<String> response =
+          http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+      if (response.statusCode() < SUCCESS_MIN || response.statusCode() >= SUCCESS_MAX) {
+        throw new RepositoryExtractionException(uri.getPath(), response.statusCode());
+      }
+      return json.readTree(response.body());
+    } catch (IOException failure) {
+      throw new RepositoryExtractionException(uri.getPath(), 0, failure);
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      throw new RepositoryExtractionException(uri.getPath(), 0, interrupted);
+    }
+  }
+
+  /** @param path ruta a codificar por segmentos
+   * @return la ruta con cada segmento URL-encoded */
+  private static String encodePath(String path) {
+    StringBuilder encoded = new StringBuilder();
+    for (String segment : path.split("/")) {
+      if (!encoded.isEmpty()) {
+        encoded.append('/');
+      }
+      encoded.append(URLEncoder.encode(segment, StandardCharsets.UTF_8).replace("+", "%20"));
+    }
+    return encoded.toString();
+  }
+}

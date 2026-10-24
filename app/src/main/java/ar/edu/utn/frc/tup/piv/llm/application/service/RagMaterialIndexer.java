@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityEvaluator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialAlreadyIndexedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialVersionState;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryMetadata;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
@@ -174,8 +175,9 @@ public class RagMaterialIndexer {
       throw new IllegalArgumentException("El texto extraído es obligatorio");
     }
     String fileName = materialName(job.source(), contentId);
-    MaterialMetadata metadata =
-        new MaterialMetadata(fileName, job.source().unit(), job.source().topic());
+    // unit y topic se aceptan en el contrato por compatibilidad, pero no se
+    // aplican al RAG: no participan de filtros ni de la cita.
+    MaterialMetadata metadata = new MaterialMetadata(fileName, null, null);
     Optional<Integer> activeVersion = documents.activeVersion(courseCohortId, contentId);
     if (activeVersion.filter(indexed -> indexed >= version).isPresent()) {
       // Evento fuera de orden o reentrega: la versión activa ya es igual o más
@@ -268,12 +270,10 @@ public class RagMaterialIndexer {
           }
           // #7608: si otro proceso del mismo material ya escribió, se aborta.
           documents.lockAndRequireNotIndexed(courseCohortId, contentId, contentHash);
-          String revision = pages.stream()
-              .map(ExtractedPage::sourceRevision)
-              .filter(value -> value != null && !value.isBlank())
-              .findFirst()
-              .orElse(null);
-          documents.saveMaterial(toWrite, job.source().conRevision(revision), contentHash);
+          documents.saveMaterial(
+              toWrite,
+              job.source().conRevision(RepositoryMetadata.revision(pages)),
+              contentHash);
           documents.linkMaterial(courseCohortId, contentId, documentId, toWrite.active(), metadata);
           pageClassification.persist(documentId, classified);
           List<ExtractedPage> indexed =

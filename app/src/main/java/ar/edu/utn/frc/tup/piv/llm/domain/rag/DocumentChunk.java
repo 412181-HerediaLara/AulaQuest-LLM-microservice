@@ -34,13 +34,12 @@ public record DocumentChunk(
     }
   }
 
-  /** Ubicación textual del fragmento.
-   * @param documentName documento fuente, o {@code null}
-   * @param pageNumber página de origen
-   * @param chunkIndex índice del fragmento
-   * @param sectionTitle sección, o {@code null}
-   * @param sourcePath ruta dentro del repositorio, o {@code null}
-   * @param sourceRevision commit SHA, o {@code null} */
+  /** @param documentName documento fuente
+   * @param pageNumber página
+   * @param chunkIndex índice
+   * @param sectionTitle sección
+   * @param sourcePath ruta en el repositorio
+   * @param sourceRevision commit SHA */
   public record Location(
       String documentName,
       int pageNumber,

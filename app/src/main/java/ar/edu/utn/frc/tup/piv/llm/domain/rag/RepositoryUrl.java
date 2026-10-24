@@ -5,8 +5,7 @@ import java.net.URISyntaxException;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
-/** Normaliza los enlaces de GitHub aceptados a un {@link RepositoryRef}.
- * Solo acepta `github.com`; el host de la API es configuración, no entrada. */
+/** Normaliza enlaces de GitHub a un {@link RepositoryRef}. */
 public final class RepositoryUrl {
 
   /** Propietario o repositorio válido de GitHub. */
@@ -14,6 +13,9 @@ public final class RepositoryUrl {
 
   /** Host único aceptado en los enlaces de material. */
   private static final String GITHUB_HOST = "github.com";
+
+  /** Revisión por defecto cuando el enlace no la declara. */
+  private static final String HEAD = "HEAD";
 
   /** Índice del owner en la ruta. */
   private static final int OWNER_INDEX = 1;
@@ -31,9 +33,8 @@ public final class RepositoryUrl {
   private RepositoryUrl() {
   }
 
-  /** @param url enlace copiado de GitHub
-   * @return la referencia normalizada
-   * @throws IllegalArgumentException si el enlace no es de GitHub o no tiene owner/repo */
+  /** @param url enlace de GitHub
+   * @return la referencia normalizada */
   public static RepositoryRef parse(String url) {
     if (url == null || url.isBlank()) {
       throw new IllegalArgumentException("La URL del repositorio es obligatoria");
@@ -55,7 +56,7 @@ public final class RepositoryUrl {
     }
     String owner = validate(parts[OWNER_INDEX]);
     String repo = validate(parts[REPO_INDEX].replaceAll("\\.git$", ""));
-    String ref = "HEAD";
+    String ref = HEAD;
     String path = "";
     if (parts.length >= MIN_TREE_PARTS
         && ("tree".equals(parts[KIND_INDEX]) || "blob".equals(parts[KIND_INDEX]))) {
@@ -69,8 +70,8 @@ public final class RepositoryUrl {
    * @return la URL canónica para mostrar y citar */
   public static String canonical(RepositoryRef ref) {
     String base = "https://github.com/" + ref.owner() + "/" + ref.repo();
-    if ("HEAD".equals(ref.ref())) {
-      return ref.hasPath() ? base + "/tree/HEAD/" + ref.path() : base;
+    if (HEAD.equals(ref.ref())) {
+      return ref.hasPath() ? base + "/tree/" + HEAD + "/" + ref.path() : base;
     }
     return ref.hasPath() ? base + "/tree/" + ref.ref() + "/" + ref.path() : base;
   }

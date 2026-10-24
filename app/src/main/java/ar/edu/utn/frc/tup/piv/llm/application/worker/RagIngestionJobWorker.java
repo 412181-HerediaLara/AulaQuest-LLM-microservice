@@ -15,14 +15,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentUploadValidator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DownloadedObject;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialRejectionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MarkdownExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryExtractionPort;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryLimits;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositorySnapshot;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryStructureRules;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.StructureMode;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.StructureReport;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialStagingPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort;
@@ -150,12 +144,8 @@ public class RagIngestionJobWorker {
   /** Extrae secciones de Markdown editable (FILE con `text/markdown`). */
   private final MarkdownExtractionPort markdownExtraction;
 
-  /** Resuelve y extrae repositorios de GitHub (REPOSITORY). */
-  private final RepositoryExtractionPort repositoryExtraction;
-
-  /** Reglas de estructura para revalidar el repositorio antes de indexar. */
-  private final RepositoryStructureRules repositoryRules =
-      new RepositoryStructureRules(RepositoryLimits.DEFAULTS);
+  /** Resuelve, valida y extrae repositorios de GitHub (REPOSITORY). */
+  private final RepositoryMaterialExtractor repositoryExtractor;
 
   /** Detecta y decodifica diagramas del PDF (FILE, #3989). */
   private final DiagramSignalEnricher diagramEnricher;
@@ -210,7 +200,8 @@ public class RagIngestionJobWorker {
     this.videoTranscript = dependencies.extractors().videoTranscript();
     this.documentExtraction = dependencies.extractors().documents().extraction();
     this.markdownExtraction = dependencies.extractors().documents().markdown();
-    this.repositoryExtraction = dependencies.extractors().repository();
+    this.repositoryExtractor =
+        new RepositoryMaterialExtractor(dependencies.extractors().repository());
     this.diagramEnricher =
         new DiagramSignalEnricher(dependencies.extractors().documents().diagramDetector());
     this.imageText =
@@ -478,22 +469,7 @@ public class RagIngestionJobWorker {
    * @param job trabajo de repositorio
    * @return las páginas extraídas del repositorio */
   private Extraction extractRepository(RagIngestionJob job) {
-    RepositorySnapshot snapshot = repositoryExtraction.extract(
-        job.url(), job.sourceRef(), job.sourcePath(), RepositoryLimits.DEFAULTS);
-    StructureReport report = repositoryRules.validate(
-        snapshot, Set.of(), StructureMode.STRICT);
-    if (!report.valid()) {
-      throw new MaterialRejectionException(
-          "INVALID_FILE",
-          "La estructura del repositorio no cumple la convención: "
-              + report.issues().get(0).code());
-    }
-    if (snapshot.pages().isEmpty()) {
-      throw new MaterialRejectionException(
-          "INVALID_FILE",
-          "El repositorio no tiene archivos indexables");
-    }
-    return new Extraction(snapshot.pages(), null);
+    return new Extraction(repositoryExtractor.extract(job), null);
   }
 
   /** Descarga por URL prefirmada, valida tipo, tamaño, SHA-256 (#7606) y

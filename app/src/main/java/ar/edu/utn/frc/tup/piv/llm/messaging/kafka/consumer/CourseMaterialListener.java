@@ -67,6 +67,10 @@ public class CourseMaterialListener {
   private static final String SHA_256 = "SHA-256";
   /** Servicio dueño del material, exigido por el contrato §5.2. */
   private static final String OWNER_SERVICE = "courses-service";
+  /** Único proveedor de repositorios admitido por el contrato. */
+  private static final String GITHUB_PROVIDER = "GITHUB";
+  /** Forma de un commit SHA de Git. */
+  private static final Pattern COMMIT_SHA = Pattern.compile("^[0-9a-fA-F]{40}$");
 
   /** Prefijo de la key del objeto dentro del bucket (§4). */
   private static final String COHORTS_PREFIX = "cohorts/";
@@ -332,11 +336,14 @@ public class CourseMaterialListener {
     String url = text(payload, "url");
     String transcriptUrl = text(payload, "transcript_url");
     JsonNode repository = payload.path("repository");
+    String provider = text(repository, "provider");
     String owner = text(repository, "owner");
     String repo = text(repository, "repo");
     String ref = text(repository, "ref");
+    String commitSha = text(repository, "commit_sha");
     String path = text(repository, "path");
     String license = text(repository, "license");
+    String title = text(payload, "title");
     JsonNode ownership = payload.path("ownership");
     String rejection =
         rejectExternal(
@@ -350,11 +357,14 @@ public class CourseMaterialListener {
                 text(ownership, "owner_service"),
                 text(payload, "published_at"),
                 text(payload, "language"),
+                provider,
                 owner,
                 repo,
                 ref,
+                commitSha,
                 path,
-                license));
+                license,
+                title));
     if (rejection != null) {
       deadLetter(key, rawValue, rejection, "invalid_published");
       return;
@@ -367,10 +377,10 @@ public class CourseMaterialListener {
     String displayName = null;
     if (sourceType == SourceType.REPOSITORY) {
       RepositoryRef parsed = RepositoryUrl.parse(url);
-      sourceRef = isBlank(ref) ? parsed.ref() : ref;
+      sourceRef = isBlank(commitSha) ? parsed.ref() : commitSha;
       sourcePath = isBlank(path) ? parsed.path() : path;
       sourceLicense = license;
-      displayName = parsed.repo();
+      displayName = isBlank(title) ? parsed.repo() : title;
       canonicalUrl = RepositoryUrl.canonical(new RepositoryRef(
           parsed.owner(), parsed.repo(), sourceRef, sourcePath));
     }
@@ -387,8 +397,9 @@ public class CourseMaterialListener {
             null,
             displayName,
             null,
-            text(payload, "unit"),
-            text(payload, "topic"),
+            // unit y topic se aceptan por compatibilidad pero no se aplican al RAG.
+            null,
+            null,
             text(payload, "language"),
             sourceRef,
             sourcePath,
@@ -409,20 +420,42 @@ public class CourseMaterialListener {
                     version));
   }
 
-  /** Valida los campos de un descriptor LINK/VIDEO/REPOSITORY (exige `url`, no
-   * objeto). Un VIDEO debe apuntar a YouTube: es el único proveedor de
-   * subtítulos que llm-service sabe leer (IMP-09, contrato v1.4.0). Un
-   * REPOSITORY debe apuntar a GitHub y declarar owner/repo en `repository`.
-   * @param sourceType LINK, VIDEO o REPOSITORY
+  /** Valida un descriptor LINK, VIDEO o REPOSITORY.
+   * @param sourceType tipo de origen
    * @param external campos ya parseados
-   * @return el motivo de rechazo, o {@code null} si el descriptor es válido */
+   * @return el motivo de rechazo, o {@code null} */
   private static String rejectExternal(SourceType sourceType, External external) {
+    String identity = rejectExternalIdentity(external);
+    if (identity != null) {
+      return identity;
+    }
+    String source = rejectExternalSource(sourceType, external);
+    if (source != null) {
+      return source;
+    }
+    String ownership = rejectExternalOwnership(external);
+    if (ownership != null) {
+      return ownership;
+    }
+    return rejectExternalLanguage(external);
+  }
+
+  /** @param external descriptor externo
+   * @return el motivo de rechazo, o {@code null} */
+  private static String rejectExternalIdentity(External external) {
     if (!isUuid(external.courseCohortId()) || !isUuid(external.materialId())) {
       return "COURSE_MATERIAL_PUBLISHED sin course_cohort_id o material_id válidos";
     }
     if (external.version() < MIN_VERSION) {
       return "COURSE_MATERIAL_PUBLISHED sin version válida";
     }
+    return null;
+  }
+
+  /** @param sourceType tipo de origen
+   * @param external descriptor externo
+   * @return el motivo de rechazo, o {@code null} */
+  private static String rejectExternalSource(SourceType sourceType, External external) {
     if (isBlank(external.url())) {
       return sourceType == SourceType.REPOSITORY
           ? "COURSE_MATERIAL_PUBLISHED sin url para un origen REPOSITORY"
@@ -431,18 +464,39 @@ public class CourseMaterialListener {
     if (sourceType == SourceType.VIDEO && !YouTubeUrl.isSupported(external.url())) {
       return "COURSE_MATERIAL_PUBLISHED con url de VIDEO fuera de YouTube";
     }
-    if (sourceType == SourceType.REPOSITORY) {
-      String repository = rejectRepository(external);
-      if (repository != null) {
-        return repository;
-      }
+    if (sourceType == SourceType.LINK && isGitHubUrl(external.url())) {
+      return "COURSE_MATERIAL_PUBLISHED con url de LINK de GitHub; usar source_type REPOSITORY";
     }
+    return sourceType == SourceType.REPOSITORY ? rejectRepository(external) : null;
+  }
+
+  /** @param url URL declarada
+   * @return {@code true} si apunta al host de GitHub */
+  private static boolean isGitHubUrl(String url) {
+    try {
+      String host = java.net.URI.create(url.trim()).getHost();
+      return host != null
+          && ("github.com".equalsIgnoreCase(host) || "www.github.com".equalsIgnoreCase(host));
+    } catch (IllegalArgumentException invalid) {
+      return false;
+    }
+  }
+
+  /** @param external descriptor externo
+   * @return el motivo de rechazo, o {@code null} */
+  private static String rejectExternalOwnership(External external) {
     if (!isUuid(external.uploadedBy()) || !OWNER_SERVICE.equals(external.ownerService())) {
       return "COURSE_MATERIAL_PUBLISHED sin ownership válido";
     }
     if (!isIsoZ(external.publishedAt())) {
       return "COURSE_MATERIAL_PUBLISHED sin published_at válido";
     }
+    return null;
+  }
+
+  /** @param external descriptor externo
+   * @return el motivo de rechazo, o {@code null} */
+  private static String rejectExternalLanguage(External external) {
     if (!isBlank(external.language()) && !LANGUAGE.matcher(external.language()).matches()) {
       return "COURSE_MATERIAL_PUBLISHED con language fuera de ISO 639-1";
     }
@@ -454,12 +508,22 @@ public class CourseMaterialListener {
   private static String rejectRepository(External external) {
     try {
       RepositoryRef parsed = RepositoryUrl.parse(external.url());
+      if (!GITHUB_PROVIDER.equalsIgnoreCase(external.provider())) {
+        return "COURSE_MATERIAL_PUBLISHED con REPOSITORY sin provider GITHUB";
+      }
       if (isBlank(external.owner()) || isBlank(external.repo())) {
         return "COURSE_MATERIAL_PUBLISHED con REPOSITORY sin owner/repo";
       }
       if (!parsed.owner().equalsIgnoreCase(external.owner())
           || !parsed.repo().equalsIgnoreCase(external.repo())) {
         return "COURSE_MATERIAL_PUBLISHED con repository distinto de la url";
+      }
+      if (isBlank(external.commitSha()) || !COMMIT_SHA.matcher(external.commitSha()).matches()) {
+        return "COURSE_MATERIAL_PUBLISHED con REPOSITORY sin commit_sha válido";
+      }
+      if (COMMIT_SHA.matcher(parsed.ref()).matches()
+          && !parsed.ref().equalsIgnoreCase(external.commitSha())) {
+        return "COURSE_MATERIAL_PUBLISHED con commit_sha distinto de la url";
       }
       if (parsed.hasPath() && !isBlank(external.path())
           && !parsed.path().equals(external.path())) {
@@ -496,7 +560,7 @@ public class CourseMaterialListener {
     };
   }
 
-  // Campos del descriptor LINK/VIDEO ya parseados.
+  // Campos del descriptor externo ya parseados.
   private record External(
       String courseCohortId,
       String materialId,
@@ -506,11 +570,14 @@ public class CourseMaterialListener {
       String ownerService,
       String publishedAt,
       String language,
+      String provider,
       String owner,
       String repo,
       String ref,
+      String commitSha,
       String path,
-      String license) { }
+      String license,
+      String title) { }
 
   /** Orquesta las validaciones del descriptor de `COURSE_MATERIAL_PUBLISHED`.
    * @param published campos del descriptor ya parseados

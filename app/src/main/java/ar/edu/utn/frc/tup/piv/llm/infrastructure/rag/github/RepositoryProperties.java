@@ -5,14 +5,13 @@ import java.time.Duration;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
-/** Configuración del origen REPOSITORY (GitHub).
- * @param apiBaseUrl URL base de la API de GitHub
- * @param token token de lectura, vacío para repositorios públicos
- * @param maxFiles cantidad máxima de archivos indexables
- * @param maxTextBytes bytes máximos de texto por material
- * @param maxFileBytes bytes máximos por archivo
- * @param maxDepth profundidad máxima de directorios
- * @param timeout timeout de cada request */
+/** @param apiBaseUrl URL base de la API
+ * @param token token de lectura, o vacío
+ * @param maxFiles máximo de archivos
+ * @param maxTextBytes máximo de texto
+ * @param maxFileBytes máximo por archivo
+ * @param maxDepth profundidad máxima
+ * @param indexSourceCode {@code true} para indexar código fuente del repositorio */
 @ConfigurationProperties(prefix = "llm.rag.repository")
 public record RepositoryProperties(
     @DefaultValue("https://api.github.com") String apiBaseUrl,
@@ -20,10 +19,10 @@ public record RepositoryProperties(
     @DefaultValue("200") int maxFiles,
     @DefaultValue("10485760") long maxTextBytes,
     @DefaultValue("5242880") long maxFileBytes,
-    @DefaultValue("4") int maxDepth,
-    @DefaultValue("30s") Duration timeout) {
+    @DefaultValue("10") int maxDepth,
+    @DefaultValue("false") boolean indexSourceCode) {
 
-  /** Timeout por defecto, en segundos. */
+  /** Timeout de cada request, en segundos. */
   private static final int DEFAULT_TIMEOUT_SECONDS = 30;
 
   /** @return la URL base sin barra final */
@@ -46,9 +45,8 @@ public record RepositoryProperties(
     return new RepositoryLimits(maxFiles, maxTextBytes, maxFileBytes, maxDepth);
   }
 
-  /** @return el timeout configurado, o 30 segundos por defecto */
+  /** @return el timeout de cada request */
   public Duration effectiveTimeout() {
-    return timeout == null || timeout.isNegative() || timeout.isZero()
-        ? Duration.ofSeconds(DEFAULT_TIMEOUT_SECONDS) : timeout;
+    return Duration.ofSeconds(DEFAULT_TIMEOUT_SECONDS);
   }
 }

@@ -10,7 +10,7 @@ public record RepositoryLimits(int maxFiles, long maxTextBytes, long maxFileByte
 
   /** Valores por defecto del origen repositorio. */
   public static final RepositoryLimits DEFAULTS =
-      new RepositoryLimits(200, 10L * 1024 * 1024, 5L * 1024 * 1024, 4);
+      new RepositoryLimits(200, 10L * 1024 * 1024, 5L * 1024 * 1024, 10);
 
   /** Constructor defensivo: todos los límites deben ser positivos.
    * @param maxFilesParam cantidad máxima de archivos
