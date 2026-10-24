@@ -162,6 +162,54 @@ class RagGatewayAuthorizationTest {
     assertThatThrownBy(() -> authorization.requireLearner(null)).isInstanceOf(CodedException.class);
   }
 
+  /** Usuario con su sesión del Gateway, como lo deja el filtro: X-User-Id y X-User-Roles. */
+  private static void authenticateHuman(UUID user, String role) {
+    var token =
+        UsernamePasswordAuthenticationToken.authenticated(
+            user.toString(), null, List.<GrantedAuthority>of(new SimpleGrantedAuthority("ROLE_" + role)));
+    token.setDetails(new GatewayCallerDetails(user.toString(), "req-1", "tp-1", Set.of(role)));
+    SecurityContextHolder.getContext().setAuthentication(token);
+  }
+
+  @Test
+  void aTeacherWithHisOwnSessionManagesMaterialWithoutTheServiceScope() {
+    UUID teacher = UUID.randomUUID();
+    authenticateHuman(teacher, "PROFESSOR");
+
+    var actor = authorization.requireMaterialManager();
+
+    assertThat(actor.user()).isTrue();
+    assertThat(actor.delegatedUserId()).isEqualTo(teacher);
+    // El chat no se abre a humanos: sigue exigiendo el servicio con scope.
+    assertThatThrownBy(authorization::require)
+        .isInstanceOfSatisfying(CodedException.class, ex ->
+            assertThat(LlmErrorCode.statusOf(ex))
+                .isEqualTo(org.springframework.http.HttpStatus.UNAUTHORIZED));
+  }
+
+  @Test
+  void aStudentWithHisOwnSessionCannotManageMaterial() {
+    authenticateHuman(UUID.randomUUID(), "STUDENT");
+
+    assertThatThrownBy(authorization::requireMaterialManager)
+        .isInstanceOfSatisfying(CodedException.class, ex ->
+            assertThat(LlmErrorCode.statusOf(ex))
+                .isEqualTo(org.springframework.http.HttpStatus.FORBIDDEN));
+  }
+
+  @Test
+  void aServiceStillNeedsItsScopeToManageMaterial() {
+    UUID delegated = UUID.randomUUID();
+    authenticate(TRUSTED_SERVICE, REQUIRED_SCOPE, delegated.toString());
+    assertThat(authorization.requireMaterialManager().serviceId()).isEqualTo(TRUSTED_SERVICE);
+
+    authenticate(TRUSTED_SERVICE, "llm.tutor.interact", delegated.toString());
+    assertThatThrownBy(authorization::requireMaterialManager)
+        .isInstanceOfSatisfying(CodedException.class, ex ->
+            assertThat(LlmErrorCode.statusOf(ex))
+                .isEqualTo(org.springframework.http.HttpStatus.UNAUTHORIZED));
+  }
+
   @Test
   void studentChatDoesNotInheritTheWorkbenchBypass() {
     UUID learner = UUID.randomUUID();

@@ -42,6 +42,16 @@ public class RagGatewayAuthorization {
         "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE", "ADMIN");
   }
 
+  /** Gestión de material RAG (documentos, trabajos, versiones): el docente con su
+   * sesión del Gateway o, como antes, el servicio confiable con scope. La
+   * membresía en la cohorte la decide {@code CourseAuthorization}. El chat no
+   * pasa por acá: sigue siendo solo M2M.
+   * @return actor humano docente o identidad delegada por el servicio.
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403 */
+  public CallerIdentity requireMaterialManager() {
+    return HumanPrincipalSupport.isHumanCaller() ? requireHuman() : require();
+  }
+
   /** Chat RAG del alumno (clase C): servicio confiable con el alumno del cuerpo
    * como sujeto. Sin identidad delegada ni alumno no hay sujeto.
    * @param learnerId alumno del cuerpo, puede ser {@code null}.
