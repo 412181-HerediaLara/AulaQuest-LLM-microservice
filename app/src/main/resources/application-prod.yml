@@ -1,0 +1,88 @@
+# Production configuration deliberately contains no local infrastructure or secret defaults.
+# Every external endpoint and credential below must be supplied by the deployment environment.
+server:
+  port: ${SERVER_PORT}
+
+management:
+  server:
+    port: ${MANAGEMENT_PORT}
+
+spring:
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP}
+
+llm:
+  credentials:
+    store: vault
+    cache-ttl: ${LLM_CREDENTIALS_CACHE_TTL}
+  vault:
+    uri: ${VAULT_ADDR}
+    ca-cert: ${VAULT_CACERT}
+    role-id-file: ${LLM_VAULT_ROLE_ID_FILE}
+    secret-id-file: ${LLM_VAULT_SECRET_ID_FILE}
+    kv-mount: ${LLM_VAULT_KV_MOUNT}
+    path-prefix: ${LLM_VAULT_PATH_PREFIX}
+  providers:
+    allow-private-endpoints: false
+  provider:
+    fake:
+      enabled: false
+    # Provider credentials and deployments are bootstrapped through the UI and Vault after V26.
+    # Keep the legacy environment-based provider definition inert until then.
+    groq:
+      api-key: ""
+      base-url: ""
+      model: ""
+    onnx-local:
+      enabled: false
+  generator:
+    demo-material:
+      path: ""
+      all-cohorts: false
+    jobs:
+      # Provider assignments are created after bootstrap; keep this false until one exists.
+      enabled: ${LLM_GENERATOR_JOBS_ENABLED}
+      producer: real
+  courses:
+    base-url: ${LLM_COURSES_BASE_URL}
+    service-token: ${LLM_COURSES_SERVICE_TOKEN}
+  challenges:
+    base-url: ${LLM_CHALLENGES_BASE_URL}
+  users:
+    base-url: ${LLM_USERS_BASE_URL}
+  moderation:
+    contextual:
+      base-url: ${LLM_MODERATION_CONTEXTUAL_URL}
+      # Provider credentials are resolved from Vault after bootstrap.
+      api-key: ""
+    classifiers:
+      omni:
+        base-url: ${LLM_MODERATION_OMNI_URL}
+        api-key: ""
+      llama-guard:
+        enabled: false
+    fallback:
+      deterministic:
+        enabled: false
+  kafka:
+    enabled: ${LLM_KAFKA_ENABLED}
+  demo:
+    institutional-calibration:
+      enabled: false
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL}
+
+app:
+  client-id: ${APP_CLIENT_ID}
+  client-secret: ${APP_CLIENT_SECRET}
+  gateway-url: ${GATEWAY_URL}
+  jwks-url: ${JWKS_URL}
+  security:
+    trust-unsigned-bearer: false
