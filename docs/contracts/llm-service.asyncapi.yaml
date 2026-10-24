@@ -1296,7 +1296,7 @@ components:
 #   `PARAMETER_DEFINITION_CREATED` y `GLOBAL_CONFIGURATION_CHANGED` de `administration.events` con el grupo
 #   `tema-07-llm-service-parameter-group`. Los topics se configuran con `llm.parameters.events-topic` y
 #   `llm.parameters.administration-topic`. La forma del payload de la declaración es propuesta a Backoffice;
-#   las claves iniciales están declaradas PLANNED hasta que el código lea el valor publicado. Aditivo: no
+#   las dos claves iniciales (tope de mensajes por desafío y consultas diarias del tutor) están READY: el código ya lee el valor publicado. Aditivo: no
 #   toca eventos existentes ni el envelope. `MODEL_CHANGED` sigue propuesto.
 # - **v9.11.1 (2026-10-23):** corrección del contrato de la v9.11.0: se acotan `context_id` y
 #   `message_id` a 128 caracteres y `sender_role` a 32 (los anchos de `agent_mentions`), y

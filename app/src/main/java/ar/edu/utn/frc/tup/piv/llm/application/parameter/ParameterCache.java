@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.parameter;
 
 import java.util.Map;
+import java.util.OptionalInt;
 import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.stereotype.Component;
 
@@ -38,16 +39,24 @@ public class ParameterCache {
   public int integer(String key) {
     var parameter = ParameterCatalog.find(key).orElseThrow(
         () -> new IllegalArgumentException("Parámetro no declarado: " + key));
-    int fallback = ((Number) parameter.defaultValue()).intValue();
+    return published(key).orElse(((Number) parameter.defaultValue()).intValue());
+  }
+
+  /** Para quien ya tiene su propio default (p. ej. una variable de entorno).
+   * @param key clave del catálogo
+   * @return el valor publicado si es un entero en rango; vacío si no hay */
+  public OptionalInt published(String key) {
     Cached cached = values.get(key);
-    if (cached == null) {
-      return fallback;
+    var parameter = ParameterCatalog.find(key);
+    if (cached == null || parameter.isEmpty()) {
+      return OptionalInt.empty();
     }
     try {
       long value = Long.parseLong(cached.value().trim());
-      return parameter.range().contains(value) ? (int) value : fallback;
+      return parameter.get().range().contains(value)
+          ? OptionalInt.of((int) value) : OptionalInt.empty();
     } catch (NumberFormatException invalid) {
-      return fallback;
+      return OptionalInt.empty();
     }
   }
 
