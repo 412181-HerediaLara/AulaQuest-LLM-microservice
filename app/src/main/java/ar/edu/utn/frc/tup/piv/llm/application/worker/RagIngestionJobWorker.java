@@ -420,7 +420,17 @@ public class RagIngestionJobWorker {
           new Extraction(
               List.of(new ExtractedPage(1, urlExtraction.extractMainText(job.url()))), null);
       case VIDEO -> new Extraction(List.of(new ExtractedPage(1, extractVideo(job))), null);
+      case REPOSITORY -> extractRepository(job);
     };
+  }
+
+  /** Punto de extensión del origen REPOSITORY; se implementa en las unidades
+   * U03/U04 del SDD 07.
+   * @param job trabajo de repositorio
+   * @return las páginas extraídas del repositorio */
+  private Extraction extractRepository(RagIngestionJob job) {
+    throw new UnsupportedOperationException(
+        "La extracción de repositorios se habilita con RepositoryExtractionPort");
   }
 
   /** Descarga por URL prefirmada, valida tipo, tamaño, SHA-256 (#7606) y

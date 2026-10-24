@@ -427,6 +427,7 @@ public class CourseMaterialListener {
     return switch (sourceType) {
       case LINK -> sources.linkEnabled();
       case VIDEO -> sources.videoEnabled();
+      case REPOSITORY -> sources.repositoryEnabled();
       case FILE -> true;
     };
   }
