@@ -26,10 +26,12 @@ public record RepositoryRef(String owner, String repo, String ref, String path) 
     repo = requireText(repo, "repo");
     ref = requireText(ref, "ref");
     if (!REPOSITORY_SEGMENT.matcher(owner).matches()
-        || !REPOSITORY_SEGMENT.matcher(repo).matches()) {
+        || !REPOSITORY_SEGMENT.matcher(repo).matches()
+        || owner.contains("..") || repo.contains("..")) {
       throw new IllegalArgumentException("owner o repo tienen caracteres inválidos");
     }
-    if (!REF.matcher(ref).matches()) {
+    if (!REF.matcher(ref).matches() || ref.contains("..")
+        || ref.startsWith("/") || ref.endsWith("/")) {
       throw new IllegalArgumentException("ref tiene caracteres inválidos");
     }
     path = normalizePath(path);

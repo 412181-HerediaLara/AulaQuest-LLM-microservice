@@ -32,6 +32,12 @@ class RepositoryRefTest {
         .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> new RepositoryRef("utn-frc", "apuntes", "main?x=1", ""))
         .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> new RepositoryRef("utn-frc", "apuntes", "..", ""))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> new RepositoryRef("utn-frc", "apuntes", "/main", ""))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> new RepositoryRef("..", "apuntes", "main", ""))
+        .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> new RepositoryRef("utn-frc", "apuntes", "main", "../secreto"))
         .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> new RepositoryRef("utn-frc", "apuntes", "main", "docs\\secreto"))
