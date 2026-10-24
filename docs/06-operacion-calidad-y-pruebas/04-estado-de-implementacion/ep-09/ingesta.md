@@ -54,6 +54,13 @@ y sus services de `rag/service/`:
 que `TutorGatewayAuthorization`/`GoldenSetAuthorization`, con scope propio (`llm.rag.query`) para
 no acoplar permisos de RAG (EP-09) a los del tutor (EP-05).
 
+Desde la OpenAPI 4.23.0 la **gestión de material** (`/rag/documents/**`, `/rag/jobs/**` y
+`/rag/materials/{content_id}/versions`) entra por `requireMaterialManager()`: el docente con su
+propia sesión del Gateway (rol docente o ADMIN) o, como antes, el servicio confiable con scope; el
+usuario de workbench sigue por el bypass M2M. La membresía en la cohorte la valida
+`CourseAuthorization` contra Cursos en los dos casos. **`POST /rag/chat` sigue siendo solo M2M.**
+Registro: [`2026-10-23-rag-docente-y-config-modelos`](../../../registro/2026-10-23-rag-docente-y-config-modelos.md).
+
 ## Tests
 
 `TextChunkerTest` (fronteras, solapamiento, descarte de fragmentos cortos),
