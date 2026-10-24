@@ -26,7 +26,8 @@ import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.messaging.handler.annotation.Headers;
 import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** Menciones al agente por evento, de chat y de comunidad (2026-10-22).
  * Grupo propio: compartir el de {@link ModerationReversalListener} repartiría
@@ -65,23 +66,28 @@ public class AgentMentionListener {
   private final KafkaEventProducer events;
   /** Parser del envelope. */
   private final ObjectMapper mapper;
+  /** Solo el cierre y el outbox comparten transacción; nunca la resolución de IA. */
+  private final TransactionTemplate transactions;
 
   /** @param mentionsParam resolución de la mención
    * @param consumedEventsParam deduplicación
    * @param deadLetterPublisherParam destino de eventos inválidos
    * @param eventsParam outbox de llm.events
-   * @param mapperParam parser del envelope */
+   * @param mapperParam parser del envelope
+   * @param transactionManager administrador de la transacción corta de cierre */
   public AgentMentionListener(
       AgentMentionEventService mentionsParam,
       KafkaConsumedEventsRepository consumedEventsParam,
       DeadLetterPublisher deadLetterPublisherParam,
       KafkaEventProducer eventsParam,
-      ObjectMapper mapperParam) {
+      ObjectMapper mapperParam,
+      PlatformTransactionManager transactionManager) {
     this.mentions = mentionsParam;
     this.consumedEvents = consumedEventsParam;
     this.deadLetterPublisher = deadLetterPublisherParam;
     this.events = eventsParam;
     this.mapper = mapperParam;
+    this.transactions = new TransactionTemplate(transactionManager);
   }
 
   /** @param rawValue cuerpo crudo del mensaje Kafka
@@ -89,7 +95,6 @@ public class AgentMentionListener {
    * @param topic tópico de origen
    * @param headers headers con traceparent y X-Request-Id */
   @KafkaListener(topics = {KafkaTopics.CHAT_EVENTS, KafkaTopics.COMMUNITY_EVENTS}, groupId = CONSUMER_GROUP)
-  @Transactional
   public void onMessage(
       @Payload String rawValue,
       @Header(value = KafkaHeaders.RECEIVED_KEY, required = false) String key,
@@ -100,7 +105,7 @@ public class AgentMentionListener {
       envelope = mapper.readTree(rawValue);
     } catch (Exception malformed) {
       // Los dos tópicos mezclan eventos de otros productores: no es nuestro.
-      LOG.warn("Mensaje ilegible en {} ignorado [key={}]: {}", topic, key, malformed.getMessage());
+      LOG.warn("Mensaje ilegible en {} ignorado", topic);
       return;
     }
     String eventType = envelope.path("event_type").asText(null);
@@ -111,12 +116,14 @@ public class AgentMentionListener {
     }
     String traceparent = EnvelopeValidation.textHeader(headers.get(IdentityHeaders.TRACEPARENT));
     String requestId = EnvelopeValidation.textHeader(headers.get(IdentityHeaders.REQUEST_ID));
+    String previousRequest = MDC.get(TraceContext.REQUEST_ID_MDC_KEY);
+    String previousTrace = MDC.get(TraceContext.TRACEPARENT_MDC_KEY);
     try {
       putCorrelation(traceparent, requestId);
       handle(new Received(topic, key, rawValue, envelope, eventType, source), traceparent, requestId);
     } finally {
-      MDC.remove(TraceContext.REQUEST_ID_MDC_KEY);
-      MDC.remove(TraceContext.TRACEPARENT_MDC_KEY);
+      restore(TraceContext.REQUEST_ID_MDC_KEY, previousRequest);
+      restore(TraceContext.TRACEPARENT_MDC_KEY, previousTrace);
     }
   }
 
@@ -137,7 +144,7 @@ public class AgentMentionListener {
       deadLetterPublisher.send(received.topic(), received.key(), received.rawValue(), rejection);
       return;
     }
-    if (!consumedEvents.tryReserve(eventId, received.topic(), received.eventType(), CONSUMER_GROUP)) {
+    if (consumedEvents.wasConsumed(eventId)) {
       LOG.info("Mención duplicada ignorada [eventId={}]", eventId);
       return;
     }
@@ -145,14 +152,13 @@ public class AgentMentionListener {
     CallerIdentity actor = new CallerIdentity(producer, UUID.fromString(request.studentId()), requestId,
         traceparent);
     AgentMentionEventService.Resolution resolution = mentions.resolve(request, actor);
-    // Chequeo best-effort: el índice único parcial del outbox solo cubre los
-    // resultados de material, así que dos eventos del mismo request_id con
-    // event_id distinto podrían encolar dos AGENT_MENTION_RESOLVED.
-    if (events.alreadyEnqueued(RESOLVED, request.messageId())) {
-      return;
-    }
-    events.enqueue(KafkaTopics.LLM_EVENTS, request.messageId(), RESOLVED, payload(request, received.source(),
-        resolution));
+    transactions.executeWithoutResult(status -> {
+      consumedEvents.lockAgentResolution(request.messageId());
+      if (consumedEvents.tryReserve(eventId, received.topic(), received.eventType(), CONSUMER_GROUP)
+          && !events.alreadyEnqueued(RESOLVED, request.messageId())) {
+        events.enqueue(KafkaTopics.LLM_EVENTS, request.messageId(), RESOLVED, payload(request, received.source(), resolution));
+      }
+    });
     LOG.info("Mención resuelta [requestId={}, status={}]", request.messageId(), resolution.status());
   }
 
@@ -171,7 +177,16 @@ public class AgentMentionListener {
                 c.pageNumber(), c.chunkIndex(), excerpt(c.excerpt())))
             .toList(),
         resolution.retryAfterSeconds(),
-        OffsetDateTime.now(ZoneOffset.UTC));
+        OffsetDateTime.now(ZoneOffset.UTC),
+        resolution.reasonCode());
+  }
+
+  private static void restore(String key, String previous) {
+    if (previous == null) {
+      MDC.remove(key);
+    } else {
+      MDC.put(key, previous);
+    }
   }
 
   private static String excerpt(String text) {

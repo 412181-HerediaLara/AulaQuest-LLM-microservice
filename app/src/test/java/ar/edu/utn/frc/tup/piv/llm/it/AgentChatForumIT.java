@@ -90,7 +90,8 @@ class AgentChatForumIT extends AbstractIntegrationIT {
     UUID teacher = UUID.randomUUID();
     CURSOS_DEL_DOCENTE.add(course);
     CURSOS_CON_PROFESSOR.add(course);
-    var listener = new AgentMentionListener(mentions, consumedEvents, deadLetters, events, json);
+    var listener = new AgentMentionListener(mentions, consumedEvents, deadLetters, events, json,
+        transactions.getTransactionManager());
 
     UUID off = UUID.randomUUID();
     deliver(listener, off, course, "COURSE_CHANNEL", KafkaTopics.CHAT_EVENTS, "CHAT_AGENT_MENTIONED",
@@ -122,7 +123,7 @@ class AgentChatForumIT extends AbstractIntegrationIT {
         + "\"payload\":" + payload + "}";
     Map<String, Object> headers = Map.of(IdentityHeaders.TRACEPARENT, TRACEPARENT.getBytes(StandardCharsets.UTF_8),
         IdentityHeaders.REQUEST_ID, "req-it".getBytes(StandardCharsets.UTF_8));
-    transactions.executeWithoutResult(status -> listener.onMessage(envelope, request.toString(), topic, headers));
+    listener.onMessage(envelope, request.toString(), topic, headers);
   }
 
   private JsonNode resolved(UUID request) throws Exception {

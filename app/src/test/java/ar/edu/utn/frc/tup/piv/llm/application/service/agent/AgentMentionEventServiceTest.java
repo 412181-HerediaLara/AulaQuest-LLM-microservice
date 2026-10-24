@@ -125,12 +125,21 @@ class AgentMentionEventServiceTest {
     var resolution = service.resolve(request("student"), ACTOR);
     assertThat(resolution.status()).isEqualTo(Status.QUOTA_EXCEEDED);
     assertThat(resolution.retryAfterSeconds()).isEqualTo(120L);
+    assertThat(resolution.reasonCode()).isEqualTo("quota_exceeded");
 
     org.mockito.Mockito.doThrow(new QuotaExceededException("agent", 0, "cuota")).when(agent).processMention(any(), any());
     assertThat(service.resolve(request("student"), ACTOR).retryAfterSeconds()).isNull();
 
     org.mockito.Mockito.doThrow(new StudentBudgetRejected(StudentBudgetRejected.Code.AI_BALANCE_EXHAUSTED, null)).when(agent).processMention(any(), any());
-    assertThat(service.resolve(request("student"), ACTOR).status()).isEqualTo(Status.QUOTA_EXCEEDED);
+    var exhausted = service.resolve(request("student"), ACTOR);
+    assertThat(exhausted.status()).isEqualTo(Status.QUOTA_EXCEEDED);
+    assertThat(exhausted.reasonCode()).isEqualTo("ai_balance_exhausted");
+
+    org.mockito.Mockito.doThrow(new StudentBudgetRejected(StudentBudgetRejected.Code.AI_PRICING_UNAVAILABLE, null))
+        .when(agent).processMention(any(), any());
+    var pricing = service.resolve(request("student"), ACTOR);
+    assertThat(pricing.status()).isEqualTo(Status.FAILED);
+    assertThat(pricing.reasonCode()).isEqualTo("ai_pricing_unavailable");
   }
 
   @Test
@@ -149,12 +158,14 @@ class AgentMentionEventServiceTest {
     verify(agent).logDiscarded(any(), eq(ACTOR), eq(AgentMentionMetrics.Outcome.FAILED));
 
     org.mockito.Mockito.doThrow(new StudentBudgetRejected(StudentBudgetRejected.Code.DEPENDENCY_UNAVAILABLE, null)).when(agent).processMention(any(), any());
-    assertThat(service.resolve(request("student"), ACTOR).status()).isEqualTo(Status.FAILED);
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.resolve(request("student"), ACTOR))
+        .isInstanceOf(StudentBudgetRejected.class);
 
     org.mockito.Mockito.doThrow(new CodedException(CatalogCodes.VALIDATION_ERROR, "x")).when(agent).processMention(any(), any());
     org.mockito.Mockito.doThrow(new IllegalStateException("sin base")).when(agent)
         .logDiscarded(any(), any(), eq(AgentMentionMetrics.Outcome.FAILED));
-    assertThat(service.resolve(request("student"), ACTOR).status()).isEqualTo(Status.FAILED);
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.resolve(request("student"), ACTOR))
+        .isInstanceOf(IllegalStateException.class);
   }
 
   @Test
