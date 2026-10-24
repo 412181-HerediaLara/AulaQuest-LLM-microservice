@@ -149,8 +149,18 @@ services:
       LLM_GATEWAY_ECONOMY_INDIVIDUAL_ACTIVATION_CUTOFF: "${LLM_GATEWAY_ECONOMY_INDIVIDUAL_ACTIVATION_CUTOFF:-}"
       LLM_GATEWAY_ECONOMY_INDIVIDUAL_ACTIVATION_REFERENCE: "${LLM_GATEWAY_ECONOMY_INDIVIDUAL_ACTIVATION_REFERENCE:-}"
       LLM_GATEWAY_ECONOMY_INDIVIDUAL_COHORTS: "${LLM_GATEWAY_ECONOMY_INDIVIDUAL_COHORTS:-}"
-      # Production never loads the fake provider or demo profile.
-      SPRING_PROFILES_ACTIVE: prod
+      # Perfil de ejecución del servidor. NUNCA `dev` ni `default` en un entorno compartido:
+      #   - `dev`/`test` cargan seeds de laboratorio (FakeFunctionDefaultsSeed, InstitutionalCalibrationDemoSeed,
+      #     RagSupportLabDefaultsSeed) y FakeEmbeddingAdapter.
+      #   - `default` no carga application-prod.yml ni EmbeddingPortProductionGuard,
+      #     así que dejarlo vacío NO equivale a producción.
+      # Con `prod` se activa EmbeddingPortProductionGuard, que exige un EmbeddingPort real
+      # (DeploymentEmbeddingAdapter resuelve onnx-local) y falla el arranque si no lo hay.
+      # El bot de prueba de Tema 05 requiere `dev` explícito en un .env local, nunca acá.
+      # Fijo en `prod`: NO se toma de .env. El 2026-10-23 un .env con `dev` en este compose
+      # desactivó EmbeddingPortProductionGuard y activó seeds/mocks en el entorno compartido.
+      # Un entorno que necesite `dev` usa compose.yaml o un compose efímero, nunca este archivo.
+      SPRING_PROFILES_ACTIVE: "prod"
       LLM_PROVIDER_FAKE_ENABLED: "false"
       # Modelos que ofrece "Probar conexión", separados por coma; vacío ofrece el catálogo entero.
       LLM_PROVIDERS_DISCOVERY_ALLOWED_MODELS: "${LLM_PROVIDERS_DISCOVERY_ALLOWED_MODELS:-}"
@@ -178,6 +188,12 @@ services:
       # users-service vía Gateway: emisión del token M2M y directorio de destinatarios.
       LLM_USERS_BASE_URL: "${LLM_USERS_BASE_URL:?Set LLM_USERS_BASE_URL in .env}"
       LLM_CHALLENGES_BASE_URL: "${LLM_CHALLENGES_BASE_URL:?Set LLM_CHALLENGES_BASE_URL in .env}"
+      # Agente @agente: el filtro de material público queda SIEMPRE en true en el servidor
+      # compartido y NO se toma del .env. Con false el agente citaría también material de
+      # secciones restringidas u ocultas; esa salida solo puede usarse en un entorno efímero
+      # de laboratorio, nunca acá. Mientras Users no emita los scopes course.sections.read y
+      # course.restrictions.read, el agente se abstiene (comportamiento seguro por defecto).
+      LLM_AGENT_PUBLIC_MATERIAL_FILTER: "true"
       # Generador de evaluaciones (EP-11). Apagado por defecto: sin el flag no existen sus endpoints.
       # Encendido exige un material: LLM_GENERATOR_MATERIAL_SOURCE=rag (material real del RAG).
       # Productor (LLM_GENERATOR_JOBS_PRODUCER): simulated no genera preguntas; real usa el modelo

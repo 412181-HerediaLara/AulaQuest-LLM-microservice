@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -20,7 +21,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-/** Fondos por key (tarea 10131): saldo y carga por key global, con Postgres real. */
+/** Saldo aproximado por key (2026-10-23), con Postgres real: keys globales,
+ * de curso y personales; corrección, recarga y consumo según los tokens. */
 @DisplayName("/api/llm/admin/consumption/credentials")
 class AiCredentialFundsControllerIT extends AbstractIntegrationIT {
 
@@ -30,6 +32,7 @@ class AiCredentialFundsControllerIT extends AbstractIntegrationIT {
 
   private UUID global;
   private UUID mine;
+  private final List<UUID> extra = new ArrayList<>();
 
   @BeforeEach
   void seed() {
@@ -48,6 +51,10 @@ class AiCredentialFundsControllerIT extends AbstractIntegrationIT {
     jdbc.update("delete from llm.ai_call_log");
     jdbc.update("delete from llm.ai_provider_funds");
     jdbc.update("delete from llm.provider_credentials where id in (?, ?)", global, mine);
+    for (UUID key : extra) {
+      jdbc.update("delete from llm.provider_credentials where id = ?", key);
+    }
+    jdbc.update("delete from llm.ai_model_price where model = 'precio-tardio'");
   }
 
   private UUID credential(String scope, UUID owner) {
@@ -62,13 +69,23 @@ class AiCredentialFundsControllerIT extends AbstractIntegrationIT {
     return id;
   }
 
+  private UUID extraKey(String scope, UUID owner) {
+    UUID id = credential(scope, owner);
+    extra.add(id);
+    return id;
+  }
+
   private void call(UUID credential, String cost) {
+    callAt(credential, cost, Instant.now());
+  }
+
+  private void callAt(UUID credential, String cost, Instant at) {
     jdbc.update(
         "insert into llm.ai_call_log (occurred_at, function_key, provider, model, domain,"
             + " course_cohort_id, course_ai_enabled, input_tokens, output_tokens, cost_usd,"
             + " latency_ms, outcome, attempts, credential_id) values (?, 'TUTOR', 'fake', 'm1',"
             + " 'tutor', ?, true, 100, 40, ?, 1, 'OK', 1, ?)",
-        Timestamp.from(Instant.now()), COURSE, new BigDecimal(cost), credential);
+        Timestamp.from(at), COURSE, new BigDecimal(cost), credential);
   }
 
   private static MockHttpServletRequestBuilder admin(MockHttpServletRequestBuilder request) {
@@ -88,6 +105,30 @@ class AiCredentialFundsControllerIT extends AbstractIntegrationIT {
         .content("{\"amount_usd\":\"" + amount + "\",\"reason\":\"" + reason + "\"}");
   }
 
+  private static MockHttpServletRequestBuilder topUp(UUID credential, String amount, String reason) {
+    return admin(post(CREDENTIALS + "/" + credential + "/funds/top-ups"))
+        .header(IDEMPOTENCY_KEY, UUID.randomUUID().toString())
+        .content("{\"amount_usd\":\"" + amount + "\",\"reason\":\"" + reason + "\"}");
+  }
+
+  private static MockHttpServletRequestBuilder user(UUID user, String roles, MockHttpServletRequestBuilder request) {
+    return request.header("X-Principal-Type", "user").header("X-User-Id", user.toString())
+        .header("X-User-Roles", roles).contentType(MediaType.APPLICATION_JSON);
+  }
+
+  private static String body(String amount) {
+    return "{\"amount_usd\":\"" + amount + "\",\"reason\":\"recarga\"}";
+  }
+
+  private JsonNode item(JsonNode list, UUID credential) {
+    for (JsonNode item : list.get("items")) {
+      if (item.path("credential_id").asText(item.path("id").asText()).equals(credential.toString())) {
+        return item;
+      }
+    }
+    return null;
+  }
+
   private static List<String> ids(JsonNode list) {
     var ids = new ArrayList<String>();
     list.get("items").forEach(item -> ids.add(item.get("credential_id").asText()));
@@ -99,38 +140,125 @@ class AiCredentialFundsControllerIT extends AbstractIntegrationIT {
   }
 
   @Test
-  @DisplayName("GET: lista solo las keys globales, con lo consumido por cada una")
-  void onlyGlobalKeysAreListedWithTheirOwnConsumption() throws Exception {
+  @DisplayName("GET: lista las keys globales y las de curso, no las personales")
+  void globalAndCourseKeysAreListedButNotThePersonalOnes() throws Exception {
+    UUID course = extraKey("COURSE", null);
+
     var body = body(mvc.perform(admin(get(CREDENTIALS))).andExpect(status().isOk()));
 
-    assertThat(ids(body)).contains(global.toString()).doesNotContain(mine.toString());
-    for (JsonNode item : body.get("items")) {
-      if (item.get("credential_id").asText().equals(global.toString())) {
-        assertThat(item.get("consumed_usd").asText()).isEqualTo("2.5000");
+    assertThat(ids(body)).contains(global.toString(), course.toString()).doesNotContain(mine.toString());
+    var key = item(body, global);
+    assertThat(key.get("scope").asText()).isEqualTo("GLOBAL");
+    assertThat(key.get("consumed_usd").asText()).isEqualTo("2.5000");
+    assertThat(key.get("since").isNull()).isTrue();
+    assertThat(item(body, course).get("course_cohort_id").asText()).isEqualTo(COURSE.toString());
+  }
+
+  @Test
+  @DisplayName("PUT funds corrige el saldo: el consumo se cuenta desde la corrección")
+  void aCorrectionSetsTheBalanceAndCountsFromThen() throws Exception {
+    var corrected = body(mvc.perform(declare(global, "10", "recarga")).andExpect(status().isOk()));
+    call(global, "1.25000000");
+    var later = body(mvc.perform(admin(get(CREDENTIALS))).andExpect(status().isOk()));
+
+    assertThat(corrected.get("funded_usd").asText()).isEqualTo("10.0000");
+    assertThat(corrected.get("consumed_usd").asText()).isEqualTo("0.0000");
+    assertThat(corrected.get("last_movement").get("kind").asText()).isEqualTo("SET");
+    assertThat(item(later, global).get("consumed_usd").asText()).isEqualTo("1.2500");
+    assertThat(item(later, global).get("remaining_usd").asText()).isEqualTo("8.7500");
+    assertThat(jdbc.queryForObject("select movement from llm.ai_provider_funds", String.class)).isEqualTo("SET");
+  }
+
+  @Test
+  @DisplayName("POST top-ups suma una recarga al saldo y audita el movimiento")
+  void aTopUpAddsToTheBalance() throws Exception {
+    mvc.perform(declare(global, "10", "saldo actual")).andExpect(status().isOk());
+
+    var topped = body(mvc.perform(topUp(global, "5", "recarga")).andExpect(status().isCreated()));
+
+    assertThat(topped.get("funded_usd").asText()).isEqualTo("15.0000");
+    assertThat(topped.get("last_movement").get("kind").asText()).isEqualTo("TOP_UP");
+    assertThat(topped.get("last_movement").get("amount_usd").asText()).isEqualTo("5.0000");
+    assertThat(jdbc.queryForObject("select count(*) from llm.audit_events where action ="
+        + " 'consumption.credential-funds.top_up' and details::text like ?", Integer.class,
+        "%" + global + "%")).isEqualTo(1);
+    var zero = body(mvc.perform(topUp(global, "0", "nada")).andExpect(status().isUnprocessableEntity()));
+    assertThat(zero.get("parameter").asText()).isEqualTo("amount_usd");
+  }
+
+  @Test
+  @DisplayName("Una llamada guardada sin costo se estima con sus tokens y el primer precio del modelo")
+  void aCallStoredWithoutCostIsEstimatedFromItsTokens() throws Exception {
+    mvc.perform(declare(global, "1", "saldo")).andExpect(status().isOk());
+    jdbc.update("insert into llm.ai_call_log (occurred_at, function_key, provider, model, domain,"
+        + " course_cohort_id, course_ai_enabled, input_tokens, output_tokens, cost_usd, latency_ms, outcome,"
+        + " attempts, credential_id) values (?, 'TUTOR', 'fake', 'precio-tardio', 'tutor', ?, true, 1000, 500,"
+        + " 0, 1, 'OK', 1, ?)", Timestamp.from(Instant.now()), COURSE, global);
+    jdbc.update("insert into llm.ai_model_price (provider, model, usd_per_1k_input, usd_per_1k_output,"
+        + " effective_from) values ('fake', 'precio-tardio', 0.002, 0.004, ?)",
+        Timestamp.from(Instant.now().plusSeconds(60)));
+
+    var body = body(mvc.perform(admin(get(CREDENTIALS))).andExpect(status().isOk()));
+
+    // 1000 tokens de entrada a 0,002 y 500 de salida a 0,004 por cada 1000: 0,004 USD.
+    assertThat(item(body, global).get("consumed_usd").asText()).isEqualTo("0.0040");
+  }
+
+  @Test
+  @DisplayName("El gasto del período se cuenta por key y el proveedor suma el de sus keys")
+  void thePeriodSpendingIsCountedPerKeyAndAddedUpPerProvider() throws Exception {
+    UUID second = extraKey("GLOBAL", null);
+    try {
+      callAt(second, "1.00000000", Instant.parse("2020-02-28T23:59:00Z"));
+      callAt(second, "0.75000000", Instant.parse("2020-03-05T10:00:00Z"));
+      callAt(null, "0.25000000", Instant.parse("2020-03-31T23:00:00Z"));
+      callAt(null, "4.00000000", Instant.parse("2020-04-01T00:00:00Z"));
+
+      var credentials = body(mvc.perform(admin(get(CREDENTIALS).param("from", "2020-03-01").param("to", "2020-03-31")))
+          .andExpect(status().isOk()));
+      var providers = body(mvc.perform(admin(get("/api/llm/admin/consumption/providers")
+              .param("from", "2020-03-01").param("to", "2020-03-31")))
+          .andExpect(status().isOk()));
+
+      assertThat(credentials.get("period").get("from").asText()).isEqualTo("2020-03-01");
+      assertThat(credentials.get("period").get("to").asText()).isEqualTo("2020-03-31");
+      assertThat(item(credentials, second).get("period_spent_usd").asText()).isEqualTo("0.7500");
+      assertThat(item(credentials, second).get("consumed_usd").asText()).isEqualTo("1.7500");
+      assertThat(item(credentials, global).get("period_spent_usd").asText()).isEqualTo("0.0000");
+      JsonNode fake = null;
+      for (JsonNode provider : providers.get("items")) {
+        if ("fake".equals(provider.get("provider_key").asText())) {
+          fake = provider;
+        }
       }
+      assertThat(providers.get("period").get("from").asText()).isEqualTo("2020-03-01");
+      assertThat(fake).isNotNull();
+      assertThat(fake.get("period_spent_usd").asText()).isEqualTo("0.7500");
+      assertThat(fake.get("period_without_key_usd").asText()).isEqualTo("0.2500");
+      assertThat(fake.get("without_key_usd").asText()).isEqualTo("13.2500");
+    } finally {
+      jdbc.update("delete from llm.ai_call_log where credential_id = ?", second);
     }
   }
 
   @Test
-  @DisplayName("PUT funds: guarda la carga de la key y devuelve el saldo")
-  void declaringFundsForAKeyReturnsItsBalance() throws Exception {
-    var body = body(mvc.perform(declare(global, "10", "recarga")).andExpect(status().isOk()));
+  @DisplayName("Sin fechas el gasto es del mes en curso; una fecha inválida es 422")
+  void withoutDatesTheSpendingIsOfTheCurrentMonth() throws Exception {
+    var credentials = body(mvc.perform(admin(get(CREDENTIALS))).andExpect(status().isOk()));
 
-    assertThat(body.get("credential_id").asText()).isEqualTo(global.toString());
-    assertThat(body.get("funded_usd").asText()).isEqualTo("10.0000");
-    assertThat(body.get("remaining_usd").asText()).isEqualTo("7.5000");
-    assertThat(jdbc.queryForObject("select credential_id from llm.ai_provider_funds", UUID.class))
-        .isEqualTo(global);
+    assertThat(credentials.get("period").get("from").asText()).endsWith("-01");
+    assertThat(item(credentials, global).get("period_spent_usd").asText()).isEqualTo("2.5000");
+    mvc.perform(admin(get(CREDENTIALS).param("from", "nope"))).andExpect(status().isUnprocessableEntity());
+    mvc.perform(admin(get("/api/llm/admin/consumption/providers").param("to", "2020-13-40")))
+        .andExpect(status().isUnprocessableEntity());
   }
 
   @Test
-  void twoGlobalKeysKeepTheirFundsSeparateFromProviderAndNonGlobalCredentials() throws Exception {
-    UUID second = credential("GLOBAL", null);
-    UUID course = credential("COURSE", null);
+  @DisplayName("Dos keys del mismo proveedor llevan su saldo; la carga por proveedor ya no cuenta")
+  void twoKeysOfTheSameProviderKeepTheirOwnBalance() throws Exception {
+    UUID second = extraKey("GLOBAL", null);
+    UUID course = extraKey("COURSE", null);
     try {
-      call(second, "1.00000000");
-      call(course, "3.00000000");
-      call(mine, "4.00000000");
       String key = UUID.randomUUID().toString();
       for (int replay = 0; replay < 2; replay++) {
         mvc.perform(admin(put(CREDENTIALS + "/" + global + "/funds"))
@@ -138,32 +266,86 @@ class AiCredentialFundsControllerIT extends AbstractIntegrationIT {
             .andExpect(status().isOk());
       }
       mvc.perform(declare(second, "20", "IT readiness")).andExpect(status().isOk());
+      mvc.perform(declare(course, "5", "key del curso")).andExpect(status().isOk());
+      call(second, "1.00000000");
       var provider = body(mvc.perform(admin(put("/api/llm/admin/consumption/providers/fake/funds"))
               .header(IDEMPOTENCY_KEY, UUID.randomUUID().toString())
               .content("{\"amount_usd\":\"100\",\"reason\":\"IT provider only\"}"))
           .andExpect(status().isOk()));
-      assertThat(provider.get("funded_usd").asText()).isEqualTo("100.0000");
-      assertThat(provider.get("consumed_usd").asText()).isEqualTo("19.5000");
-      assertThat(provider.get("remaining_usd").asText()).isEqualTo("80.5000");
+
+      assertThat(provider.get("funded_usd").asText()).isEqualTo("35.0000");
+      assertThat(provider.get("consumed_usd").asText()).isEqualTo("1.0000");
+      assertThat(provider.get("keys").asInt()).isGreaterThanOrEqualTo(3);
+      assertThat(provider.get("without_key_usd").asText()).isEqualTo("9.0000");
       var credentials = body(mvc.perform(admin(get(CREDENTIALS))).andExpect(status().isOk()));
-      assertThat(ids(credentials)).contains(global.toString(), second.toString())
-          .doesNotContain(mine.toString(), course.toString());
-      for (JsonNode item : credentials.get("items")) {
-        if (item.get("credential_id").asText().equals(second.toString())) {
-          assertThat(item.get("funded_usd").asText()).isEqualTo("20.0000");
-          assertThat(item.get("remaining_usd").asText()).isEqualTo("19.0000");
-        }
-        if (item.get("credential_id").asText().equals(global.toString())) {
-          assertThat(item.get("remaining_usd").asText()).isEqualTo("7.5000");
-        }
-      }
-      assertThat(fundsRows()).isEqualTo(3);
-      mvc.perform(declare(course, "5", "no global")).andExpect(status().isNotFound());
+      assertThat(item(credentials, second).get("remaining_usd").asText()).isEqualTo("19.0000");
+      assertThat(item(credentials, global).get("remaining_usd").asText()).isEqualTo("10.0000");
+      assertThat(fundsRows()).isEqualTo(4);
     } finally {
       jdbc.update("delete from llm.ai_call_log where credential_id in (?, ?)", second, course);
-      jdbc.update("delete from llm.ai_provider_funds where credential_id = ?", second);
-      jdbc.update("delete from llm.provider_credentials where id in (?, ?)", second, course);
+      jdbc.update("delete from llm.ai_provider_funds where credential_id in (?, ?)", second, course);
     }
+  }
+
+  @Test
+  @DisplayName("El admin no ve ni carga el saldo de una key personal; una key que no existe es 404")
+  void aPersonalKeyIsNotTheAdminsToFund() throws Exception {
+    mvc.perform(declare(mine, "5", "alta")).andExpect(status().isNotFound());
+    mvc.perform(topUp(mine, "5", "alta")).andExpect(status().isNotFound());
+    mvc.perform(declare(UUID.randomUUID(), "5", "alta")).andExpect(status().isNotFound());
+
+    assertThat(fundsRows()).isZero();
+  }
+
+  @Test
+  @DisplayName("El docente carga el saldo de su key personal y lo ve en su tarjeta; otro docente no")
+  void aTeacherFundsTheirOwnKeyAndSeesItOnTheCard() throws Exception {
+    String funds = "/api/llm/me/provider-credentials/" + mine + "/funds";
+    mvc.perform(user(TEACHER, "PROFESSOR", put(funds)).header(IDEMPOTENCY_KEY, UUID.randomUUID().toString())
+        .content(body("3"))).andExpect(status().isOk());
+    mvc.perform(user(TEACHER, "PROFESSOR", post(funds + "/top-ups"))
+        .header(IDEMPOTENCY_KEY, UUID.randomUUID().toString()).content(body("2"))).andExpect(status().isCreated());
+    call(mine, "0.50000000");
+
+    var cards = body(mvc.perform(user(TEACHER, "PROFESSOR", get("/api/llm/me/provider-credentials")))
+        .andExpect(status().isOk()));
+
+    var card = item(cards, mine);
+    assertThat(card.get("funds").get("funded_usd").asText()).isEqualTo("5.0000");
+    assertThat(card.get("funds").get("remaining_usd").asText()).isEqualTo("4.5000");
+    mvc.perform(user(UUID.randomUUID(), "PROFESSOR", put(funds)).header(IDEMPOTENCY_KEY, UUID.randomUUID().toString())
+        .content(body("3"))).andExpect(status().isNotFound());
+  }
+
+  @Test
+  @DisplayName("El saldo de una key de curso lo carga el admin y el docente del curso lo ve en la tarjeta")
+  void theAdminFundsACourseKeyAndTheTeacherSeesIt() throws Exception {
+    UUID course = extraKey("COURSE", null);
+    CURSOS_DEL_DOCENTE.add(COURSE);
+    CURSOS_CON_PROFESSOR.add(COURSE);
+    String funds = "/api/llm/courses/" + COURSE + "/provider-credentials/" + course + "/funds";
+    mvc.perform(user(UUID.randomUUID(), "ADMIN", put(funds)).header(IDEMPOTENCY_KEY, UUID.randomUUID().toString())
+        .content(body("7"))).andExpect(status().isOk());
+    mvc.perform(user(TEACHER, "PROFESSOR", post(funds + "/top-ups"))
+        .header(IDEMPOTENCY_KEY, UUID.randomUUID().toString()).content(body("1"))).andExpect(status().isForbidden());
+
+    var cards = body(mvc.perform(user(TEACHER, "PROFESSOR",
+        get("/api/llm/courses/" + COURSE + "/provider-credentials"))).andExpect(status().isOk()));
+
+    assertThat(item(cards, course).get("funds").get("funded_usd").asText()).isEqualTo("7.0000");
+    String other = "/api/llm/courses/" + UUID.randomUUID() + "/provider-credentials/" + course + "/funds";
+    mvc.perform(user(UUID.randomUUID(), "ADMIN", put(other)).header(IDEMPOTENCY_KEY, UUID.randomUUID().toString())
+        .content(body("7"))).andExpect(status().isNotFound());
+  }
+
+  @Test
+  @DisplayName("La tarjeta de una key global en la pantalla del admin trae su saldo")
+  void theGlobalCardShowsItsBalance() throws Exception {
+    mvc.perform(declare(global, "10", "saldo")).andExpect(status().isOk());
+
+    var cards = body(mvc.perform(admin(get("/api/llm/admin/provider-credentials"))).andExpect(status().isOk()));
+
+    assertThat(item(cards, global).get("funds").get("funded_usd").asText()).isEqualTo("10.0000");
   }
 
   @Test
@@ -192,15 +374,6 @@ class AiCredentialFundsControllerIT extends AbstractIntegrationIT {
 
     assertThat(reason.get("parameter").asText()).isEqualTo("reason");
     assertThat(key.get("parameter").asText()).isEqualTo(IDEMPOTENCY_KEY);
-    assertThat(fundsRows()).isZero();
-  }
-
-  @Test
-  @DisplayName("Una key que no es global (o no existe) responde 404")
-  void aKeyThatIsNotGlobalIs404() throws Exception {
-    mvc.perform(declare(mine, "5", "alta")).andExpect(status().isNotFound());
-    mvc.perform(declare(UUID.randomUUID(), "5", "alta")).andExpect(status().isNotFound());
-
     assertThat(fundsRows()).isZero();
   }
 

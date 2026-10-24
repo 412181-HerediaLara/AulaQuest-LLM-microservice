@@ -7,7 +7,9 @@ workbench compose files keep their existing behavior.
 
 ## 1. Production configuration contract
 
-Both deployment compose files set `SPRING_PROFILES_ACTIVE=prod`, consume only the
+`compose.server.yaml` fixes `SPRING_PROFILES_ACTIVE=prod` and never reads it from
+`.env`. `compose.mesh.yaml` is the local mesh laboratory: its profile comes from
+`.env` and defaults to `prod`, never `default`. Both compose files consume only the
 published image `ghcr.io/2026-p4-be/tpi-llm`, and require an immutable
 `LLM_IMAGE_TAG`. They do not provide a localhost URL, a default password, a fake
 provider, or a mutable `latest` tag. Missing required values stop Compose before
@@ -49,8 +51,10 @@ described below.
 client-credentials flow (`APP_CLIENT_ID`, `APP_CLIENT_SECRET`, and
 `LLM_USERS_BASE_URL`). Never add a sample or placeholder token.
 
-The deployment compose files also force `LLM_CREDENTIALS_STORE=vault`,
-`LLM_PROVIDER_FAKE_ENABLED=false`, and `LLM_GENERATOR_JOBS_PRODUCER=real`. The
+The deployment compose files also force `LLM_CREDENTIALS_STORE=vault` and
+`LLM_GENERATOR_JOBS_PRODUCER=real`; `compose.server.yaml` also forces
+`LLM_PROVIDER_FAKE_ENABLED=false` (the mesh laboratory reads it from `.env`,
+default `false`). The
 producer remains disabled unless the production application configuration enables
 generation and supplies real material/provider assignments; when enabled, it must
 never be changed to `simulated` or `demo` in a production environment.

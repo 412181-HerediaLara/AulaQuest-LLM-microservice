@@ -3,6 +3,7 @@ resolv.conf text eol=lf
 scripts/smoke-compose.sh text eol=lf
 # Lo ejecuta RagAlertsPromtoolTest: si `bash` es el de WSL, con CRLF falla en `set -o pipefail`.
 scripts/validate-rag-alerts.sh text eol=lf
+scripts/verificar-aislamiento-e2e.sh text eol=lf
 
 # La configuración de Garage se monta en un contenedor Linux.
 labs/infra/garage/*.toml text eol=lf

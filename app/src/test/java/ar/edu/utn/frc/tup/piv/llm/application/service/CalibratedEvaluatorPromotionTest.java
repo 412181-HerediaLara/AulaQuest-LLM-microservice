@@ -1,7 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
@@ -47,15 +46,20 @@ class CalibratedEvaluatorPromotionTest {
     assertThat(auditedAction(audit)).isEqualTo("EVALUATOR_PROMOTED");
   }
 
+  // Un candidato que no se puede activar (sin tarjeta, archivado) dejaba la
+  // corrida PASSED y solo un log: ahora queda auditado y medido, sin asignar.
   @Test
-  void aCandidateThatCannotBeActivatedKeepsTheCurrentEvaluator() {
+  void aCandidateThatCannotBeActivatedKeepsTheCurrentEvaluatorAndLeavesATrace() {
     UUID deployment = UUID.randomUUID();
-    doThrow(new IllegalStateException("no activable")).when(deployments).activate(deployment);
+    doThrow(new CodedException("LLM_CANDIDATE_NOT_ACTIVATABLE", "no activable"))
+        .when(deployments).activate(deployment);
 
-    assertThatThrownBy(() -> promotion.promote(deployment, UUID.randomUUID()))
-        .isInstanceOf(IllegalStateException.class);
+    promotion.promote(deployment, UUID.randomUUID());
+
     verify(assignments, never()).replaceSingle(any(), any(), any());
-    verify(audit, never()).append(any());
+    verify(metrics).recordPromotionFailure();
+    assertThat(auditedAction(audit)).isEqualTo("EVALUATOR_PROMOTION_FAILED");
+    assertThat(auditedReason(audit)).isEqualTo("LLM_CANDIDATE_NOT_ACTIVATABLE");
   }
 
   // Si la reasignación falla, la activación ya quedó confirmada y el fallo deja
@@ -99,7 +103,8 @@ class CalibratedEvaluatorPromotionTest {
   }
 
   // Con el interruptor apagado (default) la corrida aprobada verifica y activa,
-  // pero no toca la asignación de EVALUATOR de la plataforma ni audita una reasignación.
+  // pero no toca la asignación de EVALUATOR de la plataforma: audita la activación
+  // (EVALUATOR_ACTIVATED), no una reasignación, para que el detalle no diga NONE.
   @Test
   void withTheSwitchOffThePassedRunActivatesWithoutReassigningTheEvaluator() {
     UUID deployment = UUID.randomUUID();
@@ -113,7 +118,7 @@ class CalibratedEvaluatorPromotionTest {
     order.verify(deployments).activate(deployment);
     verify(assignments, never()).replaceSingle(any(), any(), any());
     verify(metrics, never()).recordPromotionFailure();
-    verify(audit, never()).append(any());
+    assertThat(auditedAction(audit)).isEqualTo("EVALUATOR_ACTIVATED");
   }
 
   private static String auditedReason(CalibrationAuditPort audit) {

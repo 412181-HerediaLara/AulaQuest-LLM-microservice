@@ -124,7 +124,8 @@ public class ProviderCredentialAdminController {
         service.usages(view.id()).stream()
             .map(u -> new CredentialSummaryResponse.Usage(
                 u.function(), u.role(), u.deploymentId(), u.modelId(), u.courseCohortId()))
-            .toList());
+            .toList(),
+        null);
   }
 
   private static ConnectionTestResponse response(ProviderCredentialAdminService.ConnectionResult result) {

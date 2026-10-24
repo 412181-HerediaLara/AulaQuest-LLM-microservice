@@ -9,10 +9,16 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProviderCredentialAdminControll
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProviderCredentialAdminController.SecretStoreStatusResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProviderCredentialAdminController.UpdateCredential;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProviderCredentialController.ProviderPage;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.CredentialFundsItem;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.FundsChanges;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.KeyFundsResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.ProviderFundsRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.CredentialSummaryResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.ProviderDescriptorResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayUserSupport;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCatalogPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.AiCredentialFundsService.KeyAccess;
+import ar.edu.utn.frc.tup.piv.llm.application.service.AiCredentialFundsService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialService;
 import jakarta.validation.Valid;
@@ -27,6 +33,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
@@ -47,15 +54,20 @@ public class MyProviderCredentialController {
   /** Protocolos instalados. */
   private final ProviderCatalogPort catalog;
 
+  /** Saldo aproximado de cada key. */
+  private final AiCredentialFundsService funds;
+
   /** @param credentialsParam alta de credenciales
    * @param adminParam mantenimiento de credenciales
-   * @param catalogParam protocolos instalados */
+   * @param catalogParam protocolos instalados
+   * @param fundsParam saldo aproximado de cada key */
   public MyProviderCredentialController(
       ProviderCredentialService credentialsParam, ProviderCredentialAdminService adminParam,
-      ProviderCatalogPort catalogParam) {
+      ProviderCatalogPort catalogParam, AiCredentialFundsService fundsParam) {
     this.credentials = credentialsParam;
     this.admin = adminParam;
     this.catalog = catalogParam;
+    this.funds = fundsParam;
   }
 
   private static UUID me() {
@@ -82,8 +94,11 @@ public class MyProviderCredentialController {
   /** @return mis keys como tarjetas, con modelos y en qué cursos se usan */
   @GetMapping("/provider-credentials")
   public CourseCredentialPage list() {
-    return new CourseCredentialPage(admin.myCards(me()).stream()
-        .map(card -> CourseProviderCredentialController.card(card.view(), card.models(), card.usages())).toList());
+    UUID owner = me();
+    Map<UUID, KeyFundsResponse> balances = KeyFundsResponse.byKey(funds.balances(KeyAccess.owner(owner), false));
+    return new CourseCredentialPage(admin.myCards(owner).stream()
+        .map(card -> CourseProviderCredentialController.card(card.view(), card.models(), card.usages(),
+            balances.get(card.view().id()))).toList());
   }
 
   /** @param request protocolo, nombre, configuración y key; se prueba antes de
@@ -97,7 +112,7 @@ public class MyProviderCredentialController {
         request.configuration() == null ? Map.of() : request.configuration(),
         request.secrets() == null ? Map.of() : request.secrets(), null, owner), owner);
     return new CredentialSummaryResponse(saved.id(), saved.providerKey(), saved.displayName(), saved.configuration(),
-        saved.mask(), saved.state(), saved.createdAt(), null, List.of(), List.of());
+        saved.mask(), saved.state(), saved.createdAt(), null, List.of(), List.of(), null);
   }
 
   /** @param request protocolo, configuración y key a probar; no se guarda nada
@@ -124,7 +139,7 @@ public class MyProviderCredentialController {
   public CredentialSummaryResponse update(@PathVariable UUID id, @RequestBody UpdateCredential request) {
     var view = admin.updateMine(me(), id,
         new ProviderCredentialAdminService.CredentialEdit(request.displayName(), request.configuration()));
-    return CourseProviderCredentialController.card(view, admin.models(id), admin.usages(id));
+    return CourseProviderCredentialController.card(view, admin.models(id), admin.usages(id), null);
   }
 
   /** @param id una de mis keys
@@ -134,7 +149,7 @@ public class MyProviderCredentialController {
   @PutMapping("/provider-credentials/{id}/secret")
   public CredentialSummaryResponse rotate(@PathVariable UUID id, @Valid @RequestBody RotateSecret request) {
     var view = admin.rotateMine(me(), id, request.secrets());
-    return CourseProviderCredentialController.card(view, admin.models(id), admin.usages(id));
+    return CourseProviderCredentialController.card(view, admin.models(id), admin.usages(id), null);
   }
 
   /** @param id una de mis keys; 409 si una función de algún curso la usa */
@@ -157,5 +172,34 @@ public class MyProviderCredentialController {
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void removeModel(@PathVariable UUID id) {
     admin.removeMyModel(me(), id);
+  }
+
+  /** Corregir saldo: fija el saldo actual de una key personal (2026-10-23).
+   * @param id key propia
+   * @param idempotencyKey UUID que identifica el pedido; obligatorio
+   * @param body saldo actual y motivo
+   * @return el saldo de la key tras la corrección */
+  @PutMapping("/provider-credentials/{id}/funds")
+  public CredentialFundsItem correctFunds(@PathVariable UUID id,
+      @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
+      @RequestBody ProviderFundsRequest body) {
+    var actor = GatewayUserSupport.requireHumanTeacherAccount();
+    return CredentialFundsItem.from(funds.correct(KeyAccess.owner(actor.delegatedUserId()), id,
+        FundsChanges.of(body, idempotencyKey), actor));
+  }
+
+  /** Agregar saldo: suma una recarga a una key personal.
+   * @param id key propia
+   * @param idempotencyKey UUID que identifica el pedido; obligatorio
+   * @param body monto recargado y motivo
+   * @return el saldo de la key tras la recarga */
+  @PostMapping("/provider-credentials/{id}/funds/top-ups")
+  @ResponseStatus(HttpStatus.CREATED)
+  public CredentialFundsItem topUpFunds(@PathVariable UUID id,
+      @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
+      @RequestBody ProviderFundsRequest body) {
+    var actor = GatewayUserSupport.requireHumanTeacherAccount();
+    return CredentialFundsItem.from(funds.topUp(KeyAccess.owner(actor.delegatedUserId()), id,
+        FundsChanges.of(body, idempotencyKey), actor));
   }
 }
