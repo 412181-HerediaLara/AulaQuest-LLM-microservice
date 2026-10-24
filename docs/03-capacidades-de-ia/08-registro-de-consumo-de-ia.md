@@ -214,7 +214,12 @@ Rige el precio con `effective_from` más reciente que no sea futuro. Tabla vací
 
 El script manual `scripts/sql/ai-model-price-verificados.sql` conserva únicamente las tarifas Groq
 `openai/gpt-oss-120b`, `openai/gpt-oss-20b` y `qwen/qwen3.8-27b`, con la fuente y fecha documentadas
-en [la medición EP-05](../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-05/medicion-modelo-real.md).
+en [la medición EP-05](../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-05/medicion-modelo-real.md),
+y el safeguard de moderación `openai/gpt-oss-safeguard-20b` (USD 0.075/M entrada, 0.30/M salida,
+[ficha oficial de Groq](https://console.groq.com/docs/model/openai/gpt-oss-safeguard-20b) consultada
+el 2026-10-23) bajo sus tres claves de gateway: `groq-moderation`, `groq-moderation-batch` y
+`groq-moderation-queue`. Sin esas filas cada llamada de moderación deja
+`event=ai_model_price_missing pricing_source=PROVIDER_FALLBACK` y el panel marca el costo como estimado.
 El nombre del script no constituye autorización operativa ni acredita vigencia comercial actual:
 el dueño del costo debe confirmar la carga en el entorno correspondiente. `gemini-embedding-001`
 queda **fuera del INSERT ejecutable**, pendiente de confirmación según

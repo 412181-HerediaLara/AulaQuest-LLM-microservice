@@ -21,7 +21,7 @@ public class RagMaterialVersionController {
   /** Largo máximo de {@code content_id} (columna VARCHAR(255)). */
   static final int CONTENT_ID_MAX_LENGTH = 255;
 
-  /** Resuelve la identidad del llamador para el scope M2M propio de RAG. */
+  /** Resuelve la identidad del llamador: docente humano o scope M2M propio de RAG. */
   private final RagGatewayAuthorization authorization;
   /** Verifica que el llamador sea docente de la cohorte. */
   private final CourseAuthorization courseAuthorization;
@@ -47,7 +47,7 @@ public class RagMaterialVersionController {
   public List<RagMaterialVersionResponse> listVersions(
       @PathVariable("content_id") String contentId,
       @RequestParam("course_cohort_id") UUID courseCohortId) {
-    CallerIdentity actor = authorization.require();
+    CallerIdentity actor = authorization.requireMaterialManager();
     if (contentId.isBlank() || contentId.length() > CONTENT_ID_MAX_LENGTH) {
       throw ProblemDetailsFactory.invalidFields(
           "content_id debe tener entre 1 y 255 caracteres",

@@ -84,7 +84,9 @@ versionado en el repo) — resumen:
    grandes o múltiples instancias.
 4. **Autorización de `/rag/**`** usa un scope M2M propio (`RagGatewayAuthorization`,
    `llm.rag.query`), separado del tutor — decisión tomada al planificar, no derivada de un
-   contrato ya acordado con otro equipo.
+   contrato ya acordado con otro equipo. Desde la OpenAPI 4.23.0 la gestión de material
+   (documentos, trabajos y versiones) acepta además al docente con su propia sesión del
+   Gateway; el chat sigue solo M2M (ver [ingesta.md](ingesta.md#autorización)).
 5. **`state=blocked`** del contrato del tutor sigue sin producirse (heredado de
    [`ep-05/interactions.md`](../ep-05/interactions.md)); el chat RAG usa sus propios estados
    `BLOCKED_*`/`UNAVAILABLE`, no reutiliza ese enum.
