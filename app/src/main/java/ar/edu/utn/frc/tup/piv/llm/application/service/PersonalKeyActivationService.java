@@ -24,6 +24,8 @@ import org.springframework.stereotype.Service;
  * key: a los otros docentes solo se les dice de quién es el tutor. */
 @Service
 public class PersonalKeyActivationService {
+  /** Param con la función de la key. */
+  private static final String FUNCTION = "function";
   /** Param con el modelo que originó la falla. */
   private static final String DEPLOYMENT_ID = "deploymentId";
   /** Tipo de modelo que no responde texto. */
@@ -101,14 +103,14 @@ public class PersonalKeyActivationService {
     }
     if (EMBEDDING.equals(candidate.kind()) || MODERATION.equals(candidate.kind())) {
       throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_KIND_MISMATCH,
-          "Esta función necesita un modelo de chat", Map.of("function", use.name(), "expectedKind", "chat"));
+          "Esta función necesita un modelo de chat", Map.of(FUNCTION, use.name(), "expectedKind", "chat"));
     }
     if (use == PersonalKeyUse.EVALUATOR) {
       requireCalibratedModel(course, deploymentId, use);
     } else if (!RecommendedModels.admits(candidate.modelId(), use.function())) {
       throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_KIND_MISMATCH,
           "Para esta función la key personal solo admite los modelos recomendados",
-          Map.of("function", use.name(), "recommended", RecommendedModels.recommendedFor(use.function())));
+          Map.of(FUNCTION, use.name(), "recommended", RecommendedModels.recommendedFor(use.function())));
     }
     activations.put(actor, course, use, deploymentId);
     return activations.find(course, use, actor).map(activation -> entry(activation, actor))
@@ -157,7 +159,7 @@ public class PersonalKeyActivationService {
     if (equivalence == null || !equivalence.sameAsActive(course, deploymentId)) {
       throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_KIND_MISMATCH,
           "El evaluador solo admite el mismo modelo que ya calibró la administración para el curso",
-          Map.of("function", use.name(), "recommended",
+          Map.of(FUNCTION, use.name(), "recommended",
               equivalence == null ? List.of() : equivalence.activeModelId(course).stream().toList()));
     }
   }

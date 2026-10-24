@@ -368,11 +368,10 @@ public class ModelInvocationService {
         : executor.run(spec);
   }
 
-  // Llamadas que pasan por acá y admiten key personal: el clasificador del
-  // tutor, el generador de prácticos, el evaluador (mismo modelo calibrado;
-  // la calibración y el shadow corren bajo PLATFORM y no entran) y la generación del @agente, que sale con
-  // la función AGENT o, si hereda la configuración del tutor, con TUTOR (D7).
-  // La cadena del tutor tiene su propio intento ({@link PersonalTutorAttempt}).
+  // Llamadas que pasan por acá y admiten key personal: clasificador, generador
+  // de prácticos, evaluador (mismo modelo calibrado; la calibración y el shadow
+  // corren bajo PLATFORM y no entran) y la generación del @agente, que sale con
+  // AGENT o, si hereda la del tutor, con TUTOR (D7). El tutor tiene su cadena.
   private static Optional<PersonalKeyUse> personalUse(ModelFunction function) {
     if (AiCallScope.current().domain() == AiCallDomain.AGENT
         && (function == ModelFunction.AGENT || function == ModelFunction.TUTOR)) {
