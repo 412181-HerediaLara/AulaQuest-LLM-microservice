@@ -16,9 +16,9 @@ class PersonalKeyUseTest {
         .contains(PersonalKeyUse.PRACTICAL_GRADER);
     assertThat(PersonalKeyUse.of(AiCallDomain.OPEN_ANSWER_GRADER, ModelFunction.OPEN_ANSWER_GRADER))
         .contains(PersonalKeyUse.OPEN_ANSWER_GRADER);
+    assertThat(PersonalKeyUse.of(AiCallDomain.EVALUATOR, ModelFunction.EVALUATOR)).contains(PersonalKeyUse.EVALUATOR);
     for (AiCallDomain system : new AiCallDomain[] {AiCallDomain.RAG, AiCallDomain.MODERATION,
-        AiCallDomain.EVALUATOR, AiCallDomain.PERSONALIZED_CHALLENGE, AiCallDomain.PLATFORM,
-        AiCallDomain.UNATTRIBUTED}) {
+        AiCallDomain.PERSONALIZED_CHALLENGE, AiCallDomain.PLATFORM, AiCallDomain.UNATTRIBUTED}) {
       assertThat(PersonalKeyUse.of(system, ModelFunction.TUTOR)).as(system.name()).isEmpty();
     }
   }
@@ -29,6 +29,15 @@ class PersonalKeyUseTest {
     assertThat(PersonalKeyUse.of(AiCallDomain.TUTOR, ModelFunction.EMBEDDING)).contains(PersonalKeyUse.TUTOR);
     assertThat(PersonalKeyUse.of(AiCallDomain.TUTOR, null)).contains(PersonalKeyUse.TUTOR);
     assertThat(PersonalKeyUse.of(AiCallDomain.GENERATOR, ModelFunction.MODERATOR)).contains(PersonalKeyUse.GENERATOR);
+  }
+
+  @Test
+  void theOpenAnswerGraderThatFallsBackToTheEvaluatorModelUsesTheEvaluatorKey() {
+    assertThat(PersonalKeyUse.of(AiCallDomain.OPEN_ANSWER_GRADER, ModelFunction.EVALUATOR))
+        .contains(PersonalKeyUse.EVALUATOR);
+    assertThat(PersonalKeyUse.of(AiCallDomain.OPEN_ANSWER_GRADER, ModelFunction.OPEN_ANSWER_GRADER))
+        .contains(PersonalKeyUse.OPEN_ANSWER_GRADER);
+    assertThat(PersonalKeyUse.of(AiCallDomain.PLATFORM, ModelFunction.EVALUATOR)).isEmpty();
   }
 
   @Test
@@ -54,7 +63,7 @@ class PersonalKeyUseTest {
   void parsesTheRouteValueAndRejectsSystemFunctions() {
     assertThat(PersonalKeyUse.parse(" Tutor ")).isEqualTo(PersonalKeyUse.TUTOR);
     assertThat(PersonalKeyUse.parse("generator").wire()).isEqualTo("generator");
-    for (String system : new String[] {"evaluator", "embedding", "social_moderation", "", null}) {
+    for (String system : new String[] {"embedding", "social_moderation", "", null}) {
       assertThatThrownBy(() -> PersonalKeyUse.parse(system)).isInstanceOf(IllegalArgumentException.class)
           .hasMessageContaining("no se usa para esta función");
     }

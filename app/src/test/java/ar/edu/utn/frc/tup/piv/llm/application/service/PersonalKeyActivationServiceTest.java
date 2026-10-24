@@ -131,7 +131,8 @@ class PersonalKeyActivationServiceTest {
         .containsExactly(PersonalKeyUse.values());
     assertThat(service.view(COURSE, OTHER)).extracting(PersonalKeyActivationService.Entry::use)
         .containsExactly(PersonalKeyUse.TUTOR, PersonalKeyUse.MODERATOR, PersonalKeyUse.AUTHORING,
-            PersonalKeyUse.PRACTICAL_GRADER, PersonalKeyUse.OPEN_ANSWER_GRADER, PersonalKeyUse.AGENT);
+            PersonalKeyUse.PRACTICAL_GRADER, PersonalKeyUse.OPEN_ANSWER_GRADER, PersonalKeyUse.AGENT,
+            PersonalKeyUse.EVALUATOR);
   }
 
   @Test
@@ -187,6 +188,39 @@ class PersonalKeyActivationServiceTest {
     assertThat(service.activate(COURSE, PersonalKeyUse.AGENT, DEPLOYMENT, TEACHER).use())
         .isEqualTo(PersonalKeyUse.AGENT);
     verify(activations).put(TEACHER, COURSE, PersonalKeyUse.AGENT, DEPLOYMENT);
+  }
+
+  @Test
+  void theEvaluatorOnlyAdmitsTheSameModelThatTheAdministrationCalibrated() {
+    var equivalence = mock(EvaluatorModelEquivalence.class);
+    service.setEquivalence(equivalence);
+    when(models.candidates(List.of(DEPLOYMENT)))
+        .thenReturn(List.of(candidate(TEACHER, true, "chat", "qwen/qwen3.8-27b")));
+    when(activations.find(eq(COURSE), eq(PersonalKeyUse.EVALUATOR), any()))
+        .thenReturn(Optional.of(activation(PersonalKeyUse.EVALUATOR)));
+    when(equivalence.activeModelId(COURSE)).thenReturn(Optional.of("qwen/qwen3.8-27b"));
+
+    when(equivalence.sameAsActive(COURSE, DEPLOYMENT)).thenReturn(false);
+    assertThatThrownBy(() -> service.activate(COURSE, PersonalKeyUse.EVALUATOR, DEPLOYMENT, TEACHER))
+        .isInstanceOfSatisfying(CodedException.class, error -> {
+          assertThat(error.code()).isEqualTo("LLM_DEPLOYMENT_KIND_MISMATCH");
+          assertThat(error.params()).containsEntry("recommended", List.of("qwen/qwen3.8-27b"));
+        }).hasMessageContaining("mismo modelo");
+    verify(activations, never()).put(any(), any(), any(), any());
+
+    when(equivalence.sameAsActive(COURSE, DEPLOYMENT)).thenReturn(true);
+    assertThat(service.activate(COURSE, PersonalKeyUse.EVALUATOR, DEPLOYMENT, TEACHER).use())
+        .isEqualTo(PersonalKeyUse.EVALUATOR);
+    verify(activations).put(TEACHER, COURSE, PersonalKeyUse.EVALUATOR, DEPLOYMENT);
+  }
+
+  @Test
+  void withoutTheEquivalenceRuleNoEvaluatorKeyIsEverActivated() {
+    when(models.candidates(List.of(DEPLOYMENT))).thenReturn(List.of(candidate(TEACHER, true, "chat")));
+
+    assertThatThrownBy(() -> service.activate(COURSE, PersonalKeyUse.EVALUATOR, DEPLOYMENT, TEACHER))
+        .isInstanceOf(CodedException.class);
+    verify(activations, never()).put(any(), any(), any(), any());
   }
 
   @Test

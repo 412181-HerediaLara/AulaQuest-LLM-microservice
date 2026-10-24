@@ -369,7 +369,8 @@ public class ModelInvocationService {
   }
 
   // Llamadas que pasan por acá y admiten key personal: el clasificador del
-  // tutor, el generador de prácticos y la generación del @agente, que sale con
+  // tutor, el generador de prácticos, el evaluador (mismo modelo calibrado;
+  // la calibración y el shadow corren bajo PLATFORM y no entran) y la generación del @agente, que sale con
   // la función AGENT o, si hereda la configuración del tutor, con TUTOR (D7).
   // La cadena del tutor tiene su propio intento ({@link PersonalTutorAttempt}).
   private static Optional<PersonalKeyUse> personalUse(ModelFunction function) {
@@ -380,6 +381,7 @@ public class ModelInvocationService {
     return switch (function) {
       case MODERATOR -> Optional.of(PersonalKeyUse.MODERATOR);
       case AUTHORING -> Optional.of(PersonalKeyUse.AUTHORING);
+      case EVALUATOR -> Optional.of(PersonalKeyUse.EVALUATOR);
       default -> Optional.empty();
     };
   }

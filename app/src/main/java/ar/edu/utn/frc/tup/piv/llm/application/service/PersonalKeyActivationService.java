@@ -43,6 +43,8 @@ public class PersonalKeyActivationService {
   private final Clock clock;
   /** Suspensión de las keys por saldo agotado o fallas seguidas, o {@code null}. */
   private CredentialEconomicAvailability availability;
+  /** Mismo modelo que el evaluador activo del curso, o {@code null}. */
+  private EvaluatorModelEquivalence equivalence;
 
   /** @param activationsParam activaciones por curso
    * @param modelsParam modelos con su key
@@ -54,6 +56,12 @@ public class PersonalKeyActivationService {
     this.models = modelsParam;
     this.providers = providersParam;
     this.clock = clockParam;
+  }
+
+  /** @param equivalenceParam regla de "mismo modelo" de los evaluadores */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setEquivalence(EvaluatorModelEquivalence equivalenceParam) {
+    this.equivalence = equivalenceParam;
   }
 
   /** @param availabilityParam suspensión de las keys personales */
@@ -95,7 +103,9 @@ public class PersonalKeyActivationService {
       throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_KIND_MISMATCH,
           "Esta función necesita un modelo de chat", Map.of("function", use.name(), "expectedKind", "chat"));
     }
-    if (!RecommendedModels.admits(candidate.modelId(), use.function())) {
+    if (use == PersonalKeyUse.EVALUATOR) {
+      requireCalibratedModel(course, deploymentId, use);
+    } else if (!RecommendedModels.admits(candidate.modelId(), use.function())) {
       throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_KIND_MISMATCH,
           "Para esta función la key personal solo admite los modelos recomendados",
           Map.of("function", use.name(), "recommended", RecommendedModels.recommendedFor(use.function())));
@@ -140,6 +150,16 @@ public class PersonalKeyActivationService {
         .orElseThrow(() -> new CodedException(CatalogCodes.LLM_DEPLOYMENT_NOT_FOUND,
             "No tenés una key tuya activada para esta función en el curso", Map.of("function", use.name())));
     return new ProbeTarget(activation.model().credentialId(), activation.model().deployment().modelId());
+  }
+
+  // Los evaluadores solo admiten el modelo que ya calibró la administración.
+  private void requireCalibratedModel(UUID course, UUID deploymentId, PersonalKeyUse use) {
+    if (equivalence == null || !equivalence.sameAsActive(course, deploymentId)) {
+      throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_KIND_MISMATCH,
+          "El evaluador solo admite el mismo modelo que ya calibró la administración para el curso",
+          Map.of("function", use.name(), "recommended",
+              equivalence == null ? List.of() : equivalence.activeModelId(course).stream().toList()));
+    }
   }
 
   /** @param course curso

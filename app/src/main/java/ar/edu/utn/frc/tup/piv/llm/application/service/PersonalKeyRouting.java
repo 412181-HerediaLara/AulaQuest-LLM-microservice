@@ -28,10 +28,18 @@ public class PersonalKeyRouting {
   private final PersonalKeyActivationPort activations;
   /** Suspensión de la key por saldo agotado o fallas seguidas, o {@code null}. */
   private CredentialEconomicAvailability availability;
+  /** Mismo modelo que el evaluador activo del curso, o {@code null}. */
+  private EvaluatorModelEquivalence equivalence;
 
   /** @param activationsParam activaciones por curso */
   public PersonalKeyRouting(PersonalKeyActivationPort activationsParam) {
     this.activations = activationsParam;
+  }
+
+  /** @param equivalenceParam regla de "mismo modelo" de los evaluadores */
+  @Autowired(required = false)
+  void setEquivalence(EvaluatorModelEquivalence equivalenceParam) {
+    this.equivalence = equivalenceParam;
   }
 
   /** @param availabilityParam suspensión de las keys personales */
@@ -67,7 +75,7 @@ public class PersonalKeyRouting {
       return Optional.empty();
     }
     var activation = activations.find(course, use, attribution.userId()).filter(Activation::usable)
-        .filter(this::notSuspended);
+        .filter(this::notSuspended).filter(found -> sameModelWhenEvaluator(use, course, found));
     if (activation.isPresent() && use.visibleToStudents() && capReached(course, attribution.userId())) {
       LOG.info("Key personal de {}: el alumno llegó a su tope en el curso {}; sigue la del sistema",
           use.wire(), course);
@@ -90,6 +98,13 @@ public class PersonalKeyRouting {
     }
     return activations.find(course, use.get(), attribution.userId())
         .filter(a -> owner.equals(a.owner()) && credentialId.equals(a.model().credentialId())).isPresent();
+  }
+
+  // El evaluador usa la key solo si sigue siendo el modelo calibrado del curso
+  // (la administración pudo recalibrar después de que el docente la activó).
+  private boolean sameModelWhenEvaluator(PersonalKeyUse use, UUID course, Activation activation) {
+    return use != PersonalKeyUse.EVALUATOR
+        || equivalence != null && equivalence.sameAsActive(course, activation.model().deployment().id());
   }
 
   // Una key suspendida (saldo agotado o fallas seguidas) no se prueba.

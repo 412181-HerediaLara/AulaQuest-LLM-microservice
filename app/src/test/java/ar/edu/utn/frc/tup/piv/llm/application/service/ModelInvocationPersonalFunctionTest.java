@@ -115,6 +115,43 @@ class ModelInvocationPersonalFunctionTest {
     verify(personalKeys, never()).resolve(eq(PersonalKeyUse.MODERATOR), any());
   }
 
+  // B14: la corrección de intentos entra por invoke() con el dominio EVALUATOR y las claves de la rúbrica.
+  @Test
+  void theAttemptEvaluatorUsesTheTeacherKeyWithTheRubricKeysAndFallsBackToTheSameSystemModel() {
+    var evaluatorModel = new ModelDeploymentSummary(UUID.randomUUID(), "openai-compatible", SYSTEM_MODEL, "1", "ENABLED");
+    when(configs.findConfiguration(ModelFunction.EVALUATOR))
+        .thenReturn(Optional.of(new FunctionModelConfiguration(evaluatorModel.id(), true)));
+    when(deployments.byId(evaluatorModel.id())).thenReturn(Optional.of(evaluatorModel));
+    when(personalKeys.resolve(eq(PersonalKeyUse.EVALUATOR), any())).thenReturn(Optional.of(personal));
+    String scores = "{\"clarity\":80,\"justification\":{\"clarity\":\"bien\"},\"confidence\":0.9}";
+    when(adapter.invoke(callFor(PERSONAL_MODEL))).thenReturn(new ModelInvocationResult(scores, "fake", "m"))
+        .thenThrow(new InvalidModelResponseException("vacía"));
+    when(adapter.invoke(callFor(SYSTEM_MODEL))).thenReturn(new ModelInvocationResult(scores, "fake", "m"));
+
+    assertThat(evaluate().text()).isEqualTo(scores);
+    verify(adapter, never()).invoke(callFor(SYSTEM_MODEL));
+    // La key del docente falla: sigue el mismo modelo con la credencial de la plataforma (D1).
+    assertThat(evaluate().text()).isEqualTo(scores);
+    verify(adapter).invoke(callFor(SYSTEM_MODEL));
+  }
+
+  // B16: la calibración y el shadow corren bajo PLATFORM y por invokeEvaluator: nunca consultan la key personal.
+  @Test
+  void calibrationAndShadowNeverConsultThePersonalKey() {
+    var evaluatorModel = new ModelDeploymentSummary(UUID.randomUUID(), "openai-compatible", SYSTEM_MODEL, "1", "ENABLED");
+    when(configs.findConfiguration(ModelFunction.EVALUATOR))
+        .thenReturn(Optional.of(new FunctionModelConfiguration(evaluatorModel.id(), true)));
+    when(deployments.byId(evaluatorModel.id())).thenReturn(Optional.of(evaluatorModel));
+    when(adapter.invoke(any(ResolvedModelInvocation.class)))
+        .thenReturn(new ModelInvocationResult("{\"clarity\":80,\"justification\":{\"clarity\":\"bien\"},\"confidence\":0.9}", "fake", "m"));
+
+    AiCallScope.with(new AiCallAttribution(AiCallDomain.PLATFORM, null, null), () -> service.invokeEvaluator(
+        ModelFunction.EVALUATOR, "s", "u", Duration.ofSeconds(1),
+        new ModelInvocationService.EvaluatorInvocationOptions(java.util.List.of("clarity"), null, false)));
+
+    verify(personalKeys, never()).resolve(any(), any());
+  }
+
   @Test
   void onlyTheTutorAndTheClassifierHaveAPersonalKeyStageInTheEconomicGate() {
     for (ModelFunction function : new ModelFunction[] {ModelFunction.EMBEDDING, ModelFunction.EVALUATOR,
@@ -127,6 +164,12 @@ class ModelInvocationPersonalFunctionTest {
   private ModelInvocationResult classify() {
     return AiCallScope.with(tutorCall(),
         () -> service.invoke(ModelFunction.MODERATOR, "clasificá", "mensaje", Duration.ofSeconds(1)));
+  }
+
+  private ModelInvocationResult evaluate() {
+    return AiCallScope.with(new AiCallAttribution(AiCallDomain.EVALUATOR, COURSE, UUID.randomUUID()),
+        () -> service.invoke(ModelFunction.EVALUATOR, "sistema", "intento", Duration.ofSeconds(1),
+            java.util.List.of("clarity")));
   }
 
   private ModelInvocationResult authoring() {

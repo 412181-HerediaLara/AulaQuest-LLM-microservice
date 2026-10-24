@@ -157,10 +157,20 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
   private RubricEvaluation ask(String userPrompt, OperationDeadline deadline) {
     // Decisión del 2026-10-24: la key que un docente activó para el corrector
     // se prueba primero; si falla, sigue el modelo del sistema.
-    var personal = personalKeys.attempt(PersonalKeyUse.OPEN_ANSWER_GRADER,
-        candidate -> run(candidate.deployment(), candidate.credentialId(), userPrompt, deadline));
+    var personal = personalKeys.attempt(PersonalKeyUse.OPEN_ANSWER_GRADER, candidate -> run(
+        ModelFunction.OPEN_ANSWER_GRADER, candidate.deployment(), candidate.credentialId(), userPrompt, deadline));
     if (personal.isPresent()) {
       return personal.get();
+    }
+    // Sin modelo propio el corrector usa el del evaluador: la key del evaluador
+    // sirve solo si es el mismo modelo calibrado (D2), que el Gateway revalida.
+    UUID course = AiCallScope.current().courseCohortId();
+    if (configs.find(ModelFunction.OPEN_ANSWER_GRADER, course).isEmpty()) {
+      var viaEvaluator = personalKeys.attempt(PersonalKeyUse.EVALUATOR, candidate -> run(
+          ModelFunction.EVALUATOR, candidate.deployment(), candidate.credentialId(), userPrompt, deadline));
+      if (viaEvaluator.isPresent()) {
+        return viaEvaluator.get();
+      }
     }
     var config = modelFor(AiCallScope.current().courseCohortId());
     if (!config.enabled()) {
@@ -168,12 +178,12 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
     }
     var deployment = deployments.byId(config.modelDeploymentId()).orElseThrow(
         () -> new IllegalStateException("El despliegue asignado al corrector ya no existe"));
-    return run(deployment, null, userPrompt, deadline);
+    return run(ModelFunction.OPEN_ANSWER_GRADER, deployment, null, userPrompt, deadline);
   }
 
   // Con la key de un docente (credentialId) no se gasta de la bolsa del curso.
-  private RubricEvaluation run(ModelDeploymentSummary deployment, UUID credentialId, String userPrompt,
-      OperationDeadline deadline) {
+  private RubricEvaluation run(ModelFunction function, ModelDeploymentSummary deployment, UUID credentialId,
+      String userPrompt, OperationDeadline deadline) {
     String modelId = deployment.modelId();
     // La función del pedido solo fija el tope de tokens de salida: el del evaluador.
     var invocation = new ResolvedModelInvocation(
@@ -189,7 +199,7 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
         GatewayUsageLog.estimateTokens(SYSTEM_PROMPT) + GatewayUsageLog.estimateTokens(userPrompt);
     var spec = new GatewayExecutor.Spec<>(
         new GatewayExecutor.Target(
-            ModelFunction.OPEN_ANSWER_GRADER,
+            function,
             deployment.provider() == null ? "" : deployment.provider().toLowerCase(Locale.ROOT),
             modelId,
             credentialId),

@@ -19,13 +19,13 @@ class PersonalKeyControllerTest {
 
   @Test
   void anUnknownFunctionIsRejectedListingTheOnesThatAreAllowed() {
-    for (String unknown : new String[] {"evaluator", "embedding", "social_moderation", "", "../tutor"}) {
+    for (String unknown : new String[] {"embedding", "social_moderation", "", "../tutor"}) {
       assertThatThrownBy(() -> PersonalKeyController.use(unknown)).isInstanceOfSatisfying(CodedException.class, error -> {
         assertThat(error.code()).isEqualTo("VALIDATION_ERROR");
         assertThat(error.errors()).singleElement().satisfies(fieldError -> {
           assertThat(fieldError).containsEntry("field", "function");
           assertThat(fieldError.get("params")).isEqualTo(java.util.Map.of("allowed", List.of("generator", "tutor", "moderator", "authoring",
-            "practical_grader", "open_answer_grader", "agent")));
+            "practical_grader", "open_answer_grader", "agent", "evaluator")));
         });
       }).hasMessageContaining("no se usa para esta función");
     }

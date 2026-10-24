@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRepository;
@@ -150,6 +152,49 @@ class GatewayOpenAnswerJudgeTest {
 
     assertThat(received).extracting(ResolvedModelInvocation::modelId).containsExactly("teacher/model");
     assertThat(evaluation.model()).isEqualTo("teacher/model");
+  }
+
+  // B15: sin modelo propio el corrector usa el del evaluador, y con él la key del evaluador (mismo modelo calibrado).
+  @Test
+  void withoutAGraderModelTheEvaluatorKeyServesAndFallsBackToTheSameSystemModel() {
+    var routing = mock(PersonalKeyRouting.class);
+    var teacherModel = new ModelDeploymentSummary(UUID.randomUUID(), "OpenRouter", "x-ai/grok", "1", "enabled");
+    var credential = UUID.randomUUID();
+    when(routing.resolve(eq(PersonalKeyUse.EVALUATOR), any()))
+        .thenReturn(Optional.of(new ModelCandidate(0, teacherModel, credential)));
+    var calls = new ArrayList<UUID>();
+    var judge = judge(enabled(), Optional.of(DEPLOYMENT), port(invocation -> {
+      if (calls.isEmpty()) {
+        calls.add(credential);
+        throw new IllegalStateException("la key falló");
+      }
+      return new ModelInvocationResult(VERDICT, "fake", "x-ai/grok", 10, 5);
+    }));
+    judge.setPersonalKeys(routing);
+
+    var evaluation = judge.evaluate("¿Qué es X?", null, List.of(), "es una cosa", DEADLINE);
+
+    assertThat(received).hasSize(2);
+    assertThat(evaluation.correct()).isTrue();
+    verify(routing).resolve(eq(PersonalKeyUse.OPEN_ANSWER_GRADER), any());
+    verify(routing).resolve(eq(PersonalKeyUse.EVALUATOR), any());
+  }
+
+  @Test
+  void withAGraderModelOfItsOwnTheEvaluatorKeyIsNeverTried() {
+    var routing = mock(PersonalKeyRouting.class);
+    var configs = mock(FunctionModelConfigRepository.class);
+    when(configs.find(eq(ModelFunction.OPEN_ANSWER_GRADER), any())).thenReturn(enabled());
+    var deployments = mock(ModelDeploymentRepository.class);
+    when(deployments.byId(any())).thenReturn(Optional.of(DEPLOYMENT));
+    var judge = new GatewayOpenAnswerJudge(configs, deployments,
+        port(invocation -> new ModelInvocationResult(VERDICT, "fake", "x-ai/grok", 10, 5)),
+        GatewayExecutor.disabled(), new ObjectMapper(), Duration.ofSeconds(2));
+    judge.setPersonalKeys(routing);
+
+    judge.evaluate("¿Qué es X?", null, List.of(), "es una cosa", DEADLINE);
+
+    verify(routing, never()).resolve(eq(PersonalKeyUse.EVALUATOR), any());
   }
 
   // Tres capas: la base va como sistema; enunciado, rúbrica, material y respuesta, etiquetados.

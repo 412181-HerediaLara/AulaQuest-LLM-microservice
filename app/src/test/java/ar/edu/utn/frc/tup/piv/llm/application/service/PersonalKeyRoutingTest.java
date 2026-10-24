@@ -193,8 +193,7 @@ class PersonalKeyRoutingTest {
       when(activations.find(eq(COURSE), eq(use), any())).thenReturn(Optional.of(activation(use, "ENABLED")));
     }
     for (ModelFunction function : ModelFunction.values()) {
-      for (AiCallDomain domain : new AiCallDomain[] {AiCallDomain.PLATFORM, AiCallDomain.EVALUATOR,
-          AiCallDomain.UNATTRIBUTED}) {
+      for (AiCallDomain domain : new AiCallDomain[] {AiCallDomain.PLATFORM, AiCallDomain.UNATTRIBUTED}) {
         assertThat(routing.admits(new AiCallAttribution(domain, COURSE, TEACHER), function, CREDENTIAL, TEACHER))
             .as(domain + "/" + function).isFalse();
       }
@@ -217,6 +216,39 @@ class PersonalKeyRoutingTest {
     assertThat(routing.resolve(PersonalKeyUse.AGENT, call)).isPresent();
     when(availability.permitsPersonal(CREDENTIAL)).thenReturn(false);
     assertThat(routing.resolve(PersonalKeyUse.AGENT, call)).isEmpty();
+  }
+
+  @Test
+  void theEvaluatorKeyIsUsedOnlyWhileItIsStillTheCalibratedModelOfTheCourse() {
+    var equivalence = mock(EvaluatorModelEquivalence.class);
+    routing.setEquivalence(equivalence);
+    var deployment = UUID.randomUUID();
+    var activation = new Activation(TEACHER, COURSE, PersonalKeyUse.EVALUATOR, new Model(
+        new ModelDeploymentSummary(deployment, "fake", "m", "1", "ENABLED"), false, CREDENTIAL, "k", "ACTIVE", TEACHER),
+        Instant.now());
+    when(activations.find(eq(COURSE), eq(PersonalKeyUse.EVALUATOR), any())).thenReturn(Optional.of(activation));
+    var attempt = new AiCallAttribution(AiCallDomain.EVALUATOR, COURSE, STUDENT);
+    var openAnswers = new AiCallAttribution(AiCallDomain.OPEN_ANSWER_GRADER, COURSE, null);
+
+    when(equivalence.sameAsActive(COURSE, deployment)).thenReturn(true);
+    assertThat(routing.resolve(PersonalKeyUse.EVALUATOR, attempt)).isPresent();
+    assertThat(routing.resolve(PersonalKeyUse.EVALUATOR, openAnswers)).isPresent();
+    assertThat(routing.admits(attempt, ModelFunction.EVALUATOR, CREDENTIAL, TEACHER)).isTrue();
+    assertThat(routing.admits(openAnswers, ModelFunction.EVALUATOR, CREDENTIAL, TEACHER)).isTrue();
+    assertThat(routing.admits(openAnswers, ModelFunction.OPEN_ANSWER_GRADER, CREDENTIAL, TEACHER)).isFalse();
+
+    // La administración recalibró con otro modelo: la key del docente deja de usarse.
+    when(equivalence.sameAsActive(COURSE, deployment)).thenReturn(false);
+    assertThat(routing.resolve(PersonalKeyUse.EVALUATOR, attempt)).isEmpty();
+  }
+
+  @Test
+  void anEvaluatorKeyWithoutTheEquivalenceRuleIsNeverResolved() {
+    when(activations.find(eq(COURSE), eq(PersonalKeyUse.EVALUATOR), any()))
+        .thenReturn(Optional.of(activation(PersonalKeyUse.EVALUATOR, "ENABLED")));
+
+    assertThat(routing.resolve(PersonalKeyUse.EVALUATOR, new AiCallAttribution(AiCallDomain.EVALUATOR, COURSE, STUDENT)))
+        .isEmpty();
   }
 
   @Test

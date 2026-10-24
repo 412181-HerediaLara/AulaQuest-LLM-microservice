@@ -28,7 +28,11 @@ public enum PersonalKeyUse {
   OPEN_ANSWER_GRADER("open_answer_grader", ModelFunction.OPEN_ANSWER_GRADER, AiCallDomain.OPEN_ANSWER_GRADER),
   /** El @agente del curso, con su propia key (aparte de la del tutor). Uno
    * por curso; solo su generación, no la recuperación ni los embeddings. */
-  AGENT("agent", ModelFunction.AGENT, AiCallDomain.AGENT);
+  AGENT("agent", ModelFunction.AGENT, AiCallDomain.AGENT),
+  /** Los evaluadores (corrección de intentos y de abiertas), solo con el
+   * mismo modelo que ya calibró la administración para el curso. Uno por
+   * curso. */
+  EVALUATOR("evaluator", ModelFunction.EVALUATOR, AiCallDomain.EVALUATOR);
 
   /** Valor persistido y expuesto en la ruta. */
   private final String wireValue;
@@ -77,6 +81,10 @@ public enum PersonalKeyUse {
   public static Optional<PersonalKeyUse> of(AiCallDomain domain, ModelFunction function) {
     if (domain == AiCallDomain.TUTOR && function == ModelFunction.MODERATOR) {
       return Optional.of(MODERATOR);
+    }
+    // El corrector de abiertas sin modelo propio usa el del evaluador.
+    if (domain == AiCallDomain.OPEN_ANSWER_GRADER && function == ModelFunction.EVALUATOR) {
+      return Optional.of(EVALUATOR);
     }
     for (PersonalKeyUse use : values()) {
       if (use != MODERATOR && use.callDomain == domain) {
