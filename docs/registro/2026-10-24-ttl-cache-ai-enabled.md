@@ -1,7 +1,7 @@
 # Caché de `ai_enabled`: de 60 s a 10 s
 
 Fecha: 2026-10-24. Rama: `fix/ai-enabled-cache-ttl` (desde `origin/develop` 982266796).
-Sin cambios de contrato, código Java ni migraciones.
+Sin cambios de contrato ni migraciones; en Java solo cambia el default del `@Value`.
 
 ## Decisión anterior
 
@@ -17,8 +17,8 @@ tutor, el evaluador y el generador seguían con el modo anterior hasta 60 s.
 ## Regla vigente
 
 1. La caché de `ai_enabled` dura **10 s** (`LLM_COURSES_AI_ENABLED_CACHE_TTL_SECONDS`, declarada en
-   `application.yml`, `compose.server.yaml` y `.env.example`). El `@Value` de Java conserva 60 s solo
-   como respaldo si falta la propiedad.
+   `application.yml`, `compose.server.yaml` y `.env.example`). El default del `@Value` de Java también
+   pasa a 10 s, para que no haya dos valores por defecto distintos.
 2. Todo lo demás del cliente no cambia: una sola consulta en vuelo por cohorte, timeout 1,5 s, espera de
    10 s tras una falla, último valor conocido ante 4xx/5xx/timeout y permiso de calibración a 3 s.
 
@@ -39,6 +39,7 @@ Invalidar la caché con un evento de Courses (P9 paso 2 de
 
 - `docs/03-capacidades-de-ia/09-modo-ia-por-curso.md` (§2, §3 y P9).
 - `docs/contracts/equipos/tema-02-cursos-y-matricula.md` (cómo lo usa Tema 07).
+- `docs/03-capacidades-de-ia/08-registro-de-consumo-de-ia.md` (de dónde sale `course_ai_enabled`).
 
 ## Evidencia
 
