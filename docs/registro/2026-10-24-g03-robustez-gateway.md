@@ -25,6 +25,7 @@ su ejecución; una integración local con proveedor simulado no es una E2E inter
 | Upgrade focalizado tras merge | Corregido con compilación limpia | El intento incremental encontró una V182 antigua en `target/classes` además de la V182 mergeada. `clean compile` retiró ese recurso obsoleto; Testcontainers aplicó V184 después de V183. No representa DDL aplicado ni un defecto de Flyway. |
 | Primer gate integral | Falló en una expectativa de mensaje obsoleta | `ProviderErrorRedactionTest` esperaba el detalle genérico, mientras el handler preserva el rechazo seguro y específico; se actualizó el test y se eliminó un `code` duplicado del OpenAPI. |
 | Segundo gate integral | Falló en un fixture de atribución | `AiCallAttributionPropagationTest` configuraba el generador global, pero la invocación con cohorte resuelve su asignación por curso; se completó el fixture y pasó focalmente. |
+| Tercer gate integral | Detectó dos regresiones de compatibilidad | `RequestIdAsyncApiContractTest` fijaba la versión anterior al `reason_code` aditivo (9.12.0). `EvaluatorOutputGuardTest` exigía dimensión y largo del solapamiento en el log; se conservaron como metadatos sanitizados, sin registrar contenido. Ambas pruebas pasaron focalmente. |
 | Gate definitivo del incremento | Verificar en la entrega del HEAD final | Los resultados se toman de los reportes Surefire/Failsafe, Checkstyle, PMD y JaCoCo de esa ejecución, no de este registro previo. |
 
 ## Concurrencia conocida al iniciar

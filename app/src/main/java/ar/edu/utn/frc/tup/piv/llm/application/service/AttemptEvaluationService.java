@@ -390,8 +390,9 @@ public class AttemptEvaluationService {
       write(() -> publishScore(attempt, evaluation, effectiveRubric, start));
       return EvaluationOutcome.COMPLETED;
     } catch (Deferral deferral) {
-      LOG.warn("Intento {} diferido [reason={}]", attempt.attemptId(), deferral.reason);
-      // El detalle puede traer datos internos: no se registra el mensaje crudo.
+      LOG.warn("Intento {} diferido [reason={}]{}", attempt.attemptId(), deferral.reason,
+          EvaluatorOutputGuard.safeDiagnostic(deferral.getCause()));
+      // El detalle crudo puede traer datos internos; solo se registra metadata segura.
       write(() -> outcomes.recordDeferred(attempt, deferral.reason, Instant.now().plus(retryAfter)));
       return EvaluationOutcome.DEFERRED;
     }
