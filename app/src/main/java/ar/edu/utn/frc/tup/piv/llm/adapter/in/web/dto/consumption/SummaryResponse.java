@@ -12,7 +12,7 @@ import com.fasterxml.jackson.annotation.JsonUnwrapped;
 public record SummaryResponse(
     @JsonUnwrapped ConsumptionScope scope,
     SummaryMonthResponse month,
-    BalanceAmounts balance) {
+    SummaryBalance balance) {
 
   /** @param filter filtro con el que se consulto
    * @param month resumen del mes
@@ -23,6 +23,6 @@ public record SummaryResponse(
     return new SummaryResponse(
         ConsumptionScope.of(filter),
         SummaryMonthResponse.from(month),
-        BalanceAmounts.of(balance.fundedUsd(), balance.consumedUsd()));
+        SummaryBalance.from(balance));
   }
 }

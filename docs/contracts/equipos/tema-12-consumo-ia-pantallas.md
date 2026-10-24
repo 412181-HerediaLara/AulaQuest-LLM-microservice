@@ -218,10 +218,21 @@ Todos con `traceparent` y `X-Request-Id`. Los filtros aplicables a cada lectura 
     "ceiling_usd": "20.0000", "ceiling_used_pct": "25.00",
     "projected_close_usd": "15.5000", "is_partial": true
   },
-  "balance": { "funded_usd": "60.0000", "consumed_usd": "18.2500", "remaining_usd": "41.7500" },
+  "balance": { "funded_usd": "60.0000", "consumed_usd": "18.2500", "remaining_usd": "41.7500", "undeclared_providers": 0 },
   "estimated": true
 }
 ```
+
+`balance.undeclared_providers` cuenta los proveedores con uso en el período cuyo
+`last_funds_update` es null (respeta `include_non_ai`). Tres casos para la pantalla:
+
+| Valor | Significado |
+|---|---|
+| `0` | Todos los proveedores con uso declararon fondos, aunque haya sido 0 USD |
+| `1..N` | Hay N proveedores sin ninguna declaración: `funded_usd` los cuenta como 0 y `remaining_usd` puede ser negativo |
+| sin proveedores con uso | `0` (no hay nada que declarar) |
+
+Es aditivo: el detalle `/providers` no trae este campo.
 
 ### 4.2 Proveedores
 
@@ -300,6 +311,22 @@ Parámetros: `role=PROFESSOR|STUDENT` (obligatorio), `course_cohort_id` (opciona
 ```
 
 Cada consulta queda en la auditoría (quién, cuándo, con qué filtros; no el resultado).
+
+### 4.5.1 Uso del tutor por alumno — `GET /api/llm/courses/{course_cohort_id}/ai-consumption/students`
+
+- Solo docente activo de la cohorte o ADMIN; un alumno recibe 403.
+- Query: `from`, `to`, `include_non_ai`, `page` (desde 0) y `size` (por defecto 20, máximo 100;
+  más de 100 → 422).
+- Por alumno: `student_id`, `calls`, `tokens_in`, `tokens_out`, `last_used_at`. Solo UUID, sin
+  nombres ni datos personales.
+- Cuenta solo el dominio `tutor` y solo keys de la plataforma (las personales quedan afuera).
+- Orden estable: `last_used_at` descendente, luego `student_id` ascendente. `last_used_at` es la
+  última llamada **dentro del período pedido**.
+- Sin datos: `items` vacío; no se inventan ceros por alumno.
+- Paginación con `has_more` (sin total). Si el front prefiere `total_items`, es un cambio menor a
+  acordar antes de congelar el contrato. No incluye costo por alumno.
+- Cada consulta se audita como `consumption.course.students.queried`.
+- Ejemplo: [`course-students-usage.json`](../examples/consumo-ia/course-students-usage.json).
 
 ### 4.6 Bolsa del curso y reparto
 
