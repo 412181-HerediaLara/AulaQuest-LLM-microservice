@@ -9,29 +9,39 @@ import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation.FailureRea
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.OutputSchemaValidator;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.SchemaViolation;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Pattern;
 
 /** Cierra una operación despachada (o reconciliada) con la respuesta del
  * proveedor: salida cortada o inválida falla con su motivo y la salida
- * original; nada se repara ni se regenera. El gasto se liquida siempre. */
+ * original. Solo se quita la envoltura de un único bloque markdown con JSON
+ * válido; nada más se repara ni se regenera. El gasto se liquida siempre. */
 class InferenceReplyHandler {
-  /** Un único bloque markdown que ocupa toda la salida, con o sin lenguaje. */
+  /** Bloque markdown que ocupa toda la salida, con o sin lenguaje; que sea uno
+   * solo lo asegura la lectura estricta de su contenido. */
   private static final Pattern CODE_FENCE = Pattern.compile("```(?:json)?\\s*(.*?)\\s*```",
       Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+  /** Violación de una salida que no es JSON. */
+  private static final List<SchemaViolation> NOT_JSON =
+      List.of(new SchemaViolation("", "output is not valid JSON"));
   /** Bolsa de presupuesto. */
   private final InferenceBudgetPort budget;
   /** Lector de la salida y del esquema. */
   private final ObjectMapper mapper;
+  /** Lector del bloque: falla si queda algo después del JSON. */
+  private final ObjectReader fencedReader;
 
   /** @param budgetParam bolsa de presupuesto
    * @param mapperParam lector JSON */
   InferenceReplyHandler(InferenceBudgetPort budgetParam, ObjectMapper mapperParam) {
     this.budget = budgetParam;
     this.mapper = mapperParam;
+    this.fencedReader = mapperParam.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
   }
 
   /** @param operation operación despachada o con resultado incierto
@@ -44,39 +54,39 @@ class InferenceReplyHandler {
     if (reply.truncated()) {
       return operation.failed(failure(FailureReason.OUTPUT_TRUNCATED, reply, List.of()), cost);
     }
-    List<SchemaViolation> violations = violations(schema, reply.text());
+    var fenced = fencedContent(reply.text());
+    List<SchemaViolation> violations = fenced.map(content -> parse(fencedReader, content))
+        .orElseGet(() -> parse(mapper.reader(), reply.text()))
+        .map(output -> violations(schema, output))
+        .orElse(NOT_JSON);
     if (!violations.isEmpty()) {
       return operation.failed(failure(FailureReason.SCHEMA_INVALID, reply, violations), cost);
     }
-    return operation.completed(unwrapCodeFence(reply.text()), cost, reply.run());
+    return operation.completed(fenced.orElse(reply.text()), cost, reply.run());
   }
 
-  private List<SchemaViolation> violations(String schema, String text) {
-    var output = parse(unwrapCodeFence(text));
-    if (output.isEmpty()) {
-      return List.of(new SchemaViolation("", "output is not valid JSON"));
-    }
+  private List<SchemaViolation> violations(String schema, JsonNode output) {
     try {
-      return OutputSchemaValidator.validate(mapper.readTree(schema), output.get());
+      return OutputSchemaValidator.validate(mapper.readTree(schema), output);
     } catch (JsonProcessingException e) {
       throw new IllegalStateException("El esquema guardado es ilegible", e);
     }
   }
 
-  private static String unwrapCodeFence(String text) {
+  private static Optional<String> fencedContent(String text) {
     if (text == null) {
-      return null;
+      return Optional.empty();
     }
     var matcher = CODE_FENCE.matcher(text.strip());
-    return matcher.matches() ? matcher.group(1).strip() : text;
+    return matcher.matches() ? Optional.of(matcher.group(1).strip()) : Optional.empty();
   }
 
-  private Optional<JsonNode> parse(String text) {
+  private static Optional<JsonNode> parse(ObjectReader reader, String text) {
     if (text == null) {
       return Optional.empty();
     }
     try {
-      return Optional.ofNullable(mapper.readTree(text)).filter(node -> !node.isMissingNode());
+      return Optional.ofNullable(reader.readTree(text)).filter(node -> !node.isMissingNode());
     } catch (JsonProcessingException e) {
       return Optional.empty();
     }

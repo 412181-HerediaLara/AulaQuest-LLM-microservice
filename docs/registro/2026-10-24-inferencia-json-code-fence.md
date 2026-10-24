@@ -2,7 +2,8 @@
 
 Fecha: 2026-10-24. Épica «#345 · G03 Evaluador». Rama: `fix/inference-json-code-fence`
 (desde `origin/develop` 1f86f9165).
-Contrato: `llm-service-v1-inferencias.openapi.yaml` 0.2.0, sin cambios.
+Contrato: `llm-service-v1-inferencias.openapi.yaml` 0.2.0, sin cambios; OpenAPI 4.17.2 (solo texto de
+`raw_text`).
 
 ## Decisión anterior
 
@@ -24,15 +25,20 @@ Desafíos Prácticos necesita el JSON limpio: si recibe la envoltura también fa
    validar contra el esquema.
 2. Si el contenido valida, la operación se completa con el JSON limpio; eso es lo que se
    devuelve a Desafíos Prácticos.
-3. Todo lo demás no cambia: prosa antes o después, varios bloques, JSON inválido dentro del
-   bloque o JSON que no cumple el esquema siguen terminando en `SCHEMA_INVALID`, conservando
-   la salida original y las violaciones por ruta.
+3. Todo lo demás no cambia: prosa antes o después, varios bloques, texto después del JSON
+   dentro del bloque, JSON inválido dentro del bloque o JSON que no cumple el esquema siguen
+   terminando en `SCHEMA_INVALID`, conservando la salida original y las violaciones por ruta.
+   El contenido del bloque se lee estricto (`FAIL_ON_TRAILING_TOKENS`): si sobra algo después
+   del JSON, no es JSON válido.
 4. Un JSON plano sin envoltura se completa exactamente igual que antes, sin normalizar su texto.
 
 ## Contrato
 
-El esquema de `response_format` del contrato 0.2.0 **no cambia**: la envoltura se tolera en la
-lectura de la respuesta del modelo, no forma parte del JSON Schema ni de la respuesta HTTP.
+El esquema de `response_format` del contrato 0.2.0 no cambia. Sí cambia el contenido de
+`output.raw_text` en un caso: si toda la salida es un único bloque markdown cuyo JSON cumple el
+esquema, `raw_text` lleva el JSON sin la envoltura. En cualquier otro caso, incluidos los fallos,
+sigue siendo el texto exacto del modelo. La OpenAPI 4.17.2 lo dice en la descripción de
+`raw_text`, sin campos nuevos; Desafíos Prácticos lee `raw_text`, no `parsed`.
 
 ## Evidencia de prueba
 

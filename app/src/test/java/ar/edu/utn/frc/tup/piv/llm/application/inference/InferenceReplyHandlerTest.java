@@ -57,6 +57,26 @@ class InferenceReplyHandlerTest {
   }
 
   @Test
+  void twoFencesAreNotValidJson() {
+    var reply = "```json\n{\"score\":80}\n```\n\n```json\n{\"score\":10}\n```";
+    var failed = close(reply);
+
+    assertThat(failed.detail().failureReason()).isEqualTo(FailureReason.SCHEMA_INVALID);
+    assertThat(failed.detail().violations()).extracting(v -> v.message())
+        .containsExactly("output is not valid JSON");
+    assertThat(failed.detail().output()).isEqualTo(reply);
+  }
+
+  @Test
+  void textAfterTheJsonInsideTheFenceIsNotValidJson() {
+    var failed = close("```json\n{\"score\":80} y además texto\n```");
+
+    assertThat(failed.detail().failureReason()).isEqualTo(FailureReason.SCHEMA_INVALID);
+    assertThat(failed.detail().violations()).extracting(v -> v.message())
+        .containsExactly("output is not valid JSON");
+  }
+
+  @Test
   void plainJsonWithoutAFenceIsCompletedExactlyAsBefore() {
     var plain = "  {\"score\":80}\n";
     var done = close(plain);

@@ -1,10 +1,17 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.17.1
+  version: 4.17.2
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.17.2
+
+    Inferencias de Desafíos Prácticos: si toda la salida del modelo es un solo bloque markdown
+    (```json o ```) cuyo JSON cumple el esquema, `output.raw_text` va sin la envoltura (registro
+    `docs/registro/2026-10-24-inferencia-json-code-fence.md`). En cualquier otro caso, incluidos los
+    fallos, sigue siendo el texto exacto del modelo. Solo texto, sin campos nuevos.
 
     ## Cambios de la 4.17.1
 
@@ -125,7 +132,7 @@ info:
 
     ## Cambios de la 4.7.0 (aditivo)
 
-    Inferencia para Desafíos Prácticos (Tema 05), acordada en el borrador 0.2.0: `POST /v1/courses/{course_cohort_id}/inferences`, `GET .../inferences/{inference_id}` y `POST .../inferences/{inference_id}/cancellation`. Solo el servicio `practical-challenge-service` con el scope `llm.inference.invoke` y `purpose: PRACTICAL_GRADER`. La operación se guarda antes de despachar (202, o 200 si el cuerpo es idéntico; otro cuerpo con el mismo `inference_id` da 422 `idempotency_key_reused`). `llm-service` no interpreta la salida: devuelve el texto exacto en `output.raw_text`, también con `schema_valid: false` y con `OUTPUT_TRUNCATED`. Todo está apagado salvo `llm.inference.practical.enabled=true` (apagado responde 404). Migraciones V176 (operaciones) y V177 (reservas de la bolsa propia y dominio `practical_grader` en `ai_call_log`).
+    Inferencia para Desafíos Prácticos (Tema 05), acordada en el borrador 0.2.0: `POST /v1/courses/{course_cohort_id}/inferences`, `GET .../inferences/{inference_id}` y `POST .../inferences/{inference_id}/cancellation`. Solo el servicio `practical-challenge-service` con el scope `llm.inference.invoke` y `purpose: PRACTICAL_GRADER`. La operación se guarda antes de despachar (202, o 200 si el cuerpo es idéntico; otro cuerpo con el mismo `inference_id` da 422 `idempotency_key_reused`). `llm-service` no interpreta la salida: devuelve el texto exacto en `output.raw_text`, también con `schema_valid: false` y con `OUTPUT_TRUNCATED`; la única excepción es un solo bloque markdown con JSON válido, que va sin la envoltura (4.17.2). Todo está apagado salvo `llm.inference.practical.enabled=true` (apagado responde 404). Migraciones V176 (operaciones) y V177 (reservas de la bolsa propia y dominio `practical_grader` en `ai_call_log`).
 
     Key personal del docente ("Mis keys", alcance USER): se usa solo para lo que genera él y para el tutor de los alumnos, y se activa por curso.
     Nuevo `GET /courses/{courseId}/personal-keys` y `PUT`/`DELETE /courses/{courseId}/personal-keys/{function}` (`generator` o `tutor`). El tutor es uno solo por curso: la última activación reemplaza a la anterior.
@@ -8778,7 +8785,7 @@ components:
       type: object
       required: [raw_text, schema_valid]
       properties:
-        raw_text: { type: string, description: 'Texto exacto del modelo, sin reparar.' }
+        raw_text: { type: string, description: 'Texto del modelo, sin reparar. Única excepción: si toda la salida es un solo bloque markdown (```json o ```) cuyo JSON cumple el esquema, va sin la envoltura.' }
         parsed: { type: object, nullable: true, additionalProperties: true }
         schema_valid: { type: boolean }
         schema_errors: { type: array, items: { $ref: '#/components/schemas/InferenceSchemaError' } }
