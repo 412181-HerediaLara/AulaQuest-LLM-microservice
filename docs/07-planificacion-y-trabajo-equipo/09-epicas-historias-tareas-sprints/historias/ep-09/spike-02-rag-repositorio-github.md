@@ -58,14 +58,19 @@
 
 ## Criterios de Aceptación (CA)
 
-- [ ] **CA1:** el informe compara las alternativas de obtención del repositorio (API de contenidos, `raw`, tarball/zipball, clon superficial) bajo los mismos criterios, y recomienda una con su alternativa de fallback.
-- [ ] **CA2:** se corrió una prueba de punta a punta sobre al menos un repositorio real que produjo chunks consultables con cita `repo · ruta · sección` y commit SHA, y se registraron volumen, latencia y costo o su marca `(a medir)`.
-- [ ] **CA3:** el informe define la política de **selección de contenido** (qué archivos se indexan y qué se excluye), el **chunking de Markdown**, las **reglas de nomenclatura obligatorias** con su validación en el alta y el tratamiento de PDFs, imágenes y código dentro del repo.
-- [ ] **CA4:** el informe define el **modelo de versión e idempotencia** (rama → commit SHA, reingesta por commit nuevo, no duplicación del mismo commit) y lo verifica con una corrida repetida.
-- [ ] **CA5:** el informe explicita la **integración con el contrato vigente** (nuevo `source_type` vs. reutilizar `LINK`, endpoint HTTP vs. evento de Cursos), el impacto en migraciones `CHECK`, OpenAPI/AsyncAPI y las aprobaciones necesarias, **sin modificar nada**.
-- [ ] **CA6 (negativo):** la prueba no usó datos sensibles, no expuso tokens en logs ni eventos, no envió material fuera del entorno sin aprobación y no creó tablas, migraciones, dependencias ni contratos.
-- [ ] **CA7:** el informe define el ciclo **alta/edición/baja** del Markdown editable desde Cursos (versionado monotónico, `content_hash`, `supersedes_version`, retiro lógico) y las garantías que debe cumplir el evento para no perder ni duplicar ediciones. El editor y la fuente de verdad quedan en Cursos.
-- [ ] **CA8:** si la decisión requiere trabajo, quedan **propuestas** las historias de implementación, **sin cargarlas** en Taiga.
+- [x] **CA1:** el informe compara las alternativas de obtención del repositorio (API de contenidos, `raw`, tarball/zipball, clon superficial) bajo los mismos criterios, y recomienda una con su alternativa de fallback.
+- [x] **CA2:** se corrió una prueba de punta a punta sobre al menos un repositorio real que produjo chunks consultables con cita `repo · ruta · sección` y commit SHA, y se registraron volumen, latencia y costo o su marca `(a medir)`.
+- [x] **CA3:** el informe define la política de **selección de contenido** (qué archivos se indexan y qué se excluye), el **chunking de Markdown**, el tratamiento de PDFs, imágenes y código dentro del repo, y deja constancia de que la **nomenclatura de carpetas no bloquea** la publicación (selección interna de `llm-service`).
+- [x] **CA4:** el informe define el **modelo de versión e idempotencia** (rama → commit SHA, reingesta por commit nuevo, no duplicación del mismo commit) y lo verifica con una corrida repetida.
+- [x] **CA5:** el informe explicita la **integración con el contrato vigente** (nuevo `source_type` vs. reutilizar `LINK`, endpoint HTTP vs. evento de Cursos), el impacto en migraciones `CHECK`, OpenAPI/AsyncAPI y las aprobaciones necesarias. **Resuelto:** contrato v1.6.0 acordado en la issue #220.
+- [x] **CA6 (negativo):** la prueba no usó datos sensibles, no expuso tokens en logs ni eventos, no envió material fuera del entorno sin aprobación y no creó tablas, migraciones, dependencias ni contratos.
+- [x] **CA7:** el ciclo **alta/edición/baja** del Markdown editable queda **descartado** por decisión de Tema 02 (G2 = NO). Se documenta que no hay editor, que `FILE`/`LINK`/`VIDEO` mantienen `version = 1` y que `supersedes_version` no existe.
+- [x] **CA8:** si la decisión requiere trabajo, quedan **propuestas** las historias de implementación, **sin cargarlas** en Taiga.
+
+> **Resolución (2026-10-24):** issue #220. Tema 02 confirmó el origen `REPOSITORY` y descartó el
+> editor de Markdown y la nomenclatura obligatoria. El contrato quedó en **v1.6.0** (principal
+> **v9.12.0**) y el registro del cambio está en
+> [`docs/registro/2026-10-24-contrato-ingesta-repositorio-1.6.0.md`](../../../../registro/2026-10-24-contrato-ingesta-repositorio-1.6.0.md).
 
 ---
 

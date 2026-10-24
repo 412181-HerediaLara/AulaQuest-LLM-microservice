@@ -185,17 +185,23 @@ Todos requieren rol docente sobre la cohorte; un acceso a material de otra cohor
 
 ---
 
-## 6. Formatos, descarga al recibir y timeouts del server (contrato v1.4.0)
+## 6. Formatos, descarga al recibir y timeouts del server (contrato v1.6.0)
 
 **Formatos.** `COURSE_MATERIAL_PUBLISHED` admite PDF, Word, Excel y PowerPoint (legacy y OOXML), CSV,
-TXT, PNG, JPG y WEBP, con un tope de 20 MB. La lista única vive en `SupportedMediaTypes` y el test de
-conformidad la compara con el contrato. Cada tipo se valida por la firma de sus bytes; CSV y TXT no
-tienen firma y los protege el SHA-256. Las imágenes van por OCR; si no tienen texto, no se indexan.
-`source_type` LINK y VIDEO están propuestos (contrato v1.4.0): Cursos todavía no los emite y llm-service
-los manda a `event_dead_letter` mientras `LLM_RAG_SOURCES_LINK_ENABLED` y `LLM_RAG_SOURCES_VIDEO_ENABLED`
-estén en `false` (default). Un **VIDEO** solo admite un link de YouTube (`youtube.com` o `youtu.be`); la
-transcripción se obtiene de los captions, así que el contenedor necesita egress a YouTube y cualquier
-otro host se rechaza temprano. Todo dead-letter de `courses.events` (no solo el de `traceparent`) se
+TXT, Markdown, PNG, JPG y WEBP, con un tope de 20 MB. La lista única vive en `SupportedMediaTypes` y el
+test de conformidad la compara con el contrato. Cada tipo se valida por la firma de sus bytes; CSV,
+TXT y Markdown no tienen firma y los protege el SHA-256. Las imágenes van por OCR; si no tienen texto,
+no se indexan.
+`source_type` LINK y VIDEO están implementados desde el contrato v1.5.0; REPOSITORY desde el v1.6.0.
+Los flags `LLM_RAG_SOURCES_LINK_ENABLED` y `LLM_RAG_SOURCES_VIDEO_ENABLED` están en `true` por defecto.
+`LLM_RAG_SOURCES_REPOSITORY_ENABLED` queda en `false` hasta que Cursos emita `source_type=REPOSITORY`;
+mientras tanto, un `LINK` con host `github.com` se rechaza para no indexar el HTML del repositorio. Un
+**VIDEO** solo admite un link de YouTube (`youtube.com` o `youtu.be`); la transcripción se obtiene de
+los captions, así que el contenedor necesita egress a YouTube y cualquier otro host se rechaza
+temprano. Un **REPOSITORY** es un repositorio público de GitHub con `commit_sha` obligatorio; se
+indexan sus archivos en orden determinista (README de la raíz → `docs/**` → ruta) con límites de 200
+archivos, 10 MB de texto y 5 MB por archivo. La estructura de carpetas no bloquea la ingesta.
+Todo dead-letter de `courses.events` (no solo el de `traceparent`) se
 cuenta en `llm.rag.ingestion.events.rejected{reason}` y dispara `RagCoursesEventsDeadLettered`.
 
 **Descarga al recibir.** La URL de Cursos vence a los 30 min y el worker procesa de a un material.

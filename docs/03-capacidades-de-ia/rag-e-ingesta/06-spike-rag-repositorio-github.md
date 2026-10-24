@@ -552,37 +552,38 @@ Toda celda no medida queda `(a medir)` con su dueño y fecha.
 
 | # | Decisión | Opciones | Estado |
 |---|---|---|---|
-| **D1** | Nombre del origen | `REPOSITORY` vs. `GITHUB` | Abierta |
-| **D2** | Mecanismo de obtención | Contents / tarball / raw / clon | Recomendado A+C; medir |
-| **D3** | Metadata de cita | M1 / M2 / M3 / M4 | Recomendado M3; **requiere aprobación DDL** |
-| **D4** | Contrato de entrada | URL codificada vs. campos `source_ref`/`source_path` | Abierta; **cambio de contrato** |
-| **D5** | Indexar código fuente | Sí / no / solo lenguajes de la cátedra | Abierta |
-| **D6** | Imágenes y OCR dentro del repo | MVP / fase 2 | Recomendado fase 2 |
-| **D7** | Repos privados | Solo públicos / privados con PAT | Abierta; **requiere gestión de secreto** |
+| **D1** | Nombre del origen | `REPOSITORY` vs. `GITHUB` | **Resuelta:** `REPOSITORY` (contrato v1.6.0) |
+| **D2** | Mecanismo de obtención | Contents / tarball / raw / clon | **Resuelta:** API de contenidos + árbol recursivo (MVP) |
+| **D3** | Metadata de cita | M1 / M2 / M3 / M4 | **Resuelta:** M3 implementada en `V184` (`source_path`/`source_revision`) |
+| **D4** | Contrato de entrada | URL codificada vs. campos estructurados | **Resuelta:** objeto `repository` con `commit_sha` (v1.6.0) |
+| **D5** | Indexar código fuente | Sí / no / solo lenguajes de la cátedra | **Resuelta:** opcional, flag `index-source-code` en `false` por defecto |
+| **D6** | Imágenes y OCR dentro del repo | MVP / fase 2 | Fase 2 |
+| **D7** | Repos privados | Solo públicos / privados con PAT | **Resuelta:** solo públicos; Cursos rechaza privados |
 | **D8** | Reingesta incremental | Completa / diff por blob sha | MVP completa; fase 2 incremental |
-| **D9** | Parser Markdown | Propio mínimo / librería | Abierta; **dependencia nueva requiere aprobación** |
+| **D9** | Parser Markdown | Propio mínimo / librería | **Resuelta:** CommonMark (ya en `app/pom.xml`) |
 | **D10** | Umbrales de calidad | Los actuales / por archivo agregado | A medir |
 | **D11** | Tablas GFM | `commonmark-ext-gfm-tables` / degradar a texto | Abierta; extensión nueva requiere aprobación |
 
-**Bloqueantes explícitos:**
+**Bloqueantes explícitos (actualizado 2026-10-24):**
 
-- Cualquier **migración** (D3) requiere instrucción explícita del usuario.
-- Cualquier **cambio de contrato** (D4) requiere acuerdo con Tema 02 y actualización de OpenAPI/AsyncAPI.
-- Cualquier **dependencia nueva** (D9, cliente Git) requiere aprobación.
+- La migración de `V184` fue aprobada e implementada.
+- El cambio de contrato v1.6.0 fue acordado con Tema 02 (issue #220).
+- No se agregaron dependencias nuevas: CommonMark y JTokkit ya estaban en `app/pom.xml`.
 
 ---
 
 ## 13. Historias derivadas propuestas
 
-> Quedan **propuestas**, sin cargar en Taiga (CA7). Se confirman recién cuando el spike cierre.
+> Quedan **propuestas**, sin cargar en Taiga (CA7). Estado al 2026-10-24.
 
-| ID propuesto | Título | Alcance | Depende de |
+| ID propuesto | Título | Alcance | Estado |
 |---|---|---|---|
-| **HU-R1** | Ingesta de material teórico desde repositorio de GitHub (Markdown + PDF) | `SourceType.REPOSITORY`, migración de CHECK, adaptador, worker, flag, tests | Spike 02 + aprobación DDL |
-| **HU-R2** | Cita verificable por archivo y revisión en el RAG | `source_path`/`source_revision` por chunk, contrato de respuesta, UI de cita | HU-R1 + aprobación DDL |
-| **HU-R3** | Reingesta incremental por commit y diff de blobs | Comparación de árboles, reindexado selectivo, métricas | HU-R1 |
-| **HU-R4** | OCR/visión de imágenes embebidas en Markdown | Descarga de imágenes relativas, `RagVisualIndexer`, límites | HU-R1 |
-| **HU-R5** | Panel de operación del origen repositorio | Estado, motivos de exclusión, reintento, licencia | HU-R1 |
+| **HU-R1** | Ingesta de material teórico desde repositorio de GitHub (Markdown + PDF) | `SourceType.REPOSITORY`, `V184`, adaptador, worker, flag, tests | **Implementada en la rama** |
+| **HU-R2** | Cita verificable por archivo y revisión en el RAG | `source_path`/`source_revision` por chunk, contrato de respuesta, UI de cita | **Implementada en la rama** |
+| **HU-R3** | Reingesta incremental por commit y diff de blobs | Comparación de árboles, reindexado selectivo, métricas | Fase 2 |
+| **HU-R4** | OCR/visión de imágenes embebidas en repositorios | Descarga de imágenes relativas, `RagVisualIndexer`, límites | Fase 2 |
+| **HU-R5** | Panel de operación del origen repositorio | Estado, motivos de exclusión, reintento, licencia | Pendiente |
+| ~~Editor de Markdown / preflight / LEGACY~~ | — | — | **Descartadas (G2 = NO, A4/A6)** |
 
 ---
 
@@ -611,21 +612,37 @@ Toda celda no medida queda `(a medir)` con su dueño y fecha.
 
 ## 15. Material desde Cursos: Markdown editable y repositorios
 
-Esta sección consolida la ampliación de alcance: el docente carga desde Cursos **material teórico
-en Markdown** (con editor: alta, edición y baja) y **repositorios de GitHub** (Markdown organizado en
-carpetas). Tema 02 es dueño del material y del editor; `llm-service` solo lo ingiere y lo indexa.
+Esta sección consolidó la ampliación de alcance a **material teórico en Markdown editable** y
+**repositorios de GitHub**. Tema 02 respondió el 2026-10-24 y el alcance quedó recortado:
+
+> **Resolución (2026-10-24).**
+> - **G1 = SÍ:** el origen `REPOSITORY` está implementado y acordado en el contrato **v1.6.0**.
+> - **G2 = NO:** **no habrá editor de Markdown**. Se descartan §15.1.2, §15.5 y la parte de
+>   `supersedes_version`/edición de §15.1.
+> - La **nomenclatura obligatoria** de §15.4, el preflight, el vocabulario de unidades y el modo
+>   `LEGACY` **no se aplican**: la selección de archivos es una política interna de `llm-service`.
+> - `unit`/`topic` se aceptan por compatibilidad y **no se aplican al RAG**.
+> - `version` es monotónica **solo para `REPOSITORY`** (`n+1` al refrescar a un commit nuevo).
+>
+> La especificación vigente es el
+> [contrato bilateral v1.6.0](../../contracts/equipos/llm-service-courses-service-material-ingestion.asyncapi.yaml)
+> y el [registro del cambio](../../registro/2026-10-24-contrato-ingesta-repositorio-1.6.0.md). Lo que
+> sigue se conserva como historial de la discusión, salvo donde se marca lo contrario.
+
+Tema 02 es dueño del material; `llm-service` solo lo ingiere y lo indexa.
 
 ### 15.1. Payload propuesto del evento
 
-El evento sigue siendo `COURSE_MATERIAL_PUBLISHED` (key `course_cohort_id`), con una versión nueva
-del contrato bilateral (propuesta: **1.6.0**). Se agregan:
+El evento sigue siendo `COURSE_MATERIAL_PUBLISHED` (key `course_cohort_id`), con el contrato bilateral
+**v1.6.0**. Se agregan:
 
 - `source_type = REPOSITORY` para un repo de GitHub.
 - `media_type = text/markdown` para un `.md` suelto, que sigue siendo `FILE`.
-- `version` deja de ser "siempre 1": pasa a ser **monotónica por material** (1 en el alta, n+1 en
-  cada edición).
-- `supersedes_version` (opcional) para que el consumidor pueda descartar versiones viejas.
-- `title` (opcional) como nombre legible del material; `file_name` sigue siendo el nombre del `.md`.
+- `version` monotónica **solo para `REPOSITORY`** (1 en el alta, n+1 al refrescar a un commit nuevo).
+- `title` (opcional) como nombre legible del material.
+
+> **Descartado por G2 = NO:** `supersedes_version`, la edición con versión nueva y el editor de
+> Markdown. `FILE`/`LINK`/`VIDEO` siguen con `version = 1`.
 
 #### 15.1.1. Repositorio
 
@@ -668,14 +685,18 @@ del contrato bilateral (propuesta: **1.6.0**). Se agregan:
 | `repository.provider` | Sí | `GITHUB` (permite otros proveedores a futuro) |
 | `repository.owner` / `repo` | Sí | Segmentos válidos de GitHub |
 | `repository.ref` | Sí | Rama, tag o SHA; si es rama, `llm-service` resuelve el SHA |
-| `repository.commit_sha` | No | Si Cursos lo conoce, se usa como revisión; si no, se resuelve |
+| `repository.commit_sha` | **Sí** (v1.6.0) | Cursos siempre lo envía; es la revisión que se indexa |
 | `repository.path` | No | Subdirectorio; vacío = raíz del repo |
-| `repository.license` | Recomendado | Sin licencia clara no se indexa hasta autorización |
+| `repository.license` | Opcional | La ausencia no bloquea; se usa la SPDX de la API si falta |
 | `content_hash`, `size_bytes`, `media_type`, `file_name`, `object` | No | Un repo no tiene un único archivo |
-| `version` | Sí | Monotónica; identifica la edición del material |
-| `supersedes_version` | No | Versión anterior que este evento reemplaza |
+| `version` | Sí | Para `REPOSITORY`, monotónica (n+1 al refrescar a un commit nuevo) |
+| ~~`supersedes_version`~~ | — | **Descartado (G2 = NO)** |
 
 #### 15.1.2. Markdown suelto
+
+> **Descartado por G2 = NO.** No hay editor de Markdown ni edición versionada. Un `.md` subido como
+> archivo sigue siendo `FILE`; `text/markdown` se mantiene en el enum de MIME para ese caso, sin
+> `supersedes_version`.
 
 Se reutiliza `FILE` para no agregar otro valor al `CHECK`; el tipo real viaja en `media_type`.
 
@@ -688,8 +709,7 @@ Se reutiliza `FILE` para no agregar otro valor al `CHECK`; el tipo real viaja en
   "producer": "courses-service",
   "payload": {
     "material_id": "1a9c...",
-    "version": 2,
-    "supersedes_version": 1,
+    "version": 1,
     "course_cohort_id": "5a2e...",
     "source_type": "FILE",
     "media_type": "text/markdown",
@@ -717,12 +737,14 @@ Reglas:
 
 #### 15.1.3. Edición y baja
 
+> **Editor descartado (G2 = NO).** Solo aplican el alta (`version = 1`) y la baja. El refresh de un
+> repositorio a un commit nuevo usa `version = n+1`; no hay edición de Markdown ni restauración.
+
 | Acción del docente | Evento | Campos |
 |---|---|---|
 | Alta | `COURSE_MATERIAL_PUBLISHED` | `version = 1` |
-| Edición | `COURSE_MATERIAL_PUBLISHED` | `version = n+1`, `content_hash` nuevo, `supersedes_version = n` |
+| Refresh de repo a commit nuevo | `COURSE_MATERIAL_PUBLISHED` | `version = n+1`, `repository.commit_sha` nuevo |
 | Baja | `COURSE_MATERIAL_RETIRED` | `material_id`, `version` vigente, `retired_by`, `retired_at` |
-| Restauración | `COURSE_MATERIAL_PUBLISHED` | `version = n+2` con el contenido restaurado |
 
 **Cambio de semántica:** hoy el contrato dice "`version`: en esta etapa siempre 1". Para el editor hay
 que levantarlo a **monotónica** y acordarlo con Tema 02. Sin eso, dos ediciones se pisan y el
@@ -819,6 +841,9 @@ filtro pedagógico. Se pueden derivar de la estructura si el docente no los decl
 
 #### 15.3.2. Cómo mapear carpetas a unidades
 
+> **Descartado (2026-10-24).** `unit`/`topic` no se aplican al RAG y la carpeta no se mapea a una
+> unidad. La unidad pedagógica la resuelve Cursos con su sección del curso.
+
 Orden de precedencia:
 
 1. **Front matter** del Markdown (`unit`, `topic`, `order`) — manda.
@@ -859,6 +884,12 @@ apuntes-arquitectura/
   historia aparte (contrato nuevo), no parte del indexado.
 
 ### 15.4. Reglas de nomenclatura del repositorio
+
+> **Descartado como contrato (2026-10-24).** Tema 02 rechazó la nomenclatura bloqueante porque los
+> docentes vinculan repositorios de código legítimos (`src/`, `docs/`, `app/`). No hay preflight, ni
+> vocabulario de unidades, ni modo `LEGACY`. La selección de archivos es una política interna de
+> `llm-service`: README de la raíz → `docs/**` → resto por ruta; hasta 200 archivos, 10 MB de texto y
+> 5 MB por archivo. Lo que sigue se conserva como historial.
 
 La convención **no es una sugerencia**: se valida en el alta y **bloquea la publicación** si no se
 cumple. La validación vive en Cursos (feedback inmediato al docente) y `llm-service` la **repite de
@@ -952,6 +983,10 @@ Un repo de cátedra que ya está en uso puede no cumplir la convención. Para no
 > limpieza de índice y una mala experiencia difícil de detectar.
 
 ### 15.5. Editor Markdown: alta, edición y baja
+
+> **Descartado por G2 = NO (2026-10-24).** Cursos no construirá editor de Markdown en el alcance del
+> TPI. `llm-service` no tiene trabajo pendiente por edición, `supersedes_version` ni retiro por
+> edición. Lo que sigue se conserva como historial.
 
 #### 15.5.1. Quién hace qué
 

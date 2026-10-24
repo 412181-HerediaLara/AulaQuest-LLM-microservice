@@ -15,6 +15,13 @@
 > **Regla de oro:** este documento **no crea** migraciones, contratos ni dependencias. Los propone y
 > los marca como bloqueantes. El push lo hace una persona.
 
+> **Actualización 2026-10-24 — resuelto.** La issue #220 cerró el gate G0 con Tema 02: G1 = SÍ
+> (`REPOSITORY` acordado en el contrato **v1.6.0**), G2 = NO (sin editor de Markdown). Se descartan
+> la nomenclatura obligatoria, el preflight, `LEGACY`, `unit`/`topic` como filtro y
+> `supersedes_version`. Las secciones 1.3, AC-3, AC-5, AC-7 y 3.6 quedan **superadas** por el
+> [registro del cambio](../../registro/2026-10-24-contrato-ingesta-repositorio-1.6.0.md); la
+> implementación vigente está en la rama. Se conserva el resto como historial del diseño.
+
 ---
 
 ## Índice
@@ -89,12 +96,12 @@
 
 | # | Aprobación | Dueño | Qué desbloquea | Estado |
 |---|---|---|---|---|
-| **G0.1** | Contrato bilateral v1.6.0: `REPOSITORY`, `text/markdown`, `version` monotónica, `supersedes_version`, `repository.*` | Tema 02 + equipo de contratos | U00, U05 | ⛔ Pendiente |
-| **G0.2** | Migración `V184`: `CHECK` + `source_revision` + `source_path` + índices | Dueño de datos / revisión del repo | U02 | ⛔ Pendiente |
-| **G0.3** | Nombre del origen (`REPOSITORY`) y semántica de `version` | Equipo RAG + Tema 02 | U01 | ⛔ Pendiente |
-| **G0.4** | Modo `LEGACY` y política de nomenclatura obligatoria | Producto + docentes | U01 | ⛔ Pendiente |
+| **G0.1** | Contrato bilateral v1.6.0: `REPOSITORY`, `text/markdown`, `repository.*` | Tema 02 + equipo de contratos | U00, U05 | ✅ Acordado (issue #220) |
+| **G0.2** | Migración `V184`: `CHECK` + `source_revision` + `source_path` + índices | Dueño de datos / revisión del repo | U02 | ✅ Implementada |
+| **G0.3** | Nombre del origen (`REPOSITORY`) y semántica de `version` | Equipo RAG + Tema 02 | U01 | ✅ `REPOSITORY`; `version` monotónica solo para repos |
+| **G0.4** | Modo `LEGACY` y política de nomenclatura obligatoria | Producto + docentes | U01 | ❌ Descartado (A4/A6) |
 | **G0.5** | `commonmark-ext-gfm-tables` (opcional) | Quien apruebe dependencias | U04 | ⛔ Pendiente |
-| **G0.6** | Repos privados en alcance (token) o solo públicos | Seguridad + producto | U03 | ⛔ Pendiente |
+| **G0.6** | Repos privados en alcance (token) o solo públicos | Seguridad + producto | U03 | ✅ Solo públicos |
 
 > Sin G0 no se escribe código de producción. Lo único que puede avanzar es el análisis y los tests de
 > concepto descartables.
@@ -120,11 +127,11 @@
 |---|---|---|
 | **AC-1** | Con `llm.rag.sources.repository-enabled=true`, un `COURSE_MATERIAL_PUBLISHED` con `source_type=REPOSITORY` se valida (host GitHub, `owner/repo`, `ref`, `path`) y se encola; con el flag en `false` se rechaza con motivo explícito. | Spike §7, §8 |
 | **AC-2** | El adaptador resuelve `ref` → **commit SHA** y persiste la revisión; indexa Markdown, PDF y Office del subdirectorio; cada chunk queda asociado a `source_path` y `source_revision`. | Spike §3, §5 |
-| **AC-3** | La estructura se valida en el alta y de nuevo al consumir: `NN-slug`, kebab-case, unidad real, profundidad ≤ 4, nombres prohibidos. Una estructura inválida **no indexa** y falla con motivo accionable. | Spike §15.4 |
+| **AC-3** | ~~La estructura se valida en el alta y de nuevo al consumir: `NN-slug`, kebab-case, unidad real, profundidad ≤ 4, nombres prohibidos.~~ **Superado (2026-10-24):** la nomenclatura no bloquea. `llm-service` aplica una selección interna determinista (README → `docs/**` → ruta; 200 archivos, 10 MB de texto, 5 MB por archivo) y reporta los excluidos con motivo. | Spike §15.4 (histórico) |
 | **AC-4** | Un `.md` cargado como `FILE` + `media_type=text/markdown` se extrae con CommonMark, conserva jerarquía de encabezados, código y (si se aprueba D11) tablas; no se ejecuta HTML ni scripts. | Spike §15.1, §15.2 |
-| **AC-5** | Las subcarpetas se mapean a `unit`/`topic` con precedencia front matter → carpeta → evento; el retrieval puede filtrar por unidad o prefijo de ruta **en SQL**, no en el prompt. | Spike §15.3 |
+| **AC-5** | ~~Las subcarpetas se mapean a `unit`/`topic`.~~ **Superado (2026-10-24):** `unit`/`topic` no se aplican al RAG; el retrieve filtra por `course_cohort_id` y, opcionalmente, prefijo de `source_path` en SQL. | Spike §15.3 (histórico) |
 | **AC-6** | Mismo commit y mismo `content_hash` no reindexan; un commit nuevo activa versión nueva y retira la anterior con auditoría. | Spike §6, §15.5 |
-| **AC-7** | Alta/edición/baja de Markdown desde Cursos: `version` monotónica, `supersedes_version`, `content_hash`, retiro lógico; `v2`/`v3` seguidas se coalescen y se indexa la última. | Spike §15.5 |
+| **AC-7** | ~~Alta/edición/baja de Markdown desde Cursos: `version` monotónica, `supersedes_version`...~~ **Descartado (G2 = NO, 2026-10-24):** no hay editor ni `supersedes_version`; `FILE`/`LINK`/`VIDEO` siguen con `version = 1` y `REPOSITORY` usa `n+1` al refrescar a un commit nuevo. | Spike §15.5 (histórico) |
 | **AC-8** | Límites duros (archivos, bytes, profundidad, tiempo) y errores clasificados: 404, 403/401, 429, timeout. Los transitorios reintentan con backoff; los permanentes van a dead-letter sin bucle. | Spike §8, §9 |
 | **AC-9** | Seguridad: allowlist de hosts GitHub, `OutboundUrlGuard`, sin IP privadas, sin `..`/symlinks, token nunca en logs/jobs/eventos/dead-letter. | Spike §8 |
 | **AC-10** | Modo SIN IA: el texto se indexa en `content_tsv`; la recuperación léxica funciona sin embeddings y sin red. | Spike §10 |
@@ -201,15 +208,14 @@ public record RepositoryFile(
 ) {}
 ```
 
-**Puertos**
-- `RepositoryExtractionPort` (aplicación): `RepositorySnapshot extract(RepositoryRef ref, RepositoryLimits limits)`.
-- `MarkdownExtractionPort` (dominio/aplicación): `List<ExtractedPage> extract(String markdown, String path, String revision)`.
-- `RepositoryStructureValidator` (dominio): `StructureReport validate(RepositorySnapshot snapshot, CourseUnitVocabulary vocabulary, StructureMode mode)`.
+**Reglas de dominio (implementadas)**
+- `RepositoryFileSelector`: selección determinista (README → `docs/**` → ruta), allowlist de
+  extensiones, exclusiones, profundidad y límites; reporta los excluidos con motivo.
+- `RepositoryLimits`: máximo de archivos (200), texto (10 MB), por archivo (5 MB) y profundidad (10).
+- `SupportedMediaTypes`: allowlist de MIME (incluye `text/markdown`).
 
-**Reglas de dominio**
-- `RepositoryStructureRules`: regex, profundidad, nombres prohibidos, allowlist de extensiones.
-- `RepositoryLimits`: máximo de archivos, bytes, profundidad, tiempo.
-- `StructureMode`: `STRICT` (default) y `LEGACY` (explícito).
+> **Histórico:** `RepositoryStructureValidator`, `RepositoryStructureRules`, `StructureReport` y
+> `StructureMode` (`STRICT`/`LEGACY`) se retiraron el 2026-10-24: la nomenclatura no bloquea.
 
 **Propagación de metadata**
 - `ExtractedPage` agrega `sourcePath` y `sourceRevision` como componentes opcionales, con
@@ -277,10 +283,9 @@ motivo de exclusión), se agrega `rag_material_files`; no ahora.
 |---|---|---|---|
 | `source_type` | enum | Sí | Agregar `REPOSITORY` |
 | `media_type` | enum | Para Markdown | Agregar `text/markdown` |
-| `version` | integer | Sí | **Monotónica** (1 en alta, n+1 en edición); cambiar la descripción "siempre 1" |
-| `supersedes_version` | integer | No | Versión anterior reemplazada |
+| `version` | integer | Sí | Para `FILE`/`LINK`/`VIDEO`, 1; para `REPOSITORY`, monotónica (n+1 al refrescar a un commit nuevo) |
 | `title` | string | No | Nombre legible del material |
-| `repository` | object | Para `REPOSITORY` | `provider`, `owner`, `repo`, `ref`, `commit_sha?`, `path?`, `license?` |
+| `repository` | object | Para `REPOSITORY` | `provider`, `owner`, `repo`, `ref`, `commit_sha` (obligatorio), `path?`, `license?` |
 | `url` | string | Sí para `REPOSITORY` | URL canónica de GitHub |
 
 **Reglas condicionales nuevas**
@@ -336,6 +341,11 @@ con constructores sobrecargados para que los usos existentes sigan compilando. L
 
 ### 3.6. Validación de estructura y nomenclatura
 
+> **Superado (2026-10-24).** No hay preflight, nomenclatura obligatoria ni `LEGACY`. La selección de
+> archivos es una política interna de `llm-service`: `RepositoryFileSelector` (README → `docs/**` →
+> ruta; límites de 200 archivos, 10 MB de texto y 5 MB por archivo) y el manifiesto con motivos de
+> exclusión. Se conserva el texto siguiente como historial.
+
 **Dos momentos, una sola regla**
 
 1. **Preflight en Cursos (fuera de este repo):** valida el árbol antes de publicar y bloquea el
@@ -386,7 +396,7 @@ con constructores sobrecargados para que los usos existentes sigan compilando. L
 | ID | Unidad | Objetivo | Archivos principales | Depende de | AC | Prueba focalizada | h |
 |---|---|---|---|---|---|---|---:|
 | **U00** | Contratos y G0 | Cerrar G0.1–G0.6; dejar el diff de AsyncAPI/OpenAPI y la migración aprobados | `docs/contracts/**` (propuesta), `V184` (propuesta) | — | AC-1, AC-11 | Revisión de contrato; `MaterialIngestionContractConformanceTest` | 4 |
-| **U01** | Dominio | `SourceType.REPOSITORY`, `SupportedMediaTypes` con `text/markdown`, `RepositoryRef`, reglas y límites, `ExtractedPage`/`Location` con metadata | `domain/rag/**` | U00 | AC-3, AC-4, AC-5, AC-13 | `RepositoryStructureRulesTest`, `MarkdownSectionSplitterTest`, `ExtractedPageTest` | 8 |
+| **U01** | Dominio | `SourceType.REPOSITORY`, `SupportedMediaTypes` con `text/markdown`, `RepositoryRef`, límites, `ExtractedPage` con metadata | `domain/rag/**` | U00 | AC-3, AC-4, AC-5, AC-13 | `RepositoryFileSelectorTest`, `MarkdownSectionSplitterTest`, `ExtractedPageTest` | 8 |
 | **U02** | Persistencia | Migración aprobada, columnas nuevas, repositorios y `PgVectorStoreAdapter` | `db/migration/V184`, `adapter/out/persistence/**` | U01 | AC-2, AC-5, AC-6, AC-13 | `RagDocumentRepositoryIT`, `PgVectorStoreAdapterIT` | 8 |
 | **U03** | Adaptador GitHub | URL canónica, árbol, contents, tarball fallback, límites, errores, token | `infrastructure/rag/github/**` | U01 | AC-1, AC-2, AC-8, AC-9 | `GitHubRepositoryExtractionAdapterTest` (WireMock), `GitHubUrlTest` | 14 |
 | **U04** | Extracción Markdown | CommonMark → secciones, código, tablas (D11), delegación de PDF/Office | `infrastructure/rag/markdown/**` | U01 | AC-3, AC-4 | `MarkdownExtractionAdapterTest`, `MarkdownSectionSplitterTest` | 10 |
@@ -434,7 +444,7 @@ Sin `Co-Authored-By`, sin push.
 |---|---|---|---|---|---|---|---|---|---|
 | AC-1 | ✓ | | | ✓ | | ✓ | | ✓ | `CourseMaterialListenerTest`, `GitHubUrlTest` |
 | AC-2 | | ✓ | ✓ | ✓ | ✓ | ✓ | | ✓ | `RepositoryIngestionFlowIT` |
-| AC-3 | | ✓ | | ✓ | ✓ | ✓ | | ✓ | `RepositoryStructureRulesTest` |
+| AC-3 | | ✓ | | ✓ | ✓ | ✓ | | ✓ | `RepositoryFileSelectorTest` |
 | AC-4 | | ✓ | | | ✓ | ✓ | | ✓ | `MarkdownExtractionAdapterTest` |
 | AC-5 | | ✓ | ✓ | | | ✓ | | ✓ | `RagMaterialIndexerTest`, `PgVectorStoreAdapterIT` |
 | AC-6 | | | ✓ | ✓ | | ✓ | | ✓ | `RagIngestionIdempotencyIT` |
@@ -493,7 +503,7 @@ rg -n "maven-checkstyle-plugin|maven-pmd-plugin" pom.xml
 
 # Compilación y pruebas focalizadas
 ./mvnw clean compile
-./mvnw test -Dtest=RepositoryStructureRulesTest
+./mvnw test -Dtest=RepositoryFileSelectorTest
 ./mvnw test -Dtest=GitHubRepositoryExtractionAdapterTest
 ./mvnw test -Dtest=CourseMaterialListenerTest
 ./mvnw test -Dtest=RagIngestionJobWorkerTest
@@ -509,7 +519,7 @@ git diff --check
 | Tipo | Clase | Qué cubre |
 |---|---|---|
 | Unitaria | `GitHubUrlTest` | URL canónica, `tree`/`blob`, rechazo de otros hosts, refs con `/` |
-| Unitaria | `RepositoryStructureRulesTest` | regex, profundidad, unidad, nombres prohibidos, `LEGACY` |
+| Unitaria | `RepositoryFileSelectorTest` | orden determinista, profundidad, exclusiones, límites, código opcional |
 | Unitaria | `MarkdownSectionSplitterTest` | encabezados, código, tablas, secciones vacías |
 | Unitaria | `MarkdownExtractionAdapterTest` | HTML/script, UTF-8, BOM, archivo vacío |
 | Unitaria | `RepositoryRefTest` | `owner/repo`, ref, path, validaciones |
