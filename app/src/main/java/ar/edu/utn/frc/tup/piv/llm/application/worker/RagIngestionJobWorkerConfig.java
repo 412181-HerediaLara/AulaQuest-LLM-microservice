@@ -17,6 +17,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialStagingPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryExtractionPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryLimits;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.UrlExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VideoTranscriptPort;
 import java.time.Clock;
@@ -88,6 +89,7 @@ public class RagIngestionJobWorkerConfig {
    * @param videoTranscript subtítulos del proveedor (VIDEO)
    * @param documents extractores de archivos (FILE)
    * @param repository extractor de repositorios (REPOSITORY)
+   * @param repositoryLimits límites configurados del origen REPOSITORY
    * @return extractores por tipo de material */
   @Bean
   public RagIngestionJobWorker.Extractors ragIngestionJobExtractors(
@@ -95,9 +97,10 @@ public class RagIngestionJobWorkerConfig {
       RagIngestionJobWorker.Extractors.Downloads downloads,
       VideoTranscriptPort videoTranscript,
       RagIngestionJobWorker.Extractors.Documents documents,
-      RepositoryExtractionPort repository) {
+      RepositoryExtractionPort repository,
+      RepositoryLimits repositoryLimits) {
     return new RagIngestionJobWorker.Extractors(
-        urlExtraction, downloads, videoTranscript, documents, repository);
+        urlExtraction, downloads, videoTranscript, documents, repository, repositoryLimits);
   }
 
   /** @param jobs cola interna de trabajos

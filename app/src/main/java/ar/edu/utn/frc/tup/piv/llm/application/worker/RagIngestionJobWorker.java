@@ -17,6 +17,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.DownloadedObject;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MarkdownExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryExtractionPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryLimits;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialStagingPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort;
@@ -200,8 +201,8 @@ public class RagIngestionJobWorker {
     this.videoTranscript = dependencies.extractors().videoTranscript();
     this.documentExtraction = dependencies.extractors().documents().extraction();
     this.markdownExtraction = dependencies.extractors().documents().markdown();
-    this.repositoryExtractor =
-        new RepositoryMaterialExtractor(dependencies.extractors().repository());
+    this.repositoryExtractor = new RepositoryMaterialExtractor(
+        dependencies.extractors().repository(), dependencies.extractors().repositoryLimits());
     this.diagramEnricher =
         new DiagramSignalEnricher(dependencies.extractors().documents().diagramDetector());
     this.imageText =
@@ -247,7 +248,8 @@ public class RagIngestionJobWorker {
       Downloads downloads,
       VideoTranscriptPort videoTranscript,
       Documents documents,
-      RepositoryExtractionPort repository) {
+      RepositoryExtractionPort repository,
+      RepositoryLimits repositoryLimits) {
 
     /** Compatibilidad con los orígenes FILE/LINK/VIDEO, sin repositorios.
      * @param urlExtractionParam extractor de enlaces
@@ -259,7 +261,24 @@ public class RagIngestionJobWorker {
         Downloads downloadsParam,
         VideoTranscriptPort videoTranscriptParam,
         Documents documentsParam) {
-      this(urlExtractionParam, downloadsParam, videoTranscriptParam, documentsParam, null);
+      this(urlExtractionParam, downloadsParam, videoTranscriptParam, documentsParam, null,
+          RepositoryLimits.DEFAULTS);
+    }
+
+    /** Compatibilidad con repositorios y límites por defecto.
+     * @param urlExtractionParam extractor de enlaces
+     * @param downloadsParam descargas de material
+     * @param videoTranscriptParam subtítulos de video
+     * @param documentsParam extractores de archivos
+     * @param repositoryParam extractor de repositorios */
+    public Extractors(
+        UrlExtractionPort urlExtractionParam,
+        Downloads downloadsParam,
+        VideoTranscriptPort videoTranscriptParam,
+        Documents documentsParam,
+        RepositoryExtractionPort repositoryParam) {
+      this(urlExtractionParam, downloadsParam, videoTranscriptParam, documentsParam, repositoryParam,
+          RepositoryLimits.DEFAULTS);
     }
 
     /** Extractores de archivos.
