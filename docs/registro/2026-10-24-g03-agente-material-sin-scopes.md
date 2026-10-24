@@ -39,11 +39,15 @@ Aunque Identity otorgue los scopes mañana, el punto 2 sigue: el material viejo 
 1. **Switch `llm.agent.public-material-filter`** (`LLM_AGENT_PUBLIC_MATERIAL_FILTER`, por defecto `true`). En
    `false`, `AgentMentionServiceConfig` arma la recuperación sin `PublicMaterialService` y el agente busca en todo
    el material del curso, como el tutor y el chat RAG; se loguea un `WARN` al arrancar porque en un lugar público
-   puede citar material de secciones restringidas u ocultas. Es una salida temporal para el servidor compartido
-   mientras Identity no emita los scopes; con los scopes otorgados y el backfill corrido, volver a `true`.
+   puede citar material de secciones restringidas u ocultas. Es una salida temporal **solo para un entorno
+   efímero de laboratorio**: `compose.server.yaml` fija el filtro en `true` y no lo lee del `.env`, para no
+   exponer material restringido en el servidor compartido. Mientras Identity no emita los scopes, el agente se
+   abstiene; con los scopes otorgados y el backfill corrido, el switch queda en `true`.
 2. **`tpi-integration.yml`** declara en `needs` `course.sections.read` y `course.restrictions.read`, que Cursos
    ofrece (`tpi-course/tpi-integration.yml`). El alta del scope en Users sigue siendo externa.
-3. `compose.server.yaml` pasa `LLM_AGENT_PUBLIC_MATERIAL_FILTER`.
+3. `compose.server.yaml` fija `LLM_AGENT_PUBLIC_MATERIAL_FILTER=true` y no lo toma del `.env`: desactivarlo en el
+   servidor compartido expondría material de secciones restringidas u ocultas. Para probar `false`, usar un
+   compose efímero de laboratorio, nunca el del servidor.
 
 Sin migración, sin cambio de contratos ni dependencias nuevas.
 

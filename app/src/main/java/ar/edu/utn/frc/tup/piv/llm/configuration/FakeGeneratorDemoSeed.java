@@ -7,6 +7,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 /**
@@ -16,6 +17,7 @@ import org.springframework.stereotype.Component;
  * que solo existe con el proveedor fake habilitado.
  */
 @Component
+@Profile({"dev", "test"})
 @GenerationJobsEnabled
 @ConditionalOnProperty(prefix = "llm.generator.jobs", name = "producer", havingValue = "demo")
 public class FakeGeneratorDemoSeed implements ApplicationRunner {

@@ -23,6 +23,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rubric.RubricVersionRespons
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository.Profile;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunView;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationStabilityGroup;
@@ -232,7 +233,7 @@ class AdminControllersCoverageTest {
     var runs = mock(CalibrationRunRepository.class);
     var controller =
         new InstitutionalCalibrationController(
-            runs, mock(ProviderCredentialRepository.class), auth());
+            runs, mock(ProviderCredentialRepository.class), auth(), mock(CalibrationAuditPort.class));
     when(runs.profile())
         .thenReturn(Optional.of(new Profile(UUID.randomUUID(), UUID.randomUUID(), Instant.now())));
 
@@ -246,7 +247,7 @@ class AdminControllersCoverageTest {
     var runs = mock(CalibrationRunRepository.class);
     var controller =
         new InstitutionalCalibrationController(
-            runs, mock(ProviderCredentialRepository.class), auth());
+            runs, mock(ProviderCredentialRepository.class), auth(), mock(CalibrationAuditPort.class));
     when(runs.profile()).thenReturn(Optional.empty());
 
     assertThatThrownBy(() -> controller.profile())
@@ -261,7 +262,7 @@ class AdminControllersCoverageTest {
     var runs = mock(CalibrationRunRepository.class);
     var controller =
         new InstitutionalCalibrationController(
-            runs, mock(ProviderCredentialRepository.class), auth());
+            runs, mock(ProviderCredentialRepository.class), auth(), mock(CalibrationAuditPort.class));
     UUID golden = UUID.randomUUID();
     UUID rubric = UUID.randomUUID();
 
@@ -273,7 +274,7 @@ class AdminControllersCoverageTest {
     var runs = mock(CalibrationRunRepository.class);
     var controller =
         new InstitutionalCalibrationController(
-            runs, mock(ProviderCredentialRepository.class), auth());
+            runs, mock(ProviderCredentialRepository.class), auth(), mock(CalibrationAuditPort.class));
     when(runs.listPlatform()).thenReturn(List.of(run()));
 
     var page = controller.list();
@@ -285,7 +286,7 @@ class AdminControllersCoverageTest {
   void institutionalCreateReturnsAccepted() {
     var runs = mock(CalibrationRunRepository.class);
     var deployments = mock(ProviderCredentialRepository.class);
-    var controller = new InstitutionalCalibrationController(runs, deployments, auth());
+    var controller = new InstitutionalCalibrationController(runs, deployments, auth(), mock(CalibrationAuditPort.class));
     when(runs.profile())
         .thenReturn(Optional.of(new Profile(UUID.randomUUID(), UUID.randomUUID(), Instant.now())));
     when(deployments.calibrationTarget()).thenReturn(Optional.of(deployment()));
@@ -302,7 +303,7 @@ class AdminControllersCoverageTest {
     var runs = mock(CalibrationRunRepository.class);
     var controller =
         new InstitutionalCalibrationController(
-            runs, mock(ProviderCredentialRepository.class), auth());
+            runs, mock(ProviderCredentialRepository.class), auth(), mock(CalibrationAuditPort.class));
     when(runs.profile()).thenReturn(Optional.empty());
 
     assertThatThrownBy(() -> controller.create(UUID.randomUUID()))
@@ -316,7 +317,7 @@ class AdminControllersCoverageTest {
   void institutionalCreateThrowsWithoutCandidateModel() {
     var runs = mock(CalibrationRunRepository.class);
     var deployments = mock(ProviderCredentialRepository.class);
-    var controller = new InstitutionalCalibrationController(runs, deployments, auth());
+    var controller = new InstitutionalCalibrationController(runs, deployments, auth(), mock(CalibrationAuditPort.class));
     when(runs.profile())
         .thenReturn(Optional.of(new Profile(UUID.randomUUID(), UUID.randomUUID(), Instant.now())));
     when(deployments.calibrationTarget()).thenReturn(Optional.empty());
@@ -333,7 +334,7 @@ class AdminControllersCoverageTest {
     var runs = mock(CalibrationRunRepository.class);
     var controller =
         new InstitutionalCalibrationController(
-            runs, mock(ProviderCredentialRepository.class), auth());
+            runs, mock(ProviderCredentialRepository.class), auth(), mock(CalibrationAuditPort.class));
     UUID runId = UUID.randomUUID();
     var theRun = run();
     when(runs.byId(runId))
@@ -350,6 +351,62 @@ class AdminControllersCoverageTest {
     var detail = controller.get(runId);
 
     assertThat(detail.run().id()).isEqualTo(runId);
+  }
+
+  // El rastro del evaluador sale de la auditoría en toda corrida: una activación
+  // sin reasignar es ACTIVATED, y una corrida que aprobó y después venció lo conserva.
+  @Test
+  void institutionalRunDetailReportsTheEvaluatorTraceOfTheRun() {
+    var runs = mock(CalibrationRunRepository.class);
+    var audit = mock(CalibrationAuditPort.class);
+    var controller = new InstitutionalCalibrationController(
+        runs, mock(ProviderCredentialRepository.class), auth(), audit);
+    UUID activated = UUID.randomUUID();
+    UUID expired = UUID.randomUUID();
+    UUID passedWithoutTrace = UUID.randomUUID();
+    UUID failed = UUID.randomUUID();
+    stubPlatformRun(runs, activated, "PASSED");
+    stubPlatformRun(runs, expired, "EXPIRED");
+    stubPlatformRun(runs, passedWithoutTrace, "PASSED");
+    stubPlatformRun(runs, failed, "FAILED");
+    Instant at = Instant.parse("2026-10-24T10:00:00Z");
+    when(audit.lastEvaluatorPromotion(activated))
+        .thenReturn(Optional.of(promotionEvent(activated, "EVALUATOR_ACTIVATED", null, at)));
+    when(audit.lastEvaluatorPromotion(expired)).thenReturn(Optional.of(
+        promotionEvent(expired, "EVALUATOR_PROMOTION_FAILED", "LLM_CANDIDATE_NOT_ACTIVATABLE", at)));
+    when(audit.lastEvaluatorPromotion(passedWithoutTrace)).thenReturn(Optional.empty());
+    when(audit.lastEvaluatorPromotion(failed)).thenReturn(Optional.empty());
+
+    assertThat(controller.get(activated).evaluatorPromotion().state()).isEqualTo("ACTIVATED");
+    assertThat(controller.get(activated).evaluatorPromotion().at()).isEqualTo(at);
+    var expiredTrace = controller.get(expired).evaluatorPromotion();
+    assertThat(expiredTrace.state()).isEqualTo("FAILED");
+    assertThat(expiredTrace.reasonCode()).isEqualTo("LLM_CANDIDATE_NOT_ACTIVATABLE");
+    assertThat(controller.get(passedWithoutTrace).evaluatorPromotion().state()).isEqualTo("NONE");
+    assertThat(controller.get(failed).evaluatorPromotion()).isNull();
+  }
+
+  private static void stubPlatformRun(CalibrationRunRepository runs, UUID runId, String state) {
+    when(runs.byId(runId)).thenReturn(Optional.of(new CalibrationRunRepository.Run(
+        new CalibrationRunRepository.RunIdentity(runId, null, "PLATFORM"),
+        new CalibrationRunRepository.RunProgress(state, 100),
+        new CalibrationRunRepository.RunTargets(null, null, null),
+        new CalibrationRunRepository.RunMetrics(null, null),
+        new CalibrationRunRepository.RunAudit(null, Instant.now(), null, null, null, null))));
+    when(runs.dimensionErrors(runId)).thenReturn(Map.of());
+  }
+
+  private static CalibrationAuditPort.AuditEvent promotionEvent(
+      UUID runId, String action, String reason, Instant at) {
+    return new CalibrationAuditPort.AuditEvent(UUID.randomUUID(),
+        new CalibrationAuditPort.AuditMetadata(
+            new CalibrationAuditPort.AuditScope(null, null, runId),
+            new CalibrationAuditPort.AuditActor(UUID.randomUUID(), "SYSTEM"),
+            new CalibrationAuditPort.AuditAction(action, reason),
+            new CalibrationAuditPort.AuditCorrelation("req", null),
+            new CalibrationAuditPort.AuditEvidence(
+                new CalibrationAuditPort.AuditIntegrity(CalibrationAuditPort.MIN_EVENT_VERSION, null),
+                Map.of(), at)));
   }
 
   // ---------------------------------------------------------------------------

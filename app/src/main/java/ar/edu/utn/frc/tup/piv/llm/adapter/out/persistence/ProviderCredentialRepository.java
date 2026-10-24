@@ -289,15 +289,21 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
   /** Selecciona un modelo candidato como el único objetivo de calibración.
    * @param id modelo candidato a seleccionar.
    * @throws CodedException si el candidato no existe o está deshabilitado (409) */
+  // En una transacción: si el candidato nuevo se rechaza, el anterior sigue elegido.
+  @Transactional
   public void selectForCalibration(UUID id) {
     jdbc.update(
         "update llm.model_deployments set calibration_target=false where calibration_target");
+    // Solo un candidato con tarjeta y sin archivar: es lo que exige activate(),
+    // así una corrida aprobada siempre puede promoverlo.
     if (jdbc.update(
             "update llm.model_deployments set calibration_target=true where id=? and"
-                + " evaluator_state <> 'DISABLED'",
+                + " evaluator_state <> 'DISABLED' and candidate_slot is not null"
+                + " and candidate_archived_at is null",
             id)
         != EXPECTED_UPDATED_ROWS) {
-      throw candidateNotFound(id, "El modelo candidato no existe o está deshabilitado");
+      throw candidateNotFound(id,
+          "El modelo candidato no existe o está deshabilitado, o no ocupa una tarjeta de candidato");
     }
   }
 
