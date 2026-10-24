@@ -1,9 +1,19 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.client;
 
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.ProviderCostScope;
+import org.springframework.beans.factory.annotation.Autowired;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ContextualClassificationResult;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationReasonCode;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ContextualModerationPort;
 import java.util.Map;
+import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.ClassifierHttp;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -27,19 +37,30 @@ public class ContextualModerationClientAdapter implements ContextualModerationPo
       LoggerFactory.getLogger(ContextualModerationClientAdapter.class);
   /** Tope de timeout de conexión, aunque se configure uno mayor. */
   private static final int MAX_CONNECT_TIMEOUT_MS = 200;
+  /** Existing strict contextual inference deadline. */
+  private static final int CLASSIFICATION_TIMEOUT_MS = 300;
 
   /** Cliente HTTP configurado con timeouts estrictos y autenticación del
    * clasificador. */
   private final RestClient restClient;
   /** Modelo del clasificador contextual a invocar. */
   private final String model;
+  /** Shared Gateway in application contexts; absent only in isolated adapter tests. */
+  private GatewayExecutor gateway;
+
+  /** @param gatewayParam shared AI Gateway */
+  @Autowired
+  void setGateway(GatewayExecutor gatewayParam) {
+    gateway = gatewayParam;
+  }
+
 
   /** @param baseUrl URL base del clasificador contextual externo
    * @param apiKey clave de autenticación, o vacía si no requiere
    * @param modelParam modelo del clasificador a invocar
    * @param timeoutMs timeout de lectura; conexión se acota a
    *     {@value #MAX_CONNECT_TIMEOUT_MS} ms */
-  @org.springframework.beans.factory.annotation.Autowired
+  @Autowired
   public ContextualModerationClientAdapter(
       @Value("${llm.moderation.contextual.base-url:https://api.openai.com}") String baseUrl,
       @Value("${llm.moderation.contextual.api-key:}") String apiKey,
@@ -80,6 +101,29 @@ public class ContextualModerationClientAdapter implements ContextualModerationPo
    * @return el resultado de la clasificación contextual */
   @Override
   public ContextualClassificationResult classify(String text) {
+    if (gateway == null || text == null || text.isBlank()) {
+      return classifyDirect(text);
+    }
+    var current = AiCallScope.current();
+    var attribution = new AiCallAttribution(
+        AiCallDomain.MODERATION,
+        current.courseCohortId(), current.userId());
+    var spec = new GatewayExecutor.Spec<>(
+        new GatewayExecutor.Target(
+            ModelFunction.SOCIAL_MODERATION, "openai-moderation", model),
+        new GatewayExecutor.Execution<>(
+            GatewayUsageLog.estimateTokens(text),
+            java.time.Duration.ofMillis(CLASSIFICATION_TIMEOUT_MS),
+            new GatewayExecutor.Callbacks<>(
+                () -> classifyDirect(text), result -> null, result -> { })),
+        new GatewayExecutor.FailurePolicy(
+            "Moderation timeout", "Moderation failed",
+            ModelTimeoutException::new, false), attribution);
+    return ProviderCostScope.with(
+        null, () -> gateway.run(spec));
+  }
+
+  private ContextualClassificationResult classifyDirect(String text) {
     long start = System.currentTimeMillis();
     if (text == null || text.isBlank()) {
       return ContextualClassificationResult.allow(0);
@@ -88,22 +132,26 @@ public class ContextualModerationClientAdapter implements ContextualModerationPo
     ModerationApiRequest request = new ModerationApiRequest(text, model);
 
     try {
-      ModerationApiResponse response =
-          restClient
-              .post()
-              .uri("/v1/moderations")
-              .body(request)
-              .retrieve()
-              .body(ModerationApiResponse.class);
+      String responseBody = ClassifierHttp.call("omni-moderation", model,
+          () -> restClient.post().uri("/v1/moderations").body(request).retrieve().body(String.class));
+      ClassifierHttp.usage(null, null);
+      ModerationApiResponse response = ClassifierHttp.parsed(() -> ModerationResponseParser.parse(responseBody));
 
       long latency = Math.max(1, System.currentTimeMillis() - start);
 
       if (response == null || response.results() == null || response.results().isEmpty()) {
         LOG.warn("Respuesta vacía o nula del clasificador contextual en {} ms", latency);
-        return ContextualClassificationResult.allow(latency);
+        throw new IllegalStateException("Contextual moderation returned no result");
       }
 
       ModerationResultItem item = response.results().get(0);
+      if (item == null || item.flagged() == null) {
+        throw new IllegalStateException("Contextual moderation returned no verdict");
+      }
+      if (item.categoryScores() != null && item.categoryScores().values().stream()
+          .anyMatch(score -> score == null || !Double.isFinite(score) || score < 0.0 || score > 1.0)) {
+        throw new IllegalStateException("Contextual moderation returned invalid scores");
+      }
       boolean flagged = Boolean.TRUE.equals(item.flagged());
 
       if (!flagged) {
@@ -122,12 +170,7 @@ public class ContextualModerationClientAdapter implements ContextualModerationPo
         }
       }
 
-      LOG.info(
-          "Mensaje clasificado como infractor por IA contextual: category='{}', score={},"
-              + " latency={} ms",
-          topCategory,
-          topScore,
-          latency);
+      LOG.info("Mensaje clasificado como infractor por IA contextual: latency={} ms", latency);
 
       return ContextualClassificationResult.block(topCategory, topScore, latency, scores);
 
@@ -136,7 +179,7 @@ public class ContextualModerationClientAdapter implements ContextualModerationPo
       LOG.error(
           "Falla al invocar al clasificador contextual externo tras {} ms: {}",
           latency,
-          e.getMessage());
+          e.getClass().getSimpleName());
       throw e;
     }
   }

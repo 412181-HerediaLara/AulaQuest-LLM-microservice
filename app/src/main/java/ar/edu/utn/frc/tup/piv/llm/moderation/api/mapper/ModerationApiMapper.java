@@ -57,7 +57,20 @@ public final class ModerationApiMapper {
         categoryOf(decision),
         decision.getIncidentId(),
         pending ? null : decision.getClassifierUsed(),
-        decision.getLatencyMs());
+        decision.getLatencyMs(),
+        diagnosticOf(decision));
+  }
+
+  private static String diagnosticOf(ModerationDecision decision) {
+    String reason = decision.getDegradationReason();
+    return reason == null ? null : switch (reason) {
+      case "UNKNOWN" -> "COURSE_AI_MODE_UNKNOWN";
+      case "CONTEXTUAL_UNAVAILABLE" -> "PROVIDER_UNAVAILABLE";
+      case "NO_AI", "QUOTA_EXHAUSTED", "COURSE_AI_MODE_UNKNOWN", "TIMEOUT", "CIRCUIT_OPEN",
+          "INVALID_MODEL_RESPONSE", "PROVIDER_UNAVAILABLE", "PROVIDER_RATE_LIMITED", "PROVIDER_REJECTED",
+          "MODEL_NOT_CONFIGURED", "CREDENTIAL_UNAVAILABLE", "TECHNICAL_FAILURE", "RETRIES_EXHAUSTED", "TTL_EXPIRED" -> reason;
+      default -> "TECHNICAL_FAILURE";
+    };
   }
 
   /** Solo un BLOCK lleva categoría. Un BLOCK guardado antes de V74 no la tiene:

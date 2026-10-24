@@ -10,7 +10,8 @@ import java.util.UUID;
  * @param category categoría pública, solo en BLOCK; solo para el docente
  * @param decisionId id de la decisión
  * @param classifierUsed proveedor que decidió, o {@code null} en PENDING
- * @param latencyMs latencia de la decisión, en milisegundos */
+ * @param latencyMs latencia de la decisión, en milisegundos
+ * @param diagnosticCode optional safe operational diagnosis */
 @JsonInclude(JsonInclude.Include.ALWAYS)
 public record ModerationDecisionResponse(
     @JsonProperty("decision") ModerationDecisionEnum decision,
@@ -18,4 +19,19 @@ public record ModerationDecisionResponse(
     @JsonProperty("category") String category,
     @JsonProperty("decision_id") UUID decisionId,
     @JsonProperty("classifier_used") String classifierUsed,
-    @JsonProperty("latency_ms") long latencyMs) { }
+    @JsonProperty("latency_ms") long latencyMs,
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JsonProperty("diagnostic_code") String diagnosticCode) {
+
+  /** Compatibility constructor.
+   * @param decision verdict
+   * @param severity severity
+   * @param category category
+   * @param decisionId decision id
+   * @param classifierUsed classifier
+   * @param latencyMs latency */
+  public ModerationDecisionResponse(ModerationDecisionEnum decision, String severity, String category,
+      UUID decisionId, String classifierUsed, long latencyMs) {
+    this(decision, severity, category, decisionId, classifierUsed, latencyMs, null);
+  }
+}
