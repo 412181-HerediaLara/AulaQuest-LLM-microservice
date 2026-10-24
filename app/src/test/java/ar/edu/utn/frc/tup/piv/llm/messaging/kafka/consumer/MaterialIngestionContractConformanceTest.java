@@ -102,7 +102,7 @@ class MaterialIngestionContractConformanceTest {
         map(payloadProperties(document, "CourseMaterialPublishedEvent").get("source_type"));
 
     assertThat(list(sourceType.get("enum")).stream().map(String::valueOf).toList())
-        .containsExactly("FILE", "LINK", "VIDEO");
+        .containsExactly("FILE", "LINK", "VIDEO", "REPOSITORY");
     assertThat(sourceType.get("default")).isEqualTo("FILE");
     assertThat(list(payload(document, "CourseMaterialPublishedEvent").get("required")).stream()
             .map(String::valueOf).toList())
