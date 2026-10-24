@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.FundsAmount;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionParameterException;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -91,7 +92,8 @@ public class AiCredentialFundsService {
     if (keys.isEmpty()) {
       return List.of();
     }
-    Map<UUID, List<KeyFundsMovement>> movements = funds.movementsByCredential();
+    List<UUID> ids = keys.stream().map(FundedKey::id).toList();
+    Map<UUID, List<KeyFundsMovement>> movements = funds.movementsByCredential(ids);
     Map<UUID, KeyFunds> ledgers = new HashMap<>();
     Map<UUID, Instant> since = new HashMap<>();
     for (FundedKey key : keys) {
@@ -101,7 +103,7 @@ public class AiCredentialFundsService {
         since.put(key.id(), ledger.since());
       }
     }
-    Map<UUID, BigDecimal> consumed = queries.consumedByCredentialSince(since, includeNonAi);
+    Map<UUID, BigDecimal> consumed = queries.consumedByCredentialSince(ids, since, includeNonAi);
     return keys.stream()
         .map(key -> new CredentialBalance(key, ledgers.get(key.id()), consumed.getOrDefault(key.id(), zero())))
         .toList();
@@ -143,15 +145,15 @@ public class AiCredentialFundsService {
     Optional<JsonNode> replayed = bookkeeping.replay(actor, change.idempotencyKey(),
         hash(credentialId, movement, amount, why));
     if (replayed.isPresent()) {
-      return current(key);
+      return fromStored(replayed.get());
     }
     try {
       var entry = new KeyFundsMovement(movement,
           new ProviderFundsEntry(UUID.randomUUID(), key.providerKey(), amount, why, author, clock.instant()));
-      bookkeeping.commitKeyMovement(() -> funds.appendMovement(entry.entry(), credentialId, movement), actor,
-          change.idempotencyKey(), entry, credentialId,
-          bookkeeping.newNode().put("credential_id", credentialId.toString()).put("movement", movement.name()));
-      return current(key);
+      JsonNode stored = bookkeeping.commitKeyMovement(
+          () -> funds.appendMovement(entry.entry(), credentialId, movement), actor,
+          change.idempotencyKey(), entry, credentialId, () -> store(current(key)));
+      return fromStored(stored);
     } catch (RuntimeException exception) {
       bookkeeping.release(actor, change.idempotencyKey());
       throw exception;
@@ -159,10 +161,69 @@ public class AiCredentialFundsService {
   }
 
   private CredentialBalance current(FundedKey key) {
-    KeyFunds ledger = KeyFunds.of(funds.movementsByCredential().get(key.id()));
+    List<UUID> ids = List.of(key.id());
+    KeyFunds ledger = KeyFunds.of(funds.movementsByCredential(ids).get(key.id()));
     Map<UUID, Instant> since = ledger.since() == null ? Map.of() : Map.of(key.id(), ledger.since());
     return new CredentialBalance(key, ledger,
-        queries.consumedByCredentialSince(since, false).getOrDefault(key.id(), zero()));
+        queries.consumedByCredentialSince(ids, since, false).getOrDefault(key.id(), zero()));
+  }
+
+  /** @param balance saldo ya calculado
+   * @return el JSON que se guarda como respuesta idempotente */
+  private JsonNode store(CredentialBalance balance) {
+    ObjectNode node = bookkeeping.newNode()
+        .put("credential_id", balance.credentialId().toString())
+        .put("provider_key", balance.providerKey())
+        .put("display_name", balance.displayName())
+        .put("scope", balance.key().scope())
+        .put("funded_usd", balance.fundedUsd().toPlainString())
+        .put("consumed_usd", balance.consumedUsd().toPlainString());
+    if (balance.key().courseCohortId() != null) {
+      node.put("course_cohort_id", balance.key().courseCohortId().toString());
+    }
+    if (balance.key().ownerUserId() != null) {
+      node.put("owner_user_id", balance.key().ownerUserId().toString());
+    }
+    if (balance.funds().since() != null) {
+      node.put("since", balance.funds().since().toString());
+    }
+    ProviderFundsEntry last = balance.lastUpdate();
+    if (last != null) {
+      node.put("id", last.id().toString())
+          .put("amount_usd", last.amountUsd().toPlainString())
+          .put(REASON, last.reason())
+          .put("created_by", last.createdBy().toString())
+          .put("created_at", last.createdAt().toString())
+          .put("movement", balance.funds().lastMovement().movement().name());
+    }
+    return node;
+  }
+
+  /** @param node respuesta idempotente guardada
+   * @return el saldo que se devolvió cuando se hizo la carga */
+  private static CredentialBalance fromStored(JsonNode node) {
+    UUID credentialId = UUID.fromString(node.get("credential_id").asText());
+    var key = new FundedKey(
+        credentialId,
+        node.get("provider_key").asText(),
+        node.get("display_name").asText(),
+        node.get("scope").asText(),
+        node.hasNonNull("course_cohort_id") ? UUID.fromString(node.get("course_cohort_id").asText()) : null,
+        node.hasNonNull("owner_user_id") ? UUID.fromString(node.get("owner_user_id").asText()) : null);
+    ProviderFundsEntry last = node.hasNonNull("created_at")
+        ? new ProviderFundsEntry(
+            UUID.fromString(node.get("id").asText()),
+            key.providerKey(),
+            new BigDecimal(node.get("amount_usd").asText()),
+            node.path(REASON).asText(),
+            UUID.fromString(node.get("created_by").asText()),
+            Instant.parse(node.get("created_at").asText()))
+        : null;
+    KeyFunds ledger = new KeyFunds(
+        new BigDecimal(node.get("funded_usd").asText()),
+        node.hasNonNull("since") ? Instant.parse(node.get("since").asText()) : null,
+        last == null ? null : new KeyFundsMovement(FundsMovement.valueOf(node.get("movement").asText()), last));
+    return new CredentialBalance(key, ledger, new BigDecimal(node.get("consumed_usd").asText()));
   }
 
   private static BigDecimal zero() {

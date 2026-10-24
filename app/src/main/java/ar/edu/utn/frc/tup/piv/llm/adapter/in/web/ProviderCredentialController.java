@@ -39,7 +39,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
-import java.util.stream.Collectors;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -95,7 +94,7 @@ public class ProviderCredentialController {
   /** Difunde por SSE los cambios de modelo activo. */
   private final EvaluatorModelEvents events;
 
-  /** Saldo aproximado de cada key, o {@code null} donde no se calcula. */
+  /** Saldo aproximado de cada key. */
   private final AiCredentialFundsService funds;
 
   /** Aplica presupuesto, circuit breaker y registro de uso a las llamadas de
@@ -121,14 +120,14 @@ public class ProviderCredentialController {
    * @param authorizationParam resolución de identidad del llamador.
    * @param eventsParam difusión SSE de cambios de modelo activo.
    * @param executorParam ejecutor de gateway
-   * @param fundsParam saldo aproximado de cada key, o {@code null} */
+   * @param fundsParam saldo aproximado de cada key */
   @org.springframework.beans.factory.annotation.Autowired
   public ProviderCredentialController(
       ProviderStack providers,
       GoldenSetAuthorization authorizationParam,
       EvaluatorModelEvents eventsParam,
       GatewayExecutor executorParam,
-      @org.springframework.beans.factory.annotation.Autowired(required = false) AiCredentialFundsService fundsParam) {
+      AiCredentialFundsService fundsParam) {
     this.repository = providers.repository();
     this.executor = executorParam;
     this.credentialService = providers.credentials();
@@ -138,18 +137,6 @@ public class ProviderCredentialController {
     this.authorization = authorizationParam;
     this.events = eventsParam;
     this.funds = fundsParam;
-  }
-
-  /** Compatibilidad: sin gateway efectivo (presupuesto, breaker y registro de
-   * uso desactivados).
-   * @param providers colaboradores de infraestructura de proveedores.
-   * @param authorizationParam resolución de identidad del llamador.
-   * @param eventsParam difusión SSE de cambios de modelo activo. */
-  public ProviderCredentialController(
-      ProviderStack providers,
-      GoldenSetAuthorization authorizationParam,
-      EvaluatorModelEvents eventsParam) {
-    this(providers, authorizationParam, eventsParam, GatewayExecutor.disabled(), null);
   }
 
   /** @param providerKey clave del proveedor a probar.
@@ -205,9 +192,7 @@ public class ProviderCredentialController {
   @GetMapping("/provider-credentials")
   public CredentialPage credentials() {
     authorize();
-    Map<UUID, KeyFundsResponse> balances = funds == null ? Map.of() : funds.balances(KeyAccess.admin(), false)
-        .stream().collect(Collectors.toMap(AiCredentialFundsService.CredentialBalance::credentialId,
-            KeyFundsResponse::from));
+    Map<UUID, KeyFundsResponse> balances = KeyFundsResponse.byKey(funds.balances(KeyAccess.admin(), false));
     return new CredentialPage(repository.list().stream()
         .map(summary -> toSummary(summary, balances.get(summary.id()))).toList());
   }

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -26,6 +27,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.AiCredentialFundsService.F
 import ar.edu.utn.frc.tup.piv.llm.application.service.AiCredentialFundsService.KeyAccess;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionParameterException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -74,20 +76,40 @@ class AiCredentialFundsServiceTest {
   @BeforeEach
   void setUp() {
     when(funds.keys()).thenReturn(List.of(GROQ_A, GROQ_B, COURSE_KEY, PERSONAL));
-    when(funds.movementsByCredential()).thenReturn(Map.of());
-    when(queries.consumedByCredentialSince(anyMap(), anyBoolean())).thenReturn(Map.of());
+    when(funds.movementsByCredential(anyList())).thenReturn(Map.of());
+    when(queries.consumedByCredentialSince(anyList(), anyMap(), anyBoolean())).thenReturn(Map.of());
     when(bookkeeping.replay(any(), any(), anyString())).thenReturn(Optional.empty());
     when(bookkeeping.newNode()).thenAnswer(call -> new ObjectMapper().createObjectNode());
+    when(bookkeeping.commitKeyMovement(any(), any(), any(), any(), any(), any()))
+        .thenAnswer(call -> stored(call.getArgument(3), call.getArgument(4)));
+  }
+
+  /** Respuesta idempotente de un movimiento, como la arma el servicio. */
+  private static JsonNode stored(KeyFundsMovement saved, UUID credentialId) {
+    return new ObjectMapper().createObjectNode()
+        .put("credential_id", credentialId.toString())
+        .put("provider_key", saved.entry().providerKey())
+        .put("display_name", "key")
+        .put("scope", FundedKey.GLOBAL)
+        .put("funded_usd", saved.entry().amountUsd().toPlainString())
+        .put("consumed_usd", "0.0000")
+        .put("id", saved.entry().id().toString())
+        .put("amount_usd", saved.entry().amountUsd().toPlainString())
+        .put("reason", saved.entry().reason())
+        .put("created_by", saved.entry().createdBy().toString())
+        .put("created_at", saved.entry().createdAt().toString())
+        .put("movement", saved.movement().name());
   }
 
   @Test
   void twoAccountsOfTheSameProviderHaveTheirOwnBalanceCountedFromTheirLastCorrection() {
     Instant corrected = NOW.minusSeconds(3600);
-    when(funds.movementsByCredential()).thenReturn(Map.of(GROQ_A.id(), List.of(
+    when(funds.movementsByCredential(anyList())).thenReturn(Map.of(GROQ_A.id(), List.of(
         movement(FundsMovement.SET, "10.0000", corrected.minusSeconds(60)),
         movement(FundsMovement.SET, "8.0000", corrected),
         movement(FundsMovement.TOP_UP, "2.0000", NOW))));
-    when(queries.consumedByCredentialSince(Map.of(GROQ_A.id(), corrected), false))
+    when(queries.consumedByCredentialSince(List.of(GROQ_A.id(), GROQ_B.id(), COURSE_KEY.id()),
+        Map.of(GROQ_A.id(), corrected), false))
         .thenReturn(Map.of(GROQ_A.id(), new BigDecimal("2.5"), GROQ_B.id(), new BigDecimal("1")));
 
     var balances = service.credentials(false);
@@ -156,13 +178,15 @@ class AiCredentialFundsServiceTest {
   }
 
   @Test
-  void aRepeatedRequestReturnsTheCurrentBalanceWithoutWriting() {
-    when(bookkeeping.replay(any(), any(), anyString()))
-        .thenReturn(Optional.of(new ObjectMapper().createObjectNode()));
+  void aRepeatedRequestReturnsTheStoredAnswerWithoutWriting() {
+    var saved = movement(FundsMovement.SET, "5.0000", NOW);
+    when(bookkeeping.replay(any(), any(), anyString())).thenReturn(Optional.of(stored(saved, GROQ_A.id())));
 
     var result = service.correct(KeyAccess.admin(), GROQ_A.id(), change("5"), actor);
 
     assertThat(result.credentialId()).isEqualTo(GROQ_A.id());
+    assertThat(result.fundedUsd()).isEqualByComparingTo("5");
+    assertThat(result.lastUpdate().createdAt()).isEqualTo(NOW);
     verify(bookkeeping, never()).commitKeyMovement(any(), any(), any(), any(), any(), any());
   }
 
@@ -201,13 +225,13 @@ class AiCredentialFundsServiceTest {
     when(funds.keys()).thenReturn(List.of());
 
     assertThat(service.credentials(false)).isEmpty();
-    verify(queries, never()).consumedByCredentialSince(anyMap(), anyBoolean());
+    verify(queries, never()).consumedByCredentialSince(anyList(), anyMap(), anyBoolean());
   }
 
   @Test
   void eachKeyCarriesWhatItSpentInThePeriodApartFromItsBalance() {
     var october = new ConsumptionFilter(LocalDate.parse("2026-10-01"), LocalDate.parse("2026-10-23"), false);
-    when(queries.consumedByCredentialSince(anyMap(), anyBoolean()))
+    when(queries.consumedByCredentialSince(anyList(), anyMap(), anyBoolean()))
         .thenReturn(Map.of(GROQ_A.id(), new BigDecimal("9")));
     when(queries.spentInPeriod(october)).thenReturn(new PeriodSpend(
         Map.of(GROQ_A.id(), new BigDecimal("1.25"), PERSONAL.id(), new BigDecimal("4")),

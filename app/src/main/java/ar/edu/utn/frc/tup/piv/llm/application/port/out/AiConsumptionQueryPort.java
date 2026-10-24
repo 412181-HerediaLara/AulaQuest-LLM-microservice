@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.consumption.TimeseriesQuery;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.UserQuery;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -52,10 +53,12 @@ public interface AiConsumptionQueryPort {
   // Saldo aproximado por key: costo de los tokens de cada llamada desde la
   // última corrección. Una llamada guardada sin costo porque el modelo no
   // tenía precio se estima con el primer precio que se cargó para ese modelo.
-  /** @param since desde cuándo cuenta cada key; una key ausente cuenta todo
+  /** @param credentialIds keys a leer
+   * @param since desde cuándo cuenta cada key; una key ausente cuenta todo
    * @param includeNonAi si cuenta el consumo de cursos sin IA
-   * @return el consumo de cada key con llamadas, por id de key */
-  Map<UUID, BigDecimal> consumedByCredentialSince(Map<UUID, Instant> since, boolean includeNonAi);
+   * @return el consumo de cada key pedida, por id de key */
+  Map<UUID, BigDecimal> consumedByCredentialSince(
+      Collection<UUID> credentialIds, Map<UUID, Instant> since, boolean includeNonAi);
 
   /** @param includeNonAi si cuenta el consumo de cursos sin IA
    * @return el consumo de las llamadas sin key registrada, por proveedor; no

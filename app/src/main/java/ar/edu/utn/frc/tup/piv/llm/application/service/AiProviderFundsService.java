@@ -123,7 +123,7 @@ public class AiProviderFundsService {
   }
 
   /** @param includeNonAi si cuenta el consumo de cursos sin IA
-   * @return la suma de lo declarado y lo consumido de los proveedores con uso */
+   * @return la suma del saldo y del consumo de las keys de los proveedores con uso */
   public FundsBalance balance(boolean includeNonAi) {
     BigDecimal funded = BigDecimal.ZERO;
     BigDecimal consumed = BigDecimal.ZERO;
@@ -248,7 +248,7 @@ public class AiProviderFundsService {
     }
 
     void addWithoutKey(BigDecimal cost) {
-      withoutKey = cost;
+      withoutKey = withoutKey.add(cost);
     }
 
     ProviderBalance balance(String providerKey, String displayName) {

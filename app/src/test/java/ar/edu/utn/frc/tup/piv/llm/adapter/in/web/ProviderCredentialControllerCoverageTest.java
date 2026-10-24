@@ -101,7 +101,9 @@ class ProviderCredentialControllerCoverageTest {
                   gateway,
                   adminService),
               auth,
-              events);
+              events,
+              ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor.disabled(),
+              mock(ar.edu.utn.frc.tup.piv.llm.application.service.AiCredentialFundsService.class));
       return new Harness(
           controller, repository, crypto, registry, gateway, auth, events, json, adminService);
     }
@@ -383,7 +385,7 @@ class ProviderCredentialControllerCoverageTest {
             h.auth(),
             h.events(),
             executor,
-            null);
+            mock(ar.edu.utn.frc.tup.piv.llm.application.service.AiCredentialFundsService.class));
 
     assertThatThrownBy(() -> controller.testModel(id, new CreateDeployment("model-1", 1)))
         .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException.class);

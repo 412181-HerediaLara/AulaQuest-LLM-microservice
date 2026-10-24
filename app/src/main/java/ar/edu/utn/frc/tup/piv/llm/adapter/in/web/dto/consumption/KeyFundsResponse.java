@@ -4,7 +4,10 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.AiCredentialFundsService.C
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /** Saldo aproximado de una key (2026-10-23), como va en su tarjeta.
  * @param fundedUsd saldo cargado desde la última corrección
@@ -28,6 +31,12 @@ public record KeyFundsResponse(
         balance.funds().since(),
         last == null ? null : new Movement(last.movement().name(), ConsumptionFormat.usd(last.entry().amountUsd()),
             last.entry().createdBy(), last.entry().createdAt()));
+  }
+
+  /** @param balances saldo de cada key
+   * @return el saldo de cada key en formato de cable, por id */
+  public static Map<UUID, KeyFundsResponse> byKey(List<CredentialBalance> balances) {
+    return balances.stream().collect(Collectors.toMap(CredentialBalance::credentialId, KeyFundsResponse::from));
   }
 
   /** @param kind {@code SET} (corrección) o {@code TOP_UP} (recarga)

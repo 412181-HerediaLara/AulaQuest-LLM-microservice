@@ -21,9 +21,10 @@ public record KeyFunds(BigDecimal fundedUsd, Instant since, KeyFundsMovement las
       return NONE;
     }
     int start = 0;
-    for (int i = movements.size() - 1; i >= 0 && start == 0; i--) {
+    for (int i = movements.size() - 1; i >= 0; i--) {
       if (movements.get(i).movement() == FundsMovement.SET) {
         start = i;
+        break;
       }
     }
     BigDecimal funded = BigDecimal.ZERO.setScale(FundsAmount.MAX_DECIMALS);

@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 import ar.edu.utn.frc.tup.piv.llm.application.model.FundsMovement;
 import ar.edu.utn.frc.tup.piv.llm.application.model.KeyFundsMovement;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ProviderFundsEntry;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -27,8 +28,9 @@ public interface AiProviderFundsPort {
    * @param movement corrección o recarga */
   void appendMovement(ProviderFundsEntry entry, UUID credentialId, FundsMovement movement);
 
-  /** @return los movimientos de cada key con alguno, del más viejo al más nuevo */
-  Map<UUID, List<KeyFundsMovement>> movementsByCredential();
+  /** @param credentialIds keys a leer
+   * @return los movimientos de cada key pedida, en el orden en que se insertaron */
+  Map<UUID, List<KeyFundsMovement>> movementsByCredential(Collection<UUID> credentialIds);
 
   /** @return las keys activas de los tres ámbitos, de la más vieja a la más nueva */
   List<FundedKey> keys();

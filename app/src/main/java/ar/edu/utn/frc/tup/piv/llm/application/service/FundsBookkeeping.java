@@ -14,10 +14,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionOperations;
 
-/** Idempotencia y auditoria de la carga de fondos por proveedor.
+/** Idempotencia y auditoria de la carga de fondos, por proveedor o por key.
  * La carga, su auditoria y el cierre de la clave van en una transaccion. */
 @Component
 public class FundsBookkeeping {
@@ -84,35 +85,32 @@ public class FundsBookkeeping {
       UUID key,
       ProviderFundsEntry entry,
       JsonNode response) {
-    record(write, actor, key, entry, response, "consumption.provider-funds.declared", details(entry));
+    record(write, actor, key, entry, () -> response, "consumption.provider-funds.declared", details(entry));
   }
 
-  // Como commit, para un movimiento del saldo de una key: la auditoría dice
-  // la key y si fue una corrección o una recarga.
-  /** @param write escritura del movimiento
-   * @param actor quien lo carga
-   * @param key clave de idempotencia
-   * @param movement movimiento que se guarda
-   * @param credentialId key
-   * @param response respuesta que se devuelve ante una repeticion */
-  public void commitKeyMovement(
+  // Como commit, para un movimiento del saldo de una key (corrección o recarga).
+  // Devuelve la respuesta armada con la escritura, para responder a una repetición.
+  final JsonNode commitKeyMovement(
       Runnable write, CallerIdentity actor, UUID key, KeyFundsMovement movement, UUID credentialId,
-      JsonNode response) {
+      Supplier<JsonNode> response) {
     ObjectNode details = details(movement.entry())
         .put("credential_id", credentialId.toString())
         .put("movement", movement.movement().name());
-    record(write, actor, key, movement.entry(), response,
+    return record(write, actor, key, movement.entry(), response,
         "consumption.credential-funds." + movement.movement().name().toLowerCase(Locale.ROOT), details);
   }
 
-  private void record(Runnable write, CallerIdentity actor, UUID key, ProviderFundsEntry entry,
-      JsonNode response, String action, ObjectNode details) {
+  private JsonNode record(Runnable write, CallerIdentity actor, UUID key, ProviderFundsEntry entry,
+      Supplier<JsonNode> response, String action, ObjectNode details) {
+    JsonNode[] stored = new JsonNode[1];
     transactions.executeWithoutResult(
         status -> {
           write.run();
+          stored[0] = response.get();
           audit.record(action, "ai-provider-funds", entry.id(), actor, details.toString());
-          idempotency.complete(OPERATION, actor, key, entry.id(), response);
+          idempotency.complete(OPERATION, actor, key, entry.id(), stored[0]);
         });
+    return stored[0];
   }
 
   /** @return un objeto JSON vacio para armar la respuesta guardada */

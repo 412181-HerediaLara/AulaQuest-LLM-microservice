@@ -77,7 +77,7 @@ public class AiCredentialFundsController {
   public CredentialFundsItem declare(
       @PathVariable("credential_id") UUID credentialId,
       @RequestHeader(name = IDEMPOTENCY_KEY, required = false) String idempotencyKey,
-      @RequestBody(required = false) ProviderFundsRequest body) {
+      @RequestBody ProviderFundsRequest body) {
     var actor = authorization.requireConsumptionAdmin();
     return CredentialFundsItem.from(
         funds.correct(KeyAccess.admin(), credentialId, FundsChanges.of(body, idempotencyKey), actor));
@@ -93,7 +93,7 @@ public class AiCredentialFundsController {
   public CredentialFundsItem topUp(
       @PathVariable("credential_id") UUID credentialId,
       @RequestHeader(name = IDEMPOTENCY_KEY, required = false) String idempotencyKey,
-      @RequestBody(required = false) ProviderFundsRequest body) {
+      @RequestBody ProviderFundsRequest body) {
     var actor = authorization.requireConsumptionAdmin();
     return CredentialFundsItem.from(
         funds.topUp(KeyAccess.admin(), credentialId, FundsChanges.of(body, idempotencyKey), actor));

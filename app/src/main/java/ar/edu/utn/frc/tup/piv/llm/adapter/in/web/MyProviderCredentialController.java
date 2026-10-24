@@ -95,8 +95,7 @@ public class MyProviderCredentialController {
   @GetMapping("/provider-credentials")
   public CourseCredentialPage list() {
     UUID owner = me();
-    Map<UUID, KeyFundsResponse> balances =
-        CourseProviderCredentialController.byKey(funds.balances(KeyAccess.owner(owner), false));
+    Map<UUID, KeyFundsResponse> balances = KeyFundsResponse.byKey(funds.balances(KeyAccess.owner(owner), false));
     return new CourseCredentialPage(admin.myCards(owner).stream()
         .map(card -> CourseProviderCredentialController.card(card.view(), card.models(), card.usages(),
             balances.get(card.view().id()))).toList());
@@ -183,7 +182,7 @@ public class MyProviderCredentialController {
   @PutMapping("/provider-credentials/{id}/funds")
   public CredentialFundsItem correctFunds(@PathVariable UUID id,
       @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
-      @RequestBody(required = false) ProviderFundsRequest body) {
+      @RequestBody ProviderFundsRequest body) {
     var actor = GatewayUserSupport.requireHumanTeacherAccount();
     return CredentialFundsItem.from(funds.correct(KeyAccess.owner(actor.delegatedUserId()), id,
         FundsChanges.of(body, idempotencyKey), actor));
@@ -198,7 +197,7 @@ public class MyProviderCredentialController {
   @ResponseStatus(HttpStatus.CREATED)
   public CredentialFundsItem topUpFunds(@PathVariable UUID id,
       @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
-      @RequestBody(required = false) ProviderFundsRequest body) {
+      @RequestBody ProviderFundsRequest body) {
     var actor = GatewayUserSupport.requireHumanTeacherAccount();
     return CredentialFundsItem.from(funds.topUp(KeyAccess.owner(actor.delegatedUserId()), id,
         FundsChanges.of(body, idempotencyKey), actor));

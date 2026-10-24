@@ -4,10 +4,12 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.FundsMovement;
 import ar.edu.utn.frc.tup.piv.llm.application.model.KeyFundsMovement;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ProviderFundsEntry;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiProviderFundsPort;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -89,11 +91,20 @@ public class AiProviderFundsRepository implements AiProviderFundsPort {
 
   /** {@inheritDoc} */
   @Override
-  public Map<UUID, List<KeyFundsMovement>> movementsByCredential() {
+  public Map<UUID, List<KeyFundsMovement>> movementsByCredential(Collection<UUID> credentialIds) {
+    if (credentialIds.isEmpty()) {
+      return Map.of();
+    }
+    UUID[] ids = credentialIds.toArray(UUID[]::new);
     Map<UUID, List<KeyFundsMovement>> movements = new LinkedHashMap<>();
     jdbc.query(
-        "select " + COLUMNS + ", credential_id, movement from llm.ai_provider_funds"
-            + " where credential_id is not null order by credential_id, created_at, id",
+        connection -> {
+          PreparedStatement statement = connection.prepareStatement(
+              "select " + COLUMNS + ", credential_id, movement from llm.ai_provider_funds"
+                  + " where credential_id = any(?) order by credential_id, created_at, seq");
+          statement.setArray(1, connection.createArrayOf("uuid", ids));
+          return statement;
+        },
         rs -> {
           movements.computeIfAbsent(rs.getObject("credential_id", UUID.class), id -> new ArrayList<>())
               .add(new KeyFundsMovement(FundsMovement.valueOf(rs.getString("movement")), entry(rs)));

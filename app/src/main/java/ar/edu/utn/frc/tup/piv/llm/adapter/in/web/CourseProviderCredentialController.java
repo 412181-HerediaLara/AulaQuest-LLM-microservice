@@ -27,7 +27,6 @@ import jakarta.validation.constraints.NotBlank;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -109,7 +108,7 @@ public class CourseProviderCredentialController {
   @GetMapping("/provider-credentials")
   public CourseCredentialPage list(@PathVariable UUID courseId) {
     courses.requireCourseManager(courseId, authorization::require);
-    Map<UUID, KeyFundsResponse> balances = byKey(funds.balances(KeyAccess.course(courseId), false));
+    Map<UUID, KeyFundsResponse> balances = KeyFundsResponse.byKey(funds.balances(KeyAccess.course(courseId), false));
     return new CourseCredentialPage(admin.cards(courseId).stream()
         .map(card -> card(card.view(), card.models(), card.usages(), balances.get(card.view().id()))).toList());
   }
@@ -214,13 +213,6 @@ public class CourseProviderCredentialController {
         keyFunds);
   }
 
-  /** @param balances saldo de cada key
-   * @return el saldo de cada key en formato de cable, por id */
-  static Map<UUID, KeyFundsResponse> byKey(List<AiCredentialFundsService.CredentialBalance> balances) {
-    return balances.stream().collect(Collectors.toMap(
-        AiCredentialFundsService.CredentialBalance::credentialId, KeyFundsResponse::from));
-  }
-
   /** Corregir saldo: fija el saldo actual de una key del curso (2026-10-23).
    * @param courseId curso
    * @param id key del curso
@@ -230,7 +222,7 @@ public class CourseProviderCredentialController {
   @PutMapping("/provider-credentials/{id}/funds")
   public CredentialFundsItem correctFunds(@PathVariable UUID courseId, @PathVariable UUID id,
       @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
-      @RequestBody(required = false) ProviderFundsRequest body) {
+      @RequestBody ProviderFundsRequest body) {
     var actor = courses.requireCourseAiAdmin(courseId, authorization::require);
     return CredentialFundsItem.from(
         funds.correct(KeyAccess.course(courseId), id, FundsChanges.of(body, idempotencyKey), actor));
@@ -246,12 +238,11 @@ public class CourseProviderCredentialController {
   @ResponseStatus(HttpStatus.CREATED)
   public CredentialFundsItem topUpFunds(@PathVariable UUID courseId, @PathVariable UUID id,
       @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
-      @RequestBody(required = false) ProviderFundsRequest body) {
+      @RequestBody ProviderFundsRequest body) {
     var actor = courses.requireCourseAiAdmin(courseId, authorization::require);
     return CredentialFundsItem.from(
         funds.topUp(KeyAccess.course(courseId), id, FundsChanges.of(body, idempotencyKey), actor));
   }
-
 
   static ConnectionTestResponse response(ProviderCredentialAdminService.ConnectionResult result) {
     return new ConnectionTestResponse(result.latencyMs(), result.models().stream()

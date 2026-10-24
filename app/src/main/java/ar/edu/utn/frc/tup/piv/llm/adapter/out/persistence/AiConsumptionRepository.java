@@ -22,6 +22,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -59,6 +60,9 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
 
   /** Columna del proveedor de cada llamada. */
   private static final String PROVIDER = "provider";
+
+  /** Posicion del parametro con las keys que se quieren leer. */
+  private static final int CREDENTIAL_IDS_PARAM = 3;
 
   /** Rango en UTC, ambos extremos ya resueltos por el filtro. */
   private static final String IN_RANGE =
@@ -184,9 +188,16 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
 
   /** {@inheritDoc} */
   @Override
-  public Map<UUID, BigDecimal> consumedByCredentialSince(Map<UUID, Instant> since, boolean includeNonAi) {
-    UUID[] ids = since.keySet().toArray(UUID[]::new);
-    Timestamp[] starts = Arrays.stream(ids).map(id -> Timestamp.from(since.get(id))).toArray(Timestamp[]::new);
+  public Map<UUID, BigDecimal> consumedByCredentialSince(
+      Collection<UUID> credentialIds, Map<UUID, Instant> since, boolean includeNonAi) {
+    if (credentialIds.isEmpty()) {
+      return Map.of();
+    }
+    UUID[] ids = credentialIds.toArray(UUID[]::new);
+    UUID[] sinceIds = since.keySet().toArray(UUID[]::new);
+    Timestamp[] starts = Arrays.stream(sinceIds)
+        .map(id -> Timestamp.from(since.get(id)))
+        .toArray(Timestamp[]::new);
     Map<UUID, BigDecimal> consumed = new HashMap<>();
     jdbc.query(
         connection -> {
@@ -194,11 +205,12 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
               "with since(credential_id, since) as (select * from unnest(?::uuid[], ?::timestamptz[]))"
                   + " select l.credential_id, coalesce(sum(" + TOKEN_COST + "), 0) as cost_usd"
                   + " from llm.ai_call_log l left join since s on s.credential_id = l.credential_id"
-                  + " where l.credential_id is not null"
+                  + " where l.credential_id = any(?::uuid[])"
                   + " and l.occurred_at >= coalesce(s.since, '-infinity'::timestamptz)"
                   + (includeNonAi ? "" : ONLY_AI) + " group by l.credential_id");
-          statement.setArray(1, connection.createArrayOf("uuid", ids));
+          statement.setArray(1, connection.createArrayOf("uuid", sinceIds));
           statement.setArray(2, connection.createArrayOf("timestamptz", starts));
+          statement.setArray(CREDENTIAL_IDS_PARAM, connection.createArrayOf("uuid", ids));
           return statement;
         },
         rs -> {
