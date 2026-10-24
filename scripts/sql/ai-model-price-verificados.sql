@@ -20,7 +20,13 @@ VALUES
   -- Groq al 2026-10-03 (ep-05/medicion-modelo-real.md)
   ('openai-compatible', 'openai/gpt-oss-120b', 0.000150, 0.000600, '2026-10-03T00:00:00Z'),
   ('openai-compatible', 'openai/gpt-oss-20b',  0.000075, 0.000300, '2026-10-03T00:00:00Z'),
-  ('openai-compatible', 'qwen/qwen3.8-27b',    0.000800, 0.004000, '2026-10-03T00:00:00Z')
+  ('openai-compatible', 'qwen/qwen3.8-27b',    0.000800, 0.004000, '2026-10-03T00:00:00Z'),
+  -- Safeguard de moderación en Groq al 2026-10-23 (console.groq.com/docs/model/openai/gpt-oss-safeguard-20b):
+  -- USD 0.075/M entrada y 0.30/M salida. Moderación registra el costo con su clave propia
+  -- (ModerationGatewayProviders): chat, lotes de calibración y cola de re-moderación.
+  ('groq-moderation',       'openai/gpt-oss-safeguard-20b', 0.000075, 0.000300, '2026-10-23T00:00:00Z'),
+  ('groq-moderation-batch', 'openai/gpt-oss-safeguard-20b', 0.000075, 0.000300, '2026-10-23T00:00:00Z'),
+  ('groq-moderation-queue', 'openai/gpt-oss-safeguard-20b', 0.000075, 0.000300, '2026-10-23T00:00:00Z')
 ON CONFLICT (provider, model, effective_from) DO NOTHING;
 
 -- Los chats de anthropic y gemini se eligen en runtime (descubrimiento del proveedor), así que su

@@ -162,9 +162,16 @@ class AiCallLogIT extends AbstractIntegrationIT {
     populator.execute(jdbc.getDataSource());
 
     assertThat(jdbc.queryForObject("select count(*) from llm.ai_model_price", Integer.class))
-        .isEqualTo(6);
+        .isEqualTo(9);
     assertThat(jdbc.queryForObject("select count(*) from llm.ai_model_price where provider='gemini'",
         Integer.class)).isZero();
+    // T09: el safeguard deja de caer en PROVIDER_FALLBACK en chat, lotes y cola.
+    for (String key : List.of("groq-moderation", "groq-moderation-batch", "groq-moderation-queue")) {
+      var safeguard = prices.findEffective(key, "openai/gpt-oss-safeguard-20b", Instant.now())
+          .orElseThrow();
+      assertThat(safeguard.usdPer1kInput()).isEqualByComparingTo("0.000075");
+      assertThat(safeguard.usdPer1kOutput()).isEqualByComparingTo("0.000300");
+    }
     assertThat(prices.findEffective("acme", "current", Instant.now()).orElseThrow().usdPer1kInput())
         .isEqualByComparingTo("0.001");
     assertThat(prices.findEffective("acme", "future-only", Instant.now())).isEmpty();
