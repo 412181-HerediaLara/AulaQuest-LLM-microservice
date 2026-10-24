@@ -186,6 +186,25 @@ class PersonalKeyRoutingTest {
     verify(activations, never()).personalKeySpend(any(), any());
   }
 
+  // B16: la calibración corre bajo PLATFORM; una key personal nunca se admite ahí, con ninguna función.
+  @Test
+  void aPersonalKeyIsNeverAdmittedForPlatformCallsOrCalibration() {
+    for (PersonalKeyUse use : PersonalKeyUse.values()) {
+      when(activations.find(eq(COURSE), eq(use), any())).thenReturn(Optional.of(activation(use, "ENABLED")));
+    }
+    for (ModelFunction function : ModelFunction.values()) {
+      for (AiCallDomain domain : new AiCallDomain[] {AiCallDomain.PLATFORM, AiCallDomain.EVALUATOR,
+          AiCallDomain.UNATTRIBUTED}) {
+        assertThat(routing.admits(new AiCallAttribution(domain, COURSE, TEACHER), function, CREDENTIAL, TEACHER))
+            .as(domain + "/" + function).isFalse();
+      }
+    }
+    for (PersonalKeyUse use : PersonalKeyUse.values()) {
+      assertThat(routing.resolve(use, new AiCallAttribution(AiCallDomain.PLATFORM, COURSE, TEACHER)))
+          .as(use.name()).isEmpty();
+    }
+  }
+
   @Test
   void aGeneratorCallNeedsTheRequestingTeacher() {
     when(activations.find(COURSE, PersonalKeyUse.GENERATOR, TEACHER))
