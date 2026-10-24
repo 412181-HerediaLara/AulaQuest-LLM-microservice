@@ -3,6 +3,8 @@
 ## Alcance y lectura de evidencia
 
 Base: `0a5f8a36249b874abbaf4549dd305f2ba4ad18ae`, posterior a Créditos #286.
+Se integró `develop` en `f5c032d84` antes del gate; sus migraciones V182–V183
+se conservan y el claim RAG corresponde a V184.
 Este incremento no introduce pagadores, wallet, tarifas, permisos ni activación económica.
 Los escenarios de cada fila son independientes: aprobar uno no acredita los demás.
 

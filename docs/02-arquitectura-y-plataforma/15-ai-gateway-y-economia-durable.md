@@ -8,7 +8,7 @@ para eludir la guarda del ledger. El agente confirma deduplicación y outbox jun
 evaluación conserva su claim inicial en la cola existente y comprueba el lease para cada
 fase de persistencia. El marcador Kafka posterior puede repetirse sin otra inferencia.
 
-RAG reindexado incorpora V182 (token/expiración en chunks) y compara contenido, modelo y
+RAG reindexado incorpora V184 (token/expiración en chunks) y compara contenido, modelo y
 documento activo antes de aplicar vectores. Los trabajos de material reutilizan
 `next_attempt_at` como generación monotónica al reclamar; el heartbeat no modifica esa
 generación. Un worker reemplazado no finaliza, reencola ni limpia recursos del nuevo.

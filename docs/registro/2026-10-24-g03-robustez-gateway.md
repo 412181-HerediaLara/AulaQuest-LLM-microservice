@@ -3,6 +3,7 @@
 ## Alcance y base
 
 - Base de implementación: `0a5f8a36249b874abbaf4549dd305f2ba4ad18ae`.
+- Base integrada antes del gate: `f5c032d84` (`develop`, incluidas #301, #302, #294 y #292).
 - Rama: `feature/s03/llm-s03-h7903-robustez-flujos-gateway`.
 - Worktree independiente; no se reutiliza el de Créditos (#286).
 - Plan aprobado: fronteras transaccionales, claims/fencing, outbox, selección por cohorte,
@@ -18,6 +19,9 @@ su ejecución; una integración local con proveedor simulado no es una E2E inter
 | Escenario | Estado | Evidencia |
 |---|---|---|
 | Transacción exterior del listener del agente | Reproducido antes de la corrección | `AgentMentionTransactionIT`: 1 fallo, esperaba false y recibió true; compilación previa de la base; log temporal `g03-agent-boundary-before.log` |
+| Regresiones focalizadas tras corrección | Aprobadas en PostgreSQL local | 368 unitarias y 68 IT, sin fallos, errores ni omisiones. Incluyen claim/fencing de evaluación, reindexado, material, subida, agente y benchmark. |
+| Calidad sobre código corregido | Aprobada antes de integrar develop | Checkstyle 0 violaciones; PMD 0 violaciones. Se repetirá en el gate definitivo. |
+| Upgrade focalizado tras merge | Repetición pendiente con `clean` | El intento incremental encontró una V182 antigua en `target/classes` además de la V182 mergeada. Es un recurso compilado obsoleto tras renumerar la migración local a V184; no representa DDL aplicado ni un defecto de Flyway. |
 | Gate definitivo del incremento | Pendiente | No ejecutado todavía |
 
 ## Concurrencia conocida al iniciar
