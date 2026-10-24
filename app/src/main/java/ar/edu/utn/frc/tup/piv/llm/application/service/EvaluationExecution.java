@@ -3,6 +3,8 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationLeasePort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationOutcome;
+import ar.edu.utn.frc.tup.piv.llm.domain.notification.PermanentNotificationException;
+import ar.edu.utn.frc.tup.piv.llm.domain.notification.TransientNotificationException;
 import java.time.Duration;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -54,7 +56,8 @@ public final class EvaluationExecution {
   }
 
   private EvaluationOutcome deferUnexpected(RuntimeException failure, Runnable unexpected) {
-    if (failure instanceof LostClaim) {
+    if (failure instanceof LostClaim || failure instanceof TransientNotificationException
+        || failure instanceof PermanentNotificationException) {
       throw failure;
     }
     atomic(() -> {

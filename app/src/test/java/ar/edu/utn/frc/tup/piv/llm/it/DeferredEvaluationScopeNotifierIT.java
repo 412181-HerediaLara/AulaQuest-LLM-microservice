@@ -17,11 +17,13 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.C
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationOutcome;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CorrelationFactory;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.application.worker.DeferredEvaluationRetryWorker;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.notification.NotificationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.notification.NotificationRequest.Kind;
 import ar.edu.utn.frc.tup.piv.llm.domain.notification.NotificationRequest.Role;
+import ar.edu.utn.frc.tup.piv.llm.domain.notification.TransientNotificationException;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer.DeadLetterPublisher;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer.IncidentNotificationListener;
 import java.util.ArrayList;
@@ -34,12 +36,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.HttpStatus;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.springframework.web.server.ResponseStatusException;
 
 /**
  * IT de extremo a extremo de D-111/D-112: cuando una cohorte nueva se suma a un
@@ -56,10 +56,9 @@ import org.springframework.web.server.ResponseStatusException;
  * real de Testcontainers con todas las migraciones Flyway aplicadas.
  *
  * <p>El transporte Kafka no forma parte de este camino: el consumidor de
- * {@code ATTEMPT_CLOSED} sólo envuelve {@code evaluate} en una transacción. El IT
- * reproduce esa transacción con un {@link TransactionTemplate} (mismo límite
- * transaccional que el listener) y dispara el servicio directamente; así la
- * verificación es determinista y no depende del retry asíncrono de Spring Kafka.
+ * {@code ATTEMPT_CLOSED} deja que la evaluación gestione claims y transacciones
+ * cortas antes y después del proveedor. El IT dispara el servicio y el worker
+ * directamente, sin depender del retry asíncrono de Spring Kafka.
  */
 @TestPropertySource(
     properties = {
@@ -97,6 +96,9 @@ class DeferredEvaluationScopeNotifierIT extends AbstractIntegrationIT {
 
   /** Servicio de evaluación cableado con el notificador de alcance de producción. */
   @Autowired private AttemptEvaluationService evaluation;
+
+  /** Reintenta un claim vencido sin repetir la inferencia inicial. */
+  @Autowired private DeferredEvaluationRetryWorker retryWorker;
 
   /** Puerto de outbox real, para probar el segundo cerrojo de idempotencia. */
   @Autowired private NotificationPort notificationPort;
@@ -261,7 +263,7 @@ class DeferredEvaluationScopeNotifierIT extends AbstractIntegrationIT {
   }
 
   @Test
-  @DisplayName("si el directorio falla, la transacción revierte y el reintento deja estado consistente")
+  @DisplayName("si el directorio falla, el claim conserva el intento y el worker reintenta sin aviso parcial")
   void directoryFailureRollsBackTheDeferralAndRetrySucceeds() {
     UUID cohortA = UUID.randomUUID();
     UUID incidentId = seedOpenIncidentWithAffectedCohort(cohortA);
@@ -274,23 +276,27 @@ class DeferredEvaluationScopeNotifierIT extends AbstractIntegrationIT {
     when(recipients.resolve(eq(cohortB), eq(Role.ADMIN), isNull(), any()))
         .thenReturn(List.of(adminId));
     when(recipients.resolve(eq(cohortB), eq(Role.TEACHER), isNull(), any()))
-        .thenThrow(new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "DIRECTORY_DOWN"));
+        .thenThrow(new TransientNotificationException("RECIPIENT_DIRECTORY_UNAVAILABLE",
+            new IllegalStateException("directory down")));
 
     assertThatThrownBy(() -> evaluateInTransaction(attemptB, cohortB))
-        .isInstanceOf(ResponseStatusException.class);
+        .isInstanceOf(TransientNotificationException.class);
 
-    // El fallo transitorio propaga para retry (documentado por el worker anterior):
-    // no queda ni el diferimiento ni el aviso parcial, y el incidente sigue abierto.
-    assertThat(deferredRowCount(attemptB)).isZero();
+    // El claim inicial durable sobrevive; el outbox parcial se revierte.
+    assertThat(deferredRowCount(attemptB)).isEqualTo(1);
+    assertThat(jdbc.queryForObject(
+        "select state from llm.deferred_evaluations where attempt_id = ?", String.class, attemptB))
+        .isEqualTo("RUNNING");
     assertThat(notificationRows(cohortB)).isEmpty();
     assertThat(incidentStatus(incidentId)).isEqualTo("OPEN");
 
-    // Reintento con el directorio recuperado: el mismo intento se encola y notifica.
+    // Al vencer el lease, el worker recupera el mismo intento sin un segundo despacho inicial.
     when(recipients.resolve(eq(cohortB), eq(Role.TEACHER), isNull(), any()))
         .thenReturn(List.of(teacherId));
-    EvaluationOutcome outcome = evaluateInTransaction(attemptB, cohortB);
+    jdbc.update("update llm.deferred_evaluations set lease_until = now() - interval '1 second'"
+        + " where attempt_id = ?", attemptB);
+    retryWorker.retryDue();
 
-    assertThat(outcome).isEqualTo(EvaluationOutcome.DEFERRED);
     assertThat(deferredRowCount(attemptB)).isEqualTo(1);
     assertThat(notificationRows(cohortB)).hasSize(2);
   }
@@ -324,7 +330,7 @@ class DeferredEvaluationScopeNotifierIT extends AbstractIntegrationIT {
     return attemptId;
   }
 
-  /** Ejecuta el camino de producción dentro de la transacción del consumidor.
+  /** Ejecuta el camino de producción sin transacción exterior.
    * @param attemptId intento a evaluar
    * @param cohortId cohorte del intento
    * @return el resultado de la evaluación */
