@@ -84,11 +84,16 @@ public final class GitHubRepositoryExtractionAdapter implements RepositoryExtrac
             candidate.mediaType(), candidate.sizeBytes(), "TEXT_LIMIT_EXCEEDED"));
         continue;
       }
-      byte[] bytes = client.contents(resolved, commit, candidate.path());
+      byte[] bytes = client.contents(resolved, commit, candidate.path(), candidate.blobSha());
+      if (bytes.length > limits.maxFileBytes()) {
+        manifest.add(new RepositoryFile(candidate.path(), candidate.blobSha(),
+            candidate.mediaType(), candidate.sizeBytes(), "FILE_TOO_LARGE"));
+        continue;
+      }
       int before = pages.size();
       pages.addAll(decode(candidate, bytes, commit, pages.size()));
       for (int i = before; i < pages.size(); i++) {
-        textBytes += pages.get(i).text().length();
+        textBytes += pages.get(i).text().getBytes(StandardCharsets.UTF_8).length;
       }
       manifest.add(new RepositoryFile(candidate.path(), candidate.blobSha(),
           candidate.mediaType(), candidate.sizeBytes(), null));

@@ -78,12 +78,18 @@ final class GitHubApiClient {
   /** @param ref repositorio
    * @param commit revisión resuelta
    * @param path ruta del archivo
+   * @param blobSha SHA del blob, para el fallback de archivos grandes
    * @return el contenido decodificado */
-  byte[] contents(RepositoryRef ref, String commit, String path) {
+  byte[] contents(RepositoryRef ref, String commit, String path, String blobSha) {
     JsonNode content = get(
         REPOS_PATH + ref.owner() + "/" + ref.repo() + "/contents/" + encodePath(path)
             + "?ref=" + commit);
     String payload = content.path("content").asText("");
+    if (payload.isBlank() && blobSha != null && !blobSha.isBlank()) {
+      JsonNode blob = get(
+          REPOS_PATH + ref.owner() + "/" + ref.repo() + "/git/blobs/" + blobSha);
+      payload = blob.path("content").asText("");
+    }
     try {
       return Base64.getMimeDecoder().decode(payload);
     } catch (IllegalArgumentException invalid) {

@@ -80,6 +80,32 @@ class GitHubRepositoryExtractionAdapterTest {
   }
 
   @Test
+  void fallsBackToTheBlobApiWhenContentsIsEmpty() {
+    stubTree("""
+        {"sha":"%s","truncated":false,"tree":[
+          {"type":"blob","path":"docs/02-arquitectura/01-intro.md","sha":"b1","size":100}
+        ]}
+        """.formatted(SHA));
+    wireMock.stubFor(get(urlPathEqualTo(
+        "/repos/utn-frc/apuntes/contents/docs/02-arquitectura/01-intro.md"))
+        .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
+            .withBody("{\"encoding\":\"none\",\"content\":\"\"}")));
+    String markdown = "# Arquitectura\n\nContenido leído desde blobs.";
+    wireMock.stubFor(get(urlPathEqualTo("/repos/utn-frc/apuntes/git/blobs/b1"))
+        .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
+            .withBody("{\"encoding\":\"base64\",\"content\":\""
+                + Base64.getEncoder().encodeToString(
+                    markdown.getBytes(StandardCharsets.UTF_8)) + "\"}")));
+
+    RepositorySnapshot snapshot = adapter.extract(
+        "https://github.com/utn-frc/apuntes", "main", "docs/02-arquitectura",
+        RepositoryLimits.DEFAULTS);
+
+    assertThat(snapshot.pages()).isNotEmpty();
+    assertThat(snapshot.pages().get(0).text()).contains("Contenido leído desde blobs");
+  }
+
+  @Test
   void rejectsRepositoryOutsideTheRequestedPath() {
     stubTree("""
         {"sha":"%s","truncated":false,"tree":[
