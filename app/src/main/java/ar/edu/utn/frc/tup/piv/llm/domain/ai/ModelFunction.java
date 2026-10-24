@@ -57,4 +57,11 @@ public enum ModelFunction {
   public boolean courseAssignable() {
     return assignable() && this != SOCIAL_MODERATION;
   }
+
+  /** El evaluador de prácticos reacciona solo a sus propias llamadas: una
+   * ráfaga de otra función con el mismo proveedor no le abre el breaker.
+   * @return true si la función tiene un breaker aparte de las demás */
+  public boolean ownBreaker() {
+    return this == PRACTICAL_GRADER;
+  }
 }

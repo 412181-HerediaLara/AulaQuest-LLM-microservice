@@ -20,7 +20,7 @@ import org.springframework.stereotype.Component;
 
 /** Ejecuta las inferencias aceptadas o en espera, reconcilia las que quedaron
  * en vuelo (también tras un reinicio) y purga salidas vencidas. Nunca reenvía
- * una operación despachada. */
+ * lo que pudo haberse generado: solo vuelve a correr lo que está en espera. */
 @Component
 @PracticalInferenceEnabled
 public class PracticalInferenceWorker {
