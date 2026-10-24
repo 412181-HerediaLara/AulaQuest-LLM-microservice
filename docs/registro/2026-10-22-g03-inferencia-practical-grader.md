@@ -1,5 +1,11 @@
 # Inferencia para Desafíos Prácticos: endpoint, operaciones, bolsa propia y worker
 
+> **Reemplazado en parte el 2026-10-23** por
+> [`2026-10-23-g03-evaluador-practicos-breaker-propio.md`](2026-10-23-g03-evaluador-practicos-breaker-propio.md):
+> `PRACTICAL_GRADER` tiene breaker propio, y una falla sin generación (breaker propio abierto, 429 sin cuota
+> agotada, tope diario) vuelve de `DISPATCHED` a `WAITING` en vez de cerrar `FAILED/PROVIDER_ERROR`. El punto 4
+> («cualquier otra falla es un rechazo sin cobro») se conserva como decisión anterior.
+
 Fecha: 2026-10-22. Épica «#345 · G03 Evaluador». Responsable: Lucas Quevedo Jaime.
 Rama: `feature/llm-inferencias-endpoint` (desde `develop` 50c1fb864, con el PR #267 ya integrado).
 Contrato: borrador `llm-service-v1-inferencias.openapi.yaml` 0.2.0, acordado con Desafíos Prácticos (Tema 05).

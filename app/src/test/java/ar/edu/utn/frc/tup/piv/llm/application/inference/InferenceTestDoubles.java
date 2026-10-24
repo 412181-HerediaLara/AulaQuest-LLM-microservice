@@ -136,6 +136,7 @@ final class InferenceTestDoubles {
   /** Modelo con respuesta programable que cuenta los envíos. */
   static final class Model implements InferenceModelPort {
     boolean available = true;
+    boolean ready = true;
     BigDecimal estimate = BigDecimal.ZERO;
     Supplier<Reply> next = () -> reply("{\"score\":80}");
     Optional<Reply> recorded = Optional.empty();
@@ -154,6 +155,11 @@ final class InferenceTestDoubles {
     @Override
     public boolean available(UUID courseCohortId) {
       return available;
+    }
+
+    @Override
+    public boolean ready(UUID courseCohortId) {
+      return ready;
     }
 
     @Override

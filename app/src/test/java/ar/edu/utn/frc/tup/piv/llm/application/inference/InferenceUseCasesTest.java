@@ -161,6 +161,52 @@ class InferenceUseCasesTest {
   }
 
   @Test
+  void aRefusalWithoutGenerationWaitsWithoutChargeAndThenCompletesWithTheSameId() {
+    accepted("h");
+    model.next = () -> {
+      throw new InferenceProviderUnavailableException(WaitReason.MODEL_UNAVAILABLE, new IllegalStateException("429"));
+    };
+
+    var waiting = run();
+
+    assertThat(waiting.status()).isEqualTo(InferenceStatus.WAITING);
+    assertThat(waiting.detail().waitReason()).isEqualTo(WaitReason.MODEL_UNAVAILABLE);
+    assertThat(waiting.cost()).isEqualTo(InferenceCost.NONE);
+    assertThat(budget.held).doesNotContainKey(KEY);
+
+    model.next = () -> InferenceTestDoubles.Model.reply("{\"score\":80}");
+    var done = run();
+
+    assertThat(done.status()).isEqualTo(InferenceStatus.COMPLETED);
+    assertThat(model.invocations).isEqualTo(2);
+    assertThat(budget.events).containsExactly("reserve", "release", "reserve", "settle 0.015");
+  }
+
+  @Test
+  void theDailyCapOfTheGatewayWaitsForBudgetInsteadOfFailing() {
+    accepted("h");
+    model.next = () -> {
+      throw new InferenceProviderUnavailableException(WaitReason.BUDGET_EXHAUSTED, new IllegalStateException("cap"));
+    };
+
+    assertThat(run().detail().waitReason()).isEqualTo(WaitReason.BUDGET_EXHAUSTED);
+  }
+
+  @Test
+  void whileItsOwnBreakerIsOpenNothingIsReservedNorDispatched() {
+    accepted("h");
+    budget.held.clear();
+    model.ready = false;
+
+    var waiting = run();
+
+    assertThat(waiting.status()).isEqualTo(InferenceStatus.WAITING);
+    assertThat(waiting.detail().waitReason()).isEqualTo(WaitReason.MODEL_UNAVAILABLE);
+    assertThat(model.invocations).isZero();
+    assertThat(budget.held).isEmpty();
+  }
+
+  @Test
   void anUnknownOutcomeKeepsTheReservationAndIsReconciledWithoutResending() {
     accepted("h");
     model.next = () -> {
