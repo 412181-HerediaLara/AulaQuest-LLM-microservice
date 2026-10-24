@@ -131,6 +131,21 @@ final class RepositoryFileSelector {
    * @param size tamaño declarado
    * @return el motivo de exclusión, o {@code null} si se indexa */
   private String exclusionReason(String path, RepositoryRef ref, long size) {
+    String pathReason = pathReason(path, ref);
+    if (pathReason != null) {
+      return pathReason;
+    }
+    String fileReason = fileReason(path);
+    if (fileReason != null) {
+      return fileReason;
+    }
+    return size > limits.maxFileBytes() ? "FILE_TOO_LARGE" : null;
+  }
+
+  /** @param path ruta relativa
+   * @param ref referencia pedida
+   * @return el motivo de exclusión por ruta, o {@code null} */
+  private String pathReason(String path, RepositoryRef ref) {
     if (path.startsWith("/") || path.contains("..") || path.contains("\\")) {
       return "PATH_UNSAFE";
     }
@@ -146,24 +161,25 @@ final class RepositoryFileSelector {
         return "EXCLUDED_DIRECTORY";
       }
     }
+    if (ref.hasPath() && !path.startsWith(ref.path() + "/")) {
+      return "OUTSIDE_PATH";
+    }
+    return null;
+  }
+
+  /** @param path ruta relativa
+   * @return el motivo de exclusión por nombre o tipo, o {@code null} */
+  private String fileReason(String path) {
+    String[] segments = path.split("/");
     String fileName = segments[segments.length - 1].toLowerCase(Locale.ROOT);
     if (EXCLUDED_FILES.contains(fileName) || fileName.contains(".min.")) {
       return "EXCLUDED_FILE";
-    }
-    if (ref.hasPath() && !path.startsWith(ref.path() + "/")) {
-      return "OUTSIDE_PATH";
     }
     String extension = extension(path);
     if (IMAGES.contains(extension)) {
       return "IMAGE_NOT_INDEXED";
     }
-    if (!isIndexable(extension)) {
-      return "UNSUPPORTED_FILE";
-    }
-    if (size > limits.maxFileBytes()) {
-      return "FILE_TOO_LARGE";
-    }
-    return null;
+    return isIndexable(extension) ? null : "UNSUPPORTED_FILE";
   }
 
   /** @param extension extensión en minúsculas
