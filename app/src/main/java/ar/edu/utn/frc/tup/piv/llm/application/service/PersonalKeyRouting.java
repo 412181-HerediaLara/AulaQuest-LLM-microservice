@@ -13,12 +13,13 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /** Qué key personal usa una llamada, para el AI Gateway (decisión del
- * 2026-10-21). El dueño sale de la activación del curso, nunca de un header:
- * para el generador, el docente que hizo el pedido; para el tutor, el docente
- * que lo activó en el curso (no el alumno que pregunta). */
+ * 2026-10-21, ampliada el 2026-10-24). El dueño sale de la activación del
+ * curso, nunca de un header: para el generador, el docente que hizo el pedido;
+ * para los demás usos ({@link PersonalKeyUse#sharedByCourse}), el docente que
+ * los activó en el curso (no el alumno que pregunta). */
 @Service
 public class PersonalKeyRouting {
-  /** Registro de cuándo el tutor deja la key personal por el tope del alumno. */
+  /** Registro de cuándo una función sale de la key personal por el tope del alumno. */
   private static final Logger LOG = LoggerFactory.getLogger(PersonalKeyRouting.class);
 
   /** Activaciones por curso. */
@@ -33,26 +34,32 @@ public class PersonalKeyRouting {
    * @return el modelo de la key del docente que pidió la generación, si la
    *     activó en ese curso y sigue usable */
   public Optional<ModelCandidate> generator(AiCallAttribution attribution) {
-    if (PersonalKeyUse.of(attribution.domain(), ModelFunction.GENERATOR).orElse(null) != PersonalKeyUse.GENERATOR
-        || attribution.courseCohortId() == null || attribution.userId() == null) {
-      return Optional.empty();
-    }
-    return activations.find(attribution.courseCohortId(), PersonalKeyUse.GENERATOR, attribution.userId())
-        .filter(Activation::usable).map(PersonalKeyRouting::candidate);
+    return resolve(PersonalKeyUse.GENERATOR, attribution);
   }
 
   /** @param attribution dominio, curso y alumno de la llamada
    * @return el modelo de la key que un docente activó para el tutor del curso,
    *     salvo que el alumno haya llegado a su tope con ella */
   public Optional<ModelCandidate> tutor(AiCallAttribution attribution) {
-    if (PersonalKeyUse.of(attribution.domain(), ModelFunction.TUTOR).orElse(null) != PersonalKeyUse.TUTOR
-        || attribution.courseCohortId() == null) {
+    return resolve(PersonalKeyUse.TUTOR, attribution);
+  }
+
+  /** @param use función de la key personal
+   * @param attribution dominio, curso y usuario de la llamada
+   * @return el modelo de la key activada para ese uso en el curso, si la
+   *     llamada es de ese uso y la key sigue usable; para lo que ven los
+   *     alumnos, salvo que el alumno haya llegado a su tope con las keys
+   *     personales */
+  public Optional<ModelCandidate> resolve(PersonalKeyUse use, AiCallAttribution attribution) {
+    UUID course = attribution.courseCohortId();
+    if (PersonalKeyUse.of(attribution.domain(), use.function()).orElse(null) != use || course == null
+        || !use.sharedByCourse() && attribution.userId() == null) {
       return Optional.empty();
     }
-    var activation = activations.find(attribution.courseCohortId(), PersonalKeyUse.TUTOR, null).filter(Activation::usable);
-    if (activation.isPresent() && capReached(attribution.courseCohortId(), attribution.userId())) {
-      LOG.info("Tutor con key personal: el alumno llegó a su tope en el curso {}; sigue el del sistema",
-          attribution.courseCohortId());
+    var activation = activations.find(course, use, attribution.userId()).filter(Activation::usable);
+    if (activation.isPresent() && use == PersonalKeyUse.TUTOR && capReached(course, attribution.userId())) {
+      LOG.info("Key personal de {}: el alumno llegó a su tope en el curso {}; sigue la del sistema",
+          use.wire(), course);
       return Optional.empty();
     }
     return activation.map(PersonalKeyRouting::candidate);
@@ -71,8 +78,8 @@ public class PersonalKeyRouting {
     if (use.isEmpty() || course == null || credentialId == null || owner == null) {
       return false;
     }
-    return activations.find(course, use.get(), attribution.userId()).filter(a -> owner.equals(a.owner()) && credentialId.equals(a.model().credentialId()))
-        .isPresent();
+    return activations.find(course, use.get(), attribution.userId())
+        .filter(a -> owner.equals(a.owner()) && credentialId.equals(a.model().credentialId())).isPresent();
   }
 
   // Tope por alumno: lo que gastó con el tutor de la key personal no puede

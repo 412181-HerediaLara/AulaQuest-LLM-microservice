@@ -107,6 +107,67 @@ class PersonalKeyRoutingTest {
     assertThat(routing.admits(new AiCallAttribution(AiCallDomain.TUTOR, COURSE, STUDENT), ModelFunction.TUTOR, CREDENTIAL, null)).isFalse();
   }
 
+  @Test
+  void eachSharedUseResolvesOnlyForTheCallsOfItsDomainAndFunction() {
+    for (PersonalKeyUse use : PersonalKeyUse.values()) {
+      when(activations.find(eq(COURSE), eq(use), any())).thenReturn(Optional.of(activation(use, "ENABLED")));
+    }
+    var classifier = new AiCallAttribution(AiCallDomain.TUTOR, COURSE, STUDENT);
+
+    assertThat(routing.resolve(PersonalKeyUse.MODERATOR, classifier)).isPresent();
+    assertThat(routing.resolve(PersonalKeyUse.MODERATOR, new AiCallAttribution(AiCallDomain.AUTHORING, COURSE, null)))
+        .isEmpty();
+    for (PersonalKeyUse use : new PersonalKeyUse[] {PersonalKeyUse.AUTHORING, PersonalKeyUse.PRACTICAL_GRADER,
+        PersonalKeyUse.OPEN_ANSWER_GRADER, PersonalKeyUse.AGENT}) {
+      var call = new AiCallAttribution(use.domain(), COURSE, null);
+      assertThat(routing.resolve(use, call)).as(use.name()).hasValueSatisfying(
+          candidate -> assertThat(candidate.credentialId()).isEqualTo(CREDENTIAL));
+      assertThat(routing.resolve(use, new AiCallAttribution(AiCallDomain.RAG, COURSE, null))).as(use.name()).isEmpty();
+      assertThat(routing.resolve(use, new AiCallAttribution(use.domain(), null, null))).as(use.name()).isEmpty();
+      assertThat(routing.admits(call, use.function(), CREDENTIAL, TEACHER)).as(use.name()).isTrue();
+      assertThat(routing.admits(call, use.function(), CREDENTIAL, UUID.randomUUID())).as(use.name()).isFalse();
+      assertThat(routing.admits(call, use.function(), UUID.randomUUID(), TEACHER)).as(use.name()).isFalse();
+    }
+  }
+
+  @Test
+  void theClassifierKeyIsOnlyForTheTutorDomainCallsOfTheModeratorFunction() {
+    when(activations.find(eq(COURSE), eq(PersonalKeyUse.MODERATOR), any()))
+        .thenReturn(Optional.of(activation(PersonalKeyUse.MODERATOR, "ENABLED")));
+    when(activations.find(eq(COURSE), eq(PersonalKeyUse.TUTOR), any()))
+        .thenReturn(Optional.of(activation(PersonalKeyUse.TUTOR, "ENABLED")));
+    var tutorDomain = new AiCallAttribution(AiCallDomain.TUTOR, COURSE, STUDENT);
+
+    assertThat(routing.admits(tutorDomain, ModelFunction.MODERATOR, CREDENTIAL, TEACHER)).isTrue();
+    assertThat(routing.admits(tutorDomain, ModelFunction.TUTOR, CREDENTIAL, TEACHER)).isTrue();
+    assertThat(routing.admits(new AiCallAttribution(AiCallDomain.MODERATION, COURSE, STUDENT), ModelFunction.MODERATOR,
+        CREDENTIAL, TEACHER)).isFalse();
+    assertThat(routing.admits(tutorDomain, ModelFunction.MODERATOR, CREDENTIAL, UUID.randomUUID())).isFalse();
+  }
+
+  @Test
+  void anActivationOfAnotherUseNeverAdmitsTheCall() {
+    when(activations.find(eq(COURSE), eq(PersonalKeyUse.TUTOR), any()))
+        .thenReturn(Optional.of(activation(PersonalKeyUse.TUTOR, "ENABLED")));
+    var agent = new AiCallAttribution(AiCallDomain.AGENT, COURSE, STUDENT);
+
+    // Un profesor con key solo en el tutor no la ve en el agente (D7).
+    assertThat(routing.admits(agent, ModelFunction.AGENT, CREDENTIAL, TEACHER)).isFalse();
+    assertThat(routing.admits(agent, ModelFunction.TUTOR, CREDENTIAL, TEACHER)).isFalse();
+    assertThat(routing.resolve(PersonalKeyUse.AGENT, agent)).isEmpty();
+  }
+
+  @Test
+  void aGeneratorCallNeedsTheRequestingTeacher() {
+    when(activations.find(COURSE, PersonalKeyUse.GENERATOR, TEACHER))
+        .thenReturn(Optional.of(activation(PersonalKeyUse.GENERATOR, "ENABLED")));
+
+    assertThat(routing.resolve(PersonalKeyUse.GENERATOR, new AiCallAttribution(AiCallDomain.GENERATOR, COURSE, null)))
+        .isEmpty();
+    assertThat(routing.admits(new AiCallAttribution(AiCallDomain.GENERATOR, COURSE, UUID.randomUUID()),
+        ModelFunction.GENERATOR, CREDENTIAL, TEACHER)).isFalse();
+  }
+
   private static Activation activation(PersonalKeyUse use, String deploymentState) {
     return new Activation(TEACHER, COURSE, use, model(deploymentState), Instant.now());
   }
