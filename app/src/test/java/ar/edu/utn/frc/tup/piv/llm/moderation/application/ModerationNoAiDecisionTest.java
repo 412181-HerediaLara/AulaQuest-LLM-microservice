@@ -64,7 +64,7 @@ class ModerationNoAiDecisionTest {
 
     @BeforeEach
     void setUp() {
-        when(repository.insertIfAbsent(any(), any(), any(), any()))
+        when(repository.insertCandidate(any(), any(), any()))
                 .thenAnswer(inv -> inv.getArgument(0));
     }
 
@@ -87,6 +87,13 @@ class ModerationNoAiDecisionTest {
 
         ModerationDecision decision = service.decideCandidate(command("te voy a matar", cohortId.toString()));
 
+        if (mode == CourseAiMode.UNKNOWN) {
+            assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.PENDING);
+            verify(router, never()).route(any());
+            verify(queue).enqueue(any(), anyInt());
+            return;
+        }
+
         assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.BLOCK);
         assertThat(decision.getSeverity()).isEqualTo("ALTA");
         assertThat(decision.getCategory()).isEqualTo("THREAT");
@@ -103,6 +110,13 @@ class ModerationNoAiDecisionTest {
         when(fallback.evaluate("sos un idiota")).thenReturn(FallbackVerdict.INSULT);
 
         ModerationDecision decision = service.decideCandidate(command("sos un idiota", cohortId.toString()));
+
+        if (mode == CourseAiMode.UNKNOWN) {
+            assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.PENDING);
+            verify(router, never()).route(any());
+            verify(queue).enqueue(any(), anyInt());
+            return;
+        }
 
         assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.BLOCK);
         assertThat(decision.getSeverity()).isEqualTo("MEDIA");
@@ -122,6 +136,13 @@ class ModerationNoAiDecisionTest {
 
         ModerationDecision decision = service.decideCandidate(command("me quiero lastimar", cohortId.toString()));
 
+        if (mode == CourseAiMode.UNKNOWN) {
+            assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.PENDING);
+            verify(router, never()).route(any());
+            verify(queue).enqueue(any(), anyInt());
+            return;
+        }
+
         assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.PENDING);
         assertThat(decision.getCategory()).isEqualTo("SELF_HARM");
         verify(router, never()).route(any());
@@ -137,6 +158,13 @@ class ModerationNoAiDecisionTest {
 
         ModerationDecision decision = service.decideCandidate(command("hola profe", cohortId.toString()));
 
+        if (mode == CourseAiMode.UNKNOWN) {
+            assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.PENDING);
+            verify(router, never()).route(any());
+            verify(queue).enqueue(any(), anyInt());
+            return;
+        }
+
         assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.ALLOW);
         assertThat(decision.getSeverity()).isEqualTo("BAJA");
         assertThat(decision.getClassifierUsed()).isEqualTo("deterministic");
@@ -146,7 +174,7 @@ class ModerationNoAiDecisionTest {
 
         double count = meterRegistry
                 .get("llm.moderation.no_ai.unverified")
-                .tag("course_cohort_id", cohortId.toString())
+                .tag("course_cohort_id", "all")
                 .counter()
                 .count();
         assertThat(count).isEqualTo(1.0);
@@ -160,6 +188,7 @@ class ModerationNoAiDecisionTest {
                 new Routing(severity.assess(ClassificationResult.allow("fake")), false));
 
         ModerationDecision decision = service.decideCandidate(command("hola profe", cohortId.toString()));
+
 
         assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.ALLOW);
         assertThat(decision.getClassifierUsed()).isEqualTo("fake");
@@ -177,7 +206,7 @@ class ModerationNoAiDecisionTest {
         verify(router, times(1)).route(any());
 
         ModerationDecision decision2 = service.decideCandidate(command("hola general", "not-a-uuid"));
-        assertThat(decision2.getDecision()).isEqualTo(ModerationDecisionEnum.ALLOW);
-        verify(router, times(2)).route(any());
+        assertThat(decision2.getDecision()).isEqualTo(ModerationDecisionEnum.PENDING);
+        verify(router, times(1)).route(any());
     }
 }

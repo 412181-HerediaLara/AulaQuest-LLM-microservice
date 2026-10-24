@@ -199,6 +199,7 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
     boolean replaceLegacy = false;
     if (existing.isPresent()) {
       ModerationDecision previous = existing.get();
+      rejectDifferentCandidate(previous, command);
       if (isLegacyBlock(previous)) {
         // Un BLOCK anterior a la severidad nunca se afloja sin una persona: se devuelve
         // bloqueado, con la severidad mínima que bloquea. No se reclasifica ni se guarda.
@@ -206,7 +207,6 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
         return previous.withSeverity(ModerationSeverity.MEDIA.name());
       }
       if (!isLegacyAllow(previous)) {
-        rejectDifferentCandidate(previous, command);
         LOG.debug("Decisión idempotente recuperada para idempotency_key='{}'", loggedKey);
         return previous;
       }
@@ -214,6 +214,9 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
     }
 
     CourseAiMode courseMode = NoAiModeration.courseMode(guard, command.courseId());
+    if (courseMode == CourseAiMode.UNKNOWN) {
+      return degradeToPendingAndEnqueue(command, 0L, replaceLegacy, new Pending(0, null, "COURSE_AI_MODE_UNKNOWN"));
+    }
     if (!courseMode.allowsAiSpend()) {
       // NO_AI y UNKNOWN deciden determinista (fail-safe), pero cada uno deja
       // su propio motivo de degradación para poder auditarlos por separado.
@@ -230,7 +233,7 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
             loggedKey);
         return decideWithoutAi(command, latency, replaceLegacy, true, null);
       }
-      return decideWithoutProvider(command, latency, replaceLegacy);
+      return decideWithoutProvider(command, latency, replaceLegacy, routing.diagnosticCode());
     }
 
     String provider = verdict.provider();
@@ -260,14 +263,14 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
     try {
       task =
           classifications.submit(
-              () ->
+              ModerationExecutionContext.capture(() ->
                   AiCallScope.with(
                       AiCallAttribution.lenient(
                           AiCallDomain.MODERATION, command.courseId(), command.senderId()),
-                      () -> router.route(toClassificationRequest(command))));
+                      () -> router.route(toClassificationRequest(command))))::get);
     } catch (RejectedExecutionException e) {
       LOG.warn("Clasificador no disponible para idempotency_key='{}': PENDING.", loggedKey);
-      return Routing.UNANSWERED;
+      return new Routing(null, false, "TECHNICAL_FAILURE");
     }
     try {
       Routing result = task.get(timeoutMs, TimeUnit.MILLISECONDS);
@@ -280,6 +283,7 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
       LOG.warn(
           "Timeout de {} ms para idempotency_key='{}': PENDING (nunca ALLOW).",
           timeoutMs, loggedKey);
+      return new Routing(null, false, "TIMEOUT");
     } catch (InterruptedException e) {
       task.cancel(true);
       Thread.currentThread().interrupt();
@@ -287,7 +291,7 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
     } catch (ExecutionException e) {
       LOG.warn(
           "Falló el clasificador para idempotency_key='{}': PENDING (nunca ALLOW).",
-          loggedKey, e.getCause());
+          loggedKey, e.getCause().getClass().getSimpleName());
     }
     return Routing.UNANSWERED;
   }
@@ -303,8 +307,18 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
     ModerationDecision stored =
         replaceLegacy
             ? repository.replaceLatest(decision, command.courseId(), command.senderRole(), null)
-            : repository.insertIfAbsent(decision, command.courseId(), command.senderRole(), null);
+            : repository.insertCandidate(decision, command.courseId(), command.senderId());
     rejectDifferentCandidate(stored, command);
+    if (metrics != null && decision.getIncidentId() != null
+        && decision.getIncidentId().equals(stored.getIncidentId())
+        && stored.getDecision() == ModerationDecisionEnum.ALLOW
+        && "deterministic".equals(stored.getClassifierUsed())) {
+      if ("QUOTA_EXHAUSTED".equals(stored.getDegradationReason())) {
+        metrics.recordUnverifiedOutage(command.courseId());
+      } else {
+        metrics.recordUnverifiedNoAi(command.courseId());
+      }
+    }
     return stored;
   }
 
@@ -330,8 +344,11 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
    * SHA-256 guardado (v1.1) no hay con qué comparar.
    * @param previous decisión vigente de la clave
    * @param command pedido actual */
-  private static void rejectDifferentCandidate(
+  private void rejectDifferentCandidate(
       ModerationDecision previous, ModerationDecisionCommand command) {
+    if (repository.originConflicts(command.messageId(), command.courseId(), command.senderId())) {
+      throw new IdempotencyKeyReusedException();
+    }
     String stored = previous.getContentHash();
     if (ContentHash.isSha256(stored) && !stored.equals(ContentHash.sha256(command.candidate()))) {
       throw new IdempotencyKeyReusedException();
@@ -342,9 +359,10 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
    * @param command candidato, contexto y clave de idempotencia
    * @param latency latencia hasta la degradación, en ms
    * @param replaceLegacy true si reemplaza un ALLOW v1.1 sin severidad
+   * @param diagnostic safe technical cause
    * @return el BLOCK del respaldo o el PENDING vigente */
   private ModerationDecision decideWithoutProvider(
-      ModerationDecisionCommand command, long latency, boolean replaceLegacy) {
+      ModerationDecisionCommand command, long latency, boolean replaceLegacy, String diagnostic) {
     return switch (fallback.evaluate(command.candidate())) {
       case THREAT -> persist(
           NoAiModeration.block(command, latency, ModerationSeverity.ALTA,
@@ -357,9 +375,9 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
       case SELF_HARM -> degradeToPendingAndEnqueue(
           command, latency, replaceLegacy,
           new Pending(SELF_HARM_PRIORITY,
-              fallback.alertsSelfHarm() ? ModerationCategory.SELF_HARM.name() : null));
+              fallback.alertsSelfHarm() ? ModerationCategory.SELF_HARM.name() : null, diagnostic));
       case NONE -> degradeToPendingAndEnqueue(
-          command, latency, replaceLegacy, new Pending(0, null));
+          command, latency, replaceLegacy, new Pending(0, null, diagnostic));
     };
   }
 
@@ -384,7 +402,7 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
           command, replaceLegacy);
       case SELF_HARM -> pendingForTeacher(command, replaceLegacy, reason);
       case NONE -> persist(
-          NoAiModeration.allow(command, metrics, outage, reason), command, replaceLegacy);
+          NoAiModeration.allow(command, outage, reason), command, replaceLegacy);
     };
   }
 
@@ -412,7 +430,7 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
   /** Prioridad en la cola y categoría que lleva el PENDING.
    * @param priority 0 normal; 1 posible autolesión
    * @param category categoría del PENDING, o {@code null} */
-  private record Pending(int priority, String category) { }
+  private record Pending(int priority, String category, String diagnostic) { }
 
   /** H06-03: guarda el PENDING y lo encola si sigue PENDING (tx corta).
    * @param command candidato, contexto y clave de idempotencia
@@ -432,7 +450,7 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
             new ModerationDecision.ClassifierRun(
                 ModerationReasonCode.ENGINE_UNAVAILABLE, "none", latency),
             ContentHash.sha256(command.candidate()),
-            ModerationReasonCode.CONTEXTUAL_UNAVAILABLE);
+            how.diagnostic() == null ? ModerationReasonCode.CONTEXTUAL_UNAVAILABLE : how.diagnostic());
     ModerationDecision pending = how.category() == null ? base : base.withCategory(how.category());
     return transaction.execute(
         txStatus -> {

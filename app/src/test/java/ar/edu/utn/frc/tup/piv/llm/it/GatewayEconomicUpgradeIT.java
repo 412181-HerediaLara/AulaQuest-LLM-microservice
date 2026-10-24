@@ -57,10 +57,11 @@ class GatewayEconomicUpgradeIT {
       assertFalse(combined.getConfiguration().isOutOfOrder());
       List<String> expected = new java.util.ArrayList<>(List.of(expectedVersions.split(";")));
       expected.add("186");
+      expected.add("189");
       assertEquals(expected, Arrays.stream(combined.info().pending()).map(info -> info.getVersion().toString()).toList());
       assertEquals(expected.size(), combined.migrate().migrationsExecuted);
       combined.validate();
-      assertEquals("186", combined.info().current().getVersion().toString());
+      assertEquals("189", combined.info().current().getVersion().toString());
       assertEquals(2, jdbc.queryForObject("select count(*) from information_schema.columns where table_schema = 'llm'"
           + " and table_name = 'rag_chunks' and column_name in ('reindex_claim_token','reindex_claim_until')", Integer.class));
       assertEquals(expected, jdbc.queryForList("select version from llm.flyway_schema_history"
@@ -163,7 +164,7 @@ class GatewayEconomicUpgradeIT {
       // y V186 (ruta y revisión del repositorio RAG).
       List<String> expectedVersions = List.of("146", "147", "148", "149", "150", "151", "152", "153", "154",
           "156", "157", "158", "159", "160", "161", "163", "164", "165", "166", "167", "169", "170", "171", "172",
-          "175", "176", "177", "178", "179", "180", "181", "182", "183", "184", "185", "186");
+          "175", "176", "177", "178", "179", "180", "181", "182", "183", "184", "185", "186", "189");
       assertEquals(expectedVersions, Arrays.stream(combined.info().pending()).map(info -> info.getVersion().toString()).toList());
       assertEquals(expectedVersions.size(), combined.migrate().migrationsExecuted);
       combined.validate();

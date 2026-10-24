@@ -50,7 +50,7 @@ class ModerationCandidateDecisionServiceTest {
     @BeforeEach
     void setUp() {
         // La persistencia idempotente devuelve la decisión dada (H03-04).
-        when(repository.insertIfAbsent(any(), any(), any(), any()))
+        when(repository.insertCandidate(any(), any(), any()))
                 .thenAnswer(inv -> inv.getArgument(0));
     }
 
@@ -214,7 +214,7 @@ class ModerationCandidateDecisionServiceTest {
         assertThat(decision.getSeverity()).isEqualTo("ALTA"); // score 0.9 >= alta 0.85
 
         var captor = org.mockito.ArgumentCaptor.forClass(ModerationDecision.class);
-        verify(repository).insertIfAbsent(captor.capture(), any(), any(), org.mockito.ArgumentMatchers.isNull());
+        verify(repository).insertCandidate(captor.capture(), any(), any());
         assertThat(captor.getValue().getSeverity()).isEqualTo("ALTA");
     }
 
@@ -241,7 +241,7 @@ class ModerationCandidateDecisionServiceTest {
         when(router.route(any())).thenReturn(Routing.UNANSWERED);
         ModerationDecision verdictFromOtherThread = ModerationDecision.verdict(
                 "msg-1", "fake", 10, "h", new ModerationDecision.Outcome(ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationSeverity.ALTA, null));
-        when(repository.insertIfAbsent(any(), any(), any(), any())).thenReturn(verdictFromOtherThread);
+        when(repository.insertCandidate(any(), any(), any())).thenReturn(verdictFromOtherThread);
 
         var decision = service.decideCandidate(command("hola"));
 
@@ -350,7 +350,7 @@ class ModerationCandidateDecisionServiceTest {
         assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.BLOCK);
         assertThat(decision.getSeverity()).isEqualTo("ALTA");
         verify(repository).replaceLatest(any(), any(), any(), any());
-        verify(repository, never()).insertIfAbsent(any(), any(), any(), any());
+        verify(repository, never()).insertCandidate(any(), any(), any());
     }
 
     @Test
@@ -385,7 +385,7 @@ class ModerationCandidateDecisionServiceTest {
         assertThat(decision.getIncidentId()).isEqualTo(legacy.getIncidentId());
         verify(router, never()).route(any());
         verify(repository, never()).replaceLatest(any(), any(), any(), any());
-        verify(repository, never()).insertIfAbsent(any(), any(), any(), any());
+        verify(repository, never()).insertCandidate(any(), any(), any());
     }
 
     /**
@@ -396,7 +396,7 @@ class ModerationCandidateDecisionServiceTest {
     void aConcurrentRequestWithADifferentCandidateIsRejectedAfterSaving() {
         when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
         when(router.route(any())).thenReturn(new Routing(severity.assess(ClassificationResult.allow("fake")), false));
-        when(repository.insertIfAbsent(any(), any(), any(), any())).thenReturn(stored("texto del otro pedido"));
+        when(repository.insertCandidate(any(), any(), any())).thenReturn(stored("texto del otro pedido"));
 
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.decideCandidate(command("mi texto")))
                 .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.application.exception.IdempotencyKeyReusedException.class);
@@ -407,7 +407,7 @@ class ModerationCandidateDecisionServiceTest {
         ModerationDecision winner = stored("mi texto");
         when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
         when(router.route(any())).thenReturn(new Routing(severity.assess(ClassificationResult.allow("fake")), false));
-        when(repository.insertIfAbsent(any(), any(), any(), any())).thenReturn(winner);
+        when(repository.insertCandidate(any(), any(), any())).thenReturn(winner);
 
         assertThat(service.decideCandidate(command("mi texto"))).isSameAs(winner);
     }
@@ -533,7 +533,7 @@ class ModerationCandidateDecisionServiceTest {
         var service = outOfServiceAndFallbackSays(FallbackVerdict.SELF_HARM);
         ModerationDecision stored = ModerationDecision.pending("msg-1", "ENGINE_UNAVAILABLE", "none", 0L, "h");
         // Otra request con la misma clave ganó la carrera: persist devuelve su fila, no la nuestra.
-        when(repository.insertIfAbsent(any(), any(), any(), any())).thenReturn(stored);
+        when(repository.insertCandidate(any(), any(), any())).thenReturn(stored);
 
         var decision = service.decideCandidate(command("me quiero matar"));
 
@@ -588,7 +588,7 @@ class ModerationCandidateDecisionServiceTest {
         var service = outOfServiceAndFallbackSays(FallbackVerdict.SELF_HARM);
         when(fallback.alertsSelfHarm()).thenReturn(true);
         var pending = new java.util.concurrent.atomic.AtomicReference<ModerationDecision>();
-        when(repository.insertIfAbsent(any(), any(), any(), any())).thenAnswer(inv -> {
+        when(repository.insertCandidate(any(), any(), any())).thenAnswer(inv -> {
             pending.set(inv.getArgument(0));
             return inv.getArgument(0);
         });
@@ -640,9 +640,9 @@ class ModerationCandidateDecisionServiceTest {
         var decision = courseInMode(CourseAiMode.UNKNOWN)
                 .decideCandidate(command(UUID.randomUUID(), "dejá de molestar"));
 
-        assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.ALLOW);
-        assertThat(decision.getClassifierUsed()).isEqualTo("deterministic");
-        assertThat(decision.getDegradationReason()).isEqualTo("UNKNOWN");
+        assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.PENDING);
+        assertThat(decision.getClassifierUsed()).isEqualTo("none");
+        assertThat(decision.getDegradationReason()).isEqualTo("COURSE_AI_MODE_UNKNOWN");
         verify(router, never()).route(any());
     }
 }

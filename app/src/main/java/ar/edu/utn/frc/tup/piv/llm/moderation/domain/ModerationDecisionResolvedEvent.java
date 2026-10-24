@@ -12,14 +12,28 @@ import java.util.UUID;
  * @param severity severidad final: LOW, MEDIUM o HIGH
  * @param category categoría pública; solo con BLOCK
  * @param decisionId id de la decisión guardada
- * @param resolvedAt momento de la resolución (ahora si falta) */
+ * @param resolvedAt momento de la resolución (ahora si falta)
+ * @param diagnosticCode optional operational diagnosis */
 public record ModerationDecisionResolvedEvent(
     String messageId,
     String decision,
     String severity,
     String category,
     UUID decisionId,
-    OffsetDateTime resolvedAt) {
+    OffsetDateTime resolvedAt, String diagnosticCode) {
+
+  /** Compatibility constructor preserving the previous event.
+   * @param messageId message
+   * @param decision verdict
+   * @param severity severity
+   * @param category category
+   * @param decisionId decision
+   * @param resolvedAt timestamp */
+  public ModerationDecisionResolvedEvent(String messageId, String decision, String severity,
+      String category, UUID decisionId, OffsetDateTime resolvedAt) {
+    this(messageId, decision, severity, category, decisionId, resolvedAt, null);
+  }
+
 
   /** Severidades del cable. */
   private static final Set<String> WIRE_SEVERITIES = Set.of("LOW", "MEDIUM", "HIGH");

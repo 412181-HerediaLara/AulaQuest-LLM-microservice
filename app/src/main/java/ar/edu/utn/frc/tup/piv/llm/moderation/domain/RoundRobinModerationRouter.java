@@ -28,13 +28,31 @@ public class RoundRobinModerationRouter {
   private final int maxAttempts;
   /** Turno rotativo o prioridad fija. */
   private final ModerationRoutingMode routingMode;
+  /** Adapter-supplied safe diagnosis; configured before publishing the router. */
+  private java.util.function.Function<RuntimeException, String> diagnosis = failure -> "TECHNICAL_FAILURE";
+
+  /** @param resolver safe exception classifier
+   * @return this router, configured at construction time */
+  public final RoundRobinModerationRouter diagnosedBy(java.util.function.Function<RuntimeException, String> resolver) {
+    diagnosis = java.util.Objects.requireNonNull(resolver);
+    return this;
+  }
+
 
   /** Resultado del ruteo: el veredicto, o por qué no lo hubo.
    * @param verdict veredicto con severidad, o {@code null} si nadie respondió
    * @param outOfService sin veredicto: true si la IA está fuera de servicio
    *     (sin cuota del día), false si fue un corte pasajero, breakers abiertos
-   *     o sin candidatos: lo resuelve la cola */
-  public record Routing(ProviderVerdict verdict, boolean outOfService) {
+   *     o sin candidatos: lo resuelve la cola
+   * @param diagnosticCode safe optional operational diagnosis */
+  public record Routing(ProviderVerdict verdict, boolean outOfService, String diagnosticCode) {
+    /** Compatibility constructor.
+     * @param verdict classified verdict
+     * @param outOfService explicit quota exhaustion */
+    public Routing(ProviderVerdict verdict, boolean outOfService) {
+      this(verdict, outOfService, outOfService ? "QUOTA_EXHAUSTED" : "PROVIDER_UNAVAILABLE");
+    }
+
     /** IA sin cuota: deciden los detectores deterministas. */
     public static final Routing OUT_OF_SERVICE = new Routing(null, true);
     /** Corte pasajero, breakers abiertos o sin candidatos: PENDING y cola. */
@@ -147,24 +165,29 @@ public class RoundRobinModerationRouter {
     int attempts = 0;
     boolean noQuota = false;
     boolean blip = false;
+    String diagnostic = "PROVIDER_UNAVAILABLE";
 
     for (int i = 0; i < n && attempts < maxAttempts; i++) {
       ModerationClassifierCandidate candidate = current.get(Math.floorMod(start + i, n));
       if (!availability.isAvailable(candidate.provider())) {
+        blip = true;
+        diagnostic = "CIRCUIT_OPEN";
         continue;
       }
       attempts++;
       try {
-        return new Routing(severity.assess(candidate.classifier().classify(request)), false);
+        return new Routing(severity.assess(candidate.classifier().classify(request)), false, null);
       } catch (ModerationQuotaExhaustedException e) {
         noQuota = true;
+
       } catch (RuntimeException e) {
         blip = true;
+        diagnostic = diagnosis.apply(e);
       }
     }
     // Un breaker abierto también sale de errores pasajeros: no alcanza para
     // publicar sin IA. Solo la cuota agotada, sin otra falla, es fuera de servicio.
-    return noQuota && !blip ? Routing.OUT_OF_SERVICE : Routing.UNANSWERED;
+    return noQuota && !blip ? Routing.OUT_OF_SERVICE : new Routing(null, false, diagnostic);
   }
 
   /** No pensado para extensión.
