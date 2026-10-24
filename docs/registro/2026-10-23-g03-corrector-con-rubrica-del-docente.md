@@ -80,6 +80,8 @@ Según lo acordado, se resuelven sobre el caso concreto y se informan a Tema 04 
   `UNAVAILABLE` y no `NOT_APPLIED`: no se sabe si el curso usa IA, así que es una falla y no una
   decisión.
 - Pendiente: quién llama al asistente de rúbricas y por qué ruta.
+- **Resuelto (L3):** la búsqueda por enunciado está en
+  [`2026-10-23-g03-busqueda-por-enunciado.md`](2026-10-23-g03-busqueda-por-enunciado.md).
 
 ## Fuentes
 

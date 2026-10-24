@@ -75,7 +75,7 @@ class OpenAnswerCorrectionControllerTest {
         .addFilters(new GatewayIdentityFilter())
         .build();
     when(idempotency.replay(anyString(), any(), any(), anyString())).thenReturn(Optional.empty());
-    when(references.referenceFor(eq(course), any())).thenReturn(
+    when(references.referenceFor(eq(course), any(), any())).thenReturn(
         new ReferenceMaterial(ReferenceKind.GENERATOR_SOURCE, List.of(FRAGMENT)));
   }
 
@@ -115,7 +115,7 @@ class OpenAnswerCorrectionControllerTest {
 
   @Test
   void withoutOriginOrToleranceTheCourseDefaultsApply() throws Exception {
-    when(references.referenceFor(course, Optional.empty())).thenReturn(ReferenceMaterial.none());
+    when(references.referenceFor(eq(course), eq(Optional.empty()), any())).thenReturn(ReferenceMaterial.none());
 
     mvc.perform(asTheoreticalService(post(path)).content(
             "{\"question_statement\":\"Enunciado\",\"student_answer\":\"Una respuesta cualquiera\"}"))
@@ -125,7 +125,7 @@ class OpenAnswerCorrectionControllerTest {
 
   @Test
   void withoutMaterialTheAnswerGoesToTheTeacherWithoutCoverage() throws Exception {
-    when(references.referenceFor(eq(course), any())).thenReturn(ReferenceMaterial.none());
+    when(references.referenceFor(eq(course), any(), any())).thenReturn(ReferenceMaterial.none());
 
     mvc.perform(asTheoreticalService(post(path)).content(BODY))
         .andExpect(status().isOk())
@@ -173,7 +173,7 @@ class OpenAnswerCorrectionControllerTest {
             .content(BODY))
         .andExpect(status().isUnauthorized());
 
-    verify(references, never()).referenceFor(any(), any());
+    verify(references, never()).referenceFor(any(), any(), any());
   }
 
   @Test
