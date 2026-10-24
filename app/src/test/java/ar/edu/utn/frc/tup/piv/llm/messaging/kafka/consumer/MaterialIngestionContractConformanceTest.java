@@ -102,11 +102,74 @@ class MaterialIngestionContractConformanceTest {
         map(payloadProperties(document, "CourseMaterialPublishedEvent").get("source_type"));
 
     assertThat(list(sourceType.get("enum")).stream().map(String::valueOf).toList())
-        .containsExactly("FILE", "LINK", "VIDEO");
+        .containsExactly("FILE", "LINK", "VIDEO", "REPOSITORY");
     assertThat(sourceType.get("default")).isEqualTo("FILE");
     assertThat(list(payload(document, "CourseMaterialPublishedEvent").get("required")).stream()
             .map(String::valueOf).toList())
         .doesNotContain("source_type", "media_type", "object");
+  }
+
+  @Test
+  void repositoryContractRequiresCommitShaAndDeprecatesUnitTopic() throws IOException {
+    Map<?, ?> document = readContract();
+    Map<?, ?> properties =
+        map(payloadProperties(document, "CourseMaterialPublishedEvent"));
+    Map<?, ?> repository = map(properties.get("repository"));
+
+    assertThat(list(repository.get("required")).stream().map(String::valueOf).toList())
+        .contains("provider", "owner", "repo", "ref", "commit_sha");
+    assertThat(map(properties.get("unit")).get("deprecated")).isEqualTo(true);
+    assertThat(map(properties.get("topic")).get("deprecated")).isEqualTo(true);
+    assertThat(properties.containsKey("supersedes_version")).isFalse();
+    assertThat(map(schema(document, "CourseMaterialPublishedEvent").get("x-source-types"))
+        .get("REPOSITORY")).isEqualTo("implemented");
+  }
+
+  @Test
+  void repositoryIsForbiddenOutsideRepositorySourceType() throws IOException {
+    List<?> allOf =
+        list(payload(readContract(), "CourseMaterialPublishedEvent").get("allOf"));
+
+    assertThat(forbidsRepository(allOf, "FILE")).isTrue();
+    assertThat(forbidsRepository(allOf, "LINK")).isTrue();
+    assertThat(forbidsRepository(allOf, "VIDEO")).isTrue();
+    assertThat(defaultFileForbidsRepository(allOf)).isTrue();
+  }
+
+  private static boolean forbidsRepository(List<?> allOf, String sourceType) {
+    for (Object item : allOf) {
+      Map<?, ?> entry = map(item);
+      Map<?, ?> source =
+          map(map(map(entry.get("if")).get("properties")).get("source_type"));
+      boolean matches = "FILE".equals(sourceType)
+          ? "FILE".equals(source.get("const"))
+          : list(source.get("enum")).contains(sourceType);
+      if (matches && thenForbidsRepository(entry)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static boolean defaultFileForbidsRepository(List<?> allOf) {
+    for (Object item : allOf) {
+      Map<?, ?> entry = map(item);
+      Map<?, ?> not = map(map(entry.get("if")).get("not"));
+      if (list(not.get("required")).contains("source_type") && thenForbidsRepository(entry)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static boolean thenForbidsRepository(Map<?, ?> entry) {
+    Map<?, ?> not = map(map(entry.get("then")).get("not"));
+    for (Object any : list(not.get("anyOf"))) {
+      if (list(map(any).get("required")).contains("repository")) {
+        return true;
+      }
+    }
+    return false;
   }
 
   @Test

@@ -34,20 +34,39 @@ public record DocumentChunk(
     }
   }
 
-  /** Ubicación textual del fragmento. El nombre del documento puede ser nulo
-   * al recuperar chunks del vector store (#669); el que los cita lo tolera.
-   * @param documentName nombre del documento fuente, o {@code null}
-   * @param pageNumber página de origen
-   * @param chunkIndex índice secuencial del fragmento
-   * @param sectionTitle título de la sección, o {@code null} (LLM-EP09-H10) */
-  public record Location(String documentName, int pageNumber, int chunkIndex, String sectionTitle) {
+  /** @param documentName documento fuente
+   * @param pageNumber página
+   * @param chunkIndex índice
+   * @param sectionTitle sección
+   * @param sourcePath ruta en el repositorio
+   * @param sourceRevision commit SHA */
+  public record Location(
+      String documentName,
+      int pageNumber,
+      int chunkIndex,
+      String sectionTitle,
+      String sourcePath,
+      String sourceRevision) {
 
     /** Compatibilidad: ubicación sin título de sección (LLM-EP09-H10 previo).
      * @param documentNameParam nombre del documento fuente
      * @param pageNumberParam página de origen
      * @param chunkIndexParam índice secuencial del fragmento */
     public Location(String documentNameParam, int pageNumberParam, int chunkIndexParam) {
-      this(documentNameParam, pageNumberParam, chunkIndexParam, null);
+      this(documentNameParam, pageNumberParam, chunkIndexParam, null, null, null);
+    }
+
+    /** Compatibilidad: ubicación sin metadata de repositorio.
+     * @param documentNameParam nombre del documento fuente
+     * @param pageNumberParam página de origen
+     * @param chunkIndexParam índice secuencial del fragmento
+     * @param sectionTitleParam título de la sección */
+    public Location(
+        String documentNameParam,
+        int pageNumberParam,
+        int chunkIndexParam,
+        String sectionTitleParam) {
+      this(documentNameParam, pageNumberParam, chunkIndexParam, sectionTitleParam, null, null);
     }
   }
 
@@ -98,7 +117,28 @@ public record DocumentChunk(
     return new DocumentChunk(
         identity,
         new Location(
-            location.documentName(), location.pageNumber(), location.chunkIndex(), sectionTitle),
+            location.documentName(),
+            location.pageNumber(),
+            location.chunkIndex(),
+            sectionTitle,
+            location.sourcePath(),
+            location.sourceRevision()),
+        content);
+  }
+
+  /** @param sourcePath ruta del archivo dentro del repositorio, o {@code null}
+   * @param sourceRevision commit SHA del repositorio, o {@code null}
+   * @return una copia de este fragmento con su origen en el repositorio */
+  public DocumentChunk conFuente(String sourcePath, String sourceRevision) {
+    return new DocumentChunk(
+        identity,
+        new Location(
+            location.documentName(),
+            location.pageNumber(),
+            location.chunkIndex(),
+            location.sectionTitle(),
+            sourcePath,
+            sourceRevision),
         content);
   }
 
@@ -162,6 +202,16 @@ public record DocumentChunk(
   /** @return el título de la sección de origen, o {@code null} (LLM-EP09-H10) */
   public String sectionTitle() {
     return location.sectionTitle();
+  }
+
+  /** @return la ruta del archivo dentro del repositorio, o {@code null} */
+  public String sourcePath() {
+    return location.sourcePath();
+  }
+
+  /** @return el commit SHA del repositorio, o {@code null} */
+  public String sourceRevision() {
+    return location.sourceRevision();
   }
 
   /** @return el texto indexado del fragmento, o {@code null} si no se conservó */
