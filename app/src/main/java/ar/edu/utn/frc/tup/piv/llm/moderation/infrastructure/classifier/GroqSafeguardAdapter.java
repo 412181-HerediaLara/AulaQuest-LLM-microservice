@@ -53,7 +53,8 @@ public class GroqSafeguardAdapter implements MeteredClassifier {
   /** Esfuerzo de razonamiento: bajo, para acortar latencia y consumo de cuota. */
   private static final String REASONING_EFFORT = "low";
   /** Parser del JSON de veredicto. */
-  private static final ObjectMapper JSON = new ObjectMapper();
+  private static final ObjectMapper JSON = new ObjectMapper()
+      .enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
   /** Valor de category cuando no hay violación. */
   private static final String NONE = "none";
   /** Otros nombres de una categoría → clave del mapa de severidad. */
@@ -208,6 +209,10 @@ public class GroqSafeguardAdapter implements MeteredClassifier {
     JsonNode node = readObject(verdict);
     boolean flagged = readViolation(node.get("violation"));
     if (!flagged) {
+      String unflaggedCategory = node.path("category").asText("");
+      if (!unflaggedCategory.isBlank() && !NONE.equalsIgnoreCase(unflaggedCategory)) {
+        throw new IllegalStateException(PROVIDER + " returned contradictory evidence");
+      }
       return ClassificationResult.allow(PROVIDER);
     }
     String category = normalizeCategory(node.path("category").asText(""));
