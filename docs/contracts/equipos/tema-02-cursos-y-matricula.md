@@ -200,7 +200,7 @@ scope con el que hoy pide el token Tema 07 mientras Identity no registre `course
 Respuestas: `200`; `401` sin identidad; `403` sin scope; `404` si la cohorte no existe o está dada
 de baja.
 
-**Cómo lo usa Tema 07:** caché en memoria de 60 s (`llm.courses.ai-enabled-cache-ttl-seconds`);
+**Cómo lo usa Tema 07:** caché en memoria de 10 s (`llm.courses.ai-enabled-cache-ttl-seconds`, desde el 2026-10-24);
 ante 4xx, 5xx o timeout usa el último valor cacheado y, si no hay, no informa dato (`UNKNOWN`), que
 quien decide el camino trata como sin IA (ante la duda no se gasta). Ante `404` no asume «con IA» y
 descarta lo cacheado. El valor no sale en ninguna respuesta hacia afuera.

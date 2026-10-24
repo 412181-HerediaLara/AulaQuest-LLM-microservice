@@ -178,6 +178,8 @@ services:
       LLM_CALIBRATION_STATUS_TRUSTED_SERVICE: "${LLM_CALIBRATION_STATUS_TRUSTED_SERVICE:-course-service}"
       LLM_CALIBRATION_STATUS_REQUIRED_SCOPE: "${LLM_CALIBRATION_STATUS_REQUIRED_SCOPE:-llm.calibration.read}"
       LLM_REQUIRED_RESOURCES_TRUSTED_SERVICE: "${LLM_REQUIRED_RESOURCES_TRUSTED_SERVICE:-course-service}"
+      # Demora máxima para ver un cambio de ai_enabled en Cursos (no hay evento de cambio).
+      LLM_COURSES_AI_ENABLED_CACHE_TTL_SECONDS: "${LLM_COURSES_AI_ENABLED_CACHE_TTL_SECONDS:-10}"
       # Ventana corta para ver el pedido de IA recién registrado por Cursos.
       LLM_COURSES_CALIBRATION_PERMISSION_CACHE_TTL_SECONDS: "${LLM_COURSES_CALIBRATION_PERMISSION_CACHE_TTL_SECONDS:-3}"
       # course-service vía Gateway. El token estático es opcional: vacío, el servicio pide uno renovable

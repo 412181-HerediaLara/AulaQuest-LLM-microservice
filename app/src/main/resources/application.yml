@@ -526,7 +526,10 @@ llm:
     base-url: ${LLM_COURSES_BASE_URL}
     service-token: ${LLM_COURSES_SERVICE_TOKEN:}
     token-uri: ${LLM_COURSES_TOKEN_URI:/api/users/public/auth/token}
-    # El permiso de calibración no puede esperar los 60 s de ai_enabled: Cursos
+    # Cursos no avisa cuando cambia ai_enabled: el nuevo modo se ve al vencer esta
+    # caché. Con una sola consulta en vuelo por cohorte, son a lo sumo 6 por minuto.
+    ai-enabled-cache-ttl-seconds: ${LLM_COURSES_AI_ENABLED_CACHE_TTL_SECONDS:10}
+    # El permiso de calibración no puede esperar los 10 s de ai_enabled: Cursos
     # escribe ai_requested_at justo antes de calibrar. Una ventana corta evita
     # consultar a Courses en cada caso de la corrida sin bloquear el pedido.
     calibration-permission-cache-ttl-seconds: ${LLM_COURSES_CALIBRATION_PERMISSION_CACHE_TTL_SECONDS:3}

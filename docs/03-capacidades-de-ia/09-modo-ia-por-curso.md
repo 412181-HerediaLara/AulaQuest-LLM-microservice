@@ -29,7 +29,7 @@ Courses: cohorte.ai_enabled
         │  GET /api/course/course-cohorts/{id}  (Bearer M2M)
         ▼
 GatewayCourseAiEnabledClient          adapter/out/http
-  · caché por cohorte, 60 s (llm.courses.ai-enabled-cache-ttl-seconds)
+  · caché por cohorte, 10 s (llm.courses.ai-enabled-cache-ttl-seconds)
   · permiso de calibración, 3 s (llm.courses.calibration-permission-cache-ttl-seconds)
   · timeout 1,5 s; tras una falla espera 10 s antes de reintentar
   · una sola consulta en vuelo por cohorte
@@ -51,7 +51,7 @@ cada dominio decide su camino (§4)
 
 | Respuesta de Courses | Resultado |
 |---|---|
-| `200` con `ai_enabled` | Se usa y se cachea 60 s. |
+| `200` con `ai_enabled` | Se usa y se cachea 10 s. |
 | `200` sin el campo, o cuerpo vacío | Sin dato; se reintenta tras 10 s. |
 | `404` (cohorte inexistente o dada de baja) | Sin dato y se descarta lo cacheado: nunca se asume «con IA». En calibración se informa `NOT_FOUND` (HTTP 404). |
 | `401` / `403` / `5xx` / timeout | Se usa el último valor cacheado para `ai_enabled`; si no hay, sin dato. En calibración se informa `UNAVAILABLE` (HTTP 503) y no se reutiliza un permiso viejo. Primer fallo en `WARN`, los siguientes en `DEBUG`. |
@@ -86,7 +86,7 @@ membresía, que comparte el emisor.
 
 **Presupuesto de tiempo.** Una llamada de IA puede esperar hasta 1,5 s por el token y 1,5 s por
 `ai_enabled`: 3 s, el corte del Gateway. Pasa solo cuando el token vence justo en una consulta sin
-caché (una vez cada vigencia del token, que se renueva 30 s antes de vencer, y con la caché de 60 s
+caché (una vez cada vigencia del token, que se renueva 30 s antes de vencer, y con la caché de 10 s
 de la cohorte vencida). Con Users caído pasa una vez cada 10 s, no en cada llamada.
 
 > **Incidente 2026-10-17:** en el server 2 `LLM_COURSES_SERVICE_TOKEN` tenía el marcador
@@ -176,6 +176,22 @@ Ninguno se implementa en este documento. Cada uno se carga y prioriza por separa
 - **P8 · `APP_CLIENT_SECRET` desde Vault.** Reemplazar la copia en el `.env` del server (§3, «De dónde
   sale `APP_CLIENT_SECRET`») por una lectura de `secret/tpi/g03/env` al arrancar, para que una
   rotación de Identity no corte la consulta a Courses.
+- **P9 · Demora al cambiar el modo.** Un cambio de `ai_enabled` en Courses se ve recién al vencer la
+  caché (§2), porque no hay evento de cambio.
+  1. **Hecho (2026-10-24): TTL de 60 s a 10 s**
+     ([registro](../registro/2026-10-24-ttl-cache-ai-enabled.md)). `application.yml` y
+     `compose.server.yaml` pasan `LLM_COURSES_AI_ENABLED_CACHE_TTL_SECONDS` (default 10). No hay
+     sondeo: solo se consulta cuando llega un pedido de IA con la caché vencida y, con una sola
+     consulta en vuelo por cohorte, el tope es de 6 por minuto por cohorte en uso. Costo real: con
+     Courses caído, cada 10 s un pedido espera hasta 1,5 s el timeout antes de usar el último valor.
+  2. **Pendiente: invalidar por evento (requiere a Tema 02).** Que Courses publique en
+     `courses.events` un evento al cambiar `ai_enabled` (p. ej. `COURSE_COHORT_AI_TOGGLED` con
+     `course_cohort_id` y `ai_enabled`, después del commit, clave `course_cohort_id`). Del lado de
+     llm-service es chico: ya consumimos `courses.events` (`CourseMaterialListener`), basta un
+     `event_type` más que borre la entrada de la cohorte en `GatewayCourseAiEnabledClient`; el TTL
+     queda como respaldo. Cambia el contrato AsyncAPI, así que se acuerda antes. La caché es en
+     memoria por instancia: con varias réplicas en el mismo consumer group el evento llega a una
+     sola, y cada instancia necesitaría su propio group.
 
 ## 6. Cómo verificarlo
 
