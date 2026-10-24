@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 9.13.0
+  version: 9.13.1
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -457,6 +457,9 @@ components:
         `conversation_id`, `close_reason` y, en cada turno, `interaction_id`, `position` y `at`. Un turno con
         `outcome` `unavailable` no va al modelo ni se penaliza. Un `transcript` vacío, o con solo turnos
         `unavailable`, cierra el intento con SCORE_NOT_EVALUATED sin llamar al modelo.
+        Un intento de un curso sin IA (`ai_enabled = false` en Cursos) no produce ningún `SCORE_*`, tampoco
+        SCORE_NOT_EVALUATED: llm-service lo confirma sin publicar nada. Si Cursos no informa el modo, el intento
+        espera sin publicar y se evalúa cuando Cursos lo confirme con IA; si lo confirma sin IA, no hay respuesta.
         Límites del piloto acordados y no validados todavía: 200 turnos, 4000 puntos de código por turno, 512 KiB.
       allOf:
         - $ref: '#/components/schemas/EnvelopeEntrante'
@@ -1278,6 +1281,9 @@ components:
 
 # Historial de versiones
 
+# - **v9.13.1 (2026-10-24):** se aclara que un intento de un curso sin IA no produce ningún `SCORE_*`
+#   (tampoco SCORE_NOT_EVALUATED) y que, sin dato de Cursos, el intento espera sin publicar nada. Solo
+#   texto: no cambian canales, keys, envelope ni payloads.
 # - **v9.13.0 (2026-10-24):** se espeja el contrato bilateral v1.6.0. `CourseMaterialPublishedEvent`
 #   suma `source_type = REPOSITORY` con `url` canónica de GitHub y objeto `repository`
 #   (`provider`, `owner`, `repo`, `ref`, `commit_sha` obligatorio, `path`, `license`); agrega `title`

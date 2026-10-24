@@ -1,8 +1,8 @@
 # G03 Evaluador: un curso sin IA no recibe respuesta (2026-10-24)
 
 Fecha: 2026-10-24. Rama: `feature/evaluador-sin-ia-no-hace-nada` (desde `origin/develop` 738f80b48).
-Responsable: Lucas Quevedo Jaime (G03 Evaluador). Sin migraciones. Contrato AsyncAPI: aclaración de texto
-pendiente de OK (ver §5).
+Responsable: Lucas Quevedo Jaime (G03 Evaluador). Sin migraciones. Contrato AsyncAPI 9.13.1: aclaración de
+solo texto (ver §5).
 
 ## 1. Decisión anterior
 
@@ -64,8 +64,9 @@ neutro al vencer el plazo del práctico (24 h por defecto) en vez de hacerlo ens
 
 ## 5. Contrato
 
-La aclaración «un curso sin IA no produce `SCORE_*`» en `docs/contracts/llm-service.asyncapi.yaml` (v9.13.1,
-solo texto) está preparada y espera el OK de Lucas antes de escribirse. No cambian canales, keys ni payloads.
+`docs/contracts/llm-service.asyncapi.yaml` sube a v9.13.1 (aprobado por Lucas): la descripción de
+`ATTEMPT_CLOSED` aclara que un curso sin IA no produce ningún `SCORE_*` (tampoco `SCORE_NOT_EVALUATED`) y que,
+sin dato de Cursos, el intento espera sin publicar. Solo texto: no cambian canales, keys, envelope ni payloads.
 
 ## 6. Evidencia de prueba
 
