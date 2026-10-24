@@ -448,6 +448,16 @@ llm:
     reject-coverage: ${LLM_OPEN_ANSWER_REJECT_COVERAGE:0.3}
     max-edit-distance: ${LLM_OPEN_ANSWER_MAX_EDIT_DISTANCE:2}
     max-fragment-terms: ${LLM_OPEN_ANSWER_MAX_FRAGMENT_TERMS:10}
+    # STATEMENT_SEARCH: material de las preguntas sin origin, buscado en el RAG de la cohorte con el
+    # enunciado (nunca con la respuesta). Con el camino con IA encendido y un curso con IA, búsqueda
+    # vectorial con el modelo de embeddings del curso (cuota del corrector) y, si falla o no
+    # encuentra nada, léxica. En un curso sin IA o con el modo sin confirmar, solo léxica: ningún
+    # modelo, ni siquiera embeddings locales (registro 2026-10-20). Ver el registro del 2026-10-23.
+    material:
+      top-k: ${LLM_OPEN_ANSWER_MATERIAL_TOP_K:3}
+      vector-min-score: ${LLM_OPEN_ANSWER_MATERIAL_VECTOR_MIN_SCORE:${llm.rag.min-score-threshold:0.30}}
+      lexical-min-score: ${LLM_OPEN_ANSWER_MATERIAL_LEXICAL_MIN_SCORE:0.0}
+      embedding-timeout: ${LLM_OPEN_ANSWER_MATERIAL_EMBEDDING_TIMEOUT:3s}
     # LLM-EP12-H02: camino con IA, solo para cursos con IA. Desde el registro 2026-10-23 toda respuesta
     # se evalúa con la rúbrica del docente, con el modelo de la función open_answer_grader (sin
     # asignación propia, el de evaluator), por el AI Gateway. Apagado por defecto.

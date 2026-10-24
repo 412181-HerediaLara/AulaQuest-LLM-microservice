@@ -8,8 +8,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.InferenceOperationRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.worker.PracticalInferenceWorker;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
+import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceKey;
+import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation.WaitReason;
 import ar.edu.utn.frc.tup.piv.llm.provider.fake.FakeProviderAdapter;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.nio.charset.StandardCharsets;
@@ -42,6 +45,7 @@ class PracticalInferenceIT extends AbstractIntegrationIT {
       + "\"properties\":{\"score\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":100}}}";
 
   @Autowired private PracticalInferenceWorker worker;
+  @Autowired private InferenceOperationRepository operations;
 
   @BeforeEach
   void practicalModel() {
@@ -248,6 +252,30 @@ class PracticalInferenceIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void aDispatchTheProviderDidNotServeWaitsAndResumesWithTheSameId() throws Exception {
+    UUID course = UUID.randomUUID();
+    UUID id = UUID.randomUUID();
+    mvc.perform(create(course, id, body(id, "Compila."))).andExpect(status().isAccepted());
+    var key = new InferenceKey("practical-challenge-service", course, id);
+    var dispatched = operations.find(key).orElseThrow().dispatched();
+    assertThat(operations.replace(operations.find(key).orElseThrow(), dispatched)).isTrue();
+    // El proveedor respondió 429 (o el breaker propio estaba abierto): no generó nada.
+    assertThat(operations.replace(dispatched, dispatched.waiting(WaitReason.MODEL_UNAVAILABLE))).isTrue();
+
+    var waiting = read(course, id);
+    assertThat(waiting.path("status").asText()).isEqualTo("WAITING");
+    assertThat(waiting.path("waiting_reason").asText()).isEqualTo("MODEL_UNAVAILABLE");
+    assertThat(waiting.path("failure").isMissingNode() || waiting.path("failure").isNull()).isTrue();
+
+    jdbc.update("update llm.inference_operations set lease_until = now() - interval '1 second'"
+        + " where inference_id = ?", id);
+    worker.dispatch();
+
+    assertThat(read(course, id).path("status").asText()).isEqualTo("COMPLETED");
+    assertThat(modelCalls(course)).isEqualTo(1);
+  }
+
+  @Test
   void aDispatchThatNeverClosedIsReconciledWithoutSendingItAgain() throws Exception {
     UUID course = UUID.randomUUID();
     UUID id = UUID.randomUUID();
@@ -322,6 +350,24 @@ class PracticalInferenceIT extends AbstractIntegrationIT {
     assertThat(jdbc.queryForObject("select count(*) from llm.inference_budget_reservations"
         + " where inference_id = ?", Integer.class, id)).isZero();
     mvc.perform(asPractical(get(base(course) + "/" + id))).andExpect(status().isNotFound());
+  }
+
+  @Test
+  void anOutputCapOverTheServiceCapIsAcceptedAndRunsWithTheServiceCap() throws Exception {
+    // Lo que manda Practical (4000 tokens, 15 s) contra un tope de 5: se recorta, no es un 400.
+    UUID course = UUID.randomUUID();
+    UUID id = UUID.randomUUID();
+    String json = body(id, "Compila.").replace("\"max_output_tokens\":5,\"timeout_ms\":30000",
+        "\"max_output_tokens\":4000,\"timeout_ms\":15000");
+    assertThat(json).contains("\"max_output_tokens\":4000");
+
+    mvc.perform(create(course, id, json)).andExpect(status().isAccepted());
+    assertThat(jdbc.queryForObject("select (request_payload->>'max_output_tokens')::int from llm.inference_operations"
+        + " where inference_id = ?", Integer.class, id)).isEqualTo(5);
+    worker.dispatch();
+
+    assertThat(read(course, id).path("status").asText()).isEqualTo("COMPLETED");
+    assertThat(modelCalls(course)).isEqualTo(1);
   }
 
   @Test

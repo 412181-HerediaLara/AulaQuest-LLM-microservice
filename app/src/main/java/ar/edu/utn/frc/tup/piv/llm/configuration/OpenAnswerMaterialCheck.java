@@ -10,8 +10,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * Avisa al arrancar si el corrector de preguntas abiertas está encendido sin
- * el generador: el material de referencia sale de sus borradores aprobados,
- * así que sin él toda corrección sería {@code NO_SUPPORT} sin otra señal.
+ * el generador: el material de las preguntas con origin sale de sus borradores
+ * aprobados, así que sin él serían {@code NO_SUPPORT} sin otra señal.
  */
 @Component
 @OpenAnswerCorrectionEnabled
@@ -33,9 +33,10 @@ public class OpenAnswerMaterialCheck {
   public void check() {
     if (!references.materialAvailable()) {
       LOG.warn(
-          "Corrector de preguntas abiertas encendido sin material: hace falta"
+          "Corrector de preguntas abiertas encendido sin material del generador: hace falta"
               + " LLM_GENERATOR_JOBS_ENABLED=true y LLM_GENERATOR_MATERIAL_SOURCE=rag;"
-              + " mientras tanto toda corrección sale NO_SUPPORT");
+              + " mientras tanto las preguntas con origin salen NO_SUPPORT y las demás"
+              + " buscan el material por enunciado");
     }
   }
 }

@@ -74,12 +74,15 @@ public final class GatewayTargetRevision {
         spec.attribution()), personal);
   }
 
-  /** @param target destino y revisión capturados
+  /** Una función con breaker propio suma su nombre a la clave.
+   * @param target destino y revisión capturados
    * @return identidad técnica del breaker, sin secretos */
   static String breakerKey(GatewayExecutor.Target target) {
     String normalized = target.provider() == null ? "" : target.provider().toLowerCase(Locale.ROOT);
-    return target.credentialId() == null ? normalized : normalized + ":" + target.credentialId()
+    String key = target.credentialId() == null ? normalized : normalized + ":" + target.credentialId()
         + (target.revision() == null ? "" : ":" + target.revision());
+    return target.function() != null && target.function().ownBreaker()
+        ? key + "|" + target.function().name().toLowerCase(Locale.ROOT) : key;
   }
 
   /** @param <T> resultado

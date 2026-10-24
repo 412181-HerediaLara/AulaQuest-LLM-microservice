@@ -13,16 +13,25 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRep
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.inference.InferenceOutcomeUnknownException;
 import ar.edu.utn.frc.tup.piv.llm.application.inference.InferenceProviderRejectedException;
+import ar.edu.utn.frc.tup.piv.llm.application.inference.InferenceProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceKey;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation;
+import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation.WaitReason;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.ModelRun;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.Optional;
@@ -101,6 +110,53 @@ class GatewayPracticalGraderModelTest {
   }
 
   @Test
+  void whatTheProviderDidNotGenerateAndCanBeRetriedWaitsInsteadOfFailing() {
+    assigned();
+    doThrow(new ProviderUnavailableException("breaker abierto")).when(executor).run(any());
+    assertThat(waitReason()).isEqualTo(WaitReason.MODEL_UNAVAILABLE);
+
+    doThrow(new ModelUnavailableException("falló", rateLimit(false))).when(executor).run(any());
+    assertThat(waitReason()).isEqualTo(WaitReason.MODEL_UNAVAILABLE);
+
+    doThrow(new BudgetExceededException(ModelFunction.PRACTICAL_GRADER, "agotado")).when(executor).run(any());
+    assertThat(waitReason()).isEqualTo(WaitReason.BUDGET_EXHAUSTED);
+
+    doThrow(new ModelUnavailableException("falló", rateLimit(true))).when(executor).run(any());
+    assertThatThrownBy(() -> model.invoke(KEY, PAYLOAD)).isInstanceOf(InferenceProviderRejectedException.class);
+    doThrow(new ProviderException("PROVIDER_HTTP_400", "x", null,
+        ProviderFailure.http(400))).when(executor).run(any());
+    assertThatThrownBy(() -> model.invoke(KEY, PAYLOAD)).isInstanceOf(InferenceProviderRejectedException.class);
+  }
+
+  @Test
+  void onlyItsOwnOpenBreakerHoldsTheDispatchBack() {
+    assertThat(model.ready(COURSE)).isTrue();
+    assigned();
+    when(executor.breakerState("fake|practical_grader")).thenReturn(Optional.empty());
+    assertThat(model.ready(COURSE)).isTrue();
+
+    when(executor.breakerState("fake|practical_grader")).thenReturn(Optional.of(CircuitBreaker.State.OPEN));
+    assertThat(model.ready(COURSE)).isFalse();
+
+    when(executor.breakerState("fake|practical_grader")).thenReturn(Optional.of(CircuitBreaker.State.HALF_OPEN));
+    assertThat(model.ready(COURSE)).isTrue();
+  }
+
+  private WaitReason waitReason() {
+    try {
+      model.invoke(KEY, PAYLOAD);
+    } catch (InferenceProviderUnavailableException waiting) {
+      return waiting.reason();
+    }
+    throw new AssertionError("se esperaba una espera");
+  }
+
+  private static ProviderException rateLimit(boolean quotaGone) {
+    return new ProviderException("PROVIDER_INVOCATION_FAILED", "x", null,
+        new ProviderFailure(ProviderFailureCategory.CAPACITY_LIMITED, 429, quotaGone));
+  }
+
+  @Test
   void theLimitsBoundTheRequestedValues() {
     var limits = new PracticalInferenceLimits(10, Duration.ofSeconds(5));
 
@@ -108,9 +164,10 @@ class GatewayPracticalGraderModelTest {
     assertThat(limits.outputTokens(4)).isEqualTo(4);
     assertThat(limits.timeout(null)).isEqualTo(Duration.ofSeconds(5));
     assertThat(limits.timeout(1000L)).isEqualTo(Duration.ofSeconds(1));
-    assertThat(limits.admits(11, null)).isFalse();
-    assertThat(limits.admits(null, 6000L)).isFalse();
-    assertThat(limits.admits(null, null)).isTrue();
+    assertThat(limits.outputTokens(11)).isEqualTo(10);
+    assertThat(limits.admitsTimeout(6000L)).isFalse();
+    assertThat(limits.admitsTimeout(5000L)).isTrue();
+    assertThat(limits.admitsTimeout(null)).isTrue();
     assertThatThrownBy(() -> new PracticalInferenceLimits(0, Duration.ofSeconds(1)))
         .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> new PracticalInferenceLimits(1, Duration.ZERO))

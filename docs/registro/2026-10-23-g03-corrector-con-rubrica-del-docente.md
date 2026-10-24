@@ -79,7 +79,12 @@ Según lo acordado, se resuelven sobre el caso concreto y se informan a Tema 04 
 - **Resuelto:** si no se puede confirmar el modo de IA del curso (Cursos no responde), la respuesta es
   `UNAVAILABLE` y no `NOT_APPLIED`: no se sabe si el curso usa IA, así que es una falla y no una
   decisión.
+- **Resuelto (L4):** el catálogo de rúbricas predefinidas está en
+  [`2026-10-24-g03-rubricas-predefinidas.md`](2026-10-24-g03-rubricas-predefinidas.md): lo llama el
+  editor de preguntas del docente por el Gateway.
 - Pendiente: quién llama al asistente de rúbricas y por qué ruta.
+- **Resuelto (L3):** la búsqueda por enunciado está en
+  [`2026-10-23-g03-busqueda-por-enunciado.md`](2026-10-23-g03-busqueda-por-enunciado.md).
 
 ## Fuentes
 
