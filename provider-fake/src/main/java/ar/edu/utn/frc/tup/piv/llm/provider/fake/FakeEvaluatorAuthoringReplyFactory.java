@@ -14,10 +14,11 @@ import java.util.regex.Pattern;
  * de plantilla o un caso de golden set con notas fijas por nivel. Sirven para
  * probar la forma del contrato, nunca la calidad. */
 final class FakeEvaluatorAuthoringReplyFactory {
-  /** Marca de la plantilla del prompt detallado. */
-  static final String PROMPT_DRAFT_TASK = "TAREA: PROMPT_DETALLADO_EVALUADOR_V1";
-  /** Marca de la plantilla de un caso de golden set. */
-  static final String GOLDEN_CASE_TASK = "TAREA: CASO_GOLDEN_SET_V1";
+  /** Marca de la plantilla del prompt detallado, sin el sufijo de versión:
+   * una plantilla nueva no obliga a tocar el fake. */
+  static final String PROMPT_DRAFT_TASK = "TAREA: PROMPT_DETALLADO_EVALUADOR_V";
+  /** Marca de la plantilla de un caso de golden set, sin el sufijo de versión. */
+  static final String GOLDEN_CASE_TASK = "TAREA: CASO_GOLDEN_SET_V";
   /** Línea con las claves de las dimensiones del caso. */
   private static final Pattern KEYS = Pattern.compile("(?m)^CLAVES:\\s*([\\p{Ll}\\p{Nd}_,]+)\\s*$");
   /** Línea con el nivel buscado del caso. */

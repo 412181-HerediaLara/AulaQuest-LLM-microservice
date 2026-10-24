@@ -18,10 +18,11 @@ final class GeminiModelCatalog {
       "image", "nano-banana", "tts", "transcribe", "lyria", "robotics",
       "computer-use", "antigravity", "deep-research", "omni");
 
-  /** Modelos que ofrece el descubrimiento: los de chat que el relevamiento de
-   * proveedores por dominio no marca como «No compatible». Gemini 2.5
-   * Flash-Lite ya fue retirado y el resto del catálogo no está evaluado. */
-  private static final Set<String> OFFERED_MODELS = Set.of("gemini-3.5-flash-lite");
+  /** Modelos que ofrece el descubrimiento por defecto: los de chat que el
+   * relevamiento de proveedores por dominio no marca como «No compatible».
+   * Gemini 2.5 Flash-Lite ya fue retirado y el resto del catálogo no está
+   * evaluado. La configuración puede ampliar esta lista. */
+  private static final Set<String> DEFAULT_OFFERED_MODELS = Set.of("gemini-3.5-flash-lite");
 
   /** Clave de metadata con la ventana de contexto publicada por Google. */
   private static final String CONTEXT_WINDOW_TOKENS = "context_window_tokens";
@@ -42,11 +43,31 @@ final class GeminiModelCatalog {
   }
 
   /** @param modelId id del modelo, con o sin el prefijo {@code models/}
-   * @return {@code true} si el modelo está en la lista que ofrece el
-   *     descubrimiento */
+   * @return {@code true} si el modelo está en la lista por defecto */
   static boolean isOffered(String modelId) {
+    return isOffered(modelId, DEFAULT_OFFERED_MODELS);
+  }
+
+  /** @param modelId id del modelo, con o sin el prefijo {@code models/}
+   * @param allowedModels ids habilitados por configuración
+   * @return {@code true} si el modelo está en la lista indicada */
+  static boolean isOffered(String modelId, Set<String> allowedModels) {
     String id = modelId == null ? "" : modelId.trim().toLowerCase(Locale.ROOT);
-    return OFFERED_MODELS.contains(id.replaceFirst("^models/", ""));
+    return allowedModels.contains(id.replaceFirst("^models/", ""));
+  }
+
+  /** Normaliza la lista configurada; vacía conserva la lista por defecto.
+   * @param configured ids separados por coma, con o sin {@code models/}
+   * @return ids comparables */
+  static Set<String> normalizeAllowed(java.util.Collection<String> configured) {
+    if (configured == null) {
+      return DEFAULT_OFFERED_MODELS;
+    }
+    var normalized = configured.stream()
+        .filter(id -> id != null && !id.isBlank())
+        .map(id -> id.trim().toLowerCase(Locale.ROOT).replaceFirst("^models/", ""))
+        .collect(java.util.stream.Collectors.toUnmodifiableSet());
+    return normalized.isEmpty() ? DEFAULT_OFFERED_MODELS : normalized;
   }
 
   /** Google lista recursos de imagen, audio y agentes junto a los modelos de

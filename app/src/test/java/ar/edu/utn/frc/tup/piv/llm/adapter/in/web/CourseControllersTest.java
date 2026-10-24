@@ -41,7 +41,8 @@ class CourseControllersTest {
   private final CourseAuthorization courses = mock(CourseAuthorization.class);
   private final ProviderRegistry registry = mock(ProviderRegistry.class);
   private final CourseProviderCredentialController keys =
-      new CourseProviderCredentialController(credentials, admin, authorization, courses, registry);
+      new CourseProviderCredentialController(credentials, admin, authorization, courses, registry,
+          mock(ar.edu.utn.frc.tup.piv.llm.application.service.AiCredentialFundsService.class));
   private final CourseModelAssignmentController models =
       new CourseModelAssignmentController(assignments, authorization, courses);
 
@@ -144,7 +145,7 @@ class CourseControllersTest {
     var coded = assertCoded(error, "VALIDATION_ERROR", HttpStatus.UNPROCESSABLE_ENTITY);
     assertThat(coded.errors()).containsExactly(Map.of("field", field, "code", "VALIDATION_INVALID_VALUE",
         "params", Map.of("allowed", List.of("TUTOR", "EVALUATOR", "MODERATOR", "GENERATOR", "AUTHORING", "EMBEDDING",
-            "SOCIAL_MODERATION", "OPEN_ANSWER_GRADER", "PRACTICAL_GRADER"))));
+            "SOCIAL_MODERATION", "OPEN_ANSWER_GRADER", "PRACTICAL_GRADER", "AGENT"))));
   }
 
   @Test

@@ -138,6 +138,15 @@ class RagIngestionResilienceTest {
     when(failures.completeAndReport(any(), any(), anyInt()))
         .thenAnswer(invocation -> queue.succeed());
     when(failures.deferAndReport(any())).thenAnswer(invocation -> queue.defer());
+    when(failures.requeueOwned(any(), anyInt(), any(), any()))
+        .thenAnswer(invocation -> {
+          queue.requeue(
+              invocation.getArgument(0, RagIngestionJob.class).id(),
+              invocation.getArgument(1),
+              invocation.getArgument(2),
+              invocation.getArgument(3));
+          return true;
+        });
     doAnswer(invocation -> {
       queue.deadLetter((int) invocation.getArgument(1));
       return null;
@@ -382,6 +391,28 @@ class RagIngestionResilienceTest {
     public boolean isNoAiResultReported(UUID id) {
       return false;
     }
+
+    // Fencing de la fila única: la prueba es el único worker sobre esa generación.
+
+    @Override
+    public boolean lockClaim(RagIngestionJob job) {
+      return true;
+    }
+
+    @Override
+    public boolean isCurrentClaim(RagIngestionJob job) {
+      return true;
+    }
+
+    @Override
+    public boolean lockCleanup(RagIngestionJob job) {
+      return true;
+    }
+
+    @Override
+    public void touchClaims(Collection<RagIngestionJob> jobs) {
+      // El latido no cambia el estado de esta prueba.
+    }
   }
 
   /** Cola de reindexado en memoria: solo los fragmentos sin vector siguen pendientes. */
@@ -421,11 +452,25 @@ class RagIngestionResilienceTest {
     }
 
     @Override
-    public void update(List<EmbeddedChunk> embedded) {
+    public int update(List<EmbeddedChunk> embedded) {
+      int updated = 0;
       for (EmbeddedChunk chunk : embedded) {
         pending.remove(chunk.id());
         models.put(chunk.id(), chunk.embeddingModel());
+        updated++;
       }
+      return updated;
+    }
+
+    @Override
+    public boolean renew(List<PendingChunk> chunks, Duration lease) {
+      // Sin persistencia no hay vencimiento que respetar: el lote sigue siendo propio.
+      return true;
+    }
+
+    @Override
+    public void release(List<PendingChunk> chunks) {
+      // La liberación solo suelta el claim: lo pendiente sigue pendiente.
     }
 
     @Override

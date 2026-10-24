@@ -84,6 +84,10 @@ llm:
       enabled: ${LLM_CALIBRATIONS_PROMOTE_EVALUATOR_ENABLED:false}
   providers:
     allow-private-endpoints: ${LLM_PROVIDERS_ALLOW_PRIVATE_ENDPOINTS:false}
+    gemini:
+      # Modelos de chat que el adapter Gemini descubre y permite registrar. Sin lista
+      # mantiene el único modelo evaluado; separados por coma, sin el prefijo "models/".
+      allowed-models: ${LLM_PROVIDERS_GEMINI_ALLOWED_MODELS:gemini-3.5-flash-lite}
     # "Probar conexión" por usuario y por minuto (HU 10087); 0 lo apaga.
     connection-test:
       max-per-minute: ${LLM_PROVIDERS_CONNECTION_TEST_MAX_PER_MINUTE:10}
@@ -237,6 +241,11 @@ llm:
         open-answer-grader:
           max-calls: ${LLM_GATEWAY_BUDGET_OPEN_ANSWER_GRADER_MAX_CALLS:6000}
           max-cost-usd: ${LLM_GATEWAY_BUDGET_OPEN_ANSWER_GRADER_MAX_COST_USD:5}
+        # Agente con función propia (AGENT). Mientras hereda del Tutor usa el
+        # presupuesto del Tutor; este límite solo aplica cuando tiene override.
+        agent:
+          max-calls: ${LLM_GATEWAY_BUDGET_AGENT_MAX_CALLS:2000}
+          max-cost-usd: ${LLM_GATEWAY_BUDGET_AGENT_MAX_COST_USD:5}
     # Servicio confiable de la API administrativa (rúbricas, golden sets, calibración, credenciales,
     # modelos): Back Office (Tema 12). El generador y el resto de los dominios tienen el suyo.
     trusted-service: backoffice-service
@@ -398,6 +407,9 @@ llm:
         course-cap-usd: ${LLM_INFERENCE_PRACTICAL_BUDGET_COURSE_CAP_USD:5}
         window: ${LLM_INFERENCE_PRACTICAL_BUDGET_WINDOW:P30D}
   agent:
+    # Tope de salida cuando el agente usa su función propia (AGENT). Al heredar
+    # del Tutor rige el tope del Tutor.
+    max-output-tokens: ${LLM_AGENT_MAX_OUTPUT_TOKENS:1024}
     # LLM-S18-H02 #4060: el sender_role se contrasta con X-Delegated-User/X-User-Roles. En false
     # solo se loguea la discrepancia, hasta que la adenda con chat-service (#4048) confirme
     # los headers y el scope.
@@ -413,6 +425,10 @@ llm:
     # el curso. Las secciones se leen de Cursos (scopes course.sections.read y
     # course.restrictions.read) y se guardan este tiempo; sin Cursos solo cita material sin sección.
     public-sections-cache-ttl-seconds: ${LLM_AGENT_PUBLIC_SECTIONS_CACHE_TTL_SECONDS:60}
+    # false = cita todo el material del curso, como el tutor, sin mirar secciones: salida temporal
+    # mientras Identity no otorgue course.sections.read y course.restrictions.read (hoy Users los
+    # rechaza y, cerrado, el agente no cita nada). Con los scopes otorgados volver a true.
+    public-material-filter: ${LLM_AGENT_PUBLIC_MATERIAL_FILTER:true}
     # Completa la sección del material indexado antes de V180 (scope course.activities.read).
     # Apagado hasta que Cursos otorgue los scopes: sin ellos solo genera 403 cada corrida.
     section-backfill:
@@ -448,6 +464,16 @@ llm:
     reject-coverage: ${LLM_OPEN_ANSWER_REJECT_COVERAGE:0.3}
     max-edit-distance: ${LLM_OPEN_ANSWER_MAX_EDIT_DISTANCE:2}
     max-fragment-terms: ${LLM_OPEN_ANSWER_MAX_FRAGMENT_TERMS:10}
+    # STATEMENT_SEARCH: material de las preguntas sin origin, buscado en el RAG de la cohorte con el
+    # enunciado (nunca con la respuesta). Con el camino con IA encendido y un curso con IA, búsqueda
+    # vectorial con el modelo de embeddings del curso (cuota del corrector) y, si falla o no
+    # encuentra nada, léxica. En un curso sin IA o con el modo sin confirmar, solo léxica: ningún
+    # modelo, ni siquiera embeddings locales (registro 2026-10-20). Ver el registro del 2026-10-23.
+    material:
+      top-k: ${LLM_OPEN_ANSWER_MATERIAL_TOP_K:3}
+      vector-min-score: ${LLM_OPEN_ANSWER_MATERIAL_VECTOR_MIN_SCORE:${llm.rag.min-score-threshold:0.30}}
+      lexical-min-score: ${LLM_OPEN_ANSWER_MATERIAL_LEXICAL_MIN_SCORE:0.0}
+      embedding-timeout: ${LLM_OPEN_ANSWER_MATERIAL_EMBEDDING_TIMEOUT:3s}
     # LLM-EP12-H02: camino con IA, solo para cursos con IA. Desde el registro 2026-10-23 toda respuesta
     # se evalúa con la rúbrica del docente, con el modelo de la función open_answer_grader (sin
     # asignación propia, el de evaluator), por el AI Gateway. Apagado por defecto.

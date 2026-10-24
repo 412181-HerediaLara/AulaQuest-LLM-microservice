@@ -67,7 +67,7 @@ class OpenAnswerCorrectionServiceTest {
   @BeforeEach
   void freshKeyAndMaterial() {
     when(idempotency.replay(anyString(), any(), any(), anyString())).thenReturn(Optional.empty());
-    when(references.referenceFor(eq(COURSE), any())).thenReturn(
+    when(references.referenceFor(eq(COURSE), any(), any())).thenReturn(
         new ReferenceMaterial(ReferenceKind.GENERATOR_SOURCE, List.of(FRAGMENT)));
     when(refiner.refine(any(), any())).thenReturn(AiCorrectionRefiner.AiRefinement.notApplied());
   }
@@ -98,12 +98,13 @@ class OpenAnswerCorrectionServiceTest {
     service.correct(command(GOOD_ANSWER, origin, null), KEY, CALLER);
 
     verify(references).referenceFor(
-        COURSE, Optional.of(new AnswerOrigin(origin.generationRequestId(), 3)));
+        COURSE, Optional.of(new AnswerOrigin(origin.generationRequestId(), 3)),
+        "Explicá qué garantiza el aislamiento.");
   }
 
   @Test
   void aReferenceAnswerAloneIsNotMaterial() {
-    when(references.referenceFor(eq(COURSE), any())).thenReturn(ReferenceMaterial.none());
+    when(references.referenceFor(eq(COURSE), any(), any())).thenReturn(ReferenceMaterial.none());
     var command = new OpenAnswerCorrectionCommand(
         COURSE, "Enunciado", GOOD_ANSWER, "aislamiento transacción cambios", null, null, null, null);
 
@@ -122,7 +123,7 @@ class OpenAnswerCorrectionServiceTest {
     var replayed = service.correct(command(GOOD_ANSWER, null, null), KEY, CALLER);
 
     assertThat(replayed).isEqualTo(first);
-    verify(references, org.mockito.Mockito.times(1)).referenceFor(any(), any());
+    verify(references, org.mockito.Mockito.times(1)).referenceFor(any(), any(), any());
   }
 
   @Test
@@ -201,7 +202,7 @@ class OpenAnswerCorrectionServiceTest {
 
   @Test
   void aFailureWhileCorrectingReleasesTheKey() {
-    when(references.referenceFor(eq(COURSE), any())).thenThrow(new IllegalStateException("caído"));
+    when(references.referenceFor(eq(COURSE), any(), any())).thenThrow(new IllegalStateException("caído"));
 
     assertThatIllegalStateException()
         .isThrownBy(() -> service.correct(command(GOOD_ANSWER, null, null), KEY, CALLER));

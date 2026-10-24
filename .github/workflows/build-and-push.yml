@@ -7,7 +7,9 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    permissions: write-all
+    permissions:
+      contents: read
+      packages: write
 
     steps:
       - uses: actions/checkout@v4
@@ -30,11 +32,16 @@ jobs:
       # ============================
       # VERSION + SHA
       # ============================
-      - name: Get Maven project version and short SHA
+      - name: Get release version and short SHA
         id: get_version
         run: |
-          VERSION=$(mvn -q -DforceStdout -Dexpression=project.version help:evaluate -f pom.xml)
-          SHORT_SHA=$(git rev-parse --short HEAD)
+          POM_VERSION=$(mvn -q -DforceStdout -Dexpression=project.version help:evaluate -f pom.xml)
+          VERSION="${POM_VERSION%%-*}"
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Project version '$POM_VERSION' does not produce an X.Y.Z image tag" >&2
+            exit 1
+          fi
+          SHORT_SHA=$(git rev-parse --short=12 HEAD)
           echo "version=$VERSION" >> $GITHUB_OUTPUT
           echo "short_sha=$SHORT_SHA" >> $GITHUB_OUTPUT
 
@@ -49,23 +56,13 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       # ============================
-      # LOWERCASE REPO
-      # ============================
-      - name: Set lowercase repository name
-        id: repo_lower
-        run: |
-          repo="${GITHUB_REPOSITORY}"
-          repo="$(tr '[:upper:]' '[:lower:]' <<<"$repo")"
-          echo "repo=$repo" >> "$GITHUB_OUTPUT"
-
-      # ============================
       # METADATA DOCKER
       # ============================
       - name: Extract metadata (tags, labels) for Docker
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/${{ steps.repo_lower.outputs.repo }}
+          images: ghcr.io/2026-p4-be/tpi-llm
 
       # ============================
       # BUILD + PUSH DOCKER IMAGE
@@ -77,9 +74,8 @@ jobs:
           file: Dockerfile
           push: true
           tags: |
-            ghcr.io/${{ steps.repo_lower.outputs.repo }}:${{ steps.get_version.outputs.version }}
-            ghcr.io/${{ steps.repo_lower.outputs.repo }}:${{ steps.get_version.outputs.short_sha }}
-            ghcr.io/${{ steps.repo_lower.outputs.repo }}:latest
+            ghcr.io/2026-p4-be/tpi-llm:${{ steps.get_version.outputs.version }}
+            ghcr.io/2026-p4-be/tpi-llm:${{ steps.get_version.outputs.short_sha }}
           labels: ${{ steps.meta.outputs.labels }}
 
       # ============================
@@ -89,7 +85,7 @@ jobs:
         if: success()
         run: |
           VERSION="${{ steps.get_version.outputs.version }}"
-          REPO_LOWER="${{ steps.repo_lower.outputs.repo }}"
+          REPO_LOWER="2026-p4-be/tpi-llm"
           IMAGE="ghcr.io/$REPO_LOWER:$VERSION"
 
           curl -X POST \

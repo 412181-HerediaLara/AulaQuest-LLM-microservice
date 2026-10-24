@@ -17,6 +17,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.UntrustedText;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.AiCorrectionUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.PredefinedRubrics;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.RubricEvaluation;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -42,11 +43,9 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
   /** Versión del prompt base: un cambio de prompt es una versión nueva. */
   static final String PROMPT_VERSION = "open-answer-rubric-v1";
 
-  /** Rúbrica que se usa cuando el docente no escribió una propia. */
-  static final String DEFAULT_RUBRIC =
-      "La respuesta es correcta si responde lo que pide el enunciado, sin errores conceptuales y de "
-          + "acuerdo con el material de referencia. Puntaje 1 si es correcta y completa, entre 0 y 1 "
-          + "si es parcialmente correcta, 0 si es incorrecta, ajena a la pregunta o vacía de contenido.";
+  /** Rúbrica que se usa cuando el docente no escribió una propia: la
+   * predefinida por defecto del catálogo. */
+  static final String DEFAULT_RUBRIC = PredefinedRubrics.defaultRubric().gradingInstructions();
 
   /** Largo máximo de cada texto enviado al modelo. */
   private static final int MAX_TEXT_CHARS = 4000;

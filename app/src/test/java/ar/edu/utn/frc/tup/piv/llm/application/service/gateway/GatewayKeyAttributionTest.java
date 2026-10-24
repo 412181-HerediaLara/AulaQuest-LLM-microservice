@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog.Ou
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import java.time.Duration;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -22,8 +23,12 @@ class GatewayKeyAttributionTest {
   private final GatewayExecutor executor = new GatewayExecutor(TWO_FAILURES_OPEN, new GatewayBudget(), usage);
 
   private static GatewayExecutor.Spec<String> spec(UUID key, Supplier<String> call) {
+    return spec(ModelFunction.MODERATOR, key, call);
+  }
+
+  private static GatewayExecutor.Spec<String> spec(ModelFunction function, UUID key, Supplier<String> call) {
     return new GatewayExecutor.Spec<>(
-        new GatewayExecutor.Target(ModelFunction.MODERATOR, OPENAI_COMPATIBLE, "gpt-oss-120b", key),
+        new GatewayExecutor.Target(function, OPENAI_COMPATIBLE, "gpt-oss-120b", key),
         new GatewayExecutor.Execution<>(10, Duration.ofSeconds(1),
             new GatewayExecutor.Callbacks<>(call, result -> new int[] {10, 5}, result -> { })),
         new GatewayExecutor.FailurePolicy("timeout", "falló", IllegalStateException::new, false));
@@ -37,6 +42,46 @@ class GatewayKeyAttributionTest {
         .isEqualTo("groq:" + key);
     assertThat(new GatewayExecutor.Target(ModelFunction.TUTOR, "Groq", "m").breakerKey()).isEqualTo("groq");
     assertThat(new GatewayExecutor.Target(ModelFunction.TUTOR, null, "m").breakerKey()).isEmpty();
+  }
+
+  @Test
+  void thePracticalGraderHasItsOwnBreakerKeyWithOrWithoutAKnownKey() {
+    UUID key = UUID.randomUUID();
+
+    assertThat(new GatewayExecutor.Target(ModelFunction.PRACTICAL_GRADER, "Groq", "m").breakerKey())
+        .isEqualTo("groq|practical_grader");
+    assertThat(new GatewayExecutor.Target(ModelFunction.PRACTICAL_GRADER, "Groq", "m", key).breakerKey())
+        .isEqualTo("groq:" + key + "|practical_grader");
+    assertThat(new GatewayExecutor.Target(null, "Groq", "m").breakerKey()).isEqualTo("groq");
+  }
+
+  @Test
+  void aBurstOfAnotherFunctionDoesNotOpenThePracticalGraderBreaker() {
+    openBy(ModelFunction.GENERATOR);
+
+    assertThatThrownBy(() -> executor.run(spec(ModelFunction.TUTOR, null, () -> "no llega")))
+        .isInstanceOf(ProviderUnavailableException.class);
+    assertThat(executor.run(spec(ModelFunction.PRACTICAL_GRADER, null, () -> "corrige"))).isEqualTo("corrige");
+  }
+
+  @Test
+  void thePracticalGraderOpensOnlyItsOwnBreaker() {
+    openBy(ModelFunction.PRACTICAL_GRADER);
+
+    assertThatThrownBy(() -> executor.run(spec(ModelFunction.PRACTICAL_GRADER, null, () -> "no llega")))
+        .isInstanceOf(ProviderUnavailableException.class);
+    assertThat(executor.breakerState(OPENAI_COMPATIBLE + "|practical_grader")).hasValue(CircuitBreaker.State.OPEN);
+    assertThat(executor.run(spec(ModelFunction.GENERATOR, null, () -> "genera"))).isEqualTo("genera");
+  }
+
+  private void openBy(ModelFunction function) {
+    Supplier<String> rateLimited = () -> {
+      throw new IllegalStateException("429");
+    };
+    for (int i = 0; i < 2; i++) {
+      assertThatThrownBy(() -> executor.run(spec(function, null, rateLimited)))
+          .isInstanceOf(IllegalStateException.class);
+    }
   }
 
   @Test

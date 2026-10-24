@@ -263,7 +263,7 @@ public class RagMaterialIndexer {
           // Última comprobación antes de escribir: si el material se dio de baja
           // mientras se generaban los embeddings, el trabajo ya no está RUNNING y
           // persistir aquí lo resucitaría por encima de la baja.
-          if (!ingestionJobs.isRunning(job.id())) {
+          if (!ingestionJobs.lockClaim(job)) {
             throw new MaterialRemovedException(contentId);
           }
           // #7608: si otro proceso del mismo material ya escribió, se aborta.

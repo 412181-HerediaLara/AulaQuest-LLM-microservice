@@ -18,9 +18,9 @@ import org.springframework.stereotype.Component;
 @DetailedPromptEnabled
 public class PromptDraftTask implements AuthoringTask {
   /** Versión de la plantilla; viaja en el resultado. */
-  public static final String GENERATOR_VERSION = "prompt-draft-v1";
+  public static final String GENERATOR_VERSION = "prompt-draft-v2";
   /** Plantilla de sistema. */
-  private static final String SYSTEM = AuthoringPrompts.load("prompt-draft-system-v1.txt");
+  private static final String SYSTEM = AuthoringPrompts.load("prompt-draft-system-v2.txt");
 
   /** Modelo del asistente por el AI Gateway. */
   private final EvaluatorAuthoringModelPort model;

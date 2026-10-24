@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -94,6 +95,7 @@ class RagIngestionJobWorkerTest {
   @BeforeEach
   void setUp() {
     jobs = mock(RagIngestionJobRepository.class);
+    when(jobs.isCurrentClaim(any())).thenReturn(true);
     ingestion = mock(RagMaterialIndexer.class);
     urlExtraction = mock(UrlExtractionPort.class);
     courseContent = mock(CourseContentPort.class);
@@ -102,6 +104,14 @@ class RagIngestionJobWorkerTest {
     documentExtraction = mock(DocumentExtractionPort.class);
     failures = mock(RagIngestionFailureReporter.class);
     metrics = new RagMetrics();
+    doAnswer(call -> {
+      RagIngestionJob claimed = call.getArgument(0);
+      if (jobs.isCurrentClaim(claimed)) {
+        call.<Runnable>getArgument(1).run();
+      }
+      return null;
+    }).when(failures).releaseOwned(any(), any());
+    when(failures.requeueOwned(any(), anyInt(), any(), any())).thenReturn(true);
     when(failures.completeAndReport(any(), any(), anyInt())).thenReturn(true);
     clock = Clock.fixed(NOW, ZoneOffset.UTC);
     worker = newWorker(true);
@@ -211,7 +221,7 @@ class RagIngestionJobWorkerTest {
   /** @return el instante exacto al que el worker reprogramó el trabajo. */
   private OffsetDateTime capturedNextAttemptAt() {
     ArgumentCaptor<OffsetDateTime> captor = ArgumentCaptor.forClass(OffsetDateTime.class);
-    verify(jobs).requeue(any(), anyInt(), captor.capture(), any());
+    verify(failures).requeueOwned(any(), anyInt(), captor.capture(), any());
     return captor.getValue();
   }
 
@@ -412,7 +422,7 @@ class RagIngestionJobWorkerTest {
     List<Duration> waits = List.of(Duration.ofSeconds(30), Duration.ofMinutes(2),
         Duration.ofMinutes(5));
     for (int attempts = 0; attempts < waits.size(); attempts++) {
-      org.mockito.Mockito.clearInvocations(jobs);
+      org.mockito.Mockito.clearInvocations(jobs, failures);
       RagIngestionJob job = fileJob("https://storage/obj?sig=1", 1, attempts);
       onlyOneJob(job);
 
@@ -512,8 +522,25 @@ class RagIngestionJobWorkerTest {
 
     worker.processNext();
 
-    verify(jobs).requeue(eq(job.id()), eq(1), any(OffsetDateTime.class), any());
+    verify(failures).requeueOwned(eq(job), eq(1), any(OffsetDateTime.class), any());
     verify(staging, never()).delete(any());
+  }
+
+  @Test
+  void aRetryOverAReplacedClaimIsNotCountedAsQueued() {
+    RagIngestionJob job = fileJob("https://storage/obj?sig=1", 1);
+    onlyOneJob(job);
+    when(objectDownload.download(any(), any(), any()))
+        .thenThrow(new ObjectDownloadException("El almacenamiento rechazó la descarga", 503));
+    // Otra instancia ya tomó el trabajo: este worker no lo reencoló.
+    when(failures.requeueOwned(any(), anyInt(), any(), any())).thenReturn(false);
+
+    worker.processNext();
+
+    verify(failures).requeueOwned(eq(job), eq(1), any(OffsetDateTime.class), any());
+    // Sin reencolar ni descartar: el trabajo sigue siendo de la otra instancia.
+    verify(failures, never()).discardAndReport(any(), anyInt(), any(), any());
+    verify(failures, never()).reportFailed(any(), anyInt(), any(), any());
   }
 
   /** @return el mismo trabajo con la huella declarada de {@code bytes} */
@@ -542,7 +569,7 @@ class RagIngestionJobWorkerTest {
 
     worker.processNext();
 
-    verify(jobs).requeue(eq(job.id()), eq(1), any(OffsetDateTime.class), any());
+    verify(failures).requeueOwned(eq(job), eq(1), any(OffsetDateTime.class), any());
     verify(failures, never()).discardAndReport(any(), anyInt(), any(), any());
   }
 
@@ -697,7 +724,7 @@ class RagIngestionJobWorkerTest {
 
     worker.processNext();
 
-    verify(jobs).requeue(eq(png.id()), eq(1), any(OffsetDateTime.class), any());
+    verify(failures).requeueOwned(eq(png), eq(1), any(OffsetDateTime.class), any());
     verify(failures, never()).reportFailed(any(), anyInt(), any(), any());
     verify(ingestion, never()).ingestText(any(), anyList(), any());
   }
@@ -816,7 +843,7 @@ class RagIngestionJobWorkerTest {
 
     worker.processNext();
 
-    verify(jobs).requeue(eq(job.id()), eq(1), any(OffsetDateTime.class), any());
+    verify(failures).requeueOwned(eq(job), eq(1), any(OffsetDateTime.class), any());
     verify(failures, never()).discardAndReport(any(), anyInt(), any(), any());
   }
 
@@ -830,7 +857,7 @@ class RagIngestionJobWorkerTest {
 
     worker.processNext();
 
-    verify(jobs).requeue(eq(job.id()), eq(1), any(OffsetDateTime.class), any());
+    verify(failures).requeueOwned(eq(job), eq(1), any(OffsetDateTime.class), any());
     verify(failures, never()).discardAndReport(any(), anyInt(), any(), any());
   }
 
@@ -846,7 +873,7 @@ class RagIngestionJobWorkerTest {
 
     // Decisión deliberada: la cola acota el daño (cuatro intentos y después DLQ con
     // su evento) a cambio de no llevar el detalle del error de JDBC al dominio.
-    verify(jobs).requeue(eq(job.id()), eq(1), any(OffsetDateTime.class), any());
+    verify(failures).requeueOwned(eq(job), eq(1), any(OffsetDateTime.class), any());
   }
 
   @Test
@@ -909,7 +936,7 @@ class RagIngestionJobWorkerTest {
 
     worker.processNext();
 
-    verify(jobs).requeue(eq(job.id()), eq(1), any(OffsetDateTime.class), any());
+    verify(failures).requeueOwned(eq(job), eq(1), any(OffsetDateTime.class), any());
     verify(failures, never()).discardAndReport(any(), anyInt(), any(), any());
   }
 
@@ -1031,7 +1058,7 @@ class RagIngestionJobWorkerTest {
 
     worker.heartbeatRunningJobs();
 
-    verify(jobs).touchRunning(org.mockito.ArgumentMatchers.argThat(ids -> ids.contains(job.id())));
+    verify(jobs).touchClaims(org.mockito.ArgumentMatchers.argThat(claims -> claims.contains(job)));
     release.countDown();
     processing.join(5000);
   }
@@ -1108,7 +1135,7 @@ class RagIngestionJobWorkerTest {
 
     worker.processNext();
 
-    verify(jobs).requeue(eq(job.id()), eq(1), any(OffsetDateTime.class), any());
+    verify(failures).requeueOwned(eq(job), eq(1), any(OffsetDateTime.class), any());
     verify(failures, never()).discardAndReport(any(), anyInt(), any(), any());
   }
 

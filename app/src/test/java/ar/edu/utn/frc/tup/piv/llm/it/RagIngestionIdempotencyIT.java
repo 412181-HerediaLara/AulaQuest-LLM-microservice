@@ -45,11 +45,12 @@ class RagIngestionIdempotencyIT extends AbstractIntegrationIT {
             + " and content_id = ? and state in ('QUEUED', 'RUNNING')",
         cohort,
         materialId);
-    return jobQueue
+    RagIngestionJob queued = jobQueue
         .enqueue(
             cohort,
             new RagIngestionJob.Source(materialId, SourceType.LINK, "https://x", null, version, null))
         .orElseThrow();
+    return jobQueue.findById(queued.id()).orElseThrow();
   }
 
   private void markRunning(RagIngestionJob... jobs) {

@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.model.KeyFundsMovement;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ProviderFundsEntry;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderFundsAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
@@ -10,12 +11,14 @@ import ar.edu.utn.frc.tup.piv.llm.domain.consumption.IdempotencyConflictExceptio
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionOperations;
 
-/** Idempotencia y auditoria de la carga de fondos por proveedor.
+/** Idempotencia y auditoria de la carga de fondos, por proveedor o por key.
  * La carga, su auditoria y el cierre de la clave van en una transaccion. */
 @Component
 public class FundsBookkeeping {
@@ -82,17 +85,32 @@ public class FundsBookkeeping {
       UUID key,
       ProviderFundsEntry entry,
       JsonNode response) {
+    record(write, actor, key, entry, () -> response, "consumption.provider-funds.declared", details(entry));
+  }
+
+  // Como commit, para un movimiento del saldo de una key (corrección o recarga).
+  // Devuelve la respuesta armada con la escritura, para responder a una repetición.
+  final JsonNode commitKeyMovement(
+      Runnable write, CallerIdentity actor, UUID key, KeyFundsMovement movement, UUID credentialId,
+      Supplier<JsonNode> response) {
+    ObjectNode details = details(movement.entry())
+        .put("credential_id", credentialId.toString())
+        .put("movement", movement.movement().name());
+    return record(write, actor, key, movement.entry(), response,
+        "consumption.credential-funds." + movement.movement().name().toLowerCase(Locale.ROOT), details);
+  }
+
+  private JsonNode record(Runnable write, CallerIdentity actor, UUID key, ProviderFundsEntry entry,
+      Supplier<JsonNode> response, String action, ObjectNode details) {
+    JsonNode[] stored = new JsonNode[1];
     transactions.executeWithoutResult(
         status -> {
           write.run();
-          audit.record(
-              "consumption.provider-funds.declared",
-              "ai-provider-funds",
-              entry.id(),
-              actor,
-              details(entry).toString());
-          idempotency.complete(OPERATION, actor, key, entry.id(), response);
+          stored[0] = response.get();
+          audit.record(action, "ai-provider-funds", entry.id(), actor, details.toString());
+          idempotency.complete(OPERATION, actor, key, entry.id(), stored[0]);
         });
+    return stored[0];
   }
 
   /** @return un objeto JSON vacio para armar la respuesta guardada */

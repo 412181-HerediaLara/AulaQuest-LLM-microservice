@@ -81,14 +81,15 @@ class EvaluationRubricFallbackIT extends AbstractIntegrationIT {
     ArrayNode transcript = json.createArrayNode();
     transcript.addObject().put("role", "user").put("content", "cómo recorro un árbol");
     var attempt = new ClosedAttempt(UUID.randomUUID(), course, UUID.randomUUID(), null, transcript);
-    new TransactionTemplate(transactionManager).executeWithoutResult(status -> evaluation.evaluate(attempt));
+    evaluation.evaluate(attempt);
     return jdbc.queryForObject("select rubric_version_id from llm.published_evaluations where attempt_id = ?",
         UUID.class, attempt.attemptId());
   }
 
   private int deferredRows(UUID course) {
     Integer rows = jdbc.queryForObject(
-        "select count(*) from llm.deferred_evaluations where course_cohort_id = ?", Integer.class, course);
+        "select count(*) from llm.deferred_evaluations where course_cohort_id = ?"
+            + " and state <> 'COMPLETED'", Integer.class, course);
     return rows == null ? 0 : rows;
   }
 
