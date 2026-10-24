@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -44,6 +45,7 @@ class OpenAnswerCorrectionIT extends AbstractGenerationIT {
 
   private static final String CORRECTIONS =
       "/api/llm/v1/courses/" + COHORT + "/open-answer-corrections";
+  private static final String RUBRICS = "/api/llm/v1/open-answer-rubrics";
   private static final String SERVICE = "theoretical-challenge-service";
   private static final String SCOPE = "llm.open-answer.grade";
   // Fragmento 3 de los apuntes: "Una pila sigue la política LIFO...".
@@ -223,6 +225,25 @@ class OpenAnswerCorrectionIT extends AbstractGenerationIT {
             .contentType(MediaType.APPLICATION_JSON)
             .content(body(COVERED_WITH_TYPO, null)))
         .andExpect(status().isUnauthorized());
+  }
+
+  // L4: el editor de preguntas lista las rúbricas predefinidas con la
+  // identidad que inyecta el gateway, sin llamar a ningún modelo.
+  @Test
+  void aTeacherListsThePredefinedRubrics() throws Exception {
+    mvc.perform(GatewayHeaders.humanAs(TEACHER, "PROFESSOR").apply(get(RUBRICS)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.rubrics[0].id").value("general-criteria"))
+        .andExpect(jsonPath("$.rubrics[0].default").value(true))
+        .andExpect(jsonPath("$.rubrics[?(@.id == 'concept-explanation')].version").value(1));
+
+    assertThat(graderCalls()).isZero();
+  }
+
+  @Test
+  void aStudentCannotListThePredefinedRubrics() throws Exception {
+    mvc.perform(GatewayHeaders.humanAs(UUID.randomUUID(), "STUDENT").apply(get(RUBRICS)))
+        .andExpect(status().isForbidden());
   }
 
   private Integer graderCalls() {
