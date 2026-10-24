@@ -6,9 +6,11 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.domain.inference.ModelRun;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InvocationDeadlineExceededException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
 import java.time.Duration;
 import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Value;
@@ -119,14 +121,28 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
       throw new InvocationDeadlineExceededException();
     }
     String prompt = request.systemPrompt() + "\n\n" + request.userPrompt();
+    // Solo el evaluador espera un objeto JSON; el resto responde en prosa.
     var settings = new InferenceSettings(
-        "runtime-v2", null, null, null, null, false,
+        "runtime-v2", null, null, null, null, request.function() == ModelFunction.EVALUATOR,
         outputTokens(request.function(), invocation.maxOutputTokens()));
     ProviderInvocation providerInvocation = new ProviderInvocation(deployment.modelId(), prompt, settings, timeout,
         remaining, request.providerRetriesAllowed());
     var reply = gateway.invoke(deployment.id(), credential, providerInvocation);
     return new ModelInvocationResult(reply.text(), deployment.providerKey(), deployment.modelId(),
-        reply.reportedUsage().inputTokens(), reply.reportedUsage().outputTokens());
+        reply.reportedUsage().inputTokens(), reply.reportedUsage().outputTokens())
+        .withCompletion(new ModelInvocationResult.Completion(
+            finish(reply.finishReason()), reply.reportedUsage().reasoningTokens()));
+  }
+
+  /** @param reason motivo normalizado por el proveedor
+   * @return el motivo de dominio, o {@code null} si no se conoce */
+  private static ModelRun.FinishReason finish(ProviderReply.FinishReason reason) {
+    return switch (reason) {
+      case STOP -> ModelRun.FinishReason.STOP;
+      case LENGTH -> ModelRun.FinishReason.LENGTH;
+      case BLOCKED -> ModelRun.FinishReason.CONTENT_FILTER;
+      case UNKNOWN -> null;
+    };
   }
 
   /** @param function función que invoca al modelo

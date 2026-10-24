@@ -183,15 +183,24 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
     boolean reported = result.inputTokens() != null && result.outputTokens() != null;
     int in = result.inputTokens() != null ? result.inputTokens() : estimatedIn;
     int out = result.outputTokens() != null ? result.outputTokens() : GatewayUsageLog.estimateTokens(result.text());
-    boolean truncated = result.outputTokens() != null && result.outputTokens() >= outputCap;
-    ModelRun.FinishReason finish = null;
-    if (result.outputTokens() != null) {
-      finish = truncated ? ModelRun.FinishReason.LENGTH : ModelRun.FinishReason.STOP;
-    }
+    ModelRun.FinishReason finish = finishReason(result, outputCap);
+    boolean truncated = finish == ModelRun.FinishReason.LENGTH;
     var run = new ModelRun(new ModelRun.Model(provider(deployment), deployment.modelId(), deployment.modelVersion()),
         new ModelRun.Usage(in, out, reported), finish);
     var cost = usage.costOf(provider(deployment), deployment.modelId(), in, out);
     return new Reply(result.text(), truncated, cost, reported, run);
+  }
+
+  // El motivo que informa el proveedor manda; sin él, se infiere del tope.
+  // outputTokens ya trae el razonamiento, que el proveedor cobra como salida.
+  private static ModelRun.FinishReason finishReason(ModelInvocationResult result, int outputCap) {
+    if (result.completion().finish() != null) {
+      return result.completion().finish();
+    }
+    if (result.outputTokens() == null) {
+      return null;
+    }
+    return result.outputTokens() >= outputCap ? ModelRun.FinishReason.LENGTH : ModelRun.FinishReason.STOP;
   }
 
   private Optional<ModelDeploymentSummary> deployment(UUID courseCohortId) {

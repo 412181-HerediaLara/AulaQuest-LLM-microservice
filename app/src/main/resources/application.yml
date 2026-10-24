@@ -87,6 +87,11 @@ llm:
     gemini:
       # Modelos de chat que el adapter Gemini descubre y permite registrar. Sin lista
       # mantiene el único modelo evaluado; separados por coma, sin el prefijo "models/".
+      # Para usar Gemini como EVALUATOR o PRACTICAL_GRADER, sumar acá el modelo que
+      # se le asigne a esa función (ej. "gemini-3.5-flash-lite,<modelo-evaluador>").
+      # El EVALUATOR pide JSON (responseMimeType); en modelos con razonamiento,
+      # thoughtsTokenCount se factura como salida y consume LLM_EVALUATION_MAX_OUTPUT_TOKENS:
+      # si no alcanza, Gemini corta con MAX_TOKENS y el intento se difiere como truncado.
       allowed-models: ${LLM_PROVIDERS_GEMINI_ALLOWED_MODELS:gemini-3.5-flash-lite}
     # "Probar conexión" por usuario y por minuto (HU 10087); 0 lo apaga.
     connection-test:

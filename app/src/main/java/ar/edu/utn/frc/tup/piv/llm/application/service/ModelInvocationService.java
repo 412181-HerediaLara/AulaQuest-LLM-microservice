@@ -28,6 +28,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelResponseSchema;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.TruncatedModelResponseException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
@@ -232,7 +233,7 @@ public class ModelInvocationService {
                     result.inputTokens() == null ? estimatedIn : result.inputTokens(),
                     result.outputTokens() == null
                         ? GatewayUsageLog.estimateTokens(result.text()) : result.outputTokens()
-                }, result -> schema.validate(function, result.text()))),
+                }, result -> validated(function, result, schema))),
         new GatewayExecutor.FailurePolicy(
             "El adaptador de " + name(function) + " superó el timeout de " + timeout.toMillis() + "ms",
             "Fallo al invocar el modelo de " + name(function), ModelTimeoutException::new,
@@ -335,7 +336,7 @@ public class ModelInvocationService {
                               ? result.outputTokens()
                               : GatewayUsageLog.estimateTokens(result.text())
                         },
-                    result -> callSchema.validate(function, result.text())), timedCall),
+                    result -> validated(function, result, callSchema)), timedCall),
             new GatewayExecutor.FailurePolicy(
                 "El adaptador de "
                     + name(function)
@@ -607,7 +608,16 @@ public class ModelInvocationService {
     return Objects.equals(text, result.text())
         ? result
         : new ModelInvocationResult(
-            text, result.provider(), result.model(), result.inputTokens(), result.outputTokens());
+            text, result.provider(), result.model(), result.inputTokens(), result.outputTokens())
+            .withCompletion(result.completion());
+  }
+
+  // Un JSON del evaluador cortado por el tope no se valida como si estuviera
+  // completo: se rechaza con su propio motivo.
+  private static void validated(
+      ModelFunction function, ModelInvocationResult result, ModelResponseSchema callSchema) {
+    TruncatedModelResponseException.rejectTruncatedEvaluator(function, result);
+    callSchema.validate(function, result.text());
   }
 
   private static ModelInvocationResult withDeployment(
