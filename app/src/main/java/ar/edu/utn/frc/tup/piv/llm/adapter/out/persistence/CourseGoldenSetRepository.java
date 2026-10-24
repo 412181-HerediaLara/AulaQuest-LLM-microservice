@@ -130,6 +130,8 @@ select v.id, v.family_id, f.name, v.version_no,
 from llm.golden_set_versions v join llm.golden_set_families f on f.id = v.family_id
 where v.state = 'PUBLISHED' and f.scope = 'PLATFORM' and f.course_id is null
   and f.deleted_at is null and v.deleted_at is null
+  and f.name not in ('DEMO · Golden Set institucional (no certifica)',
+    'Golden set de prueba E2E del calibrador (sintético, 16/10)')
 order by f.name, v.version_no desc
 """,
         (rs, row) ->

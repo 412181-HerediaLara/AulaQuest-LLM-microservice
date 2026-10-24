@@ -1,6 +1,10 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
@@ -39,8 +43,17 @@ class UserConsumptionControllerIT extends AbstractIntegrationIT {
   private static final UUID TUTOR_ONLY = UUID.fromString("22222222-2222-4222-8222-222222222222");
   private static final UUID RAG_ONLY = UUID.fromString("33333333-3333-4333-8333-333333333333");
 
+  @MockitoBean
+  private CourseMembershipPort memberships;
+
   @BeforeEach
   void seed() {
+    when(memberships.membership(any(), any(), any())).thenAnswer(invocation -> {
+      UUID user = invocation.getArgument(1);
+      String role = PROFESSOR.equals(user) ? "PROFESSOR"
+          : (RAG_ONLY.equals(user) ? null : "STUDENT");
+      return new CourseMembershipPort.Membership(role, "ACTIVE");
+    });
     jdbc.update("delete from llm.ai_call_log");
     // Las dos tablas son append-only (V91): el trigger rechaza DELETE, no TRUNCATE.
     jdbc.execute("truncate llm.gateway_economic_initializations, llm.student_ai_allocation, llm.course_ai_budget");
@@ -173,7 +186,7 @@ class UserConsumptionControllerIT extends AbstractIntegrationIT {
   }
 
   @Test
-  @DisplayName("CA2: la pestana de profesores trae al que usa el generador, sin dinero asignado")
+  @DisplayName("CA2: la pestaña de profesores usa la membresía real, sin dinero asignado")
   void professorsHaveNoAllocation() throws Exception {
     var body = query("role", "PROFESSOR");
 
@@ -186,12 +199,41 @@ class UserConsumptionControllerIT extends AbstractIntegrationIT {
   }
 
   @Test
-  @DisplayName("Un usuario con solo llamadas de RAG no aparece en ninguna pestana")
-  void aUserWithOnlyRagCallsHasNoRole() throws Exception {
+  void aProfessorWithHistoricalStudentAllocationKeepsTheExistingMoneyContract() throws Exception {
+    allocation(C1, PROFESSOR, "1.0000");
+    var body = query("role", "PROFESSOR");
+    var item = body.get("items").get(0);
+    assertThat(item.get("allocated_usd").asText()).isEqualTo("0.0000");
+    assertThat(item.get("remaining_usd").asText()).isEqualTo("0.0000");
+    assertThat(item.get("consumed_usd").asText()).isEqualTo("0.1000");
+    assertThat(jdbc.queryForObject("select allocated_usd from llm.student_ai_allocation"
+        + " where course_cohort_id = ? and student_id = ?", BigDecimal.class, C1, PROFESSOR))
+        .isEqualByComparingTo("1.0000");
+  }
+
+  @Test
+  @DisplayName("Un usuario sin membresía reconocida no aparece en ninguna pestaña")
+  void aUserWithoutRecognizedMembershipHasNoRole() throws Exception {
     var all = ids(query("role", "STUDENT"));
     all.addAll(ids(query("role", "PROFESSOR")));
 
     assertThat(all).doesNotContain(id(RAG_ONLY));
+  }
+
+  @Test
+  void aStudentUsingRagIsIncludedAccordingToCoursesRatherThanDomain() throws Exception {
+    when(memberships.membership(any(), org.mockito.ArgumentMatchers.eq(RAG_ONLY), any()))
+        .thenReturn(new CourseMembershipPort.Membership("STUDENT", "ACTIVE"));
+    assertThat(ids(query("role", "STUDENT"))).contains(id(RAG_ONLY));
+    assertThat(ids(query("role", "PROFESSOR"))).doesNotContain(id(RAG_ONLY));
+  }
+
+  @Test
+  void coursesFailureIsAnExplicit503InsteadOfAnEmptyPage() throws Exception {
+    when(memberships.membership(any(), any(), any()))
+        .thenThrow(ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes.unavailable(
+            "Courses no disponible", "courses", null));
+    assertThat(raw("role", "STUDENT").getStatus()).isEqualTo(503);
   }
 
   @Test

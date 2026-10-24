@@ -67,14 +67,22 @@ class EligibleInteractionsControllerCoverageTest {
   // challengeContext. El contenido anidado es dato y no lo fija esta unidad.
   @Test
   void anonymizePreviewExposesExactlyTheExpectedTopLevelKeys() {
-    var service = new EligibleInteractionsService(new ObjectMapper());
+    var service = mock(EligibleInteractionsService.class);
     var auth = mock(GoldenSetAuthorization.class);
     var courses = mock(CourseAuthorization.class);
     var controller = new EligibleInteractionsController(service, auth, courses);
     when(auth.require()).thenReturn(actor);
     UUID interactionId = UUID.fromString("e1111111-1111-1111-1111-111111111111");
 
-    var preview = controller.preview(UUID.randomUUID(), interactionId).getBody();
+    UUID course = UUID.randomUUID();
+    var raw = new ObjectMapper().createObjectNode();
+    raw.put("id", interactionId.toString());
+    raw.put("author", "Caso anonimizado");
+    raw.putObject("challengeContext").put("statement", "Enunciado real");
+    raw.putArray("transcript");
+    raw.putObject("metadata");
+    when(service.anonymizePreview(course, interactionId)).thenReturn(Optional.of(raw));
+    var preview = controller.preview(course, interactionId).getBody();
     var keys = new ArrayList<String>();
     preview.fieldNames().forEachRemaining(keys::add);
 

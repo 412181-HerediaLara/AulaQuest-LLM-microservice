@@ -18,7 +18,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CoursePool;
 import ar.edu.utn.frc.tup.piv.llm.application.model.UserConsumption;
-import ar.edu.utn.frc.tup.piv.llm.application.model.UserConsumptionPage;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiConsumptionQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.UserConsumptionAuditPort;
@@ -44,11 +44,12 @@ class UserConsumptionServiceTest {
   private final AiConsumptionQueryPort queries = mock(AiConsumptionQueryPort.class);
   private final CourseBudgetPort budgets = mock(CourseBudgetPort.class);
   private final UserConsumptionAuditPort auditLog = mock(UserConsumptionAuditPort.class);
+  private final CourseMembershipPort memberships = mock(CourseMembershipPort.class);
   private UserConsumptionService service;
 
   @BeforeEach
   void setUp() {
-    service = new UserConsumptionService(queries, budgets, auditLog, new ObjectMapper(), true);
+    service = new UserConsumptionService(queries, budgets, auditLog, new ObjectMapper(), memberships, true);
   }
 
   private static UserConsumption row(UUID course) {
@@ -57,7 +58,7 @@ class UserConsumptionServiceTest {
 
   @Test
   void whileTheViewIsNotEnabledItAnswers404WithoutAuditingOrReading() {
-    var disabled = new UserConsumptionService(queries, budgets, auditLog, new ObjectMapper(), false);
+    var disabled = new UserConsumptionService(queries, budgets, auditLog, new ObjectMapper(), memberships, false);
     var query = UserQuery.parse("STUDENT", null, null, null, null);
 
     assertThatThrownBy(() -> disabled.users(query, ACTOR))
@@ -73,20 +74,22 @@ class UserConsumptionServiceTest {
   @Test
   void theQueryIsAuditedBeforeAnyDataIsRead() {
     var query = UserQuery.parse("STUDENT", COURSE.toString(), "true", "1", "10");
-    when(queries.users(query)).thenReturn(new UserConsumptionPage(List.of(), 0));
+    when(queries.userCandidates(query)).thenReturn(List.of());
 
     service.users(query, ACTOR);
 
     var order = inOrder(auditLog, queries);
     order.verify(auditLog).record(eq("consumption.users.queried"), eq("ai-consumption-users"), any(UUID.class), eq(ACTOR), anyString());
-    order.verify(queries).users(query);
+    order.verify(queries).userCandidates(query);
   }
 
   @Test
   void theAuditCarriesTheFiltersButNotTheResult() {
     var query = UserQuery.parse("PROFESSOR", null, null, null, null);
-    when(queries.users(query)).thenReturn(new UserConsumptionPage(List.of(row(COURSE)), 1));
+    when(queries.userCandidates(query)).thenReturn(List.of(row(COURSE)));
     when(budgets.poolsOf(any())).thenReturn(Map.of());
+    when(memberships.membership(COURSE, USER, ACTOR))
+        .thenReturn(new CourseMembershipPort.Membership("PROFESSOR", "ACTIVE"));
 
     service.users(query, ACTOR);
 
@@ -110,15 +113,17 @@ class UserConsumptionServiceTest {
 
     assertThatThrownBy(() -> service.users(query, ACTOR))
         .isInstanceOf(DataAccessResourceFailureException.class);
-    verify(queries, never()).users(any());
+    verify(queries, never()).userCandidates(any());
     verifyNoInteractions(budgets);
   }
 
   @Test
   void eachCourseOnThePageGetsItsPoolAndTheOnesWithoutBudgetGetZero() {
     var query = UserQuery.parse("STUDENT", null, null, null, null);
-    when(queries.users(query))
-        .thenReturn(new UserConsumptionPage(List.of(row(COURSE), row(OTHER_COURSE), row(COURSE)), 3));
+    when(queries.userCandidates(query))
+        .thenReturn(List.of(row(COURSE), row(OTHER_COURSE), row(COURSE)));
+    when(memberships.membership(any(), eq(USER), eq(ACTOR)))
+        .thenReturn(new CourseMembershipPort.Membership("STUDENT", "ACTIVE"));
     when(budgets.poolsOf(any()))
         .thenReturn(Map.of(COURSE, new CoursePool(new BigDecimal("10"), new BigDecimal("6.4"))));
 
@@ -132,11 +137,57 @@ class UserConsumptionServiceTest {
   @Test
   void anEmptyPageDoesNotAskForAnyPool() {
     var query = UserQuery.parse("STUDENT", null, null, null, null);
-    when(queries.users(query)).thenReturn(new UserConsumptionPage(List.of(), 0));
+    when(queries.userCandidates(query)).thenReturn(List.of());
 
     var result = service.users(query, ACTOR);
 
     assertThat(result.pools()).isEmpty();
     verifyNoInteractions(budgets);
   }
+  @Test
+  void resolvesRealRoleBeforeCountingAndPagingWithoutInferringItFromAllocation() {
+    UUID teacher = UUID.randomUUID();
+    UUID unknown = UUID.randomUUID();
+    var allocatedTeacher = new UserConsumption(teacher, COURSE, new BigDecimal("9"), BigDecimal.ONE, 3, 10);
+    var unclassified = new UserConsumption(unknown, COURSE, BigDecimal.TEN, BigDecimal.ONE, 2, 10);
+    when(queries.userCandidates(any())).thenReturn(List.of(allocatedTeacher, unclassified, row(COURSE), row(OTHER_COURSE)));
+    when(memberships.membership(COURSE, teacher, ACTOR))
+        .thenReturn(new CourseMembershipPort.Membership("TEACHER", "ACTIVE"));
+    when(memberships.membership(COURSE, unknown, ACTOR))
+        .thenReturn(new CourseMembershipPort.Membership("OTHER", "ACTIVE"));
+    when(memberships.membership(COURSE, USER, ACTOR))
+        .thenReturn(new CourseMembershipPort.Membership("ALUMNO", "ACTIVE"));
+    when(memberships.membership(OTHER_COURSE, USER, ACTOR))
+        .thenReturn(new CourseMembershipPort.Membership("STUDENT", "ACTIVE"));
+    when(budgets.poolsOf(any())).thenReturn(Map.of());
+
+    var result = service.users(UserQuery.parse("STUDENT", null, null, "1", "1"), ACTOR);
+
+    assertThat(result.page().totalItems()).isEqualTo(2);
+    assertThat(result.page().items()).containsExactly(row(OTHER_COURSE));
+    verify(memberships).membership(COURSE, USER, ACTOR);
+  }
+
+  @Test
+  void missingMembershipIsNotClassifiedAndEachPairIsResolvedOnlyOnce() {
+    when(queries.userCandidates(any())).thenReturn(List.of(row(COURSE), row(COURSE)));
+    when(memberships.membership(COURSE, USER, ACTOR)).thenReturn(null);
+
+    var result = service.users(UserQuery.parse("STUDENT", null, null, null, null), ACTOR);
+
+    assertThat(result.page().items()).isEmpty();
+    verify(memberships).membership(COURSE, USER, ACTOR);
+  }
+
+  @Test
+  void coursesFailureIsNotReportedAsAnEmptySuccessfulPage() {
+    when(queries.userCandidates(any())).thenReturn(List.of(row(COURSE)));
+    when(memberships.membership(COURSE, USER, ACTOR))
+        .thenThrow(ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes.unavailable(
+            "Courses no disponible", "courses", null));
+    assertThatThrownBy(() -> service.users(UserQuery.parse("STUDENT", null, null, null, null), ACTOR))
+        .isInstanceOf(CodedException.class);
+    verifyNoInteractions(budgets);
+  }
+
 }
