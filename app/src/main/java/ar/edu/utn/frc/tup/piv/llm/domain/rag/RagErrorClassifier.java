@@ -23,6 +23,9 @@ public final class RagErrorClassifier {
   /** Objeto inexistente en el almacenamiento (404 / NoSuchKey). */
   private static final int NOT_FOUND = 404;
 
+  /** Rate limit del proveedor: se recupera esperando. */
+  private static final int TOO_MANY_REQUESTS = 429;
+
   /** Umbral de error de servidor aplicado por esta instancia. */
   private final int serverErrorStatus;
 
@@ -61,6 +64,10 @@ public final class RagErrorClassifier {
       case TranscriptBlockedException ignored -> Boolean.TRUE;
       case InvalidDocumentSourceException ignored -> Boolean.FALSE;
       case MaterialRejectionException ignored -> Boolean.FALSE;
+      case RepositoryExtractionException repository ->
+          repository.httpStatus() == 0
+              || repository.httpStatus() == TOO_MANY_REQUESTS
+              || repository.httpStatus() >= SERVER_ERROR;
       case HtmlExtractionException html -> isTransientHttpStatus(html.httpStatus());
       case CourseContentException content -> isTransientHttpStatus(content.httpStatus());
       // Un 404 del almacenamiento puede ser una réplica que todavía no tiene el
