@@ -56,6 +56,8 @@ class GoldenSetProposalTaskTest {
     var user = ArgumentCaptor.forClass(String.class);
     verify(model, times(4)).ask(org.mockito.ArgumentMatchers.contains("TAREA: CASO_GOLDEN_SET_V2"), user.capture());
     verify(model, times(4)).ask(org.mockito.ArgumentMatchers.contains("cada justificación en español"), anyString());
+    verify(model, times(4)).ask(
+        org.mockito.ArgumentMatchers.contains("Dejá sin traducir los roles STUDENT y TUTOR, las claves del JSON"), anyString());
     assertThat(user.getAllValues().get(1)).contains("<enunciado>\nSumá una lista").contains("CLAVES: autonomia,claridad")
         .contains("NIVEL: MEDIUM");
   }

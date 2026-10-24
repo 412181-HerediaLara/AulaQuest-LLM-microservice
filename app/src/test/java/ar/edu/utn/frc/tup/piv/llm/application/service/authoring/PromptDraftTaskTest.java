@@ -65,6 +65,19 @@ class PromptDraftTaskTest {
   }
 
   @Test
+  void theTemplateAsksForSpanishTextButUntranslatedContractTokens() throws Exception {
+    reply("{\"detailed_prompt\":\"ok\"}");
+
+    task.run(input());
+
+    var system = ArgumentCaptor.forClass(String.class);
+    verify(model).ask(system.capture(), anyString());
+    assertThat(system.getValue()).contains("Escribí el prompt detallado y el mensaje de cada")
+        .contains("advertencia en español")
+        .contains("las claves del JSON, los tipos de advertencia ni las claves de las dimensiones");
+  }
+
+  @Test
   void missingWarningsAreAnEmptyList() throws Exception {
     reply("{\"detailed_prompt\":\"ok\",\"warnings\":null}");
 

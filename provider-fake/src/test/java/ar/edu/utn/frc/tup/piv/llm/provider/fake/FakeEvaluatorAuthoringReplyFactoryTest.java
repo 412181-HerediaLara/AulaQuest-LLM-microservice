@@ -51,6 +51,14 @@ class FakeEvaluatorAuthoringReplyFactoryTest {
   }
 
   @Test
+  void theTaskIsRecognizedWhateverTheTemplateVersion() throws Exception {
+    assertThat(invoke("TAREA: PROMPT_DETALLADO_EVALUADOR_V1\n").path("detailed_prompt").asText()).isNotBlank();
+    assertThat(invoke("TAREA: PROMPT_DETALLADO_EVALUADOR_V3\n").path("detailed_prompt").asText()).isNotBlank();
+    assertThat(invoke("TAREA: CASO_GOLDEN_SET_V3\nCLAVES: clarity\nNIVEL: LOW\n")
+        .path("reference_scores").path("clarity").asInt()).isEqualTo(20);
+  }
+
+  @Test
   void anUnknownTaskFailsExplicitly() {
     assertThatThrownBy(() -> invoke("otra cosa"))
         .isInstanceOf(ProviderException.class).hasMessageContaining("no reconoce");
