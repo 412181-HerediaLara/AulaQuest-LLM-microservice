@@ -2,13 +2,45 @@ package ar.edu.utn.frc.tup.piv.llm.configuration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.MDC;
 
 class TraceContextTest {
   private static final String PARENT = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+
+  @Test
+  void restoresPreviousWorkerContextWithoutLeakingTheCurrentRequest() {
+    Map<String, String> callerContext = MDC.getCopyOfContextMap();
+    try {
+      MDC.put("request_id", "request-before");
+      MDC.put("trace_id", "trace-before");
+      Map<String, String> previous = MDC.getCopyOfContextMap();
+      MDC.put("request_id", "request-worker");
+      MDC.put("temporary", "worker-only");
+
+      TraceContext.restoreMdc(previous);
+
+      assertThat(MDC.getCopyOfContextMap()).containsExactlyInAnyOrderEntriesOf(previous);
+    } finally {
+      TraceContext.restoreMdc(callerContext);
+    }
+  }
+
+  @Test
+  void clearsWorkerContextWhenCallerHadNoMdc() {
+    Map<String, String> callerContext = MDC.getCopyOfContextMap();
+    try {
+      MDC.put("request_id", "request-worker");
+      TraceContext.restoreMdc(null);
+      assertThat(MDC.getCopyOfContextMap()).isNull();
+    } finally {
+      TraceContext.restoreMdc(callerContext);
+    }
+  }
 
   @Test
   void aWellFormedW3cTraceparentIsValid() {

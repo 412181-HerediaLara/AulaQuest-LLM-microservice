@@ -191,7 +191,7 @@ class ExplainedScoreFlowIT extends AbstractIntegrationIT {
     org.slf4j.MDC.put(ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext.REQUEST_ID_MDC_KEY, REQUEST_ID);
     org.slf4j.MDC.put(ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext.TRACEPARENT_MDC_KEY, TRACEPARENT);
     try {
-      new TransactionTemplate(transactionManager).executeWithoutResult(status -> evaluation.evaluate(attempt));
+      evaluation.evaluate(attempt);
     } finally {
       org.slf4j.MDC.clear();
     }

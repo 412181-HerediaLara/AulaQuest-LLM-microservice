@@ -1,10 +1,30 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.21.0
+  version: 4.22.1
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.22.1 (integración aditiva)
+
+    Conserva la función `AGENT` y la asignación por curso del generador de 4.22.0 junto con
+    las respuestas seguras de inferencia y la admisión idempotente de benchmark de 4.21.1
+    en un único contrato vigente.
+
+    ## Cambios de la 4.22.0 (aditivo)
+
+    El agente (`@agente`) gana la función propia `AGENT`, global y por curso. Sin fila propia hereda
+    el modelo del Tutor; con fila propia usa su deployment, presupuesto y breaker. Las respuestas de
+    asignación suman `inherited_from` (nullable, `TUTOR` cuando hereda) y
+    `DELETE /model-assignments/agent` vuelve a la herencia. El generador de teóricos (`GENERATOR`)
+    se puede asignar por curso. Las reglas de respaldo salen de `ModelFunction` y el catálogo
+    `GET /model-assignments` las expone para las cards. Sin cambios de eventos.
+
+    ## Cambios de la 4.21.1 (integración aditiva)
+
+    Conserva el asistente de rúbricas de 4.21.0 y las respuestas seguras de inferencia
+    y admisión idempotente de benchmark de 4.20.1 en un único contrato vigente.
 
     ## Cambios de la 4.21.0 (aditivo)
 
@@ -16,6 +36,11 @@ info:
     nada. Un curso sin IA o el camino con IA apagado responde `409 ai_disabled`; en el segundo caso, con un
     detalle neutro que no nombra al curso. Los errores declaran `application/problem+json`. Sin migración.
     Cierra A6.
+
+    ## Cambios de la 4.20.1 (integración aditiva)
+
+    Conserva la gestión institucional de golden sets de 4.20.0 y las respuestas seguras de inferencia
+    y admisión idempotente de benchmark de 4.19.1 en un único contrato vigente.
 
     ## Cambios de la 4.20.0 (aditivo)
 
@@ -32,6 +57,14 @@ info:
     único (409) y de hasta 160 caracteres; tocar los casos de una versión que no existe es 404. Un candidato que no se puede activar ya no deja la corrida aprobada sin rastro, y
     `POST /admin/evaluator-models/{id}/select-for-calibration` solo acepta candidatos con tarjeta y sin archivar
     (409 `LLM_CANDIDATE_NOT_FOUND` en otro caso), que son los que una corrida aprobada puede activar.
+
+    ## Cambios de la 4.19.1 (aditivo)
+
+    Inferencia conserva error y agrega code/params/errors/timestamp y correlación del formato común.
+    Una capacidad o cuota agotada del proveedor termina en 503; el 429 ai_balance_exhausted
+    continúa identificando la admisión estudiantil, no la facturación del proveedor.
+    Benchmark con Idempotency-Key reserva la identidad antes de invocar modelos: un pedido
+    pendiente no se vuelve a despachar; reutilizar la clave con otros parámetros se rechaza.
 
     ## Cambios de la 4.19.0 (aditivo)
 
@@ -65,6 +98,7 @@ info:
     `grading_instructions` y `rubric_ref`. Solo lista la versión vigente de cada una. La rúbrica por
     defecto (`general-criteria`) es la misma que ya se usaba sin `grading_instructions`, sin cambio de
     comportamiento. Apagado salvo `llm.open-answer.enabled=true`.
+
 
     ## Cambios de la 4.17.2
 
@@ -1192,7 +1226,7 @@ paths:
       responses: {'204': {description: Model removed}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/model-assignments:
     get:
-      summary: 'Model of each function for the course (TUTOR, MODERATOR, EVALUATOR, EMBEDDING, PRACTICAL_GRADER, AUTHORING, OPEN_ANSWER_GRADER): source COURSE when customized, GLOBAL when inherited'
+      summary: 'Model of each function for the course (TUTOR, MODERATOR, EVALUATOR, EMBEDDING, PRACTICAL_GRADER, AUTHORING, OPEN_ANSWER_GRADER, GENERATOR, AGENT): source COURSE when customized, GLOBAL when inherited; AGENT also reports inherited_from=TUTOR when it has no row'
       operationId: listCourseModelAssignments
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       responses: {'200': {description: Every course function, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignmentPage'}}}}, '403': {$ref: '#/components/responses/Problem'}}
@@ -1200,13 +1234,13 @@ paths:
     put:
       summary: 'Customize a function for the course (ADMIN only since 4.7.0). Only global enabled models or the course keys models, never a personal key (422). TUTOR accepts up to 2 backups of distinct configured providers; EVALUATOR stays PENDING_CALIBRATION until the course calibration passes'
       operationId: assignCourseModel
-      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [tutor, moderator, evaluator, embedding, practical_grader, authoring, open_answer_grader]}}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [tutor, moderator, evaluator, embedding, practical_grader, authoring, open_answer_grader, generator, agent]}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignmentInput'}}}}
       responses: {'200': {description: The function as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignment'}}}}, '400': {description: 'Rule not met (other course model, wrong kind, repeated provider, too many backups)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {description: 'Rule not met, as the service answers it (validation_error): model of another course, wrong kind, repeated provider, too many backups, model not enabled or its provider not installed', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '403': {$ref: '#/components/responses/Problem'}}
     delete:
       summary: Go back to the global configuration for that function (ADMIN only since 4.7.0)
       operationId: resetCourseModel
-      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [tutor, moderator, evaluator, embedding, practical_grader, authoring, open_answer_grader]}}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [tutor, moderator, evaluator, embedding, practical_grader, authoring, open_answer_grader, generator, agent]}}]
       responses: {'200': {description: The function inheriting the global configuration, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignment'}}}}, '403': {$ref: '#/components/responses/Problem'}}
   /admin/course-model-overrides:
     get:
@@ -1640,8 +1674,8 @@ paths:
       parameters: [{name: function, in: path, required: true, schema: {type: string}}]
       responses:
         '200':
-          description: 'Deployment asignado. `model_deployment_id` es null si la función no tiene asignación.'
-          content: {application/json: {schema: {type: object, required: [model_deployment_id], properties: {model_deployment_id: {type: string, format: uuid, nullable: true}}}}}
+          description: 'Deployment efectivo. `model_deployment_id` es null si la función no tiene asignación; para AGENT sin fila propia es el modelo del TUTOR e `inherited_from` vale TUTOR.'
+          content: {application/json: {schema: {type: object, required: [model_deployment_id], properties: {model_deployment_id: {type: string, format: uuid, nullable: true}, inherited_from: {type: string, enum: [TUTOR], nullable: true}}}}}
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
         '503': {$ref: '#/components/responses/Problem'}
@@ -1652,6 +1686,18 @@ paths:
       parameters: [{name: function, in: path, required: true, schema: {type: string}}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {required: true, content: {application/json: {schema: {type: object, required: [model_deployment_id], properties: {model_deployment_id: {type: string, format: uuid}}}}}}
       responses: {'200': {$ref: '#/components/responses/ApiObject'}, '403': {$ref: '#/components/responses/Problem'}}
+  /model-assignments/agent:
+    delete:
+      summary: Remove the global AGENT model and inherit from TUTOR again
+      description: 'Only AGENT supports going back to inheritance: it is the only DELETE route under /model-assignments, so any other function answers 405 (method not allowed).'
+      operationId: deleteAgentModelAssignment
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      responses:
+        '200':
+          description: Effective assignment after removing the override (the TUTOR model while it inherits)
+          content: {application/json: {schema: {type: object, required: [model_deployment_id], properties: {model_deployment_id: {type: string, format: uuid, nullable: true}, inherited_from: {type: string, enum: [TUTOR], nullable: true}}}}}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
   /model-assignments/{function}/candidates:
     get:
       summary: Get the ordered TUTOR or SOCIAL_MODERATION deployment candidate chain
@@ -7240,11 +7286,12 @@ components:
       type: object
       required: [function, source, backups, activation_state]
       properties:
-        function: {type: string, enum: [TUTOR, MODERATOR, EVALUATOR, EMBEDDING, PRACTICAL_GRADER, AUTHORING, OPEN_ANSWER_GRADER]}
+        function: {type: string, enum: [TUTOR, MODERATOR, EVALUATOR, EMBEDDING, PRACTICAL_GRADER, AUTHORING, OPEN_ANSWER_GRADER, GENERATOR, AGENT]}
         source: {type: string, enum: [COURSE, GLOBAL]}
         principal_model_deployment_id: {type: string, format: uuid, nullable: true}
         backups: {type: array, items: {$ref: '#/components/schemas/CourseModelBackup'}}
         activation_state: {type: string, enum: [ACTIVE, PENDING_CALIBRATION]}
+        inherited_from: {type: string, enum: [TUTOR], nullable: true, description: 'Only AGENT: the model comes from TUTOR because the function has no row'}
         assigned_by_user_id: {type: string, format: uuid, nullable: true, description: 'Who changed it last in the course; the last assignment wins (null when GLOBAL)'}
         assigned_at: {type: string, format: date-time, nullable: true}
     CourseModelDeployment:
@@ -7267,8 +7314,9 @@ components:
       properties: {items: {type: array, items: {$ref: '#/components/schemas/CourseModelDeployment'}}}
     CourseAiSetupInput:
       type: object
+      deprecated: true
       required: [model_id, functions]
-      description: 'Exactly one of credential_id (one of my keys) or new_credential'
+      description: 'Deprecated with POST /courses/{courseId}/ai-setup (always 422 since 4.7.0). The current contract is /courses/{courseId}/model-assignments.'
       properties:
         credential_id: {type: string, format: uuid, nullable: true}
         new_credential: {allOf: [{$ref: '#/components/schemas/ProviderCredentialInput'}], nullable: true}
@@ -8784,7 +8832,6 @@ components:
         instance:
           type: string
           description: URI o referencia segura de la instancia del problema
-        code: {$ref: '#/components/schemas/LlmErrorCode'}
         params: {type: object, additionalProperties: true, description: 'Datos variables del mensaje; nombres en camelCase'}
         errors: {type: array, items: {type: object, properties: {field: {type: string}, code: {type: string}, params: {type: object}}}, description: 'Errores de validacion por campo; [] si no aplica'}
         timestamp: {type: string, format: date-time, description: 'ISO-8601 en UTC con zona'}
@@ -9192,12 +9239,17 @@ components:
         completed_at: { type: string, format: date-time }
     InferenceProblem:
       type: object
-      description: 'application/problem+json; error es un código estable del contrato 0.2.0.'
+      description: 'application/problem+json; error conserva el código del contrato 0.2.0; code/params/errors/timestamp siguen el formato común. Un fallo de dependencia no se convierte en 401.'
       properties:
         type: { type: string }
         title: { type: string }
         status: { type: integer }
         detail: { type: string }
-        error: { type: string, enum: [validation_error, unauthorized, forbidden, not_found, evaluator_disabled, ai_disabled, already_dispatched, payload_too_large, idempotency_key_reused, unsupported_response_schema, context_limit_exceeded, rate_limited, budget_exhausted, course_mode_unavailable, model_unavailable] }
+        error: { type: string, enum: [validation_error, unauthorized, forbidden, not_found, evaluator_disabled, ai_disabled, already_dispatched, payload_too_large, idempotency_key_reused, unsupported_response_schema, context_limit_exceeded, rate_limited, budget_exhausted, course_mode_unavailable, model_unavailable, service_unavailable] }
+        code: { type: string, description: 'Código estable del catálogo común; no reemplaza error.' }
+        params: { type: object, additionalProperties: true }
+        errors: { type: array, items: {type: object, additionalProperties: true} }
+        timestamp: { type: string, format: date-time }
+        traceparent: { type: string }
         request_id: { type: string }
         retry_after: { type: integer }

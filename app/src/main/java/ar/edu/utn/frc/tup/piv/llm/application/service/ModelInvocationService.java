@@ -246,6 +246,7 @@ public class ModelInvocationService {
     return fallbackExecutor.isPresent()
         && function != ModelFunction.TUTOR
         && function != ModelFunction.AUTHORING
+        && function != ModelFunction.AGENT
         && !keys.courseChose(function);
   }
 

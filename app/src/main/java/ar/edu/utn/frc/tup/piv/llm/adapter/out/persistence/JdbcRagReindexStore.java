@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagReindexStore;
 import com.pgvector.PGvector;
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
@@ -11,6 +13,7 @@ import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 /** {@link RagReindexStore} sobre {@code rag_chunks} con la misma cola interna
  * {@code FOR UPDATE SKIP LOCKED} que usan los demás workers del servicio. */
@@ -42,43 +45,80 @@ public class JdbcRagReindexStore implements RagReindexStore {
 
   /** {@inheritDoc}. */
   @Override
+  @Transactional
   public List<PendingChunk> claimBatch(int limitParam, Set<UUID> excludedCohorts) {
-    if (excludedCohorts == null || excludedCohorts.isEmpty()) {
-      return jdbc.query(
-          "select c.id, c.content, d.course_cohort_id" + NEEDS_REINDEX
-              + " order by c.id limit ? for update of c skip locked",
-          (rs, row) -> new PendingChunk(
-              rs.getObject("id", UUID.class), rs.getString("content"),
-              rs.getObject("course_cohort_id", UUID.class)),
-          limitParam);
+    List<Object> args = new ArrayList<>();
+    String exclusion = "";
+    if (excludedCohorts != null && !excludedCohorts.isEmpty()) {
+      String placeholders = String.join(",", Collections.nCopies(excludedCohorts.size(), "?"));
+      exclusion = " and not (d.course_cohort_id = any(array[" + placeholders + "]::uuid[]))";
+      args.addAll(excludedCohorts);
     }
-    // Exclusión de cohortes sin IA: no se reclaman chunks de esas cohortes.
-    String placeholders = String.join(",", Collections.nCopies(excludedCohorts.size(), "?"));
-    Object[] args = new Object[excludedCohorts.size() + 1];
-    int idx = 0;
-    for (UUID cohortId : excludedCohorts) {
-      args[idx++] = cohortId;
-    }
-    args[idx] = limitParam;
+    args.add(limitParam);
     return jdbc.query(
-        "select c.id, c.content, d.course_cohort_id" + NEEDS_REINDEX
-            + " and not (d.course_cohort_id = any(array[" + placeholders + "]::uuid[]))"
-            + " order by c.id limit ? for update of c skip locked",
+        "with due as (select c.id, d.course_cohort_id, " + PgVectorStoreAdapter.ACTIVE_EMBEDDING_MODEL
+            + " as expected_model" + NEEDS_REINDEX
+            + " and (c.reindex_claim_until is null or c.reindex_claim_until <= clock_timestamp())" + exclusion
+            + " order by c.id limit ? for update of c skip locked)"
+            + " update llm.rag_chunks c set reindex_claim_token = gen_random_uuid(),"
+            + " reindex_claim_until = clock_timestamp() + interval '60 seconds' from due where c.id = due.id"
+            + " returning c.id, c.content, due.course_cohort_id, c.reindex_claim_token, due.expected_model",
         (rs, row) -> new PendingChunk(
             rs.getObject("id", UUID.class), rs.getString("content"),
-            rs.getObject("course_cohort_id", UUID.class)),
-        args);
+            rs.getObject("course_cohort_id", UUID.class), rs.getObject("reindex_claim_token", UUID.class),
+            rs.getString("expected_model")),
+        args.toArray());
   }
 
   /** {@inheritDoc}. */
   @Override
-  public void update(List<EmbeddedChunk> embedded) {
+  @Transactional
+  public int update(List<EmbeddedChunk> embedded) {
+    int updated = 0;
+    for (EmbeddedChunk chunk : embedded) {
+      updated += jdbc.update(
+          "update llm.rag_chunks c set embedding = ?, embedding_model = ?,"
+              + " reindex_claim_token = null, reindex_claim_until = null from llm.rag_documents d"
+              + " where c.document_id = d.id and d.active and c.id = ? and c.content = ?"
+              + " and c.reindex_claim_token = ? and c.reindex_claim_until > clock_timestamp()"
+              + " and " + PgVectorStoreAdapter.ACTIVE_EMBEDDING_MODEL + " = ? and ? = ?",
+          updateArguments(chunk));
+    }
+    return updated;
+  }
+
+  private static Object[] updateArguments(EmbeddedChunk chunk) {
+    PendingChunk claim = chunk.claim();
+    if (claim == null || claim.claimToken() == null || !chunk.id().equals(claim.id())) {
+      throw new IllegalArgumentException("El cierre de reindexado requiere su claim persistido");
+    }
+    return new Object[] {new PGvector(chunk.vector()), chunk.embeddingModel(), chunk.id(), claim.content(),
+        claim.claimToken(), claim.expectedModel(), chunk.embeddingModel(), claim.expectedModel()};
+  }
+
+  /** {@inheritDoc}. */
+  @Override
+  @Transactional
+  public boolean renew(List<PendingChunk> chunks, Duration lease) {
+    int renewed = 0;
+    for (PendingChunk chunk : chunks) {
+      renewed += jdbc.update(
+          "update llm.rag_chunks c set reindex_claim_until = clock_timestamp() + (? * interval '1 millisecond')"
+              + " from llm.rag_documents d where c.document_id = d.id and d.active"
+              + " and c.id = ? and c.reindex_claim_token = ? and c.reindex_claim_until > clock_timestamp()"
+              + " and c.content = ? and " + PgVectorStoreAdapter.ACTIVE_EMBEDDING_MODEL + " = ?",
+          lease.toMillis(), chunk.id(), chunk.claimToken(), chunk.content(), chunk.expectedModel());
+    }
+    return renewed == chunks.size();
+  }
+
+  /** {@inheritDoc}. */
+  @Override
+  public void release(List<PendingChunk> chunks) {
     jdbc.batchUpdate(
-        "update llm.rag_chunks set embedding = ?, embedding_model = ? where id = ?",
-        embedded.stream()
-            .map(chunk -> new Object[] {
-              new PGvector(chunk.vector()), chunk.embeddingModel(), chunk.id()})
-            .toList());
+        "update llm.rag_chunks set reindex_claim_token = null, reindex_claim_until = null"
+            + " where id = ? and reindex_claim_token = ?",
+        chunks.stream().map(chunk -> new Object[] {chunk.id(), chunk.claimToken()}).toList());
   }
 
   /** {@inheritDoc}. */

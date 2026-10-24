@@ -143,7 +143,7 @@ class CourseBudgetDeferralIT extends AbstractIntegrationIT {
 
     assertThat(outcome).isEqualTo(EvaluationOutcome.COMPLETED);
     assertThat(published(attempt)).isEqualTo(1);
-    assertThat(deferred.findByAttemptId(attempt.attemptId())).isEmpty();
+    assertThat(deferred.findByAttemptId(attempt.attemptId()).orElseThrow().state()).isEqualTo("COMPLETED");
   }
 
   @Test
@@ -169,7 +169,7 @@ class CourseBudgetDeferralIT extends AbstractIntegrationIT {
   }
 
   private EvaluationOutcome evaluate(ClosedAttempt attempt) {
-    return new TransactionTemplate(transactionManager).execute(status -> evaluation.evaluate(attempt));
+    return evaluation.evaluate(attempt);
   }
 
   private ClosedAttempt attemptOf(UUID courseId) {

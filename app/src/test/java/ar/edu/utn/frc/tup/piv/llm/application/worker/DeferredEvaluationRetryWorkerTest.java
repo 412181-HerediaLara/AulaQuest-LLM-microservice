@@ -59,6 +59,7 @@ class DeferredEvaluationRetryWorkerTest {
         new DeferredEvaluationRetryWorker(deferred, evaluation, recorder, transactions, policy, metrics);
     when(deferred.claimDueRetries(10, policy.lease())).thenReturn(List.of(entry));
     when(deferred.renewLease(any(), any(), any())).thenReturn(true);
+    when(deferred.lockLease(any(), any())).thenReturn(true);
     when(deferred.releaseStaleRunning(policy.lease())).thenReturn(List.of());
   }
 

@@ -27,13 +27,12 @@ import org.springframework.stereotype.Service;
  * preguntas abiertas. Sin personalizar, rige la global. */
 @Service
 public class CourseModelAssignmentService {
-  /** Funciones que un curso puede personalizar; el Generador sigue global. */
+  /** Funciones que un curso puede personalizar: todas las asignables salvo la
+   * moderación social, que es de toda la plataforma. */
   static final List<ModelFunction> COURSE_FUNCTIONS = List.of(ModelFunction.TUTOR, ModelFunction.MODERATOR,
       ModelFunction.EVALUATOR, ModelFunction.EMBEDDING, ModelFunction.PRACTICAL_GRADER,
-      ModelFunction.AUTHORING, ModelFunction.OPEN_ANSWER_GRADER);
-
-  /** Respaldos que admite el Tutor. */
-  private static final int MAX_BACKUPS = 2;
+      ModelFunction.AUTHORING, ModelFunction.OPEN_ANSWER_GRADER, ModelFunction.GENERATOR,
+      ModelFunction.AGENT);
 
   /** Param con el modelo que originó la falla. */
   private static final String DEPLOYMENT_ID = "deploymentId";
@@ -41,8 +40,6 @@ public class CourseModelAssignmentService {
   /** Param con la función afectada. */
   private static final String FUNCTION = "function";
 
-  /** Tipo de los modelos de embeddings. */
-  private static final String EMBEDDING_KIND = "embedding";
 
   /** Campo del pedido con el modelo principal. */
   private static final String PRINCIPAL_FIELD = "principal_model_deployment_id";
@@ -93,10 +90,25 @@ public class CourseModelAssignmentService {
     for (ModelFunction function : COURSE_FUNCTIONS) {
       var own = courses.find(course, key(function));
       views.add(own.map(a -> new FunctionView(function, "COURSE", a.principal(), a.backups(), a.activationState(),
-              new Assigned(a.assignedBy(), a.assignedAt())))
-          .orElseGet(() -> global(function)));
+              null, new Assigned(a.assignedBy(), a.assignedAt())))
+          .orElseGet(() -> inheritedForCourse(course, function)));
     }
     return views;
+  }
+
+  // El agente hereda del Tutor: curso -> global -> Tutor del curso -> Tutor global.
+  private FunctionView inheritedForCourse(UUID course, ModelFunction function) {
+    if (function != ModelFunction.AGENT) {
+      return global(function);
+    }
+    var globalAgent = loadGlobal(ModelFunction.AGENT, null);
+    if (globalAgent.principal() != null) {
+      return globalAgent;
+    }
+    return courses.find(course, key(ModelFunction.TUTOR))
+        .map(tutor -> new FunctionView(function, "COURSE", tutor.principal(), List.of(),
+            tutor.activationState(), "TUTOR", null))
+        .orElseGet(this::globalTutorAsAgent);
   }
 
   /** Personaliza la función; solo el Evaluador espera la calibración.
@@ -162,13 +174,14 @@ public class CourseModelAssignmentService {
     if (principal == null) {
       throw principalRequired();
     }
-    if (function != ModelFunction.TUTOR && !backups.isEmpty()) {
+    if (!function.supportsBackups() && !backups.isEmpty()) {
       throw new CodedException(CatalogCodes.LLM_CHAIN_FUNCTION_NOT_SUPPORTED, "Solo el tutor admite respaldos",
           Map.of(FUNCTION, function.name()));
     }
-    if (backups.size() > MAX_BACKUPS || backups.stream().anyMatch(Objects::isNull)) {
-      throw new CodedException(CatalogCodes.LLM_CHAIN_SIZE_INVALID, "El tutor admite hasta 2 respaldos",
-          Map.of("max", MAX_BACKUPS));
+    if (backups.size() > function.maxBackups() || backups.stream().anyMatch(Objects::isNull)) {
+      throw new CodedException(CatalogCodes.LLM_CHAIN_SIZE_INVALID,
+          "La función admite hasta " + function.maxBackups() + " respaldos",
+          Map.of("max", function.maxBackups()));
     }
     List<UUID> chain = new ArrayList<>();
     chain.add(principal);
@@ -192,14 +205,7 @@ public class CourseModelAssignmentService {
     if (candidate.courseCohortId() != null && !candidate.courseCohortId().equals(course)) {
       throw foreignScope("El modelo es de otro curso", candidate);
     }
-    boolean embedding = EMBEDDING_KIND.equals(candidate.kind());
-    if (function == ModelFunction.EMBEDDING && !embedding) {
-      throw kindMismatch("Embeddings solo admite modelos de embeddings", function, EMBEDDING_KIND);
-    }
-    // Un clasificador de moderación no responde como chat.
-    if (function != ModelFunction.EMBEDDING && (embedding || "moderation".equals(candidate.kind()))) {
-      throw kindMismatch("Esta función necesita un modelo de chat", function, "chat");
-    }
+    DeploymentKindRule.check(function, candidate.kind());
   }
 
   // Decisión del 2026-10-21: las funciones del curso (tutor, moderador,
@@ -218,11 +224,6 @@ public class CourseModelAssignmentService {
         Map.of(DEPLOYMENT_ID, candidate.id()));
   }
 
-  private static CodedException kindMismatch(String detail, ModelFunction function, String expectedKind) {
-    return new CodedException(CatalogCodes.LLM_DEPLOYMENT_KIND_MISMATCH, detail,
-        Map.of(FUNCTION, function.name(), "expectedKind", expectedKind));
-  }
-
   private static CodedException principalRequired() {
     return CatalogCodes.unprocessable("Elegí un modelo principal", PRINCIPAL_FIELD,
         CatalogCodes.VALIDATION_REQUIRED, Map.of());
@@ -236,16 +237,35 @@ public class CourseModelAssignmentService {
   }
 
   private FunctionView global(ModelFunction function) {
+    var own = loadGlobal(function, null);
+    if (function != ModelFunction.AGENT || own.principal() != null) {
+      return own;
+    }
+    return globalTutorAsAgent();
+  }
+
+  // El agente sin fila propia ve el modelo global del Tutor.
+  private FunctionView globalTutorAsAgent() {
+    var tutor = loadGlobal(ModelFunction.TUTOR, null);
+    return new FunctionView(ModelFunction.AGENT, tutor.source(), tutor.principal(), List.of(),
+        tutor.activationState(), tutor.principal() == null ? null : "TUTOR", null);
+  }
+
+  private FunctionView loadGlobal(ModelFunction function, String inheritedFrom) {
     try {
       var chain = globalChains.loadRuntime(function);
+      if (chain == null) {
+        throw new FunctionModelNotAssignedException(function);
+      }
       var ids = chain.candidates().stream().map(c -> c.deployment().id()).toList();
-      return new FunctionView(function, "GLOBAL", ids.getFirst(), ids.subList(1, ids.size()), ACTIVE);
+      return new FunctionView(function, "GLOBAL", ids.getFirst(), ids.subList(1, ids.size()), ACTIVE,
+          inheritedFrom, null);
     } catch (FunctionModelNotAssignedException | IllegalStateException | DataAccessException unassigned) {
       // FunctionModelNotAssignedException es el estado de configuración;
       // IllegalStateException queda por adaptadores sin migrar.
       // DataAccessException se mantiene a propósito: una caída real de
       // base sigue mostrándose como "sin modelo" (deuda fuera de alcance).
-      return new FunctionView(function, "GLOBAL", null, List.of(), ACTIVE);
+      return new FunctionView(function, "GLOBAL", null, List.of(), ACTIVE, inheritedFrom, null);
     }
   }
 
@@ -253,18 +273,27 @@ public class CourseModelAssignmentService {
     return function.name().toLowerCase(Locale.ROOT);
   }
 
-  /** @param function función
-   * @param source {@code COURSE} o {@code GLOBAL}
-   * @param principal modelo principal, o {@code null} si la global no tiene
-   * @param backups respaldos en orden
-   * @param activationState {@code ACTIVE} o {@code PENDING_CALIBRATION}
-   * @param assigned quién la asignó en el curso y cuándo, o {@code null} */
+  // source: COURSE o GLOBAL. principal: modelo principal, o null si la
+  // global no tiene. backups: respaldos en orden. activationState: ACTIVE o
+  // PENDING_CALIBRATION. inheritedFrom: función de la que hereda el modelo, o
+  // null. assigned: quién la asignó en el curso y cuándo, o null.
   public record FunctionView(
       ModelFunction function, String source, UUID principal, List<UUID> backups, String activationState,
-      Assigned assigned) {
+      String inheritedFrom, Assigned assigned) {
     /** Copia defensiva de los respaldos. */
     public FunctionView {
       backups = List.copyOf(backups);
+    }
+
+    /** @param functionParam función (sin herencia declarada)
+     * @param sourceParam {@code COURSE} o {@code GLOBAL}
+     * @param principalParam modelo principal
+     * @param backupsParam respaldos en orden
+     * @param activationStateParam {@code ACTIVE} o {@code PENDING_CALIBRATION}
+     * @param assignedParam quién la asignó, o {@code null} */
+    public FunctionView(ModelFunction functionParam, String sourceParam, UUID principalParam,
+        List<UUID> backupsParam, String activationStateParam, Assigned assignedParam) {
+      this(functionParam, sourceParam, principalParam, backupsParam, activationStateParam, null, assignedParam);
     }
 
     /** Sin datos de quién la asignó (configuración global).
@@ -275,7 +304,7 @@ public class CourseModelAssignmentService {
      * @param activationStateParam {@code ACTIVE} o {@code PENDING_CALIBRATION} */
     public FunctionView(ModelFunction functionParam, String sourceParam, UUID principalParam,
         List<UUID> backupsParam, String activationStateParam) {
-      this(functionParam, sourceParam, principalParam, backupsParam, activationStateParam, null);
+      this(functionParam, sourceParam, principalParam, backupsParam, activationStateParam, null, null);
     }
 
     /** @return quién la cambió por última vez en el curso, o {@code null} */

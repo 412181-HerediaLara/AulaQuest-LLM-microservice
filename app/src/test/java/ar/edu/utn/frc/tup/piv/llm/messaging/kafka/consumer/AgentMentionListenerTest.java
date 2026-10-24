@@ -28,6 +28,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 
 class AgentMentionListenerTest {
   private static final String TRACEPARENT = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
@@ -47,7 +49,9 @@ class AgentMentionListenerTest {
     consumedEvents = mock(KafkaConsumedEventsRepository.class);
     deadLetters = mock(DeadLetterPublisher.class);
     events = mock(KafkaEventProducer.class);
-    listener = new AgentMentionListener(mentions, consumedEvents, deadLetters, events, new ObjectMapper());
+    var manager = mock(PlatformTransactionManager.class);
+    when(manager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+    listener = new AgentMentionListener(mentions, consumedEvents, deadLetters, events, new ObjectMapper(), manager);
     when(consumedEvents.tryReserve(any(), any(), any(), any())).thenReturn(true);
   }
 
@@ -155,7 +159,7 @@ class AgentMentionListenerTest {
 
   @Test
   void aRedeliveredEventIsNotResolvedTwice() {
-    when(consumedEvents.tryReserve(any(), any(), any(), any())).thenReturn(false);
+    when(consumedEvents.wasConsumed(any())).thenReturn(true);
 
     listener.onMessage(envelope(AgentMentionListener.CHAT_MENTIONED, AgentMentionListener.CHAT_PRODUCER,
         payload("COURSE_CHANNEL")), "k", KafkaTopics.CHAT_EVENTS, headers());

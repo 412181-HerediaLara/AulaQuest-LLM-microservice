@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagBenchmarkDocumentQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagBenchmarkPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
@@ -64,6 +65,8 @@ public class RagBenchmarkService {
   private final RagBenchmarkIdempotency idempotency;
   /** Guarda de modo de IA por cohorte. */
   private final CourseAiGuard guard;
+  /** Claim previo al gasto del endpoint administrativo. */
+  private final RagBenchmarkAdmission admission;
 
   /** Colaboradores de recuperación de la corrida (agrupados).
    * @param embeddings vectorización de las consultas
@@ -82,12 +85,22 @@ public class RagBenchmarkService {
    * @param documentsParam repositorio de documentos activos
    * @param repositoryParam persistencia de casos y corridas
    * @param guardParam guarda de modo de IA por cohorte */
-  @Autowired
   public RagBenchmarkService(
       Retrieval retrieval,
       RagBenchmarkDocumentQueryPort documentsParam,
       RagBenchmarkPort repositoryParam,
       CourseAiGuard guardParam) {
+    this(retrieval, documentsParam, repositoryParam, guardParam, null);
+  }
+
+  /** @param retrieval recuperación
+   * @param documentsParam documentos de la cohorte
+   * @param repositoryParam corridas
+   * @param guardParam modo de IA
+   * @param admissionParam claim previo al proveedor */
+  @Autowired
+  public RagBenchmarkService(Retrieval retrieval, RagBenchmarkDocumentQueryPort documentsParam,
+      RagBenchmarkPort repositoryParam, CourseAiGuard guardParam, RagBenchmarkAdmission admissionParam) {
     this.embeddings = retrieval.embeddings();
     this.vectorStore = retrieval.vectorStore();
     this.lexicalSearch = retrieval.lexicalSearch();
@@ -97,6 +110,7 @@ public class RagBenchmarkService {
     this.repository = repositoryParam;
     this.idempotency = new RagBenchmarkIdempotency(repositoryParam);
     this.guard = guardParam;
+    this.admission = admissionParam;
   }
 
   /** @param retrieval colaboradores de recuperación de la corrida
@@ -198,6 +212,20 @@ public class RagBenchmarkService {
       throw new IllegalArgumentException("courseCohortId es obligatorio");
     }
     return idempotency.run(idempotencyKey, () -> evaluateRun(courseCohortId, policy, modality));
+  }
+
+  /** @param courseCohortId cohorte
+   * @param policy política
+   * @param modality modalidad
+   * @param idempotencyKey clave opcional
+   * @param actor identidad autorizada
+   * @return corrida nueva o replay */
+  public RagBenchmarkRun execute(UUID courseCohortId, SupportPolicy policy, RagModality modality,
+      String idempotencyKey, CallerIdentity actor) {
+    Objects.requireNonNull(courseCohortId, "courseCohortId es obligatorio");
+    return admission == null ? execute(courseCohortId, policy, modality, idempotencyKey)
+        : admission.run(new RagBenchmarkAdmission.Request(courseCohortId, policy, modality), actor,
+            idempotencyKey, () -> evaluateRun(courseCohortId, policy, modality));
   }
 
   private RagBenchmarkRun evaluateRun(

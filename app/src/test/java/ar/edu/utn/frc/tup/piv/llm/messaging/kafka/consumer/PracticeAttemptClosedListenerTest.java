@@ -36,6 +36,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.slf4j.MDC;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 
 class PracticeAttemptClosedListenerTest {
   private static final String TRACEPARENT =
@@ -64,6 +66,8 @@ class PracticeAttemptClosedListenerTest {
     Connection connection = mock(Connection.class);
     when(dataSource.getConnection()).thenReturn(connection);
     when(connection.setSavepoint()).thenReturn(mock(Savepoint.class));
+    var manager = mock(PlatformTransactionManager.class);
+    when(manager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
     listener =
         new PracticeAttemptClosedListener(
             consumed,
@@ -71,7 +75,7 @@ class PracticeAttemptClosedListenerTest {
             evaluation,
             availability,
             new ObjectMapper(),
-            new AttemptEvaluationGuard(evaluation, new JdbcTemplate(dataSource)));
+            new AttemptEvaluationGuard(), manager);
   }
 
   @Test
@@ -153,6 +157,7 @@ class PracticeAttemptClosedListenerTest {
 
   @Test
   void anInvalidPayloadIsAnnouncedOnceEvenIfTheBusDeliversItTwice() {
+    when(consumed.wasConsumed(eventId)).thenReturn(false, true);
     when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString()))
         .thenReturn(true)
         .thenReturn(false);
@@ -170,7 +175,7 @@ class PracticeAttemptClosedListenerTest {
 
   @Test
   void aDuplicatedValidEventAnnouncesNoRejection() {
-    when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(false);
+    when(consumed.wasConsumed(eventId)).thenReturn(true);
 
     receive(attemptClosed("ATTEMPT_CLOSED", validPayload()));
 
@@ -240,7 +245,7 @@ class PracticeAttemptClosedListenerTest {
 
   @Test
   void aDuplicatedEventIsNotEvaluatedAgain() {
-    when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(false);
+    when(consumed.wasConsumed(eventId)).thenReturn(true);
 
     receive(attemptClosed("ATTEMPT_CLOSED", validPayload()));
 
@@ -602,6 +607,7 @@ class PracticeAttemptClosedListenerTest {
 
   @Test
   void aMessageReceivedTwiceWithTheSameEventIdIsEvaluatedOnlyOnce() {
+    when(consumed.wasConsumed(eventId)).thenReturn(false, true);
     when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString()))
         .thenReturn(true)
         .thenReturn(false);
@@ -613,26 +619,23 @@ class PracticeAttemptClosedListenerTest {
   }
 
   @Test
-  void anUnexpectedExceptionFromEvaluationQueuesTheAttemptForRetryAndDoesNotRethrow() {
+  void anUnexpectedFailureWithoutADurableOutcomeRequiresRedelivery() {
     when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(true);
     doThrow(new RuntimeException("DB error")).when(evaluation).evaluate(any());
 
-    receive(attemptClosed("ATTEMPT_CLOSED", validPayload()));
+    assertThatThrownBy(() -> receive(attemptClosed("ATTEMPT_CLOSED", validPayload())))
+        .isInstanceOf(RuntimeException.class).hasMessage("DB error");
 
     verify(evaluation).evaluate(any());
-    var queued = ArgumentCaptor.forClass(ClosedAttempt.class);
-    verify(evaluation).deferAfterUnexpectedFailure(queued.capture());
-    assertThat(queued.getValue().attemptId()).isEqualTo(attemptId);
+    verify(evaluation, never()).deferAfterUnexpectedFailure(any());
+    verify(consumed, never()).tryReserve(any(), anyString(), anyString(), anyString());
     verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
   }
 
   @Test
   void ifTheAttemptCannotBeQueuedTheExceptionPropagatesSoTheBusRedelivers() {
     when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(true);
-    doThrow(new RuntimeException("DB error")).when(evaluation).evaluate(any());
-    doThrow(new IllegalStateException("queue down"))
-        .when(evaluation)
-        .deferAfterUnexpectedFailure(any());
+    doThrow(new IllegalStateException("queue down")).when(evaluation).evaluate(any());
 
     assertThatThrownBy(() -> receive(attemptClosed("ATTEMPT_CLOSED", validPayload())))
         .isInstanceOf(IllegalStateException.class)

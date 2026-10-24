@@ -53,6 +53,7 @@ class GatewayQuestionModelPersonalKeyTest {
 
     assertThat(reply.model()).isEqualTo("teacher-gen");
     verify(configs, never()).find(ModelFunction.GENERATOR);
+    verify(configs, never()).find(ModelFunction.GENERATOR, COURSE);
   }
 
   @Test
@@ -64,19 +65,37 @@ class GatewayQuestionModelPersonalKeyTest {
         .isInstanceOf(PersonalKeyFailureException.class)
         .hasMessage(PersonalKeyFailureException.DETAIL);
     verify(configs, never()).find(ModelFunction.GENERATOR);
+    verify(configs, never()).find(ModelFunction.GENERATOR, COURSE);
   }
 
   @Test
   void withoutAnActivationTheGlobalGeneratorAnswersAsBefore() {
     when(personalKeys.generator(any())).thenReturn(Optional.empty());
     UUID global = UUID.randomUUID();
-    when(configs.find(ModelFunction.GENERATOR)).thenReturn(Optional.of(new FunctionModelConfigRepository.Config(global,
-        true)));
+    // Sin fila del curso, la consulta por curso devuelve la global.
+    when(configs.find(ModelFunction.GENERATOR, COURSE)).thenReturn(Optional.of(
+        new FunctionModelConfigRepository.Config(global, true)));
     when(deployments.byId(global)).thenReturn(Optional.of(new ModelDeploymentSummary(global, "Fake", "global-gen", "1",
         "ENABLED")));
     when(adapter.invoke(any(ResolvedModelInvocation.class)))
         .thenReturn(new ModelInvocationResult("{}", "fake", "global-gen", 3, 2));
 
     assertThat(AiCallScope.with(ASKED, () -> model.ask("system", "user")).model()).isEqualTo("global-gen");
+    verify(configs).find(ModelFunction.GENERATOR, COURSE);
+    verify(configs, never()).find(ModelFunction.GENERATOR);
+  }
+
+  @Test
+  void theGeneratorUsesTheEffectiveCourseAssignmentInsteadOfTheGlobalOne() {
+    UUID courseDeployment = UUID.randomUUID();
+    when(configs.find(ModelFunction.GENERATOR, COURSE))
+        .thenReturn(Optional.of(new FunctionModelConfigRepository.Config(courseDeployment, true)));
+    when(deployments.byId(courseDeployment))
+        .thenReturn(Optional.of(new ModelDeploymentSummary(courseDeployment, "Fake", "course-gen", "1", "ENABLED")));
+    when(adapter.invoke(any(ResolvedModelInvocation.class)))
+        .thenReturn(new ModelInvocationResult("{}", "fake", "course-gen", 3, 2));
+
+    assertThat(AiCallScope.with(ASKED, () -> model.ask("system", "user")).model()).isEqualTo("course-gen");
+    verify(configs, never()).find(ModelFunction.GENERATOR);
   }
 }

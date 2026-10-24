@@ -53,15 +53,15 @@ public record RagIngestionJob(Identity identity, Source source, Progress progres
     }
   }
 
-  /** @param state estado actual del trabajo
-   * @param attempts intentos consumidos hasta el momento
-   * @param documentId documento indexado cuando el trabajo terminó bien
-   * @param lastError último error registrado, si lo hubo
-   * @param createdAt instante de creación del trabajo, o {@code null} si no se leyó
-   * @param updatedAt instante de la última transición, o {@code null} si no se leyó */
   public record Progress(
       RagJobState state, int attempts, UUID documentId, String lastError,
-      OffsetDateTime createdAt, OffsetDateTime updatedAt) {
+      OffsetDateTime createdAt, OffsetDateTime updatedAt, OffsetDateTime claimGeneration) {
+
+    /** Constructor compatible con lecturas sin generación persistida. */
+    public Progress(RagJobState stateArg, int attemptsArg, UUID documentIdArg, String lastErrorArg,
+        OffsetDateTime createdAtArg, OffsetDateTime updatedAtArg) {
+      this(stateArg, attemptsArg, documentIdArg, lastErrorArg, createdAtArg, updatedAtArg, null);
+    }
 
     /** Constructor de compatibilidad sin marcas temporales (HU #4008).
      * @param stateArg estado actual del trabajo
