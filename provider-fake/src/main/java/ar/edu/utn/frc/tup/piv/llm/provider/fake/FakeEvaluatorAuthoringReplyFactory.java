@@ -15,9 +15,9 @@ import java.util.regex.Pattern;
  * probar la forma del contrato, nunca la calidad. */
 final class FakeEvaluatorAuthoringReplyFactory {
   /** Marca de la plantilla del prompt detallado. */
-  static final String PROMPT_DRAFT_TASK = "TAREA: PROMPT_DETALLADO_EVALUADOR_V1";
+  static final String PROMPT_DRAFT_TASK = "TAREA: PROMPT_DETALLADO_EVALUADOR_V2";
   /** Marca de la plantilla de un caso de golden set. */
-  static final String GOLDEN_CASE_TASK = "TAREA: CASO_GOLDEN_SET_V1";
+  static final String GOLDEN_CASE_TASK = "TAREA: CASO_GOLDEN_SET_V2";
   /** Línea con las claves de las dimensiones del caso. */
   private static final Pattern KEYS = Pattern.compile("(?m)^CLAVES:\\s*([\\p{Ll}\\p{Nd}_,]+)\\s*$");
   /** Línea con el nivel buscado del caso. */
