@@ -239,7 +239,8 @@ class VersionedSkillRepositoryIT extends AbstractIntegrationIT {
 
     assertThat(countWhere("llm.evaluator_skill_version_favorites", skill.version())).isEqualTo(1);
     assertThat(favoriteHistory(user)).isEmpty();
-    assertThat(favoriteHistory(other)).contains("FAVORITE_CREATED");
+    assertThat(favoriteHistory(other))
+        .containsExactlyInAnyOrder("FAVORITE_CREATED", "ORIGIN_TURNED_PRIVATE");
   }
 
   @Test
