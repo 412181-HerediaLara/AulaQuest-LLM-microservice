@@ -33,6 +33,9 @@ public class CalibratedEvaluatorPromotion {
   private static final String PROMOTED_ACTION = "EVALUATOR_PROMOTED";
   /** Acción auditada cuando la reasignación falla. */
   private static final String PROMOTION_FAILED_ACTION = "EVALUATOR_PROMOTION_FAILED";
+  /** Acción auditada cuando el deployment quedó activo y la reasignación
+   * está apagada. */
+  private static final String ACTIVATED_ACTION = "EVALUATOR_ACTIVATED";
 
   /** Estado de los deployments candidatos. */
   private final CalibrationCredentialPort deployments;
@@ -79,11 +82,23 @@ public class CalibratedEvaluatorPromotion {
    * @param deploymentId deployment que pasó la calibración
    * @param runId corrida institucional que lo aprobó */
   public void promote(UUID deploymentId, UUID runId) {
-    transactions.executeWithoutResult(status -> {
-      deployments.markVerifiedByCalibration(deploymentId);
-      deployments.activate(deploymentId);
-    });
+    try {
+      transactions.executeWithoutResult(status -> {
+        deployments.markVerifiedByCalibration(deploymentId);
+        deployments.activate(deploymentId);
+      });
+    } catch (RuntimeException failure) {
+      // La corrida ya quedó PASSED: sin este rastro, un candidato que no se
+      // puede activar parecía promovido y el evaluador seguía siendo el anterior.
+      metrics.recordPromotionFailure();
+      auditFailure(deploymentId, runId, failure);
+      LOG.error("No se pudo activar el deployment {} que aprobó la corrida {}: el evaluador no cambió",
+          deploymentId, runId, failure);
+      return;
+    }
     if (!assignEvaluator) {
+      // Sin rastro, una activación exitosa se leía como corrida anterior al registro.
+      auditSuccess(ACTIVATED_ACTION, deploymentId, runId);
       return;
     }
     try {
@@ -98,16 +113,17 @@ public class CalibratedEvaluatorPromotion {
           deploymentId, runId, failure);
       return;
     }
-    auditSuccess(deploymentId, runId);
+    auditSuccess(PROMOTED_ACTION, deploymentId, runId);
   }
 
-  /** Audita la reasignación aplicada. Un fallo de auditoría no revierte la
-   * asignación ya hecha, solo se registra.
-   * @param deploymentId deployment asignado
+  /** Audita la activación o la reasignación aplicada. Un fallo de auditoría no
+   * revierte lo ya hecho, solo se registra.
+   * @param action acción auditada
+   * @param deploymentId deployment activado o asignado
    * @param runId corrida que lo aprobó */
-  private void auditSuccess(UUID deploymentId, UUID runId) {
+  private void auditSuccess(String action, UUID deploymentId, UUID runId) {
     try {
-      recordAudit(PROMOTED_ACTION, deploymentId, runId, null);
+      recordAudit(action, deploymentId, runId, null);
     } catch (RuntimeException auditFailure) {
       LOG.error("No se pudo auditar la reasignación de EVALUATOR de la corrida {}", runId,
           auditFailure);
