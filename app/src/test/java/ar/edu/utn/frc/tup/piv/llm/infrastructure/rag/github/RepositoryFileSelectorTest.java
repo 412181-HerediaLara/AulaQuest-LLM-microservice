@@ -18,7 +18,9 @@ class RepositoryFileSelectorTest {
   private static final String TREE = """
       {"tree":[
         {"type":"blob","path":"src/main/java/A.java","sha":"a","size":10},
+        {"type":"blob","path":"src/test/java/B.java","sha":"b2","size":10},
         {"type":"blob","path":"docs/b.md","sha":"b","size":10},
+        {"type":"blob","path":"docs/test/guia.md","sha":"b3","size":10},
         {"type":"blob","path":"README.md","sha":"c","size":10},
         {"type":"blob","path":"zzz.md","sha":"d","size":10},
         {"type":"blob","path":"node_modules/x.md","sha":"e","size":10},
@@ -34,9 +36,9 @@ class RepositoryFileSelectorTest {
         new RepositoryFileSelector(limits(), false).select(tree(), ref(), manifest);
 
     assertThat(selected).extracting(RepositoryFileSelector.Candidate::path)
-        .containsExactly("README.md", "docs/b.md", "zzz.md");
+        .containsExactly("README.md", "docs/b.md", "docs/test/guia.md", "zzz.md");
     assertThat(manifest).extracting(RepositoryFile::path)
-        .contains("src/main/java/A.java", "node_modules/x.md", "big.pdf");
+        .contains("src/main/java/A.java", "src/test/java/B.java", "node_modules/x.md", "big.pdf");
     assertThat(manifest).filteredOn(file -> "big.pdf".equals(file.path()))
         .extracting(RepositoryFile::exclusionReason)
         .containsExactly("FILE_TOO_LARGE");
@@ -48,7 +50,8 @@ class RepositoryFileSelectorTest {
         new RepositoryFileSelector(limits(), true).select(tree(), ref(), new ArrayList<>());
 
     assertThat(selected).extracting(RepositoryFileSelector.Candidate::path)
-        .containsExactly("README.md", "docs/b.md", "src/main/java/A.java", "zzz.md");
+        .containsExactly("README.md", "docs/b.md", "docs/test/guia.md",
+            "src/main/java/A.java", "zzz.md");
     assertThat(selected).filteredOn(candidate -> "src/main/java/A.java".equals(candidate.path()))
         .extracting(RepositoryFileSelector.Candidate::mediaType)
         .containsExactly("text/x-java-source");
@@ -59,7 +62,7 @@ class RepositoryFileSelectorTest {
     RepositoryLimits oneFile = new RepositoryLimits(1, 10_000, 1_000, 10);
     List<RepositoryFile> manifest = new ArrayList<>();
     List<RepositoryFileSelector.Candidate> selected =
-        new RepositoryFileSelector(oneFile, false).select(tree(), ref(), manifest);
+        new RepositoryFileSelector(oneFile, true).select(tree(), ref(), manifest);
 
     assertThat(selected).extracting(RepositoryFileSelector.Candidate::path)
         .containsExactly("README.md");
@@ -67,6 +70,9 @@ class RepositoryFileSelectorTest {
         .extracting(RepositoryFile::exclusionReason)
         .containsExactly("FILE_LIMIT_EXCEEDED");
     assertThat(manifest).filteredOn(file -> "node_modules/x.md".equals(file.path()))
+        .extracting(RepositoryFile::exclusionReason)
+        .containsExactly("EXCLUDED_DIRECTORY");
+    assertThat(manifest).filteredOn(file -> "src/test/java/B.java".equals(file.path()))
         .extracting(RepositoryFile::exclusionReason)
         .containsExactly("EXCLUDED_DIRECTORY");
   }

@@ -223,10 +223,16 @@ components:
                     properties: { source_type: { const: FILE } }
                   then:
                     required: [object, content_hash, size_bytes, media_type, file_name]
+                    not:
+                      anyOf:
+                        - required: [repository]
                 - if:
                     not: { required: [source_type] }
                   then:
                     required: [object, content_hash, size_bytes, media_type, file_name]
+                    not:
+                      anyOf:
+                        - required: [repository]
                 - if:
                     required: [source_type]
                     properties: { source_type: { enum: [LINK, VIDEO] } }
@@ -239,6 +245,7 @@ components:
                         - required: [size_bytes]
                         - required: [media_type]
                         - required: [file_name]
+                        - required: [repository]
                 # IMP-09: un VIDEO solo puede ser un link de YouTube; llm-service
                 # rechaza temprano cualquier otro host antes de intentar extraer
                 # la transcripción de los captions.
@@ -299,14 +306,15 @@ components:
                   type: integer
                   minimum: 1
                   maximum: 20971520
-                  description: "Solo FILE. Tope efectivo 20 MB; no aplica a LINK ni VIDEO."
+                  description: "Solo FILE. Tope efectivo 20 MB; no aplica a LINK, VIDEO ni REPOSITORY."
                 media_type:
                   type: string
                   description: >
                     Solo FILE. Tipo MIME declarado. Cursos lo envía en minúsculas, igual que en esta
                     lista (un validador estricto rechaza otra capitalización); llm-service además tolera
                     mayúsculas. CSV y TXT no tienen firma binaria: su integridad la da `content_hash`.
-                    LINK y VIDEO no declaran `media_type`: el tipo de extracción lo decide `source_type`.
+                    LINK, VIDEO y REPOSITORY no declaran `media_type`: el tipo de extracción lo decide
+                    `source_type`.
                   enum:
                     - application/pdf
                     - application/msword

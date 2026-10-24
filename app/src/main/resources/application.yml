@@ -634,6 +634,7 @@ llm:
       max-file-bytes: ${LLM_RAG_REPOSITORY_MAX_FILE_BYTES:5242880}
       max-depth: ${LLM_RAG_REPOSITORY_MAX_DEPTH:10}
       index-source-code: ${LLM_RAG_REPOSITORY_INDEX_SOURCE_CODE:false}
+      timeout: ${LLM_RAG_REPOSITORY_TIMEOUT:30s}
     worker-delay-ms: ${LLM_RAG_WORKER_DELAY_MS:5000}
     # Heartbeat del job en ejecución: renueva updated_at para que un job largo no
     # sea tratado como huérfano. El umbral de huérfano y los intentos máximos son

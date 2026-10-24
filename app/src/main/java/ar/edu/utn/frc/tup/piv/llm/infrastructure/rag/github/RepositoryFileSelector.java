@@ -43,8 +43,11 @@ final class RepositoryFileSelector {
   private static final Set<String> IMAGES = Set.of("png", "jpg", "jpeg", "webp");
 
   /** Directorios que nunca se recorren. */
-  private static final Set<String> EXCLUDED_DIRECTORIES = Set.of(
-      ".git", "node_modules", "dist", "build", "target", "vendor",
+  private static final Set<String> ALWAYS_EXCLUDED_DIRECTORIES = Set.of(
+      ".git", "node_modules", "dist", "build", "target", "vendor");
+
+  /** Directorios de tests de código: se excluyen solo bajo {@code src/}. */
+  private static final Set<String> CODE_TEST_DIRECTORIES = Set.of(
       "test", "tests", "__tests__", "spec");
 
   /** Nombre del índice raíz. */
@@ -135,8 +138,11 @@ final class RepositoryFileSelector {
     if (segments.length > limits.maxDepth()) {
       return "DEPTH_EXCEEDED";
     }
+    boolean underSrc = path.toLowerCase(Locale.ROOT).startsWith("src/");
     for (String segment : segments) {
-      if (EXCLUDED_DIRECTORIES.contains(segment.toLowerCase(Locale.ROOT))) {
+      String lower = segment.toLowerCase(Locale.ROOT);
+      if (ALWAYS_EXCLUDED_DIRECTORIES.contains(lower)
+          || (underSrc && CODE_TEST_DIRECTORIES.contains(lower))) {
         return "EXCLUDED_DIRECTORY";
       }
     }

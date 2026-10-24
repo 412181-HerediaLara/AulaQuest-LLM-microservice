@@ -20,7 +20,8 @@ public record RepositoryProperties(
     @DefaultValue("10485760") long maxTextBytes,
     @DefaultValue("5242880") long maxFileBytes,
     @DefaultValue("10") int maxDepth,
-    @DefaultValue("false") boolean indexSourceCode) {
+    @DefaultValue("false") boolean indexSourceCode,
+    @DefaultValue("30s") Duration timeout) {
 
   /** Timeout de cada request, en segundos. */
   private static final int DEFAULT_TIMEOUT_SECONDS = 30;
@@ -45,8 +46,9 @@ public record RepositoryProperties(
     return new RepositoryLimits(maxFiles, maxTextBytes, maxFileBytes, maxDepth);
   }
 
-  /** @return el timeout de cada request */
+  /** @return el timeout configurado, o 30 segundos por defecto */
   public Duration effectiveTimeout() {
-    return Duration.ofSeconds(DEFAULT_TIMEOUT_SECONDS);
+    return timeout == null || timeout.isNegative() || timeout.isZero()
+        ? Duration.ofSeconds(DEFAULT_TIMEOUT_SECONDS) : timeout;
   }
 }

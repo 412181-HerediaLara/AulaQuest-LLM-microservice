@@ -126,6 +126,53 @@ class MaterialIngestionContractConformanceTest {
   }
 
   @Test
+  void repositoryIsForbiddenOutsideRepositorySourceType() throws IOException {
+    List<?> allOf =
+        list(payload(readContract(), "CourseMaterialPublishedEvent").get("allOf"));
+
+    assertThat(forbidsRepository(allOf, "FILE")).isTrue();
+    assertThat(forbidsRepository(allOf, "LINK")).isTrue();
+    assertThat(forbidsRepository(allOf, "VIDEO")).isTrue();
+    assertThat(defaultFileForbidsRepository(allOf)).isTrue();
+  }
+
+  private static boolean forbidsRepository(List<?> allOf, String sourceType) {
+    for (Object item : allOf) {
+      Map<?, ?> entry = map(item);
+      Map<?, ?> source =
+          map(map(map(entry.get("if")).get("properties")).get("source_type"));
+      boolean matches = "FILE".equals(sourceType)
+          ? "FILE".equals(source.get("const"))
+          : list(source.get("enum")).contains(sourceType);
+      if (matches && thenForbidsRepository(entry)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static boolean defaultFileForbidsRepository(List<?> allOf) {
+    for (Object item : allOf) {
+      Map<?, ?> entry = map(item);
+      Map<?, ?> not = map(map(entry.get("if")).get("not"));
+      if (list(not.get("required")).contains("source_type") && thenForbidsRepository(entry)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static boolean thenForbidsRepository(Map<?, ?> entry) {
+    Map<?, ?> not = map(map(entry.get("then")).get("not"));
+    for (Object any : list(not.get("anyOf"))) {
+      if (list(map(any).get("required")).contains("repository")) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  @Test
   void messageKeysAreCanonical() throws IOException {
     Map<?, ?> operations = map(readContract().get("operations"));
 

@@ -201,6 +201,9 @@ los captions, así que el contenedor necesita egress a YouTube y cualquier otro 
 temprano. Un **REPOSITORY** es un repositorio público de GitHub con `commit_sha` obligatorio; se
 indexan sus archivos en orden determinista (README de la raíz → `docs/**` → ruta) con límites de 200
 archivos, 10 MB de texto y 5 MB por archivo. La estructura de carpetas no bloquea la ingesta.
+Un refresh de Cursos a un commit nuevo publica `version = n+1`; si se refresca dos veces seguidas
+quedan dos versiones encoladas y el indexer descarta la vieja por la guarda de versión activa, pero
+sus embeddings ya se pagaron. Se acepta en el MVP y se medirá si el refresh se usa con frecuencia.
 Todo dead-letter de `courses.events` (no solo el de `traceparent`) se
 cuenta en `llm.rag.ingestion.events.rejected{reason}` y dispara `RagCoursesEventsDeadLettered`.
 

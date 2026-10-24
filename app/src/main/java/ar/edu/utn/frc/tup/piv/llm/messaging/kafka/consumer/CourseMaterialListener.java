@@ -235,8 +235,8 @@ public class CourseMaterialListener {
       return;
     }
     if (!externalEnabled(sourceType)) {
-      // LINK/VIDEO: propuestos en el contrato v1.4.0 (x-proposed-values). Con el
-      // flag apagado el listener los manda a dead-letter, igual que hoy.
+      // LINK, VIDEO y REPOSITORY se habilitan por configuración. Con el flag
+      // apagado el listener los manda a dead-letter en vez de ignorarlos.
       deadLetter(
           key,
           rawValue,
@@ -297,8 +297,9 @@ public class CourseMaterialListener {
             mediaType,
             fileName,
             sizeBytes,
-            text(payload, "unit"),
-            text(payload, "topic"),
+            // unit y topic se aceptan por compatibilidad pero no se aplican al RAG.
+            null,
+            null,
             language,
             null,
             null,
@@ -318,9 +319,9 @@ public class CourseMaterialListener {
                     version));
   }
 
-  /** Encola un material LINK o VIDEO (contrato v1.4.0); requiere `url`.
+  /** Encola un material LINK, VIDEO o REPOSITORY (contrato v1.6.0); requiere `url`.
    * @param payload nodo `payload` de un {@code COURSE_MATERIAL_PUBLISHED}
-   * @param sourceType LINK o VIDEO
+   * @param sourceType LINK, VIDEO o REPOSITORY
    * @param correlation headers de correlación del evento
    * @param key clave del mensaje Kafka
    * @param rawValue cuerpo crudo, para dead-letter */
@@ -471,12 +472,17 @@ public class CourseMaterialListener {
   }
 
   /** @param url URL declarada
-   * @return {@code true} si apunta al host de GitHub */
+   * @return {@code true} si apunta a GitHub o a su almacenamiento de contenido */
   private static boolean isGitHubUrl(String url) {
     try {
       String host = java.net.URI.create(url.trim()).getHost();
-      return host != null
-          && ("github.com".equalsIgnoreCase(host) || "www.github.com".equalsIgnoreCase(host));
+      if (host == null) {
+        return false;
+      }
+      String lower = host.toLowerCase(Locale.ROOT);
+      return "github.com".equals(lower)
+          || lower.endsWith(".github.com")
+          || lower.endsWith(".githubusercontent.com");
     } catch (IllegalArgumentException invalid) {
       return false;
     }
