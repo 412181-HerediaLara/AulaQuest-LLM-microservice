@@ -29,7 +29,7 @@ class RepositoryPropertiesTest {
   @Test
   void exposesTheConfiguredLimits() {
     assertThat(properties(null).limits())
-        .isEqualTo(new RepositoryLimits(200, 10_000_000, 5_000_000, 10));
+        .isEqualTo(new RepositoryLimits(200, 10_485_760, 5_242_880, 10));
   }
 
   @Test
