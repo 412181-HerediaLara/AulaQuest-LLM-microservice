@@ -1,6 +1,11 @@
 # ==============================================================================
 # Docker Compose para desplegar llm-service vinculado a la mesh Tailscale.
 #
+# Laboratorio local: NO es el compose del servidor compartido. Ese es `compose.server.yaml`,
+# que fija `SPRING_PROFILES_ACTIVE=prod` y no lo toma del `.env`. Acá el perfil sí puede salir del
+# `.env` para pruebas locales, pero el default también es `prod` (nunca `default`, que activa mocks).
+# No levantar este stack contra el entorno compartido.
+#
 # Uso:
 #   docker compose -f compose.mesh.yaml up -d
 #
@@ -97,7 +102,7 @@ services:
       LLM_EVALUATION_APPEAL_TRUSTED_SERVICE: "${LLM_EVALUATION_APPEAL_TRUSTED_SERVICE:-practical-challenge-service}"
       # Bot de prueba (provider fake): solo se carga con el perfil dev y LLM_PROVIDER_FAKE_ENABLED=true.
       # Mientras Tema 05 prueba contra el bot, en el .env: SPRING_PROFILES_ACTIVE=dev y LLM_PROVIDER_FAKE_ENABLED=true.
-      SPRING_PROFILES_ACTIVE: "${SPRING_PROFILES_ACTIVE:-default}"
+      SPRING_PROFILES_ACTIVE: "${SPRING_PROFILES_ACTIVE:-prod}"
       LLM_PROVIDER_FAKE_ENABLED: "${LLM_PROVIDER_FAKE_ENABLED:-false}"
       # courses-service vía Gateway: obligatorias sin el perfil workbench (el servicio no arranca sin ellas).
       # El token M2M lo emite la plataforma (identidad); sin default a propósito: nada de tokens mock en la mesh.

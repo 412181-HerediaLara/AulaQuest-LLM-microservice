@@ -1,18 +1,69 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.18.0
+  version: 4.21.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
 
+    ## Cambios de la 4.21.0 (aditivo)
+
+    El agente (`@agente`) gana la función propia `AGENT`, global y por curso. Sin fila propia hereda
+    el modelo del Tutor; con fila propia usa su deployment, presupuesto y breaker. Las respuestas de
+    asignación suman `inherited_from` (nullable, `TUTOR` cuando hereda) y
+    `DELETE /model-assignments/agent` vuelve a la herencia. El generador de teóricos (`GENERATOR`)
+    se puede asignar por curso. Las reglas de respaldo salen de `ModelFunction` y el catálogo
+    `GET /model-assignments` las expone para las cards. Sin cambios de eventos.
+
+    ## Cambios de la 4.20.0 (aditivo)
+
+    Golden set institucional del admin: `GET/POST /admin/golden-sets`, `GET/DELETE /admin/golden-sets/{versionId}`,
+    `POST/PATCH/DELETE` de sus casos, `POST .../publish` y `POST .../next-version`, con las mismas reglas que el de
+    curso (3 a 5 casos, puntajes de 0 a 100) y una más: los puntajes de referencia son exactamente las cinco
+    dimensiones institucionales. Es el golden set que calibra el perfil institucional y el que los cursos ven como
+    base (`GET /courses/{courseId}/golden-sets/base-versions`); publicar una versión vence las corridas
+    institucionales de la familia. Solo ADMIN o el gestor institucional. Hasta ahora no existía ninguna ruta para
+    crearlo. `GET /admin/institutional-calibration/runs/{runId}` suma `evaluator_promotion`: qué pasó con el
+    evaluador al aprobar la corrida (`PROMOTED`, `ACTIVATED` si quedó activo sin reasignar EVALUATOR porque la
+    reasignación está apagada, `FAILED` con `reason_code`, o `NONE` si no dejó rastro); se conserva aunque la corrida
+    venza después, y es null si la corrida no aprobó ni dejó rastro. El nombre de un golden set institucional es
+    único (409) y de hasta 160 caracteres; tocar los casos de una versión que no existe es 404. Un candidato que no se puede activar ya no deja la corrida aprobada sin rastro, y
+    `POST /admin/evaluator-models/{id}/select-for-calibration` solo acepta candidatos con tarjeta y sin archivar
+    (409 `LLM_CANDIDATE_NOT_FOUND` en otro caso), que son los que una corrida aprobada puede activar.
+
+    ## Cambios de la 4.19.0 (aditivo)
+
+    Saldo aproximado por key. Cada key de proveedor (global, de curso o personal) lleva un saldo que se
+    descuenta con el costo de los tokens de sus llamadas (`ai_call_log.credential_id`). Una llamada guardada
+    con costo 0 pero con tokens se valoriza con el precio vigente del modelo, o con el primero cargado después.
+    Una corrección (`PUT .../funds`) fija el saldo y el consumo se cuenta desde ahí; una recarga
+    (`POST .../funds/top-ups`, 201) le suma un monto mayor que cero. Es informativo: no corta ninguna llamada.
+    Las tarjetas de key (`ProviderCredentialCard.funds`) traen el saldo; el docente del curso lo ve en las
+    keys de su curso, pero las carga el ADMIN, como el resto de la gestión de keys de curso. Cada docente
+    carga el de sus keys personales, que el ADMIN no ve. `CredentialFundsItem` suma `scope`,
+    `course_cohort_id`, `since` y `last_movement`, y el listado incluye las keys de curso.
+    `ProviderBalance` pasa a ser la suma de sus keys globales y de curso, con `keys` y `without_key_usd`
+    (consumo sin key, que no tiene saldo); el consumo hecho con keys personales no entra en esa suma, porque
+    esas keys las paga cada docente y se ven en su propia pantalla. `PUT /admin/consumption/providers/{provider_key}/funds`
+    queda deprecado: se sigue guardando y auditando, pero el saldo que devuelve sale de las keys.
+    Gasto del período: `GET /admin/consumption/providers` y `GET /admin/consumption/credentials` aceptan `from` y
+    `to` (por defecto el mes en curso) y devuelven `period`; cada key trae `period_spent_usd` y cada proveedor la
+    suma de sus keys (`period_spent_usd`) y lo gastado sin key (`period_without_key_usd`). El saldo no cambia.
+    Reintentar una carga con la misma `Idempotency-Key` y el mismo cuerpo no duplica el movimiento y devuelve la
+    misma respuesta que la primera vez; no incorpora movimientos concurrentes posteriores. La respuesta de una
+    carga valúa el consumo con los cursos sin IA excluidos, igual que el valor por defecto de las lecturas.
+
     ## Cambios de la 4.18.0 (aditivo)
 
-    El agente (`@agente`) gana la función propia `AGENT` y el generador de teóricos se puede
-    asignar por curso (`GENERATOR`). `AGENT` hereda del Tutor mientras no tenga una fila propia;
-    las respuestas de asignación suman `inherited_from` (nullable, `TUTOR` cuando hereda).
-    `DELETE /model-assignments/agent` vuelve a la herencia. Los enums de función de las rutas por
-    curso suman `generator` y `agent`. Sin cambios de eventos ni de rutas de dominio.
+    Se agrega `GET /v1/open-answer-rubrics` (L4, D5 del registro
+    `docs/registro/2026-10-23-g03-corrector-con-rubrica-del-docente.md`): el catálogo de rúbricas
+    predefinidas del corrector de preguntas abiertas, versionado en el código de LLM. Lo llama el editor
+    de preguntas del docente por el API Gateway; el docente elige una y el front copia
+    `grading_instructions` y `{ id, version }` al `criterion` del ítem de Tema 04, que luego viajan en
+    `grading_instructions` y `rubric_ref`. Solo lista la versión vigente de cada una. La rúbrica por
+    defecto (`general-criteria`) es la misma que ya se usaba sin `grading_instructions`, sin cambio de
+    comportamiento. Apagado salvo `llm.open-answer.enabled=true`.
+
 
     ## Cambios de la 4.17.2
 
@@ -227,7 +278,7 @@ info:
 
     ## Cambios de la 3.15.0 (aditivo)
 
-    "Mis keys" (HU 10110): un docente tiene sus propias keys (`/me/provider-credentials/**`), en el Vault bajo `users/{docente}/{id}`, y las usa en cualquier curso donde sea docente activo; rotarla la cambia en todos. Cada docente maneja solo las suyas: la key de otro docente no se puede asignar (422). "Usar en este curso" (HU 10109): `POST /courses/{courseId}/ai-setup` guarda o elige la key, registra el modelo y lo asigna a las funciones en un solo pedido, todo o nada. `GET /courses/{courseId}/model-deployments` suma `kind`, `credential_id`, `credential_name`, `credential_scope` y `mine`. Las asignaciones del curso dicen quién las hizo y cuándo (`assigned_by_user_id`, `assigned_at`). Mientras un evaluador nuevo del curso espera su calibración, rige el anterior del curso. Volver al evaluador global encola una recalibración del curso (`MODEL_CHANGED`). Fondos por key global: `GET /admin/consumption/credentials` y `PUT /admin/consumption/credentials/{credential_id}/funds`. El Gateway registra la key de cada llamada (`ai_call_log.credential_id`), usa un fusible por key (HU 10086) y, con el Vault caído, responde 503 `secret_store_unavailable` en lugar de culpar al proveedor. Migraciones V149 a V152.
+    "Mis keys" (HU 10110): un docente tiene sus propias keys (`/me/provider-credentials/**`), en el Vault bajo `users/{docente}/{id}`, y las usa en cualquier curso donde sea docente activo; rotarla la cambia en todos. Cada docente maneja solo las suyas: la key de otro docente no se puede asignar (422). "Usar en este curso" (HU 10109): `POST /courses/{courseId}/ai-setup` guarda o elige la key, registra el modelo y lo asigna a las funciones en un solo pedido, todo o nada. `GET /courses/{courseId}/model-deployments` suma `kind`, `credential_id`, `credential_name`, `credential_scope` y `mine`. Las asignaciones del curso dicen quién las hizo y cuándo (`assigned_by_user_id`, `assigned_at`). Mientras un evaluador nuevo del curso espera su calibración, rige el anterior del curso. Volver al evaluador global encola una recalibración del curso (`MODEL_CHANGED`). Fondos por key: `GET /admin/consumption/credentials` lista las globales y las de curso; `PUT /admin/consumption/credentials/{credential_id}/funds` corrige el saldo y `POST .../funds/top-ups` recarga, para el admin. Las keys de curso también se cargan desde `PUT/POST /courses/{courseId}/provider-credentials/{credentialId}/funds[/top-ups]` (solo ADMIN) y cada docente carga las suyas en `PUT/POST /me/provider-credentials/{credentialId}/funds[/top-ups]`. El Gateway registra la key de cada llamada (`ai_call_log.credential_id`), usa un fusible por key (HU 10086) y, con el Vault caído, responde 503 `secret_store_unavailable` en lugar de culpar al proveedor. Migraciones V149 a V152.
 
     ## Cambios de la 3.14.0 (aditivo)
 
@@ -677,7 +728,7 @@ paths:
       operationId: deleteGoldenSetCase
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/GoldenSetVersionId'}, {name: caseId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'204': {description: Caso quitado}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+      responses: {'204': {description: Caso quitado}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/golden-sets/{goldenSetVersionId}:
     get:
       summary: Get Golden Set Version Detail
@@ -925,6 +976,24 @@ paths:
       parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderSecretRotation'}}}}
       responses: {'200': {description: Card with the new mask and rotated_at, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialCard'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /me/provider-credentials/{credentialId}/funds:
+    put:
+      summary: Correct the balance of one of my keys
+      description: 'amount_usd is the balance of the key now and consumption is counted from this moment. Approximate and informative: it never blocks a call. Append-only, audited and idempotent by Idempotency-Key. Only for my own personal keys; any other key answers 404.'
+      operationId: correctMyProviderFunds
+      security: [{gatewayUser: []}]
+      parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderFundsInput'}}}}
+      responses: {'200': {description: Balance of the key, content: {application/json: {schema: {$ref: '#/components/schemas/CredentialFundsItem'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /me/provider-credentials/{credentialId}/funds/top-ups:
+    post:
+      summary: Add funds to one of my keys
+      description: 'amount_usd is added to the balance of the key and must be greater than zero (0 answers 422). Approximate and informative: it never blocks a call. Append-only, audited and idempotent by Idempotency-Key. Only for my own personal keys; any other key answers 404.'
+      operationId: topUpMyProviderFunds
+      security: [{gatewayUser: []}]
+      parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderFundsInput'}}}}
+      responses: {'201': {description: Balance of the key, content: {application/json: {schema: {$ref: '#/components/schemas/CredentialFundsItem'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /me/provider-credentials/{credentialId}/connection-test:
     post:
       summary: Test one of my stored keys with its key from the Vault
@@ -1000,22 +1069,32 @@ paths:
   /admin/consumption/credentials:
     get:
       tags: [AI consumption]
-      summary: Funds and consumption of each global key (task 10131)
-      description: 'With several accounts of the same provider ("Groq A" and "Groq B") funds are declared per key. Consumption comes from ai_call_log.credential_id, recorded since 3.15.0. ADMIN only.'
+      summary: Approximate balance of each global and course key (task 10131)
+      description: 'Funds are kept per key. Since 4.19.0 consumption is the cost of the tokens of the calls of the key (ai_call_log.credential_id) since its last correction, and course keys are listed too; personal keys are not. Each item also carries period_spent_usd, what the key spent between from and to (the current month by default), priced the same way; the balance does not depend on the period. ADMIN only.'
       operationId: listAiCredentialFunds
       security: [{gatewayUser: []}, {gatewayService: []}]
-      parameters: [{name: include_non_ai, in: query, required: false, schema: {type: string, enum: ['true', 'false']}}]
-      responses: {'200': {description: One item per global key, content: {application/json: {schema: {$ref: '#/components/schemas/CredentialFundsPage'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+      parameters: [{$ref: '#/components/parameters/ConsumptionFrom'}, {$ref: '#/components/parameters/ConsumptionTo'}, {name: include_non_ai, in: query, required: false, schema: {type: string, enum: ['true', 'false']}}]
+      responses: {'200': {description: One item per global and course key, content: {application/json: {schema: {$ref: '#/components/schemas/CredentialFundsPage'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /admin/consumption/credentials/{credential_id}/funds:
     put:
       tags: [AI consumption]
-      summary: Declare the current total funded for a global key
-      description: 'Same rules as the provider funds: amount_usd is the current total, append-only, audited and idempotent by Idempotency-Key. A key that is not an active global key answers 404.'
+      summary: Correct the balance of a global or course key
+      description: 'amount_usd is the balance of the key now and consumption is counted from this moment. Append-only, audited and idempotent by Idempotency-Key. A key that is not an active global or course key answers 404. ADMIN only.'
       operationId: declareAiCredentialFunds
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: credential_id, in: path, required: true, schema: {type: string, format: uuid}}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderFundsInput'}}}}
-      responses: {'200': {description: Balance of the key after the declaration, content: {application/json: {schema: {$ref: '#/components/schemas/CredentialFundsItem'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Balance of the key after the correction, content: {application/json: {schema: {$ref: '#/components/schemas/CredentialFundsItem'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /admin/consumption/credentials/{credential_id}/funds/top-ups:
+    post:
+      tags: [AI consumption]
+      summary: Add funds to a global or course key
+      description: 'amount_usd is added to the balance of the key and must be greater than zero (0 answers 422). Append-only, audited and idempotent by Idempotency-Key. A key that is not an active global or course key answers 404. ADMIN only.'
+      operationId: topUpAiCredentialFunds
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{name: credential_id, in: path, required: true, schema: {type: string, format: uuid}}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderFundsInput'}}}}
+      responses: {'201': {description: Balance of the key after the top-up, content: {application/json: {schema: {$ref: '#/components/schemas/CredentialFundsItem'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/model-deployments:
     get:
       summary: 'Models a course can pick (ADR-027): every enabled global model and the ones of the course keys. Since 3.15.0 each item says its kind and the key it comes from; since 4.7.0 personal keys are not listed (mine is always false)'
@@ -1074,6 +1153,22 @@ paths:
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderSecretRotation'}}}}
       responses: {'200': {description: Card with the new mask and rotated_at, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialCard'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/provider-credentials/{credentialId}/funds:
+    put:
+      summary: Correct the balance of a course key
+      description: 'amount_usd is the balance of the key now and consumption is counted from this moment. Approximate and informative: it never blocks a call. Append-only, audited and idempotent by Idempotency-Key. Course keys are managed by ADMIN; the course teacher sees the balance on the card and gets 403 here.'
+      operationId: correctCourseProviderFunds
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderFundsInput'}}}}
+      responses: {'200': {description: Balance of the key, content: {application/json: {schema: {$ref: '#/components/schemas/CredentialFundsItem'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/provider-credentials/{credentialId}/funds/top-ups:
+    post:
+      summary: Add funds to a course key
+      description: 'amount_usd is added to the balance of the key and must be greater than zero (0 answers 422). Approximate and informative: it never blocks a call. Append-only, audited and idempotent by Idempotency-Key. Course keys are managed by ADMIN; the course teacher sees the balance on the card and gets 403 here.'
+      operationId: topUpCourseProviderFunds
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderFundsInput'}}}}
+      responses: {'201': {description: Balance of the key, content: {application/json: {schema: {$ref: '#/components/schemas/CredentialFundsItem'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/provider-credentials/{credentialId}/connection-test:
     post:
       summary: Test a stored course key with its key from the Vault
@@ -1275,6 +1370,71 @@ paths:
       operationId: listModelAdapters
       security: [{gatewayService: []}]
       responses: {'200': {$ref: '#/components/responses/ModelAdapterPage'}, '403': {$ref: '#/components/responses/Problem'}}
+  /admin/golden-sets:
+    get:
+      summary: List the institutional golden set versions with their cases
+      description: 'Golden sets de alcance plataforma (4.20.0): los que calibra el perfil institucional y los que los cursos copian como base. ADMIN o gestor institucional.'
+      operationId: listInstitutionalGoldenSets
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      responses: {'200': {$ref: '#/components/responses/CourseGoldenSetPage'}, '403': {$ref: '#/components/responses/Problem'}}
+    post:
+      summary: Create an institutional golden set draft
+      description: 'El nombre es único entre los golden sets institucionales vigentes, sin distinguir mayúsculas (409 LLM_GOLDEN_SET_ALREADY_EXISTS); 422 si falta o pasa de 160 caracteres.'
+      operationId: createInstitutionalGoldenSet
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [name], properties: {name: {type: string, minLength: 1, maxLength: 160}}}}}}
+      responses: {'201': {$ref: '#/components/responses/GoldenSetVersion'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /admin/golden-sets/{versionId}:
+    get:
+      summary: Get an institutional golden set version with its cases
+      operationId: getInstitutionalGoldenSet
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/InstitutionalGoldenSetVersionId'}]
+      responses: {'200': {$ref: '#/components/responses/GoldenSetVersion'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: Logically delete an institutional draft no calibration used
+      operationId: deleteInstitutionalGoldenSetDraft
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/InstitutionalGoldenSetVersionId'}]
+      responses: {'204': {description: Borrador borrado}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+  /admin/golden-sets/{versionId}/cases:
+    post:
+      summary: Add a case to an institutional golden set draft
+      description: 'reference_scores trae exactamente AUTONOMY, CLARITY, PROGRESSION, COMPLIANCE y EFFICIENCY, enteros de 0 a 100 (400 si no, como en el golden set de curso). Hasta cinco casos por versión (409). 404 si la versión institucional no existe; 409 si no es un borrador.'
+      operationId: createInstitutionalGoldenSetCase
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/InstitutionalGoldenSetVersionId'}]
+      requestBody: {$ref: '#/components/requestBodies/GoldenSetCaseInput'}
+      responses: {'201': {$ref: '#/components/responses/GoldenSetCaseSummary'}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+  /admin/golden-sets/{versionId}/cases/{caseId}:
+    patch:
+      summary: Update a case of an institutional golden set draft
+      operationId: updateInstitutionalGoldenSetCase
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/InstitutionalGoldenSetVersionId'}, {name: caseId, in: path, required: true, schema: {type: string, format: uuid}}]
+      requestBody: {$ref: '#/components/requestBodies/GoldenSetCaseInput'}
+      responses: {'200': {$ref: '#/components/responses/GoldenSetCaseSummary'}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: Remove a case from an institutional golden set draft
+      operationId: deleteInstitutionalGoldenSetCase
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/InstitutionalGoldenSetVersionId'}, {name: caseId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'204': {description: Caso quitado}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+  /admin/golden-sets/{versionId}/publish:
+    post:
+      summary: Publish an institutional golden set draft
+      description: 'Necesita entre tres y cinco casos (409, como el de curso). Al publicar vencen las corridas institucionales de la familia: hay que volver a calibrar.'
+      operationId: publishInstitutionalGoldenSet
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/InstitutionalGoldenSetVersionId'}]
+      responses: {'200': {description: Publicado}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+  /admin/golden-sets/{versionId}/next-version:
+    post:
+      summary: Create the next institutional draft from a published version, copying its cases
+      operationId: createNextInstitutionalGoldenSetVersion
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/InstitutionalGoldenSetVersionId'}]
+      responses: {'201': {$ref: '#/components/responses/GoldenSetVersion'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
   /admin/institutional-calibration/profile:
     get:
       summary: Get the institutional calibration profile
@@ -1910,6 +2070,48 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/OpenAnswerProblem' }
               example: { title: Unprocessable Entity, status: 422, detail: La clave de idempotencia ya se usó con otro pedido, error: idempotency_key_reused, request_id: req-1 }
+  /v1/open-answer-rubrics:
+    get:
+      tags: [OpenAnswerCorrection]
+      summary: Lista las rúbricas predefinidas del corrector de preguntas abiertas (LLM-EP12-H02, L4)
+      description: |
+        Para el editor de preguntas abiertas del docente. El docente elige una rúbrica, el front copia
+        `grading_instructions` y `{ id, version }` al `criterion` del ítem de Tema 04 y el docente puede
+        editar el texto. En cada corrección, Tema 04 manda ese texto en `grading_instructions` y la
+        referencia en `rubric_ref`.
+
+        Devuelve la versión vigente de cada rúbrica, en el orden en que se muestran. Cambiar el texto es una
+        versión nueva y un `id` nunca se reutiliza; como el texto queda copiado en la pregunta, una versión
+        nueva no cambia las preguntas que ya la eligieron. La marcada con `default: true` es la que usa el
+        corrector cuando la pregunta no trae `grading_instructions`. Solo la usa el camino con IA; un curso
+        sin IA corrige por cobertura de términos. Las rúbricas son criterio del docente y nunca llegan al
+        alumno. No llama a ningún modelo.
+
+        Apagado salvo `llm.open-answer.enabled=true`: sin la propiedad la ruta no existe y responde `404`.
+      operationId: listOpenAnswerRubrics
+      security: [{ gatewayUser: [] }]
+      responses:
+        '200':
+          description: Catálogo vigente de rúbricas predefinidas.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OpenAnswerRubricCatalog' }
+              example:
+                rubrics:
+                  - id: general-criteria
+                    version: 1
+                    title: Criterio general
+                    description: Para cualquier pregunta abierta. Es la que se usa si la pregunta no tiene rúbrica.
+                    grading_instructions: La respuesta es correcta si responde lo que pide el enunciado, sin errores conceptuales y de acuerdo con el material de referencia. Puntaje 1 si es correcta y completa, entre 0 y 1 si es parcialmente correcta, 0 si es incorrecta, ajena a la pregunta o vacía de contenido.
+                    default: true
+                  - id: concept-explanation
+                    version: 1
+                    title: Concepto explicado
+                    description: Para preguntas que piden explicar un concepto, no solo nombrarlo.
+                    grading_instructions: "La respuesta es correcta si explica con palabras propias el concepto que pide el enunciado: qué es y por qué o para qué se usa, de acuerdo con el material de referencia. Puntaje 1 si lo explica bien y completo, 0,5 si solo lo nombra o lo define sin explicarlo, 0 si lo confunde con otro concepto o tiene un error conceptual."
+                    default: false
+        '401': { description: Sin identidad de usuario del API Gateway. }
+        '403': { description: 'El usuario no tiene rol docente (GESTOR, PROFESSOR, PROFESSOR_READ_ONLY, TEACHER, DOCENTE) ni ADMIN, o quien llama es un servicio sin usuario.' }
   /v1/courses/{courseCohortId}/generation-requests:
     get:
       tags: [Generation]
@@ -2657,14 +2859,18 @@ paths:
   /admin/consumption/providers:
     get:
       tags: [AI consumption]
-      summary: Declared funds, consumption and remaining balance per provider
+      summary: Approximate balance per provider, as the sum of its keys
       description: |-
-        Solo proveedores con llamadas registradas. `consumed_usd` es acumulado (sin rango) y respeta `include_non_ai`.
-        `remaining_usd` = declarado - consumido y puede ser negativo. Hoy ningún proveedor se consulta en vivo: todo
+        Desde la 4.19.0 cada ítem suma sus keys globales y de curso activas (`keys`): `funded_usd` es lo cargado y
+        `consumed_usd` el costo de los tokens de esas keys desde su última corrección; respeta `include_non_ai`.
+        `without_key_usd` es el consumo registrado sin key, que no tiene saldo. Un proveedor sin keys no lleva saldo
+        y aparece solo si tiene consumo sin key. `remaining_usd` = cargado - consumido y puede ser negativo. Hoy ningún proveedor se consulta en vivo: todo
         ítem es `DECLARED_ONLY` y `live_credit` es null. `last_funds_update` es null si nunca se declaró.
+        `period_spent_usd` es lo que gastaron sus keys entre `from` y `to` (por defecto el mes en curso) y
+        `period_without_key_usd` lo que gastó sin key en ese período; el saldo no depende del período.
       operationId: listAiConsumptionProviders
       security: [{gatewayUser: []}, {gatewayService: []}]
-      parameters: [{$ref: '#/components/parameters/IncludeNonAi'}]
+      parameters: [{$ref: '#/components/parameters/ConsumptionFrom'}, {$ref: '#/components/parameters/ConsumptionTo'}, {$ref: '#/components/parameters/IncludeNonAi'}]
       responses:
         '200': {description: Saldo por proveedor, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderBalanceList'}}}}
         '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
@@ -2674,12 +2880,16 @@ paths:
   /admin/consumption/providers/{provider_key}/funds:
     put:
       tags: [AI consumption]
-      summary: Declare the current total funded for a provider
+      summary: Declare the current total funded for a provider (deprecated since 4.19.0)
+      deprecated: true
       description: |-
-        `amount_usd` es el total aportado vigente, no un incremento: la fila más reciente reemplaza a la anterior y el
-        historial se conserva (append-only). Cada carga se audita con autor y motivo. Idempotente por `Idempotency-Key`:
-        misma clave y mismo cuerpo devuelve la respuesta original sin duplicar; misma clave con otro cuerpo, o con la
-        original todavía en curso, responde 409. Un proveedor sin llamadas ni despliegue habilitado responde 404.
+        Deprecado desde la 4.19.0: el saldo se lleva por key (`PUT/POST /admin/consumption/credentials/{credential_id}/funds`).
+        La carga se sigue guardando y auditando, pero el saldo que devuelve es la suma de las keys del proveedor y
+        estas filas por proveedor ya no cambian ningún saldo.
+        `amount_usd` es el total aportado vigente: se conserva append-only el historial de cargas, cada una auditada
+        con autor y motivo. Idempotente por `Idempotency-Key`: misma clave y mismo cuerpo no duplica el movimiento;
+        misma clave con otro cuerpo, o con la original todavía en curso, responde 409. Un proveedor sin llamadas
+        ni despliegue habilitado responde 404.
       operationId: declareAiProviderFunds
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/ProviderKey'}, {$ref: '#/components/parameters/IdempotencyKey'}]
@@ -4974,6 +5184,7 @@ components:
     ChallengeId: {name: challengeId, in: path, required: true, schema: {type: string, format: uuid}}
     OverlayVersionId: {name: versionId, in: path, required: true, schema: {type: string, format: uuid}}
     GoldenSetVersionId: {name: goldenSetVersionId, in: path, required: true, schema: {type: string, format: uuid}}
+    InstitutionalGoldenSetVersionId: {name: versionId, in: path, required: true, schema: {type: string, format: uuid}, description: 'Versión del golden set institucional'}
     BatchId: {name: batchId, in: path, required: true, schema: {type: string, format: uuid}}
     InteractionId: {name: interactionId, in: path, required: true, schema: {type: string, format: uuid}}
     RunId: {name: runId, in: path, required: true, schema: {type: string, format: uuid}}
@@ -6591,7 +6802,8 @@ components:
     DeploymentPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/Deployment'}}}}
     Usage: {type: object, required: [input_tokens, output_tokens, admin_tests, evaluations], properties: {input_tokens: {type: integer, format: int64}, output_tokens: {type: integer, format: int64}, admin_tests: {type: integer, format: int64}, evaluations: {type: integer, format: int64}}}
     InstitutionalProfile: {type: object, required: [golden_set_version_id, rubric_version_id, configured_at], properties: {golden_set_version_id: {type: string, format: uuid}, rubric_version_id: {type: string, format: uuid}, configured_at: {type: string, format: date-time}}}
-    InstitutionalRunDetail: {type: object, required: [run, dimension_errors], properties: {run: {$ref: '#/components/schemas/CalibrationRun'}, dimension_errors: {type: object, additionalProperties: {type: number}}}}
+    InstitutionalRunDetail: {type: object, required: [run, dimension_errors, evaluator_promotion], properties: {run: {$ref: '#/components/schemas/CalibrationRun'}, dimension_errors: {type: object, additionalProperties: {type: number}}, evaluator_promotion: {oneOf: [{$ref: '#/components/schemas/EvaluatorPromotion'}, {type: 'null'}], description: 'Qué pasó con el evaluador al aprobar (4.20.0); se conserva si la corrida aprobada después venció. null si la corrida no aprobó ni dejó rastro'}}}
+    EvaluatorPromotion: {type: object, required: [state, reason_code, at], properties: {state: {type: string, enum: [PROMOTED, ACTIVATED, FAILED, NONE], description: 'PROMOTED: el modelo quedó activo y asignado a EVALUATOR. ACTIVATED: quedó activo y verificado, sin reasignar EVALUATOR (llm.calibrations.promote-evaluator.enabled apagado). FAILED: no se pudo activar o asignar; reason_code dice por qué. NONE: aprobó pero no dejó rastro (anterior a este registro).'}, reason_code: {type: [string, 'null']}, at: {type: [string, 'null'], format: date-time}}}
     StabilityGroup: {type: object, required: [id, state, mae_spread, runs], properties: {id: {type: string, format: uuid}, state: {type: string}, mae_spread: {type: number}, created_at: {type: string, format: date-time}, finished_at: {type: string, format: date-time}, runs: {type: array, items: {$ref: '#/components/schemas/CalibrationRun'}}}}
     StabilityPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/StabilityGroup'}}}}
     ModelDeploymentPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/ModelDeployment'}}}}
@@ -6875,6 +7087,9 @@ components:
         rotated_at: {type: string, format: date-time, nullable: true}
         models: {type: array, items: {$ref: '#/components/schemas/ProviderCredentialModel'}}
         usage: {type: array, items: {$ref: '#/components/schemas/ProviderCredentialUsage'}}
+        funds:
+          oneOf: [{$ref: '#/components/schemas/KeyFunds'}, {type: 'null'}]
+          description: 'Approximate balance of the key (4.19.0); null or absent when it is not computed'
     ProviderCredentialPage:
       type: object
       required: [items]
@@ -7007,21 +7222,46 @@ components:
         credential_id: {type: string, format: uuid}
         model: {$ref: '#/components/schemas/ProviderCredentialModel'}
         functions: {type: array, items: {$ref: '#/components/schemas/CourseModelAssignment'}}
+    KeyFunds:
+      type: object
+      description: 'Approximate balance of a key (4.19.0): funded since its last correction minus the cost of its tokens since then'
+      required: [funded_usd, consumed_usd, remaining_usd, since, last_movement]
+      properties:
+        funded_usd: {type: string, description: 'Last correction plus the top-ups after it, 4 decimals'}
+        consumed_usd: {type: string, description: 'Cost of the tokens of the key since the last correction'}
+        remaining_usd: {type: string, description: 'funded_usd - consumed_usd; negative when overspent'}
+        since: {type: [string, 'null'], format: date-time, description: 'Consumption is counted from here; null if never funded (all consumption counts)'}
+        last_movement:
+          oneOf: [{$ref: '#/components/schemas/KeyFundsMovement'}, {type: 'null'}]
+    KeyFundsMovement:
+      type: object
+      required: [kind, amount_usd, by, at]
+      properties:
+        kind: {type: string, enum: [SET, TOP_UP], description: 'SET = correction, TOP_UP = top-up'}
+        amount_usd: {type: string}
+        by: {type: string, format: uuid}
+        at: {type: string, format: date-time}
     CredentialFundsItem:
       type: object
-      required: [credential_id, provider_key, display_name, funded_usd, consumed_usd, remaining_usd]
+      required: [credential_id, provider_key, display_name, scope, course_cohort_id, funded_usd, consumed_usd, remaining_usd, since, last_movement]
       properties:
         credential_id: {type: string, format: uuid}
         provider_key: {type: string}
         display_name: {type: string}
-        funded_usd: {type: string, description: 'Current total funded, 4 decimals'}
-        consumed_usd: {type: string}
+        scope: {type: string, enum: [GLOBAL, COURSE, USER]}
+        course_cohort_id: {type: [string, 'null'], format: uuid, description: 'Course of a course key; null otherwise'}
+        funded_usd: {type: string, description: 'Last correction plus the top-ups after it, 4 decimals'}
+        consumed_usd: {type: string, description: 'Cost of the tokens of the key since the last correction'}
         remaining_usd: {type: string}
-        last_updated_at: {type: string, format: date-time, nullable: true}
+        since: {type: [string, 'null'], format: date-time}
+        last_movement:
+          oneOf: [{$ref: '#/components/schemas/KeyFundsMovement'}, {type: 'null'}]
+        last_updated_at: {type: string, format: date-time, nullable: true, description: 'Same as last_movement.at; kept for compatibility'}
+        period_spent_usd: {type: string, description: 'What the key spent in the period asked for; only in GET /admin/consumption/credentials (4.19.0)'}
     CredentialFundsPage:
       type: object
-      required: [items]
-      properties: {items: {type: array, items: {$ref: '#/components/schemas/CredentialFundsItem'}}}
+      required: [period, items]
+      properties: {period: {$ref: '#/components/schemas/ConsumptionPeriod'}, items: {type: array, items: {$ref: '#/components/schemas/CredentialFundsItem'}}}
     CourseModelAssignmentPage:
       type: object
       required: [items]
@@ -7272,15 +7512,32 @@ components:
         reference_answer: { type: string, maxLength: 2000, description: Respuesta modelo (criterion.rubric del ítem). Refuerza la referencia; no la reemplaza. }
         origin: { $ref: '#/components/schemas/OpenAnswerOrigin' }
         tolerance: { $ref: '#/components/schemas/OpenAnswerTolerance' }
-        grading_instructions: { type: string, maxLength: 4000, description: "Rúbrica o instrucción del docente (criterion.grading_instructions del ítem), de la versión de la pregunta que vio el alumno. Solo la usa el camino con IA. Sin ella se usa la rúbrica predefinida por defecto. Es criterio del docente, nunca llega al alumno." }
+        grading_instructions: { type: string, maxLength: 4000, description: "Rúbrica o instrucción del docente (criterion.grading_instructions del ítem), de la versión de la pregunta que vio el alumno. Solo la usa el camino con IA. Sin ella se usa la rúbrica predefinida por defecto (`general-criteria` de GET /v1/open-answer-rubrics). Es criterio del docente, nunca llega al alumno." }
         rubric_ref: { $ref: '#/components/schemas/OpenAnswerRubricRef' }
     OpenAnswerRubricRef:
       type: object
-      description: Rúbrica predefinida de la que salió grading_instructions. Solo informativa; el texto viaja siempre en grading_instructions, y un rubric_ref sin grading_instructions es 400.
+      description: Rúbrica predefinida de la que salió grading_instructions (id y version de GET /v1/open-answer-rubrics). Solo informativa, no se valida contra el catálogo; el texto viaja siempre en grading_instructions, y un rubric_ref sin grading_instructions es 400.
       required: [id, version]
       properties:
         id: { type: string, minLength: 1, maxLength: 100 }
         version: { type: integer, minimum: 1 }
+    OpenAnswerRubricCatalog:
+      type: object
+      description: Catálogo vigente de rúbricas predefinidas del corrector.
+      required: [rubrics]
+      properties:
+        rubrics: { type: array, items: { $ref: '#/components/schemas/OpenAnswerPredefinedRubric' }, description: En el orden en que se muestran. }
+    OpenAnswerPredefinedRubric:
+      type: object
+      description: Versión vigente de una rúbrica predefinida. Cambiar el texto es una versión nueva; un id nunca se reutiliza.
+      required: [id, version, title, description, grading_instructions, default]
+      properties:
+        id: { type: string, minLength: 1, maxLength: 100, pattern: '^[a-z0-9]+(-[a-z0-9]+)*$', description: Identificador estable en inglés; es el id de rubric_ref. }
+        version: { type: integer, minimum: 1, description: Versión vigente; es la version de rubric_ref. }
+        title: { type: string, description: Nombre que ve el docente. }
+        description: { type: string, description: Cuándo conviene usarla. }
+        grading_instructions: { type: string, minLength: 1, maxLength: 4000, description: Texto que se copia a criterion.grading_instructions. Es criterio del docente, nunca llega al alumno. }
+        default: { type: boolean, description: Es la que usa el corrector cuando la pregunta no trae grading_instructions. Exactamente una. }
     OpenAnswerOrigin:
       type: object
       description: Pregunta del generador de la que salió el ítem (HU84 de Tema 04). Solo para ítems importados del generador.
@@ -7934,7 +8191,7 @@ components:
         estimated: {type: boolean, const: true}
     ProviderBalance:
       type: object
-      required: [provider_key, display_name, funded_usd, consumed_usd, remaining_usd, live_status, live_credit, last_funds_update]
+      required: [provider_key, display_name, funded_usd, consumed_usd, remaining_usd, live_status, live_credit, last_funds_update, keys, without_key_usd]
       properties:
         provider_key: {type: string}
         display_name: {type: string, description: 'Nombre configurado; si no hay, la propia clave'}
@@ -7948,10 +8205,14 @@ components:
         last_funds_update:
           type: [object, 'null']
           properties: {by: {type: string, format: uuid}, at: {type: string, format: date-time}}
+        keys: {type: integer, minimum: 0, description: 'Global and course keys summed (4.19.0)'}
+        without_key_usd: {$ref: '#/components/schemas/UsdAmount', description: 'Consumption recorded without a key; it has no balance (4.19.0)'}
+        period_spent_usd: {$ref: '#/components/schemas/UsdAmount', description: 'What its keys spent in the period asked for; only in GET /admin/consumption/providers (4.19.0)'}
+        period_without_key_usd: {$ref: '#/components/schemas/UsdAmount', description: 'What it spent without a key in that period; only in the GET (4.19.0)'}
     ProviderBalanceList:
       type: object
-      required: [estimated, items]
-      properties: {estimated: {type: boolean, const: true}, items: {type: array, items: {$ref: '#/components/schemas/ProviderBalance'}}}
+      required: [estimated, period, items]
+      properties: {estimated: {type: boolean, const: true}, period: {$ref: '#/components/schemas/ConsumptionPeriod'}, items: {type: array, items: {$ref: '#/components/schemas/ProviderBalance'}}}
     ProviderFundsInput:
       type: object
       required: [amount_usd, reason]

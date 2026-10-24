@@ -425,6 +425,10 @@ llm:
     # el curso. Las secciones se leen de Cursos (scopes course.sections.read y
     # course.restrictions.read) y se guardan este tiempo; sin Cursos solo cita material sin sección.
     public-sections-cache-ttl-seconds: ${LLM_AGENT_PUBLIC_SECTIONS_CACHE_TTL_SECONDS:60}
+    # false = cita todo el material del curso, como el tutor, sin mirar secciones: salida temporal
+    # mientras Identity no otorgue course.sections.read y course.restrictions.read (hoy Users los
+    # rechaza y, cerrado, el agente no cita nada). Con los scopes otorgados volver a true.
+    public-material-filter: ${LLM_AGENT_PUBLIC_MATERIAL_FILTER:true}
     # Completa la sección del material indexado antes de V180 (scope course.activities.read).
     # Apagado hasta que Cursos otorgue los scopes: sin ellos solo genera 403 cada corrida.
     section-backfill:

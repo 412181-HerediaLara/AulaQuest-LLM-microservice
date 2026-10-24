@@ -130,18 +130,27 @@ Sirve para que chat-service pruebe la conexión real entre microservicios (chat 
 `llm-service` desplegado) contra `POST /api/llm/moderation/v1/decisions` **sin gastar cuota de Groq ni
 de OpenAI** (el safeguard gratis sostiene ~2 pedidos por minuto). Con el perfil, el moderador contesta
 con las **respuestas reales ya grabadas** de los 160 casos del corpus. Todo lo demás es el de
-producción: ruteo `PRIORITY`, umbrales de severidad, idempotencia, outbox, auth y headers del Gateway. Ningún adaptador HTTP, compose ni config del servidor cambia.
+producción: ruteo `PRIORITY`, umbrales de severidad, idempotencia, outbox, auth y headers del Gateway. Ningún adaptador HTTP ni config del servicio cambia.
 
-**Prender** (en el servidor): en el `.env` junto al compose, `SPRING_PROFILES_ACTIVE=default,moderacion-fake`
-(si ya hay otro perfil, agregar `,moderacion-fake`) y recrear solo `llm-service`:
+**Prender** (en el servidor compartido): `compose.server.yaml` fija `SPRING_PROFILES_ACTIVE=prod` y
+ya no lo lee del `.env`; el perfil se agrega con el overlay versionado, que sólo suma
+`moderacion-fake` y no habilita `dev`/`test`:
 
 ```bash
-docker compose -f compose.server.yaml up -d
-# mesh: el nombre de proyecto importa
-docker compose -p llm-service -f compose.mesh.yaml up -d --build
+docker compose -f compose.server.yaml -f compose.server.moderacion-fake.yaml up -d --no-deps llm-service
 ```
 
-**Apagar:** sacar `moderacion-fake` del `.env` y repetir el comando. El perfil se lee **al arrancar**
+En el laboratorio local (`compose.yaml` o `compose.mesh.yaml`) se sigue usando
+`SPRING_PROFILES_ACTIVE` desde el `.env`; el mesh es laboratorio, no el compose del servidor
+compartido.
+
+**Apagar:** recrear `llm-service` sin el overlay, para volver a `prod`:
+
+```bash
+docker compose -f compose.server.yaml up -d --no-deps llm-service
+```
+
+El perfil se lee **al arrancar**
 (no por mensaje), así que recrear el contenedor corta `llm-service` unos segundos para todo lo que
 atiende (moderador, tutor, evaluador): avisar a quien esté probando. Chat manda siempre lo mismo; el
 interruptor no viaja en el request.
