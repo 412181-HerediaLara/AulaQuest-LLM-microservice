@@ -290,12 +290,10 @@ public class ModelInvocationService {
     if (function == ModelFunction.TUTOR && tutorRouting.isPresent()) {
       return invokeTutor(systemPrompt, userPrompt, timeout, expectedScoreKeys, actor);
     }
-    if (function == ModelFunction.MODERATOR) {
-      var personal = personalFunction.attempt(PersonalKeyUse.MODERATOR,
-          candidate -> invokePersonal(function, candidate, systemPrompt, userPrompt, timeout, expectedScoreKeys));
-      if (personal.isPresent()) {
-        return personal.get();
-      }
+    var personal = personalUse(function).flatMap(use -> personalFunction.attempt(use,
+        candidate -> invokePersonal(function, candidate, systemPrompt, userPrompt, timeout, expectedScoreKeys)));
+    if (personal.isPresent()) {
+      return personal.get();
     }
     TutorOperation operation = startOperation(function, timeout);
     var config = requireEnabledConfig(function);
@@ -367,6 +365,16 @@ public class ModelInvocationService {
         ? executor.runTutor(spec, operation,
             observation -> recordTutorFailure(deployment, observation))
         : executor.run(spec);
+  }
+
+  // Funciones que pasan por acá y admiten key personal: el clasificador del
+  // tutor y el generador de prácticos. El tutor y el agente tienen su cadena.
+  private static Optional<PersonalKeyUse> personalUse(ModelFunction function) {
+    return switch (function) {
+      case MODERATOR -> Optional.of(PersonalKeyUse.MODERATOR);
+      case AUTHORING -> Optional.of(PersonalKeyUse.AUTHORING);
+      default -> Optional.empty();
+    };
   }
 
   // Una función que no es el tutor, con el modelo y la key personal de un

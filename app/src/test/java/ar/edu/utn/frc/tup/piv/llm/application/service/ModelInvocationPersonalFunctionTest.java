@@ -33,8 +33,9 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-/** El clasificador del tutor prueba primero la key que activó un docente y, si falla, sigue con la del sistema. */
-class ModelInvocationPersonalClassifierTest {
+/** El clasificador del tutor y el generador de prácticos prueban primero la key que activó un docente y, si falla,
+ * siguen con la del sistema. */
+class ModelInvocationPersonalFunctionTest {
   private static final UUID COURSE = UUID.randomUUID();
   private static final String PERSONAL_MODEL = "teacher-classifier";
   private static final String SYSTEM_MODEL = "platform-classifier";
@@ -97,6 +98,24 @@ class ModelInvocationPersonalClassifierTest {
   }
 
   @Test
+  void thePracticalGeneratorUsesTheActivatedKeyAndFallsBackToTheSystemModel() {
+    var authoringModel = new ModelDeploymentSummary(UUID.randomUUID(), "openai-compatible", SYSTEM_MODEL, "1", "ENABLED");
+    when(configs.findConfiguration(ModelFunction.AUTHORING))
+        .thenReturn(Optional.of(new FunctionModelConfiguration(authoringModel.id(), true)));
+    when(deployments.byId(authoringModel.id())).thenReturn(Optional.of(authoringModel));
+    when(personalKeys.resolve(eq(PersonalKeyUse.AUTHORING), any())).thenReturn(Optional.of(personal));
+    when(adapter.invoke(callFor(PERSONAL_MODEL))).thenReturn(authoringAnswer())
+        .thenThrow(new InvalidModelResponseException("vacía"));
+    when(adapter.invoke(callFor(SYSTEM_MODEL))).thenReturn(authoringAnswer());
+
+    assertThat(authoring().text()).isEqualTo("{\"files\":[]}");
+    verify(adapter, never()).invoke(callFor(SYSTEM_MODEL));
+    assertThat(authoring().text()).isEqualTo("{\"files\":[]}");
+    verify(adapter).invoke(callFor(SYSTEM_MODEL));
+    verify(personalKeys, never()).resolve(eq(PersonalKeyUse.MODERATOR), any());
+  }
+
+  @Test
   void onlyTheTutorAndTheClassifierHaveAPersonalKeyStageInTheEconomicGate() {
     for (ModelFunction function : new ModelFunction[] {ModelFunction.EMBEDDING, ModelFunction.EVALUATOR,
         ModelFunction.AGENT, ModelFunction.GENERATOR}) {
@@ -108,6 +127,15 @@ class ModelInvocationPersonalClassifierTest {
   private ModelInvocationResult classify() {
     return AiCallScope.with(tutorCall(),
         () -> service.invoke(ModelFunction.MODERATOR, "clasificá", "mensaje", Duration.ofSeconds(1)));
+  }
+
+  private ModelInvocationResult authoring() {
+    return AiCallScope.with(new AiCallAttribution(AiCallDomain.AUTHORING, COURSE, UUID.randomUUID()),
+        () -> service.invoke(ModelFunction.AUTHORING, "sistema", "pedido", Duration.ofSeconds(1)));
+  }
+
+  private static ModelInvocationResult authoringAnswer() {
+    return new ModelInvocationResult("{\"files\":[]}", "fake", "model");
   }
 
   private static AiCallAttribution tutorCall() {
