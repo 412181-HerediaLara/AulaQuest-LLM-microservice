@@ -1016,7 +1016,7 @@ paths:
     get:
       tags: [AI consumption]
       summary: Approximate balance of each global and course key (task 10131)
-      description: 'Funds are kept per key. Since 4.17.0 consumption is the cost of the tokens of the calls of the key (ai_call_log.credential_id) since its last correction, and course keys are listed too; personal keys are not. Each item also carries period_spent_usd, what the key spent between from and to (the current month by default), priced the same way; the balance does not depend on the period. ADMIN only.'
+      description: 'Funds are kept per key. Since 4.18.0 consumption is the cost of the tokens of the calls of the key (ai_call_log.credential_id) since its last correction, and course keys are listed too; personal keys are not. Each item also carries period_spent_usd, what the key spent between from and to (the current month by default), priced the same way; the balance does not depend on the period. ADMIN only.'
       operationId: listAiCredentialFunds
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/ConsumptionFrom'}, {$ref: '#/components/parameters/ConsumptionTo'}, {name: include_non_ai, in: query, required: false, schema: {type: string, enum: ['true', 'false']}}]
@@ -2684,7 +2684,7 @@ paths:
       tags: [AI consumption]
       summary: Approximate balance per provider, as the sum of its keys
       description: |-
-        Desde la 4.17.0 cada ítem suma sus keys globales y de curso activas (`keys`): `funded_usd` es lo cargado y
+        Desde la 4.18.0 cada ítem suma sus keys globales y de curso activas (`keys`): `funded_usd` es lo cargado y
         `consumed_usd` el costo de los tokens de esas keys desde su última corrección; respeta `include_non_ai`.
         `without_key_usd` es el consumo registrado sin key, que no tiene saldo. Un proveedor sin keys no lleva saldo
         y aparece solo si tiene consumo sin key. `remaining_usd` = cargado - consumido y puede ser negativo. Hoy ningún proveedor se consulta en vivo: todo
@@ -6910,7 +6910,7 @@ components:
         usage: {type: array, items: {$ref: '#/components/schemas/ProviderCredentialUsage'}}
         funds:
           oneOf: [{$ref: '#/components/schemas/KeyFunds'}, {type: 'null'}]
-          description: 'Approximate balance of the key (4.17.0); null or absent when it is not computed'
+          description: 'Approximate balance of the key (4.18.0); null or absent when it is not computed'
     ProviderCredentialPage:
       type: object
       required: [items]
@@ -7043,7 +7043,7 @@ components:
         functions: {type: array, items: {$ref: '#/components/schemas/CourseModelAssignment'}}
     KeyFunds:
       type: object
-      description: 'Approximate balance of a key (4.17.0): funded since its last correction minus the cost of its tokens since then'
+      description: 'Approximate balance of a key (4.18.0): funded since its last correction minus the cost of its tokens since then'
       required: [funded_usd, consumed_usd, remaining_usd, since, last_movement]
       properties:
         funded_usd: {type: string, description: 'Last correction plus the top-ups after it, 4 decimals'}
@@ -7076,7 +7076,7 @@ components:
         last_movement:
           oneOf: [{$ref: '#/components/schemas/KeyFundsMovement'}, {type: 'null'}]
         last_updated_at: {type: string, format: date-time, nullable: true, description: 'Same as last_movement.at; kept for compatibility'}
-        period_spent_usd: {type: string, description: 'What the key spent in the period asked for; only in GET /admin/consumption/credentials (4.17.0)'}
+        period_spent_usd: {type: string, description: 'What the key spent in the period asked for; only in GET /admin/consumption/credentials (4.18.0)'}
     CredentialFundsPage:
       type: object
       required: [period, items]
@@ -8007,10 +8007,10 @@ components:
         last_funds_update:
           type: [object, 'null']
           properties: {by: {type: string, format: uuid}, at: {type: string, format: date-time}}
-        keys: {type: integer, minimum: 0, description: 'Global and course keys summed (4.17.0)'}
-        without_key_usd: {$ref: '#/components/schemas/UsdAmount', description: 'Consumption recorded without a key; it has no balance (4.17.0)'}
-        period_spent_usd: {$ref: '#/components/schemas/UsdAmount', description: 'What its keys spent in the period asked for; only in GET /admin/consumption/providers (4.17.0)'}
-        period_without_key_usd: {$ref: '#/components/schemas/UsdAmount', description: 'What it spent without a key in that period; only in the GET (4.17.0)'}
+        keys: {type: integer, minimum: 0, description: 'Global and course keys summed (4.18.0)'}
+        without_key_usd: {$ref: '#/components/schemas/UsdAmount', description: 'Consumption recorded without a key; it has no balance (4.18.0)'}
+        period_spent_usd: {$ref: '#/components/schemas/UsdAmount', description: 'What its keys spent in the period asked for; only in GET /admin/consumption/providers (4.18.0)'}
+        period_without_key_usd: {$ref: '#/components/schemas/UsdAmount', description: 'What it spent without a key in that period; only in the GET (4.18.0)'}
     ProviderBalanceList:
       type: object
       required: [estimated, period, items]
