@@ -16,6 +16,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -60,8 +61,32 @@ public final class ModelAssignmentController {
   @GetMapping("/{function}")
   public Assignment get(@PathVariable String function) {
     authorize();
-    var chain = assignments.load(parse(function));
-    return new Assignment(chain.map(value -> value.candidates().getFirst().deployment().id()).orElse(null));
+    ModelFunction parsed = parse(function);
+    var chain = assignments.load(parsed);
+    String inheritedFrom = null;
+    if (chain.isEmpty() && parsed == ModelFunction.AGENT) {
+      chain = assignments.load(ModelFunction.TUTOR);
+      inheritedFrom = chain.isPresent() ? ModelFunction.TUTOR.name() : null;
+    }
+    return new Assignment(
+        chain.map(value -> value.candidates().getFirst().deployment().id()).orElse(null),
+        inheritedFrom);
+  }
+
+  /** @param function nombre de la función a resetear.
+   * @return la asignación efectiva después de borrar el override global.
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException si
+   *     la función no admite volver a heredar */
+  @DeleteMapping("/{function}")
+  public Assignment delete(@PathVariable String function) {
+    var parsed = parse(function);
+    if (parsed != ModelFunction.AGENT) {
+      throw LlmErrorCode.LLM_FUNCTION_NOT_CUSTOMIZABLE.exception(
+          "Solo el agente se puede volver a heredar del Tutor", Map.of("function", parsed.name()));
+    }
+    authorize();
+    assignments.resetGlobal(parsed);
+    return get(function);
   }
 
   /** @param function nombre de la función a asignar.
@@ -123,9 +148,9 @@ public final class ModelAssignmentController {
   }
 
   private static ModelFunction withCandidates(ModelFunction function) {
-    if (function != ModelFunction.TUTOR && function != ModelFunction.SOCIAL_MODERATION) {
+    if (!function.supportsBackups()) {
       throw LlmErrorCode.LLM_CHAIN_FUNCTION_NOT_SUPPORTED.exception(
-          "La cadena de candidatos solo está disponible para TUTOR y SOCIAL_MODERATION",
+          "La cadena de candidatos no está disponible para esta función",
           Map.of("function", function.name()));
     }
     return function;
@@ -141,7 +166,14 @@ public final class ModelAssignmentController {
   }
 
   @JsonInclude(JsonInclude.Include.ALWAYS)
-  public record Assignment(@JsonProperty("model_deployment_id") UUID modelDeploymentId) { }
+  public record Assignment(@JsonProperty("model_deployment_id") UUID modelDeploymentId,
+                           @JsonProperty("inherited_from") String inheritedFrom) {
+    /** Compatibilidad: sin herencia declarada.
+     * @param modelDeploymentIdParam deployment asignado */
+    public Assignment(UUID modelDeploymentIdParam) {
+      this(modelDeploymentIdParam, null);
+    }
+  }
 
   public record BackupEntry(
       @NotNull @JsonProperty("model_deployment_id") UUID modelDeploymentId,

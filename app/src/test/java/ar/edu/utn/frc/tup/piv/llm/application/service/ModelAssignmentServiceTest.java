@@ -131,7 +131,7 @@ class ModelAssignmentServiceTest {
 
     assertThatThrownBy(() -> fixture.service().replaceCandidates(
             ModelFunction.EVALUATOR, UUID.randomUUID(), List.of(), actor()))
-        .hasMessage("La cadena de candidatos solo está disponible para TUTOR y SOCIAL_MODERATION")
+        .hasMessage("La función no admite cadena de candidatos")
         .satisfies(error -> assertCoded(error, "LLM_CHAIN_FUNCTION_NOT_SUPPORTED",
             HttpStatus.UNPROCESSABLE_ENTITY, Map.of("function", "EVALUATOR")));
     verifyNoInteractions(fixture.candidates());
@@ -146,13 +146,13 @@ class ModelAssignmentServiceTest {
 
     assertThatThrownBy(() -> fixture.service().replaceCandidates(
             ModelFunction.TUTOR, UUID.randomUUID(), null, actor()))
-        .hasMessage("La cadena debe tener entre uno y tres candidatos")
+        .hasMessage("La cadena admite hasta 2 respaldos")
         .satisfies(error -> assertCoded(error, "LLM_CHAIN_SIZE_INVALID",
-            HttpStatus.UNPROCESSABLE_ENTITY, Map.of("min", 1, "max", 3)));
+            HttpStatus.UNPROCESSABLE_ENTITY, Map.of("min", 1, "max", 2)));
     assertThatThrownBy(() -> fixture.service().replaceCandidates(
             ModelFunction.TUTOR, UUID.randomUUID(), tooMany, actor()))
         .satisfies(error -> assertCoded(error, "LLM_CHAIN_SIZE_INVALID",
-            HttpStatus.UNPROCESSABLE_ENTITY, Map.of("min", 1, "max", 3)));
+            HttpStatus.UNPROCESSABLE_ENTITY, Map.of("min", 1, "max", 2)));
     verifyNoInteractions(fixture.candidates());
   }
 
@@ -335,9 +335,9 @@ class ModelAssignmentServiceTest {
     assertThatThrownBy(() -> fixture.service().replaceCandidates(ModelFunction.SOCIAL_MODERATION,
             UUID.randomUUID(), List.of(new ModelAssignmentService.Backup(UUID.randomUUID(), 1),
                 new ModelAssignmentService.Backup(UUID.randomUUID(), 2)), actor()))
-        .hasMessage("La moderación social admite un principal y un respaldo")
+        .hasMessage("La cadena admite hasta 1 respaldos")
         .satisfies(error -> assertCoded(error, "LLM_CHAIN_SIZE_INVALID",
-            HttpStatus.UNPROCESSABLE_ENTITY, Map.of("min", 1, "max", 2)));
+            HttpStatus.UNPROCESSABLE_ENTITY, Map.of("min", 1, "max", 1)));
     verifyNoInteractions(fixture.candidates());
   }
 
@@ -416,7 +416,7 @@ class ModelAssignmentServiceTest {
 
     assertThatThrownBy(() -> fixture.service().replaceCandidates(
             ModelFunction.EVALUATOR, UUID.randomUUID(), List.of(), actor()))
-        .hasMessageContaining("solo está disponible para TUTOR y SOCIAL_MODERATION")
+        .hasMessageContaining("no admite cadena de candidatos")
         .satisfies(error -> assertCoded(error, "LLM_CHAIN_FUNCTION_NOT_SUPPORTED",
             HttpStatus.UNPROCESSABLE_ENTITY, Map.of("function", "EVALUATOR")));
   }

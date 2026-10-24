@@ -87,6 +87,8 @@ public class AgentMentionService {
   private final PublicMaterialService publicMaterial;
   /** Invocación al modelo, pasando siempre por el AI Gateway (M1). */
   private final ModelInvocationService modelInvocationService;
+  /** Resolución de la función del agente; por defecto hereda del Tutor. */
+  private AgentModelSelection agentModelSelection = course -> ModelFunction.TUTOR;
   /** Moderación previa síncrona de la respuesta generada. */
   private final ModerationDecisionUseCase moderationDecisionUseCase;
   /** Control de cuotas diarias por alumno y función. */
@@ -207,6 +209,15 @@ public class AgentMentionService {
     this.mentionLog = usageTracking.mentionLog();
     this.execution = new MentionExecution(usageTracking);
     this.modelTimeout = Duration.ofMillis(modelTimeoutMs);
+  }
+
+  /** Inyecta la resolución real; los fixtures sin ella heredan del Tutor.
+   * @param selectionParam resolución del modelo del agente */
+  @Autowired(required = false)
+  public void setAgentModelSelection(AgentModelSelection selectionParam) {
+    if (selectionParam != null) {
+      this.agentModelSelection = selectionParam;
+    }
   }
 
   /** @param ragQueryServiceParam recuperación de contexto RAG aislada
@@ -346,13 +357,14 @@ public class AgentMentionService {
     String systemPrompt = AgentPromptBuilder.SYSTEM_PROMPT;
     String userPrompt =
         AgentPromptBuilder.userPrompt(citations, request.context().background(), request.text());
+    ModelFunction modelFunction = agentModelSelection.functionFor(request.cohortUuid());
     var modelResult =
         AiCallScope.with(
             AiCallAttribution.lenient(
                 AiCallDomain.AGENT, request.cohortId(), request.studentId()),
             () ->
                 modelInvocationService.invokeWithActor(
-                    ModelFunction.TUTOR, systemPrompt, userPrompt, modelTimeout, actor));
+                    modelFunction, systemPrompt, userPrompt, modelTimeout, actor));
     String generatedReply = modelResult != null ? modelResult.text() : "";
 
     // 7. Sanitización de auto-mención (LLM-S18-H02 · CA3 / T2) y largo de la

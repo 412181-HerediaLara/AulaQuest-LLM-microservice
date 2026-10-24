@@ -54,7 +54,7 @@ class ModelAssignmentControllerCoverageTest {
   void candidatesRejectsKnownNonTutorBeforeReadingDatabase() {
     authenticate();
     assertThatThrownBy(() -> controller(mock(ModelAssignmentService.class)).candidates("evaluator"))
-        .isInstanceOf(CodedException.class).hasMessageContaining("solo está disponible para TUTOR")
+        .isInstanceOf(CodedException.class).hasMessageContaining("no está disponible para esta función")
         .satisfies(error -> assertCoded(error, "LLM_CHAIN_FUNCTION_NOT_SUPPORTED",
             HttpStatus.UNPROCESSABLE_ENTITY, Map.of("function", "EVALUATOR")));
   }
@@ -311,7 +311,7 @@ class ModelAssignmentControllerCoverageTest {
         .containsEntry("code", "VALIDATION_INVALID_VALUE");
     assertThat(coded.errors().getFirst().get("params")).isEqualTo(Map.of("allowed",
         List.of("TUTOR", "EVALUATOR", "MODERATOR", "GENERATOR", "AUTHORING", "EMBEDDING", "SOCIAL_MODERATION",
-            "OPEN_ANSWER_GRADER", "PRACTICAL_GRADER")));
+            "OPEN_ANSWER_GRADER", "PRACTICAL_GRADER", "AGENT")));
   }
 
   private static UUID authenticateUser(Set<String> roles) {
