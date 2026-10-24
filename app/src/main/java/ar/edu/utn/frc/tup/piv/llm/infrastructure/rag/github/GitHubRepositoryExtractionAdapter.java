@@ -69,10 +69,6 @@ public final class GitHubRepositoryExtractionAdapter implements RepositoryExtrac
     String license = repo.path("license").path("spdx_id").asText(null);
     String commit = client.resolveCommit(resolved);
     JsonNode tree = client.tree(resolved, commit);
-    if (tree.path("truncated").asBoolean(false)) {
-      throw new RepositoryExtractionException(resolved.owner() + "/" + resolved.repo(),
-          UNPROCESSABLE_ENTITY);
-    }
     List<RepositoryFile> manifest = new ArrayList<>();
     List<RepositoryFileSelector.Candidate> selected =
         new RepositoryFileSelector(limits, indexSourceCode).select(tree, resolved, manifest);

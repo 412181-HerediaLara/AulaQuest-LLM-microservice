@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.infrastructure.rag.github;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -149,7 +150,31 @@ class GitHubRepositoryExtractionAdapterTest {
   }
 
   @Test
-  void rejectsATruncatedTree() {
+  void completesATruncatedTreeWithItsSubtrees() {
+    String treePath = "/repos/utn-frc/apuntes/git/trees/" + SHA;
+    wireMock.stubFor(get(urlEqualTo(treePath + "?recursive=1"))
+        .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
+            .withBody("{\"sha\":\"" + SHA + "\",\"truncated\":true,\"tree\":[]}")));
+    wireMock.stubFor(get(urlEqualTo(treePath))
+        .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
+            .withBody("{\"sha\":\"" + SHA + "\",\"truncated\":false,\"tree\":["
+                + "{\"type\":\"tree\",\"path\":\"docs\",\"sha\":\"t1\"}]}")));
+    wireMock.stubFor(get(urlPathEqualTo("/repos/utn-frc/apuntes/git/trees/t1"))
+        .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
+            .withBody("{\"sha\":\"t1\",\"truncated\":false,\"tree\":["
+                + "{\"type\":\"blob\",\"path\":\"docs/02-arquitectura/01-intro.md\","
+                + "\"sha\":\"b1\",\"size\":10}]}")));
+    stubContent("docs/02-arquitectura/01-intro.md", "# Arquitectura\n\nContenido.");
+
+    RepositorySnapshot snapshot = adapter.extract(
+        "https://github.com/utn-frc/apuntes", "main", "docs/02-arquitectura",
+        RepositoryLimits.DEFAULTS);
+
+    assertThat(snapshot.pages()).isNotEmpty();
+  }
+
+  @Test
+  void failsWhenATruncatedTreeCannotBeCompleted() {
     stubTree("""
         {"sha":"%s","truncated":true,"tree":[]}
         """.formatted(SHA));
@@ -158,7 +183,7 @@ class GitHubRepositoryExtractionAdapterTest {
         "https://github.com/utn-frc/apuntes", "main", "", RepositoryLimits.DEFAULTS))
         .isInstanceOf(RepositoryExtractionException.class)
         .satisfies(error -> assertThat(((RepositoryExtractionException) error).httpStatus())
-            .isEqualTo(422));
+            .isEqualTo(404));
   }
 
   private static void stubRepo() {

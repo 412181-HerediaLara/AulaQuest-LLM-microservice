@@ -3,6 +3,8 @@ package ar.edu.utn.frc.tup.piv.llm.infrastructure.rag.github;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryExtractionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryRef;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.net.URI;
@@ -11,7 +13,9 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.Base64;
+import java.util.Deque;
 
 /** Cliente HTTP mínimo de la API REST de GitHub. Aísla status, token y JSON. */
 final class GitHubApiClient {
@@ -42,6 +46,9 @@ final class GitHubApiClient {
 
   /** Header con la espera sugerida por el proveedor. */
   private static final String RETRY_AFTER = "retry-after";
+
+  /** Tope de subárboles que se recorren cuando el árbol recursivo viene truncado. */
+  private static final int MAX_TREE_REQUESTS = 1_000;
 
   /** Cliente HTTP sin estado compartido. */
   private final HttpClient http;
@@ -81,10 +88,50 @@ final class GitHubApiClient {
 
   /** @param ref repositorio
    * @param commit revisión resuelta
-   * @return el árbol recursivo de Git */
+   * @return el árbol completo de Git; si el recursivo viene truncado, lo arma
+   *     recorriendo los subárboles */
   JsonNode tree(RepositoryRef ref, String commit) {
-    return get(REPOS_PATH + ref.owner() + "/" + ref.repo() + "/git/trees/" + commit
+    JsonNode tree = get(REPOS_PATH + ref.owner() + "/" + ref.repo() + "/git/trees/" + commit
         + "?recursive=1");
+    return tree.path("truncated").asBoolean(false) ? completeTree(ref, commit) : tree;
+  }
+
+  /** @param ref repositorio
+   * @param commit revisión resuelta
+   * @return el árbol aplanado con todos los blobs */
+  private JsonNode completeTree(RepositoryRef ref, String commit) {
+    JsonNode root = get(REPOS_PATH + ref.owner() + "/" + ref.repo() + "/git/trees/" + commit);
+    ArrayNode blobs = json.createArrayNode();
+    Deque<String> pending = new ArrayDeque<>();
+    collect(root, blobs, pending);
+    int requests = 0;
+    while (!pending.isEmpty()) {
+      if (++requests > MAX_TREE_REQUESTS) {
+        throw new RepositoryExtractionException(ref.owner() + "/" + ref.repo(),
+            UNPROCESSABLE_ENTITY);
+      }
+      JsonNode subtree = get(
+          REPOS_PATH + ref.owner() + "/" + ref.repo() + "/git/trees/" + pending.pop());
+      collect(subtree, blobs, pending);
+    }
+    ObjectNode complete = json.createObjectNode();
+    complete.put("truncated", false);
+    complete.set("tree", blobs);
+    return complete;
+  }
+
+  /** @param tree nodo de árbol
+   * @param blobs acumulador de blobs
+   * @param pending subárboles pendientes */
+  private static void collect(JsonNode tree, ArrayNode blobs, Deque<String> pending) {
+    for (JsonNode node : tree.path("tree")) {
+      String type = node.path("type").asText();
+      if ("blob".equals(type)) {
+        blobs.add(node);
+      } else if ("tree".equals(type)) {
+        pending.add(node.path("sha").asText());
+      }
+    }
   }
 
   /** @param ref repositorio
