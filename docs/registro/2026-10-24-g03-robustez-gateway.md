@@ -3,8 +3,8 @@
 ## Alcance y base
 
 - Base de implementación: `0a5f8a36249b874abbaf4549dd305f2ba4ad18ae`.
-- Base integrada antes del gate final: `5231e64ab` (`develop`, incluidas #301,
-  #302, #294, #292, #305 y #303).
+- Base integrada antes del gate final: `f2d2aaf46` (`develop`, incluidas #301,
+  #302, #294, #292, #305, #303 y #306).
 - Rama: `feature/s03/llm-s03-h7903-robustez-flujos-gateway`.
 - Worktree independiente; no se reutiliza el de Créditos (#286).
 - Plan aprobado: fronteras transaccionales, claims/fencing, outbox, selección por cohorte,
@@ -38,6 +38,8 @@ su ejecución; una integración local con proveedor simulado no es una E2E inter
 - #303: entorno y E2E del servidor; se integran sus cambios sin ejecutar su suite
   contra el entorno compartido.
 - #305: reversión de favoritos de skills; se conserva íntegra, sin modificarla.
+- #306: reaplicación de favoritos de skills y sus IT; se integra sin alterar el
+  código de esa funcionalidad.
 
 ## Taiga
 
