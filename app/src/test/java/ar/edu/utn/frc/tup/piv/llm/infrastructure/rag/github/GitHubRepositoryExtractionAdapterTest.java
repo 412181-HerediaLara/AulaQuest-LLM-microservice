@@ -45,9 +45,9 @@ class GitHubRepositoryExtractionAdapterTest {
   @BeforeEach
   void setUp() {
     wireMock.resetAll();
-    RepositoryProperties properties = new RepositoryProperties(
-        wireMock.baseUrl(), "", 200, 10_000_000, 5_000_000, 10, false,
-        Duration.ofSeconds(5));
+    RepositoryProperties properties = new RepositoryProperties();
+    properties.setApiBaseUrl(wireMock.baseUrl());
+    properties.setTimeout(Duration.ofSeconds(5));
     adapter = new GitHubRepositoryExtractionAdapter(
         properties, new MarkdownExtractionAdapter(), mock(DocumentExtractionPort.class),
         new ObjectMapper());
