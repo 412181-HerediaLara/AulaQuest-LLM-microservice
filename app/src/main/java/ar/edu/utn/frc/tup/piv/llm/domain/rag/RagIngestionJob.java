@@ -56,46 +56,6 @@ public record RagIngestionJob(Identity identity, Source source, Progress progres
           null, null, null, null, null, null, null, null, null, null, null, null);
     }
 
-    /** Compatibilidad con los orígenes sin revisión resuelta.
-     * @param contentIdArg identidad del material
-     * @param sourceTypeArg tipo de origen
-     * @param urlArg fuente a descargar
-     * @param transcriptUrlArg transcripción de Cursos, o {@code null}
-     * @param versionArg versión del material
-     * @param correlationArg trazabilidad del trabajo
-     * @param objectRefArg referencia al objeto en storage
-     * @param contentHashArg hash del contenido declarado
-     * @param mediaTypeArg tipo MIME declarado
-     * @param fileNameArg nombre del archivo
-     * @param sizeBytesArg tamaño en bytes
-     * @param unitArg unidad pedagógica
-     * @param topicArg tema pedagógico
-     * @param languageArg idioma ISO 639-1
-     * @param sourceRefArg ref pedida al repositorio
-     * @param sourcePathArg subdirectorio pedido
-     * @param licenseArg licencia declarada */
-    public Source(
-        String contentIdArg,
-        SourceType sourceTypeArg,
-        String urlArg,
-        String transcriptUrlArg,
-        int versionArg,
-        Correlation correlationArg,
-        String objectRefArg,
-        String contentHashArg,
-        String mediaTypeArg,
-        String fileNameArg,
-        Long sizeBytesArg,
-        String unitArg,
-        String topicArg,
-        String languageArg,
-        String sourceRefArg,
-        String sourcePathArg,
-        String licenseArg) {
-      this(contentIdArg, sourceTypeArg, urlArg, transcriptUrlArg, versionArg, correlationArg,
-          objectRefArg, contentHashArg, mediaTypeArg, fileNameArg, sizeBytesArg, unitArg, topicArg,
-          languageArg, sourceRefArg, sourcePathArg, licenseArg, null);
-    }
 
     /** @param revision revisión resuelta del repositorio, o {@code null}
      * @return una copia con {@code sourceRef} fijado a la revisión resuelta */

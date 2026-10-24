@@ -160,7 +160,7 @@ class RagMaterialIndexerTest {
             null,
             unit,
             topic,
-            null, null, null, null),
+            null, null, null, null, null),
         new RagIngestionJob.Progress(RagJobState.RUNNING, 1, null, null));
   }
 
@@ -309,7 +309,7 @@ class RagMaterialIndexerTest {
         new RagIngestionJob.Identity(UUID.randomUUID(), UUID.randomUUID()),
         new RagIngestionJob.Source(
             "cnt-img", SourceType.FILE, "http://example.com/f.png", null, 1, null,
-            null, null, "image/png", "f.png", 4L, null, null, null, null, null, null),
+            null, null, "image/png", "f.png", 4L, null, null, null, null, null, null, null),
         new RagIngestionJob.Progress(RagJobState.RUNNING, 1, null, null));
   }
 
@@ -351,7 +351,7 @@ class RagMaterialIndexerTest {
         new RagIngestionJob.Source(
             "cnt-1", SourceType.FILE, "https://storage/obj?sig=1", null, 1, null,
             "course-materials/cohorts/x/" + fileName, "a".repeat(64), mediaType, fileName, 10L,
-            null, null, null, null, null, null),
+            null, null, null, null, null, null, null),
         new RagIngestionJob.Progress(RagJobState.RUNNING, 1, null, null));
   }
 
@@ -404,7 +404,7 @@ class RagMaterialIndexerTest {
         new RagIngestionJob.Identity(UUID.randomUUID(), UUID.randomUUID()),
         new RagIngestionJob.Source(
             "cnt-1", SourceType.FILE, url, null, 1, null, "course-materials/cohorts/x/f.pdf",
-            "a".repeat(64), "application/pdf", fileName, 2048L, null, null, null, null, null, null),
+            "a".repeat(64), "application/pdf", fileName, 2048L, null, null, null, null, null, null, null),
         new RagIngestionJob.Progress(RagJobState.RUNNING, 1, null, null));
   }
 

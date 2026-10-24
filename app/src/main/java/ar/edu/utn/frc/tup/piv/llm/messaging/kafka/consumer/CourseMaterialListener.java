@@ -65,10 +65,9 @@ public class CourseMaterialListener {
   private static final String STATE_CLOSED = "CLOSED";
   /** Algoritmo de huella admitido por el contrato. */
   private static final String SHA_256 = "SHA-256";
-  /** Servicio dueño del material, exigido por el contrato §5.2. */
   /** Longitud máxima de `rag_documents.file_name`. */
   private static final int MAX_FILE_NAME_LENGTH = 255;
-
+  /** Servicio dueño del material, exigido por el contrato §5.2. */
   private static final String OWNER_SERVICE = "courses-service";
   /** Único proveedor de repositorios admitido por el contrato. */
   private static final String GITHUB_PROVIDER = "GITHUB";
@@ -306,7 +305,7 @@ public class CourseMaterialListener {
             language,
             null,
             null,
-            null);
+            null, null);
     materialIngestion
         .enqueue(UUID.fromString(courseCohortId), source)
         .ifPresentOrElse(
@@ -407,7 +406,7 @@ public class CourseMaterialListener {
             text(payload, "language"),
             sourceRef,
             sourcePath,
-            sourceLicense);
+            sourceLicense, null);
     materialIngestion
         .enqueue(UUID.fromString(courseCohortId), source)
         .ifPresentOrElse(

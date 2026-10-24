@@ -11,7 +11,8 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param maxTextBytes máximo de texto
  * @param maxFileBytes máximo por archivo
  * @param maxDepth profundidad máxima
- * @param indexSourceCode {@code true} para indexar código fuente del repositorio */
+ * @param indexSourceCode {@code true} para indexar código fuente del repositorio
+ * @param timeout timeout de cada request */
 @ConfigurationProperties(prefix = "llm.rag.repository")
 public record RepositoryProperties(
     @DefaultValue("https://api.github.com") String apiBaseUrl,

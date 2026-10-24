@@ -50,6 +50,12 @@ final class GitHubApiClient {
   /** Tope de subárboles que se recorren cuando el árbol recursivo viene truncado. */
   private static final int MAX_TREE_REQUESTS = 1_000;
 
+  /** Tipo de entrada de un blob en el árbol de Git. */
+  private static final String BLOB_TYPE = "blob";
+
+  /** Tipo de entrada de un subárbol en el árbol de Git. */
+  private static final String TREE_TYPE = "tree";
+
   /** Cliente HTTP sin estado compartido. */
   private final HttpClient http;
 
@@ -106,7 +112,8 @@ final class GitHubApiClient {
     collect(root, blobs, pending);
     int requests = 0;
     while (!pending.isEmpty()) {
-      if (++requests > MAX_TREE_REQUESTS) {
+      requests++;
+      if (requests > MAX_TREE_REQUESTS) {
         throw new RepositoryExtractionException(ref.owner() + "/" + ref.repo(),
             UNPROCESSABLE_ENTITY);
       }
@@ -126,9 +133,9 @@ final class GitHubApiClient {
   private static void collect(JsonNode tree, ArrayNode blobs, Deque<String> pending) {
     for (JsonNode node : tree.path("tree")) {
       String type = node.path("type").asText();
-      if ("blob".equals(type)) {
+      if (BLOB_TYPE.equals(type)) {
         blobs.add(node);
-      } else if ("tree".equals(type)) {
+      } else if (TREE_TYPE.equals(type)) {
         pending.add(node.path("sha").asText());
       }
     }

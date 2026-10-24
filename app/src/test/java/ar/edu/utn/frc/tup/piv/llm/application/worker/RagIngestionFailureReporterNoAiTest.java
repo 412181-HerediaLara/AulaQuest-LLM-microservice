@@ -185,7 +185,7 @@ class RagIngestionFailureReporterNoAiTest {
             1024L,
             null,
             null,
-            null, null, null, null),
+            null, null, null, null, null),
         new RagIngestionJob.Progress(
             RagJobState.RUNNING, 0, null, null, OffsetDateTime.now(), OffsetDateTime.now()));
   }
@@ -207,7 +207,7 @@ class RagIngestionFailureReporterNoAiTest {
             null,
             null,
             null,
-            null, null, null, null),
+            null, null, null, null, null),
         new RagIngestionJob.Progress(
             RagJobState.RUNNING, 0, null, null, OffsetDateTime.now(), OffsetDateTime.now()));
   }

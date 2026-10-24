@@ -56,7 +56,7 @@ class RepositoryMaterialExtractorTest {
             "c1", SourceType.REPOSITORY, "https://github.com/utn-frc/apuntes", null, 1,
             new RagIngestionJob.Correlation("tp", "req"),
             null, null, null, "apuntes", null, null, null, null,
-            "main", "docs/02-arquitectura", "CC-BY-4.0"),
+            "main", "docs/02-arquitectura", "CC-BY-4.0", null),
         new RagIngestionJob.Progress(RagJobState.RUNNING, 0, null, null));
   }
 

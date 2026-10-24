@@ -657,7 +657,7 @@ public class RagIngestionJobRepository
             null,
             rs.getString("source_ref"),
             rs.getString("source_path"),
-            rs.getString("license")),
+            rs.getString("license"), null),
         new RagIngestionJob.Progress(
             RagJobState.valueOf(rs.getString("state")),
             rs.getInt("attempts"),
