@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryFile;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryLimits;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryRef;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositorySnapshot;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryUrl;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportedMediaTypes;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -90,17 +91,25 @@ public class GitHubRepositoryExtractionAdapter implements RepositoryExtractionPo
   }
 
   @Override
-  public RepositorySnapshot extract(RepositoryRef ref, RepositoryLimits limits) {
-    JsonNode repo = get("/repos/" + ref.owner() + "/" + ref.repo());
+  public RepositorySnapshot extract(
+      String url, String ref, String path, RepositoryLimits limits) {
+    RepositoryRef parsed = RepositoryUrl.parse(url);
+    RepositoryRef resolved = new RepositoryRef(
+        parsed.owner(),
+        parsed.repo(),
+        ref == null || ref.isBlank() ? parsed.ref() : ref,
+        path == null || path.isBlank() ? parsed.path() : path);
+    JsonNode repo = get("/repos/" + resolved.owner() + "/" + resolved.repo());
     String license = repo.path("license").path("spdx_id").asText(null);
-    String commit = resolveCommit(ref);
+    String commit = resolveCommit(resolved);
     JsonNode tree = get(
-        "/repos/" + ref.owner() + "/" + ref.repo() + "/git/trees/" + commit + "?recursive=1");
+        "/repos/" + resolved.owner() + "/" + resolved.repo() + "/git/trees/" + commit
+            + "?recursive=1");
     if (tree.path("truncated").asBoolean(false)) {
-      throw new RepositoryExtractionException(ref.owner() + "/" + ref.repo(), 422);
+      throw new RepositoryExtractionException(resolved.owner() + "/" + resolved.repo(), 422);
     }
     List<RepositoryFile> manifest = new ArrayList<>();
-    List<Candidate> selected = select(tree, ref, limits, manifest);
+    List<Candidate> selected = select(tree, resolved, limits, manifest);
     List<ExtractedPage> pages = new ArrayList<>();
     long textBytes = 0;
     for (Candidate candidate : selected) {
@@ -108,7 +117,7 @@ public class GitHubRepositoryExtractionAdapter implements RepositoryExtractionPo
         manifest.add(candidate.file("TEXT_LIMIT_EXCEEDED"));
         continue;
       }
-      byte[] bytes = download(ref, commit, candidate.path());
+      byte[] bytes = download(resolved, commit, candidate.path());
       int before = pages.size();
       if (SupportedMediaTypes.isMarkdown(candidate.mediaType())) {
         List<ExtractedPage> sections =
@@ -126,7 +135,8 @@ public class GitHubRepositoryExtractionAdapter implements RepositoryExtractionPo
       }
       manifest.add(candidate.file(null));
     }
-    return new RepositorySnapshot(commit, GitHubUrl.canonical(ref), license, pages, manifest);
+    return new RepositorySnapshot(
+        commit, RepositoryUrl.canonical(resolved), license, pages, manifest);
   }
 
   /** @param tree árbol recursivo de Git

@@ -1,16 +1,15 @@
-package ar.edu.utn.frc.tup.piv.llm.infrastructure.rag.github;
+package ar.edu.utn.frc.tup.piv.llm.domain.rag;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryRef;
 import org.junit.jupiter.api.Test;
 
-class GitHubUrlTest {
+class RepositoryUrlTest {
 
   @Test
   void parsesARepositoryRoot() {
-    RepositoryRef ref = GitHubUrl.parse("https://github.com/utn-frc/apuntes");
+    RepositoryRef ref = RepositoryUrl.parse("https://github.com/utn-frc/apuntes");
 
     assertThat(ref.owner()).isEqualTo("utn-frc");
     assertThat(ref.repo()).isEqualTo("apuntes");
@@ -21,7 +20,7 @@ class GitHubUrlTest {
   @Test
   void parsesATreeWithSubdirectory() {
     RepositoryRef ref =
-        GitHubUrl.parse("https://github.com/utn-frc/apuntes/tree/main/docs/02-arquitectura");
+        RepositoryUrl.parse("https://github.com/utn-frc/apuntes/tree/main/docs/02-arquitectura");
 
     assertThat(ref.ref()).isEqualTo("main");
     assertThat(ref.path()).isEqualTo("docs/02-arquitectura");
@@ -31,19 +30,19 @@ class GitHubUrlTest {
   void buildsTheCanonicalUrl() {
     RepositoryRef ref = new RepositoryRef("utn-frc", "apuntes", "main", "docs/02-arquitectura");
 
-    assertThat(GitHubUrl.canonical(ref))
+    assertThat(RepositoryUrl.canonical(ref))
         .isEqualTo("https://github.com/utn-frc/apuntes/tree/main/docs/02-arquitectura");
   }
 
   @Test
   void rejectsOtherHostsAndIncompleteUrls() {
-    assertThatThrownBy(() -> GitHubUrl.parse("https://gitlab.com/o/r"))
+    assertThatThrownBy(() -> RepositoryUrl.parse("https://gitlab.com/o/r"))
         .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> GitHubUrl.parse("https://github.com/o"))
+    assertThatThrownBy(() -> RepositoryUrl.parse("https://github.com/o"))
         .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> GitHubUrl.parse("http://github.com/o/r"))
+    assertThatThrownBy(() -> RepositoryUrl.parse("http://github.com/o/r"))
         .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> GitHubUrl.parse("https://github.com/../r"))
+    assertThatThrownBy(() -> RepositoryUrl.parse("https://github.com/../r"))
         .isInstanceOf(IllegalArgumentException.class);
   }
 }

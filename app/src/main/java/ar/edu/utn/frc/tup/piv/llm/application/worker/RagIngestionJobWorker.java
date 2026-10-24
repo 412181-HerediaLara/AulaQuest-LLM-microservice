@@ -15,6 +15,14 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentUploadValidator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DownloadedObject;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialRejectionException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MarkdownExtractionPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryExtractionPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryLimits;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositorySnapshot;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryStructureRules;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.StructureMode;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.StructureReport;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialStagingPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort;
@@ -139,6 +147,16 @@ public class RagIngestionJobWorker {
   /** Extrae texto y páginas de un documento ofimático (FILE). */
   private final DocumentExtractionPort documentExtraction;
 
+  /** Extrae secciones de Markdown editable (FILE con `text/markdown`). */
+  private final MarkdownExtractionPort markdownExtraction;
+
+  /** Resuelve y extrae repositorios de GitHub (REPOSITORY). */
+  private final RepositoryExtractionPort repositoryExtraction;
+
+  /** Reglas de estructura para revalidar el repositorio antes de indexar. */
+  private final RepositoryStructureRules repositoryRules =
+      new RepositoryStructureRules(RepositoryLimits.DEFAULTS);
+
   /** Detecta y decodifica diagramas del PDF (FILE, #3989). */
   private final DiagramSignalEnricher diagramEnricher;
 
@@ -191,6 +209,8 @@ public class RagIngestionJobWorker {
             dependencies.extractors().downloads().staging());
     this.videoTranscript = dependencies.extractors().videoTranscript();
     this.documentExtraction = dependencies.extractors().documents().extraction();
+    this.markdownExtraction = dependencies.extractors().documents().markdown();
+    this.repositoryExtraction = dependencies.extractors().repository();
     this.diagramEnricher =
         new DiagramSignalEnricher(dependencies.extractors().documents().diagramDetector());
     this.imageText =
@@ -234,16 +254,44 @@ public class RagIngestionJobWorker {
       UrlExtractionPort urlExtraction,
       Downloads downloads,
       VideoTranscriptPort videoTranscript,
-      Documents documents) {
+      Documents documents,
+      RepositoryExtractionPort repository) {
+
+    /** Compatibilidad con los orígenes FILE/LINK/VIDEO, sin repositorios.
+     * @param urlExtraction extractor de enlaces
+     * @param downloads descargas de material
+     * @param videoTranscript subtítulos de video
+     * @param documents extractores de archivos */
+    public Extractors(
+        UrlExtractionPort urlExtraction,
+        Downloads downloads,
+        VideoTranscriptPort videoTranscript,
+        Documents documents) {
+      this(urlExtraction, downloads, videoTranscript, documents, null);
+    }
 
     /** Extractores de archivos.
      * @param extraction texto y páginas de documentos y texto plano
      * @param diagramDetector detección de diagramas del PDF
-     * @param ocr OCR de imágenes publicadas como material */
+     * @param ocr OCR de imágenes publicadas como material
+     * @param markdown extracción de secciones Markdown */
     public record Documents(
         DocumentExtractionPort extraction,
         DiagramDetectionPort diagramDetector,
-        OcrPort ocr) { }
+        OcrPort ocr,
+        MarkdownExtractionPort markdown) {
+
+      /** Compatibilidad sin Markdown.
+       * @param extraction texto y páginas de documentos
+       * @param diagramDetector detección de diagramas
+       * @param ocr OCR de imágenes */
+      public Documents(
+          DocumentExtractionPort extraction,
+          DiagramDetectionPort diagramDetector,
+          OcrPort ocr) {
+        this(extraction, diagramDetector, ocr, null);
+      }
+    }
 
     /** Descargas de material.
      * @param courseContent descarga de transcripciones de Cursos (VIDEO)
@@ -429,8 +477,22 @@ public class RagIngestionJobWorker {
    * @param job trabajo de repositorio
    * @return las páginas extraídas del repositorio */
   private Extraction extractRepository(RagIngestionJob job) {
-    throw new UnsupportedOperationException(
-        "La extracción de repositorios se habilita con RepositoryExtractionPort");
+    RepositorySnapshot snapshot = repositoryExtraction.extract(
+        job.url(), job.sourceRef(), job.sourcePath(), RepositoryLimits.DEFAULTS);
+    StructureReport report = repositoryRules.validate(
+        snapshot, Set.of(), StructureMode.STRICT);
+    if (!report.valid()) {
+      throw new MaterialRejectionException(
+          RagIngestionJobWorker.INVALID_SOURCE,
+          "La estructura del repositorio no cumple la convención: "
+              + report.issues().get(0).code());
+    }
+    if (snapshot.pages().isEmpty()) {
+      throw new MaterialRejectionException(
+          RagIngestionJobWorker.INVALID_SOURCE,
+          "El repositorio no tiene archivos indexables");
+    }
+    return new Extraction(snapshot.pages(), null);
   }
 
   /** Descarga por URL prefirmada, valida tipo, tamaño, SHA-256 (#7606) y
@@ -453,6 +515,12 @@ public class RagIngestionJobWorker {
     // Antes de extraer: con la huella distinta no se indexa nada.
     uploadValidator.validateContentHash(job.source().contentHash(), downloaded.sha256());
     uploadValidator.validateDocumentSignature(downloaded.bytes(), mediaType);
+    if (SupportedMediaTypes.isMarkdown(mediaType)) {
+      return new Extraction(
+          markdownExtraction.extract(
+              new String(downloaded.bytes(), java.nio.charset.StandardCharsets.UTF_8), null, null),
+          downloaded.bytes());
+    }
     if (SupportedMediaTypes.isImage(mediaType)) {
       return new Extraction(imageText.extract(job, downloaded.bytes()), downloaded.bytes());
     }

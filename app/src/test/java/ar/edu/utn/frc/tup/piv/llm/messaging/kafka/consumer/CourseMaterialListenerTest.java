@@ -61,13 +61,18 @@ class CourseMaterialListenerTest {
   }
 
   private CourseMaterialListener newListener(boolean linkEnabled, boolean videoEnabled) {
+    return newListener(linkEnabled, videoEnabled, false);
+  }
+
+  private CourseMaterialListener newListener(
+      boolean linkEnabled, boolean videoEnabled, boolean repositoryEnabled) {
     return new CourseMaterialListener(
         materialIngestion,
         new RagMaterialRetirementService(documents, ingestionJobs, versions),
         consumedEvents,
         deadLetterPublisher,
         new ObjectMapper(),
-        new RagSourceProperties(linkEnabled, videoEnabled));
+        new RagSourceProperties(linkEnabled, videoEnabled, repositoryEnabled));
   }
 
   private Map<String, Object> headers() {
@@ -945,6 +950,58 @@ class CourseMaterialListenerTest {
     listener.onMessage(body, "k", headers());
 
     verify(deadLetterPublisher).send(any(), any(), any(), any());
+    verify(materialIngestion, never()).enqueue(any(), any());
+  }
+
+  @Test
+  void aRepositoryMaterialIsEnqueuedWithRefPathAndLicense() {
+    CourseMaterialListener repositoryListener = newListener(false, false, true);
+    when(materialIngestion.enqueue(any(), any())).thenReturn(Optional.empty());
+    UUID cohort = UUID.randomUUID();
+    UUID material = UUID.randomUUID();
+    String payload =
+        "{\"material_id\":\"" + material + "\",\"version\":1,"
+            + "\"source_type\":\"REPOSITORY\","
+            + "\"url\":\"https://github.com/utn-frc/apuntes\","
+            + "\"repository\":{\"owner\":\"utn-frc\",\"repo\":\"apuntes\",\"ref\":\"main\","
+            + "\"path\":\"docs/02-arquitectura\",\"license\":\"CC-BY-4.0\"},"
+            + "\"course_cohort_id\":\"" + cohort + "\","
+            + "\"ownership\":{\"uploaded_by\":\"" + UUID.randomUUID() + "\","
+            + "\"owner_service\":\"courses-service\"},"
+            + "\"published_at\":\"2026-10-16T18:46:30Z\"}";
+
+    repositoryListener.onMessage(
+        envelope("COURSE_MATERIAL_PUBLISHED", payload), cohort.toString(), headers());
+
+    ArgumentCaptor<ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob.Source> source =
+        ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob.Source.class);
+    verify(materialIngestion).enqueue(eq(cohort), source.capture());
+    assertThat(source.getValue().sourceType()).isEqualTo(SourceType.REPOSITORY);
+    assertThat(source.getValue().sourceRef()).isEqualTo("main");
+    assertThat(source.getValue().sourcePath()).isEqualTo("docs/02-arquitectura");
+    assertThat(source.getValue().license()).isEqualTo("CC-BY-4.0");
+    assertThat(source.getValue().fileName()).isEqualTo("apuntes");
+  }
+
+  @Test
+  void aRepositoryMaterialWithANonGitHubUrlGoesToDeadLetter() {
+    CourseMaterialListener repositoryListener = newListener(false, false, true);
+    UUID cohort = UUID.randomUUID();
+    String payload =
+        "{\"material_id\":\"" + UUID.randomUUID() + "\",\"version\":1,"
+            + "\"source_type\":\"REPOSITORY\","
+            + "\"url\":\"https://gitlab.com/utn-frc/apuntes\","
+            + "\"repository\":{\"owner\":\"utn-frc\",\"repo\":\"apuntes\",\"ref\":\"main\"},"
+            + "\"course_cohort_id\":\"" + cohort + "\","
+            + "\"ownership\":{\"uploaded_by\":\"" + UUID.randomUUID() + "\","
+            + "\"owner_service\":\"courses-service\"},"
+            + "\"published_at\":\"2026-10-16T18:46:30Z\"}";
+
+    repositoryListener.onMessage(
+        envelope("COURSE_MATERIAL_PUBLISHED", payload), cohort.toString(), headers());
+
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(),
+        eq("COURSE_MATERIAL_PUBLISHED con url de REPOSITORY fuera de GitHub"));
     verify(materialIngestion, never()).enqueue(any(), any());
   }
 }

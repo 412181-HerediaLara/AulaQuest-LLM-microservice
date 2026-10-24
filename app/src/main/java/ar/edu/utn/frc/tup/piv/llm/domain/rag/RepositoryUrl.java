@@ -1,6 +1,5 @@
-package ar.edu.utn.frc.tup.piv.llm.infrastructure.rag.github;
+package ar.edu.utn.frc.tup.piv.llm.domain.rag;
 
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryRef;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.Locale;
@@ -8,7 +7,7 @@ import java.util.regex.Pattern;
 
 /** Normaliza los enlaces de GitHub aceptados a un {@link RepositoryRef}.
  * Solo acepta `github.com`; el host de la API es configuración, no entrada. */
-public final class GitHubUrl {
+public final class RepositoryUrl {
 
   /** Propietario o repositorio válido de GitHub. */
   private static final Pattern SEGMENT = Pattern.compile("^[A-Za-z0-9_.-]+$");
@@ -16,7 +15,7 @@ public final class GitHubUrl {
   /** Host único aceptado en los enlaces de material. */
   private static final String GITHUB_HOST = "github.com";
 
-  private GitHubUrl() {
+  private RepositoryUrl() {
   }
 
   /** @param url enlace copiado de GitHub

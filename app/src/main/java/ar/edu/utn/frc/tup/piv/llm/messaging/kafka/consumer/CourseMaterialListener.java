@@ -9,6 +9,8 @@ import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.configuration.RagSourceProperties;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentUploadValidator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryRef;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryUrl;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportedMediaTypes;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.YouTubeUrl;
@@ -326,6 +328,12 @@ public class CourseMaterialListener {
     int version = payload.path("version").asInt(0);
     String url = text(payload, "url");
     String transcriptUrl = text(payload, "transcript_url");
+    JsonNode repository = payload.path("repository");
+    String owner = text(repository, "owner");
+    String repo = text(repository, "repo");
+    String ref = text(repository, "ref");
+    String path = text(repository, "path");
+    String license = text(repository, "license");
     JsonNode ownership = payload.path("ownership");
     String rejection =
         rejectExternal(
@@ -338,28 +346,50 @@ public class CourseMaterialListener {
                 text(ownership, "uploaded_by"),
                 text(ownership, "owner_service"),
                 text(payload, "published_at"),
-                text(payload, "language")));
+                text(payload, "language"),
+                owner,
+                repo,
+                ref,
+                path,
+                license));
     if (rejection != null) {
       deadLetter(key, rawValue, rejection, "invalid_published");
       return;
     }
     sections.record(payload, courseCohortId, materialId);
+    String canonicalUrl = url;
+    String sourceRef = null;
+    String sourcePath = null;
+    String sourceLicense = null;
+    String displayName = null;
+    if (sourceType == SourceType.REPOSITORY) {
+      RepositoryRef parsed = RepositoryUrl.parse(url);
+      sourceRef = isBlank(ref) ? parsed.ref() : ref;
+      sourcePath = isBlank(path) ? parsed.path() : path;
+      sourceLicense = license;
+      displayName = parsed.repo();
+      canonicalUrl = RepositoryUrl.canonical(new RepositoryRef(
+          parsed.owner(), parsed.repo(), sourceRef, sourcePath));
+    }
     RagIngestionJob.Source source =
         new RagIngestionJob.Source(
             materialId,
             sourceType,
-            url,
+            canonicalUrl,
             transcriptUrl,
             version,
             new RagIngestionJob.Correlation(correlation.traceparent(), correlation.requestId()),
             null,
             null,
             null,
-            null,
+            displayName,
             null,
             text(payload, "unit"),
             text(payload, "topic"),
-            text(payload, "language"));
+            text(payload, "language"),
+            sourceRef,
+            sourcePath,
+            sourceLicense);
     materialIngestion
         .enqueue(UUID.fromString(courseCohortId), source)
         .ifPresentOrElse(
@@ -376,10 +406,11 @@ public class CourseMaterialListener {
                     version));
   }
 
-  /** Valida los campos de un descriptor LINK/VIDEO (exige `url`, no objeto).
-   * Un VIDEO debe apuntar a YouTube: es el único proveedor de subtítulos que
-   * llm-service sabe leer (IMP-09, contrato v1.4.0).
-   * @param sourceType LINK o VIDEO
+  /** Valida los campos de un descriptor LINK/VIDEO/REPOSITORY (exige `url`, no
+   * objeto). Un VIDEO debe apuntar a YouTube: es el único proveedor de
+   * subtítulos que llm-service sabe leer (IMP-09, contrato v1.4.0). Un
+   * REPOSITORY debe apuntar a GitHub y declarar owner/repo en `repository`.
+   * @param sourceType LINK, VIDEO o REPOSITORY
    * @param external campos ya parseados
    * @return el motivo de rechazo, o {@code null} si el descriptor es válido */
   private static String rejectExternal(SourceType sourceType, External external) {
@@ -390,10 +421,18 @@ public class CourseMaterialListener {
       return "COURSE_MATERIAL_PUBLISHED sin version válida";
     }
     if (isBlank(external.url())) {
-      return "COURSE_MATERIAL_PUBLISHED sin url para un origen LINK o VIDEO";
+      return sourceType == SourceType.REPOSITORY
+          ? "COURSE_MATERIAL_PUBLISHED sin url para un origen REPOSITORY"
+          : "COURSE_MATERIAL_PUBLISHED sin url para un origen LINK o VIDEO";
     }
     if (sourceType == SourceType.VIDEO && !YouTubeUrl.isSupported(external.url())) {
       return "COURSE_MATERIAL_PUBLISHED con url de VIDEO fuera de YouTube";
+    }
+    if (sourceType == SourceType.REPOSITORY) {
+      String repository = rejectRepository(external);
+      if (repository != null) {
+        return repository;
+      }
     }
     if (!isUuid(external.uploadedBy()) || !OWNER_SERVICE.equals(external.ownerService())) {
       return "COURSE_MATERIAL_PUBLISHED sin ownership válido";
@@ -405,6 +444,28 @@ public class CourseMaterialListener {
       return "COURSE_MATERIAL_PUBLISHED con language fuera de ISO 639-1";
     }
     return null;
+  }
+
+  /** @param external descriptor de repositorio
+   * @return el motivo de rechazo, o {@code null} si el repositorio es válido */
+  private static String rejectRepository(External external) {
+    try {
+      RepositoryRef parsed = RepositoryUrl.parse(external.url());
+      if (isBlank(external.owner()) || isBlank(external.repo())) {
+        return "COURSE_MATERIAL_PUBLISHED con REPOSITORY sin owner/repo";
+      }
+      if (!parsed.owner().equalsIgnoreCase(external.owner())
+          || !parsed.repo().equalsIgnoreCase(external.repo())) {
+        return "COURSE_MATERIAL_PUBLISHED con repository distinto de la url";
+      }
+      if (parsed.hasPath() && !isBlank(external.path())
+          && !parsed.path().equals(external.path())) {
+        return "COURSE_MATERIAL_PUBLISHED con path distinto de la url";
+      }
+      return null;
+    } catch (IllegalArgumentException invalid) {
+      return "COURSE_MATERIAL_PUBLISHED con url de REPOSITORY fuera de GitHub";
+    }
   }
 
   /** @param rawSourceType `source_type` declarado, o vacío
@@ -441,7 +502,12 @@ public class CourseMaterialListener {
       String uploadedBy,
       String ownerService,
       String publishedAt,
-      String language) { }
+      String language,
+      String owner,
+      String repo,
+      String ref,
+      String path,
+      String license) { }
 
   /** Orquesta las validaciones del descriptor de `COURSE_MATERIAL_PUBLISHED`.
    * @param published campos del descriptor ya parseados

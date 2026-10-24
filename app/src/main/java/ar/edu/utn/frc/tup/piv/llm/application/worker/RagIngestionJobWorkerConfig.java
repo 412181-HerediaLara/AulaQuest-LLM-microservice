@@ -12,9 +12,11 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialIndexPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MarkdownExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialStagingPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.UrlExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VideoTranscriptPort;
 import java.time.Clock;
@@ -69,29 +71,33 @@ public class RagIngestionJobWorkerConfig {
   /** @param documentExtraction extracción de documentos y texto (FILE)
    * @param diagramDetector detección de diagramas del PDF (FILE)
    * @param ocr OCR de imágenes publicadas como material (FILE)
+   * @param markdown extracción de secciones Markdown (FILE text/markdown)
    * @return extractores de archivos */
   @Bean
   public RagIngestionJobWorker.Extractors.Documents ragIngestionDocumentExtractors(
       DocumentExtractionPort documentExtraction,
       DiagramDetectionPort diagramDetector,
-      OcrPort ocr) {
+      OcrPort ocr,
+      MarkdownExtractionPort markdown) {
     return new RagIngestionJobWorker.Extractors.Documents(
-        documentExtraction, diagramDetector, ocr);
+        documentExtraction, diagramDetector, ocr, markdown);
   }
 
   /** @param urlExtraction extractor de enlaces (LINK)
    * @param downloads descargas de Cursos y del almacenamiento
    * @param videoTranscript subtítulos del proveedor (VIDEO)
    * @param documents extractores de archivos (FILE)
+   * @param repository extractor de repositorios (REPOSITORY)
    * @return extractores por tipo de material */
   @Bean
   public RagIngestionJobWorker.Extractors ragIngestionJobExtractors(
       UrlExtractionPort urlExtraction,
       RagIngestionJobWorker.Extractors.Downloads downloads,
       VideoTranscriptPort videoTranscript,
-      RagIngestionJobWorker.Extractors.Documents documents) {
+      RagIngestionJobWorker.Extractors.Documents documents,
+      RepositoryExtractionPort repository) {
     return new RagIngestionJobWorker.Extractors(
-        urlExtraction, downloads, videoTranscript, documents);
+        urlExtraction, downloads, videoTranscript, documents, repository);
   }
 
   /** @param jobs cola interna de trabajos

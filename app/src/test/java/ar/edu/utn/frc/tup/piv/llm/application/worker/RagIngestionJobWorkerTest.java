@@ -37,6 +37,10 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryExtractionPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryFile;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryLimits;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositorySnapshot;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TranscriptNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.UrlExtractionPort;
@@ -80,6 +84,7 @@ class RagIngestionJobWorkerTest {
   private ObjectDownloadPort objectDownload;
   private VideoTranscriptPort videoTranscript;
   private DocumentExtractionPort documentExtraction;
+  private RepositoryExtractionPort repositoryExtraction;
   private final DiagramDetectionPort diagramDetection = mock(DiagramDetectionPort.class);
   private final OcrPort ocr = mock(OcrPort.class);
   private final MaterialStagingPort staging = mock(MaterialStagingPort.class);
@@ -96,6 +101,7 @@ class RagIngestionJobWorkerTest {
     objectDownload = mock(ObjectDownloadPort.class);
     videoTranscript = mock(VideoTranscriptPort.class);
     documentExtraction = mock(DocumentExtractionPort.class);
+    repositoryExtraction = mock(RepositoryExtractionPort.class);
     failures = mock(RagIngestionFailureReporter.class);
     when(failures.completeAndReport(any(), any(), anyInt())).thenReturn(true);
     clock = Clock.fixed(NOW, ZoneOffset.UTC);
@@ -117,7 +123,8 @@ class RagIngestionJobWorkerTest {
                     courseContent, objectDownload, staging),
                 videoTranscript,
                 new RagIngestionJobWorker.Extractors.Documents(
-                    documentExtraction, diagramDetection, ocr)),
+                    documentExtraction, diagramDetection, ocr),
+                repositoryExtraction),
             failures,
             new RagMetrics()),
         new RagIngestionJobWorker.Options(
@@ -201,6 +208,38 @@ class RagIngestionJobWorkerTest {
 
   private void onlyOneJob(RagIngestionJob job) {
     when(jobs.claimNextQueued()).thenReturn(Optional.of(job), Optional.empty());
+  }
+
+  @Test
+  void processesARepositoryJobEndToEnd() {
+    RagIngestionJob job = new RagIngestionJob(
+        new RagIngestionJob.Identity(UUID.randomUUID(), cohort),
+        new RagIngestionJob.Source(
+            "c1", SourceType.REPOSITORY, "https://github.com/utn-frc/apuntes", null, 1,
+            new RagIngestionJob.Correlation("tp", "req"),
+            null, null, null, "apuntes", null, null, null, null,
+            "main", "docs/02-arquitectura", "CC-BY-4.0"),
+        new RagIngestionJob.Progress(RagJobState.RUNNING, 0, null, null));
+    onlyOneJob(job);
+    ExtractedPage page = ExtractedPage.deRepositorio(
+        1, "Arquitectura\n\nTexto suficiente para indexar.", "docs/02-arquitectura/01-intro.md",
+        "sha");
+    RepositorySnapshot snapshot = new RepositorySnapshot(
+        "sha", "https://github.com/utn-frc/apuntes/tree/main/docs/02-arquitectura", "CC-BY-4.0",
+        List.of(page),
+        List.of(new RepositoryFile(
+            "docs/02-arquitectura/01-intro.md", "blob", "text/markdown", 10, null)));
+    when(repositoryExtraction.extract(
+        "https://github.com/utn-frc/apuntes", "main", "docs/02-arquitectura",
+        RepositoryLimits.DEFAULTS)).thenReturn(snapshot);
+    RagDocument indexed = document();
+    when(ingestion.ingestText(eq(job), anyList(), any()))
+        .thenReturn(new RagMaterialIndexer.Indexed(indexed, 1));
+
+    worker.processNext();
+
+    verify(ingestion).ingestText(job, List.of(page), null);
+    verify(failures).completeAndReport(job, indexed, 1);
   }
 
   @Test

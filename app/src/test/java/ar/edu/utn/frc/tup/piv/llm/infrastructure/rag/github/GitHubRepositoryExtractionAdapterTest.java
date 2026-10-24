@@ -65,8 +65,8 @@ class GitHubRepositoryExtractionAdapterTest {
     stubContent("docs/02-arquitectura/01-intro.md", "# Arquitectura\n\nTexto de la unidad.");
 
     RepositorySnapshot snapshot =
-        adapter.extract(new RepositoryRef("utn-frc", "apuntes", "main", "docs/02-arquitectura"),
-            RepositoryLimits.DEFAULTS);
+        adapter.extract("https://github.com/utn-frc/apuntes", "main",
+            "docs/02-arquitectura", RepositoryLimits.DEFAULTS);
 
     assertThat(snapshot.commitSha()).isEqualTo(SHA);
     assertThat(snapshot.license()).isEqualTo("CC-BY-4.0");
@@ -88,9 +88,8 @@ class GitHubRepositoryExtractionAdapterTest {
         ]}
         """.formatted(SHA));
 
-    RepositorySnapshot snapshot = adapter.extract(
-        new RepositoryRef("utn-frc", "apuntes", "main", "docs/02-arquitectura"),
-        RepositoryLimits.DEFAULTS);
+    RepositorySnapshot snapshot = adapter.extract("https://github.com/utn-frc/apuntes", "main",
+        "docs/02-arquitectura", RepositoryLimits.DEFAULTS);
 
     assertThat(snapshot.pages()).isEmpty();
     assertThat(snapshot.files()).extracting(file -> file.exclusionReason())
@@ -103,7 +102,7 @@ class GitHubRepositoryExtractionAdapterTest {
         .willReturn(aResponse().withStatus(404)));
 
     assertThatThrownBy(() -> adapter.extract(
-        new RepositoryRef("utn-frc", "apuntes", "main", ""), RepositoryLimits.DEFAULTS))
+        "https://github.com/utn-frc/apuntes", "main", "", RepositoryLimits.DEFAULTS))
         .isInstanceOf(RepositoryExtractionException.class)
         .satisfies(error -> assertThat(((RepositoryExtractionException) error).httpStatus())
             .isEqualTo(404));
@@ -116,7 +115,7 @@ class GitHubRepositoryExtractionAdapterTest {
         """.formatted(SHA));
 
     assertThatThrownBy(() -> adapter.extract(
-        new RepositoryRef("utn-frc", "apuntes", "main", ""), RepositoryLimits.DEFAULTS))
+        "https://github.com/utn-frc/apuntes", "main", "", RepositoryLimits.DEFAULTS))
         .isInstanceOf(RepositoryExtractionException.class)
         .satisfies(error -> assertThat(((RepositoryExtractionException) error).httpStatus())
             .isEqualTo(422));
