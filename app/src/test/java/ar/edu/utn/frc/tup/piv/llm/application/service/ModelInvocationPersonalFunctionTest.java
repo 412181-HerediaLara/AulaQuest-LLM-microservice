@@ -153,6 +153,26 @@ class ModelInvocationPersonalFunctionTest {
   }
 
   @Test
+  void thePersonalKeyOnlyPathNeverFallsBackToTheSystemModel() {
+    var authoringModel = new ModelDeploymentSummary(UUID.randomUUID(), "openai-compatible", SYSTEM_MODEL, "1", "ENABLED");
+    when(configs.findConfiguration(ModelFunction.AUTHORING))
+        .thenReturn(Optional.of(new FunctionModelConfiguration(authoringModel.id(), true)));
+    when(deployments.byId(authoringModel.id())).thenReturn(Optional.of(authoringModel));
+    when(adapter.invoke(any(ResolvedModelInvocation.class))).thenReturn(authoringAnswer());
+    var call = new AiCallAttribution(AiCallDomain.AUTHORING, COURSE, UUID.randomUUID());
+
+    when(personalKeys.resolve(eq(PersonalKeyUse.AUTHORING), any())).thenReturn(Optional.empty());
+    assertThat(AiCallScope.with(call, () -> service.invokeWithPersonalKeyOnly(
+        ModelFunction.AUTHORING, "s", "u", Duration.ofSeconds(1)))).isEmpty();
+    when(personalKeys.resolve(eq(PersonalKeyUse.AUTHORING), any())).thenReturn(Optional.of(personal));
+    assertThat(AiCallScope.with(call, () -> service.invokeWithPersonalKeyOnly(
+        ModelFunction.AUTHORING, "s", "u", Duration.ofSeconds(1)))).isPresent();
+    assertThat(AiCallScope.with(call, () -> service.invokeWithPersonalKeyOnly(
+        ModelFunction.TUTOR, "s", "u", Duration.ofSeconds(1)))).isEmpty();
+    verify(adapter, never()).invoke(callFor(SYSTEM_MODEL));
+  }
+
+  @Test
   void onlyTheTutorAndTheClassifierHaveAPersonalKeyStageInTheEconomicGate() {
     for (ModelFunction function : new ModelFunction[] {ModelFunction.EMBEDDING, ModelFunction.EVALUATOR,
         ModelFunction.AGENT, ModelFunction.GENERATOR}) {

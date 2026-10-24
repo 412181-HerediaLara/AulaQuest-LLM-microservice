@@ -368,6 +368,19 @@ public class ModelInvocationService {
         : executor.run(spec);
   }
 
+  // Solo con la key personal del docente, sin caer a la del sistema (sirve con
+  // la bolsa del curso agotada, que la key personal no usa).
+  /** @param function función de IA
+   * @param systemPrompt prompt de sistema
+   * @param userPrompt prompt de usuario
+   * @param timeout plazo de la invocación
+   * @return la respuesta, o vacío si no hay key personal usable o falló */
+  public Optional<ModelInvocationResult> invokeWithPersonalKeyOnly(
+      ModelFunction function, String systemPrompt, String userPrompt, Duration timeout) {
+    return personalUse(function).flatMap(use -> personalFunction.attempt(use,
+        candidate -> invokePersonal(function, candidate, systemPrompt, userPrompt, timeout, null)));
+  }
+
   // Llamadas que pasan por acá y admiten key personal: clasificador, generador
   // de prácticos, evaluador (mismo modelo calibrado; la calibración y el shadow
   // corren bajo PLATFORM y no entran) y la generación del @agente, que sale con

@@ -29,6 +29,7 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.regex.Pattern;
@@ -154,23 +155,34 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
     }
   }
 
-  private RubricEvaluation ask(String userPrompt, OperationDeadline deadline) {
-    // Decisión del 2026-10-24: la key que un docente activó para el corrector
-    // se prueba primero; si falla, sigue el modelo del sistema.
+  /** {@inheritDoc} */
+  @Override
+  public Optional<RubricEvaluation> evaluateWithPersonalKey(String statement, String gradingInstructions,
+      List<String> references, String studentAnswer, OperationDeadline deadline) {
+    return personalEvaluation(userPrompt(statement, gradingInstructions, references, studentAnswer), deadline);
+  }
+
+  // Decisión del 2026-10-24: la key que un docente activó para el corrector se
+  // prueba primero; si falla, sigue el modelo del sistema.
+  private Optional<RubricEvaluation> personalEvaluation(String userPrompt, OperationDeadline deadline) {
     var personal = personalKeys.attempt(PersonalKeyUse.OPEN_ANSWER_GRADER, candidate -> run(
         ModelFunction.OPEN_ANSWER_GRADER, candidate.deployment(), candidate.credentialId(), userPrompt, deadline));
     if (personal.isPresent()) {
-      return personal.get();
+      return personal;
     }
-    // Sin modelo propio el corrector usa el del evaluador: la key del evaluador
-    // sirve solo si es el mismo modelo calibrado (D2), que el Gateway revalida.
-    UUID course = AiCallScope.current().courseCohortId();
-    if (configs.find(ModelFunction.OPEN_ANSWER_GRADER, course).isEmpty()) {
-      var viaEvaluator = personalKeys.attempt(PersonalKeyUse.EVALUATOR, candidate -> run(
+    // Sin modelo propio el corrector usa el del evaluador: su key sirve solo si
+    // es el mismo modelo calibrado (D2), que el Gateway revalida.
+    if (configs.find(ModelFunction.OPEN_ANSWER_GRADER, AiCallScope.current().courseCohortId()).isEmpty()) {
+      return personalKeys.attempt(PersonalKeyUse.EVALUATOR, candidate -> run(
           ModelFunction.EVALUATOR, candidate.deployment(), candidate.credentialId(), userPrompt, deadline));
-      if (viaEvaluator.isPresent()) {
-        return viaEvaluator.get();
-      }
+    }
+    return Optional.empty();
+  }
+
+  private RubricEvaluation ask(String userPrompt, OperationDeadline deadline) {
+    var personal = personalEvaluation(userPrompt, deadline);
+    if (personal.isPresent()) {
+      return personal.get();
     }
     var config = modelFor(AiCallScope.current().courseCohortId());
     if (!config.enabled()) {

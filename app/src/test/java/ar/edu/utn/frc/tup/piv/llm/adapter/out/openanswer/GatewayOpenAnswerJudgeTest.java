@@ -180,6 +180,26 @@ class GatewayOpenAnswerJudgeTest {
     verify(routing).resolve(eq(PersonalKeyUse.EVALUATOR), any());
   }
 
+  // Con la bolsa del curso agotada solo sirve la key personal: sin ella o si falla, nunca el modelo del sistema.
+  @Test
+  void theTeacherKeyOnlyPathNeverFallsBackToTheSystemModel() {
+    var routing = mock(PersonalKeyRouting.class);
+    var teacherModel = new ModelDeploymentSummary(UUID.randomUUID(), "OpenRouter", "teacher/model", "1", "enabled");
+    var judge = judge(enabled(), Optional.of(DEPLOYMENT), port(invocation -> {
+      if ("teacher/model".equals(invocation.modelId())) {
+        throw new IllegalStateException("la key falló");
+      }
+      return new ModelInvocationResult(VERDICT, "fake", "x-ai/grok", 10, 5);
+    }));
+    judge.setPersonalKeys(routing);
+
+    assertThat(judge.evaluateWithPersonalKey("q", null, List.of(), "a", DEADLINE)).isEmpty();
+    when(routing.resolve(eq(PersonalKeyUse.OPEN_ANSWER_GRADER), any()))
+        .thenReturn(Optional.of(new ModelCandidate(0, teacherModel, UUID.randomUUID())));
+    assertThat(judge.evaluateWithPersonalKey("q", null, List.of(), "a", DEADLINE)).isEmpty();
+    assertThat(received).extracting(ResolvedModelInvocation::modelId).containsOnly("teacher/model");
+  }
+
   @Test
   void withAGraderModelOfItsOwnTheEvaluatorKeyIsNeverTried() {
     var routing = mock(PersonalKeyRouting.class);
