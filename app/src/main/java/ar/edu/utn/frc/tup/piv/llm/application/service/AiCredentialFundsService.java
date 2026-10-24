@@ -202,8 +202,8 @@ public class AiCredentialFundsService {
   }
 
   /** @param node respuesta idempotente guardada
-   * @return el saldo que se devolvió cuando se hizo la carga, o vacío si la respuesta guardada es
-   *     de una versión anterior y no trae el saldo completo */
+   * @return el saldo que se devolvió en la carga, o vacío si la respuesta
+   *     guardada es de una versión anterior y no trae el saldo completo */
   private static Optional<CredentialBalance> fromStored(JsonNode node) {
     if (node == null || !node.hasNonNull("credential_id") || !node.hasNonNull("provider_key")
         || !node.hasNonNull("display_name") || !node.hasNonNull("scope")
