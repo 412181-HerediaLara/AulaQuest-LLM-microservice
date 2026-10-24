@@ -204,7 +204,6 @@ public class SkillManagementService implements SkillManagementUseCase {
 
   /** {@inheritDoc} */
   @Override
-  @Transactional
   public void migrateFavorite(FavoriteMigrationCommand command) {
     if (command == null || blank(command.skillKey()) || command.userId() == null
         || command.fromSkillVersionId() == null || command.toSkillVersionId() == null) {
