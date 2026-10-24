@@ -209,7 +209,7 @@ class OpenAnswerCorrectionAiIT extends AbstractGenerationIT {
         .put("student_answer", answer)
         .put("grading_instructions", rubric);
     node.putObject("origin").put("generation_request_id", origin).put("position", 1);
-    node.putObject("rubric_ref").put("id", "concepto-explicado").put("version", 1);
+    node.putObject("rubric_ref").put("id", "concept-explanation").put("version", 1);
     return json.writeValueAsString(node);
   }
 

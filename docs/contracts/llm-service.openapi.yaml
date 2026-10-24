@@ -1,10 +1,28 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.17.1
+  version: 4.18.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.18.0 (aditivo)
+
+    Se agrega `GET /v1/open-answer-rubrics` (L4, D5 del registro
+    `docs/registro/2026-10-23-g03-corrector-con-rubrica-del-docente.md`): el catálogo de rúbricas
+    predefinidas del corrector de preguntas abiertas, versionado en el código de LLM. Lo llama el editor
+    de preguntas del docente por el API Gateway; el docente elige una y el front copia
+    `grading_instructions` y `{ id, version }` al `criterion` del ítem de Tema 04, que luego viajan en
+    `grading_instructions` y `rubric_ref`. Solo lista la versión vigente de cada una. La rúbrica por
+    defecto (`general-criteria`) es la misma que ya se usaba sin `grading_instructions`, sin cambio de
+    comportamiento. Apagado salvo `llm.open-answer.enabled=true`.
+
+    ## Cambios de la 4.17.2
+
+    Inferencias de Desafíos Prácticos: si toda la salida del modelo es un solo bloque markdown
+    (```json o ```) cuyo JSON cumple el esquema, `output.raw_text` va sin la envoltura (registro
+    `docs/registro/2026-10-24-inferencia-json-code-fence.md`). En cualquier otro caso, incluidos los
+    fallos, sigue siendo el texto exacto del modelo. Solo texto, sin campos nuevos.
 
     ## Cambios de la 4.17.1
 
@@ -125,7 +143,7 @@ info:
 
     ## Cambios de la 4.7.0 (aditivo)
 
-    Inferencia para Desafíos Prácticos (Tema 05), acordada en el borrador 0.2.0: `POST /v1/courses/{course_cohort_id}/inferences`, `GET .../inferences/{inference_id}` y `POST .../inferences/{inference_id}/cancellation`. Solo el servicio `practical-challenge-service` con el scope `llm.inference.invoke` y `purpose: PRACTICAL_GRADER`. La operación se guarda antes de despachar (202, o 200 si el cuerpo es idéntico; otro cuerpo con el mismo `inference_id` da 422 `idempotency_key_reused`). `llm-service` no interpreta la salida: devuelve el texto exacto en `output.raw_text`, también con `schema_valid: false` y con `OUTPUT_TRUNCATED`. Todo está apagado salvo `llm.inference.practical.enabled=true` (apagado responde 404). Migraciones V176 (operaciones) y V177 (reservas de la bolsa propia y dominio `practical_grader` en `ai_call_log`).
+    Inferencia para Desafíos Prácticos (Tema 05), acordada en el borrador 0.2.0: `POST /v1/courses/{course_cohort_id}/inferences`, `GET .../inferences/{inference_id}` y `POST .../inferences/{inference_id}/cancellation`. Solo el servicio `practical-challenge-service` con el scope `llm.inference.invoke` y `purpose: PRACTICAL_GRADER`. La operación se guarda antes de despachar (202, o 200 si el cuerpo es idéntico; otro cuerpo con el mismo `inference_id` da 422 `idempotency_key_reused`). `llm-service` no interpreta la salida: devuelve el texto exacto en `output.raw_text`, también con `schema_valid: false` y con `OUTPUT_TRUNCATED`; la única excepción es un solo bloque markdown con JSON válido, que va sin la envoltura (4.17.2). Todo está apagado salvo `llm.inference.practical.enabled=true` (apagado responde 404). Migraciones V176 (operaciones) y V177 (reservas de la bolsa propia y dominio `practical_grader` en `ai_call_log`).
 
     Key personal del docente ("Mis keys", alcance USER): se usa solo para lo que genera él y para el tutor de los alumnos, y se activa por curso.
     Nuevo `GET /courses/{courseId}/personal-keys` y `PUT`/`DELETE /courses/{courseId}/personal-keys/{function}` (`generator` o `tutor`). El tutor es uno solo por curso: la última activación reemplaza a la anterior.
@@ -1882,6 +1900,48 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/OpenAnswerProblem' }
               example: { title: Unprocessable Entity, status: 422, detail: La clave de idempotencia ya se usó con otro pedido, error: idempotency_key_reused, request_id: req-1 }
+  /v1/open-answer-rubrics:
+    get:
+      tags: [OpenAnswerCorrection]
+      summary: Lista las rúbricas predefinidas del corrector de preguntas abiertas (LLM-EP12-H02, L4)
+      description: |
+        Para el editor de preguntas abiertas del docente. El docente elige una rúbrica, el front copia
+        `grading_instructions` y `{ id, version }` al `criterion` del ítem de Tema 04 y el docente puede
+        editar el texto. En cada corrección, Tema 04 manda ese texto en `grading_instructions` y la
+        referencia en `rubric_ref`.
+
+        Devuelve la versión vigente de cada rúbrica, en el orden en que se muestran. Cambiar el texto es una
+        versión nueva y un `id` nunca se reutiliza; como el texto queda copiado en la pregunta, una versión
+        nueva no cambia las preguntas que ya la eligieron. La marcada con `default: true` es la que usa el
+        corrector cuando la pregunta no trae `grading_instructions`. Solo la usa el camino con IA; un curso
+        sin IA corrige por cobertura de términos. Las rúbricas son criterio del docente y nunca llegan al
+        alumno. No llama a ningún modelo.
+
+        Apagado salvo `llm.open-answer.enabled=true`: sin la propiedad la ruta no existe y responde `404`.
+      operationId: listOpenAnswerRubrics
+      security: [{ gatewayUser: [] }]
+      responses:
+        '200':
+          description: Catálogo vigente de rúbricas predefinidas.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OpenAnswerRubricCatalog' }
+              example:
+                rubrics:
+                  - id: general-criteria
+                    version: 1
+                    title: Criterio general
+                    description: Para cualquier pregunta abierta. Es la que se usa si la pregunta no tiene rúbrica.
+                    grading_instructions: La respuesta es correcta si responde lo que pide el enunciado, sin errores conceptuales y de acuerdo con el material de referencia. Puntaje 1 si es correcta y completa, entre 0 y 1 si es parcialmente correcta, 0 si es incorrecta, ajena a la pregunta o vacía de contenido.
+                    default: true
+                  - id: concept-explanation
+                    version: 1
+                    title: Concepto explicado
+                    description: Para preguntas que piden explicar un concepto, no solo nombrarlo.
+                    grading_instructions: "La respuesta es correcta si explica con palabras propias el concepto que pide el enunciado: qué es y por qué o para qué se usa, de acuerdo con el material de referencia. Puntaje 1 si lo explica bien y completo, 0,5 si solo lo nombra o lo define sin explicarlo, 0 si lo confunde con otro concepto o tiene un error conceptual."
+                    default: false
+        '401': { description: Sin identidad de usuario del API Gateway. }
+        '403': { description: 'El usuario no tiene rol docente (GESTOR, PROFESSOR, PROFESSOR_READ_ONLY, TEACHER, DOCENTE) ni ADMIN, o quien llama es un servicio sin usuario.' }
   /v1/courses/{courseCohortId}/generation-requests:
     get:
       tags: [Generation]
@@ -7242,15 +7302,32 @@ components:
         reference_answer: { type: string, maxLength: 2000, description: Respuesta modelo (criterion.rubric del ítem). Refuerza la referencia; no la reemplaza. }
         origin: { $ref: '#/components/schemas/OpenAnswerOrigin' }
         tolerance: { $ref: '#/components/schemas/OpenAnswerTolerance' }
-        grading_instructions: { type: string, maxLength: 4000, description: "Rúbrica o instrucción del docente (criterion.grading_instructions del ítem), de la versión de la pregunta que vio el alumno. Solo la usa el camino con IA. Sin ella se usa la rúbrica predefinida por defecto. Es criterio del docente, nunca llega al alumno." }
+        grading_instructions: { type: string, maxLength: 4000, description: "Rúbrica o instrucción del docente (criterion.grading_instructions del ítem), de la versión de la pregunta que vio el alumno. Solo la usa el camino con IA. Sin ella se usa la rúbrica predefinida por defecto (`general-criteria` de GET /v1/open-answer-rubrics). Es criterio del docente, nunca llega al alumno." }
         rubric_ref: { $ref: '#/components/schemas/OpenAnswerRubricRef' }
     OpenAnswerRubricRef:
       type: object
-      description: Rúbrica predefinida de la que salió grading_instructions. Solo informativa; el texto viaja siempre en grading_instructions, y un rubric_ref sin grading_instructions es 400.
+      description: Rúbrica predefinida de la que salió grading_instructions (id y version de GET /v1/open-answer-rubrics). Solo informativa, no se valida contra el catálogo; el texto viaja siempre en grading_instructions, y un rubric_ref sin grading_instructions es 400.
       required: [id, version]
       properties:
         id: { type: string, minLength: 1, maxLength: 100 }
         version: { type: integer, minimum: 1 }
+    OpenAnswerRubricCatalog:
+      type: object
+      description: Catálogo vigente de rúbricas predefinidas del corrector.
+      required: [rubrics]
+      properties:
+        rubrics: { type: array, items: { $ref: '#/components/schemas/OpenAnswerPredefinedRubric' }, description: En el orden en que se muestran. }
+    OpenAnswerPredefinedRubric:
+      type: object
+      description: Versión vigente de una rúbrica predefinida. Cambiar el texto es una versión nueva; un id nunca se reutiliza.
+      required: [id, version, title, description, grading_instructions, default]
+      properties:
+        id: { type: string, minLength: 1, maxLength: 100, pattern: '^[a-z0-9]+(-[a-z0-9]+)*$', description: Identificador estable en inglés; es el id de rubric_ref. }
+        version: { type: integer, minimum: 1, description: Versión vigente; es la version de rubric_ref. }
+        title: { type: string, description: Nombre que ve el docente. }
+        description: { type: string, description: Cuándo conviene usarla. }
+        grading_instructions: { type: string, minLength: 1, maxLength: 4000, description: Texto que se copia a criterion.grading_instructions. Es criterio del docente, nunca llega al alumno. }
+        default: { type: boolean, description: Es la que usa el corrector cuando la pregunta no trae grading_instructions. Exactamente una. }
     OpenAnswerOrigin:
       type: object
       description: Pregunta del generador de la que salió el ítem (HU84 de Tema 04). Solo para ítems importados del generador.
@@ -8778,7 +8855,7 @@ components:
       type: object
       required: [raw_text, schema_valid]
       properties:
-        raw_text: { type: string, description: 'Texto exacto del modelo, sin reparar.' }
+        raw_text: { type: string, description: 'Texto del modelo, sin reparar. Única excepción: si toda la salida es un solo bloque markdown (```json o ```) cuyo JSON cumple el esquema, va sin la envoltura.' }
         parsed: { type: object, nullable: true, additionalProperties: true }
         schema_valid: { type: boolean }
         schema_errors: { type: array, items: { $ref: '#/components/schemas/InferenceSchemaError' } }
