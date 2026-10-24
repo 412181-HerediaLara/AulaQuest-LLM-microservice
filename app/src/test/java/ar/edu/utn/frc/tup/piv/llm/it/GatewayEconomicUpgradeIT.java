@@ -22,16 +22,17 @@ import org.testcontainers.utility.DockerImageName;
 class GatewayEconomicUpgradeIT {
   @ParameterizedTest
   @CsvSource({
-      "152,153;154;156;157;158;159;160;161;163;164;165;166;167;169;170;171;172;175;176;177;178;179;180;181;182",
-      "154,156;157;158;159;160;161;163;164;165;166;167;169;170;171;172;175;176;177;178;179;180;181;182",
-      "156,157;158;159;160;161;163;164;165;166;167;169;170;171;172;175;176;177;178;179;180;181;182",
-      "161,163;164;165;166;167;169;170;171;172;175;176;177;178;179;180;181;182",
-      "163,164;165;166;167;169;170;171;172;175;176;177;178;179;180;181;182",
-      "164,165;166;167;169;170;171;172;175;176;177;178;179;180;181;182",
-      "165,166;167;169;170;171;172;175;176;177;178;179;180;181;182",
+      "152,153;154;156;157;158;159;160;161;163;164;165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184",
+      "154,156;157;158;159;160;161;163;164;165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184",
+      "156,157;158;159;160;161;163;164;165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184",
+      "161,163;164;165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184",
+      "163,164;165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184",
+      "164,165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184",
+      "165,166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184",
       // Base que aplicó V175 (PR #265) antes de que V176/V177 existieran: prod en el server 2.
-      "175,176;177;178;179;180;181;182",
-      "181,182"})
+      "175,176;177;178;179;180;181;182;183;184",
+      "181,182;183;184",
+      "183,184"})
   void upgradeFromIntegratedBaselinesPreservesHistoryAndAddsProviderCostMode(String baselineVersion, String expectedVersions) {
     try (var database = new PostgreSQLContainer<>(DockerImageName.parse("pgvector/pgvector:pg16")
         .asCompatibleSubstituteFor("postgres"))) {
@@ -58,7 +59,7 @@ class GatewayEconomicUpgradeIT {
       assertEquals(expected, Arrays.stream(combined.info().pending()).map(info -> info.getVersion().toString()).toList());
       assertEquals(expected.size(), combined.migrate().migrationsExecuted);
       combined.validate();
-      assertEquals("182", combined.info().current().getVersion().toString());
+      assertEquals("184", combined.info().current().getVersion().toString());
       assertEquals(2, jdbc.queryForObject("select count(*) from information_schema.columns where table_schema = 'llm'"
           + " and table_name = 'rag_chunks' and column_name in ('reindex_claim_token','reindex_claim_until')", Integer.class));
       assertEquals(expected, jdbc.queryForList("select version from llm.flyway_schema_history"
@@ -155,11 +156,12 @@ class GatewayEconomicUpgradeIT {
       // V169 (moderación social asignable), V170 (función PRACTICAL_GRADER), V171 (trabajos del asistente),
       // V172 (prompt detallado aprobado), V175 (activación de la key personal por curso),
       // V176 (operaciones de inferencia), V177 (bolsa del práctico), V178 (authoring durable),
-      // V179 (lugar de la mención del agente), V180 (sección del material)
-      // V181 (modelo propio del corrector) y V182 (claims de reindexado RAG).
+      // V179 (lugar de la mención del agente), V180 (sección del material),
+      // V181 (modelo propio del corrector), V182 (saldo por key), V183 (orden de movimientos)
+      // y V184 (claims de reindexado RAG).
       List<String> expectedVersions = List.of("146", "147", "148", "149", "150", "151", "152", "153", "154",
           "156", "157", "158", "159", "160", "161", "163", "164", "165", "166", "167", "169", "170", "171", "172",
-          "175", "176", "177", "178", "179", "180", "181", "182");
+          "175", "176", "177", "178", "179", "180", "181", "182", "183", "184");
       assertEquals(expectedVersions, Arrays.stream(combined.info().pending()).map(info -> info.getVersion().toString()).toList());
       assertEquals(expectedVersions.size(), combined.migrate().migrationsExecuted);
       combined.validate();
