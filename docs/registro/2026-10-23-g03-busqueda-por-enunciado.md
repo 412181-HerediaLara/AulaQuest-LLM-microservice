@@ -93,11 +93,17 @@ Valores sin sentido (top-k menor que 1, pisos fuera de 0 a 1, timeout no positiv
   vectorial con `llm.open-answer.ai.enabled` y el curso en `AI_ENABLED`.
 - `OpenAnswerMaterialCheck`: el aviso de arranque ahora dice que sin el generador solo las preguntas
   con `origin` quedan sin material.
+- **Plazo.** La búsqueda corre antes del camino con IA y no cuenta en su plazo
+  (`llm.open-answer.ai.deadline`, 15 s). Su vectorización tiene tope propio (`embedding-timeout`, 3 s) y
+  el modo del curso sale de la caché del cliente de Cursos (timeout de 1,5 s). Sumado, queda debajo de
+  los 25 s del API Gateway. Subir `embedding-timeout` o el plazo del camino con IA achica ese margen.
 
 ## Contratos
 
 Sin campos nuevos: `STATEMENT_SEARCH` ya estaba en el contrato. OpenAPI 4.17.1 (solo texto) y el
 contrato narrativo con Tema 04 (sección 5) describen la búsqueda.
+La fila del corrector en [`09-modo-ia-por-curso.md`](../03-capacidades-de-ia/09-modo-ia-por-curso.md) §4
+suma la búsqueda: vectoriza solo con `AI_ENABLED` y, con `NO_AI` o `UNKNOWN`, es léxica.
 
 ## Mejora posible, fuera de este cambio
 
