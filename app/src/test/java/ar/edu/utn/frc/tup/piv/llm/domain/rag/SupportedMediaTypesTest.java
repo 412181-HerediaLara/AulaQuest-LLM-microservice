@@ -9,8 +9,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 class SupportedMediaTypesTest {
 
   @Test
-  void theAllowlistHasTheTwelveContractTypes() {
-    assertThat(SupportedMediaTypes.ALL).hasSize(12);
+  void theAllowlistHasTheContractTypesPlusMarkdown() {
+    assertThat(SupportedMediaTypes.ALL).hasSize(13);
     assertThat(SupportedMediaTypes.ALL)
         .containsAll(SupportedMediaTypes.OFFICE)
         .containsAll(SupportedMediaTypes.TEXT)
@@ -23,6 +23,7 @@ class SupportedMediaTypesTest {
     assertThat(SupportedMediaTypes.isSupported(" Application/PDF ")).isTrue();
     assertThat(SupportedMediaTypes.isPdf("APPLICATION/PDF")).isTrue();
     assertThat(SupportedMediaTypes.isText("Text/CSV")).isTrue();
+    assertThat(SupportedMediaTypes.isMarkdown("Text/Markdown")).isTrue();
     assertThat(SupportedMediaTypes.isImage("IMAGE/WEBP")).isTrue();
     assertThat(SupportedMediaTypes.canonical(" Image/PNG ")).isEqualTo("image/png");
   }

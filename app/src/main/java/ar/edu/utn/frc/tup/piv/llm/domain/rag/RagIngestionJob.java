@@ -32,7 +32,11 @@ public record RagIngestionJob(Identity identity, Source source, Progress progres
       Long sizeBytes,
       String unit,
       String topic,
-      String language) {
+      String language,
+      String sourceRef,
+      String sourcePath,
+      String license,
+      String resolvedRevision) {
 
     /** @param contentIdArg identidad del material
      * @param sourceTypeArg tipo de origen
@@ -49,7 +53,17 @@ public record RagIngestionJob(Identity identity, Source source, Progress progres
         Correlation correlationArg) {
       this(
           contentIdArg, sourceTypeArg, urlArg, transcriptUrlArg, versionArg, correlationArg,
-          null, null, null, null, null, null, null, null);
+          null, null, null, null, null, null, null, null, null, null, null, null);
+    }
+
+
+    /** @param revision revisión resuelta del repositorio, o {@code null}
+     * @return una copia con {@code sourceRef} fijado a la revisión resuelta */
+    public Source conRevision(String revision) {
+      return new Source(
+          contentId, sourceType, url, transcriptUrl, version, correlation, objectRef, contentHash,
+          mediaType, fileName, sizeBytes, unit, topic, language,
+          sourceRef, sourcePath, license, revision);
     }
   }
 
@@ -72,6 +86,7 @@ public record RagIngestionJob(Identity identity, Source source, Progress progres
         RagJobState stateArg, int attemptsArg, UUID documentIdArg, String lastErrorArg) {
       this(stateArg, attemptsArg, documentIdArg, lastErrorArg, null, null);
     }
+
   }
 
   /** @return identificador del trabajo */
@@ -107,6 +122,26 @@ public record RagIngestionJob(Identity identity, Source source, Progress progres
   /** @return versión del material en Tema 02 */
   public int version() {
     return source.version();
+  }
+
+  /** @return rama, tag o commit pedido al repositorio, o {@code null} */
+  public String sourceRef() {
+    return source.sourceRef();
+  }
+
+  /** @return subdirectorio pedido del repositorio, o {@code null} */
+  public String sourcePath() {
+    return source.sourcePath();
+  }
+
+  /** @return licencia declarada del material, o {@code null} */
+  public String license() {
+    return source.license();
+  }
+
+  /** @return commit SHA resuelto al indexar, o {@code null} */
+  public String resolvedRevision() {
+    return source.resolvedRevision();
   }
 
   /** @return contexto de traza propagado al trabajo, o {@code null} */

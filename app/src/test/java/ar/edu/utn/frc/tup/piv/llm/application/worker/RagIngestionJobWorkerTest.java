@@ -41,6 +41,10 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryExtractionPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryFile;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryLimits;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositorySnapshot;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TranscriptNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.UrlExtractionPort;
@@ -84,6 +88,7 @@ class RagIngestionJobWorkerTest {
   private ObjectDownloadPort objectDownload;
   private VideoTranscriptPort videoTranscript;
   private DocumentExtractionPort documentExtraction;
+  private RepositoryExtractionPort repositoryExtraction;
   private final DiagramDetectionPort diagramDetection = mock(DiagramDetectionPort.class);
   private final OcrPort ocr = mock(OcrPort.class);
   private final MaterialStagingPort staging = mock(MaterialStagingPort.class);
@@ -102,6 +107,7 @@ class RagIngestionJobWorkerTest {
     objectDownload = mock(ObjectDownloadPort.class);
     videoTranscript = mock(VideoTranscriptPort.class);
     documentExtraction = mock(DocumentExtractionPort.class);
+    repositoryExtraction = mock(RepositoryExtractionPort.class);
     failures = mock(RagIngestionFailureReporter.class);
     metrics = new RagMetrics();
     doAnswer(call -> {
@@ -149,7 +155,8 @@ class RagIngestionJobWorkerTest {
                 courseContent, objectDownload, staging),
             videoTranscript,
             new RagIngestionJobWorker.Extractors.Documents(
-                documentExtraction, diagramDetection, ocr)),
+                documentExtraction, diagramDetection, ocr),
+            repositoryExtraction),
         failures,
         metrics);
   }
@@ -194,7 +201,7 @@ class RagIngestionJobWorkerTest {
             "c1", SourceType.FILE, url, null, version,
             new RagIngestionJob.Correlation("tp", "req"),
             "course-materials/cohorts/x/f.pdf", DECLARED_HASH, "application/pdf", "f.pdf",
-            1024L, null, null, null),
+            1024L, null, null, null, null, null, null, null),
         new RagIngestionJob.Progress(RagJobState.RUNNING, attempts, null, null));
   }
 
@@ -206,7 +213,7 @@ class RagIngestionJobWorkerTest {
             "c1", SourceType.FILE, url, null, 1,
             new RagIngestionJob.Correlation("tp", "req"),
             "course-materials/cohorts/x/" + fileName, DECLARED_HASH, mediaType, fileName,
-            1024L, null, null, null),
+            1024L, null, null, null, null, null, null, null),
         new RagIngestionJob.Progress(RagJobState.RUNNING, 0, null, null));
   }
 
@@ -234,6 +241,38 @@ class RagIngestionJobWorkerTest {
 
   private void onlyOneJob(RagIngestionJob job) {
     when(jobs.claimNextQueued()).thenReturn(Optional.of(job), Optional.empty());
+  }
+
+  @Test
+  void processesARepositoryJobEndToEnd() {
+    RagIngestionJob job = new RagIngestionJob(
+        new RagIngestionJob.Identity(UUID.randomUUID(), cohort),
+        new RagIngestionJob.Source(
+            "c1", SourceType.REPOSITORY, "https://github.com/utn-frc/apuntes", null, 1,
+            new RagIngestionJob.Correlation("tp", "req"),
+            null, null, null, "apuntes", null, null, null, null,
+            "main", "docs/02-arquitectura", "CC-BY-4.0", null),
+        new RagIngestionJob.Progress(RagJobState.RUNNING, 0, null, null));
+    onlyOneJob(job);
+    ExtractedPage page = ExtractedPage.deRepositorio(
+        1, "Arquitectura\n\nTexto suficiente para indexar.", "docs/02-arquitectura/01-intro.md",
+        "sha");
+    RepositorySnapshot snapshot = new RepositorySnapshot(
+        "sha", "https://github.com/utn-frc/apuntes/tree/main/docs/02-arquitectura", "CC-BY-4.0",
+        List.of(page),
+        List.of(new RepositoryFile(
+            "docs/02-arquitectura/01-intro.md", "blob", "text/markdown", 10, null)));
+    when(repositoryExtraction.extract(
+        "https://github.com/utn-frc/apuntes", "main", "docs/02-arquitectura",
+        RepositoryLimits.DEFAULTS)).thenReturn(snapshot);
+    RagDocument indexed = document();
+    when(ingestion.ingestText(eq(job), anyList(), any()))
+        .thenReturn(new RagMaterialIndexer.Indexed(indexed, 1));
+
+    worker.processNext();
+
+    verify(ingestion).ingestText(job, List.of(page), null);
+    verify(failures).completeAndReport(job, indexed, 1);
   }
 
   @Test
@@ -556,7 +595,7 @@ class RagIngestionJobWorkerTest {
             source.contentId(), source.sourceType(), source.url(), source.transcriptUrl(),
             source.version(), source.correlation(), source.objectRef(), sha256,
             source.mediaType(), source.fileName(), source.sizeBytes(), source.unit(),
-            source.topic(), source.language()),
+            source.topic(), source.language(), null, null, null, null),
         job.progress());
   }
 
@@ -797,7 +836,7 @@ class RagIngestionJobWorkerTest {
                 "c1", SourceType.FILE, "https://storage/obj?sig=1", null, 1,
                 new RagIngestionJob.Correlation("tp", "req"),
                 "course-materials/cohorts/x/f.pdf", "a".repeat(64), "application/pdf", "f.pdf",
-                30L * 1024 * 1024, null, null, null),
+                30L * 1024 * 1024, null, null, null, null, null, null, null),
             base.progress());
     onlyOneJob(tooBig);
 

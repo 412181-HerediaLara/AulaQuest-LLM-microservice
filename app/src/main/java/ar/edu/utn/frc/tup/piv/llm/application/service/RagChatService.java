@@ -778,7 +778,9 @@ public class RagChatService {
       double score,
       String textoExtracto,
       String pageType,
-      String imageRef) {
+      String imageRef,
+      String sourcePath,
+      String sourceRevision) {
 
     /** @param documentIdParam id del documento fuente
      * @param documentNameParam nombre del documento fuente
@@ -800,6 +802,8 @@ public class RagChatService {
           chunkIndexParam,
           scoreParam,
           textoExtractoParam,
+          null,
+          null,
           null,
           null);
     }

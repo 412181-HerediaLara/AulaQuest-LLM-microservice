@@ -217,6 +217,16 @@ class RagErrorClassifierTest {
     assertThat(classifier.isTransient(wrapped)).isTrue();
   }
 
+  @Test
+  void aRepositoryRateLimitIsTransientButAnInvalidOneIsPermanent() {
+    assertThat(classifier.isTransient(new RepositoryExtractionException("o/r", 429))).isTrue();
+    assertThat(classifier.isTransient(new RepositoryExtractionException("o/r", 503))).isTrue();
+    assertThat(classifier.isTransient(new RepositoryExtractionException("o/r", 0))).isTrue();
+    assertThat(classifier.isTransient(new RepositoryExtractionException("o/r", 404))).isFalse();
+    assertThat(classifier.isTransient(new RepositoryExtractionException("o/r", 403))).isFalse();
+    assertThat(classifier.isTransient(new RepositoryExtractionException("o/r", 422))).isFalse();
+  }
+
   private static ProviderException providerFailure(ProviderFailureCategory category) {
     return new ProviderException(
         "PROVIDER_ERROR", "fallo del proveedor", null, ProviderFailure.of(category));

@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidDocumentSourceException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialRejectionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagErrorClassifier;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryExtractionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TranscriptBlockedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TranscriptNotFoundException;
 import org.springframework.dao.DataAccessException;
@@ -166,8 +167,21 @@ final class RagJobFailureClassifier {
               ? RagIngestionJobWorker.GATEWAY_REJECTED
               : RagIngestionJobWorker.GATEWAY_UNREACHABLE;
       case ObjectDownloadException download -> downloadCode(download.httpStatus());
+      case RepositoryExtractionException repository -> repositoryCode(repository.httpStatus());
       default -> null;
     };
+  }
+
+  /** @param httpStatus status observado al leer GitHub, o {@code 0} sin respuesta
+   * @return el código estable del fallo */
+  private static String repositoryCode(int httpStatus) {
+    if (httpStatus == HTTP_NOT_FOUND) {
+      return RagIngestionJobWorker.OBJECT_NOT_FOUND;
+    }
+    if (httpStatus > 0 && httpStatus < HTTP_CLIENT_ERROR_MAX) {
+      return RagIngestionJobWorker.SOURCE_REJECTED;
+    }
+    return RagIngestionJobWorker.SOURCE_UNREACHABLE;
   }
 
   /** Códigos del contrato de ingesta por referencia para la descarga (#7607).
