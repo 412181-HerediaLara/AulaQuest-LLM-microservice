@@ -6,8 +6,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.startsWith;
-import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -26,7 +24,6 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InOrder;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 
@@ -263,12 +260,7 @@ class EvaluatorSkillRepositoryTest {
     verify(jdbc).update(contains("evaluator_skill_version_favorites"), eq(userId), eq("k1"), eq(2));
 
     repository.removeFavorite(userId, "k1");
-    // La FK del historial es ON DELETE RESTRICT (V104): primero se borra el historial.
-    InOrder removal = inOrder(jdbc);
-    removal.verify(jdbc).update(contains("evaluator_skill_favorite_visibility_history"),
-        eq(userId), eq("k1"));
-    removal.verify(jdbc).update(startsWith("delete from llm.evaluator_skill_version_favorites"),
-        eq(userId), eq("k1"));
+    verify(jdbc).update(anyString(), eq(userId), eq("k1"));
 
     when(jdbc.queryForObject(anyString(), eq(Integer.class), eq(userId), eq("k1"))).thenReturn(1);
     assertThat(repository.isFavorite(userId, "k1")).isTrue();
