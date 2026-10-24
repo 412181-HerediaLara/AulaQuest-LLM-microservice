@@ -6,15 +6,19 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.OpenAnswerJudgePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.OperationDeadline;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
+import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyAttempt;
+import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyRouting;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.JsonObjectExtractor;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.UntrustedText;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.AiCorrectionUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.PredefinedRubrics;
@@ -28,6 +32,7 @@ import java.util.Locale;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.regex.Pattern;
+import org.springframework.beans.factory.annotation.Autowired;
 
 // Plazo: espera a lo sumo lo que queda del camino con IA; el Gateway acota cada
 // intento y el proveedor recibe solo el tiempo de ese intento, como el tutor.
@@ -107,6 +112,9 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
   /** Espera máxima por llamada. */
   private final Duration timeout;
 
+  /** Key personal que un docente activó para el corrector de abiertas del curso. */
+  private PersonalKeyAttempt personalKeys = PersonalKeyAttempt.NONE;
+
   /** @param configsParam modelo asignado por función
    * @param deploymentsParam despliegues de modelo
    * @param adapterParam puerto runtime del proveedor
@@ -128,6 +136,12 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
     this.timeout = timeoutParam;
   }
 
+  /** @param personalKeysParam activaciones de la key personal por curso */
+  @Autowired(required = false)
+  void setPersonalKeys(PersonalKeyRouting personalKeysParam) {
+    this.personalKeys = new PersonalKeyAttempt(personalKeysParam);
+  }
+
   /** {@inheritDoc} */
   @Override
   public RubricEvaluation evaluate(String statement, String gradingInstructions,
@@ -141,12 +155,25 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
   }
 
   private RubricEvaluation ask(String userPrompt, OperationDeadline deadline) {
+    // Decisión del 2026-10-24: si un docente activó su key para el corrector de
+    // abiertas del curso, se prueba primero; ante cualquier falla sigue el modelo del sistema.
+    var personal = personalKeys.attempt(PersonalKeyUse.OPEN_ANSWER_GRADER,
+        candidate -> run(candidate.deployment(), candidate.credentialId(), userPrompt, deadline));
+    if (personal.isPresent()) {
+      return personal.get();
+    }
     var config = modelFor(AiCallScope.current().courseCohortId());
     if (!config.enabled()) {
       throw new IllegalStateException("El modelo del corrector está deshabilitado");
     }
     var deployment = deployments.byId(config.modelDeploymentId()).orElseThrow(
         () -> new IllegalStateException("El despliegue asignado al corrector ya no existe"));
+    return run(deployment, null, userPrompt, deadline);
+  }
+
+  // Con la key de un docente (credentialId) la llamada no gasta de la bolsa del curso.
+  private RubricEvaluation run(ModelDeploymentSummary deployment, UUID credentialId, String userPrompt,
+      OperationDeadline deadline) {
     String modelId = deployment.modelId();
     // La función del pedido solo fija el tope de tokens de salida: el del evaluador.
     var invocation = new ResolvedModelInvocation(
@@ -164,7 +191,8 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
         new GatewayExecutor.Target(
             ModelFunction.OPEN_ANSWER_GRADER,
             deployment.provider() == null ? "" : deployment.provider().toLowerCase(Locale.ROOT),
-            modelId),
+            modelId,
+            credentialId),
         new GatewayExecutor.Execution<>(
             estimatedIn,
             timeout,
