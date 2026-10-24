@@ -32,7 +32,10 @@ public record RagIngestionJob(Identity identity, Source source, Progress progres
       Long sizeBytes,
       String unit,
       String topic,
-      String language) {
+      String language,
+      String sourceRef,
+      String sourcePath,
+      String license) {
 
     /** @param contentIdArg identidad del material
      * @param sourceTypeArg tipo de origen
@@ -49,7 +52,43 @@ public record RagIngestionJob(Identity identity, Source source, Progress progres
         Correlation correlationArg) {
       this(
           contentIdArg, sourceTypeArg, urlArg, transcriptUrlArg, versionArg, correlationArg,
-          null, null, null, null, null, null, null, null);
+          null, null, null, null, null, null, null, null, null, null, null);
+    }
+
+    /** Compatibilidad con los orígenes FILE/LINK/VIDEO, sin metadata de repo.
+     * @param contentIdArg identidad del material
+     * @param sourceTypeArg tipo de origen
+     * @param urlArg fuente a descargar
+     * @param transcriptUrlArg transcripción de Cursos, o {@code null}
+     * @param versionArg versión del material
+     * @param correlationArg trazabilidad del trabajo
+     * @param objectRefArg referencia al objeto en storage
+     * @param contentHashArg hash del contenido declarado
+     * @param mediaTypeArg tipo MIME declarado
+     * @param fileNameArg nombre del archivo
+     * @param sizeBytesArg tamaño en bytes
+     * @param unitArg unidad pedagógica
+     * @param topicArg tema pedagógico
+     * @param languageArg idioma ISO 639-1 */
+    public Source(
+        String contentIdArg,
+        SourceType sourceTypeArg,
+        String urlArg,
+        String transcriptUrlArg,
+        int versionArg,
+        Correlation correlationArg,
+        String objectRefArg,
+        String contentHashArg,
+        String mediaTypeArg,
+        String fileNameArg,
+        Long sizeBytesArg,
+        String unitArg,
+        String topicArg,
+        String languageArg) {
+      this(
+          contentIdArg, sourceTypeArg, urlArg, transcriptUrlArg, versionArg, correlationArg,
+          objectRefArg, contentHashArg, mediaTypeArg, fileNameArg, sizeBytesArg, unitArg, topicArg,
+          languageArg, null, null, null);
     }
   }
 
@@ -107,6 +146,21 @@ public record RagIngestionJob(Identity identity, Source source, Progress progres
   /** @return versión del material en Tema 02 */
   public int version() {
     return source.version();
+  }
+
+  /** @return rama, tag o commit pedido al repositorio, o {@code null} */
+  public String sourceRef() {
+    return source.sourceRef();
+  }
+
+  /** @return subdirectorio pedido del repositorio, o {@code null} */
+  public String sourcePath() {
+    return source.sourcePath();
+  }
+
+  /** @return licencia declarada del material, o {@code null} */
+  public String license() {
+    return source.license();
   }
 
   /** @return contexto de traza propagado al trabajo, o {@code null} */
