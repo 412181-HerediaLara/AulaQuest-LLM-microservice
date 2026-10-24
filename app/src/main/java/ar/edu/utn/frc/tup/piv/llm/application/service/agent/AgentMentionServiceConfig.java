@@ -6,6 +6,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.TutorRagContextPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagQueryGuardrail;
 import ar.edu.utn.frc.tup.piv.llm.infrastructure.agent.AgentSelfMentionSanitizer;
 import java.time.Duration;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -15,6 +17,8 @@ import org.springframework.context.annotation.Configuration;
  * partir de sus beans componentes. */
 @Configuration
 public class AgentMentionServiceConfig {
+  /** Registro de diagnóstico. */
+  private static final Logger LOG = LoggerFactory.getLogger(AgentMentionServiceConfig.class);
 
   /** @param selfMentionSanitizer sanitiza auto-menciones al @agente
    * @param ragQueryGuardrail valida la consulta antes de llegar al RAG/LLM
@@ -25,13 +29,21 @@ public class AgentMentionServiceConfig {
     return new AgentMentionService.Guardrails(selfMentionSanitizer, ragQueryGuardrail);
   }
 
-  /** @param ragQueryService recuperación aislada por cohorte
+  /** Sin filtro busca en todo el material (salida sin scopes de secciones).
+   * @param ragQueryService recuperación aislada por cohorte
    * @param ragContext contexto con la SupportPolicy compartida (#4044)
    * @param publicMaterial documentos citables en público (secciones abiertas)
+   * @param publicMaterialFilter si se cita solo material de secciones abiertas
    * @return la recuperación agrupada en {@code Retrieval} */
   @Bean
   public AgentMentionService.Retrieval agentMentionRetrieval(
-      RagQueryService ragQueryService, TutorRagContextPort ragContext, PublicMaterialService publicMaterial) {
+      RagQueryService ragQueryService, TutorRagContextPort ragContext, PublicMaterialService publicMaterial,
+      @Value("${llm.agent.public-material-filter:true}") boolean publicMaterialFilter) {
+    if (!publicMaterialFilter) {
+      LOG.warn("llm.agent.public-material-filter=false: el agente cita todo el material del curso,"
+          + " también el de secciones restringidas u ocultas");
+      return new AgentMentionService.Retrieval(ragQueryService, ragContext);
+    }
     return new AgentMentionService.Retrieval(ragQueryService, ragContext, publicMaterial);
   }
 
