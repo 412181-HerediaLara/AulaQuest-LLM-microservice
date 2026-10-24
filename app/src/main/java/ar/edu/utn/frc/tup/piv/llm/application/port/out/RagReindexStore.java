@@ -5,29 +5,37 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.time.Duration;
 
 /** Cola de reindexado de fragmentos RAG (LLM-EP09-H03, #3948): los que no
  * tienen vector o tienen el de otro modelo distinto del activo. El estado vive
  * en las propias filas, así que el reindexado es reanudable sin tabla aparte. */
 public interface RagReindexStore {
-  /** Toma con lock un lote de fragmentos de documentos activos a reindexar;
-   * otra transacción concurrente nunca recibe los mismos ({@code SKIP LOCKED}).
-   * Debe llamarse dentro de una transacción, que mantiene el lock hasta el
-   * commit.
+  /** Reclama un lote con token y vencimiento persistidos. La transacción corta
+   * termina antes de invocar embeddings; otro worker solo lo reclama al vencer.
    * @param limit cantidad máxima de fragmentos
    * @return fragmentos tomados; vacía si no hay pendientes o no hay modelo activo */
   List<PendingChunk> claimBatch(int limit);
 
-  /** Toma con lock un lote de fragmentos sin las cohortes excluidas (sin IA).
+  /** Reclama un lote de fragmentos sin las cohortes excluidas (sin IA).
    * Con {@code excludedCohorts} vacío equivale a {@link #claimBatch(int)}.
-   * Debe llamarse dentro de una transacción (mantiene el lock hasta el commit).
    * @param limit cantidad máxima de fragmentos
    * @param excludedCohorts cohortes cuyos fragmentos no se reclaman
    * @return fragmentos tomados; vacía si no hay pendientes o no hay modelo activo */
   List<PendingChunk> claimBatch(int limit, Set<UUID> excludedCohorts);
 
-  /** @param embedded vector y modelo nuevos de cada fragmento */
-  void update(List<EmbeddedChunk> embedded);
+  /** @param embedded vectores con su claim y contenido original
+   * @return filas actualizadas con claim y origen aún vigentes */
+  int update(List<EmbeddedChunk> embedded);
+
+  /** @param chunks fragmentos reclamados
+   * @param lease plazo suficiente para una invocación acotada
+   * @return si todos siguen perteneciendo al worker */
+  boolean renew(List<PendingChunk> chunks, Duration lease);
+
+  /** Libera solamente los tokens propios, aun si el lote falló.
+   * @param chunks fragmentos reclamados */
+  void release(List<PendingChunk> chunks);
 
   /** @param documentIds documentos a consultar
    * @return fragmentos pendientes de reindexar por documento (los que no
@@ -36,8 +44,17 @@ public interface RagReindexStore {
 
   /** @param id fragmento
    * @param content texto a vectorizar
-   * @param courseCohortId curso del documento: define el modelo (ADR-027) */
-  record PendingChunk(UUID id, String content, UUID courseCohortId) {
+   * @param courseCohortId curso del documento: define el modelo (ADR-027)
+   * @param claimToken propietario durable
+   * @param expectedModel modelo vigente al reclamar */
+  record PendingChunk(UUID id, String content, UUID courseCohortId, UUID claimToken, String expectedModel) {
+    /** Compatibilidad con fixtures sin persistencia.
+     * @param idParam fragmento
+     * @param contentParam contenido
+     * @param courseParam cohorte */
+    public PendingChunk(UUID idParam, String contentParam, UUID courseParam) {
+      this(idParam, contentParam, courseParam, null, null);
+    }
     /** Sin curso: se vectoriza con el modelo global.
      * @param idParam fragmento
      * @param contentParam texto a vectorizar */
@@ -48,6 +65,7 @@ public interface RagReindexStore {
 
   /** @param id fragmento
    * @param vector vector nuevo
-   * @param embeddingModel modelo que lo generó, {@code "proveedor:modelo"} */
-  record EmbeddedChunk(UUID id, float[] vector, String embeddingModel) { }
+   * @param embeddingModel modelo que lo generó, {@code "proveedor:modelo"}
+   * @param claim snapshot que autoriza el cierre */
+  record EmbeddedChunk(UUID id, float[] vector, String embeddingModel, PendingChunk claim) { }
 }

@@ -18,7 +18,7 @@ class ApiExceptionHandlerProviderNormalizationTest {
     var failure = new ProviderException("PROVIDER_INVOCATION_FAILED", "mensaje controlado", cause, ProviderFailure.http(401));
     var problem = new ApiExceptionHandler().providerFailure(failure, request);
     assertThat(problem.getStatus()).isEqualTo(503);
-    assertThat(problem.getDetail()).isEqualTo("mensaje controlado");
+    assertThat(problem.getDetail()).isEqualTo("El proveedor de IA no está disponible en este momento.");
     assertThat(problem.getProperties()).containsEntry("provider_code", "PROVIDER_INVOCATION_FAILED");
     assertThat(new ObjectMapper().writeValueAsString(problem)).doesNotContain("synthetic-body-prompt-key-private", "ACCESS_DENIED");
   }
@@ -34,5 +34,25 @@ class ApiExceptionHandlerProviderNormalizationTest {
     assertThat(problem.getStatus()).isEqualTo(503);
     assertThat(problem.getProperties()).containsEntry("error", "secret_store_unavailable")
         .containsEntry("provider_code", "SECRET_STORE_UNAVAILABLE");
+  }
+
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(strings = {"PROVIDER_HTTP_429", "PROVIDER_INVOCATION_FAILED"})
+  void externalCapacityIsNotPresentedAsStudentBalanceOrInvalidInput(String code) throws Exception {
+    var failure = new ProviderException(code, "synthetic-secret-prompt", null, ProviderFailure.http(429));
+    var problem = new ApiExceptionHandler().providerFailure(failure, new MockHttpServletRequest());
+    assertThat(problem.getStatus()).isEqualTo(503);
+    assertThat(problem.getProperties()).containsEntry("code", "SERVICE_UNAVAILABLE")
+        .containsEntry("error", "provider_unavailable");
+    assertThat(new ObjectMapper().writeValueAsString(problem))
+        .doesNotContain("synthetic-secret-prompt", "ai_balance_exhausted");
+  }
+
+  @Test
+  void anUnrecognizedProviderCodeCannotLeakArbitraryContent() throws Exception {
+    var failure = new ProviderException("synthetic-private-provider-body", "synthetic-secret-prompt");
+    var problem = new ApiExceptionHandler().providerFailure(failure, new MockHttpServletRequest());
+    assertThat(problem.getProperties()).containsEntry("provider_code", "PROVIDER_FAILURE");
+    assertThat(new ObjectMapper().writeValueAsString(problem)).doesNotContain("synthetic-private", "synthetic-secret");
   }
 }

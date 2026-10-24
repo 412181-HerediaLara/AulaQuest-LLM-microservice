@@ -69,7 +69,7 @@ public final class ModelResponseSchema {
    * @throws UnsupportedOperationException */
   public void validate(ModelFunction function, String text) {
     switch (function) {
-      case TUTOR, MODERATOR -> validateProse(text);
+      case TUTOR, MODERATOR, AGENT -> validateProse(text);
       case EVALUATOR -> evaluatorValidation.accept(text);
       case AUTHORING -> validateAuthoring(text);
       default ->

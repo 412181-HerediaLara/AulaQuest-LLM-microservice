@@ -36,7 +36,7 @@ import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
@@ -113,7 +113,7 @@ public class RagIngestionJobWorker {
 
   /** Jobs reclamados por esta instancia que todavía están en ejecución. El
    * heartbeat solo renueva estos: los de otra instancia no se tocan. */
-  private final Set<UUID> runningJobs = ConcurrentHashMap.newKeySet();
+  private final Map<UUID, RagIngestionJob> runningJobs = new ConcurrentHashMap<>();
 
   /** Intentos máximos antes de descartar un trabajo huérfano. */
   private final int maxAttempts;
@@ -358,9 +358,7 @@ public class RagIngestionJobWorker {
    * {@link RagHeartbeatScheduler} en un hilo propio, para no compartir el
    * scheduler global ni el hilo de {@link #processNext()}. */
   public void heartbeatRunningJobs() {
-    if (!runningJobs.isEmpty()) {
-      jobs.touchRunning(List.copyOf(runningJobs));
-    }
+    jobs.touchClaims(List.copyOf(runningJobs.values()));
   }
 
   /** Devuelve a la cola los trabajos que quedaron {@code RUNNING} sin cerrar, y
@@ -386,6 +384,7 @@ public class RagIngestionJobWorker {
 
   /** @param job trabajo reclamado */
   private void process(RagIngestionJob job) {
+    Map<String, String> previousContext = MDC.getCopyOfContextMap();
     metrics.markJobRunning();
     long start = System.nanoTime();
     LOG.info(
@@ -405,7 +404,7 @@ public class RagIngestionJobWorker {
       MDC.put(TraceContext.TRACEPARENT_MDC_KEY, job.traceparent());
     }
     MDC.put(TraceContext.COURSE_COHORT_ID_MDC_KEY, job.courseCohortId().toString());
-    runningJobs.add(job.id());
+    runningJobs.put(job.id(), job);
     boolean requeued = false;
     try {
       if (guard != null && !guard.allowsRag(job.courseCohortId())) {
@@ -454,14 +453,12 @@ public class RagIngestionJobWorker {
           Duration.ofNanos(System.nanoTime() - start), job.sourceType().name(), "failure");
       requeued = handleFailure(job, failure);
     } finally {
-      runningJobs.remove(job.id());
+      runningJobs.remove(job.id(), job);
       if (!requeued) {
         // Cerrado (indexado, fallido o descartado): la copia ya no se usa.
-        materials.release(job);
+        failures.releaseOwned(job, () -> materials.release(job));
       }
-      MDC.remove(TraceContext.REQUEST_ID_MDC_KEY);
-      MDC.remove(TraceContext.TRACEPARENT_MDC_KEY);
-      MDC.remove(TraceContext.COURSE_COHORT_ID_MDC_KEY);
+      TraceContext.restoreMdc(previousContext);
       metrics.markJobFinished();
     }
   }
@@ -611,13 +608,17 @@ public class RagIngestionJobWorker {
     boolean transientFailure = failureClassifier.isTransient(failure);
     if (transientFailure && attempts < maxAttempts) {
       Duration wait = backoffFor(attempts);
+      if (!failures.requeueOwned(job, attempts, OffsetDateTime.now(clock).plus(wait), errorCode)) {
+        // Otra instancia ya tomó el trabajo: no se reencoló nada en su nombre.
+        LOG.info("Ingesta transitoria sobre un claim ya reemplazado [jobId={}, code={}]", job.id(), errorCode);
+        return false;
+      }
       LOG.warn(
           "Ingesta transitoria, se reintenta en {} [jobId={}, attempts={}, code={}]",
           wait,
           job.id(),
           attempts,
           errorCode);
-      jobs.requeue(job.id(), attempts, OffsetDateTime.now(clock).plus(wait), errorCode);
       metrics.recordJobStateTransition(
           RagMaterialMetricContext.from(job).orElse(null), RagJobState.QUEUED);
       return true;

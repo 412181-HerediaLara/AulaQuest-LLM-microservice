@@ -1,12 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
-import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationOutcomeRecorder;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
@@ -14,8 +13,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** Un error inesperado al evaluar deja el intento en la cola de reintentos, deshace lo que la
- * evaluación dejó a medias y conserva el resto de la transacción del consumidor. */
+/** Un fallo no conservado por la evaluación durable fuerza redelivery del evento; nunca confirma
+ * el marcador de consumo junto con escrituras parciales. */
 class UnexpectedFailureQueueIT extends AbstractIntegrationIT {
 
   @Autowired private AttemptEvaluationGuard guard;
@@ -27,29 +26,29 @@ class UnexpectedFailureQueueIT extends AbstractIntegrationIT {
   private final AtomicBoolean evaluationRan = new AtomicBoolean();
 
   @Test
-  void aFailureAfterAPartialWriteQueuesTheAttemptAndKeepsTheReservation() {
-    consumerTransaction(
+  void aFailureAfterAPartialWriteRollsBackTheConsumerMarker() {
+    assertThatThrownBy(() -> consumerTransaction(
         () -> {
           evaluationRan.set(true);
           insertPartialWrite();
           throw new IllegalStateException("fallo inesperado");
-        });
+        })).isInstanceOf(IllegalStateException.class);
 
     assertThat(evaluationRan).isTrue();
-    assertTheAttemptIsQueuedAndTheReservationSurvives();
+    assertUncommittedFailure();
     assertThat(partialWrites()).isZero();
   }
 
   @Test
-  void aSqlErrorThatAbortsTheTransactionDoesNotPreventQueueingTheAttempt() {
-    consumerTransaction(
+  void aSqlErrorThatAbortsTheTransactionLeavesTheEventForRedelivery() {
+    assertThatThrownBy(() -> consumerTransaction(
         () -> {
           evaluationRan.set(true);
           jdbc.queryForList("select 1 from llm.table_that_does_not_exist");
-        });
+        })).isInstanceOf(RuntimeException.class);
 
     assertThat(evaluationRan).isTrue();
-    assertTheAttemptIsQueuedAndTheReservationSurvives();
+    assertUncommittedFailure();
   }
 
   @Test
@@ -62,6 +61,7 @@ class UnexpectedFailureQueueIT extends AbstractIntegrationIT {
 
     assertThat(evaluationRan).isTrue();
     assertThat(partialWrites()).isEqualTo(1);
+    assertThat(consumedEvents()).isEqualTo(1);
     assertThat(
             jdbc.queryForObject(
                 "select count(*) from llm.deferred_evaluations where attempt_id = ?",
@@ -103,28 +103,22 @@ class UnexpectedFailureQueueIT extends AbstractIntegrationIT {
             });
   }
 
-  private void assertTheAttemptIsQueuedAndTheReservationSurvives() {
-    Map<String, Object> queued =
-        jdbc.queryForMap(
-            "select state, last_reason, retry_count, transcript is not null as has_transcript"
-                + " from llm.deferred_evaluations where attempt_id = ?",
-            attemptId);
-    assertThat(queued)
-        .containsEntry("state", "DEFERRED")
-        .containsEntry("last_reason", EvaluationOutcomeRecorder.UNEXPECTED_ERROR)
-        .containsEntry("retry_count", 0)
-        .containsEntry("has_transcript", true);
-    assertThat(
-            jdbc.queryForObject(
-                "select count(*) from llm.kafka_consumed_events where event_id = ?",
-                Integer.class,
-                eventId))
-        .isEqualTo(1);
+  private void assertUncommittedFailure() {
+    assertThat(jdbc.queryForObject(
+        "select count(*) from llm.deferred_evaluations where attempt_id = ?",
+        Integer.class, attemptId)).isZero();
+    assertThat(consumedEvents()).isZero();
     assertThat(
             jdbc.queryForObject(
                 "select count(*) from llm.event_outbox where message_key = ?",
                 Integer.class,
                 attemptId.toString()))
         .isZero();
+  }
+
+  private Integer consumedEvents() {
+    return jdbc.queryForObject(
+        "select count(*) from llm.kafka_consumed_events where event_id = ?",
+        Integer.class, eventId);
   }
 }

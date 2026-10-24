@@ -1,12 +1,13 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.inference;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.IdempotencyKeyReusedException;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProblemDetailsFactory;
 import ar.edu.utn.frc.tup.piv.llm.application.inference.InferenceRejectedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InvalidInferenceTransition;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.UnsupportedSchemaException;
 import jakarta.servlet.http.HttpServletRequest;
-import org.slf4j.MDC;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpHeaders;
@@ -99,9 +100,15 @@ public final class InferenceExceptionHandler {
    * @return 401 unauthorized o 403 forbidden */
   @ExceptionHandler(ResponseStatusException.class)
   ResponseEntity<ProblemDetail> identity(ResponseStatusException e, HttpServletRequest request) {
-    var status = e.getStatusCode().value() == HttpStatus.FORBIDDEN.value() ? HttpStatus.FORBIDDEN
-        : HttpStatus.UNAUTHORIZED;
-    return problem(status, status == HttpStatus.FORBIDDEN ? "forbidden" : "unauthorized", e.getReason(), request);
+    HttpStatus status = HttpStatus.resolve(e.getStatusCode().value());
+    if (status == HttpStatus.FORBIDDEN) {
+      return problem(status, "forbidden", "No tenés permiso para esta operación.", request);
+    }
+    if (status == HttpStatus.UNAUTHORIZED) {
+      return problem(status, "unauthorized", "Se requiere una identidad de servicio válida.", request);
+    }
+    return problem(status == null ? HttpStatus.INTERNAL_SERVER_ERROR : status,
+        "service_unavailable", "No se pudo completar la operación de inferencia.", request);
   }
 
   /** @param e cuerpo ilegible, header obligatorio ausente, id mal formado o
@@ -117,11 +124,18 @@ public final class InferenceExceptionHandler {
 
   private static ResponseEntity<ProblemDetail> problem(HttpStatus status, String code, String detail,
       HttpServletRequest request) {
-    ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
+    LlmErrorCode common = switch (status) {
+      case UNAUTHORIZED -> LlmErrorCode.UNAUTHENTICATED;
+      case FORBIDDEN -> LlmErrorCode.FORBIDDEN;
+      case NOT_FOUND -> LlmErrorCode.NOT_FOUND;
+      case CONFLICT -> LlmErrorCode.CONFLICT;
+      case BAD_REQUEST, UNPROCESSABLE_ENTITY -> LlmErrorCode.VALIDATION_ERROR;
+      case SERVICE_UNAVAILABLE -> LlmErrorCode.SERVICE_UNAVAILABLE;
+      default -> LlmErrorCode.INTERNAL_ERROR;
+    };
+    ProblemDetail problem = ProblemDetailsFactory.build(status, detail, common.code(), request);
     problem.setTitle(status.getReasonPhrase());
     problem.setProperty("error", code);
-    String requestId = MDC.get("requestId");
-    problem.setProperty("request_id", requestId != null ? requestId : request.getHeader("X-Request-Id"));
     return ResponseEntity.status(status).body(problem);
   }
 }

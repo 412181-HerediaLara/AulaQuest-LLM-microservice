@@ -28,6 +28,11 @@ public interface DeferredEvaluationRetryPort {
    * @return whether the lease still belonged to the caller */
   boolean renewLease(UUID attemptId, UUID leaseId, Duration lease);
 
+  /** @param attemptId intento
+   * @param leaseId propietario
+   * @return si conserva permiso para finalizar bajo lock de fila */
+  boolean lockLease(UUID attemptId, UUID leaseId);
+
   /** @param attemptId attempt that failed
    * @param reason blind failure reason
    * @param nextRetryAt earliest next retry

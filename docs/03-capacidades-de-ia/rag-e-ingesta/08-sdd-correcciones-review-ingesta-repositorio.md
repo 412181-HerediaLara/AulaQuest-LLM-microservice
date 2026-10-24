@@ -15,7 +15,7 @@
 
 | Hecho | Evidencia |
 |---|---|
-| El contrato bilateral está en v1.6.0 y el principal en v9.12.0 | `docs/contracts/equipos/...material-ingestion.asyncapi.yaml`, `docs/contracts/llm-service.asyncapi.yaml` |
+| El contrato bilateral está en v1.6.0 y el principal en v9.13.0 | `docs/contracts/equipos/...material-ingestion.asyncapi.yaml`, `docs/contracts/llm-service.asyncapi.yaml` |
 | `REPOSITORY` se ingesta con `commit_sha`, selección determinista y límites | `CourseMaterialListener`, `RepositoryMaterialExtractor`, `RepositoryFileSelector` |
 | `unit`/`topic` se ignoran en la indexación | `RagMaterialIndexer` pasa `null` en `MaterialMetadata` |
 | `main compile` pasa | `./mvnw -pl app -am compile` |
@@ -37,7 +37,7 @@
 
 ### 1.3. Restricciones
 
-1. **Sin DDL:** se usan las columnas de `V184` y las existentes. No se borran columnas.
+1. **Sin DDL:** se usan las columnas de `V186` y las existentes. No se borran columnas.
 2. **Sin cambio de canales, keys, envelope ni `failure_reason`.**
 3. **Sin dependencias nuevas.**
 4. **Compatibilidad hacia atrás:** `FILE`/`LINK`/`VIDEO` siguen validando; `unit`/`topic` siguen aceptándose.

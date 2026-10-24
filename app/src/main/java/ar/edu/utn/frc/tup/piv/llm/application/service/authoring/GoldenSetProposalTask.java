@@ -20,9 +20,9 @@ import org.springframework.stereotype.Component;
 @DetailedPromptEnabled
 public class GoldenSetProposalTask implements AuthoringTask {
   /** Versión de la plantilla; viaja en el resultado. */
-  public static final String GENERATOR_VERSION = "golden-case-v1";
+  public static final String GENERATOR_VERSION = "golden-case-v2";
   /** Plantilla de sistema. */
-  private static final String SYSTEM = AuthoringPrompts.load("golden-case-system-v1.txt");
+  private static final String SYSTEM = AuthoringPrompts.load("golden-case-system-v2.txt");
 
   /** Modelo del asistente por el AI Gateway. */
   private final EvaluatorAuthoringModelPort model;

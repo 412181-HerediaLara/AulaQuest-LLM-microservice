@@ -104,6 +104,11 @@ public final class ProtectedMentionExecutor {
       return gate.invoke(Flow.AGENT_MENTION, LogicalInvocationRequest.agent(actor, attribution, request.messageId(), fingerprint),
           new MultidomainBudgetGate.Plan(timeout, List.of(ModelFunction.EMBEDDING, ModelFunction.TUTOR)), body);
     } catch (StudentBudgetRejected failure) {
+      if (failure.code() == StudentBudgetRejected.Code.DEPENDENCY_UNAVAILABLE
+          || failure.code() == StudentBudgetRejected.Code.OPERATION_UNAVAILABLE) {
+        log.releaseProtected(request.messageId(), protection);
+        throw failure;
+      }
       var rejected = new AgentMentionLogPort.Entry(pending.mention(), "economic_rejected", null,
           List.of(), pending.requestId(), pending.traceparent());
       if (!log.recordProtected(rejected, new Protection(fingerprint, protection.token(), failure.code().name()))) {

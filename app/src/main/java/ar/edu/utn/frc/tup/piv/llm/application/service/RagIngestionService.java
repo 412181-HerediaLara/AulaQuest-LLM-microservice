@@ -2,6 +2,9 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidDocumentSourceException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagDocumentIngestionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
@@ -49,7 +52,7 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
 
 /** Casos de uso de `/api/llm/rag/documents/**` (EP-09): sube y procesa un
  * documento (texto, chunking, detección/decodificación de diagramas, embeddings)
@@ -112,6 +115,8 @@ public class RagIngestionService {
   private final Duration embeddingTimeout;
   /** Guarda de modo de IA por cohorte. */
   private final CourseAiGuard guard;
+  /** Fases cortas y replay durable de la subida. */
+  private final RagUploadExecution execution;
 
   /** @param textExtractor extrae texto y páginas del documento
    * @param diagramDetector detecta y decodifica diagramas/imágenes del documento
@@ -213,13 +218,24 @@ public class RagIngestionService {
    * @param idempotentUpload repositorio de idempotencia y su mapper
    * @param limits límites de tamaño de subida y timeout de embeddings
    * @param guardParam guarda de modo de IA por cohorte */
-  @org.springframework.beans.factory.annotation.Autowired
   public RagIngestionService(
       DocumentProcessing documentProcessing,
       Indexing indexing,
       IdempotentUpload idempotentUpload,
       Limits limits,
       CourseAiGuard guardParam) {
+    this(documentProcessing, indexing, idempotentUpload, limits, guardParam, null);
+  }
+
+  /** @param documentProcessing extracción local y visual
+   * @param indexing indexación
+   * @param idempotentUpload identidad del pedido
+   * @param limits límites vigentes
+   * @param guardParam modo del curso
+   * @param manager transacciones de las fases de persistencia */
+  @org.springframework.beans.factory.annotation.Autowired
+  public RagIngestionService(DocumentProcessing documentProcessing, Indexing indexing,
+      IdempotentUpload idempotentUpload, Limits limits, CourseAiGuard guardParam, PlatformTransactionManager manager) {
     this.textExtractor = documentProcessing.textExtractor();
     this.diagramDetector = documentProcessing.diagramDetector();
     this.materialIndex = indexing.materialIndex();
@@ -247,6 +263,7 @@ public class RagIngestionService {
                 this.embeddingTimeout, Duration.ofMillis(limits.maxProcessingMs())),
             this.metrics);
     this.guard = guardParam;
+    this.execution = new RagUploadExecution(manager, mapper);
   }
 
   /** @param documentProcessing extracción de texto y detección de diagramas
@@ -267,10 +284,10 @@ public class RagIngestionService {
    * @param idempotencyKey clave de idempotencia
    * @param actor identidad solicitante
    * @return documento indexado */
-  @Transactional(rollbackFor = Exception.class)
   public RagDocument upload(
       UUID courseCohortId, String fileName, byte[] bytes, UUID idempotencyKey, CallerIdentity actor)
       throws IOException {
+    execution.requireOutside();
     if (courseCohortId == null) {
       throw new IllegalArgumentException("courseCohortId es obligatorio");
     }
@@ -305,11 +322,35 @@ public class RagIngestionService {
       UUID courseCohortId, String fileName, byte[] bytes, UUID idempotencyKey, CallerIdentity actor)
       throws IOException {
     String hash = hash(courseCohortId, fileName, bytes);
-    Optional<JsonNode> replay = idempotency.replay(OPERATION, actor, idempotencyKey, hash);
+    Optional<JsonNode> replay = execution.local(() -> idempotency.replay(OPERATION, actor, idempotencyKey, hash));
     if (replay.isPresent()) {
-      return parse(replay.get());
+      return execution.parse(replay.get());
     }
+    // La reserva ya confirmó. Un rechazo definitivo (archivo inválido, calidad
+    // insuficiente, curso sin IA) la libera: si no, la clave respondería "en
+    // curso" para siempre en vez del 422. Una falla incierta, posterior a un
+    // pago al proveedor, conserva la reserva para no pagar dos veces.
+    try {
+      return indexNew(courseCohortId, fileName, bytes, idempotencyKey, actor);
+    } catch (RuntimeException failure) {
+      if (definitiveRejection(failure)) {
+        execution.releaseQuietly(() -> idempotency.release(OPERATION, actor, idempotencyKey), failure);
+      }
+      throw failure;
+    }
+  }
 
+  private static boolean definitiveRejection(RuntimeException failure) {
+    return failure instanceof IngestionQualityBelowThresholdException
+        || failure instanceof InvalidDocumentSourceException
+        || failure instanceof CourseAiDisabledException
+        || failure instanceof CodedException coded
+            && CatalogCodes.LLM_RAG_INVALID_SOURCE_FILE.equals(coded.code());
+  }
+
+  private RagDocument indexNew(
+      UUID courseCohortId, String fileName, byte[] bytes, UUID idempotencyKey, CallerIdentity actor)
+      throws IOException {
     UUID documentId = UUID.randomUUID();
     long start = System.nanoTime();
     ExtractedDocument extracted;
@@ -364,20 +405,12 @@ public class RagIngestionService {
                 null),
             new RagDocument.Lifecycle(true));
 
-    // El documento se guarda primero: rag_chunks.document_id tiene FK
-    // contra rag_documents.
-    RagDocument saved = documents.save(document, bytes);
-    pageClassification.persist(saved.id(), classified);
     // La calidad se evalúa sobre el texto realmente indexado (texto + OCR,
     // tablas y diagramas) y antes de pagar los embeddings: un material que no
     // pasa el umbral se rechaza sin vectorizar.
     List<ExtractedPage> indexed =
         IngestionQualityEvaluator.withIndexedText(extracted.pages(), chunks);
-    if (ocrTruncated) {
-      quality.evaluateAndPersistIncomplete(saved.id(), courseCohortId, null, 1, indexed);
-    } else {
-      quality.evaluateAndPersist(saved.id(), courseCohortId, null, 1, indexed);
-    }
+    var report = quality.assess(document.id(), courseCohortId, null, 1, indexed, ocrTruncated);
 
     List<String> chunkTexts = chunks.stream().map(DocumentChunk::contentText).toList();
     // En modo léxico no se invoca al proveedor de embeddings (LLM-EP09-H10, CA2):
@@ -386,40 +419,37 @@ public class RagIngestionService {
         RagEmbeddingPolicy.whenEnabled(
             materialIndex.vectorsEnabled(), () -> embedInLots(chunkTexts, documentId, actor));
     Set<UUID> suspects = instructionSuspects(chunks);
+    RagDocument saved;
     try {
-      if (suspects.isEmpty()) {
-        materialIndex.indexChunks(documentId, chunks, chunkEmbeddings);
-      } else {
-        LOG.warn(
-            "Material con patrones de instrucción [documentId={}, courseCohortId={},"
-                + " fragmentosMarcados={}, traceparent={}, requestId={}]",
-            documentId,
-            courseCohortId,
-            suspects.size(),
-            actor.traceparent(),
-            actor.requestId());
-        materialIndex.indexChunks(documentId, chunks, chunkEmbeddings, suspects);
-      }
+      saved = execution.local(() -> {
+        RagDocument committed = documents.save(document, bytes);
+        pageClassification.persist(committed.id(), classified);
+        quality.save(report);
+        if (suspects.isEmpty()) {
+          materialIndex.indexChunks(documentId, chunks, chunkEmbeddings);
+        } else {
+          LOG.warn(
+              "Material con patrones de instrucción [documentId={}, courseCohortId={},"
+                  + " fragmentosMarcados={}, traceparent={}, requestId={}]",
+              documentId,
+              courseCohortId,
+              suspects.size(),
+              actor.traceparent(),
+              actor.requestId());
+          materialIndex.indexChunks(documentId, chunks, chunkEmbeddings, suspects);
+        }
+        idempotency.complete(OPERATION, actor, idempotencyKey, committed.id(), mapper.valueToTree(committed));
+        return committed;
+      });
     } catch (RuntimeException failure) {
       metrics.recordIngestionDuration(Duration.ofNanos(System.nanoTime() - start), METRIC_SOURCE_FILE, "failure");
       metrics.recordIngestionFailure(METRIC_SOURCE_FILE, RagFailureReason.STORAGE_ERROR);
-      documents.deactivate(documentId); // no dejar un documento activo sin fragmentos
       throw failure;
     }
     metrics.recordPagesExtracted(extracted.totalPages(), METRIC_SOURCE_FILE, "text");
     metrics.recordChunksCreated(chunks.size(), METRIC_SOURCE_FILE);
     metrics.recordIngestionDuration(Duration.ofNanos(System.nanoTime() - start), METRIC_SOURCE_FILE, "success");
-    idempotency.complete(OPERATION, actor, idempotencyKey, saved.id(), mapper.valueToTree(saved));
     return saved;
-  }
-
-  private RagDocument parse(JsonNode node) {
-    try {
-      return mapper.treeToValue(node, RagDocument.class);
-    } catch (Exception exception) {
-      throw new IllegalStateException(
-          "No se pudo leer la respuesta idempotente de la fuente", exception);
-    }
   }
 
   /** Vectoriza por lotes; si uno falla pese a la resiliencia del Gateway, sus

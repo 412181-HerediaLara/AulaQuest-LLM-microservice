@@ -300,8 +300,9 @@ class GatewayTutorPolicyTest {
   private GatewayExecutor executor() {
     var breakers = mock(ProviderBreakers.class);
     when(breakers.of("fake")).thenReturn(breaker);
-    // PRACTICAL_GRADER tiene su propio breaker: misma política, otra clave.
+    // PRACTICAL_GRADER y AGENT tienen su propio breaker: misma política, otra clave.
     when(breakers.of("fake|practical_grader")).thenReturn(breaker);
+    when(breakers.of("fake|agent")).thenReturn(breaker);
     when(breaker.tryAcquirePermission()).thenReturn(true);
     return new GatewayExecutor(FAST, budget, usage, breakers);
   }

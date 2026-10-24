@@ -554,7 +554,7 @@ Toda celda no medida queda `(a medir)` con su dueño y fecha.
 |---|---|---|---|
 | **D1** | Nombre del origen | `REPOSITORY` vs. `GITHUB` | **Resuelta:** `REPOSITORY` (contrato v1.6.0) |
 | **D2** | Mecanismo de obtención | Contents / tarball / raw / clon | **Resuelta:** API de contenidos + árbol recursivo (MVP) |
-| **D3** | Metadata de cita | M1 / M2 / M3 / M4 | **Resuelta:** M3 implementada en `V184` (`source_path`/`source_revision`) |
+| **D3** | Metadata de cita | M1 / M2 / M3 / M4 | **Resuelta:** M3 implementada en `V186` (`source_path`/`source_revision`) |
 | **D4** | Contrato de entrada | URL codificada vs. campos estructurados | **Resuelta:** objeto `repository` con `commit_sha` (v1.6.0) |
 | **D5** | Indexar código fuente | Sí / no / solo lenguajes de la cátedra | **Resuelta:** opcional, flag `index-source-code` en `false` por defecto |
 | **D6** | Imágenes y OCR dentro del repo | MVP / fase 2 | Fase 2 |
@@ -566,7 +566,7 @@ Toda celda no medida queda `(a medir)` con su dueño y fecha.
 
 **Bloqueantes explícitos (actualizado 2026-10-24):**
 
-- La migración de `V184` fue aprobada e implementada.
+- La migración de `V186` fue aprobada e implementada.
 - El cambio de contrato v1.6.0 fue acordado con Tema 02 (issue #220).
 - No se agregaron dependencias nuevas: CommonMark y JTokkit ya estaban en `app/pom.xml`.
 
@@ -578,7 +578,7 @@ Toda celda no medida queda `(a medir)` con su dueño y fecha.
 
 | ID propuesto | Título | Alcance | Estado |
 |---|---|---|---|
-| **HU-R1** | Ingesta de material teórico desde repositorio de GitHub (Markdown + PDF) | `SourceType.REPOSITORY`, `V184`, adaptador, worker, flag, tests | **Implementada en la rama** |
+| **HU-R1** | Ingesta de material teórico desde repositorio de GitHub (Markdown + PDF) | `SourceType.REPOSITORY`, `V186`, adaptador, worker, flag, tests | **Implementada en la rama** |
 | **HU-R2** | Cita verificable por archivo y revisión en el RAG | `source_path`/`source_revision` por chunk, contrato de respuesta, UI de cita | **Implementada en la rama** |
 | **HU-R3** | Reingesta incremental por commit y diff de blobs | Comparación de árboles, reindexado selectivo, métricas | Fase 2 |
 | **HU-R4** | OCR/visión de imágenes embebidas en repositorios | Descarga de imágenes relativas, `RagVisualIndexer`, límites | Fase 2 |

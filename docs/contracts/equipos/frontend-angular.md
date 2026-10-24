@@ -201,8 +201,8 @@ Una clave de otro curso o una global responde 404 en estas rutas.
 | Acción | Llamada |
 |---|---|
 | Modelos elegibles | `GET /api/llm/courses/{courseId}/model-deployments`: todos los globales habilitados más los de las claves del curso |
-| Qué rige hoy | `GET /api/llm/courses/{courseId}/model-assignments` → las cuatro funciones con `source` (`COURSE` o `GLOBAL`) y `activation_state` |
-| Personalizar | `PUT /api/llm/courses/{courseId}/model-assignments/{tutor\|moderator\|evaluator\|embedding}` `{principal_model_deployment_id, backups?}`. Una regla incumplida responde 422 con el motivo en `detail` (modelo de otro curso, tipo equivocado, proveedor repetido, modelo no habilitado o proveedor no instalado). Lo elegido se usa tal cual: si falla, no cae a lo global |
+| Qué rige hoy | `GET /api/llm/courses/{courseId}/model-assignments` → todas las funciones del curso con `source` (`COURSE` o `GLOBAL`), `activation_state` e `inherited_from` (`TUTOR` cuando el agente hereda) |
+| Personalizar | `PUT /api/llm/courses/{courseId}/model-assignments/{tutor\|moderator\|evaluator\|embedding\|practical_grader\|authoring\|open_answer_grader\|generator\|agent}` `{principal_model_deployment_id, backups?}`. Una regla incumplida responde 422 con el motivo en `detail` (modelo de otro curso, tipo equivocado, proveedor repetido, modelo no habilitado o proveedor no instalado). Lo elegido se usa tal cual: si falla, no cae a lo global |
 | Volver a la global | `DELETE /api/llm/courses/{courseId}/model-assignments/{function}` |
 | Indicador en Modelos LLM (ADMIN) | `GET /api/llm/admin/course-model-overrides` |
 

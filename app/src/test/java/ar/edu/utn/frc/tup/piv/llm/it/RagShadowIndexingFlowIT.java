@@ -229,7 +229,8 @@ class RagShadowIndexingFlowIT extends AbstractIntegrationIT {
   private RagDocument ingestVersion(int version, String pageText) {
     RagIngestionJob job = jobQueue.enqueue(cohort, source(CONTENT_ID, version)).orElseThrow();
     jdbc.update("update llm.rag_ingestion_jobs set state = 'RUNNING' where id = ?", job.id());
-    RagDocument document = indexer.ingestText(job, List.of(new ExtractedPage(1, pageText)))
+    RagDocument document = indexer.ingestText(jobQueue.findById(job.id()).orElseThrow(),
+            List.of(new ExtractedPage(1, pageText)))
         .document();
     if (!createdDocuments.contains(document.id())) {
       createdDocuments.add(document.id());

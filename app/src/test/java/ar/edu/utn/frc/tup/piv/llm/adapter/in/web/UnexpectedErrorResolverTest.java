@@ -23,6 +23,25 @@ class UnexpectedErrorResolverTest {
   private final MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/llm/x");
 
   @Test
+  void theFallbackLogDoesNotIncludeExceptionMessagesOrNestedSecrets() {
+    var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(UnexpectedErrorResolver.class);
+    var captured = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+    captured.start();
+    logger.addAppender(captured);
+    try {
+      resolver.resolveException(request, new MockHttpServletResponse(), null,
+          new IllegalStateException(LEAK, new IllegalArgumentException("private-prompt")));
+      assertThat(captured.list).isNotEmpty().allSatisfy(event -> {
+        assertThat(event.getFormattedMessage()).contains("IllegalStateException").doesNotContain(LEAK, "private-prompt");
+        assertThat(event.getThrowableProxy()).isNull();
+      });
+    } finally {
+      logger.detachAppender(captured);
+      captured.stop();
+    }
+  }
+
+  @Test
   void anUnhandledExceptionBecomesTheInternalErrorProblem() throws Exception {
     MockHttpServletResponse response = new MockHttpServletResponse();
 

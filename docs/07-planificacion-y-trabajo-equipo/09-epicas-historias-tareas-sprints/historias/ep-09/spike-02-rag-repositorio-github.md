@@ -69,7 +69,7 @@
 
 > **Resolución (2026-10-24):** issue #220. Tema 02 confirmó el origen `REPOSITORY` y descartó el
 > editor de Markdown y la nomenclatura obligatoria. El contrato quedó en **v1.6.0** (principal
-> **v9.12.0**) y el registro del cambio está en
+> **v9.13.0**) y el registro del cambio está en
 > [`docs/registro/2026-10-24-contrato-ingesta-repositorio-1.6.0.md`](../../../../registro/2026-10-24-contrato-ingesta-repositorio-1.6.0.md).
 
 ---

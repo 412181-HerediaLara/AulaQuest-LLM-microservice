@@ -82,7 +82,9 @@ Según lo acordado, se resuelven sobre el caso concreto y se informan a Tema 04 
 - **Resuelto (L4):** el catálogo de rúbricas predefinidas está en
   [`2026-10-24-g03-rubricas-predefinidas.md`](2026-10-24-g03-rubricas-predefinidas.md): lo llama el
   editor de preguntas del docente por el Gateway.
-- Pendiente: quién llama al asistente de rúbricas y por qué ruta.
+- **Resuelto (L5):** el asistente de rúbricas está en
+  [`2026-10-24-g03-asistente-de-rubricas.md`](2026-10-24-g03-asistente-de-rubricas.md): sincrónico,
+  sin migración, lo llama el editor de preguntas del docente por el Gateway.
 - **Resuelto (L3):** la búsqueda por enunciado está en
   [`2026-10-23-g03-busqueda-por-enunciado.md`](2026-10-23-g03-busqueda-por-enunciado.md).
 

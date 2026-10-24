@@ -94,6 +94,17 @@ public final class FakeProviderAdapter implements AiProviderAdapter {
   private static final String OPEN_ANSWER_RUBRIC_REPLY =
       "{\"correct\": true, \"score\": 1.0, \"justification\": \"Justificación fake con la rúbrica.\"}";
 
+  /** Comienzo del prompt del asistente de rúbricas del corrector
+   * ({@code GatewayRubricSuggester}, L5): con el modelo de generator, la
+   * respuesta sale en su formato. */
+  private static final String RUBRIC_SUGGESTION_MARKER =
+      "Sos un asistente que ayuda a un docente a escribir la rúbrica";
+
+  /** Rúbrica sugerida fija. */
+  private static final String RUBRIC_SUGGESTION_REPLY =
+      "{\"grading_instructions\": \"Rúbrica fake: correcta si responde lo que pide el enunciado.\","
+          + " \"rationale\": \"Explicación fake de la sugerencia.\"}";
+
   /** Línea en blanco (con o sin espacios) que cierra la pregunta; se aplica
    * con los saltos ya normalizados a LF. */
   private static final Pattern BLANK_LINE = Pattern.compile("\\n[ \\t]*\\n");
@@ -187,8 +198,12 @@ public final class FakeProviderAdapter implements AiProviderAdapter {
                   ? OPEN_ANSWER_RUBRIC_REPLY
                   : evaluatorReplies.create(invocation.prompt());
           case EVALUATOR_INVALID_MODEL_ID -> "no soy json";
-          case GENERATOR_MODEL_ID -> generatorReply(invocation.prompt());
-          case EVALUATOR_AUTHORING_MODEL_ID -> authoringReplies.create(invocation.prompt());
+          case GENERATOR_MODEL_ID -> invocation.prompt().startsWith(RUBRIC_SUGGESTION_MARKER)
+              ? RUBRIC_SUGGESTION_REPLY
+              : generatorReply(invocation.prompt());
+          case EVALUATOR_AUTHORING_MODEL_ID -> invocation.prompt().startsWith(RUBRIC_SUGGESTION_MARKER)
+              ? RUBRIC_SUGGESTION_REPLY
+              : authoringReplies.create(invocation.prompt());
           case PRACTICAL_GRADER_MODEL_ID -> practicalReply(invocation.prompt());
           default ->
               throw new ProviderException(

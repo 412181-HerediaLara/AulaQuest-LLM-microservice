@@ -1,7 +1,7 @@
 # Resolución de la issue de contrato con Tema 02 — `REPOSITORY` aprobado, editor Markdown descartado
 
 > **Estado: RESUELTA (2026-10-24).** Tema 02 respondió a las dudas G/A/B de la issue #220. El
-> resultado se aplicó al contrato bilateral **v1.6.0** y al AsyncAPI principal **v9.12.0**. Este
+> resultado se aplicó al contrato bilateral **v1.6.0** y al AsyncAPI principal **v9.13.0**. Este
 > archivo conserva la decisión; la especificación vigente es el contrato y el
 > [registro del cambio](../../registro/2026-10-24-contrato-ingesta-repositorio-1.6.0.md).
 
@@ -64,11 +64,11 @@ aplican.**
 2. **llm-service** habilita `llm.rag.sources.repository-enabled` cuando Cursos confirme la emisión
    de `REPOSITORY` en el entorno correspondiente.
 3. El refresh de Cursos a un commit nuevo publica `version = n+1` sobre el mismo `material_id`.
-4. Ninguna migración nueva: se usa `V184__rag_repository_and_markdown.sql`.
+4. Ninguna migración nueva: se usa `V186__rag_repository_and_markdown.sql`.
 
 ## Referencias
 
 - [Contrato bilateral v1.6.0](llm-service-courses-service-material-ingestion.asyncapi.yaml).
-- [AsyncAPI principal v9.12.0](../llm-service.asyncapi.yaml).
+- [AsyncAPI principal v9.13.0](../llm-service.asyncapi.yaml).
 - [Registro del cambio](../../registro/2026-10-24-contrato-ingesta-repositorio-1.6.0.md).
 - [Spike 06 §15](../../03-capacidades-de-ia/rag-e-ingesta/06-spike-rag-repositorio-github.md).

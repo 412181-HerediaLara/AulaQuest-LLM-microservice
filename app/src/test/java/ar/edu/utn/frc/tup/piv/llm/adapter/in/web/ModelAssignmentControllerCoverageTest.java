@@ -54,7 +54,7 @@ class ModelAssignmentControllerCoverageTest {
   void candidatesRejectsKnownNonTutorBeforeReadingDatabase() {
     authenticate();
     assertThatThrownBy(() -> controller(mock(ModelAssignmentService.class)).candidates("evaluator"))
-        .isInstanceOf(CodedException.class).hasMessageContaining("solo está disponible para TUTOR")
+        .isInstanceOf(CodedException.class).hasMessageContaining("no está disponible para esta función")
         .satisfies(error -> assertCoded(error, "LLM_CHAIN_FUNCTION_NOT_SUPPORTED",
             HttpStatus.UNPROCESSABLE_ENTITY, Map.of("function", "EVALUATOR")));
   }
@@ -295,6 +295,59 @@ class ModelAssignmentControllerCoverageTest {
   }
 
   @Test
+  void aGatewayUserWithoutAdminCannotResetTheAgent() {
+    authenticateUser(Set.of("PROFESSOR"));
+    var assignments = mock(ModelAssignmentService.class);
+
+    var error = catchThrowableOfType(() -> controller(assignments).deleteAgent(), CodedException.class);
+
+    assertThat(LlmErrorCode.statusOf(error).value()).isEqualTo(403);
+    org.mockito.Mockito.verifyNoInteractions(assignments);
+  }
+
+  @Test
+  void resettingTheAgentAnswersTheInheritedTutorModel() {
+    var assignments = mock(ModelAssignmentService.class);
+    UUID tutor = UUID.randomUUID();
+    when(assignments.load(ModelFunction.AGENT)).thenReturn(java.util.Optional.empty());
+    when(assignments.load(ModelFunction.TUTOR)).thenReturn(java.util.Optional.of(chain(tutor)));
+    authenticateUser(Set.of("ADMIN"));
+
+    var answer = controller(assignments).deleteAgent();
+
+    verify(assignments).resetGlobal(ModelFunction.AGENT);
+    assertThat(answer.modelDeploymentId()).isEqualTo(tutor);
+    assertThat(answer.inheritedFrom()).isEqualTo("TUTOR");
+  }
+
+  @Test
+  void onlyTheAgentCanBeResetOtherFunctionsHaveNoDeleteRoute() throws Exception {
+    var assignments = mock(ModelAssignmentService.class);
+    authenticateUser(Set.of("ADMIN"));
+    MockMvc mvc = MockMvcBuilders.standaloneSetup(controller(assignments))
+        .addPlaceholderValue("app.api.private-path", "/api/llm")
+        .setControllerAdvice(new ApiExceptionHandler()).build();
+
+    mvc.perform(MockMvcRequestBuilders.delete("/api/llm/model-assignments/tutor")
+            .header("X-Request-Id", "request-45"))
+        .andExpect(status().isMethodNotAllowed());
+    org.mockito.Mockito.verifyNoInteractions(assignments);
+  }
+
+  @Test
+  void putAnswersWithoutTheInheritedFromTheClientSent() {
+    var assignments = mock(ModelAssignmentService.class);
+    UUID deploymentId = UUID.randomUUID();
+    authenticateUser(Set.of("ADMIN"));
+
+    var answer = controller(assignments).put("agent",
+        new ModelAssignmentController.Assignment(deploymentId, "TUTOR"), UUID.randomUUID());
+
+    assertThat(answer.modelDeploymentId()).isEqualTo(deploymentId);
+    assertThat(answer.inheritedFrom()).isNull();
+  }
+
+  @Test
   void aGatewayUserWithoutAdminCannotReadAssignments() {
     authenticateUser(Set.of("PROFESSOR"));
 
@@ -311,7 +364,7 @@ class ModelAssignmentControllerCoverageTest {
         .containsEntry("code", "VALIDATION_INVALID_VALUE");
     assertThat(coded.errors().getFirst().get("params")).isEqualTo(Map.of("allowed",
         List.of("TUTOR", "EVALUATOR", "MODERATOR", "GENERATOR", "AUTHORING", "EMBEDDING", "SOCIAL_MODERATION",
-            "OPEN_ANSWER_GRADER", "PRACTICAL_GRADER")));
+            "OPEN_ANSWER_GRADER", "PRACTICAL_GRADER", "AGENT")));
   }
 
   private static UUID authenticateUser(Set<String> roles) {

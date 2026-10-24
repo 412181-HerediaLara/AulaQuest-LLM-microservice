@@ -97,7 +97,7 @@
 | # | Aprobación | Dueño | Qué desbloquea | Estado |
 |---|---|---|---|---|
 | **G0.1** | Contrato bilateral v1.6.0: `REPOSITORY`, `text/markdown`, `repository.*` | Tema 02 + equipo de contratos | U00, U05 | ✅ Acordado (issue #220) |
-| **G0.2** | Migración `V184`: `CHECK` + `source_revision` + `source_path` + índices | Dueño de datos / revisión del repo | U02 | ✅ Implementada |
+| **G0.2** | Migración `V186`: `CHECK` + `source_revision` + `source_path` + índices | Dueño de datos / revisión del repo | U02 | ✅ Implementada |
 | **G0.3** | Nombre del origen (`REPOSITORY`) y semántica de `version` | Equipo RAG + Tema 02 | U01 | ✅ `REPOSITORY`; `version` monotónica solo para repos |
 | **G0.4** | Modo `LEGACY` y política de nomenclatura obligatoria | Producto + docentes | U01 | ❌ Descartado (A4/A6) |
 | **G0.5** | `commonmark-ext-gfm-tables` (opcional) | Quien apruebe dependencias | U04 | ⛔ Pendiente |
@@ -228,7 +228,7 @@ public record RepositoryFile(
 
 ### 3.3. Persistencia propuesta
 
-> **Propuesta para G0.2. No crear el archivo `V184__*.sql` hasta que se apruebe.** El número `V184`
+> **Propuesta para G0.2. No crear el archivo `V186__*.sql` hasta que se apruebe.** El número `V186`
 > debe verificarse contra el próximo libre al momento de implementar (hoy el máximo es `V183`: V181–V183 ya están tomadas por open-answer y créditos).
 
 ```sql
@@ -395,9 +395,9 @@ con constructores sobrecargados para que los usos existentes sigan compilando. L
 
 | ID | Unidad | Objetivo | Archivos principales | Depende de | AC | Prueba focalizada | h |
 |---|---|---|---|---|---|---|---:|
-| **U00** | Contratos y G0 | Cerrar G0.1–G0.6; dejar el diff de AsyncAPI/OpenAPI y la migración aprobados | `docs/contracts/**` (propuesta), `V184` (propuesta) | — | AC-1, AC-11 | Revisión de contrato; `MaterialIngestionContractConformanceTest` | 4 |
+| **U00** | Contratos y G0 | Cerrar G0.1–G0.6; dejar el diff de AsyncAPI/OpenAPI y la migración aprobados | `docs/contracts/**` (propuesta), `V186` (propuesta) | — | AC-1, AC-11 | Revisión de contrato; `MaterialIngestionContractConformanceTest` | 4 |
 | **U01** | Dominio | `SourceType.REPOSITORY`, `SupportedMediaTypes` con `text/markdown`, `RepositoryRef`, límites, `ExtractedPage` con metadata | `domain/rag/**` | U00 | AC-3, AC-4, AC-5, AC-13 | `RepositoryFileSelectorTest`, `MarkdownSectionSplitterTest`, `ExtractedPageTest` | 8 |
-| **U02** | Persistencia | Migración aprobada, columnas nuevas, repositorios y `PgVectorStoreAdapter` | `db/migration/V184`, `adapter/out/persistence/**` | U01 | AC-2, AC-5, AC-6, AC-13 | `RagDocumentRepositoryIT`, `PgVectorStoreAdapterIT` | 8 |
+| **U02** | Persistencia | Migración aprobada, columnas nuevas, repositorios y `PgVectorStoreAdapter` | `db/migration/V186`, `adapter/out/persistence/**` | U01 | AC-2, AC-5, AC-6, AC-13 | `RagDocumentRepositoryIT`, `PgVectorStoreAdapterIT` | 8 |
 | **U03** | Adaptador GitHub | URL canónica, árbol, contents, tarball fallback, límites, errores, token | `infrastructure/rag/github/**` | U01 | AC-1, AC-2, AC-8, AC-9 | `GitHubRepositoryExtractionAdapterTest` (WireMock), `GitHubUrlTest` | 14 |
 | **U04** | Extracción Markdown | CommonMark → secciones, código, tablas (D11), delegación de PDF/Office | `infrastructure/rag/markdown/**` | U01 | AC-3, AC-4 | `MarkdownExtractionAdapterTest`, `MarkdownSectionSplitterTest` | 10 |
 | **U05** | Integración worker/listener | `switch`, flag, enqueue, `RagIngestionJob` con `sourceRef`/`sourcePath`, validaciones | `CourseMaterialListener`, `RagIngestionJobWorker`, `RagSourceProperties`, `application.yml` | U02, U03, U04 | AC-1, AC-2, AC-7, AC-8 | `CourseMaterialListenerTest`, `RagIngestionJobWorkerTest` | 10 |

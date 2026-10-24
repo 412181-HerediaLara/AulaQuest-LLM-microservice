@@ -20,7 +20,9 @@ import org.springframework.core.type.filter.AnnotationTypeFilter;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RestController;
+import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
+import org.yaml.snakeyaml.constructor.SafeConstructor;
 
 /**
  * H05 (ex-H08)·CA1/CA4: el contrato OpenAPI publicado describe únicamente operaciones que el
@@ -73,7 +75,9 @@ class OpenApiContractTest {
   private static Set<String> contractOperations() throws IOException {
     Map<String, Object> doc;
     try (InputStream in = Files.newInputStream(CONTRACT)) {
-      doc = new Yaml().load(in);
+      LoaderOptions options = new LoaderOptions();
+      options.setAllowDuplicateKeys(false);
+      doc = new Yaml(new SafeConstructor(options)).load(in);
     }
     String server =
         ((Map<String, Object>) ((java.util.List<?>) doc.get("servers")).get(0))

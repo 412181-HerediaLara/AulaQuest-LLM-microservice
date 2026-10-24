@@ -55,9 +55,10 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
   private static final String API_KEY_HEADER = "x-goog-api-key";
   /** URL base de la API REST de Gemini, incluida la versión beta de previews. */
   private static final String API_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
-  /** Capacidades soportadas por este adapter (chat, streaming, tools, etc.). */
+  /** Capacidades reales: descubre modelos, no implementa streaming real ni
+   * JSON estructurado por configuración, y acepta los parámetros de muestreo. */
   private static final ProviderCapabilities CAPABILITIES =
-      new ProviderCapabilities(true, true, true, true, true, true, true, true);
+      new ProviderCapabilities(true, false, false, true, true, true, true, true);
   /** Dimensiones con las que se piden los embeddings: 768 (producto @768 de
    * ADR-023) para encajar con la columna `vector(768)` sin migrar.
    * `gemini-embedding-001` es 3072 nativo y admite este truncado. */
@@ -79,6 +80,8 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
   private final ObjectMapper json;
   /** Transporte HTTP sustituible para pruebas de respuestas del proveedor. */
   private final Function<HttpRequest, String> responseTransport;
+  /** Modelos de chat habilitados para descubrir y registrar. */
+  private final java.util.Set<String> allowedModels;
   /** Cliente HTTP usado para las llamadas que no pasan por el SDK de LangChain4j. */
   private final HttpClient http =
       HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(CONNECT_TIMEOUT_SECONDS)).build();
@@ -88,8 +91,14 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
   }
 
   GeminiProviderAdapter(ObjectMapper jsonParam, Function<HttpRequest, String> transport) {
+    this(jsonParam, transport, GeminiModelCatalog.normalizeAllowed(null));
+  }
+
+  GeminiProviderAdapter(ObjectMapper jsonParam, Function<HttpRequest, String> transport,
+      java.util.Set<String> allowedModelsParam) {
     this.json = jsonParam;
     this.responseTransport = transport == null ? this::send : transport;
+    this.allowedModels = allowedModelsParam;
   }
 
   @Override
@@ -113,7 +122,7 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
 
   @Override
   public boolean isRegistrable(Map<String, String> configuration, String modelId) {
-    return GeminiModelCatalog.isOffered(modelId);
+    return GeminiModelCatalog.isOffered(modelId, allowedModels);
   }
 
   @Override
@@ -133,7 +142,7 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
           .filter(model -> GeminiModelCatalog.isTextModel(model.path("name").asText()))
           .toList();
       List<ModelDescriptor> offered = text.stream()
-          .filter(model -> GeminiModelCatalog.isOffered(model.path("name").asText()))
+          .filter(model -> GeminiModelCatalog.isOffered(model.path("name").asText(), allowedModels))
           .map(model -> GeminiModelCatalog.toDescriptor(model, CAPABILITIES))
           .filter(model -> !model.modelId().isBlank())
           .sorted(Comparator.comparing(ModelDescriptor::modelId))

@@ -68,6 +68,7 @@ class RagIngestionJobWorkerNoAiTest {
   @BeforeEach
   void setUp() {
     jobs = mock(RagIngestionWorkerQueuePort.class);
+    when(jobs.isCurrentClaim(any())).thenReturn(true);
     ingestion = mock(RagMaterialIndexer.class);
     urlExtraction = mock(UrlExtractionPort.class);
     courseContent = mock(CourseContentPort.class);
@@ -78,6 +79,12 @@ class RagIngestionJobWorkerNoAiTest {
     diagramDetection = mock(DiagramDetectionPort.class);
     ocr = mock(OcrPort.class);
     failures = mock(RagIngestionFailureReporter.class);
+    org.mockito.Mockito.doAnswer(call -> {
+      if (jobs.isCurrentClaim(call.getArgument(0))) {
+        call.<Runnable>getArgument(1).run();
+      }
+      return null;
+    }).when(failures).releaseOwned(any(), any());
     metrics = mock(RagMetrics.class);
     modePort = mock(CourseAiModePort.class);
     guard = new CourseAiGuard(modePort);
@@ -186,6 +193,19 @@ class RagIngestionJobWorkerNoAiTest {
     createWorker(guard).processNext();
 
     verify(staging).delete(MaterialStagingPort.key(job.contentId(), job.version()));
+  }
+
+  @Test
+  void aReclaimedJobDoesNotLetTheOldWorkerDeleteTheNewOwnersStaging() {
+    when(modePort.modeOf(cohortId)).thenReturn(CourseAiMode.NO_AI);
+    RagIngestionJob job = aLinkJob();
+    when(jobs.claimNextQueued()).thenReturn(Optional.of(job), Optional.empty());
+    when(jobs.isCurrentClaim(job)).thenReturn(false);
+    when(failures.deferAndReport(job)).thenReturn(false);
+
+    createWorker(guard).processNext();
+
+    verify(staging, never()).delete(any());
   }
 
   private RagDocument indexed(RagIngestionJob job) {

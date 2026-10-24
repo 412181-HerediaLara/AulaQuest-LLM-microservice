@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibratedRubricPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EffectiveRubricConfigurationPort;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -48,5 +50,16 @@ final class EvaluationRubricChoice {
     LOG.info("Intento {} con la rúbrica calibrada {} [curso={}]",
         attempt.attemptId(), version, attempt.courseCohortId());
     return version;
+  }
+
+  /** @param values explicaciones por clave
+   * @param rubric rúbrica publicada
+   * @return explicaciones en el orden de sus dimensiones */
+  static Map<String, String> orderedJustifications(Map<String, String> values, EffectiveRubric rubric) {
+    Map<String, String> ordered = new LinkedHashMap<>();
+    for (var dimension : rubric.dimensions()) {
+      ordered.put(dimension.key(), values.get(dimension.key()));
+    }
+    return ordered;
   }
 }

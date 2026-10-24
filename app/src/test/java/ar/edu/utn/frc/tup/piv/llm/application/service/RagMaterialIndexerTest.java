@@ -290,7 +290,7 @@ class RagMaterialIndexerTest {
     when(pageClassification.classify(anyList())).thenReturn(List.of());
     when(embeddings.embedBatch(anyList(), any()))
         .thenReturn(List.of(new EmbeddingResult(new float[768], "m", "d")));
-    when(jobs.isRunning(job.id())).thenReturn(true);
+    when(jobs.lockClaim(job)).thenReturn(true);
     when(documents.saveMaterial(any(), any(), any()))
         .thenAnswer(invocation -> invocation.getArgument(0));
   }
@@ -444,7 +444,7 @@ class RagMaterialIndexerTest {
     RagIngestionJob job = job(SourceType.LINK, "http://example.com/material", 2);
     when(documents.activeVersion(job.courseCohortId(), job.contentId()))
         .thenReturn(Optional.empty(), Optional.of(1));
-    when(jobs.isRunning(job.id())).thenReturn(true);
+    when(jobs.lockClaim(job)).thenReturn(true);
     when(documents.saveMaterial(any(), any(), any())).thenThrow(ONE_ACTIVE_COLLISION).thenReturn(null);
 
     RagDocument result = indexer.ingestText(job, List.of(new ExtractedPage(1, "material v2")))
@@ -465,7 +465,7 @@ class RagMaterialIndexerTest {
         .thenReturn(Optional.empty(), Optional.of(2));
     when(documents.findActiveByContent(job.courseCohortId(), job.contentId()))
         .thenReturn(List.of(), List.of(winner));
-    when(jobs.isRunning(job.id())).thenReturn(true);
+    when(jobs.lockClaim(job)).thenReturn(true);
     when(documents.saveMaterial(any(), any(), any())).thenThrow(ONE_ACTIVE_COLLISION);
 
     RagDocument result = indexer.ingestText(job, List.of(new ExtractedPage(1, "material v1")))
@@ -480,7 +480,7 @@ class RagMaterialIndexerTest {
   void anotherDuplicateKeyIsNotTreatedAsAVersionRace() {
     RagIngestionJob job = job(SourceType.LINK, "http://example.com/material", 1);
     when(documents.activeVersion(job.courseCohortId(), job.contentId())).thenReturn(Optional.empty());
-    when(jobs.isRunning(job.id())).thenReturn(true);
+    when(jobs.lockClaim(job)).thenReturn(true);
     when(documents.saveMaterial(any(), any(), any()))
         .thenThrow(new DuplicateKeyException("duplicate key value violates \"rag_chunks_pkey\""));
 

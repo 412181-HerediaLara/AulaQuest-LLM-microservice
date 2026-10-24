@@ -50,7 +50,7 @@ final class RagBenchmarkIdempotency {
   /** @param idempotencyKey clave recibida
    * @return la clave recortada, o {@code null} si viene ausente o en blanco;
    *     si supera el máximo admitido lanza una validación 422 */
-  private static String normalize(String idempotencyKey) {
+  static String normalize(String idempotencyKey) {
     if (idempotencyKey == null || idempotencyKey.isBlank()) {
       return null;
     }

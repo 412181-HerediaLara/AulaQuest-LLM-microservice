@@ -4,7 +4,7 @@
 > **Contratos afectados:**
 > [`llm-service-courses-service-material-ingestion.asyncapi.yaml`](../contracts/equipos/llm-service-courses-service-material-ingestion.asyncapi.yaml)
 > (bilateral, v1.5.0 → **v1.6.0**) y
-> [`llm-service.asyncapi.yaml`](../contracts/llm-service.asyncapi.yaml) (principal, v9.11.1 → **v9.12.0**).
+> [`llm-service.asyncapi.yaml`](../contracts/llm-service.asyncapi.yaml) (principal, v9.11.1 → **v9.13.0**).
 > **Issue:** #220 (Tema 02 acordó el origen `REPOSITORY` y descartó el editor de Markdown).
 
 ## Qué decía antes
@@ -62,4 +62,4 @@ acordar el contrato. En la misma issue respondió:
 - `RepositoryFileSelector`: selección determinista (README de raíz → `docs/**` → ruta), límites de
   200 archivos, 10 MB de texto y 5 MB por archivo, y código fuente opcional.
 - `RagMaterialIndexer`: deja de escribir `unit`/`topic` en la metadata del material.
-- Migración vigente: `V184__rag_repository_and_markdown.sql` (sin cambios nuevos).
+- Migración vigente: `V186__rag_repository_and_markdown.sql` (sin cambios nuevos).
