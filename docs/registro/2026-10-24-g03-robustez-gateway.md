@@ -3,7 +3,8 @@
 ## Alcance y base
 
 - Base de implementación: `0a5f8a36249b874abbaf4549dd305f2ba4ad18ae`.
-- Base integrada antes del gate: `f5c032d84` (`develop`, incluidas #301, #302, #294 y #292).
+- Base integrada antes del gate final: `5231e64ab` (`develop`, incluidas #301,
+  #302, #294, #292, #305 y #303).
 - Rama: `feature/s03/llm-s03-h7903-robustez-flujos-gateway`.
 - Worktree independiente; no se reutiliza el de Créditos (#286).
 - Plan aprobado: fronteras transaccionales, claims/fencing, outbox, selección por cohorte,
@@ -21,8 +22,10 @@ su ejecución; una integración local con proveedor simulado no es una E2E inter
 | Transacción exterior del listener del agente | Reproducido antes de la corrección | `AgentMentionTransactionIT`: 1 fallo, esperaba false y recibió true; compilación previa de la base; log temporal `g03-agent-boundary-before.log` |
 | Regresiones focalizadas tras corrección | Aprobadas en PostgreSQL local | 368 unitarias y 68 IT, sin fallos, errores ni omisiones. Incluyen claim/fencing de evaluación, reindexado, material, subida, agente y benchmark. |
 | Calidad sobre código corregido | Aprobada antes de integrar develop | Checkstyle 0 violaciones; PMD 0 violaciones. Se repetirá en el gate definitivo. |
-| Upgrade focalizado tras merge | Repetición pendiente con `clean` | El intento incremental encontró una V182 antigua en `target/classes` además de la V182 mergeada. Es un recurso compilado obsoleto tras renumerar la migración local a V184; no representa DDL aplicado ni un defecto de Flyway. |
-| Gate definitivo del incremento | Pendiente | No ejecutado todavía |
+| Upgrade focalizado tras merge | Corregido con compilación limpia | El intento incremental encontró una V182 antigua en `target/classes` además de la V182 mergeada. `clean compile` retiró ese recurso obsoleto; Testcontainers aplicó V184 después de V183. No representa DDL aplicado ni un defecto de Flyway. |
+| Primer gate integral | Falló en una expectativa de mensaje obsoleta | `ProviderErrorRedactionTest` esperaba el detalle genérico, mientras el handler preserva el rechazo seguro y específico; se actualizó el test y se eliminó un `code` duplicado del OpenAPI. |
+| Segundo gate integral | Falló en un fixture de atribución | `AiCallAttributionPropagationTest` configuraba el generador global, pero la invocación con cohorte resuelve su asignación por curso; se completó el fixture y pasó focalmente. |
+| Gate definitivo del incremento | Verificar en la entrega del HEAD final | Los resultados se toman de los reportes Surefire/Failsafe, Checkstyle, PMD y JaCoCo de esa ejecución, no de este registro previo. |
 
 ## Concurrencia conocida al iniciar
 
@@ -32,6 +35,9 @@ su ejecución; una integración local con proveedor simulado no es una E2E inter
 - #222: ONNX remoto; no se presume no facturable.
 - #301: visibilidad de material del agente; no se cambia la política de secciones.
 - #302: catálogo de rúbricas del corrector; no se cambia su contrato funcional.
+- #303: entorno y E2E del servidor; se integran sus cambios sin ejecutar su suite
+  contra el entorno compartido.
+- #305: reversión de favoritos de skills; se conserva íntegra, sin modificarla.
 
 ## Taiga
 

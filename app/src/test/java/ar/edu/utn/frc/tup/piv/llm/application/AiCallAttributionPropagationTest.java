@@ -95,6 +95,8 @@ class AiCallAttributionPropagationTest {
         .thenReturn(Optional.of(new FunctionModelConfiguration(DEPLOYMENT_ID, true)));
     when(configs.find(function))
         .thenReturn(Optional.of(new FunctionModelConfigRepository.Config(DEPLOYMENT_ID, true)));
+    when(configs.find(function, COURSE))
+        .thenReturn(Optional.of(new FunctionModelConfigRepository.Config(DEPLOYMENT_ID, true)));
     return configs;
   }
 
