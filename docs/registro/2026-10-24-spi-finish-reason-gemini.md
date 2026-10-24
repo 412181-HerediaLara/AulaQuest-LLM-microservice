@@ -71,6 +71,13 @@ las partes `thought` y cortaba `SAFETY`/`RECITATION`, pero:
 - `application.yml` documenta cómo sumar a `LLM_PROVIDERS_GEMINI_ALLOWED_MODELS` el modelo de
   `EVALUATOR`/`PRACTICAL_GRADER`, y advierte que el razonamiento consume `LLM_EVALUATION_MAX_OUTPUT_TOKENS`.
 
+**Precio.** Antes no había tarifa para el proveedor `gemini`: el gateway lo cobraba a 0 y el presupuesto diario
+nunca lo frenaba. `llm.gateway.pricing.usd-per-1k-tokens.gemini` pasa a `0.0025`, que es la tarifa de salida de
+`gemini-3.5-flash-lite`: USD 2.50/M, razonamiento incluido, según
+[la página de precios de Google](https://ai.google.dev/gemini-api/docs/pricing) al 2026-10-24. Como con Groq,
+es una cota conservadora: se aplica una sola tarifa a la entrada y a la salida. Se puede pisar con
+`LLM_GATEWAY_PRICING_USDPER1KTOKENS_GEMINI`.
+
 ## Fuera de alcance
 
 - Leer `completion_tokens_details.reasoning_tokens` de OpenAI y los bloques `thinking` de Anthropic.
