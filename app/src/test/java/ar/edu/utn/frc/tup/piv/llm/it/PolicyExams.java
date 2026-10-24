@@ -30,7 +30,9 @@ final class PolicyExams {
       List<String> falsePositives) {
     for (String provider : providers.deciding()) {
       golden.saveExam(new ExamResult(
-          new ExamResult.Pairing(record.examHash(), record.corpus().goldenVersion()),
+          new ExamResult.Pairing(record.examHash(), record.corpus().goldenVersion(),
+              providers.cacheable().stream().filter(c -> c.providerId().equals(provider))
+                  .flatMap(c -> c.config().stream()).findFirst().orElseThrow().identityFingerprint()),
           provider, tally, new ExamResult.Failures(falsePositives, List.of()), null));
     }
   }

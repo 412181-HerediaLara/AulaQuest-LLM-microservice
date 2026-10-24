@@ -45,7 +45,7 @@ public final class ActivePolicyReloader {
     try {
       active = source.active();
     } catch (RuntimeException e) {
-      LOG.warn("No se pudo leer la política activa; se conserva la vigente", e);
+      LOG.warn("No se pudo leer la política activa; se conserva la vigente ({})", e.getClass().getSimpleName());
       return false;
     }
     if (active.isEmpty() || active.get().version() == loaded.get()) {

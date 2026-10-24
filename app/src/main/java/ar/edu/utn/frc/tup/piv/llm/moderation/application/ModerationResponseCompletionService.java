@@ -114,9 +114,15 @@ public class ModerationResponseCompletionService {
           "Lo que falta cambió desde que lo viste: volvé a confirmar",
           Map.of("missing_calls", missing.size()));
     }
-    Runnable job = job(classifier, config, missing, acquire(provider));
+    ModerationCompletionLockPort.Held held = acquire(provider);
+    Runnable job = job(classifier, config, missing, held);
     stopped.remove(provider);
-    runner.submit(job);
+    try {
+      runner.execute(job);
+    } catch (java.util.concurrent.RejectedExecutionException rejected) {
+      held.close();
+      throw rejected;
+    }
     return status();
   }
 
@@ -131,13 +137,28 @@ public class ModerationResponseCompletionService {
       ProviderConfig config,
       Map<String, ClassificationRequest> missing,
       ModerationCompletionLockPort.Held held) {
-    return () -> run(classifier, config, missing, held);
+    var captured = ModerationExecutionContext.capture(() -> {
+      run(classifier, config, missing, held);
+      return null;
+    });
+    return new CompletionJob(captured::get, held);
   }
 
   /** Detiene el segundo plano al apagar la aplicación. */
   @PreDestroy
   public void shutdown() {
-    runner.shutdownNow();
+    runner.shutdownNow().stream().filter(CompletionJob.class::isInstance)
+        .map(CompletionJob.class::cast).forEach(job -> job.held().close());
+  }
+
+  /** Queued work owns its lock even when it never starts.
+   * @param body completion body
+   * @param held held lock */
+  private record CompletionJob(Runnable body, ModerationCompletionLockPort.Held held) implements Runnable {
+    @Override
+    public void run() {
+      body.run();
+    }
   }
 
   private ResponsesStatus.ProviderStatus statusOf(ModerationClassifierPort classifier) {
