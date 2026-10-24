@@ -43,7 +43,12 @@ public enum ModelFunction {
   /** Evaluador de desafíos prácticos: modelo propio, asignable global y por
    * curso, aparte del evaluador del tutor ({@link #EVALUATOR}). Sin
    * calibración en este servicio: las rúbricas las maneja Desafíos. */
-  PRACTICAL_GRADER;
+  PRACTICAL_GRADER,
+  /** Agente del curso (`@agente` en chats y foros). Tiene modelo propio,
+   * asignable global y por curso, pero por defecto hereda la configuración de
+   * {@link #TUTOR}: sin fila propia, el agente usa la función TUTOR. El dominio
+   * de consumo sigue siendo {@code agent}. */
+  AGENT;
 
   /** La cola y los lotes de la moderación social no tienen modelo propio:
    * usan el de {@link #SOCIAL_MODERATION}.
@@ -58,10 +63,26 @@ public enum ModelFunction {
     return assignable() && this != SOCIAL_MODERATION;
   }
 
-  /** El evaluador de prácticos reacciona solo a sus propias llamadas: una
-   * ráfaga de otra función con el mismo proveedor no le abre el breaker.
+  /** Solo el Tutor y la moderación social admiten cadena de respaldos.
+   * @return true si la función puede tener respaldos */
+  public boolean supportsBackups() {
+    return this == TUTOR || this == SOCIAL_MODERATION;
+  }
+
+  /** @return cantidad máxima de respaldos; 0 si no admite */
+  public int maxBackups() {
+    return switch (this) {
+      case TUTOR -> 2;
+      case SOCIAL_MODERATION -> 1;
+      default -> 0;
+    };
+  }
+
+  /** El evaluador de prácticos y el agente reaccionan solo a sus propias
+   * llamadas: una ráfaga de otra función con el mismo proveedor no les abre el
+   * breaker.
    * @return true si la función tiene un breaker aparte de las demás */
   public boolean ownBreaker() {
-    return this == PRACTICAL_GRADER;
+    return this == PRACTICAL_GRADER || this == AGENT;
   }
 }

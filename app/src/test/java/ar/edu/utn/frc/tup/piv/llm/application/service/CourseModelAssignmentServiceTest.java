@@ -262,9 +262,9 @@ class CourseModelAssignmentServiceTest {
     assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.MODERATOR, List.of(a, b), ACTOR))
 .hasMessageContaining("Solo el tutor admite respaldos")
         .satisfies(error -> assertCoded(error, "LLM_CHAIN_FUNCTION_NOT_SUPPORTED", HttpStatus.UNPROCESSABLE_ENTITY, Map.of("function", "MODERATOR")));
-    assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.GENERATOR, List.of(a), ACTOR))
+    assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.SOCIAL_MODERATION, List.of(a), ACTOR))
 .hasMessageContaining("no se puede personalizar")
-        .satisfies(error -> assertCoded(error, "LLM_FUNCTION_NOT_CUSTOMIZABLE", HttpStatus.UNPROCESSABLE_ENTITY, Map.of("function", "GENERATOR")));
+        .satisfies(error -> assertCoded(error, "LLM_FUNCTION_NOT_CUSTOMIZABLE", HttpStatus.UNPROCESSABLE_ENTITY, Map.of("function", "SOCIAL_MODERATION")));
     assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.TUTOR, List.of(a, b, UUID.randomUUID(), a), ACTOR))
 .hasMessageContaining("hasta 2 respaldos")
         .satisfies(error -> assertCoded(error, "LLM_CHAIN_SIZE_INVALID", HttpStatus.UNPROCESSABLE_ENTITY, Map.of("max", 2)));
@@ -344,7 +344,8 @@ class CourseModelAssignmentServiceTest {
 
     assertThat(views).extracting(CourseModelAssignmentService.FunctionView::function).containsExactly(
         ModelFunction.TUTOR, ModelFunction.MODERATOR, ModelFunction.EVALUATOR, ModelFunction.EMBEDDING,
-        ModelFunction.PRACTICAL_GRADER, ModelFunction.AUTHORING, ModelFunction.OPEN_ANSWER_GRADER);
+        ModelFunction.PRACTICAL_GRADER, ModelFunction.AUTHORING, ModelFunction.OPEN_ANSWER_GRADER,
+        ModelFunction.GENERATOR, ModelFunction.AGENT);
     assertThat(views.get(0).source()).isEqualTo("GLOBAL");
     assertThat(views.get(0).backups()).containsExactly(globalBackup);
     assertThat(views.get(1).source()).isEqualTo("COURSE");

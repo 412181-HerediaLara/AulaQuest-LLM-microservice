@@ -4,7 +4,7 @@
 
 Base: `0a5f8a36249b874abbaf4549dd305f2ba4ad18ae`, posterior a Créditos #286.
 Se integró `develop` hasta `67d23ebf1` antes de cerrar el gate; sus migraciones
-V182–V183 se conservan y el claim RAG corresponde a V184.
+V182–V183 se conservan y el claim RAG corresponde a V185 (V184 quedó para las funciones AGENT y GENERATOR por curso de develop).
 Este incremento no introduce pagadores, wallet, tarifas, permisos ni activación económica.
 Los escenarios de cada fila son independientes: aprobar uno no acredita los demás.
 
@@ -91,7 +91,7 @@ Retry/failover no aplicable a un GET, una corrección manual o un relay de event
 | F07 agent eventos | `AgentMentionListener`, Chat/Community | Envelope/productor/correlación, actor delegado, S/I según origen | Resolución fuera de TX; marcador + outbox atómicos; reason_code opcional. Fallo durable se reentrega | `AgentChatForumIT`, `AgentMentionTransactionIT` (proxy sin TX, fallo outbox/rollback/reentrega), `AgentMentionEventServiceTest` (saldo ≠ cuota ≠ precio). |
 | F08 rag upload | REST → `RagIngestionService.upload` | Guard docente/M2M de ingesta, cohorte, I | Claim antes de extracción/IA; documento/páginas/calidad/chunks/replay en commit final. 422 inválido; incertidumbre conserva claim | `RagUploadTransactionIT`: no TX durante embeddings, replay, rollback total tras fallo de indexación; `RagIngestionServiceBranchesTest`: formato/diagramas/errores. |
 | F09 rag materiales | Evento → cola → `RagIngestionJobWorker` → `RagMaterialIndexer` | Productor/contrato Cursos, cohorte, I | Generación monotónica, heartbeat propio; persistencia con fencing, resultado + outbox. Diferido NO_AI, FAILED o DLQ | `RagIngestionJobRepositoryIT.reclaimedGenerationFencesOldIndexingHeartbeatAndFinalization`, `RagIngestionIdempotencyIT`, `RagIngestionJobWorkerTest`: causas permanentes/transitorias y reporte. |
-| F10 rag reindex | Worker → `RagReindexService`, `JdbcRagReindexStore` | Job interno I | V184 token/expiración. Embedding fuera de TX; CAS contenido/modelo/documento/lease; release solo propio | `RagReindexFencingIT`: exclusión de claims, vencimiento, contenido/modelo/baja, frontera; `RagReindexIT` regresión y dimensionado. |
+| F10 rag reindex | Worker → `RagReindexService`, `JdbcRagReindexStore` | Job interno I | V185 token/expiración. Embedding fuera de TX; CAS contenido/modelo/documento/lease; release solo propio | `RagReindexFencingIT`: exclusión de claims, vencimiento, contenido/modelo/baja, frontera; `RagReindexIT` regresión y dimensionado. |
 | F11 rag visual | Diagramas, tablas, OCR, embeddings | Hereda cohorte; I en ingesta, no cargar al alumno | Calidad y evidencia parcial; material inválido o extracción fallida según contrato | `RagVisualIndexer*`, `RagIngestionServiceBranchesTest.recognizedDiagramsAreAppendedAsExtraChunksWithMermaid`; OCR/binarios externos solo donde el entorno lo permita. |
 | F12 evaluator | ATTEMPT_CLOSED → `PracticeAttemptClosedListener` → `AttemptEvaluationService` | Envelope, desafío/calibración, I | Claim durable; inferencia fuera TX; nota/cola/outbox con lease. SCORE_CALCULATED/DEFERRED/NOT_EVALUATED | `AttemptClosedEvaluationFlowIT`, `EvaluationExecutionIT`: concurrencia, vencimiento, otro propietario, rollback y replay; `EvaluatorConsumptionAttributionIT`. |
 | F13 evaluator retry | `DeferredEvaluationRetryWorker` | Lease de cola vigente; I | Courses/modelo fuera TX; escritura con token; diferimiento, calibración o agotamiento existentes | `DeferredRetryCalibrationGateIT`, `EvaluatorDownRecoveryIT`, `CourseBudgetDeferralIT`: sin calibración, ya resuelto, recuperación, bolsa/OFF. |
@@ -123,7 +123,7 @@ Los reportes no usan esta enumeración documental como allowlist de datos.
 |---|---|---|
 | TX-AGENT / P1 | Proxy del listener abría TX durante resolución; regresión PostgreSQL falló esperando false | Resolución fuera; dedupe/outbox bajo advisory lock corto. Prueba reproducida y prueba de rollback final. |
 | TX-EVAL / P1 | Listener/retry envolvían proveedor y efectos con TX del consumidor | `EvaluationExecution` usa cola existente para claim inicial/lease, no REQUIRES_NEW. Nota/outbox/estado se confirman con propietario vigente. |
-| CLAIM-REINDEX / P1 | Lock SKIP LOCKED no sobrevive al commit previo al modelo; worker viejo podía actualizar | V184 persistente, renovación acotada, CAS y release propios; nunca sostener row lock durante IA. |
+| CLAIM-REINDEX / P1 | Lock SKIP LOCKED no sobrevive al commit previo al modelo; worker viejo podía actualizar | V185 persistente, renovación acotada, CAS y release propios; nunca sostener row lock durante IA. |
 | CLAIM-MATERIAL / P1 | RUNNING y heartbeat por id no acreditaban propietario tras recuperación | `next_attempt_at` existente es generación estrictamente creciente al claim; heartbeat no la cambia. Finalización y publicación verifican generación. No otra migración. |
 | UPLOAD-PHASES / P1 | Transacción de subida envolvía embeddings; compensación no demostraba atomicidad | Claim corto, preparación/IA fuera, persistencia final conjunta; fallo revierte fuente y conserva incertidumbre. |
 | BENCH-IDEMPOTENCY / P2 | Solo se deduplicaba resultado después de haber pagado el cálculo | Reserva del registro existente antes del cálculo; hash completo, namespace por actor y replay durable. |

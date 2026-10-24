@@ -30,10 +30,8 @@ public class ModelAssignmentService {
   private static final String DEPLOYMENT_ID = "deploymentId";
   /** Param con la función de la asignación. */
   private static final String FUNCTION = "function";
-  /** Largo máximo de la cadena: el principal y dos respaldos. */
-  private static final int MAX_CHAIN = 3;
-  /** La moderación social tiene un principal que decide y un respaldo. */
-  private static final int SOCIAL_MODERATION_MAX_BACKUPS = 1;
+  /** Param con el tipo de modelo que espera la función. */
+  private static final String EXPECTED_KIND = "expectedKind";
   /** Repositorio de asignaciones principales. */
   private final FunctionModelAssignmentPort configs;
   /** Repositorio de candidatos y dueño del lock. */
@@ -70,6 +68,7 @@ public class ModelAssignmentService {
         throw deploymentNotFound("El modelo no existe", principalId);
       }
       rejectCourseModels(deployments);
+      checkKinds(function, deployments);
       checkClassifiers(function, List.of(principalId));
       configs.upsert(function, principalId, actor);
       candidates.deleteBackups(function);
@@ -94,7 +93,21 @@ public class ModelAssignmentService {
     }
   }
 
-  /** Reemplaza atómicamente la cadena de TUTOR o de la moderación social.
+  /** Borra la asignación global y sus respaldos. En AGENT vuelve a heredar del
+   * Tutor; en cualquier otra función la deja sin modelo.
+   * @param function función a resetear */
+  @Transactional
+  public void resetGlobal(ModelFunction function) {
+    try {
+      candidates.lock(function);
+      configs.delete(function);
+      candidates.deleteBackups(function);
+    } catch (DataAccessException exception) {
+      throw new ModelAssignmentPersistenceException(exception);
+    }
+  }
+
+  /** Reemplaza atómicamente la cadena de una función que admite respaldos.
    * @param function función objetivo
    * @param principalId id del principal
    * @param backups respaldos ordenados
@@ -105,22 +118,21 @@ public class ModelAssignmentService {
       ModelFunction function, UUID principalId, List<Backup> backups, CallerIdentity actor) {
     validateChainFunction(function);
     if (backups == null || backups.stream().anyMatch(java.util.Objects::isNull)) {
-      throw chainSizeInvalid();
+      throw chainSizeInvalid(function);
     }
     var orderedBackups = backups.stream().sorted(Comparator.comparingInt(Backup::priority)).toList();
-    validateIds(principalId, orderedBackups);
-    boolean socialModeration = function == ModelFunction.SOCIAL_MODERATION;
-    if (socialModeration && orderedBackups.size() > SOCIAL_MODERATION_MAX_BACKUPS) {
+    validateIds(function, principalId, orderedBackups);
+    if (orderedBackups.size() > function.maxBackups()) {
       throw new CodedException(CatalogCodes.LLM_CHAIN_SIZE_INVALID,
-          "La moderación social admite un principal y un respaldo",
-          Map.of("min", 1, "max", 1 + SOCIAL_MODERATION_MAX_BACKUPS));
+          "La función admite hasta " + function.maxBackups() + " respaldos",
+          Map.of("min", 1, "max", function.maxBackups()));
     }
     try {
       candidates.lock(function);
       var ids = new ArrayList<UUID>();
       ids.add(principalId);
       orderedBackups.stream().map(Backup::modelDeploymentId).forEach(ids::add);
-      validateDeployments(ids);
+      checkKinds(function, validateDeployments(ids));
       checkClassifiers(function, ids);
       configs.upsertPreservingEnabled(function, principalId, actor);
       candidates.deleteBackups(function);
@@ -133,9 +145,9 @@ public class ModelAssignmentService {
   }
 
   private void validateChainFunction(ModelFunction function) {
-    if (function != ModelFunction.TUTOR && function != ModelFunction.SOCIAL_MODERATION) {
+    if (!function.supportsBackups()) {
       throw new CodedException(CatalogCodes.LLM_CHAIN_FUNCTION_NOT_SUPPORTED,
-          "La cadena de candidatos solo está disponible para TUTOR y SOCIAL_MODERATION",
+          "La función no admite cadena de candidatos",
           Map.of(FUNCTION, function.name()));
     }
   }
@@ -150,7 +162,7 @@ public class ModelAssignmentService {
       if (ids.stream().anyMatch(id -> classifierKind(id).isPresent())) {
         throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_KIND_MISMATCH,
             "Un clasificador de moderación solo sirve para la moderación social",
-            Map.of(FUNCTION, function.name(), "expectedKind", "chat"));
+            Map.of(FUNCTION, function.name(), EXPECTED_KIND, "chat"));
       }
       return;
     }
@@ -160,7 +172,7 @@ public class ModelAssignmentService {
       if (kind.isEmpty()) {
         throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_KIND_MISMATCH,
             "La moderación social solo admite clasificadores de moderación",
-            Map.of(FUNCTION, function.name(), "expectedKind", "moderation"));
+            Map.of(FUNCTION, function.name(), EXPECTED_KIND, "moderation"));
       }
       if (!kinds.add(kind.get())) {
         throw new CodedException(CatalogCodes.LLM_CHAIN_CLASSIFIERS_NOT_DISTINCT,
@@ -175,9 +187,9 @@ public class ModelAssignmentService {
     return live == null ? Optional.empty() : ModerationClassifierKind.of(live.modelId());
   }
 
-  private static void validateIds(UUID principalId, List<Backup> backups) {
-    if (principalId == null || backups == null || backups.size() > 2) {
-      throw chainSizeInvalid();
+  private static void validateIds(ModelFunction function, UUID principalId, List<Backup> backups) {
+    if (principalId == null || backups == null || backups.size() > function.maxBackups()) {
+      throw chainSizeInvalid(function);
     }
     var ids = new HashSet<UUID>();
     if (!ids.add(principalId)) {
@@ -193,7 +205,7 @@ public class ModelAssignmentService {
     }
   }
 
-  private void validateDeployments(List<UUID> ids) {
+  private List<ModelAssignmentCandidatePort.AdminDeployment> validateDeployments(List<UUID> ids) {
     var sorted = ids.stream().sorted().toList();
     var deployments = candidates.lockDeployments(sorted);
     if (deployments.size() != sorted.size()) {
@@ -220,6 +232,13 @@ public class ModelAssignmentService {
             "Los candidatos TUTOR deben usar providers distintos");
       }
     }
+    return deployments;
+  }
+
+  // Misma regla que la asignación por curso (DeploymentKindRule).
+  private static void checkKinds(ModelFunction function,
+      List<ModelAssignmentCandidatePort.AdminDeployment> deployments) {
+    deployments.forEach(deployment -> DeploymentKindRule.check(function, deployment.kind()));
   }
 
   // ADR-027: la key de un curso no puede terminar usándose en toda la plataforma.
@@ -243,9 +262,10 @@ public class ModelAssignmentService {
     return new CodedException(CatalogCodes.LLM_DEPLOYMENT_NOT_FOUND, detail, Map.of(DEPLOYMENT_ID, id));
   }
 
-  private static CodedException chainSizeInvalid() {
+  private static CodedException chainSizeInvalid(ModelFunction function) {
     return new CodedException(CatalogCodes.LLM_CHAIN_SIZE_INVALID,
-        "La cadena debe tener entre uno y tres candidatos", Map.of("min", 1, "max", MAX_CHAIN));
+        "La cadena admite hasta " + function.maxBackups() + " respaldos",
+        Map.of("min", 1, "max", function.maxBackups()));
   }
 
   private static boolean same(String left, String right) {

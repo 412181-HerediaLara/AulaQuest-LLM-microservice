@@ -29,7 +29,7 @@ valores. Los IDs no son etiquetas nuevas de métricas.
 
 Un despliegue futuro autorizado debe aplicar primero la cadena Flyway integrada y actualizar
 todos los escritores de claims. Código antiguo que finaliza por id impide acreditar fencing
-multiinstancia. Verificar V184 en entorno de prueba; no usar repair/outOfOrder ni repetir
+multiinstancia. Verificar V185 en entorno de prueba; no usar repair/outOfOrder ni repetir
 migraciones históricas. No activar enforcement como parte del merge.
 
 ## Cierre de integración 4.13.1: RAG, ONNX local y Tutor personal

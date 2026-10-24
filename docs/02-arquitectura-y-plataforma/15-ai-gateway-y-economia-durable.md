@@ -8,7 +8,7 @@ para eludir la guarda del ledger. El agente confirma deduplicación y outbox jun
 evaluación conserva su claim inicial en la cola existente y comprueba el lease para cada
 fase de persistencia. El marcador Kafka posterior puede repetirse sin otra inferencia.
 
-RAG reindexado incorpora V184 (token/expiración en chunks) y compara contenido, modelo y
+RAG reindexado incorpora V185 (token/expiración en chunks) y compara contenido, modelo y
 documento activo antes de aplicar vectores. Los trabajos de material reutilizan
 `next_attempt_at` como generación monotónica al reclamar; el heartbeat no modifica esa
 generación. Un worker reemplazado no finaliza, reencola ni limpia recursos del nuevo.
@@ -486,7 +486,7 @@ La activación del evaluador por calibración de #186 es código del baseline, n
 | Calibración / equipo Calibración | CalibrationProviderAdapter abre una sesión física por intento de #206, sin GatewayExecutor | El parser existente de RealCalibrationExecutor refina el mismo intento a VALID/INVALID; cuota y reglas académicas intactas |
 | Moderación / equipo Moderación | #181 integrado: GatewayModerationClassifier envuelve LIVE, QUEUE y BATCH | ClassifierHttp prepara el intento antes de HTTP y captura uso antes del parser; sin identidad de credencial/deployment inventada |
 | Generación / equipo Generación | GatewayQuestionModel usa GatewayExecutor; QuestionDraftProducer y DraftReviewService aportan atribución | Mantener selección global GENERATOR; cobro lógico no conectado; validación funcional pertenece al generador |
-| Agentes / equipo Agentes | AgentMentionService usa TUTOR; RagQueryService usa embeddings | Curso/dominio agent y usuario válido; límites y permisos funcionales permanecen en su módulo |
+| Agentes / equipo Agentes | AgentMentionService usa AGENT si tiene fila propia y, si no, hereda TUTOR; RagQueryService usa embeddings | Curso/dominio agent y usuario válido; límites y permisos funcionales permanecen en su módulo |
 | Courses / Tema 02 | Ports de membresía y modo IA, asignaciones/bolsa informativas existentes | Nunca consultar su DB; HTTP por API Gateway; piso lógico interno opt-in bajo el lock administrativo existente |
 | Back Office / Tema 12 | Superficie administrativa existente y delegación al llm-service | Sin API pública nueva de ledger/reconciliación; acordar autorización y contrato antes de implementarla |
 | Vault / Picco e Identity | ProviderSecretStorePort y almacenamiento existentes de #182 | Picco conserva ABM/selección; Identity opera Vault; F7 de débitos/reportes requiere coordinación |

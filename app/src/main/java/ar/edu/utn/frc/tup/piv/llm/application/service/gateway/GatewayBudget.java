@@ -67,6 +67,10 @@ public class GatewayBudget {
   private static final int PRACTICAL_GRADER_MAX_CALLS = 2000;
   /** Tope diario de costo (USD) del evaluador de desafíos prácticos. */
   private static final BigDecimal PRACTICAL_GRADER_MAX_COST_USD = BigDecimal.valueOf(20);
+  /** Tope diario de llamadas del agente cuando usa su función propia. */
+  private static final int AGENT_MAX_CALLS = 2000;
+  /** Tope diario de costo (USD) del agente cuando usa su función propia. */
+  private static final BigDecimal AGENT_MAX_COST_USD = BigDecimal.valueOf(5);
   /** Plantilla clonada por función para su contador de llamadas en cero. */
   private static final int[] EMPTY_CALL_COUNTER = new int[1];
   /** Fracción del tope de costo a partir de la cual se alerta. */
@@ -123,6 +127,7 @@ public class GatewayBudget {
     limits.put(
         ModelFunction.PRACTICAL_GRADER,
         new Limit(PRACTICAL_GRADER_MAX_CALLS, PRACTICAL_GRADER_MAX_COST_USD));
+    limits.put(ModelFunction.AGENT, new Limit(AGENT_MAX_CALLS, AGENT_MAX_COST_USD));
     for (ModelFunction f : ModelFunction.values()) {
       calls.put(f, EMPTY_CALL_COUNTER.clone());
       cost.put(f, BigDecimal.ZERO);

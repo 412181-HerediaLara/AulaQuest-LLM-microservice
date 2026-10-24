@@ -109,9 +109,11 @@ public final class GatewayQuestionModel implements QuestionModelPort {
         throw new PersonalKeyFailureException(e);
       }
     }
+    var courseCohortId = AiCallScope.current().courseCohortId();
     var config =
-        configs
-            .find(ModelFunction.GENERATOR, AiCallScope.current().courseCohortId())
+        (courseCohortId == null
+                ? configs.find(ModelFunction.GENERATOR)
+                : configs.find(ModelFunction.GENERATOR, courseCohortId))
             .orElseThrow(() -> new IllegalStateException("La función generator no tiene modelo asignado"));
     if (!config.enabled()) {
       throw new IllegalStateException("La función generator está deshabilitada");
