@@ -144,6 +144,12 @@ public class FunctionModelConfigRepository implements FunctionModelAssignmentPor
     return function.name().toLowerCase(Locale.ROOT);
   }
 
+  /** {@inheritDoc} */
+  @Override
+  public void delete(ModelFunction function) {
+    jdbc.update("delete from llm.function_model_config where function=?", key(function));
+  }
+
   /**
    * @param modelDeploymentId modelo desplegado asignado a la función.
    * @param enabled si la función está habilitada.
