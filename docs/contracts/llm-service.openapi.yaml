@@ -1,10 +1,26 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.20.1
+  version: 4.21.1
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.21.1 (integración aditiva)
+
+    Conserva el asistente de rúbricas de 4.21.0 y las respuestas seguras de inferencia
+    y admisión idempotente de benchmark de 4.20.1 en un único contrato vigente.
+
+    ## Cambios de la 4.21.0 (aditivo)
+
+    Se agrega `POST /v1/courses/{courseCohortId}/open-answer-rubric-suggestions` (L5, registro
+    `docs/registro/2026-10-24-g03-asistente-de-rubricas.md`): el asistente que sugiere una rúbrica para una
+    pregunta abierta a partir del enunciado y, opcionalmente, de la rúbrica actual del docente y la respuesta
+    modelo. Lo llama el editor de preguntas del docente por el API Gateway. Sincrónico, con el plazo del
+    camino con IA del corrector; con el modelo y la cuota de la función `generator`. Solo sugiere: no guarda
+    nada. Un curso sin IA o el camino con IA apagado responde `409 ai_disabled`; en el segundo caso, con un
+    detalle neutro que no nombra al curso. Los errores declaran `application/problem+json`. Sin migración.
+    Cierra A6.
 
     ## Cambios de la 4.20.1 (integración aditiva)
 
@@ -2060,6 +2076,80 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/OpenAnswerProblem' }
               example: { title: Unprocessable Entity, status: 422, detail: La clave de idempotencia ya se usó con otro pedido, error: idempotency_key_reused, request_id: req-1 }
+  /v1/courses/{courseCohortId}/open-answer-rubric-suggestions:
+    post:
+      tags: [OpenAnswerCorrection]
+      summary: Sugiere una rúbrica para una pregunta abierta (LLM-EP12-H02, L5)
+      description: |
+        Asistente del editor de preguntas abiertas del docente. Con el enunciado, y opcionalmente la rúbrica
+        que el docente ya escribió y la respuesta modelo, un modelo propone una rúbrica para
+        `grading_instructions` y explica qué propuso. Solo sugiere: no se guarda en ningún lado y el docente
+        decide si la copia y la edita. Nunca recibe respuestas de alumnos. Si el docente usa la sugerencia,
+        el ítem no lleva `rubric_ref`, porque no sale del catálogo.
+
+        Sincrónico, con el plazo del camino con IA del corrector (`llm.open-answer.ai.deadline`, menor que
+        los 25 s del API Gateway): si el modelo no responde a tiempo o con el formato pedido, `503` y el
+        docente reintenta o escribe la rúbrica. Usa el modelo y la cuota de la función `generator`, como el
+        asistente del evaluador del tutor, y la llamada queda registrada en el dominio `generator`. Los
+        textos del docente viajan como dato, separados de las instrucciones del asistente.
+
+        Solo un docente del curso con permiso de edición, o un ADMIN. En un curso sin IA, con el modo del
+        curso sin confirmar o con el camino con IA apagado (`llm.open-answer.ai.enabled=false`), `409
+        ai_disabled`: el docente sigue pudiendo escribir la rúbrica o elegir una predefinida. Apagado salvo
+        `llm.open-answer.enabled=true`: sin la propiedad la ruta no existe y responde `404`.
+      operationId: suggestOpenAnswerRubric
+      security: [{ gatewayUser: [] }]
+      parameters:
+        - $ref: '#/components/parameters/CourseCohortId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OpenAnswerRubricSuggestionRequest' }
+            example:
+              question_statement: Explicá qué garantiza la propiedad de aislamiento en una transacción.
+              grading_instructions: Correcta si nombra el aislamiento.
+              reference_answer: Las transacciones concurrentes no ven los efectos intermedios de las demás.
+      responses:
+        '200':
+          description: Rúbrica sugerida, solo para el docente.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OpenAnswerRubricSuggestion' }
+              example:
+                grading_instructions: "Correcta (1) si explica que una transacción no ve los cambios intermedios de otra concurrente. Parcial (0,5) si solo nombra el aislamiento sin explicarlo. Incorrecta (0) si lo confunde con otra propiedad."
+                rationale: Sumé qué tiene que explicar la respuesta y un puntaje parcial para quien solo nombra la propiedad.
+                model: llama-3.3-70b-versatile
+                prompt_version: open-answer-rubric-suggestion-v1
+        '400':
+          description: Falta `question_statement`, un texto excede su tope o el JSON está roto. `violations` lista cada motivo sin repetir el texto recibido.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/OpenAnswerProblem' }
+              example: { title: Bad Request, status: 400, detail: El pedido de sugerencia de rúbrica no es válido, error: validation_error, violations: [question_statement es obligatorio], request_id: req-1 }
+        '401': { description: Sin identidad de usuario del API Gateway. }
+        '403': { description: 'Quien llama no es docente del curso con permiso de edición ni ADMIN: un docente de solo lectura, de otro curso, un alumno o un servicio sin usuario.' }
+        '409':
+          description: >-
+            `ai_disabled`. Si el curso no usa IA o su modo no se pudo confirmar, el detalle es "Este curso no usa
+            IA." y trae `course_cohort_id` (nunca dice si el modo fue NO_AI o UNKNOWN). Si el camino con IA está
+            apagado en la plataforma, el detalle es neutro y no nombra al curso.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/OpenAnswerProblem' }
+              example: { title: AI disabled, status: 409, detail: El asistente de rúbricas no está disponible. Escribí la rúbrica o elegí una predefinida., error: ai_disabled, request_id: req-1 }
+        '429':
+          description: '`budget_exceeded`: la cuota de la función generator está agotada.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/OpenAnswerProblem' }
+              example: { title: Too Many Requests, status: 429, detail: cuota agotada, error: budget_exceeded, request_id: req-1 }
+        '503':
+          description: 'El modelo no respondió a tiempo o con el formato pedido. Reintentar o escribir la rúbrica a mano. No dice el motivo.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/OpenAnswerProblem' }
+              example: { title: Service Unavailable, status: 503, detail: El asistente de rúbricas no está disponible. Probá de nuevo o escribí la rúbrica., request_id: req-1 }
   /v1/open-answer-rubrics:
     get:
       tags: [OpenAnswerCorrection]
@@ -7509,6 +7599,23 @@ components:
       properties:
         id: { type: string, minLength: 1, maxLength: 100 }
         version: { type: integer, minimum: 1 }
+    OpenAnswerRubricSuggestionRequest:
+      type: object
+      description: Textos del docente para sugerir una rúbrica. Nunca trae respuestas de alumnos.
+      required: [question_statement]
+      properties:
+        question_statement: { type: string, minLength: 1, maxLength: 2000, description: Enunciado de la pregunta. }
+        grading_instructions: { type: string, maxLength: 4000, description: Rúbrica que ya escribió el docente, para mejorarla en vez de empezar de cero. }
+        reference_answer: { type: string, maxLength: 2000, description: Respuesta modelo de la pregunta. }
+    OpenAnswerRubricSuggestion:
+      type: object
+      description: Rúbrica sugerida, solo para el docente. Se copia a criterion.grading_instructions si el docente la acepta; no se guarda en llm-service.
+      required: [grading_instructions, rationale, model, prompt_version]
+      properties:
+        grading_instructions: { type: string, minLength: 1, maxLength: 4000, description: Rúbrica sugerida. Se muestra como texto. }
+        rationale: { type: string, minLength: 1, maxLength: 1000, description: Qué propuso o cambió el asistente y por qué. Solo para el docente. }
+        model: { type: string, description: Modelo que la produjo. }
+        prompt_version: { type: string, description: Versión del prompt del asistente. }
     OpenAnswerRubricCatalog:
       type: object
       description: Catálogo vigente de rúbricas predefinidas del corrector.
@@ -7568,7 +7675,7 @@ components:
         title: { type: string }
         status: { type: integer }
         detail: { type: string }
-        error: { type: string, description: "Código corto: validation_error, request_in_progress, idempotency_key_reused." }
+        error: { type: string, description: "Código corto: validation_error, request_in_progress, idempotency_key_reused, ai_disabled o budget_exceeded." }
         violations: { type: array, items: { type: string }, description: Solo en 400. }
         request_id: { type: string }
     GenerationRequestParameters:

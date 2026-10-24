@@ -624,16 +624,37 @@ public final class ApiExceptionHandler {
   @ExceptionHandler(CourseAiDisabledException.class)
   ProblemDetail courseAiDisabled(
       CourseAiDisabledException exception, HttpServletRequest request) {
-    ProblemDetail p = problem(HttpStatus.CONFLICT, "Este curso no usa IA.", request);
-    p.setType(URI.create(CalibrationProblemDetails.TYPE_URN_PREFIX + "ai-disabled"));
-    p.setTitle("AI disabled");
-    p.setProperty(PROP_ERROR, "ai_disabled");
+    ProblemDetail p = aiDisabled("Este curso no usa IA.", request);
     Map<String, Object> params = new LinkedHashMap<>();
     if (exception.courseCohortId() != null) {
       p.setProperty("course_cohort_id", exception.courseCohortId().toString());
       params.put("courseCohortId", exception.courseCohortId().toString());
     }
     return ProblemDetailsFactory.decorate(p, LlmErrorCode.AI_DISABLED.code(), params);
+  }
+
+  /** El asistente de rúbricas con el camino con IA apagado: el mismo 409
+   * {@code ai_disabled}, pero sin culpar al curso ni nombrarlo.
+   * @param exception falla del asistente, sin datos del curso
+   * @param request petición HTTP en curso, usada para propagar el request id
+   * @return problema RFC 7807 con estado 409 y un detalle neutro */
+  @ExceptionHandler(
+      ar.edu.utn.frc.tup.piv.llm.domain.openanswer.RubricAssistantDisabledException.class)
+  ProblemDetail rubricAssistantDisabled(
+      ar.edu.utn.frc.tup.piv.llm.domain.openanswer.RubricAssistantDisabledException exception,
+      HttpServletRequest request) {
+    ProblemDetail p = aiDisabled(
+        "El asistente de rúbricas no está disponible. Escribí la rúbrica o elegí una predefinida.",
+        request);
+    return ProblemDetailsFactory.decorate(p, LlmErrorCode.AI_DISABLED.code(), Map.of());
+  }
+
+  private ProblemDetail aiDisabled(String detail, HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.CONFLICT, detail, request);
+    p.setType(URI.create(CalibrationProblemDetails.TYPE_URN_PREFIX + "ai-disabled"));
+    p.setTitle("AI disabled");
+    p.setProperty(PROP_ERROR, "ai_disabled");
+    return p;
   }
 
   /** Cursos no conoce la cohorte: 404 COURSE_COHORT_NOT_FOUND.
