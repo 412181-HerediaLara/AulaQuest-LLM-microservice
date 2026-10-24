@@ -385,6 +385,23 @@ class FakeAiProviderAdapterTest {
   }
 
   @Test
+  void theRubricSuggestionPromptGetsARubricWithBothGeneratorModels() {
+    String prompt = "Sos un asistente que ayuda a un docente a escribir la rúbrica de una pregunta.\n\n"
+        + "<enunciado>e</enunciado>";
+
+    for (String model : new String[] {
+        FakeProviderAdapter.GENERATOR_MODEL_ID, FakeProviderAdapter.EVALUATOR_AUTHORING_MODEL_ID}) {
+      assertThat(adapter.invoke(credential, invocation(model, prompt)).text())
+          .contains("\"grading_instructions\"").contains("\"rationale\"");
+    }
+    // Solo el comienzo del prompt elige la rúbrica: otro prompt sigue el camino de siempre.
+    assertThatThrownBy(() -> adapter.invoke(credential, invocation(
+            FakeProviderAdapter.EVALUATOR_AUTHORING_MODEL_ID,
+            "Otro prompt que menciona Sos un asistente que ayuda a un docente a escribir la rúbrica")))
+        .isInstanceOf(ProviderException.class);
+  }
+
+  @Test
   void evaluatorWithThreeDimensionsReturnsThreeScores() {
     String systemPrompt = "Eres un evaluador...\n\n- d1 (peso 0.33): criterio 1\n- d2 (peso 0.33): criterio 2\n- d3 (peso 0.34): criterio 3";
     var reply = adapter.invoke(credential, invocation(FakeProviderAdapter.EVALUATOR_VALID_MODEL_ID, systemPrompt));

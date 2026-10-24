@@ -1,6 +1,6 @@
 # Ampliación del AI Gateway: funciones nuevas, cards y Gemini
 
-Fecha: 2026-10-24. Rama: `feature/ampliar-ai-gateway`. OpenAPI: 4.18.0 (aditivo).
+Fecha: 2026-10-24. Rama: `feature/ampliar-ai-gateway`. OpenAPI: 4.22.0 (aditivo).
 Migración: `V182__agent_and_generator_course_functions.sql`.
 
 ## Decisión anterior
