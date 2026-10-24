@@ -1,0 +1,124 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import ar.edu.utn.frc.tup.piv.llm.application.model.FunctionModelConfiguration;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort.ModelCandidate;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelDeploymentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayBudget;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayPolicy;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
+import java.time.Duration;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/** El clasificador del tutor prueba primero la key que activó un docente y, si falla, sigue con la del sistema. */
+class ModelInvocationPersonalClassifierTest {
+  private static final UUID COURSE = UUID.randomUUID();
+  private static final String PERSONAL_MODEL = "teacher-classifier";
+  private static final String SYSTEM_MODEL = "platform-classifier";
+
+  private final FunctionModelAssignmentPort configs = mock(FunctionModelAssignmentPort.class);
+  private final ModelDeploymentPort deployments = mock(ModelDeploymentPort.class);
+  private final ModelInvocationPort adapter = mock(ModelInvocationPort.class);
+  private final PersonalKeyRouting personalKeys = mock(PersonalKeyRouting.class);
+  private final UUID personalCredential = UUID.randomUUID();
+  private final ModelCandidate personal = new ModelCandidate(0,
+      new ModelDeploymentSummary(UUID.randomUUID(), "openai-compatible", PERSONAL_MODEL, "1", "ENABLED"),
+      personalCredential);
+  private ModelInvocationService service;
+
+  @BeforeEach
+  void wire() {
+    var system = new ModelDeploymentSummary(UUID.randomUUID(), "openai-compatible", SYSTEM_MODEL, "1", "ENABLED");
+    when(configs.findConfiguration(ModelFunction.MODERATOR))
+        .thenReturn(Optional.of(new FunctionModelConfiguration(system.id(), true)));
+    when(deployments.byId(system.id())).thenReturn(Optional.of(system));
+    service = ModelInvocationServiceTestFactory.create(configs, deployments, adapter,
+        new GatewayExecutor(GatewayPolicy.disabled(), new GatewayBudget(), new GatewayUsageLog()));
+    service.setPersonalKeys(personalKeys);
+  }
+
+  @Test
+  void theClassifierUsesTheActivatedTeacherKeyFirstAndReportsItToTheEconomicGate() {
+    when(personalKeys.resolve(eq(PersonalKeyUse.MODERATOR), any())).thenReturn(Optional.of(personal));
+    when(adapter.invoke(any(ResolvedModelInvocation.class))).thenReturn(answer());
+
+    assertThat(classify().text()).isEqualTo("{\"intent\":\"legitimate\"}");
+
+    verify(adapter).invoke(callFor(PERSONAL_MODEL));
+    verify(adapter, never()).invoke(callFor(SYSTEM_MODEL));
+    assertThat(AiCallScope.with(tutorCall(), () -> service.hasPersonalKey(ModelFunction.MODERATOR))).isTrue();
+  }
+
+  @Test
+  void aFailingTeacherKeyFallsBackToTheSystemClassifier() {
+    when(personalKeys.resolve(eq(PersonalKeyUse.MODERATOR), any())).thenReturn(Optional.of(personal));
+    when(adapter.invoke(callFor(PERSONAL_MODEL))).thenThrow(new InvalidModelResponseException("vacía"));
+    when(adapter.invoke(callFor(SYSTEM_MODEL))).thenReturn(answer());
+
+    assertThat(classify().text()).isEqualTo("{\"intent\":\"legitimate\"}");
+
+    verify(adapter).invoke(callFor(PERSONAL_MODEL));
+    verify(adapter).invoke(callFor(SYSTEM_MODEL));
+  }
+
+  @Test
+  void withoutAnActivationOnlyTheSystemClassifierRuns() {
+    when(personalKeys.resolve(eq(PersonalKeyUse.MODERATOR), any())).thenReturn(Optional.empty());
+    when(adapter.invoke(any(ResolvedModelInvocation.class))).thenReturn(answer());
+
+    classify();
+
+    verify(adapter).invoke(callFor(SYSTEM_MODEL));
+    verify(adapter, never()).invoke(callFor(PERSONAL_MODEL));
+    assertThat(AiCallScope.with(tutorCall(), () -> service.hasPersonalKey(ModelFunction.MODERATOR))).isFalse();
+  }
+
+  @Test
+  void onlyTheTutorAndTheClassifierHaveAPersonalKeyStageInTheEconomicGate() {
+    for (ModelFunction function : new ModelFunction[] {ModelFunction.EMBEDDING, ModelFunction.EVALUATOR,
+        ModelFunction.AGENT, ModelFunction.GENERATOR}) {
+      assertThat(service.hasPersonalKey(function)).as(function.name()).isFalse();
+    }
+    verify(personalKeys, never()).resolve(any(), any());
+  }
+
+  private ModelInvocationResult classify() {
+    return AiCallScope.with(tutorCall(),
+        () -> service.invoke(ModelFunction.MODERATOR, "clasificá", "mensaje", Duration.ofSeconds(1)));
+  }
+
+  private static AiCallAttribution tutorCall() {
+    return new AiCallAttribution(AiCallDomain.TUTOR, COURSE, UUID.randomUUID());
+  }
+
+  private static ModelInvocationResult answer() {
+    return new ModelInvocationResult("{\"intent\":\"legitimate\"}", "fake", "model");
+  }
+
+  private static ResolvedModelInvocation callFor(String model) {
+    return argThat(call -> call != null && model.equals(call.modelId()));
+  }
+}
