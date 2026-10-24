@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 9.11.1
+  version: 9.12.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -1019,7 +1019,16 @@ components:
                       page_number: { type: [integer, 'null'] }
                       chunk_index: { type: [integer, 'null'] }
                       excerpt: { type: string, maxLength: 300 }
-                retry_after_seconds: { type: [integer, 'null'], description: 'Solo con QUOTA_EXCEEDED.' }
+                retry_after_seconds: { type: [integer, 'null'], description: 'Solo con QUOTA_EXCEEDED; orientativo, no habilita un reenvío automático.' }
+                reason_code:
+                  type: [string, 'null']
+                  description: >
+                    Extensión opcional aditiva. Distingue quota_exceeded (cuota operativa),
+                    ai_balance_exhausted (presupuesto estudiantil), ai_pricing_unavailable,
+                    provider_unavailable y códigos existentes de autorización/guardarraíl.
+                    No contiene mensajes del proveedor. Consumidores antiguos pueden ignorarla;
+                    un valor nuevo no cambia status. Fallos de persistencia/claims transitorios
+                    no se confirman como FAILED: el broker conserva la reentrega.
                 resolved_at: { type: string, format: date-time }
     CourseMaterialObject:
       type: object

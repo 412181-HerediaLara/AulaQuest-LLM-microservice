@@ -85,6 +85,9 @@ class AgentMentionAsyncApiContractTest {
     Map<String, Object> resolved = eventProperties(schemas, "AgentMentionResolvedEvent");
     assertThat(map(resolved, "event_type").get("const")).isEqualTo(AgentMentionListener.RESOLVED);
     Map<String, Object> payload = map(map(resolved, "payload"), "properties");
+    assertThat(payload).containsKey("reason_code");
+    assertThat((List<String>) map(payload, "reason_code").get("type")).containsExactly("string", "null");
+    assertThat((List<String>) map(resolved, "payload").get("required")).doesNotContain("reason_code");
     assertThat((List<String>) map(payload, "status").get("enum"))
         .containsExactlyInAnyOrderElementsOf(
             Arrays.stream(AgentMentionEventService.Status.values()).map(Enum::name).toList());

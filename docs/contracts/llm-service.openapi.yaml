@@ -1,10 +1,16 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.22.0
+  version: 4.22.1
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.22.1 (integración aditiva)
+
+    Conserva la función `AGENT` y la asignación por curso del generador de 4.22.0 junto con
+    las respuestas seguras de inferencia y la admisión idempotente de benchmark de 4.21.1
+    en un único contrato vigente.
 
     ## Cambios de la 4.22.0 (aditivo)
 
@@ -14,6 +20,11 @@ info:
     `DELETE /model-assignments/agent` vuelve a la herencia. El generador de teóricos (`GENERATOR`)
     se puede asignar por curso. Las reglas de respaldo salen de `ModelFunction` y el catálogo
     `GET /model-assignments` las expone para las cards. Sin cambios de eventos.
+
+    ## Cambios de la 4.21.1 (integración aditiva)
+
+    Conserva el asistente de rúbricas de 4.21.0 y las respuestas seguras de inferencia
+    y admisión idempotente de benchmark de 4.20.1 en un único contrato vigente.
 
     ## Cambios de la 4.21.0 (aditivo)
 
@@ -25,6 +36,11 @@ info:
     nada. Un curso sin IA o el camino con IA apagado responde `409 ai_disabled`; en el segundo caso, con un
     detalle neutro que no nombra al curso. Los errores declaran `application/problem+json`. Sin migración.
     Cierra A6.
+
+    ## Cambios de la 4.20.1 (integración aditiva)
+
+    Conserva la gestión institucional de golden sets de 4.20.0 y las respuestas seguras de inferencia
+    y admisión idempotente de benchmark de 4.19.1 en un único contrato vigente.
 
     ## Cambios de la 4.20.0 (aditivo)
 
@@ -41,6 +57,14 @@ info:
     único (409) y de hasta 160 caracteres; tocar los casos de una versión que no existe es 404. Un candidato que no se puede activar ya no deja la corrida aprobada sin rastro, y
     `POST /admin/evaluator-models/{id}/select-for-calibration` solo acepta candidatos con tarjeta y sin archivar
     (409 `LLM_CANDIDATE_NOT_FOUND` en otro caso), que son los que una corrida aprobada puede activar.
+
+    ## Cambios de la 4.19.1 (aditivo)
+
+    Inferencia conserva error y agrega code/params/errors/timestamp y correlación del formato común.
+    Una capacidad o cuota agotada del proveedor termina en 503; el 429 ai_balance_exhausted
+    continúa identificando la admisión estudiantil, no la facturación del proveedor.
+    Benchmark con Idempotency-Key reserva la identidad antes de invocar modelos: un pedido
+    pendiente no se vuelve a despachar; reutilizar la clave con otros parámetros se rechaza.
 
     ## Cambios de la 4.19.0 (aditivo)
 
@@ -8808,7 +8832,6 @@ components:
         instance:
           type: string
           description: URI o referencia segura de la instancia del problema
-        code: {$ref: '#/components/schemas/LlmErrorCode'}
         params: {type: object, additionalProperties: true, description: 'Datos variables del mensaje; nombres en camelCase'}
         errors: {type: array, items: {type: object, properties: {field: {type: string}, code: {type: string}, params: {type: object}}}, description: 'Errores de validacion por campo; [] si no aplica'}
         timestamp: {type: string, format: date-time, description: 'ISO-8601 en UTC con zona'}
@@ -9216,12 +9239,17 @@ components:
         completed_at: { type: string, format: date-time }
     InferenceProblem:
       type: object
-      description: 'application/problem+json; error es un código estable del contrato 0.2.0.'
+      description: 'application/problem+json; error conserva el código del contrato 0.2.0; code/params/errors/timestamp siguen el formato común. Un fallo de dependencia no se convierte en 401.'
       properties:
         type: { type: string }
         title: { type: string }
         status: { type: integer }
         detail: { type: string }
-        error: { type: string, enum: [validation_error, unauthorized, forbidden, not_found, evaluator_disabled, ai_disabled, already_dispatched, payload_too_large, idempotency_key_reused, unsupported_response_schema, context_limit_exceeded, rate_limited, budget_exhausted, course_mode_unavailable, model_unavailable] }
+        error: { type: string, enum: [validation_error, unauthorized, forbidden, not_found, evaluator_disabled, ai_disabled, already_dispatched, payload_too_large, idempotency_key_reused, unsupported_response_schema, context_limit_exceeded, rate_limited, budget_exhausted, course_mode_unavailable, model_unavailable, service_unavailable] }
+        code: { type: string, description: 'Código estable del catálogo común; no reemplaza error.' }
+        params: { type: object, additionalProperties: true }
+        errors: { type: array, items: {type: object, additionalProperties: true} }
+        timestamp: { type: string, format: date-time }
+        traceparent: { type: string }
         request_id: { type: string }
         retry_after: { type: integer }

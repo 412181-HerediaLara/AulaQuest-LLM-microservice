@@ -149,6 +149,8 @@ public final class ApiExceptionHandler {
   private static final String PARAM_DEPENDENCY = "dependency";
   /** Dependencia que atiende las llamadas a modelos y embeddings. */
   private static final String DEPENDENCY_LLM_PROVIDER = "llm-provider";
+  /** Código público de indisponibilidad del almacén de claves. */
+  private static final String SECRET_STORE_UNAVAILABLE = "SECRET_STORE_UNAVAILABLE";
 
   /** Tipo RFC 9457 del problema de cuota diaria agotada. */
   private static final URI QUOTA_EXCEEDED_TYPE =
@@ -856,27 +858,48 @@ public final class ApiExceptionHandler {
   ProblemDetail providerFailure(
       ProviderException exception,
       HttpServletRequest request) {
-    HttpStatus status = providerStatus(exception.code());
+    boolean capacity = Integer.valueOf(HttpStatus.TOO_MANY_REQUESTS.value()).equals(exception.metadata().httpStatus())
+        || "PROVIDER_HTTP_429".equals(exception.code()) || exception.metadata().economicExhausted();
+    HttpStatus status = capacity ? HttpStatus.SERVICE_UNAVAILABLE : providerStatus(exception.code());
+    String providerCode = publicProviderCode(exception.code());
     boolean rejected = status == HttpStatus.UNPROCESSABLE_ENTITY;
+    boolean secretStoreUnavailable = SECRET_STORE_UNAVAILABLE.equals(exception.code());
     LlmErrorCode code = rejected ? LlmErrorCode.LLM_PROVIDER_REJECTED : LlmErrorCode.SERVICE_UNAVAILABLE;
-    Map<String, Object> params = new LinkedHashMap<>();
-    if (rejected) {
-      if (exception.code() != null) {
-        params.put("providerCode", exception.code());
-      }
-    } else {
-      params.put(PARAM_DEPENDENCY,
-          "SECRET_STORE_UNAVAILABLE".equals(exception.code()) ? "storage" : DEPENDENCY_LLM_PROVIDER);
-      if (exception.code() != null) {
-        params.put("providerCode", exception.code());
-      }
-    }
-    ProblemDetail p = problem(status, exception.getMessage(), code, params, request);
-    p.setProperty(PROP_ERROR, "SECRET_STORE_UNAVAILABLE".equals(exception.code())
+    Map<String, Object> params = providerFailureParams(rejected, secretStoreUnavailable, providerCode);
+    String detail = secretStoreUnavailable
+        ? "El almacén de claves no está disponible."
+        : rejected ? "El proveedor no aceptó la configuración o la solicitud de IA."
+            : "El proveedor de IA no está disponible en este momento.";
+    ProblemDetail p = problem(status, detail, code, params, request);
+    p.setProperty(PROP_ERROR, secretStoreUnavailable
         ? "secret_store_unavailable"
         : rejected ? ERROR_VALIDATION : "provider_unavailable");
-    p.setProperty("provider_code", exception.code());
+    p.setProperty("provider_code", providerCode);
     return p;
+  }
+
+  private static Map<String, Object> providerFailureParams(boolean rejected, boolean secretStoreUnavailable,
+      String providerCode) {
+    Map<String, Object> params = new LinkedHashMap<>();
+    if (!rejected) {
+      params.put(PARAM_DEPENDENCY, secretStoreUnavailable ? "storage" : DEPENDENCY_LLM_PROVIDER);
+    }
+    if (providerCode != null) {
+      params.put("providerCode", providerCode);
+    }
+    return params;
+  }
+
+  private static String publicProviderCode(String code) {
+    if (code == null || code.matches("PROVIDER_HTTP_[45][0-9]{2}")) {
+      return code;
+    }
+    return switch (code) {
+      case "INVALID_PROVIDER", "PROVIDER_NOT_INSTALLED", "INVALID_CONFIGURATION", "INVALID_CREDENTIAL",
+          "PROVIDER_AUTHENTICATION_FAILED", "PROVIDER_INVALID_REQUEST", "PROVIDER_MODEL_NOT_FOUND",
+          "PROVIDER_INVOCATION_FAILED", SECRET_STORE_UNAVAILABLE -> code;
+      default -> "PROVIDER_FAILURE";
+    };
   }
 
   /** Un cambio del corpus de moderación rompe una regla de negocio: 422. El
@@ -1432,7 +1455,8 @@ public final class ApiExceptionHandler {
   @ExceptionHandler(DataIntegrityViolationException.class)
   ProblemDetail invalidData(DataIntegrityViolationException exception, HttpServletRequest request) {
     String cause = exception.getMostSpecificCause().getMessage();
-    logger.warn("Data integrity error while handling {}: {}", request.getRequestURI(), cause);
+    logger.warn("Data integrity error while handling {} [failureType={}]",
+        request.getRequestURI(), exception.getMostSpecificCause().getClass().getSimpleName());
     String detail;
     LlmErrorCode code;
     if (cause != null && cause.contains("golden_set_cases_reference_scores_check")) {

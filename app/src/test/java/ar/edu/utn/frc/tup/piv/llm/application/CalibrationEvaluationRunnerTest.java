@@ -43,6 +43,30 @@ class CalibrationEvaluationRunnerTest {
   private final UUID goldenSetVersionId = UUID.randomUUID();
 
   @Test
+  void theSpringProxyDoesNotOpenATransactionAroundTheLegacyProviderCall() {
+    var caseResults = mock(CalibrationCaseResultPort.class);
+    var models = mock(ModelInvocationService.class);
+    when(models.invokeEvaluator(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(),
+        any(EvaluatorInvocationOptions.class))).thenAnswer(invocation -> {
+          org.assertj.core.api.Assertions.assertThat(
+              org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+          return new ModelInvocationResult(structuredScores(71,
+              invocation.<EvaluatorInvocationOptions>getArgument(4).expectedProfileHash()), "fake", "fake-evaluator-v1");
+        });
+    var workflow = mock(CalibrationWorkflowService.class);
+    var runner = runnerWith(caseResults, models, workflow, humanScoresAllSeventy());
+    var proxy = new org.springframework.aop.framework.ProxyFactory(runner);
+    proxy.setProxyTargetClass(true);
+    proxy.addAdvice(new org.springframework.transaction.interceptor.TransactionInterceptor(
+        new org.springframework.jdbc.datasource.DataSourceTransactionManager(mock(javax.sql.DataSource.class)),
+        new org.springframework.transaction.annotation.AnnotationTransactionAttributeSource()));
+
+    ((CalibrationEvaluationRunner) proxy.getProxy()).run(runId);
+
+    verify(workflow).finish(runId, true);
+  }
+
+  @Test
   void aRunWhoseModelScoresAreCloseToHumanScoresEndsPassed() {
     var caseResults = mock(CalibrationCaseResultPort.class);
     var models = mock(ModelInvocationService.class);

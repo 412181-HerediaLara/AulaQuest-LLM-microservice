@@ -267,7 +267,8 @@ class EvaluatorDownRecoveryIT extends AbstractIntegrationIT {
     evaluateAsConsumer(attempt);
     abandonAsRunning(attempt, 1);
     jdbc.update(
-        "UPDATE llm.deferred_evaluations SET updated_at = now() WHERE attempt_id = ?",
+        "UPDATE llm.deferred_evaluations SET lease_until = now() + interval '1 hour'"
+            + " WHERE attempt_id = ?",
         attempt.attemptId());
 
     worker.retryDue();
@@ -283,13 +284,14 @@ class EvaluatorDownRecoveryIT extends AbstractIntegrationIT {
     evaluateAsConsumer(attempt);
     abandonAsRunning(attempt, 1);
     jdbc.update(
-        "UPDATE llm.deferred_evaluations SET updated_at = now() WHERE attempt_id = ?",
+        "UPDATE llm.deferred_evaluations SET lease_until = now() + interval '1 hour'"
+            + " WHERE attempt_id = ?",
         attempt.attemptId());
 
     assertThat(evaluateAsConsumer(attempt)).isEqualTo(EvaluationOutcome.DEFERRED);
 
     DeferredEvaluationEntry row = deferred.findByAttemptId(attempt.attemptId()).orElseThrow();
-    assertThat(row.state()).as("el reenvío la devuelve a la cola").isEqualTo("DEFERRED");
+    assertThat(row.state()).as("el reenvío no roba un lease vigente").isEqualTo("RUNNING");
     assertThat(row.retryCount()).as("sin reiniciar el presupuesto").isEqualTo(1);
     assertThat(deferred.recordRetryFailure(attempt.attemptId(), null, Instant.now().plusSeconds(60)))
         .as("el reintento en vuelo que termina después no rompe nada")
@@ -307,11 +309,16 @@ class EvaluatorDownRecoveryIT extends AbstractIntegrationIT {
     UUID incidentId = deferred.findByAttemptId(attempt.attemptId()).orElseThrow().attempt().incidentId();
     abandonAsRunning(attempt, 1);
     jdbc.update(
-        "UPDATE llm.deferred_evaluations SET updated_at = now() WHERE attempt_id = ?",
+        "UPDATE llm.deferred_evaluations SET lease_until = now() + interval '1 hour'"
+            + " WHERE attempt_id = ?",
         attempt.attemptId());
 
     evaluatorUp();
-    assertThat(evaluateAsConsumer(attempt)).isEqualTo(EvaluationOutcome.COMPLETED);
+    assertThat(evaluateAsConsumer(attempt)).isEqualTo(EvaluationOutcome.DEFERRED);
+    assertThat(publishedCount(attempt)).isZero();
+    jdbc.update("UPDATE llm.deferred_evaluations SET lease_until = now() - interval '1 second'"
+        + " WHERE attempt_id = ?", attempt.attemptId());
+    worker.retryDue();
 
     assertThat(deferred.findByAttemptId(attempt.attemptId()).orElseThrow().state())
         .isEqualTo("COMPLETED");
@@ -356,8 +363,8 @@ class EvaluatorDownRecoveryIT extends AbstractIntegrationIT {
   }
 
   private EvaluationOutcome evaluateAsConsumer(ClosedAttempt attempt) {
-    // El consumidor de ATTEMPT_CLOSED evalúa dentro de su transacción.
-    return new TransactionTemplate(transactionManager).execute(status -> evaluation.evaluate(attempt));
+    // El consumidor de ATTEMPT_CLOSED cede el claim a fases transaccionales cortas.
+    return evaluation.evaluate(attempt);
   }
 
   private ClosedAttempt attempt() {
@@ -388,6 +395,7 @@ class EvaluatorDownRecoveryIT extends AbstractIntegrationIT {
   private void abandonAsRunning(ClosedAttempt attempt, int retryCount) {
     jdbc.update(
         "UPDATE llm.deferred_evaluations SET state = 'RUNNING', retry_count = ?,"
+            + " lease_until = now() - interval '1 second',"
             + " updated_at = now() - interval '1 hour' WHERE attempt_id = ?",
         retryCount,
         attempt.attemptId());

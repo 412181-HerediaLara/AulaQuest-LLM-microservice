@@ -8,7 +8,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 /** Queue operations used by the ingestion worker. */
-public interface RagIngestionWorkerQueuePort {
+public interface RagIngestionWorkerQueuePort extends RagIngestionClaimPort {
   /** @return the next queued job, when available */
   Optional<RagIngestionJob> claimNextQueued();
 

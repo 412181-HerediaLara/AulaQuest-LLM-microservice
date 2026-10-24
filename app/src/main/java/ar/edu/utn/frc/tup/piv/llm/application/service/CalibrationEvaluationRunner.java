@@ -25,7 +25,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
 
 /** Corre un run `RUNNING` de punta a punta (`LLM-S01-H10`/`LLM-S03-H01`):
  * invoca {@link ModelInvocationService} (función {@link
@@ -102,7 +101,6 @@ public class CalibrationEvaluationRunner {
    * cada caso del golden set, persiste los resultados y cierra el run (éxito o
    * falla).
    * @param runId id de la corrida de calibración a evaluar */
-  @Transactional
   public void run(UUID runId) {
     var run = runs.findById(runId).orElse(null);
     if (run == null) {
@@ -113,7 +111,7 @@ public class CalibrationEvaluationRunner {
       evaluate(runId, run);
     } catch (Exception exception) {
       LOG.warn(
-          "Calibration run {} failed while evaluating cases: {}", runId, exception.getMessage());
+          "Calibration run {} failed while evaluating cases [type={}]", runId, exception.getClass().getSimpleName());
       workflow.finish(runId, false);
     }
   }

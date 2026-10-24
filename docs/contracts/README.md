@@ -23,7 +23,7 @@ de otra contraparte.
    [`moderacion-pendientes-chat-service.md`](moderacion-pendientes-chat-service.md). El tutor en
    streaming (SSE) está propuesto, no fusionado, en
    [`llm-service-tutor-interactions-stream-propuesta.md`](llm-service-tutor-interactions-stream-propuesta.md).
-5. [AsyncAPI actual](llm-service.asyncapi.yaml) (v9.6.0): eventos Kafka que Tema 07 publica y consume.
+5. [AsyncAPI actual](llm-service.asyncapi.yaml): eventos Kafka que Tema 07 publica y consume.
    `X-Request-Id` conserva el formato de 1-200 caracteres sin un alfabeto restringido.
    La propuesta de alfabeto global del PR 131 se retiró. El contrato y la ejecución rechazan controles y
    separadores de línea para evitar inyección en logs y headers.
@@ -39,6 +39,8 @@ de otra contraparte.
    contrato HTTP M2M para pedir un ChangeSet, consultar su estado y obtenerlo. El schema del resultado
    está en [ChangeSet v1](authoring-changeset-v1.md); la operación, límites y presupuesto, en
    [Copiloto de autoría: operación](../03-capacidades-de-ia/10-copiloto-authoring-operacion.md).
+10. [Manejo de errores de IA](equipos/manejo-errores-ia.md): códigos, reintentos seguros,
+    resultados asíncronos, reservas y límites de integración para consumidores frontend.
 
 ## Cómo leerla
 

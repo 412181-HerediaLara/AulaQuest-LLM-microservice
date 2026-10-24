@@ -49,10 +49,10 @@ public class RagBenchmarkController {
   public RagBenchmarkRunResponse execute(
       @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
       @Valid @RequestBody ExecuteBenchmarkRequest body) {
-    authorization.requireAdmin();
+    var actor = authorization.requireAdmin();
     return RagBenchmarkRunResponse.from(
         service.execute(
-            body.courseCohortId(), body.toPolicy(), RagModality.CON_IA, idempotencyKey));
+            body.courseCohortId(), body.toPolicy(), RagModality.CON_IA, idempotencyKey, actor));
   }
 
   /** Consulta una corrida por id.
