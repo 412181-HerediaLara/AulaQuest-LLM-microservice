@@ -23,6 +23,11 @@
 > predefinidas (`GET /api/llm/v1/open-answer-rubrics`, sección 4.7,
 > [registro](../../registro/2026-10-24-g03-rubricas-predefinidas.md)). Lo llama el editor de preguntas
 > del docente; el back de Tema 04 no cambia.
+>
+> **Actualización 2026-10-24 (OpenAPI 4.20.0, aditivo):** LLM publica el asistente de rúbricas
+> (`POST /api/llm/v1/courses/{course_cohort_id}/open-answer-rubric-suggestions`, sección 4.8,
+> [registro](../../registro/2026-10-24-g03-asistente-de-rubricas.md)). También lo llama el editor de
+> preguntas del docente; el back de Tema 04 no cambia.
 
 ---
 
@@ -306,6 +311,34 @@ del corrector, versionado en el código de LLM (D5).
 | `applied-example` | Dar un ejemplo propio que aplique bien el concepto |
 | `process-steps` | Describir los pasos de un proceso en orden |
 
+### 4.8 Asistente de rúbricas
+
+`POST /api/llm/v1/courses/{course_cohort_id}/open-answer-rubric-suggestions` (OpenAPI 4.20.0) sugiere una
+rúbrica para una pregunta abierta. Es la asistencia a pedido que pidió la cátedra: nunca bloquea al docente.
+
+- **Quién llama:** el editor de preguntas del docente, por el API Gateway, con la identidad del usuario.
+  Solo un docente del curso con permiso de edición, o un ADMIN. El back de Tema 04 no la llama.
+- **Pedido:** `question_statement` (obligatorio, hasta 2000), `grading_instructions` (la rúbrica actual del
+  docente, para mejorarla, hasta 4000) y `reference_answer` (hasta 2000). **Nunca respuestas de alumnos.**
+- **Respuesta `200`:** `grading_instructions` (la rúbrica sugerida), `rationale` (qué propuso y por qué),
+  `model` y `prompt_version`. Todo es solo para el docente y se muestra como texto.
+- **Cómo se usa:** si el docente acepta, el front copia el texto a `criterion.grading_instructions`, y el
+  docente puede editarlo. Una rúbrica sugerida no lleva `rubric_ref`, porque no sale del catálogo. LLM no
+  guarda la sugerencia.
+- **Sincrónico:** responde en el mismo pedido, con el plazo del camino con IA del corrector (15 s por
+  defecto, menor que los 25 s del Gateway).
+- **Modelo y cuota:** los de la función `generator`, como el asistente del evaluador del tutor.
+
+| Status | `error` | Qué hace el editor |
+|---|---|---|
+| 400 | `validation_error` | Falta el enunciado o un texto supera su tope; `violations[]` sin repetir los textos |
+| 401 | — | Sin identidad de usuario |
+| 403 | — | No es docente del curso con permiso de edición |
+| 404 | — | La operación está apagada (`llm.open-answer.enabled`) |
+| 409 | `ai_disabled` | El curso no usa IA o el camino con IA está apagado: no hay asistencia, el docente escribe la rúbrica o elige una predefinida |
+| 429 | `budget_exceeded` | La cuota está agotada: lo mismo que el 409 |
+| 503 | — | El modelo no respondió a tiempo o con el formato pedido: se puede reintentar |
+
 ---
 
 ## 5. Material de referencia
@@ -423,6 +456,7 @@ inventada** (HU91 · CA3).
 - **Cambio de idempotencia:** una respuesta `UNAVAILABLE` no se guarda bajo la clave (sección 4.5).
 - **Lo que suma la 4.18.0, sin romper:** la ruta del catálogo de rúbricas predefinidas (sección 4.7).
   La corrección no cambia.
+- **Lo que suma la 4.20.0, sin romper:** el asistente de rúbricas (sección 4.8). La corrección no cambia.
 
 ---
 
@@ -474,7 +508,6 @@ inventada** (HU91 · CA3).
 | A2 | Valores por defecto de `accept_coverage`, `reject_coverage` y `max_edit_distance` por curso. Se fijan en la implementación con ejemplos reales | Tema 07 |
 | A3 | Alta del scope `llm.open-answer.grade` con Identidad para la plataforma real | Tema 07 con Tema 01 |
 | A4 | **Texto del aviso de revisión pendiente** (regla 7 de la sección 7) y si la vista del alumno lo muestra a partir de `needs_review` (sí/no). L7.1 | Tema 04 con Tema 07 |
-| A6 | Ruta y llamador del asistente que sugiere cómo mejorar la rúbrica del docente (asíncrono). Entra al OpenAPI con su código. El listado de rúbricas predefinidas ya se cerró (sección 4.7) | Tema 07 con Tema 04 |
 
 **Cerrados:**
 
@@ -485,3 +518,5 @@ inventada** (HU91 · CA3).
 - **Motivos del camino con rúbrica (2026-10-23):** `RUBRIC_MET` y `RUBRIC_NOT_MET` (sección 4.3).
 - **A6, listado de rúbricas predefinidas (2026-10-24):** `GET /api/llm/v1/open-answer-rubrics`, que llama
   el editor de preguntas del docente por el Gateway (sección 4.7).
+- **A6, asistente de rúbricas (2026-10-24):** `POST /api/llm/v1/courses/{course_cohort_id}/open-answer-rubric-suggestions`,
+  sincrónico y sin migración, que llama el editor de preguntas del docente por el Gateway (sección 4.8).
