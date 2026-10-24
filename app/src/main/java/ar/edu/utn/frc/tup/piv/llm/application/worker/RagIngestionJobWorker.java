@@ -201,8 +201,10 @@ public class RagIngestionJobWorker {
     this.videoTranscript = dependencies.extractors().videoTranscript();
     this.documentExtraction = dependencies.extractors().documents().extraction();
     this.markdownExtraction = dependencies.extractors().documents().markdown();
-    this.repositoryExtractor = new RepositoryMaterialExtractor(
-        dependencies.extractors().repository(), dependencies.extractors().repositoryLimits());
+    Extractors.Repository repository = dependencies.extractors().repository();
+    this.repositoryExtractor = repository == null
+        ? new RepositoryMaterialExtractor(null, RepositoryLimits.DEFAULTS)
+        : new RepositoryMaterialExtractor(repository.extraction(), repository.limits());
     this.diagramEnricher =
         new DiagramSignalEnricher(dependencies.extractors().documents().diagramDetector());
     this.imageText =
@@ -237,20 +239,21 @@ public class RagIngestionJobWorker {
     this(dependencies, options, null, staleJobAfterParam, maxAttemptsParam);
   }
 
-  /** Extractores por tipo de material.
-   * @param urlExtraction extractor de enlaces (LINK)
+  /** @param urlExtraction extractor de enlaces (LINK)
    * @param downloads descargas de Cursos y del almacenamiento (FILE/VIDEO)
    * @param videoTranscript subtítulos del proveedor (VIDEO)
    * @param documents extractores de archivos (FILE)
-   * @param repository extractor de repositorios (REPOSITORY)
-   * @param repositoryLimits límites configurados del origen */
+   * @param repository extractor de repositorios (REPOSITORY) */
   public record Extractors(
       UrlExtractionPort urlExtraction,
       Downloads downloads,
       VideoTranscriptPort videoTranscript,
       Documents documents,
-      RepositoryExtractionPort repository,
-      RepositoryLimits repositoryLimits) {
+      Repository repository) {
+
+    /** @param extraction resolución y descarga del repositorio
+     * @param limits límites aplicados a la extracción */
+    public record Repository(RepositoryExtractionPort extraction, RepositoryLimits limits) { }
 
     /** Compatibilidad con los orígenes FILE/LINK/VIDEO, sin repositorios.
      * @param urlExtractionParam extractor de enlaces
@@ -262,8 +265,7 @@ public class RagIngestionJobWorker {
         Downloads downloadsParam,
         VideoTranscriptPort videoTranscriptParam,
         Documents documentsParam) {
-      this(urlExtractionParam, downloadsParam, videoTranscriptParam, documentsParam, null,
-          RepositoryLimits.DEFAULTS);
+      this(urlExtractionParam, downloadsParam, videoTranscriptParam, documentsParam, (Repository) null);
     }
 
     /** Compatibilidad con repositorios y límites por defecto.
@@ -278,9 +280,10 @@ public class RagIngestionJobWorker {
         VideoTranscriptPort videoTranscriptParam,
         Documents documentsParam,
         RepositoryExtractionPort repositoryParam) {
-      this(urlExtractionParam, downloadsParam, videoTranscriptParam, documentsParam, repositoryParam,
-          RepositoryLimits.DEFAULTS);
+      this(urlExtractionParam, downloadsParam, videoTranscriptParam, documentsParam,
+          new Repository(repositoryParam, RepositoryLimits.DEFAULTS));
     }
+
 
     /** Extractores de archivos.
      * @param extraction texto y páginas de documentos y texto plano

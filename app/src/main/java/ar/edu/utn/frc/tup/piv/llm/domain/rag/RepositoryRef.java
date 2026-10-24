@@ -17,10 +17,10 @@ public record RepositoryRef(String owner, String repo, String ref, String path) 
   private static final Pattern REF = Pattern.compile("^[A-Za-z0-9._/-]+$");
 
   /** Constructor defensivo: valida segmentos y normaliza la ruta.
-   * @param ownerParam propietario del repositorio
-   * @param repoParam nombre del repositorio
-   * @param refParam rama, tag o commit SHA
-   * @param pathParam subdirectorio, o {@code null} */
+   * @param owner propietario del repositorio
+   * @param repo nombre del repositorio
+   * @param ref rama, tag o commit SHA
+   * @param path subdirectorio, o {@code null} */
   public RepositoryRef {
     owner = requireText(owner, "owner");
     repo = requireText(repo, "repo");

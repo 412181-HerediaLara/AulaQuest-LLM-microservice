@@ -65,14 +65,8 @@ public class CourseMaterialListener {
   private static final String STATE_CLOSED = "CLOSED";
   /** Algoritmo de huella admitido por el contrato. */
   private static final String SHA_256 = "SHA-256";
-  /** Longitud máxima de `rag_documents.file_name`. */
-  private static final int MAX_FILE_NAME_LENGTH = 255;
   /** Servicio dueño del material, exigido por el contrato §5.2. */
   private static final String OWNER_SERVICE = "courses-service";
-  /** Único proveedor de repositorios admitido por el contrato. */
-  private static final String GITHUB_PROVIDER = "GITHUB";
-  /** Forma de un commit SHA de Git. */
-  private static final Pattern COMMIT_SHA = Pattern.compile("^[0-9a-fA-F]{40}$");
 
   /** Prefijo de la key del objeto dentro del bucket (§4). */
   private static final String COHORTS_PREFIX = "cohorts/";
@@ -383,7 +377,7 @@ public class CourseMaterialListener {
       sourceRef = isBlank(commitSha) ? parsed.ref() : commitSha;
       sourcePath = isBlank(path) ? parsed.path() : path;
       sourceLicense = license;
-      displayName = displayNameFor(title, parsed.repo());
+      displayName = RepositoryDescriptorValidator.displayName(title, parsed.repo());
       canonicalUrl = RepositoryUrl.canonical(new RepositoryRef(
           parsed.owner(), parsed.repo(), sourceRef, sourcePath));
     }
@@ -467,36 +461,15 @@ public class CourseMaterialListener {
     if (sourceType == SourceType.VIDEO && !YouTubeUrl.isSupported(external.url())) {
       return "COURSE_MATERIAL_PUBLISHED con url de VIDEO fuera de YouTube";
     }
-    if (sourceType == SourceType.LINK && isGitHubUrl(external.url())) {
+    if (sourceType == SourceType.LINK
+        && RepositoryDescriptorValidator.isGitHubUrl(external.url())) {
       return "COURSE_MATERIAL_PUBLISHED con url de LINK de GitHub; usar source_type REPOSITORY";
     }
-    return sourceType == SourceType.REPOSITORY ? rejectRepository(external) : null;
-  }
-
-  /** @param title título declarado, o vacío
-   * @param fallback nombre de respaldo
-   * @return el nombre para mostrar, recortado al máximo de la columna */
-  private static String displayNameFor(String title, String fallback) {
-    String value = isBlank(title) ? fallback : title.trim();
-    return value.length() <= MAX_FILE_NAME_LENGTH
-        ? value : value.substring(0, MAX_FILE_NAME_LENGTH);
-  }
-
-  /** @param url URL declarada
-   * @return {@code true} si apunta a GitHub o a su almacenamiento de contenido */
-  private static boolean isGitHubUrl(String url) {
-    try {
-      String host = java.net.URI.create(url.trim()).getHost();
-      if (host == null) {
-        return false;
-      }
-      String lower = host.toLowerCase(Locale.ROOT);
-      return "github.com".equals(lower)
-          || lower.endsWith(".github.com")
-          || lower.endsWith(".githubusercontent.com");
-    } catch (IllegalArgumentException invalid) {
-      return false;
-    }
+    return sourceType == SourceType.REPOSITORY
+        ? RepositoryDescriptorValidator.reject(new RepositoryDescriptorValidator.RepositoryDescriptor(
+            external.url(), external.provider(), external.owner(), external.repo(),
+            external.ref(), external.commitSha(), external.path(), external.license()))
+        : null;
   }
 
   /** @param external descriptor externo
@@ -518,38 +491,6 @@ public class CourseMaterialListener {
       return "COURSE_MATERIAL_PUBLISHED con language fuera de ISO 639-1";
     }
     return null;
-  }
-
-  /** @param external descriptor de repositorio
-   * @return el motivo de rechazo, o {@code null} si el repositorio es válido */
-  private static String rejectRepository(External external) {
-    try {
-      RepositoryRef parsed = RepositoryUrl.parse(external.url());
-      if (!GITHUB_PROVIDER.equalsIgnoreCase(external.provider())) {
-        return "COURSE_MATERIAL_PUBLISHED con REPOSITORY sin provider GITHUB";
-      }
-      if (isBlank(external.owner()) || isBlank(external.repo())) {
-        return "COURSE_MATERIAL_PUBLISHED con REPOSITORY sin owner/repo";
-      }
-      if (!parsed.owner().equalsIgnoreCase(external.owner())
-          || !parsed.repo().equalsIgnoreCase(external.repo())) {
-        return "COURSE_MATERIAL_PUBLISHED con repository distinto de la url";
-      }
-      if (isBlank(external.commitSha()) || !COMMIT_SHA.matcher(external.commitSha()).matches()) {
-        return "COURSE_MATERIAL_PUBLISHED con REPOSITORY sin commit_sha válido";
-      }
-      if (COMMIT_SHA.matcher(parsed.ref()).matches()
-          && !parsed.ref().equalsIgnoreCase(external.commitSha())) {
-        return "COURSE_MATERIAL_PUBLISHED con commit_sha distinto de la url";
-      }
-      if (parsed.hasPath() && !isBlank(external.path())
-          && !parsed.path().equals(external.path())) {
-        return "COURSE_MATERIAL_PUBLISHED con path distinto de la url";
-      }
-      return null;
-    } catch (IllegalArgumentException invalid) {
-      return "COURSE_MATERIAL_PUBLISHED con url de REPOSITORY fuera de GitHub";
-    }
   }
 
   /** @param rawSourceType `source_type` declarado, o vacío

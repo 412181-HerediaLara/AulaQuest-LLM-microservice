@@ -88,8 +88,7 @@ public class RagIngestionJobWorkerConfig {
    * @param downloads descargas de Cursos y del almacenamiento
    * @param videoTranscript subtítulos del proveedor (VIDEO)
    * @param documents extractores de archivos (FILE)
-   * @param repository extractor de repositorios (REPOSITORY)
-   * @param repositoryLimits límites configurados del origen REPOSITORY
+   * @param repository extractor y límites de repositorios (REPOSITORY)
    * @return extractores por tipo de material */
   @Bean
   public RagIngestionJobWorker.Extractors ragIngestionJobExtractors(
@@ -97,10 +96,18 @@ public class RagIngestionJobWorkerConfig {
       RagIngestionJobWorker.Extractors.Downloads downloads,
       VideoTranscriptPort videoTranscript,
       RagIngestionJobWorker.Extractors.Documents documents,
-      RepositoryExtractionPort repository,
-      RepositoryLimits repositoryLimits) {
+      RagIngestionJobWorker.Extractors.Repository repository) {
     return new RagIngestionJobWorker.Extractors(
-        urlExtraction, downloads, videoTranscript, documents, repository, repositoryLimits);
+        urlExtraction, downloads, videoTranscript, documents, repository);
+  }
+
+  /** @param repository extractor de repositorios (REPOSITORY)
+   * @param repositoryLimits límites configurados del origen REPOSITORY
+   * @return extractor y límites agrupados */
+  @Bean
+  public RagIngestionJobWorker.Extractors.Repository ragIngestionRepository(
+      RepositoryExtractionPort repository, RepositoryLimits repositoryLimits) {
+    return new RagIngestionJobWorker.Extractors.Repository(repository, repositoryLimits);
   }
 
   /** @param jobs cola interna de trabajos

@@ -10,11 +10,11 @@ public record RepositoryFile(
     String path, String blobSha, String mediaType, long sizeBytes, String exclusionReason) {
 
   /** Constructor defensivo: la ruta es obligatoria.
-   * @param pathParam ruta relativa
-   * @param blobShaParam SHA del blob
-   * @param mediaTypeParam tipo MIME
-   * @param sizeBytesParam tamaño en bytes
-   * @param exclusionReasonParam motivo de exclusión, o {@code null} */
+   * @param path ruta relativa
+   * @param blobSha SHA del blob
+   * @param mediaType tipo MIME
+   * @param sizeBytes tamaño en bytes
+   * @param exclusionReason motivo de exclusión, o {@code null} */
   public RepositoryFile {
     if (path == null || path.isBlank()) {
       throw new IllegalArgumentException("La ruta del archivo es obligatoria");
