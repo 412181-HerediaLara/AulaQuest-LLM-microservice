@@ -959,11 +959,14 @@ class CourseMaterialListenerTest {
     when(materialIngestion.enqueue(any(), any())).thenReturn(Optional.empty());
     UUID cohort = UUID.randomUUID();
     UUID material = UUID.randomUUID();
+    String commit = "9c1f2ab7e4d3c8b5a6f7e8d9c0b1a2f3e4d5c6b7";
     String payload =
         "{\"material_id\":\"" + material + "\",\"version\":1,"
             + "\"source_type\":\"REPOSITORY\","
-            + "\"url\":\"https://github.com/utn-frc/apuntes\","
-            + "\"repository\":{\"owner\":\"utn-frc\",\"repo\":\"apuntes\",\"ref\":\"main\","
+            + "\"title\":\"Apuntes de Arquitectura\","
+            + "\"url\":\"https://github.com/utn-frc/apuntes/tree/" + commit + "\","
+            + "\"repository\":{\"provider\":\"GITHUB\",\"owner\":\"utn-frc\",\"repo\":\"apuntes\","
+            + "\"ref\":\"main\",\"commit_sha\":\"" + commit + "\","
             + "\"path\":\"docs/02-arquitectura\",\"license\":\"CC-BY-4.0\"},"
             + "\"course_cohort_id\":\"" + cohort + "\","
             + "\"ownership\":{\"uploaded_by\":\"" + UUID.randomUUID() + "\","
@@ -977,10 +980,54 @@ class CourseMaterialListenerTest {
         ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob.Source.class);
     verify(materialIngestion).enqueue(eq(cohort), source.capture());
     assertThat(source.getValue().sourceType()).isEqualTo(SourceType.REPOSITORY);
-    assertThat(source.getValue().sourceRef()).isEqualTo("main");
+    assertThat(source.getValue().sourceRef()).isEqualTo(commit);
     assertThat(source.getValue().sourcePath()).isEqualTo("docs/02-arquitectura");
     assertThat(source.getValue().license()).isEqualTo("CC-BY-4.0");
-    assertThat(source.getValue().fileName()).isEqualTo("apuntes");
+    assertThat(source.getValue().fileName()).isEqualTo("Apuntes de Arquitectura");
+  }
+
+  @Test
+  void aRepositoryMaterialWithoutCommitShaGoesToDeadLetter() {
+    CourseMaterialListener repositoryListener = newListener(false, false, true);
+    UUID cohort = UUID.randomUUID();
+    String payload =
+        "{\"material_id\":\"" + UUID.randomUUID() + "\",\"version\":1,"
+            + "\"source_type\":\"REPOSITORY\","
+            + "\"url\":\"https://github.com/utn-frc/apuntes\","
+            + "\"repository\":{\"provider\":\"GITHUB\",\"owner\":\"utn-frc\",\"repo\":\"apuntes\","
+            + "\"ref\":\"main\"},"
+            + "\"course_cohort_id\":\"" + cohort + "\","
+            + "\"ownership\":{\"uploaded_by\":\"" + UUID.randomUUID() + "\","
+            + "\"owner_service\":\"courses-service\"},"
+            + "\"published_at\":\"2026-10-16T18:46:30Z\"}";
+
+    repositoryListener.onMessage(
+        envelope("COURSE_MATERIAL_PUBLISHED", payload), cohort.toString(), headers());
+
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(),
+        eq("COURSE_MATERIAL_PUBLISHED con REPOSITORY sin commit_sha válido"));
+    verify(materialIngestion, never()).enqueue(any(), any());
+  }
+
+  @Test
+  void aGitHubLinkGoesToDeadLetter() {
+    CourseMaterialListener listener = newListener(true, false, false);
+    UUID cohort = UUID.randomUUID();
+    String payload =
+        "{\"material_id\":\"" + UUID.randomUUID() + "\",\"version\":1,"
+            + "\"source_type\":\"LINK\","
+            + "\"url\":\"https://github.com/utn-frc/apuntes\","
+            + "\"course_cohort_id\":\"" + cohort + "\","
+            + "\"ownership\":{\"uploaded_by\":\"" + UUID.randomUUID() + "\","
+            + "\"owner_service\":\"courses-service\"},"
+            + "\"published_at\":\"2026-10-16T18:46:30Z\"}";
+
+    listener.onMessage(
+        envelope("COURSE_MATERIAL_PUBLISHED", payload), cohort.toString(), headers());
+
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(),
+        eq("COURSE_MATERIAL_PUBLISHED con url de LINK de GitHub; usar source_type REPOSITORY"));
+    verify(materialIngestion, never()).enqueue(any(), any());
   }
 
   @Test

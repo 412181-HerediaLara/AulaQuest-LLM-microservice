@@ -110,6 +110,22 @@ class MaterialIngestionContractConformanceTest {
   }
 
   @Test
+  void repositoryContractRequiresCommitShaAndDeprecatesUnitTopic() throws IOException {
+    Map<?, ?> document = readContract();
+    Map<?, ?> properties =
+        map(payloadProperties(document, "CourseMaterialPublishedEvent"));
+    Map<?, ?> repository = map(properties.get("repository"));
+
+    assertThat(list(repository.get("required")).stream().map(String::valueOf).toList())
+        .contains("provider", "owner", "repo", "ref", "commit_sha");
+    assertThat(map(properties.get("unit")).get("deprecated")).isEqualTo(true);
+    assertThat(map(properties.get("topic")).get("deprecated")).isEqualTo(true);
+    assertThat(properties.containsKey("supersedes_version")).isFalse();
+    assertThat(map(schema(document, "CourseMaterialPublishedEvent").get("x-source-types"))
+        .get("REPOSITORY")).isEqualTo("implemented");
+  }
+
+  @Test
   void messageKeysAreCanonical() throws IOException {
     Map<?, ?> operations = map(readContract().get("operations"));
 

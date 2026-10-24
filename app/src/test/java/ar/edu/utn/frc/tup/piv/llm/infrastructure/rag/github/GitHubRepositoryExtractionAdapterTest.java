@@ -17,7 +17,6 @@ import ar.edu.utn.frc.tup.piv.llm.infrastructure.rag.markdown.MarkdownExtraction
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.util.Base64;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -45,7 +44,7 @@ class GitHubRepositoryExtractionAdapterTest {
   void setUp() {
     wireMock.resetAll();
     RepositoryProperties properties = new RepositoryProperties(
-        wireMock.baseUrl(), "", 200, 10_000_000, 5_000_000, 4, Duration.ofSeconds(5));
+        wireMock.baseUrl(), "", 200, 10_000_000, 5_000_000, 10, false);
     adapter = new GitHubRepositoryExtractionAdapter(
         properties, new MarkdownExtractionAdapter(), mock(DocumentExtractionPort.class),
         new ObjectMapper());
