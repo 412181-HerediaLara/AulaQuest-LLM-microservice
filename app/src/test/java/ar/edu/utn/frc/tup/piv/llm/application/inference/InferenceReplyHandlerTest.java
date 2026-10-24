@@ -1,0 +1,67 @@
+package ar.edu.utn.frc.tup.piv.llm.application.inference;
+
+import static ar.edu.utn.frc.tup.piv.llm.application.inference.InferenceTestDoubles.KEY;
+import static ar.edu.utn.frc.tup.piv.llm.application.inference.InferenceTestDoubles.PAYLOAD;
+import static ar.edu.utn.frc.tup.piv.llm.application.inference.InferenceTestDoubles.SCHEMA;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation;
+import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation.FailureReason;
+import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceStatus;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+
+/** Salida del proveedor que llega envuelta en un único bloque markdown. */
+class InferenceReplyHandlerTest {
+  private final InferenceTestDoubles.Budget budget = new InferenceTestDoubles.Budget();
+  private final InferenceReplyHandler handler = new InferenceReplyHandler(budget, new ObjectMapper());
+
+  private InferenceOperation close(String text) {
+    return handler.close(InferenceOperation.accepted(KEY, "h", PAYLOAD).dispatched(), SCHEMA,
+        InferenceTestDoubles.Model.reply(text));
+  }
+
+  @Test
+  void aJsonCodeFenceCompletesWithTheCleanJson() {
+    var done = close("```json\n{\"score\":80}\n```");
+
+    assertThat(done.status()).isEqualTo(InferenceStatus.COMPLETED);
+    assertThat(done.detail().output()).isEqualTo("{\"score\":80}");
+    assertThat(budget.events).containsExactly("settle 0.015");
+  }
+
+  @Test
+  void aCodeFenceWithoutLanguageAlsoCompletes() {
+    var done = close("```\n{\"score\":81}\n```");
+
+    assertThat(done.status()).isEqualTo(InferenceStatus.COMPLETED);
+    assertThat(done.detail().output()).isEqualTo("{\"score\":81}");
+  }
+
+  @Test
+  void aFencedOutputThatBreaksTheSchemaKeepsItsViolations() {
+    var failed = close("```json\n{\"score\":120}\n```");
+
+    assertThat(failed.status()).isEqualTo(InferenceStatus.FAILED);
+    assertThat(failed.detail().failureReason()).isEqualTo(FailureReason.SCHEMA_INVALID);
+    assertThat(failed.detail().violations()).extracting(v -> v.pointer()).containsExactly("/score");
+  }
+
+  @Test
+  void proseAroundTheFenceIsStillNotValidJson() {
+    var failed = close("Aquí va el resultado:\n```json\n{\"score\":80}\n```");
+
+    assertThat(failed.detail().failureReason()).isEqualTo(FailureReason.SCHEMA_INVALID);
+    assertThat(failed.detail().violations()).extracting(v -> v.message())
+        .containsExactly("output is not valid JSON");
+  }
+
+  @Test
+  void plainJsonWithoutAFenceIsCompletedExactlyAsBefore() {
+    var plain = "  {\"score\":80}\n";
+    var done = close(plain);
+
+    assertThat(done.status()).isEqualTo(InferenceStatus.COMPLETED);
+    assertThat(done.detail().output()).isEqualTo(plain);
+  }
+}
