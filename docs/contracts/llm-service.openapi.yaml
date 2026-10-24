@@ -1,10 +1,19 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.23.0
+  version: 4.24.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.24.0 (aditivo)
+
+    Consumo de IA. `GET /admin/consumption/summary` suma `balance.undeclared_providers`: cuántos
+    proveedores con costo en el período nunca declararon fondos (`0` = todos declararon, aunque
+    fuera 0 USD); respeta `include_non_ai` y `/admin/consumption/providers` no cambia. Nuevo
+    `GET /courses/{course_cohort_id}/ai-consumption/students`: uso del tutor por alumno de la
+    cohorte (solo UUID, solo keys de la plataforma), paginado con `has_more`, para el docente
+    activo o ADMIN. Sin cambios en rutas ni cuerpos existentes.
 
     ## Cambios de la 4.23.0 (aditivo)
 

@@ -4,11 +4,14 @@ import ar.edu.utn.frc.tup.piv.llm.application.parameter.ParameterCache;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.Map;
 import java.util.Set;
+import org.apache.kafka.common.TopicPartition;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.kafka.listener.ConsumerSeekAware;
 import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.stereotype.Component;
 
@@ -19,7 +22,7 @@ import org.springframework.stereotype.Component;
 @Component
 @ConditionalOnProperty(prefix = "llm.kafka", name = "enabled",
     havingValue = "true")
-public class ParameterEventListener {
+public class ParameterEventListener implements ConsumerSeekAware {
 
   /** Grupo propio, distinto del resto de los consumidores de Tema 07. */
   static final String CONSUMER_GROUP = "tema-07-llm-service-parameter-group";
@@ -41,6 +44,15 @@ public class ParameterEventListener {
       ObjectMapper mapperParam) {
     cache = cacheParam;
     mapper = mapperParam;
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public void onPartitionsAssigned(Map<TopicPartition, Long> assignments,
+      ConsumerSeekCallback callback) {
+    // La caché vive en memoria: tras un reinicio el offset commiteado
+    // saltaría los valores ya publicados. La versión vuelve idempotente la relectura.
+    callback.seekToBeginning(assignments.keySet());
   }
 
   /** @param rawValue envelope serializado */

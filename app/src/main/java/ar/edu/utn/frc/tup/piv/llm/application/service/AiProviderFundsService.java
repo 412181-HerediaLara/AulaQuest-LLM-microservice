@@ -133,7 +133,7 @@ public class AiProviderFundsService {
     for (ProviderBalance provider : providers(includeNonAi)) {
       funded = funded.add(provider.fundedUsd());
       consumed = consumed.add(provider.consumedUsd());
-      // ponytail: "uso" = costo > 0; un proveedor con llamadas gratis no se cuenta.
+      // "Uso" = costo > 0; un proveedor con llamadas gratis no se cuenta.
       if (provider.lastUpdate() == null
           && provider.consumedUsd().add(provider.keys().withoutKeyUsd()).signum() > 0) {
         undeclared++;
