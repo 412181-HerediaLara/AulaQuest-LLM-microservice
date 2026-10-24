@@ -188,6 +188,18 @@ class RagGatewayAuthorizationTest {
   }
 
   @Test
+  void theWorkbenchUserStillManagesMaterialThroughItsBypass() {
+    // El usuario sintético de workbench no trae X-User-Roles: no debe caer en la rama humana.
+    UUID workbenchUser = UUID.randomUUID();
+    authenticateAsWorkbench(workbenchUser);
+
+    var actor = authorization.requireMaterialManager();
+
+    assertThat(actor.delegatedUserId()).isEqualTo(workbenchUser);
+    assertThat(actor.user()).isFalse();
+  }
+
+  @Test
   void aStudentWithHisOwnSessionCannotManageMaterial() {
     authenticateHuman(UUID.randomUUID(), "STUDENT");
 

@@ -161,8 +161,12 @@ class AiCallLogIT extends AbstractIntegrationIT {
     populator.execute(jdbc.getDataSource());
     populator.execute(jdbc.getDataSource());
 
-    assertThat(jdbc.queryForObject("select count(*) from llm.ai_model_price", Integer.class))
-        .isEqualTo(9);
+    // Sin fijar cuántas tarifas trae el script: la segunda corrida no falla contra el índice único
+    // (ON CONFLICT DO NOTHING), carga sus tarifas y no toca las del test.
+    assertThat(jdbc.queryForObject("select count(*) from llm.ai_model_price where provider='acme'",
+        Integer.class)).isEqualTo(3);
+    assertThat(jdbc.queryForObject("select count(*) from llm.ai_model_price where provider<>'acme'",
+        Integer.class)).isPositive();
     assertThat(jdbc.queryForObject("select count(*) from llm.ai_model_price where provider='gemini'",
         Integer.class)).isZero();
     // T09: el safeguard deja de caer en PROVIDER_FALLBACK en chat, lotes y cola.

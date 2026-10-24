@@ -21,6 +21,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagIngestionJobResponse
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.RagGatewayAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagChatService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagIngestionService;
@@ -982,6 +983,86 @@ class RagControllerTest {
     } finally {
       org.springframework.security.core.context.SecurityContextHolder.clearContext();
     }
+  }
+
+  /** Corre el filtro real del Gateway con los headers dados y, dentro de su cadena,
+   * lista los documentos con las guardas reales (RagGatewayAuthorization + CourseAuthorization).
+   * @return el resultado, o la excepción que lanzó la guarda */
+  private static Object listThroughTheGatewayFilter(
+      ar.edu.utn.frc.tup.piv.llm.configuration.GatewayIdentityFilter filter,
+      org.springframework.mock.web.MockHttpServletRequest request,
+      RagController controller,
+      UUID cohort) throws Exception {
+    Object[] outcome = new Object[1];
+    try {
+      filter.doFilter(request, new org.springframework.mock.web.MockHttpServletResponse(),
+          (req, res) -> {
+            try {
+              outcome[0] = controller.listDocuments(cohort);
+            } catch (CodedException failure) {
+              outcome[0] = failure;
+            }
+          });
+    } finally {
+      org.springframework.security.core.context.SecurityContextHolder.clearContext();
+    }
+    return outcome[0];
+  }
+
+  @Test
+  void theRealGatewayFilterChainLetsTheCohortTeacherInAndKeepsServiceAndWorkbenchWorking()
+      throws Exception {
+    UUID teacher = UUID.randomUUID();
+    UUID workbenchUser = UUID.randomUUID();
+    UUID cohort = UUID.randomUUID();
+    UUID otherCohort = UUID.randomUUID();
+    CourseMembershipPort memberships = mock(CourseMembershipPort.class);
+    when(memberships.membership(any(), any(), any()))
+        .thenReturn(new CourseMembershipPort.Membership("STUDENT", "ACTIVE", true, false));
+    for (UUID member : List.of(teacher, workbenchUser)) {
+      when(memberships.membership(eq(cohort), eq(member), any()))
+          .thenReturn(new CourseMembershipPort.Membership("PROFESSOR", "ACTIVE", true, true));
+    }
+    RagController controller =
+        new RagController(
+            mock(RagIngestionService.class),
+            mock(RagChatService.class),
+            new RagGatewayAuthorization("practice-service", "llm.rag.query"),
+            new CourseAuthorization(memberships, true),
+            new RagController.MaterialManagement(
+                mock(RagReindexService.class), mock(RagIngestionJobService.class),
+                mock(RagVersionActivationService.class)));
+    var filter = new ar.edu.utn.frc.tup.piv.llm.configuration.GatewayIdentityFilter();
+
+    // Docente humano con su sesión: X-Principal-Type user, X-User-Id y X-User-Roles.
+    // Un request nuevo por llamada: OncePerRequestFilter no vuelve a autenticar uno ya filtrado.
+    java.util.function.Supplier<org.springframework.mock.web.MockHttpServletRequest> human = () -> {
+      var request = new org.springframework.mock.web.MockHttpServletRequest();
+      request.addHeader(IdentityHeaders.PRINCIPAL_TYPE, "user");
+      request.addHeader(IdentityHeaders.USER_ID, teacher.toString());
+      request.addHeader(IdentityHeaders.USER_ROLES, "PROFESSOR");
+      return request;
+    };
+    assertThat(listThroughTheGatewayFilter(filter, human.get(), controller, cohort))
+        .isEqualTo(List.of());
+    assertThat(listThroughTheGatewayFilter(filter, human.get(), controller, otherCohort))
+        .isInstanceOfSatisfying(CodedException.class,
+            ex -> assertThat(LlmErrorCode.statusOf(ex)).isEqualTo(HttpStatus.FORBIDDEN));
+
+    // Servicio confiable con scope y docente delegado: la regla M2M de siempre.
+    var service = new org.springframework.mock.web.MockHttpServletRequest();
+    service.addHeader(IdentityHeaders.PRINCIPAL_TYPE, "service");
+    service.addHeader(IdentityHeaders.SERVICE_ID, "practice-service");
+    service.addHeader(IdentityHeaders.SERVICE_SCOPES, "llm.rag.query");
+    service.addHeader(IdentityHeaders.DELEGATED_USER, teacher.toString());
+    assertThat(listThroughTheGatewayFilter(filter, service, controller, cohort)).isEqualTo(List.of());
+
+    // Workbench local sin headers: no trae roles y antes entraba por el bypass M2M.
+    org.springframework.test.util.ReflectionTestUtils.setField(filter, "workbench", true);
+    org.springframework.test.util.ReflectionTestUtils.setField(
+        filter, "workbenchUser", workbenchUser.toString());
+    var local = new org.springframework.mock.web.MockHttpServletRequest();
+    assertThat(listThroughTheGatewayFilter(filter, local, controller, cohort)).isEqualTo(List.of());
   }
 
   @Test

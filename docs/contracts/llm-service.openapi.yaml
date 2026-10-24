@@ -2697,7 +2697,7 @@ paths:
   /rag/documents:
     get:
       summary: Lista los documentos RAG indexados de una cohorte
-      description: Requiere scope de RAG e identidad delegada con rol docente sobre `course_cohort_id`. Devuelve las versiones activas e inactivas (pendientes de activación por Shadow Indexing) no retiradas; antes solo devolvía las activas.
+      description: Requiere el docente con su propia sesión del Gateway o el servicio con scope de RAG e identidad delegada, en ambos casos con rol docente sobre `course_cohort_id`. Devuelve las versiones activas e inactivas (pendientes de activación por Shadow Indexing) no retiradas; antes solo devolvía las activas.
       operationId: listRagDocuments
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters:
@@ -2708,11 +2708,12 @@ paths:
           content:
             application/json:
               schema: {type: array, items: {$ref: '#/components/schemas/RagDocumentView'}}
-        '403': {description: Identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
+        '403': {description: Docente o identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
     post:
       summary: Sube un documento y lo indexa (texto, chunking, clasificación por página, embeddings)
       description: |
-        Requiere scope de RAG e identidad delegada con rol docente sobre `course_cohort_id`. El archivo
+        Requiere el docente con su propia sesión del Gateway o el servicio con scope de RAG e
+        identidad delegada, en ambos casos con rol docente sobre `course_cohort_id`. El archivo
         se procesa de forma síncrona: extracción, chunking, clasificación de páginas, OCR/tablas/diagramas
         y embeddings. Si el material no supera el umbral de calidad (`llm.rag.quality.enforce=true`),
         responde 409 con `quality_report`. Con embeddings en proceso (`onnx-local`) indexa también en una
@@ -2735,8 +2736,8 @@ paths:
       responses:
         '201': {description: Documento registrado e indexado, content: {application/json: {schema: {$ref: '#/components/schemas/RagDocumentView'}}}}
         '400': {description: Falta el archivo o el header Idempotency-Key, content: {application/problem+json: {schema: {type: object}}}}
-        '401': {description: Servicio o scope incorrecto, content: {application/problem+json: {schema: {type: object}}}}
-        '403': {description: Identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
+        '401': {description: Sin sesión de docente ni servicio con scope válido, content: {application/problem+json: {schema: {type: object}}}}
+        '403': {description: Docente o identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
         '409':
           description: "El material no supera el umbral de calidad de la ingesta o el curso no usa IA con embeddings de un proveedor externo (AI_DISABLED)."
           content:
@@ -2749,7 +2750,7 @@ paths:
   /rag/documents/{id}/quality-report:
     get:
       summary: Último reporte de calidad de ingesta de una fuente documental
-      description: Devuelve el reporte de calidad de la ingesta vigente del documento. Requiere scope de RAG e identidad delegada con rol docente sobre la cohorte propietaria.
+      description: Devuelve el reporte de calidad de la ingesta vigente del documento. Requiere el docente con su propia sesión del Gateway o el servicio con scope de RAG e identidad delegada, con rol docente sobre la cohorte propietaria.
       operationId: getRagQualityReport
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}]
@@ -2774,8 +2775,8 @@ paths:
         Devuelve todas las versiones del material, de la más nueva a la más vieja, con su estado
         según la máquina de estados de versión (`queued`, `running`, `failed`, `ready`, `active`,
         `retired`) y marcando la activa. Las versiones que todavía están en ingesta no tienen
-        `document_id` ni hash. Requiere scope de RAG e identidad delegada con rol docente sobre
-        `course_cohort_id`. Un material sin versiones en la cohorte devuelve una lista vacía.
+        `document_id` ni hash. Requiere el docente con su propia sesión del Gateway o el servicio
+        con scope de RAG e identidad delegada, con rol docente sobre `course_cohort_id`. Un material sin versiones en la cohorte devuelve una lista vacía.
       operationId: listRagMaterialVersions
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters:
@@ -2788,7 +2789,7 @@ paths:
             application/json:
               schema: {type: array, items: {$ref: '#/components/schemas/RagMaterialVersion'}}
         '400': {description: Falta course_cohort_id o no es un UUID, content: {application/problem+json: {schema: {type: object}}}}
-        '403': {description: Identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
+        '403': {description: Docente o identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
   /rag/jobs:
     get:
       summary: Lista los trabajos de ingesta asíncrona de una cohorte
@@ -2803,7 +2804,7 @@ paths:
           content:
             application/json:
               schema: {type: array, items: {$ref: '#/components/schemas/RagIngestionJob'}}
-        '403': {description: Identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
+        '403': {description: Docente o identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
   /rag/jobs/{id}/retry:
     post:
       summary: Reintenta un trabajo de ingesta fallido o interrumpido
