@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayIdentitySupport;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.HumanPrincipalSupport;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelAssignmentService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -63,30 +64,26 @@ public final class ModelAssignmentController {
     authorize();
     ModelFunction parsed = parse(function);
     var chain = assignments.load(parsed);
-    String inheritedFrom = null;
     if (chain.isEmpty() && parsed == ModelFunction.AGENT) {
-      chain = assignments.load(ModelFunction.TUTOR);
-      inheritedFrom = chain.isPresent() ? ModelFunction.TUTOR.name() : null;
+      var tutor = assignments.load(ModelFunction.TUTOR);
+      return new Assignment(principal(tutor), tutor.isPresent() ? ModelFunction.TUTOR.name() : null);
     }
-    return new Assignment(
-        chain.map(value -> value.candidates().getFirst().deployment().id()).orElse(null),
-        inheritedFrom);
+    return new Assignment(principal(chain));
   }
 
-  /** @param function nombre de la función a resetear.
-   * @return la asignación efectiva después de borrar el override global.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException si
-   *     la función no admite volver a heredar */
-  @DeleteMapping("/{function}")
-  public Assignment delete(@PathVariable String function) {
-    var parsed = parse(function);
-    if (parsed != ModelFunction.AGENT) {
-      throw LlmErrorCode.LLM_FUNCTION_NOT_CUSTOMIZABLE.exception(
-          "Solo el agente se puede volver a heredar del Tutor", Map.of("function", parsed.name()));
-    }
+  private static UUID principal(java.util.Optional<ModelCandidateChainPort.RuntimeChain> chain) {
+    return chain.map(value -> value.candidates().getFirst().deployment().id()).orElse(null);
+  }
+
+  /** Borra el modelo global propio del agente: vuelve a heredar del Tutor.
+   * Solo el agente admite volver a heredar; en las demás funciones la ruta
+   * no existe (405).
+   * @return la asignación efectiva después de borrar el override global */
+  @DeleteMapping("/agent")
+  public Assignment deleteAgent() {
     authorize();
-    assignments.resetGlobal(parsed);
-    return get(function);
+    assignments.resetGlobal(ModelFunction.AGENT);
+    return get(ModelFunction.AGENT.name());
   }
 
   /** @param function nombre de la función a asignar.
@@ -106,7 +103,9 @@ public final class ModelAssignmentController {
           CatalogCodes.VALIDATION_REQUIRED, Map.of());
     }
     assignments.replaceSingle(parse(function), body.modelDeploymentId(), actor);
-    return body;
+    // Con fila propia ya no hereda: no se repite el inherited_from que
+    // mande el cliente.
+    return new Assignment(body.modelDeploymentId());
   }
 
   /** @param function valor de la ruta de función

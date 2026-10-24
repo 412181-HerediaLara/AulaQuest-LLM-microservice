@@ -1654,7 +1654,7 @@ paths:
   /model-assignments/agent:
     delete:
       summary: Remove the global AGENT model and inherit from TUTOR again
-      description: Only AGENT supports going back to inheritance. Other functions answer 422.
+      description: 'Only AGENT supports going back to inheritance: it is the only DELETE route under /model-assignments, so any other function answers 405 (method not allowed).'
       operationId: deleteAgentModelAssignment
       security: [{gatewayUser: []}, {gatewayService: []}]
       responses:
@@ -1663,7 +1663,6 @@ paths:
           content: {application/json: {schema: {type: object, required: [model_deployment_id], properties: {model_deployment_id: {type: string, format: uuid, nullable: true}, inherited_from: {type: string, enum: [TUTOR], nullable: true}}}}}
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
-        '422': {$ref: '#/components/responses/Problem'}
   /model-assignments/{function}/candidates:
     get:
       summary: Get the ordered TUTOR or SOCIAL_MODERATION deployment candidate chain

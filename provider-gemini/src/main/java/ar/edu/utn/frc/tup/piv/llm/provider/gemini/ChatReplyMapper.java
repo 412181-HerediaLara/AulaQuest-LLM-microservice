@@ -10,43 +10,50 @@ import com.fasterxml.jackson.databind.JsonNode;
 final class ChatReplyMapper {
   /** Campo que marca una parte de razonamiento, no de respuesta visible. */
   private static final String THOUGHT_FIELD = "thought";
+  /** Motivos de corte con los que Gemini bloquea al candidato. */
+  private static final java.util.Set<String> BLOCKED_FINISH_REASONS = java.util.Set.of("SAFETY", "RECITATION");
 
   private ChatReplyMapper() { }
 
   static ProviderReply map(JsonNode response) {
-    String text = visibleText(response.path("candidates"));
+    // Solo se pide un candidato: el resto, si llegara, no es la
+    // respuesta.
+    JsonNode candidate = response.path("candidates").path(0);
+    String text = visibleText(candidate);
     JsonNode usage = response.path("usageMetadata");
     Integer input = reportedToken(usage, "promptTokenCount");
     Integer output = reportedToken(usage, "candidatesTokenCount");
-    if (text.isBlank()) {
-      throw blockedOrEmpty(response);
+    // Un corte por SAFETY/RECITATION puede traer texto parcial: no se
+    // entrega truncado.
+    if (text.isBlank() || blockedCandidate(candidate)) {
+      throw blockedOrEmpty(response, candidate);
     }
     String fingerprint = normalized(response.path("modelVersion").asText(null));
     return new ProviderReply(text, input == null ? 0 : input, output == null ? 0 : output,
         fingerprint, new ProviderReply.ReportedUsage(input, output));
   }
 
-  private static String visibleText(JsonNode candidates) {
+  private static String visibleText(JsonNode candidate) {
     StringBuilder text = new StringBuilder();
-    if (candidates.isArray()) {
-      for (JsonNode candidate : candidates) {
-        JsonNode parts = candidate.path("content").path("parts");
-        if (!parts.isArray()) {
-          continue;
-        }
-        for (JsonNode part : parts) {
-          if (!part.path(THOUGHT_FIELD).asBoolean(false) && part.hasNonNull("text")) {
-            text.append(part.path("text").asText());
-          }
+    JsonNode parts = candidate.path("content").path("parts");
+    if (parts.isArray()) {
+      for (JsonNode part : parts) {
+        if (!part.path(THOUGHT_FIELD).asBoolean(false) && part.hasNonNull("text")) {
+          text.append(part.path("text").asText());
         }
       }
     }
     return text.toString();
   }
 
-  private static ProviderException blockedOrEmpty(JsonNode response) {
+  private static boolean blockedCandidate(JsonNode candidate) {
+    String finishReason = normalized(candidate.path("finishReason").asText(null));
+    return finishReason != null && BLOCKED_FINISH_REASONS.contains(finishReason.toUpperCase(java.util.Locale.ROOT));
+  }
+
+  private static ProviderException blockedOrEmpty(JsonNode response, JsonNode candidate) {
     String blockReason = normalized(response.path("promptFeedback").path("blockReason").asText(null));
-    if (blockReason != null) {
+    if (blockReason != null || blockedCandidate(candidate)) {
       return new ProviderException("CONTENT_BLOCKED", "Gemini bloqueó la respuesta", null,
           ProviderFailure.of(ProviderFailureCategory.INVALID_REQUEST));
     }

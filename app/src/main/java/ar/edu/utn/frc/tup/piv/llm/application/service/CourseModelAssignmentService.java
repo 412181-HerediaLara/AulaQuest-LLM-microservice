@@ -40,8 +40,6 @@ public class CourseModelAssignmentService {
   /** Param con la función afectada. */
   private static final String FUNCTION = "function";
 
-  /** Tipo de los modelos de embeddings. */
-  private static final String EMBEDDING_KIND = "embedding";
 
   /** Campo del pedido con el modelo principal. */
   private static final String PRINCIPAL_FIELD = "principal_model_deployment_id";
@@ -91,13 +89,9 @@ public class CourseModelAssignmentService {
     List<FunctionView> views = new ArrayList<>();
     for (ModelFunction function : COURSE_FUNCTIONS) {
       var own = courses.find(course, key(function));
-      if (own.isPresent()) {
-        var assignment = own.get();
-        views.add(new FunctionView(function, "COURSE", assignment.principal(), assignment.backups(),
-            assignment.activationState(), null, new Assigned(assignment.assignedBy(), assignment.assignedAt())));
-      } else {
-        views.add(inheritedForCourse(course, function));
-      }
+      views.add(own.map(a -> new FunctionView(function, "COURSE", a.principal(), a.backups(), a.activationState(),
+              null, new Assigned(a.assignedBy(), a.assignedAt())))
+          .orElseGet(() -> inheritedForCourse(course, function)));
     }
     return views;
   }
@@ -111,15 +105,10 @@ public class CourseModelAssignmentService {
     if (globalAgent.principal() != null) {
       return globalAgent;
     }
-    var courseTutor = courses.find(course, key(ModelFunction.TUTOR));
-    if (courseTutor.isPresent()) {
-      var tutor = courseTutor.get();
-      return new FunctionView(function, "COURSE", tutor.principal(), List.of(),
-          tutor.activationState(), "TUTOR", null);
-    }
-    var globalTutor = loadGlobal(ModelFunction.TUTOR, null);
-    return new FunctionView(function, globalTutor.source(), globalTutor.principal(), List.of(),
-        globalTutor.activationState(), globalTutor.principal() == null ? null : "TUTOR", null);
+    return courses.find(course, key(ModelFunction.TUTOR))
+        .map(tutor -> new FunctionView(function, "COURSE", tutor.principal(), List.of(),
+            tutor.activationState(), "TUTOR", null))
+        .orElseGet(this::globalTutorAsAgent);
   }
 
   /** Personaliza la función; solo el Evaluador espera la calibración.
@@ -216,14 +205,7 @@ public class CourseModelAssignmentService {
     if (candidate.courseCohortId() != null && !candidate.courseCohortId().equals(course)) {
       throw foreignScope("El modelo es de otro curso", candidate);
     }
-    boolean embedding = EMBEDDING_KIND.equals(candidate.kind());
-    if (function == ModelFunction.EMBEDDING && !embedding) {
-      throw kindMismatch("Embeddings solo admite modelos de embeddings", function, EMBEDDING_KIND);
-    }
-    // Un clasificador de moderación no responde como chat.
-    if (function != ModelFunction.EMBEDDING && (embedding || "moderation".equals(candidate.kind()))) {
-      throw kindMismatch("Esta función necesita un modelo de chat", function, "chat");
-    }
+    DeploymentKindRule.check(function, candidate.kind());
   }
 
   // Decisión del 2026-10-21: las funciones del curso (tutor, moderador,
@@ -240,11 +222,6 @@ public class CourseModelAssignmentService {
   private static CodedException foreignScope(String detail, Candidate candidate) {
     return new CodedException(CatalogCodes.LLM_DEPLOYMENT_FOREIGN_SCOPE, detail,
         Map.of(DEPLOYMENT_ID, candidate.id()));
-  }
-
-  private static CodedException kindMismatch(String detail, ModelFunction function, String expectedKind) {
-    return new CodedException(CatalogCodes.LLM_DEPLOYMENT_KIND_MISMATCH, detail,
-        Map.of(FUNCTION, function.name(), "expectedKind", expectedKind));
   }
 
   private static CodedException principalRequired() {
@@ -264,6 +241,11 @@ public class CourseModelAssignmentService {
     if (function != ModelFunction.AGENT || own.principal() != null) {
       return own;
     }
+    return globalTutorAsAgent();
+  }
+
+  // El agente sin fila propia ve el modelo global del Tutor.
+  private FunctionView globalTutorAsAgent() {
     var tutor = loadGlobal(ModelFunction.TUTOR, null);
     return new FunctionView(ModelFunction.AGENT, tutor.source(), tutor.principal(), List.of(),
         tutor.activationState(), tutor.principal() == null ? null : "TUTOR", null);
@@ -291,13 +273,10 @@ public class CourseModelAssignmentService {
     return function.name().toLowerCase(Locale.ROOT);
   }
 
-  /** @param function función
-   * @param source {@code COURSE} o {@code GLOBAL}
-   * @param principal modelo principal, o {@code null} si la global no tiene
-   * @param backups respaldos en orden
-   * @param activationState {@code ACTIVE} o {@code PENDING_CALIBRATION}
-   * @param inheritedFrom función de la que hereda el modelo, o {@code null}
-   * @param assigned quién la asignó en el curso y cuándo, o {@code null} */
+  // source: COURSE o GLOBAL. principal: modelo principal, o null si la
+  // global no tiene. backups: respaldos en orden. activationState: ACTIVE o
+  // PENDING_CALIBRATION. inheritedFrom: función de la que hereda el modelo, o
+  // null. assigned: quién la asignó en el curso y cuándo, o null.
   public record FunctionView(
       ModelFunction function, String source, UUID principal, List<UUID> backups, String activationState,
       String inheritedFrom, Assigned assigned) {
@@ -306,8 +285,7 @@ public class CourseModelAssignmentService {
       backups = List.copyOf(backups);
     }
 
-    /** Compatibilidad: sin herencia declarada.
-     * @param functionParam función
+    /** @param functionParam función (sin herencia declarada)
      * @param sourceParam {@code COURSE} o {@code GLOBAL}
      * @param principalParam modelo principal
      * @param backupsParam respaldos en orden

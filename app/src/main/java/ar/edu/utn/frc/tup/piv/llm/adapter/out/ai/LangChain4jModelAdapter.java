@@ -22,6 +22,8 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
 
   /** Tope mínimo admitido para los topes configurables. */
   private static final int MIN_OUTPUT_TOKENS = 1;
+  /** Tope del agente por defecto, igual al de {@code llm.agent.max-output-tokens}. */
+  private static final int DEFAULT_AGENT_MAX_OUTPUT_TOKENS = 1024;
 
   /** Tope del evaluador: holgura para el razonamiento de modelos como gpt-oss. */
   private final int evaluatorMaxOutputTokens;
@@ -41,8 +43,7 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
   /** Invoca al proveedor seleccionado. */
   private final ProviderInvocationGateway gateway;
 
-  /** Constructor de producción con el tope del agente.
-   * @param deploymentsParam deployed models and credentials.
+  /** @param deploymentsParam deployed models and credentials.
    * @param gatewayParam provider invocation gateway.
    * @param evaluatorTokensParam EVALUATOR output-token cap.
    * @param generatorTokensParam GENERATOR output-token cap.
@@ -89,7 +90,7 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
       int generatorTokensParam,
       int authoringTokensParam) {
     this(deploymentsParam, gatewayParam, evaluatorTokensParam, generatorTokensParam,
-        authoringTokensParam, 1024);
+        authoringTokensParam, DEFAULT_AGENT_MAX_OUTPUT_TOKENS);
   }
 
   /** Invoca el deployment que ya resolvió la capa de aplicación.

@@ -43,7 +43,7 @@ class AgentAssignmentIT extends AbstractIntegrationIT {
     var assignment = call(get("/api/llm/model-assignments/agent"), 200);
 
     assertThat(assignment.get("model_deployment_id").asText())
-        .isEqualTo(fakeDeployment("tutor").toString());
+        .isEqualTo(configs.find(ModelFunction.TUTOR).orElseThrow().modelDeploymentId().toString());
     assertThat(assignment.get("inherited_from").asText()).isEqualTo("TUTOR");
     assertThat(configs.find(ModelFunction.AGENT)).isEmpty();
   }
@@ -66,7 +66,7 @@ class AgentAssignmentIT extends AbstractIntegrationIT {
     var back = call(delete("/api/llm/model-assignments/agent"), 200);
 
     assertThat(back.get("model_deployment_id").asText())
-        .isEqualTo(fakeDeployment("tutor").toString());
+        .isEqualTo(configs.find(ModelFunction.TUTOR).orElseThrow().modelDeploymentId().toString());
     assertThat(back.get("inherited_from").asText()).isEqualTo("TUTOR");
     assertThat(configs.find(ModelFunction.AGENT)).isEmpty();
   }
@@ -85,7 +85,8 @@ class AgentAssignmentIT extends AbstractIntegrationIT {
         .content("{\"principal_model_deployment_id\":\"" + own + "\"}"), 200);
 
     assertThat(grader.get("source").asText()).isEqualTo("COURSE");
-    assertThat(grader.get("inherited_from").isNull()).isTrue();
+    // inherited_from es nullable y opcional: sin herencia no viaja.
+    assertThat(grader.hasNonNull("inherited_from")).isFalse();
     assertThat(configs.find(ModelFunction.AGENT, course).orElseThrow().modelDeploymentId())
         .isEqualTo(UUID.fromString(own));
     assertThat(call(get(base + "/model-assignments"), 200).get("items").toString())

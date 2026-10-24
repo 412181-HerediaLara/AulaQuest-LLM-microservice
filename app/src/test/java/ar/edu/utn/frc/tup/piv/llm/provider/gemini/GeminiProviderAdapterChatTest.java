@@ -78,6 +78,32 @@ class GeminiProviderAdapterChatTest {
   }
 
   @Test
+  void aCandidateCutBySafetyOrRecitationFailsWithAContentBlockedCode() {
+    for (String reason : new String[] {"SAFETY", "RECITATION"}) {
+      String empty = "{\"candidates\":[{\"finishReason\":\"" + reason + "\"}]}";
+      String partial = "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"texto a medias\"}]},"
+          + "\"finishReason\":\"" + reason + "\"}]}";
+      for (String body : new String[] {empty, partial}) {
+        var adapter = new GeminiProviderAdapter(JSON, request -> body);
+
+        assertThatThrownBy(() -> adapter.invoke(credential(), invocation()))
+            .isInstanceOfSatisfying(ProviderException.class,
+                error -> assertThat(error.code()).isEqualTo("CONTENT_BLOCKED"));
+      }
+    }
+  }
+
+  @Test
+  void onlyTheFirstCandidateIsTheAnswer() {
+    String body = "{\"candidates\":["
+        + "{\"content\":{\"parts\":[{\"text\":\"primera\"}]},\"finishReason\":\"STOP\"},"
+        + "{\"content\":{\"parts\":[{\"text\":\"segunda\"}]},\"finishReason\":\"STOP\"}]}";
+    var adapter = new GeminiProviderAdapter(JSON, request -> body);
+
+    assertThat(adapter.invoke(credential(), invocation()).text()).isEqualTo("primera");
+  }
+
+  @Test
   void anEmptyCandidateListFailsInsteadOfReturningAnEmptyAnswer() {
     var adapter = new GeminiProviderAdapter(JSON, request -> "{\"candidates\":[]}");
 

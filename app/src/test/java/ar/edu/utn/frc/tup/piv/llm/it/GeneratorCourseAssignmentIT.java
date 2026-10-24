@@ -49,7 +49,8 @@ class GeneratorCourseAssignmentIT extends AbstractIntegrationIT {
         .content("{\"principal_model_deployment_id\":\"" + own + "\"}"), 200);
 
     assertThat(assigned.get("source").asText()).isEqualTo("COURSE");
-    assertThat(assigned.get("inherited_from").isNull()).isTrue();
+    // inherited_from es nullable y opcional: sin herencia no viaja.
+    assertThat(assigned.hasNonNull("inherited_from")).isFalse();
     assertThat(configs.find(ModelFunction.GENERATOR, course).orElseThrow().modelDeploymentId())
         .isEqualTo(UUID.fromString(own));
     assertThat(call(get(base + "/model-assignments"), 200).get("items").toString())

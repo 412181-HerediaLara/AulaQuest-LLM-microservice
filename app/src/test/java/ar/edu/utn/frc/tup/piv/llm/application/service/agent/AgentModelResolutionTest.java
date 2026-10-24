@@ -33,6 +33,15 @@ class AgentModelResolutionTest {
   }
 
   @Test
+  void aDisabledAgentRowKeepsInheritingTheTutorFunction() {
+    UUID course = UUID.randomUUID();
+    when(assignments.findConfiguration(ModelFunction.AGENT, course))
+        .thenReturn(Optional.of(new FunctionModelConfiguration(UUID.randomUUID(), false)));
+
+    assertThat(resolution.functionFor(course)).isEqualTo(ModelFunction.TUTOR);
+  }
+
+  @Test
   void aNullCourseStillResolvesTheGlobalConfiguration() {
     when(assignments.findConfiguration(ModelFunction.AGENT, null))
         .thenReturn(Optional.of(new FunctionModelConfiguration(UUID.randomUUID(), true)));

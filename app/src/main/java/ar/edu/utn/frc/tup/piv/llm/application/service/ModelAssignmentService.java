@@ -30,6 +30,8 @@ public class ModelAssignmentService {
   private static final String DEPLOYMENT_ID = "deploymentId";
   /** Param con la función de la asignación. */
   private static final String FUNCTION = "function";
+  /** Param con el tipo de modelo que espera la función. */
+  private static final String EXPECTED_KIND = "expectedKind";
   /** Repositorio de asignaciones principales. */
   private final FunctionModelAssignmentPort configs;
   /** Repositorio de candidatos y dueño del lock. */
@@ -66,6 +68,7 @@ public class ModelAssignmentService {
         throw deploymentNotFound("El modelo no existe", principalId);
       }
       rejectCourseModels(deployments);
+      checkKinds(function, deployments);
       checkClassifiers(function, List.of(principalId));
       configs.upsert(function, principalId, actor);
       candidates.deleteBackups(function);
@@ -88,18 +91,6 @@ public class ModelAssignmentService {
     } catch (DataAccessException exception) {
       throw new ModelAssignmentPersistenceException(exception);
     }
-  }
-
-  /** Cadena efectiva: el agente hereda del Tutor cuando no tiene fila propia.
-   * @param function función consultada
-   * @return cadena efectiva y función de la que hereda, si aplica */
-  public EffectiveChain loadEffective(ModelFunction function) {
-    var own = load(function);
-    if (own.isPresent() || function != ModelFunction.AGENT) {
-      return new EffectiveChain(own, null);
-    }
-    var tutor = load(ModelFunction.TUTOR);
-    return new EffectiveChain(tutor, tutor.isPresent() ? ModelFunction.TUTOR : null);
   }
 
   /** Borra la asignación global y sus respaldos. En AGENT vuelve a heredar del
@@ -141,7 +132,7 @@ public class ModelAssignmentService {
       var ids = new ArrayList<UUID>();
       ids.add(principalId);
       orderedBackups.stream().map(Backup::modelDeploymentId).forEach(ids::add);
-      validateDeployments(ids);
+      checkKinds(function, validateDeployments(ids));
       checkClassifiers(function, ids);
       configs.upsertPreservingEnabled(function, principalId, actor);
       candidates.deleteBackups(function);
@@ -171,7 +162,7 @@ public class ModelAssignmentService {
       if (ids.stream().anyMatch(id -> classifierKind(id).isPresent())) {
         throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_KIND_MISMATCH,
             "Un clasificador de moderación solo sirve para la moderación social",
-            Map.of(FUNCTION, function.name(), "expectedKind", "chat"));
+            Map.of(FUNCTION, function.name(), EXPECTED_KIND, "chat"));
       }
       return;
     }
@@ -181,7 +172,7 @@ public class ModelAssignmentService {
       if (kind.isEmpty()) {
         throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_KIND_MISMATCH,
             "La moderación social solo admite clasificadores de moderación",
-            Map.of(FUNCTION, function.name(), "expectedKind", "moderation"));
+            Map.of(FUNCTION, function.name(), EXPECTED_KIND, "moderation"));
       }
       if (!kinds.add(kind.get())) {
         throw new CodedException(CatalogCodes.LLM_CHAIN_CLASSIFIERS_NOT_DISTINCT,
@@ -214,7 +205,7 @@ public class ModelAssignmentService {
     }
   }
 
-  private void validateDeployments(List<UUID> ids) {
+  private List<ModelAssignmentCandidatePort.AdminDeployment> validateDeployments(List<UUID> ids) {
     var sorted = ids.stream().sorted().toList();
     var deployments = candidates.lockDeployments(sorted);
     if (deployments.size() != sorted.size()) {
@@ -241,6 +232,13 @@ public class ModelAssignmentService {
             "Los candidatos TUTOR deben usar providers distintos");
       }
     }
+    return deployments;
+  }
+
+  // Misma regla que la asignación por curso (DeploymentKindRule).
+  private static void checkKinds(ModelFunction function,
+      List<ModelAssignmentCandidatePort.AdminDeployment> deployments) {
+    deployments.forEach(deployment -> DeploymentKindRule.check(function, deployment.kind()));
   }
 
   // ADR-027: la key de un curso no puede terminar usándose en toda la plataforma.
@@ -275,11 +273,6 @@ public class ModelAssignmentService {
   }
 
   public record Backup(UUID modelDeploymentId, int priority) { }
-
-  /** @param chain cadena efectiva, o vacía si no hay modelo
-   * @param inheritedFrom función de la que hereda, o {@code null} */
-  public record EffectiveChain(Optional<ModelCandidateChainPort.RuntimeChain> chain,
-      ModelFunction inheritedFrom) { }
 
   public record CandidateConfiguration(ModelFunction function, boolean enabled, UUID principalModelDeploymentId,
                                        List<Backup> backups) { }

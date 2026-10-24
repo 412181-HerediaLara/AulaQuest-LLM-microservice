@@ -150,13 +150,11 @@ public class CourseModelAssignmentController {
   public record Backup(@NotNull @JsonProperty("model_deployment_id") UUID modelDeploymentId,
       @Min(1) @Max(2) int priority) { }
 
-  /** @param function función en mayúscula
-   * @param source {@code COURSE} (personalizada) o {@code GLOBAL} (hereda)
-   * @param principal modelo principal, o nulo si la global no tiene
-   * @param backups respaldos
-   * @param activationState {@code ACTIVE} o {@code PENDING_CALIBRATION}
-   * @param inheritedFrom función de la que hereda el modelo, o {@code null}
-   * @param assigned quién la asignó y cuándo (en el JSON, al mismo nivel) */
+  // function: función en mayúscula. source: COURSE (personalizada) o GLOBAL
+  // (hereda). principal: modelo principal, o nulo si la global no tiene.
+  // backups: respaldos. activationState: ACTIVE o PENDING_CALIBRATION.
+  // inheritedFrom: función de la que hereda el modelo, o nulo.
+  // assigned: quién la asignó y cuándo (en el JSON, al mismo nivel).
   public record AssignmentView(
       String function, String source, @JsonProperty("principal_model_deployment_id") UUID principal,
       List<Backup> backups, @JsonProperty("activation_state") String activationState,

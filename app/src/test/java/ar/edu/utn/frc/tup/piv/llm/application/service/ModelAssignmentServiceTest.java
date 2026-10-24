@@ -71,6 +71,50 @@ class ModelAssignmentServiceTest {
   }
 
   @Test
+  void anEmbeddingModelCannotBeTheGlobalAgent() {
+    var fixture = fixture();
+    UUID embedding = UUID.randomUUID();
+    when(fixture.candidates().lockDeployments(List.of(embedding)))
+        .thenReturn(List.of(deployment(embedding, "embedding")));
+
+    assertThatThrownBy(() -> fixture.service().replaceSingle(ModelFunction.AGENT, embedding, actor()))
+        .satisfies(error -> assertCoded(error, "LLM_DEPLOYMENT_KIND_MISMATCH",
+            HttpStatus.UNPROCESSABLE_ENTITY, Map.of("function", "AGENT", "expectedKind", "chat")));
+    verify(fixture.configs(), times(0)).upsert(ModelFunction.AGENT, embedding, actor());
+  }
+
+  @Test
+  void globalEmbeddingsOnlyAcceptEmbeddingModels() {
+    var fixture = fixture();
+    UUID chat = UUID.randomUUID();
+    UUID embedding = UUID.randomUUID();
+    when(fixture.candidates().lockDeployments(List.of(chat))).thenReturn(List.of(deployment(chat, "chat")));
+    when(fixture.candidates().lockDeployments(List.of(embedding)))
+        .thenReturn(List.of(deployment(embedding, "embedding")));
+
+    assertThatThrownBy(() -> fixture.service().replaceSingle(ModelFunction.EMBEDDING, chat, actor()))
+        .satisfies(error -> assertCoded(error, "LLM_DEPLOYMENT_KIND_MISMATCH",
+            HttpStatus.UNPROCESSABLE_ENTITY, Map.of("function", "EMBEDDING", "expectedKind", "embedding")));
+    fixture.service().replaceSingle(ModelFunction.EMBEDDING, embedding, actor());
+    verify(fixture.configs()).upsert(org.mockito.ArgumentMatchers.eq(ModelFunction.EMBEDDING),
+        org.mockito.ArgumentMatchers.eq(embedding), org.mockito.ArgumentMatchers.any());
+  }
+
+  @Test
+  void aModerationClassifierCannotBeTheGlobalTutorBackup() {
+    var fixture = fixture();
+    UUID principal = UUID.randomUUID();
+    UUID classifier = UUID.randomUUID();
+    when(fixture.candidates().lockDeployments(anyList()))
+        .thenReturn(List.of(deployment(principal, "chat"), deployment(classifier, "moderation")));
+
+    assertThatThrownBy(() -> fixture.service().replaceCandidates(ModelFunction.TUTOR, principal,
+        List.of(new ModelAssignmentService.Backup(classifier, 1)), actor()))
+        .satisfies(error -> assertCoded(error, "LLM_DEPLOYMENT_KIND_MISMATCH",
+            HttpStatus.UNPROCESSABLE_ENTITY, Map.of("function", "TUTOR", "expectedKind", "chat")));
+  }
+
+  @Test
   void aModelThatDoesNotExistIsAValidationErrorNotAnOutage() {
     // HU 10087: antes fallaba la clave foránea al guardar y respondía 503.
     var fixture = fixture();
@@ -163,7 +207,7 @@ class ModelAssignmentServiceTest {
     UUID personal = UUID.randomUUID();
     when(fixture.candidates().lockDeployments(List.of(personal))).thenReturn(List.of(
         new ModelAssignmentCandidatePort.AdminDeployment(personal, "ENABLED", UUID.randomUUID(), "fake", "ACTIVE",
-            "fake", null, UUID.randomUUID())));
+            "fake", null, UUID.randomUUID(), "chat")));
 
     assertThatThrownBy(() -> fixture.service().replaceSingle(ModelFunction.MODERATOR, personal, actor()))
         .hasMessageContaining("key personal")
@@ -452,12 +496,17 @@ class ModelAssignmentServiceTest {
   private static ModelAssignmentCandidatePort.AdminDeployment deployment(
       UUID id, UUID credential, String provider, String deploymentState, String credentialState) {
     return new ModelAssignmentCandidatePort.AdminDeployment(id, deploymentState, credential, provider,
-        credentialState, provider, null, null);
+        credentialState, provider, null, null, "chat");
+  }
+
+  private static ModelAssignmentCandidatePort.AdminDeployment deployment(UUID id, String kind) {
+    return new ModelAssignmentCandidatePort.AdminDeployment(id, "ENABLED", UUID.randomUUID(), "fake", "ACTIVE",
+        "fake", null, null, kind);
   }
 
   private static ModelAssignmentCandidatePort.AdminDeployment courseDeployment(UUID id) {
     return new ModelAssignmentCandidatePort.AdminDeployment(id, "ENABLED", UUID.randomUUID(), "fake", "ACTIVE",
-        "fake", UUID.randomUUID(), null);
+        "fake", UUID.randomUUID(), null, "chat");
   }
 
   private static CallerIdentity actor() {
