@@ -145,9 +145,18 @@ services:
       LLM_GATEWAY_ECONOMY_INDIVIDUAL_ACTIVATION_CUTOFF: "${LLM_GATEWAY_ECONOMY_INDIVIDUAL_ACTIVATION_CUTOFF:-}"
       LLM_GATEWAY_ECONOMY_INDIVIDUAL_ACTIVATION_REFERENCE: "${LLM_GATEWAY_ECONOMY_INDIVIDUAL_ACTIVATION_REFERENCE:-}"
       LLM_GATEWAY_ECONOMY_INDIVIDUAL_COHORTS: "${LLM_GATEWAY_ECONOMY_INDIVIDUAL_COHORTS:-}"
-      # Bot de prueba (provider fake): solo se carga con el perfil dev y LLM_PROVIDER_FAKE_ENABLED=true.
-      # Mientras Tema 05 prueba contra el bot, en el .env: SPRING_PROFILES_ACTIVE=dev y LLM_PROVIDER_FAKE_ENABLED=true.
-      SPRING_PROFILES_ACTIVE: "${SPRING_PROFILES_ACTIVE:-default}"
+      # Perfil de ejecución del servidor. NUNCA `dev` ni `default` en un entorno compartido:
+      #   - `dev`/`test` cargan seeds de laboratorio (FakeFunctionDefaultsSeed, InstitutionalCalibrationDemoSeed,
+      #     RagSupportLabDefaultsSeed) y FakeEmbeddingAdapter.
+      #   - `default` también matchea @Profile({"default","dev","test"}) del adaptador mock de desafíos,
+      #     así que dejarlo vacío NO equivale a producción.
+      # Con `prod` se activa EmbeddingPortProductionGuard, que exige un EmbeddingPort real
+      # (DeploymentEmbeddingAdapter resuelve onnx-local) y falla el arranque si no lo hay.
+      # El bot de prueba de Tema 05 requiere `dev` explícito en un .env local, nunca acá.
+      # Fijo en `prod`: NO se toma de .env. El 2026-10-23 un .env con `dev` en este compose
+      # desactivó EmbeddingPortProductionGuard y activó seeds/mocks en el entorno compartido.
+      # Un entorno que necesite `dev` usa compose.yaml o un compose efímero, nunca este archivo.
+      SPRING_PROFILES_ACTIVE: "prod"
       LLM_PROVIDER_FAKE_ENABLED: "${LLM_PROVIDER_FAKE_ENABLED:-false}"
       # Modelos que ofrece "Probar conexión", separados por coma; vacío ofrece el catálogo entero.
       LLM_PROVIDERS_DISCOVERY_ALLOWED_MODELS: "${LLM_PROVIDERS_DISCOVERY_ALLOWED_MODELS:-}"
