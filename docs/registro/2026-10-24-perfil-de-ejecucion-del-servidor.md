@@ -1,7 +1,8 @@
 # Perfil de ejecución del servidor: `prod` por defecto
 
 Fecha: 2026-10-24. Rama: `fix/entorno-polling-calibracion-e2e`.
-Origen: hallazgo M8 de `informes/reporte-hallazgos-llm-2026-10-23.md` (tarea T22).
+Origen: hallazgo M8 del informe local `informes/reporte-hallazgos-llm-2026-10-23.md` (tarea T22;
+el directorio `informes/` no se versiona, la evidencia queda resumida en este registro).
 
 ## Problema
 
@@ -71,13 +72,16 @@ Aplicado en el entorno compartido el **2026-10-24 03:39 UTC**:
 Los seeds de moderación (`ModerationCorpusSeeder`, `ModerationGoldenSeeder`) no están gateados por
 perfil, pero son idempotentes y reportaron `0 inserted`.
 
-> Pendiente y fuera de T22: `LLM_DEMO_FORCE_AI_COHORTS=*` sigue en el `.env`, así que el gate de IA
-> continúa anulado. Eso se resuelve en **T01**.
+> El pendiente de T01 quedó resuelto el 2026-10-23: el override `llm.demo.force-ai-cohorts` se
+> eliminó del código (`3dff6628d`) y `compose.server.yaml` ya no reenvía variables de demo (`4fa78306a`). El gate de IA vuelve a
+> depender de `ai_enabled` de Cursos. Falta sólo revisar que el `.env` de cada host no conserve
+> flags de demo ajenos a este compose.
 
 ## Rollback
 
-Volver `SPRING_PROFILES_ACTIVE=dev` y reiniciar. El cambio no incluye migraciones ni borra datos:
-los registros sembrados previamente siguen en la base.
+Revertir la línea `SPRING_PROFILES_ACTIVE: "prod"` de `compose.server.yaml` (o fijar el perfil
+anterior con un overlay explícito) y recrear `llm-service`. El cambio no incluye migraciones ni
+borra datos: los registros sembrados previamente siguen en la base.
 
 ## Riesgo residual
 

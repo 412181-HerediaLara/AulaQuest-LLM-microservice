@@ -39,9 +39,9 @@ Hechos verificados:
 - `llm.event_outbox`: 10 eventos `CALIBRATION_ACTIVATED` publicados, con `published_at` no nulo.
 - `llm.active_calibrations`: filas creadas para `42348ac6`, `871d4dbc`, `226f8299` y `af4b4e89`.
 - Para `42348ac6` se publicaron además `CALIBRATION_APPROVED` (18:45:12) y `CALIBRATION_ACTIVATED` (18:01:48); Cursos no reflejó ninguno (ver §3.1).
-- En los logs de `llm-service` **no se observó ninguna consulta de servicio** (`X-Service-Id: courses-service`) a `/active-calibration` ni a `/calibration-status`.
-- `LLM_CALIBRATION_STATUS_TRUSTED_SERVICE` **no está definida** en el contenedor; por defecto la lectura de servicio está deshabilitada (`CalibrationStatusAuthorization` con `trusted-service` vacío).
-- `LLM_DEMO_FORCE_AI_COHORTS=*` está activo: `llm-service` ignora `ai_enabled` y trata a todas las cohortes como "con IA". Eso permite calibrar en este entorno, pero **Cursos sigue viendo `false`**.
+- En los logs de `llm-service` **no se observó ninguna consulta de servicio** (`X-Service-Id: course-service`) a `/active-calibration` ni a `/calibration-status`.
+- Aunque el `.env` no defina `LLM_CALIBRATION_STATUS_TRUSTED_SERVICE`, **no queda vacía**: `application.yml` y `compose.server.yaml` la resuelven por defecto a `course-service`. La lectura servicio-a-servicio, entonces, no está deshabilitada por falta de identidad; falta confirmar si el `401/403` viene del scope en el Gateway o de que Cursos no invoca el endpoint.
+- `LLM_DEMO_FORCE_AI_COHORTS=*` estaba activo **al momento de la medición (2026-10-20)**: `llm-service` ignoraba `ai_enabled` y trataba a todas las cohortes como "con IA". Ese override se eliminó el **2026-10-23** (código en `3dff6628d`, compose en `4fa78306a`), así que hoy no existe; la evidencia de calibración sigue siendo válida, pero no se reproduce con el código actual.
 
 Resultado: la calibración existe y el evento se emite, pero Cursos nunca refleja el estado ni habilita la IA.
 
@@ -53,9 +53,9 @@ Resultado: la calibración existe y el evento se emite, pero Cursos nunca reflej
 |---|---|---|---|
 | R1 | No se consume `CALIBRATION_ACTIVATED` / `CALIBRATION_SUSPENDED` de `llm.events` (o el consumidor no actualiza la proyección) | Cursos | `calibration_status` queda en `PENDING` para siempre |
 | R2 | El toggle no consulta la fuente de verdad `GET /active-calibration` antes de encender | Cursos | Aun con evento perdido o desordenado, no se recupera |
-| R3 | Lectura servicio-a-servicio deshabilitada y scope no habilitado en el Gateway | Tema 07 + Gateway | Cursos no puede consultar como servicio |
+| R3 | Lectura servicio-a-servicio sin verificar de punta a punta: la identidad ya resuelve a `course-service`, pero falta confirmar el scope en el Gateway y que Cursos invoque el endpoint | Tema 07 + Gateway | Cursos no puede (o no intenta) consultar como servicio |
 | R4 | Deadlock `ai_enabled=false` → no calibra → no enciende | Ambos | Cohorte nueva no puede usar IA nunca |
-| R5 | `FORCE_AI_COHORTS=*` enmascara R4 en demo | Tema 07 | En producción el flujo se rompe distinto que en demo |
+| R5 | El override de demo vigente al medir (eliminado el 2026-10-23) enmascaraba R4 | Tema 07 | Sin el override, R4 se reproduce también en el entorno compartido |
 | R6 | **Desfase de contrato de eventos**: el consumidor de Cursos escucha `CALIBRATION_PASSED` / `CALIBRATION_FAILED` (v1) y `llm-service` publica `CALIBRATION_APPROVED` / `CALIBRATION_OUT_OF_TOLERANCE` / `CALIBRATION_ACTIVATED` | Ambos | Cursos descarta todos los eventos y `calibration_status` nunca sale de `PENDING` |
 
 ### 3.1 Desfase de contrato con `tpi-course` v2.0.0 (evidencia del reporte de Cursos)
@@ -148,12 +148,12 @@ Consecuencia: el consumidor ignora el 100 % de los eventos de calibración, `cal
 GET /api/llm/courses/{courseId}/active-calibration
 ```
 
-**Auth:** por el API Gateway, con `X-Service-Id: courses-service` y scope `llm.calibration.read` (sin docente delegado ni membresía).
+**Auth:** por el API Gateway, con `X-Service-Id: course-service` y scope `llm.calibration.read` (sin docente delegado ni membresía).
 
 **Config requerida en `llm-service`:**
 
 ```yaml
-LLM_CALIBRATION_STATUS_TRUSTED_SERVICE: courses-service
+LLM_CALIBRATION_STATUS_TRUSTED_SERVICE: course-service
 LLM_CALIBRATION_STATUS_REQUIRED_SCOPE: llm.calibration.read
 ```
 
@@ -435,7 +435,7 @@ entonces se descarta sin error, sin bloquear el tópico y sin afectar la proyecc
 | T12 | Consumir `CALIBRATION_APPROVED` sin activación | No habilita |
 | T13 | Evento `CALIBRATION_PASSED` (v1, inexistente) | Se descarta sin error, no rompe el consumer |
 
-Contrato verificable desde Tema 07: `GET /active-calibration` con `X-Service-Id: courses-service` y scope `llm.calibration.read` debe responder `200`/`404` (hoy responde `401/403` porque falta configuración).
+Contrato verificable desde Tema 07: `GET /active-calibration` con `X-Service-Id: course-service` y scope `llm.calibration.read` debe responder `200`/`404` (según la medición del §2 hoy responde `401/403`; falta precisar si el faltante es el scope del Gateway o la invocación desde Cursos).
 
 ---
 
@@ -460,12 +460,15 @@ Contrato verificable desde Tema 07: `GET /active-calibration` con `X-Service-Id:
 
 | Fase | Qué | Dueño | Salida |
 |---|---|---|---|
-| 0 | Habilitar lectura servicio-a-servicio: `LLM_CALIBRATION_STATUS_TRUSTED_SERVICE=courses-service`; scope `llm.calibration.read` en el Gateway; `needs` en `tpi-integration.yml` | Tema 07 + Gateway | `GET /active-calibration` responde a Cursos |
+| 0 | Verificar la lectura servicio-a-servicio: `LLM_CALIBRATION_STATUS_TRUSTED_SERVICE=course-service` (ya es el default); habilitar el scope `llm.calibration.read` en el Gateway y el `needs` en `tpi-integration.yml` | Tema 07 + Gateway | `GET /active-calibration` responde a Cursos |
 | 1 | Toggle consulta `/active-calibration` antes de encender (D3, D7) | Cursos | AC-01, 02, 07 |
 | 2 | Consumidor de `llm.events`: reemplazar la escucha de `CALIBRATION_PASSED`/`FAILED` por `CALIBRATION_ACTIVATED` / `CALIBRATION_SUSPENDED` (y mapear `APPROVED`/`OUT_OF_TOLERANCE` solo como informativos) | Cursos | AC-10, 11, 12 |
 | 3 | Reconciliación periódica + backfill | Cursos | Consistencia |
 | 4 | Estado `PENDING` + `ai_requested_at` y guarda de calibración en LLM | Ambos | AC-08 |
-| 5 | Quitar `LLM_DEMO_FORCE_AI_COHORTS=*` | Tema 07 | Sin máscaras de demo |
+
+> **Fase completada:** el soporte de `llm.demo.force-ai-cohorts` se eliminó el 2026-10-23 (código en
+> `3dff6628d`, compose en `4fa78306a`). No queda una fase de código pendiente por ese override; sólo
+> verificar que no queden variables de demo en el `.env` de cada host.
 
 > **Prerrequisito de la fase 2:** confirmar qué versión de `tpi-course` está desplegada (el reporte habla de v2.0.0 / `203ff7b5`). Si el consumidor desplegado todavía espera los tipos v1, la fase 2 lo reemplaza; no se agregan ambos caminos en paralelo.
 
@@ -516,7 +519,7 @@ curl -s -H "Authorization: Bearer $TOKEN" \
 
 ```bash
 curl -s -H "Authorization: Bearer $SERVICE_TOKEN" \
-  -H "X-Service-Id: courses-service" \
+  -H "X-Service-Id: course-service" \
   "$GATEWAY/api/llm/courses/$COURSE_ID/active-calibration"
 # esperado: 200 {course_id, calibration_run_id, activated_at} | 404
 ```

@@ -1,7 +1,8 @@
 # Aislamiento de la suite E2E respecto del entorno compartido
 
 Fecha: 2026-10-24. Rama: `fix/entorno-polling-calibracion-e2e`.
-Origen: hallazgo T23 de `informes/extraccion-tareas-15-22-23.md`.
+Origen: hallazgo T23 del informe local `informes/extraccion-tareas-15-22-23.md` (el directorio
+`informes/` no se versiona; la evidencia queda resumida en este registro).
 
 ## Estado
 
@@ -41,9 +42,10 @@ quedó resuelto.
 
 ## Por qué importa
 
-- **Costo real:** el curso tenía `ai_enabled=false`, pero el override de demo
-  (`LLM_DEMO_FORCE_AI_COHORTS=*`, ver T01) permitió la llamada al modelo. La suite genera consumo
-  de proveedores que nadie presupuestó.
+- **Costo real:** al momento de la evidencia el curso tenía `ai_enabled=false`, pero el override de
+  demo que existía entonces (`LLM_DEMO_FORCE_AI_COHORTS=*`, ver T01) permitió la llamada al modelo.
+  Ese override se eliminó del código el 2026-10-23 (`3dff6628d`); la suite sigue generando consumo
+  cuando usa cursos con IA real, pero ya no puede hacerlo en cohortes con `ai_enabled=false`.
 - **Datos contaminados:** `agent_mentions`, `moderation_decisions` y `llm.events` del entorno
   compartido reciben filas sintéticas.
 - **QA inválida:** los paneles de consumo mezclan tráfico de prueba con uso real.
@@ -99,8 +101,12 @@ Las tres comprobaciones están automatizadas en `scripts/verificar-aislamiento-e
 correr en cron o CI:
 
 ```bash
-scripts/verificar-aislamiento-e2e.sh 60 --strict   # sale con 1 si detecta contaminación
+scripts/verificar-aislamiento-e2e.sh 60 --strict   # 1 si detecta contaminación, 3 si no pudo consultar una fuente
 ```
+
+En modo `--strict` el script falla de forma cerrada: si `docker logs` o `psql` no se pueden
+ejecutar, no se asume que el entorno esté limpio. Sin `--strict` informa explícitamente
+`verificación no disponible` en lugar de dar por buena la ausencia de datos.
 
 ## Estado al 2026-10-24
 
@@ -120,5 +126,8 @@ suite y los alumnos comparten los mismos cursos.
 
 ## Nota sobre T01
 
-Mientras `LLM_DEMO_FORCE_AI_COHORTS=*` siga activo, el aislamiento de la suite **no evita el gasto**
-en cursos con `ai_enabled=false`: el override sigue habilitando el modelo. T23 depende de T01.
+El pendiente de T01 quedó resuelto el 2026-10-23: el override `llm.demo.force-ai-cohorts` se eliminó
+del código (`3dff6628d`) y `compose.server.yaml` dejó de reenviar las variables de demo (`4fa78306a`). Con eso, un curso con
+`ai_enabled=false` ya no llega al modelo por esa vía. Queda para el despliegue verificar que cada
+`.env` compartido no conserve variables de demo de otros flags; eso no cambia el criterio de
+aislamiento por `request_id` que usa este script.
