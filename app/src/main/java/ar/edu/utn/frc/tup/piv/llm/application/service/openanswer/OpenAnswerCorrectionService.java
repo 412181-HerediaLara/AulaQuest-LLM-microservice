@@ -134,7 +134,8 @@ public class OpenAnswerCorrectionService {
   }
 
   private OpenAnswerCorrectionResult evaluate(UUID courseCohortId, ValidCorrection valid) {
-    ReferenceMaterial reference = references.referenceFor(courseCohortId, valid.origin());
+    ReferenceMaterial reference = references.referenceFor(
+        courseCohortId, valid.origin(), valid.questionStatement());
     List<String> keyTerms = reference.isPresent()
         ? KeyTerms.of(reference.fragments(), valid.referenceAnswer(), properties.maxFragmentTerms())
         : List.of();

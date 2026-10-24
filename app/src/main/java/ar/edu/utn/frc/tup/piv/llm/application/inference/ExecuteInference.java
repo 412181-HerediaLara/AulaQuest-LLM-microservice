@@ -15,12 +15,14 @@ import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceStatus;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * Ejecuta una operación aceptada o en espera. Antes de despachar vuelve a
  * mirar el curso (apagado cancela; Cursos caído deja en espera) y el
  * presupuesto; guarda DISPATCHED antes de llamar al modelo. Lo incierto queda
  * OUTCOME_UNKNOWN con la reserva tomada; lo terminado no se vuelve a correr.
+ * Lo que el proveedor no pudo atender sin generar vuelve a esperar.
  */
 public class ExecuteInference {
   /** Operaciones guardadas. */
@@ -62,7 +64,8 @@ public class ExecuteInference {
     if (mode != CourseAiMode.AI_ENABLED) {
       return save(current, current.waiting(WaitReason.COURSE_MODE_UNAVAILABLE));
     }
-    if (!model.available(current.key().courseCohortId())) {
+    UUID course = current.key().courseCohortId();
+    if (!model.available(course) || !model.ready(course)) {
       return save(current, current.waiting(WaitReason.MODEL_UNAVAILABLE));
     }
     if (!budget.reserve(current.key(), current.payload().estimatedUsd())) {
@@ -84,6 +87,9 @@ public class ExecuteInference {
     try {
       var reply = model.invoke(dispatched.key(), dispatched.payload());
       return replies.close(dispatched, dispatched.payload().outputSchema(), reply);
+    } catch (InferenceProviderUnavailableException e) {
+      budget.release(dispatched.key());
+      return dispatched.waiting(e.reason());
     } catch (InferenceProviderRejectedException e) {
       budget.release(dispatched.key());
       return dispatched.failed(new Detail(null, FailureReason.PROVIDER_ERROR, null, List.of()), InferenceCost.NONE);

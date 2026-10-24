@@ -1,10 +1,41 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.15.0
+  version: 4.17.1
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.17.1
+
+    `POST /v1/courses/{courseCohortId}/open-answer-corrections`: una pregunta sin `origin` busca su
+    material en el RAG de la cohorte con `question_statement` (`reference_kind: STATEMENT_SEARCH`,
+    registro `docs/registro/2026-10-23-g03-busqueda-por-enunciado.md`), nunca con la respuesta del
+    alumno. Con el camino con IA encendido y un curso con IA, búsqueda vectorial con el modelo de
+    embeddings del curso, que cuenta en la cuota del corrector; si falla o no encuentra nada, léxica. En
+    un curso sin IA o con el modo sin confirmar, solo léxica, sin ningún modelo. Solo documentos activos
+    de la cohorte y sin fragmentos con instrucciones embebidas. Sin campos nuevos.
+
+    ## Cambios de la 4.17.0 (aditivo)
+
+    `GET /courses/{courseId}/agent` distingue la preferencia del docente (`enabled`) de si el agente
+    realmente responde (`effective`), porque un curso sin IA lo mantiene apagado aunque la preferencia
+    siga encendida. `reason` explica el motivo (`AI_DISABLED` o `AGENT_DISABLED`). Sin cambios de rutas
+    ni de errores; un consumidor que ignora los campos nuevos sigue funcionando.
+
+    ## Cambios de la 4.16.0
+
+    Una función sin modelo asignado deja de confundirse con una caída de storage. `GET
+    /model-assignments/{function}` responde `200` con `model_deployment_id: null`; el `503`
+    queda reservado para una falla real de persistencia (`dependency: storage`). En las rutas
+    internas la condición se informa como `503` con `error: model_not_assigned` y el código
+    nuevo `LLM_MODEL_NOT_ASSIGNED`, separado del 503 de storage. El mismo código viaja con
+    `404` en la cadena de candidatos y con `503` en las rutas internas: el estado HTTP depende
+    de la operación, no del código. `GET
+    /model-assignments/{function}/candidates` responde `404` con `error: model_not_assigned`
+    cuando la función no tiene asignación (antes respondía `503`), tal como el contrato ya
+    declaraba. Cambio observable: un consumidor que asumía `model_deployment_id` no nulo en la
+    lectura administrativa ahora tiene que tolerar `null`.
 
     ## Cambios de la 4.15.0 (aditivo)
 
@@ -1431,7 +1462,13 @@ paths:
       operationId: getModelAssignment
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: function, in: path, required: true, schema: {type: string}}]
-      responses: {'200': {$ref: '#/components/responses/ApiObject'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses:
+        '200':
+          description: 'Deployment asignado. `model_deployment_id` es null si la función no tiene asignación.'
+          content: {application/json: {schema: {type: object, required: [model_deployment_id], properties: {model_deployment_id: {type: string, format: uuid, nullable: true}}}}}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
     put:
       summary: Assign a deployment to an internal LLM function
       operationId: putModelAssignment
@@ -1772,8 +1809,11 @@ paths:
         llamada. Camino sin IA: mide qué parte de los términos clave del material de referencia aparece en la
         respuesta, tolerando typos, y devuelve una sugerencia binaria, siempre con `needs_review: true`. El
         docente decide la nota. El material sale del fragmento que respaldó la pregunta en el borrador aprobado
-        del generador (`origin`); sin `origin`, o con material retirado o de otra cohorte, la sugerencia es
-        `NO_SUPPORT`. Nunca se busca con la respuesta del alumno, que es dato y nunca instrucción.
+        del generador (`origin`); con un `origin` de material retirado o de otra cohorte, la sugerencia es
+        `NO_SUPPORT`. Sin `origin`, el material se busca en el RAG de la cohorte con el enunciado
+        (`STATEMENT_SEARCH`): vectorial en un curso con IA y con el camino con IA encendido, léxica sin
+        ningún modelo en los demás. Nunca se busca con la respuesta del alumno, que es dato y nunca
+        instrucción.
 
         Idempotencia por `Idempotency-Key` y servicio que llama: la misma clave con el mismo cuerpo devuelve la
         respuesta guardada, aunque el material haya cambiado. Un pedido rechazado con `400` no reserva la clave,
@@ -6019,6 +6059,7 @@ components:
         - LLM_CANDIDATE_NOT_FOUND
         - LLM_CANDIDATE_NOT_ACTIVATABLE
         - LLM_MODEL_NOT_ENABLED
+        - LLM_MODEL_NOT_ASSIGNED
         - LLM_REQUEST_IN_PROGRESS
         - CALIBRATION_OVERLAY_REVISION_CONFLICT
         - CALIBRATION_BASELINE_NOT_FOUND
@@ -7784,9 +7825,11 @@ components:
         enabled: {type: boolean}
     CourseAgentSetting:
       type: object
-      required: [enabled]
+      required: [enabled, effective]
       properties:
         enabled: {type: boolean, description: 'Whether the agent answers in the course'}
+        effective: {type: boolean, description: 'Whether the agent actually answers: enabled and the course has AI'}
+        reason: {type: string, nullable: true, description: 'Why it is not effective: AI_DISABLED or AGENT_DISABLED; null when effective'}
         updated_at: {type: string, format: date-time, description: 'Last change; absent if never changed'}
         updated_by: {type: string, description: 'Who changed it'}
     PersonalKeyActivationInput:

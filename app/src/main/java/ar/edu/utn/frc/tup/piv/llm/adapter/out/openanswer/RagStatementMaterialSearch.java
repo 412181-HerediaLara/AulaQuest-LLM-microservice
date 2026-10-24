@@ -1,0 +1,134 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.out.openanswer;
+
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.OpenAnswerMaterialSearchPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagActiveDocumentQueryPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.openanswer.OpenAnswerCorrectionEnabled;
+import ar.edu.utn.frc.tup.piv.llm.application.service.openanswer.OpenAnswerMaterialProperties;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.UntrustedTextScreen;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.LexicalSearchPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
+import java.util.List;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+
+// Vectorial: el enunciado se vectoriza dentro del scope del corrector y el
+// curso, así usa el modelo de embeddings del curso (el mismo con el que se
+// indexó el material, ADR-027) y cuenta en la cuota del corrector (#240).
+/**
+ * Material de una pregunta abierta buscado por su enunciado en el RAG de la
+ * cohorte. La búsqueda vectorial solo corre si quien llama la permite; la
+ * léxica no usa ningún modelo y es el respaldo ante una falla o sin
+ * resultados. Nunca recibe la respuesta del alumno.
+ */
+@Component
+@OpenAnswerCorrectionEnabled
+public class RagStatementMaterialSearch implements OpenAnswerMaterialSearchPort {
+
+  /** Registro de la clase. */
+  private static final Logger LOG = LoggerFactory.getLogger(RagStatementMaterialSearch.class);
+
+  /** Detector de instrucciones embebidas, también para lo que trae la léxica. */
+  private static final UntrustedTextScreen TEXT_SCREEN = new UntrustedTextScreen();
+
+  /** Documentos activos de la cohorte. */
+  private final RagActiveDocumentQueryPort documents;
+
+  /** Vectorización por el AI Gateway. */
+  private final EmbeddingInvocationService embeddings;
+
+  /** Índice vectorial del RAG. */
+  private final VectorStorePort vectorStore;
+
+  /** Índice léxico del RAG. */
+  private final LexicalSearchPort lexicalSearch;
+
+  /** Cantidad, pisos y espera de la búsqueda. */
+  private final OpenAnswerMaterialProperties properties;
+
+  /** @param documentsParam documentos activos de la cohorte
+   * @param embeddingsParam vectorización por el AI Gateway
+   * @param vectorStoreParam índice vectorial del RAG
+   * @param lexicalSearchParam índice léxico del RAG
+   * @param propertiesParam cantidad, pisos y espera de la búsqueda */
+  public RagStatementMaterialSearch(
+      RagActiveDocumentQueryPort documentsParam,
+      EmbeddingInvocationService embeddingsParam,
+      VectorStorePort vectorStoreParam,
+      LexicalSearchPort lexicalSearchParam,
+      OpenAnswerMaterialProperties propertiesParam) {
+    this.documents = documentsParam;
+    this.embeddings = embeddingsParam;
+    this.vectorStore = vectorStoreParam;
+    this.lexicalSearch = lexicalSearchParam;
+    this.properties = propertiesParam;
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public List<String> searchByStatement(
+      UUID courseCohortId, String statement, boolean vectorAllowed) {
+    if (courseCohortId == null || statement == null || statement.isBlank()) {
+      return List.of();
+    }
+    try {
+      List<UUID> active = documents.findActiveByCourse(courseCohortId).stream()
+          .map(RagDocument::id)
+          .toList();
+      if (active.isEmpty()) {
+        return List.of();
+      }
+      List<String> found = vectorAllowed ? vector(courseCohortId, active, statement) : List.of();
+      return found.isEmpty() ? lexical(courseCohortId, active, statement) : found;
+    } catch (RuntimeException failure) {
+      // Sin material, la corrección sale igual (NO_SUPPORT): nunca un 500.
+      LOG.warn("Búsqueda del material por enunciado no disponible: {}",
+          failure.getClass().getSimpleName());
+      return List.of();
+    }
+  }
+
+  private List<String> vector(UUID courseCohortId, List<UUID> active, String statement) {
+    var attribution =
+        new AiCallAttribution(AiCallDomain.OPEN_ANSWER_GRADER, courseCohortId, null);
+    try {
+      float[] query = AiCallScope.with(attribution, () -> embeddings.embed(statement,
+          properties.embeddingTimeout(), attribution, null, ModelFunction.OPEN_ANSWER_GRADER))
+          .vector();
+      return texts(vectorStore.searchTopKExcludingSuspects(
+          courseCohortId, active, query, properties.topK()), properties.vectorMinScore());
+    } catch (RuntimeException failure) {
+      // Falla, cuota agotada o modelo sin configurar: queda la léxica, que no cuesta.
+      LOG.warn("Búsqueda vectorial por enunciado no disponible, se usa la léxica: {}",
+          failure.getClass().getSimpleName());
+      return List.of();
+    }
+  }
+
+  private List<String> lexical(UUID courseCohortId, List<UUID> active, String statement) {
+    return texts(lexicalSearch.searchTopK(courseCohortId, active, statement, properties.topK()),
+        properties.lexicalMinScore());
+  }
+
+  // Solo lo que supera el piso, sin instrucciones embebidas y sin repetidos.
+  private static List<String> texts(List<DocumentChunk> chunks, double minScore) {
+    if (chunks == null) {
+      return List.of();
+    }
+    return chunks.stream()
+        .filter(chunk -> chunk.similarityScore() > 0 && chunk.similarityScore() >= minScore)
+        .map(DocumentChunk::contentText)
+        .filter(text -> text != null && !text.isBlank())
+        .filter(text -> !TEXT_SCREEN.hasEmbeddedInstructions(text))
+        .distinct()
+        .toList();
+  }
+}

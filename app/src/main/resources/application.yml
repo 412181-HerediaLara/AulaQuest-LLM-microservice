@@ -309,8 +309,8 @@ llm:
     trusted-service: ${LLM_REQUIRED_RESOURCES_TRUSTED_SERVICE:course-service}
   evaluation:
     # Evaluación de intentos cerrados (ATTEMPT_CLOSED → SCORE_*, ambos en llm.events).
-    # Rúbrica por defecto: la plantilla institucional sembrada (V14). Solo se usa con
-    # rubric-from-calibration.enabled=false; encendido, la rúbrica sale de la calibración vigente.
+    # Rúbrica por defecto: la plantilla institucional sembrada (V14). Con
+    # rubric-from-calibration.enabled=false siempre; encendido, solo si no hay calibración vigente.
     rubric-version-id: ${LLM_EVALUATION_RUBRIC_VERSION_ID:10000000-0000-0000-0000-000000000002}
     timeout-ms: ${LLM_EVALUATION_TIMEOUT_MS:8000}
     retry-after-minutes: ${LLM_EVALUATION_RETRY_AFTER_MINUTES:30}
@@ -356,9 +356,9 @@ llm:
     detailed-prompt:
       enabled: ${LLM_EVALUATION_DETAILED_PROMPT_ENABLED:false}
       poll-delay-ms: ${LLM_EVALUATION_DETAILED_PROMPT_POLL_DELAY_MS:2000}
-    # La rúbrica sale de la calibración vigente (del desafío o, si no hay, del curso) y no de
-    # rubric-version-id. Sin calibración no hay rúbrica por defecto: el intento se difiere
-    # (RUBRIC_UNAVAILABLE) y deferred-retry lo retoma. Apagado: se usa rubric-version-id.
+    # La rúbrica sale de la calibración vigente (del desafío o, si no hay, del curso): la del
+    # docente se usa solo si la calibró. Sin calibración, o si la calibrada es modular con
+    # modular-rubrics apagado, se usa rubric-version-id (la institucional). Apagado: siempre esa.
     rubric-from-calibration:
       enabled: ${LLM_EVALUATION_RUBRIC_FROM_CALIBRATION_ENABLED:false}
     # US #4993: una justificación que reproduce al menos esta cantidad de caracteres seguidos de un
@@ -448,6 +448,16 @@ llm:
     reject-coverage: ${LLM_OPEN_ANSWER_REJECT_COVERAGE:0.3}
     max-edit-distance: ${LLM_OPEN_ANSWER_MAX_EDIT_DISTANCE:2}
     max-fragment-terms: ${LLM_OPEN_ANSWER_MAX_FRAGMENT_TERMS:10}
+    # STATEMENT_SEARCH: material de las preguntas sin origin, buscado en el RAG de la cohorte con el
+    # enunciado (nunca con la respuesta). Con el camino con IA encendido y un curso con IA, búsqueda
+    # vectorial con el modelo de embeddings del curso (cuota del corrector) y, si falla o no
+    # encuentra nada, léxica. En un curso sin IA o con el modo sin confirmar, solo léxica: ningún
+    # modelo, ni siquiera embeddings locales (registro 2026-10-20). Ver el registro del 2026-10-23.
+    material:
+      top-k: ${LLM_OPEN_ANSWER_MATERIAL_TOP_K:3}
+      vector-min-score: ${LLM_OPEN_ANSWER_MATERIAL_VECTOR_MIN_SCORE:${llm.rag.min-score-threshold:0.30}}
+      lexical-min-score: ${LLM_OPEN_ANSWER_MATERIAL_LEXICAL_MIN_SCORE:0.0}
+      embedding-timeout: ${LLM_OPEN_ANSWER_MATERIAL_EMBEDDING_TIMEOUT:3s}
     # LLM-EP12-H02: camino con IA, solo para cursos con IA. Desde el registro 2026-10-23 toda respuesta
     # se evalúa con la rúbrica del docente, con el modelo de la función open_answer_grader (sin
     # asignación propia, el de evaluator), por el AI Gateway. Apagado por defecto.
@@ -794,10 +804,6 @@ llm:
     # deben habilitar una promoción global del evaluador fuera de un entorno de prueba.
     institutional-calibration:
       enabled: ${LLM_DEMO_INSTITUTIONAL_CALIBRATION_ENABLED:false}
-    # TRANSITORIO para demos: ids de cohorte (separados por coma, o `*` para todas) que se tratan como
-    # con IA sin consultar ai_enabled a Courses. Vacío (default) no fuerza ninguna; quitarlo cuando
-    # Courses lo informe.
-    force-ai-cohorts: ${LLM_DEMO_FORCE_AI_COHORTS:}
   notifications:
     # F5: habilitar solo tras acordar el directorio Gateway y el topic con Notificaciones.
     enabled: ${LLM_NOTIFICATIONS_ENABLED:false}

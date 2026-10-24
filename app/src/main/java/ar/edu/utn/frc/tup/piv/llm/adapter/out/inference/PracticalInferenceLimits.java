@@ -27,11 +27,10 @@ public record PracticalInferenceLimits(int providerCap, Duration maxTimeout) {
     return requestedMs == null ? maxTimeout : Duration.ofMillis(Math.min(requestedMs, maxTimeout.toMillis()));
   }
 
-  /** @param maxOutputTokens tope pedido, o {@code null}
+  /** El tope de salida no se valida: se recorta con {@link #outputTokens}.
    * @param timeoutMs tiempo pedido, o {@code null}
-   * @return si los dos entran en la política */
-  public boolean admits(Integer maxOutputTokens, Long timeoutMs) {
-    return (maxOutputTokens == null || maxOutputTokens <= providerCap)
-        && (timeoutMs == null || timeoutMs <= maxTimeout.toMillis());
+   * @return si el tiempo entra en la política */
+  public boolean admitsTimeout(Long timeoutMs) {
+    return timeoutMs == null || timeoutMs <= maxTimeout.toMillis();
   }
 }
