@@ -32,13 +32,13 @@ public class ModerationRemoderationQueueJdbcRepository implements ModerationRemo
   /** Default pending lifetime. */
   private static final java.time.Duration DEFAULT_TTL = java.time.Duration.ofHours(24);
   /** Same retention boundary as the expiry worker, also enforced on late results. */
-  private java.time.Duration ttl = DEFAULT_TTL;
+  private java.time.Duration retention = DEFAULT_TTL;
 
   /** @param ttlParam maximum lifetime of pending work */
   @org.springframework.beans.factory.annotation.Autowired
   void setTtl(@org.springframework.beans.factory.annotation.Value("${llm.moderation.queue.ttl:PT24H}")
       java.time.Duration ttlParam) {
-    ttl = ttlParam;
+    retention = ttlParam;
   }
 
   /** @param jdbcParam acceso JDBC a la cola
@@ -112,7 +112,7 @@ public class ModerationRemoderationQueueJdbcRepository implements ModerationRemo
           AND lease_until > clock_timestamp()
           AND enqueued_at >= clock_timestamp() - make_interval(secs => ?)
         FOR UPDATE
-        """, Long.class, item.id(), item.claim().token(), item.claim().generation(), (double) ttl.toSeconds()).isEmpty();
+        """, Long.class, item.id(), item.claim().token(), item.claim().generation(), (double) retention.toSeconds()).isEmpty();
   }
 
   /** @param id row
@@ -181,7 +181,7 @@ public class ModerationRemoderationQueueJdbcRepository implements ModerationRemo
   @Override
   public boolean expire(String messageId, java.time.Duration ttl) {
     return jdbc.update(
-            "UPDATE llm.moderation_remoderation_queue SET status = 'FAILED', diagnostic_code = 'TTL_EXPIRED', " + FORGET_TEXT
+            "UPDATE llm.moderation_remoderation_queue SET status = 'FAILED', " + FORGET_TEXT
                 + " WHERE message_id = ? AND status = 'PENDING'"
                 + " AND enqueued_at < now() - make_interval(secs => ?)",
             messageId,
@@ -229,9 +229,9 @@ public class ModerationRemoderationQueueJdbcRepository implements ModerationRemo
         new RemoderationWorkItem.Origin(rs.getString("course_id"), rs.getString("sender_id")),
         rs.getString("candidate"),
         fromJson(rs.getString("context_json")),
-        rs.getInt("attempts"),
+        new RemoderationWorkItem.Progress(rs.getInt("attempts"),
         new RemoderationWorkItem.Claim(rs.getObject("claim_token", java.util.UUID.class),
-            rs.getLong("claim_generation"), rs.getString("request_id"), rs.getString("traceparent")));
+            rs.getLong("claim_generation"), rs.getString("request_id"), rs.getString("traceparent"))));
   }
 
   /** @param context mensajes de contexto

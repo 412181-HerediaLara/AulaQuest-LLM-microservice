@@ -81,18 +81,8 @@ public class OpenAiModerationAdapter implements MeteredClassifier {
   }
 
   private static Metered classifyResponse(ModerationApiResponse response) {
-    if (response == null || response.results() == null || response.results().isEmpty()) {
-      throw new IllegalStateException(PROVIDER + " returned no result");
-    }
-    ModerationResultItem item = response.results().get(0);
-    if (item == null || item.flagged() == null) {
-      throw new IllegalStateException(PROVIDER + " returned no verdict");
-    }
+    ModerationResultItem item = response.results().getFirst();
     Map<String, Double> scores = item.categoryScores() != null ? item.categoryScores() : Map.of();
-    if (scores.values().stream().anyMatch(score -> score == null || !Double.isFinite(score)
-        || score < 0.0 || score > 1.0)) {
-      throw new IllegalStateException(PROVIDER + " returned invalid scores");
-    }
 
     boolean flagged = Boolean.TRUE.equals(item.flagged());
     if (!flagged && !markedCategories(item).isEmpty()) {

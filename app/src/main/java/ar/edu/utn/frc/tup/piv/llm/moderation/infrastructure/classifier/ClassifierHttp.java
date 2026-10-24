@@ -68,7 +68,6 @@ public final class ClassifierHttp {
    * @param provider id del proveedor
    * @param model modelo configurado real
    * @param request llamada HTTP
-   * @param <T> tipo de respuesta
    * @param <T> tipo de la respuesta
    * @return respuesta del proveedor */
   public static <T> T call(String provider, String model, Supplier<T> request) {

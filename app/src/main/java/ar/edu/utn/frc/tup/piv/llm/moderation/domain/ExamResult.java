@@ -19,13 +19,13 @@ public record ExamResult(
 
   /** @param policyHash hash del mapa categoría → severidad
    * @param goldenVersion versión del golden que se usó
-   * @param classifierFingerprint exact classifier configuration, absent for historical exams */
+   * @param classifierFingerprint configuración del clasificador; null en históricos */
   public record Pairing(String policyHash, int goldenVersion, String classifierFingerprint) {
     /** Compatibility pairing for historical exams.
-     * @param policyHash policy
-     * @param goldenVersion golden */
-    public Pairing(String policyHash, int goldenVersion) {
-      this(policyHash, goldenVersion, null);
+     * @param policyHashParam policy
+     * @param goldenVersionParam golden */
+    public Pairing(String policyHashParam, int goldenVersionParam) {
+      this(policyHashParam, goldenVersionParam, null);
     }
   }
 

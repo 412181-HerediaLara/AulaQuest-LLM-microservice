@@ -46,17 +46,18 @@ public class RoundRobinModerationRouter {
    *     o sin candidatos: lo resuelve la cola
    * @param diagnosticCode safe optional operational diagnosis */
   public record Routing(ProviderVerdict verdict, boolean outOfService, String diagnosticCode) {
-    /** Compatibility constructor.
-     * @param verdict classified verdict
-     * @param outOfService explicit quota exhaustion */
-    public Routing(ProviderVerdict verdict, boolean outOfService) {
-      this(verdict, outOfService, outOfService ? "QUOTA_EXHAUSTED" : "PROVIDER_UNAVAILABLE");
-    }
-
     /** IA sin cuota: deciden los detectores deterministas. */
     public static final Routing OUT_OF_SERVICE = new Routing(null, true);
     /** Corte pasajero, breakers abiertos o sin candidatos: PENDING y cola. */
-    public static final Routing UNANSWERED = new Routing(null, false);
+    public static final Routing UNANSWERED = new Routing(null, false, "MODEL_NOT_CONFIGURED");
+    /** Compatibility constructor.
+     * @param verdictParam classified verdictParam
+     * @param outOfServiceParam explicit quota exhaustion */
+    public Routing(ProviderVerdict verdictParam, boolean outOfServiceParam) {
+      this(verdictParam, outOfServiceParam, outOfServiceParam ? "QUOTA_EXHAUSTED" : "PROVIDER_UNAVAILABLE");
+    }
+
+
   }
 
   /** @param candidatesParam proveedores candidatos

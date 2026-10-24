@@ -53,7 +53,7 @@ public class ModerationDecisionService implements ModerationDecisionUseCase {
   /** Puerto de persistencia de incidentes, usado para abrir incidentes cuando
    * corresponde. */
   private ModerationIncidentRepositoryPort incidentRepository;
-  /** Atomic persistence after classification, without holding a transaction during inference. */
+  /** Atomic persistence after classification; inference holds no transaction. */
   private TransactionOperations transactions = TransactionOperations.withoutTransaction();
 
   /** @param transactionsParam transaction boundary for decision and incident */
@@ -195,7 +195,7 @@ public class ModerationDecisionService implements ModerationDecisionUseCase {
                 ModerationReasonCode.FULL_ENGINE_UNAVAILABLE);
       } else {
         LOG.error(
-            "Falla en el motor de moderación para message_id '{}'. Degradando a PENDING.",
+            "Falla en el motor de moderación para message_id '{}'. Degradando a PENDING: {}.",
             command.messageId(),
             cause.getClass().getSimpleName());
         decision =

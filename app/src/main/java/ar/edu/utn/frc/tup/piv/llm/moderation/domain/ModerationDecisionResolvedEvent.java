@@ -5,42 +5,60 @@ import java.util.Arrays;
 import java.util.Set;
 import java.util.UUID;
 
-// Veredicto diferido (H01-05), nunca con el texto del candidato.
-// La severidad viaja ya con su nombre del cable (LOW, MEDIUM, HIGH).
-/** @param messageId clave de idempotencia del mensaje
- * @param decision veredicto final
- * @param severity severidad final: LOW, MEDIUM o HIGH
- * @param category categoría pública; solo con BLOCK
- * @param decisionId id de la decisión guardada
- * @param resolvedAt momento de la resolución (ahora si falta)
- * @param diagnosticCode optional operational diagnosis */
+/** @param messageId clave de idempotencia
+ * @param outcome veredicto funcional
+ * @param decisionId id público
+ * @param resolvedAt instante de resolución
+ * @param diagnosticCode diagnóstico opcional */
 public record ModerationDecisionResolvedEvent(
-    String messageId,
-    String decision,
-    String severity,
-    String category,
-    UUID decisionId,
-    OffsetDateTime resolvedAt, String diagnosticCode) {
+    String messageId, Verdict outcome, UUID decisionId, OffsetDateTime resolvedAt, String diagnosticCode) {
+  /** Severidades del contrato. */
+  private static final Set<String> WIRE_SEVERITIES = Set.of("LOW", "MEDIUM", "HIGH");
 
-  /** Compatibility constructor preserving the previous event.
-   * @param messageId message
-   * @param decision verdict
-   * @param severity severity
-   * @param category category
-   * @param decisionId decision
-   * @param resolvedAt timestamp */
-  public ModerationDecisionResolvedEvent(String messageId, String decision, String severity,
-      String category, UUID decisionId, OffsetDateTime resolvedAt) {
-    this(messageId, decision, severity, category, decisionId, resolvedAt, null);
+  /** @param decision ALLOW o BLOCK
+   * @param severity LOW, MEDIUM o HIGH
+   * @param category categoría pública del bloqueo */
+  public record Verdict(String decision, String severity, String category) { }
+
+  /** @param messageIdParam clave
+   * @param decision veredicto
+   * @param severity severidad
+   * @param category categoría
+   * @param decisionIdParam id público
+   * @param resolvedAtParam instante */
+  public ModerationDecisionResolvedEvent(String messageIdParam, String decision, String severity,
+      String category, UUID decisionIdParam, OffsetDateTime resolvedAtParam) {
+    this(messageIdParam, new Verdict(decision, severity, category), decisionIdParam, resolvedAtParam, null);
   }
 
+  /** @param code diagnóstico opcional
+   * @return evento con el mismo resultado y fecha */
+  public ModerationDecisionResolvedEvent withDiagnostic(String code) {
+    return new ModerationDecisionResolvedEvent(messageId, outcome, decisionId, resolvedAt, code);
+  }
 
-  /** Severidades del cable. */
-  private static final Set<String> WIRE_SEVERITIES = Set.of("LOW", "MEDIUM", "HIGH");
+  /** @return veredicto funcional */
+  public String decision() {
+    return outcome.decision();
+  }
+
+  /** @return severidad del contrato */
+  public String severity() {
+    return outcome.severity();
+  }
+
+  /** @return categoría pública */
+  public String category() {
+    return outcome.category();
+  }
 
   /** Exige mensaje, decisión, severidad e id; la categoría va solo con BLOCK;
    * completa la fecha. */
   public ModerationDecisionResolvedEvent {
+    java.util.Objects.requireNonNull(outcome, "outcome");
+    String decision = outcome.decision();
+    String severity = outcome.severity();
+    String category = outcome.category();
     if (messageId == null || messageId.isBlank()) {
       throw new IllegalArgumentException("message_id no puede ser nulo ni vacío.");
     }

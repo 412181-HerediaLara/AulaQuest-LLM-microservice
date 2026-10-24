@@ -207,7 +207,7 @@ public class GroqSafeguardAdapter implements MeteredClassifier {
    * @throws IllegalStateException si no es un JSON de veredicto válido */
   public static ClassificationResult parse(String verdict) {
     JsonNode node = readObject(verdict);
-    boolean flagged = readViolation(node.get("violation"));
+    boolean flagged = SafeguardViolation.read(node.get("violation"));
     if (!flagged) {
       String unflaggedCategory = node.path("category").asText("");
       if (!unflaggedCategory.isBlank() && !NONE.equalsIgnoreCase(unflaggedCategory)) {
@@ -228,24 +228,6 @@ public class GroqSafeguardAdapter implements MeteredClassifier {
     String key =
         raw.strip().replaceAll("[^A-Za-z]+", "_").replaceAll("^_+|_+$", "").toUpperCase(Locale.ROOT);
     return CATEGORY_ALIASES.getOrDefault(key, key);
-  }
-
-  /** Solo 0, 1, true o false: otro valor no es un veredicto y no se interpreta
-   * como "sin violación", que dejaría pasar el mensaje.
-   * @param violation campo violation del JSON, o null si falta
-   * @return true si el modelo marcó el candidato
-   * @throws IllegalStateException si el valor no es 0, 1, true ni false */
-  private static boolean readViolation(JsonNode violation) {
-    if (violation != null && violation.isBoolean()) {
-      return violation.asBoolean();
-    }
-    if (violation != null && violation.isIntegralNumber() && violation.canConvertToInt()) {
-      int value = violation.asInt();
-      if (value == 0 || value == 1) {
-        return value == 1;
-      }
-    }
-    throw new IllegalStateException(PROVIDER + " returned an unrecognised verdict");
   }
 
   /** @param verdict contenido crudo, con o sin cercas de código

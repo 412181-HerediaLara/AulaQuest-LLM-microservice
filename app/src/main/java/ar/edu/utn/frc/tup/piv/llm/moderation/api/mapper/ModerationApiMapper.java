@@ -57,8 +57,7 @@ public final class ModerationApiMapper {
         categoryOf(decision),
         decision.getIncidentId(),
         pending ? null : decision.getClassifierUsed(),
-        decision.getLatencyMs(),
-        diagnosticOf(decision));
+        decision.getLatencyMs()).withDiagnostic(diagnosticOf(decision));
   }
 
   private static String diagnosticOf(ModerationDecision decision) {

@@ -27,7 +27,7 @@ class ModerationConsumerCompatibilityTest {
     UUID decision = UUID.randomUUID();
     publisher.publishDecisionResolved(
         new ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionResolvedEvent(
-            message.toString(), "BLOCK", "HIGH", "THREAT", decision, null, "QUOTA_EXHAUSTED"));
+            message.toString(), "BLOCK", "HIGH", "THREAT", decision, null).withDiagnostic("QUOTA_EXHAUSTED"));
     var payload = org.mockito.ArgumentCaptor.forClass(java.util.Map.class);
     org.mockito.Mockito.verify(producer).enqueue(org.mockito.ArgumentMatchers.eq("llm.events"),
         org.mockito.ArgumentMatchers.eq(message.toString()),

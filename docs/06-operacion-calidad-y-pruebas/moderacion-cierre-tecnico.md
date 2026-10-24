@@ -166,3 +166,5 @@ El estado de implementación no sustituye el resultado del gate final. P1 corres
 
 
 La conciliación detallada por US y versión está en [moderacion-taiga.md](moderacion-taiga.md). Última ronda focalizada: 650 tests unitarios (8 omitidos), y 16 IT de fencing/recuperación sin fallos. Los demás 59 IT de política/upgrade pasaron en la ronda precedente. El gate final debe revalidar todos los cambios posteriores.
+
+Coordinación Flyway: V189 evita colisionar con V187/V188 de #316, pero no autoriza desplegar fuera de orden. Antes de publicar una versión que aplique V189, incluir las migraciones inferiores que finalmente se aprueben o acordar la numeración de las migraciones aún no publicadas. No se editarán migraciones ya aplicadas ni se habilitará outOfOrder para eludir esta coordinación.

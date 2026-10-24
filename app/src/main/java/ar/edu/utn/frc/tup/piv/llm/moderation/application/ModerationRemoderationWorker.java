@@ -43,6 +43,9 @@ import org.springframework.transaction.support.TransactionOperations;
 @Component
 public class ModerationRemoderationWorker {
 
+  /** Explicit internal quota exhaustion, distinct from technical retries. */
+  private static final String QUOTA_EXHAUSTED = "QUOTA_EXHAUSTED";
+
   /** Logger de la clase. */
   private static final Logger LOG = LoggerFactory.getLogger(ModerationRemoderationWorker.class);
 
@@ -271,7 +274,7 @@ public class ModerationRemoderationWorker {
     if (routing.outOfService() && fallback != null && fallback.active()) {
       FallbackVerdict deterministic = fallback.evaluate(item.candidate());
       if (deterministic == FallbackVerdict.SELF_HARM) {
-        expireForTeacher(item);
+        expireForTeacher(item, QUOTA_EXHAUSTED);
       } else {
         resolveDeterministically(item, deterministic, "QUOTA_EXHAUSTED");
       }
@@ -315,7 +318,7 @@ public class ModerationRemoderationWorker {
   private boolean processWithoutAi(RemoderationWorkItem item) {
     FallbackVerdict verdict = fallback != null ? fallback.evaluate(item.candidate()) : FallbackVerdict.NONE;
     if (fallback == null || !fallback.active() || verdict == FallbackVerdict.SELF_HARM) {
-      expireForTeacher(item);
+      expireForTeacher(item, "NO_AI");
       LOG.info(
           "Re-moderación sin IA message_id='{}': SELF_HARM al docente (EXPIRED)",
           LogSafe.value(item.messageId()));
@@ -360,7 +363,7 @@ public class ModerationRemoderationWorker {
     ModerationDecision saved = transactions.execute(status -> {
       ModerationDecision stored = resolve(item, diagnosed);
       if (verdict == FallbackVerdict.NONE && diagnosed.getIncidentId().equals(stored.getIncidentId())) {
-        if ("QUOTA_EXHAUSTED".equals(diagnostic)) {
+        if (QUOTA_EXHAUSTED.equals(diagnostic)) {
           ModerationMetricsService.recordUnverifiedOutage(meters, item.courseId());
         } else {
           ModerationMetricsService.recordUnverifiedNoAi(meters, item.courseId());
@@ -378,12 +381,16 @@ public class ModerationRemoderationWorker {
    * llm.moderation.queue.failed, venga de donde venga.
    * @param item trabajo que nadie va a resolver */
   private void expireForTeacher(RemoderationWorkItem item) {
+    expireForTeacher(item, "RETRIES_EXHAUSTED");
+  }
+
+  private void expireForTeacher(RemoderationWorkItem item, String diagnostic) {
     Boolean expired = transactions.execute(status -> {
       if (!owns(item)) {
         return false;
       }
       queue.markFailed(item.id());
-      expiredNotifier.notifyExpired(item.messageId(), "RETRIES_EXHAUSTED");
+      expiredNotifier.notifyExpired(item.messageId(), diagnostic);
       return true;
     });
     if (Boolean.TRUE.equals(expired)) {
@@ -411,7 +418,7 @@ public class ModerationRemoderationWorker {
               ModerationSeverity.toWire(saved.getSeverity()),
               saved.getCategory(),
               saved.getIncidentId(),
-              null, saved.getDegradationReason()));
+              null).withDiagnostic(saved.getDegradationReason()));
     }
     queue.markDone(item.id());
     return saved;

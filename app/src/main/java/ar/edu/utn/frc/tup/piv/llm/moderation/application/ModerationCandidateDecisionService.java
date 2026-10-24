@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.application;
 
-import ar.edu.utn.frc.tup.piv.llm.application.exception.IdempotencyKeyReusedException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
@@ -199,14 +198,14 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
     boolean replaceLegacy = false;
     if (existing.isPresent()) {
       ModerationDecision previous = existing.get();
-      rejectDifferentCandidate(previous, command);
-      if (isLegacyBlock(previous)) {
+      ModerationDecisionPersistence.validate(repository, previous, command);
+      if (ModerationDecisionPersistence.isLegacyBlock(previous)) {
         // Un BLOCK anterior a la severidad nunca se afloja sin una persona: se devuelve
         // bloqueado, con la severidad mínima que bloquea. No se reclasifica ni se guarda.
         LOG.info("BLOCK v1.1 conservado para idempotency_key='{}': MEDIA.", loggedKey);
         return previous.withSeverity(ModerationSeverity.MEDIA.name());
       }
-      if (!isLegacyAllow(previous)) {
+      if (!ModerationDecisionPersistence.isLegacyAllow(previous)) {
         LOG.debug("Decisión idempotente recuperada para idempotency_key='{}'", loggedKey);
         return previous;
       }
@@ -290,69 +289,15 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
       LOG.warn("Clasificación interrumpida para idempotency_key='{}': PENDING.", loggedKey);
     } catch (ExecutionException e) {
       LOG.warn(
-          "Falló el clasificador para idempotency_key='{}': PENDING (nunca ALLOW).",
+          "Falló el clasificador para idempotency_key='{}': PENDING (nunca ALLOW): {}.",
           loggedKey, e.getCause().getClass().getSimpleName());
     }
-    return Routing.UNANSWERED;
+    return new Routing(null, false, "TECHNICAL_FAILURE");
   }
 
-  /** Persiste de forma idempotente, sin el texto (E-7). Si otro pedido ganó la
-   * carrera con otro candidato, 422.
-   * @param decision decisión a guardar
-   * @param command comando con curso y rol
-   * @param replaceLegacy true si reemplaza un ALLOW v1.1 sin severidad
-   * @return la decisión vigente de la clave */
   private ModerationDecision persist(
       ModerationDecision decision, ModerationDecisionCommand command, boolean replaceLegacy) {
-    ModerationDecision stored =
-        replaceLegacy
-            ? repository.replaceLatest(decision, command.courseId(), command.senderRole(), null)
-            : repository.insertCandidate(decision, command.courseId(), command.senderId());
-    rejectDifferentCandidate(stored, command);
-    if (metrics != null && decision.getIncidentId() != null
-        && decision.getIncidentId().equals(stored.getIncidentId())
-        && stored.getDecision() == ModerationDecisionEnum.ALLOW
-        && "deterministic".equals(stored.getClassifierUsed())) {
-      if ("QUOTA_EXHAUSTED".equals(stored.getDegradationReason())) {
-        metrics.recordUnverifiedOutage(command.courseId());
-      } else {
-        metrics.recordUnverifiedNoAi(command.courseId());
-      }
-    }
-    return stored;
-  }
-
-  /** Un ALLOW v1.1 (sin severidad) no cumple el contrato 1.2.x, que la exige:
-   * se vuelve a clasificar.
-   * @param previous decisión vigente de la clave
-   * @return true si es un ALLOW v1.1 */
-  private static boolean isLegacyAllow(ModerationDecision previous) {
-    return previous.getSeverity() == null
-        && previous.getDecision() == ModerationDecisionEnum.ALLOW;
-  }
-
-  /** Un BLOCK v1.1 (sin severidad) nunca se reclasifica: reclasificar podría
-   * aflojarlo a ALLOW sin que intervenga una persona.
-   * @param previous decisión vigente de la clave
-   * @return true si es un BLOCK v1.1 */
-  private static boolean isLegacyBlock(ModerationDecision previous) {
-    return previous.getSeverity() == null
-        && previous.getDecision() == ModerationDecisionEnum.BLOCK;
-  }
-
-  /** Misma clave con otro candidato: no hereda el veredicto anterior. Sin
-   * SHA-256 guardado (v1.1) no hay con qué comparar.
-   * @param previous decisión vigente de la clave
-   * @param command pedido actual */
-  private void rejectDifferentCandidate(
-      ModerationDecision previous, ModerationDecisionCommand command) {
-    if (repository.originConflicts(command.messageId(), command.courseId(), command.senderId())) {
-      throw new IdempotencyKeyReusedException();
-    }
-    String stored = previous.getContentHash();
-    if (ContentHash.isSha256(stored) && !stored.equals(ContentHash.sha256(command.candidate()))) {
-      throw new IdempotencyKeyReusedException();
-    }
+    return ModerationDecisionPersistence.persist(repository, metrics, decision, command, replaceLegacy);
   }
 
   /** MOD-H14: sin proveedor, el respaldo bloquea lo claro; nunca ALLOW (H-1).
@@ -429,7 +374,8 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
 
   /** Prioridad en la cola y categoría que lleva el PENDING.
    * @param priority 0 normal; 1 posible autolesión
-   * @param category categoría del PENDING, o {@code null} */
+   * @param category categoría del PENDING, o {@code null}
+   * @param diagnostic diagnóstico técnico opcional */
   private record Pending(int priority, String category, String diagnostic) { }
 
   /** H06-03: guarda el PENDING y lo encola si sigue PENDING (tx corta).

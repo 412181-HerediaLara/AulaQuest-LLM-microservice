@@ -13,11 +13,11 @@ public record ModerationDecisionExpiredEvent(
     String messageId, UUID decisionId, OffsetDateTime expiredAt, String diagnosticCode) {
 
   /** Compatibility constructor.
-   * @param messageId message
-   * @param decisionId decision
-   * @param expiredAt timestamp */
-  public ModerationDecisionExpiredEvent(String messageId, UUID decisionId, OffsetDateTime expiredAt) {
-    this(messageId, decisionId, expiredAt, null);
+   * @param messageIdParam message
+   * @param decisionIdParam decision
+   * @param expiredAtParam timestamp */
+  public ModerationDecisionExpiredEvent(String messageIdParam, UUID decisionIdParam, OffsetDateTime expiredAtParam) {
+    this(messageIdParam, decisionIdParam, expiredAtParam, null);
   }
 
 

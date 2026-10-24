@@ -7,27 +7,38 @@ import java.util.List;
  * @param origin curso y emisor del candidato
  * @param candidate texto del candidato; solo mientras espera (E-7)
  * @param context mensajes de contexto (-2, -1 y +1 opcional)
- * @param attempts intentos ya hechos
- * @param claim ownership y correlación originales */
+ * @param progress intentos, ownership y correlación */
 public record RemoderationWorkItem(
     long id,
     String messageId,
     Origin origin,
     String candidate,
     List<ContextMessage> context,
-    int attempts,
-    Claim claim) {
+    Progress progress) {
 
-  /** Compatibility constructor for callers without durable ownership.
-   * @param id row id
-   * @param messageId message key
-   * @param origin message origin
-   * @param candidate candidate
-   * @param context surrounding messages
-   * @param attempts failed attempts */
-  public RemoderationWorkItem(long id, String messageId, Origin origin, String candidate,
-      List<ContextMessage> context, int attempts) {
-    this(id, messageId, origin, candidate, context, attempts, Claim.NONE);
+  /** @param idParam row idParam
+   * @param messageIdParam message key
+   * @param originParam message originParam
+   * @param candidateParam candidateParam
+   * @param contextParam surrounding messages
+   * @param attemptsParam failed attemptsParam */
+  public RemoderationWorkItem(long idParam, String messageIdParam, Origin originParam, String candidateParam,
+      List<ContextMessage> contextParam, int attemptsParam) {
+    this(idParam, messageIdParam, originParam, candidateParam, contextParam, new Progress(attemptsParam, Claim.NONE));
+  }
+
+  /** @param attempts intentos ya reclamados
+   * @param claim ownership y contexto */
+  public record Progress(int attempts, Claim claim) { }
+
+  /** @return intentos reclamados */
+  public int attempts() {
+    return progress.attempts();
+  }
+
+  /** @return ownership actual */
+  public Claim claim() {
+    return progress.claim();
   }
 
   /** Durable claim and original correlation.

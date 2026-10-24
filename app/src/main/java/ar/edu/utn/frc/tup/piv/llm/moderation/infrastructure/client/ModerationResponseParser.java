@@ -5,7 +5,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 
-/** Validates provider evidence before Jackson can coerce strings or numbers into verdicts. */
+/** Validates evidence before scalar coercion can change a verdict. */
 public final class ModerationResponseParser {
   /** Trailing data must not silently replace a truncated provider response. */
   private static final JsonMapper JSON = JsonMapper.builder()

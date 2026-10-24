@@ -139,19 +139,7 @@ public class ContextualModerationClientAdapter implements ContextualModerationPo
 
       long latency = Math.max(1, System.currentTimeMillis() - start);
 
-      if (response == null || response.results() == null || response.results().isEmpty()) {
-        LOG.warn("Respuesta vacía o nula del clasificador contextual en {} ms", latency);
-        throw new IllegalStateException("Contextual moderation returned no result");
-      }
-
-      ModerationResultItem item = response.results().get(0);
-      if (item == null || item.flagged() == null) {
-        throw new IllegalStateException("Contextual moderation returned no verdict");
-      }
-      if (item.categoryScores() != null && item.categoryScores().values().stream()
-          .anyMatch(score -> score == null || !Double.isFinite(score) || score < 0.0 || score > 1.0)) {
-        throw new IllegalStateException("Contextual moderation returned invalid scores");
-      }
+      ModerationResultItem item = response.results().getFirst();
       boolean flagged = Boolean.TRUE.equals(item.flagged());
 
       if (!flagged) {

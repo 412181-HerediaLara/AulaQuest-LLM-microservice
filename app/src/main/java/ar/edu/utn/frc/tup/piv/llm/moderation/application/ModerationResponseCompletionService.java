@@ -114,13 +114,12 @@ public class ModerationResponseCompletionService {
           "Lo que falta cambió desde que lo viste: volvé a confirmar",
           Map.of("missing_calls", missing.size()));
     }
-    ModerationCompletionLockPort.Held held = acquire(provider);
-    Runnable job = job(classifier, config, missing, held);
+    CompletionJob job = job(classifier, config, missing, acquire(provider));
     stopped.remove(provider);
     try {
       runner.execute(job);
     } catch (java.util.concurrent.RejectedExecutionException rejected) {
-      held.close();
+      job.held().close();
       throw rejected;
     }
     return status();
@@ -132,7 +131,7 @@ public class ModerationResponseCompletionService {
             "Ya hay una corrida para ese proveedor", Map.of()));
   }
 
-  private Runnable job(
+  private CompletionJob job(
       ModerationClassifierPort classifier,
       ProviderConfig config,
       Map<String, ClassificationRequest> missing,
