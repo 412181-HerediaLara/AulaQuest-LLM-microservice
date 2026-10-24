@@ -60,6 +60,12 @@ public enum PersonalKeyUse {
     return this != GENERATOR;
   }
 
+  /** @return si lo que genera lo ven los alumnos, así que cuenta para su tope
+   *     por alumno; el generador de teóricos y el de prácticos son del docente */
+  public boolean visibleToStudents() {
+    return this != GENERATOR && this != AUTHORING;
+  }
+
   /** @return dominio de las llamadas que pueden usarla */
   public AiCallDomain domain() {
     return callDomain;

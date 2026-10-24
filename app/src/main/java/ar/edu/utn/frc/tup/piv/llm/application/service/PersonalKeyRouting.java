@@ -48,8 +48,8 @@ public class PersonalKeyRouting {
    * @param attribution dominio, curso y usuario de la llamada
    * @return el modelo de la key activada para ese uso en el curso, si la
    *     llamada es de ese uso y la key sigue usable; para lo que ven los
-   *     alumnos, salvo que el alumno haya llegado a su tope con las keys
-   *     personales */
+   *     alumnos (no el generador de prácticos, S5), salvo que el alumno haya
+   *     llegado a su tope con las keys personales */
   public Optional<ModelCandidate> resolve(PersonalKeyUse use, AiCallAttribution attribution) {
     UUID course = attribution.courseCohortId();
     if (PersonalKeyUse.of(attribution.domain(), use.function()).orElse(null) != use || course == null
@@ -57,7 +57,7 @@ public class PersonalKeyRouting {
       return Optional.empty();
     }
     var activation = activations.find(course, use, attribution.userId()).filter(Activation::usable);
-    if (activation.isPresent() && use == PersonalKeyUse.TUTOR && capReached(course, attribution.userId())) {
+    if (activation.isPresent() && use.visibleToStudents() && capReached(course, attribution.userId())) {
       LOG.info("Key personal de {}: el alumno llegó a su tope en el curso {}; sigue la del sistema",
           use.wire(), course);
       return Optional.empty();
@@ -82,11 +82,12 @@ public class PersonalKeyRouting {
         .filter(a -> owner.equals(a.owner()) && credentialId.equals(a.model().credentialId())).isPresent();
   }
 
-  // Tope por alumno: lo que gastó con el tutor de la key personal no puede
-  // superar su asignación del curso. Sin asignación no hay tope.
+  // Tope por alumno: lo que gastó con las keys personales en lo que ven los
+  // alumnos no puede superar su asignación del curso. Sin asignación (o sin
+  // alumno, como en los correctores) no hay tope.
   private boolean capReached(UUID course, UUID student) {
     return student != null && activations.studentAllocation(course, student)
-        .map(allocated -> activations.personalTutorSpend(course, student).compareTo(allocated) >= 0)
+        .map(allocated -> activations.personalKeySpend(course, student).compareTo(allocated) >= 0)
         .orElse(false);
   }
 

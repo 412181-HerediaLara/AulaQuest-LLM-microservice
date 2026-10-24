@@ -67,10 +67,10 @@ class PersonalKeyRoutingTest {
     assertThat(routing.tutor(tutor)).isPresent();
 
     when(activations.studentAllocation(COURSE, STUDENT)).thenReturn(Optional.of(new BigDecimal("1.00")));
-    when(activations.personalTutorSpend(COURSE, STUDENT)).thenReturn(new BigDecimal("0.40"));
+    when(activations.personalKeySpend(COURSE, STUDENT)).thenReturn(new BigDecimal("0.40"));
     assertThat(routing.tutor(tutor)).isPresent();
 
-    when(activations.personalTutorSpend(COURSE, STUDENT)).thenReturn(new BigDecimal("1.00"));
+    when(activations.personalKeySpend(COURSE, STUDENT)).thenReturn(new BigDecimal("1.00"));
     assertThat(routing.tutor(tutor)).isEmpty();
   }
 
@@ -83,7 +83,7 @@ class PersonalKeyRoutingTest {
     }
     assertThat(routing.tutor(new AiCallAttribution(AiCallDomain.TUTOR, null, STUDENT))).isEmpty();
     assertThat(routing.tutor(new AiCallAttribution(AiCallDomain.TUTOR, COURSE, null))).isPresent();
-    verify(activations, never()).personalTutorSpend(COURSE, null);
+    verify(activations, never()).personalKeySpend(COURSE, null);
   }
 
   @Test
@@ -155,6 +155,35 @@ class PersonalKeyRoutingTest {
     assertThat(routing.admits(agent, ModelFunction.AGENT, CREDENTIAL, TEACHER)).isFalse();
     assertThat(routing.admits(agent, ModelFunction.TUTOR, CREDENTIAL, TEACHER)).isFalse();
     assertThat(routing.resolve(PersonalKeyUse.AGENT, agent)).isEmpty();
+  }
+
+  @Test
+  void theStudentCapAppliesToEverythingStudentsSeeButNotToThePracticalGenerator() {
+    when(activations.studentAllocation(COURSE, STUDENT)).thenReturn(Optional.of(new BigDecimal("1.00")));
+    when(activations.personalKeySpend(COURSE, STUDENT)).thenReturn(new BigDecimal("1.00"));
+    for (PersonalKeyUse use : PersonalKeyUse.values()) {
+      when(activations.find(eq(COURSE), eq(use), any())).thenReturn(Optional.of(activation(use, "ENABLED")));
+    }
+
+    for (PersonalKeyUse use : new PersonalKeyUse[] {PersonalKeyUse.TUTOR, PersonalKeyUse.MODERATOR,
+        PersonalKeyUse.AGENT, PersonalKeyUse.PRACTICAL_GRADER, PersonalKeyUse.OPEN_ANSWER_GRADER}) {
+      assertThat(use.visibleToStudents()).as(use.name()).isTrue();
+      assertThat(routing.resolve(use, new AiCallAttribution(use.domain(), COURSE, STUDENT))).as(use.name()).isEmpty();
+    }
+    assertThat(PersonalKeyUse.AUTHORING.visibleToStudents()).isFalse();
+    assertThat(PersonalKeyUse.GENERATOR.visibleToStudents()).isFalse();
+    assertThat(routing.resolve(PersonalKeyUse.AUTHORING, new AiCallAttribution(AiCallDomain.AUTHORING, COURSE, STUDENT)))
+        .isPresent();
+  }
+
+  @Test
+  void theCapNeedsAStudentSoTheGradersThatCarryNoneAreNotCapped() {
+    when(activations.find(eq(COURSE), eq(PersonalKeyUse.OPEN_ANSWER_GRADER), any()))
+        .thenReturn(Optional.of(activation(PersonalKeyUse.OPEN_ANSWER_GRADER, "ENABLED")));
+
+    assertThat(routing.resolve(PersonalKeyUse.OPEN_ANSWER_GRADER,
+        new AiCallAttribution(AiCallDomain.OPEN_ANSWER_GRADER, COURSE, null))).isPresent();
+    verify(activations, never()).personalKeySpend(any(), any());
   }
 
   @Test

@@ -43,8 +43,9 @@ public interface PersonalKeyActivationPort {
 
   /** @param course curso
    * @param student alumno
-   * @return lo que el alumno gastó en el curso con el tutor de una key personal */
-  BigDecimal personalTutorSpend(UUID course, UUID student);
+   * @return lo que el alumno gastó en el curso con las keys personales de los
+   *     docentes, en lo que ven los alumnos (tutor, clasificador, agente y correctores) */
+  BigDecimal personalKeySpend(UUID course, UUID student);
 
   /** @param course curso
    * @param student alumno

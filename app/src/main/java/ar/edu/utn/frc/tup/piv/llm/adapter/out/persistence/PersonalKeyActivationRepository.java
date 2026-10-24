@@ -91,9 +91,10 @@ public class PersonalKeyActivationRepository implements PersonalKeyActivationPor
 
   /** {@inheritDoc} */
   @Override
-  public BigDecimal personalTutorSpend(UUID course, UUID student) {
+  public BigDecimal personalKeySpend(UUID course, UUID student) {
     BigDecimal spent = jdbc.queryForObject("select coalesce(sum(cost_usd),0) from llm.ai_call_log"
-        + " where course_cohort_id=? and user_id=? and domain='tutor' and credential_scope='USER'",
+        + " where course_cohort_id=? and user_id=? and credential_scope='USER'"
+        + " and domain in ('tutor','agent','practical_grader','open_answer_grader')",
         BigDecimal.class, course, student);
     return spent == null ? BigDecimal.ZERO : spent;
   }
