@@ -35,7 +35,7 @@ class GatewayQuestionModelTest {
   private static FunctionModelConfigRepository configs(
       Optional<FunctionModelConfigRepository.Config> config) {
     var configs = mock(FunctionModelConfigRepository.class);
-    when(configs.find(ModelFunction.GENERATOR)).thenReturn(config);
+    when(configs.find(ModelFunction.GENERATOR, null)).thenReturn(config);
     return configs;
   }
 
