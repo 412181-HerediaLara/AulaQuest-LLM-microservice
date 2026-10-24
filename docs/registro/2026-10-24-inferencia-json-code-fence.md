@@ -42,12 +42,16 @@ sigue siendo el texto exacto del modelo. La OpenAPI 4.17.2 lo dice en la descrip
 
 ## Evidencia de prueba
 
+Sobre `8a05a1f39`:
+
 | Comando | Resultado |
 |---|---|
-| `git diff --check` | ok |
+| `git diff --check origin/develop...HEAD` | ok |
 | `./mvnw clean compile` | BUILD SUCCESS |
-| `./mvnw test -pl app -am '-Dtest=InferenceReplyHandler*' -Dsurefire.failIfNoSpecifiedTests=false` | 5/5 ok: bloque `json` válido, bloque sin lenguaje, violación de esquema dentro del bloque, prosa alrededor del bloque y JSON plano |
-| `./mvnw verify` | BUILD SUCCESS; Checkstyle, PMD y cobertura >= 90 % |
+| `./mvnw test -pl app -am '-Dtest=InferenceReplyHandler*' -Dsurefire.failIfNoSpecifiedTests=false` | 7/7 ok: bloque `json` válido, bloque sin lenguaje, violación de esquema dentro del bloque, prosa alrededor del bloque, dos bloques, texto después del JSON dentro del bloque y JSON plano |
+| Tests de contrato e inferencia (`OpenApi*Test`, `*ContractTest`, `Inference*Test`, …) | 313 ok |
+| `./mvnw -pl app checkstyle:check pmd:check` | 0 violaciones |
+| `./mvnw verify` | no corrido sobre este commit; en `102185dcc`: BUILD SUCCESS, 1614 tests, cobertura >= 90 % |
 
 ## Aviso a Desafíos Prácticos
 
