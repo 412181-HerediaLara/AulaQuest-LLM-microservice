@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -9,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.EncryptedSecretService;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.worker.CalibrationRunWorker;
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
@@ -198,6 +200,23 @@ class PlatformCalibrationIT extends AbstractIntegrationIT {
     assertThat(jdbc.queryForObject(
         "select enabled from llm.function_model_config where function='evaluator'", Boolean.class))
         .isTrue();
+  }
+
+  // Elegir un candidato que no se puede activar (sin tarjeta) es 409 y deja
+  // elegido el que ya estaba: el borrado del target va en la misma transacción.
+  @Test
+  void rejectingACandidateWithoutASlotKeepsTheCurrentCalibrationTarget() throws Exception {
+    provider(200, PERFECT);
+    var unslotted = models.createCandidate(
+        models.deployment(candidate).orElseThrow().credentialId(), descriptorDeModelo("modelo-sin-tarjeta"), 2);
+    models.archiveCandidate(unslotted.id());
+
+    assertThatThrownBy(() -> models.selectForCalibration(unslotted.id()))
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo("LLM_CANDIDATE_NOT_FOUND"));
+
+    assertThat(models.calibrationTarget()).map(ProviderCredentialRepository.Deployment::id)
+        .contains(candidate);
   }
 
   @Test
