@@ -7,17 +7,17 @@ import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation.WaitReason
 public class InferenceProviderUnavailableException extends RuntimeException {
   private static final long serialVersionUID = 1L;
   /** Por qué espera la operación. */
-  private final WaitReason reason;
+  private final WaitReason waitReason;
 
   /** @param reasonParam por qué espera la operación
    * @param cause falla original, sin el pedido */
   public InferenceProviderUnavailableException(WaitReason reasonParam, Throwable cause) {
     super(reasonParam.name(), cause);
-    this.reason = reasonParam;
+    this.waitReason = reasonParam;
   }
 
   /** @return por qué espera la operación */
   public WaitReason reason() {
-    return reason;
+    return waitReason;
   }
 }

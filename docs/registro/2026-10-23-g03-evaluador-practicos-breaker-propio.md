@@ -64,6 +64,7 @@ cambiar el resultado de una corrección.
 | `./mvnw clean compile` | BUILD SUCCESS |
 | `./mvnw verify` | **No se completó**: se cortó a pedido. Lo que llegó a correr dio Checkstyle sin violaciones y PMD sin fallas, y encontró una falla en `GatewayTutorPolicyTest` (el mock del breaker no conocía la clave `fake\|practical_grader`). Se agregó el stub y la aserción no cambió |
 | Tests unitarios de gateway, inferencia y workers (`Gateway*`, `ProviderBreakers*`, `Tutor*`, `ModelInvocation*`, `Credential*`, `Inference*`, `PracticalInference*`) | 121 clases, 957 tests, 0 fallas |
+| `./mvnw compile checkstyle:check pmd:check -pl app -am`, después del merge con `develop` (#297) | PMD encontró `AvoidFieldNameMatchingMethodName` en `InferenceProviderUnavailableException` (el campo `reason` se llamaba igual que su método): la corrida parcial de `verify` no había llegado a esa clase. Se renombró el campo a `waitReason` y quedó con 0 violaciones de Checkstyle y PMD. Antes del renombre, 111 tests focalizados en verde; después, los 37 de `InferenceUseCasesTest`, `GatewayPracticalGraderModelTest` y `PracticalInferenceIT` |
 | QA manual local: jar de la rama, Postgres en Docker y mock OpenAI compatible con 429 programable | Ver la tabla siguiente |
 
 QA manual (2026-10-23). Cada pedido se validó con una query en la base:
