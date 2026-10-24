@@ -13,8 +13,9 @@ Un interruptor de arranque que hace que `POST /api/llm/moderation/v1/decisions` 
 ## Para qué se hizo
 
 Chat-service necesita probar la conexión real entre microservicios (chat-service → API Gateway →
-`llm-service` desplegado en el servidor con `compose.server.yaml` o `compose.mesh.yaml`) contra el
-endpoint de decisiones. El moderador real consulta a Groq, y el plan gratis de `gpt-oss-safeguard-20b`
+`llm-service` desplegado en el servidor con `compose.server.yaml`) contra el endpoint de decisiones.
+(`compose.mesh.yaml` es laboratorio local, no el compose del servidor compartido.) El moderador real
+consulta a Groq, y el plan gratis de `gpt-oss-safeguard-20b`
 permite 3 pedidos por minuto, 1.000 por día y 2.000 tokens por minuto. Cada pedido manda la política
 completa (~1.000 tokens), así que en la práctica sostiene unos 2 pedidos por minuto y las pruebas se
 quedan sin cuota enseguida.
@@ -24,12 +25,11 @@ que haga falta.
 
 ## Estado actual
 
-- **Implementado** en la rama `feature/ep08-moderacion-fake`, con tests y documentación.
-- **Todavía no está en `develop`**: falta abrir la PR y mergearla.
+- **Implementado** en `develop`, con tests y documentación.
 - **Falta publicar la imagen del servidor.** Los composes del servidor usan la imagen de Docker Hub
   (`iwachito/llm-service`); para que el perfil exista en el servidor, esa imagen tiene que haberse
   construido con este código. Quién la publica y con qué etiqueta se acuerda aparte.
-- **No verificado**: el arranque del servicio con `SPRING_PROFILES_ACTIVE=default,moderacion-fake` y el
+- **No verificado**: el arranque del servicio con `SPRING_PROFILES_ACTIVE=prod,moderacion-fake` y el
   flujo por el API Gateway real. Los tests activan el perfil con `@ActiveProfiles`, que es el mismo
   mecanismo de Spring, pero no es el mismo camino que la variable de entorno del contenedor.
 
@@ -55,26 +55,21 @@ el proceso**. Eso tiene dos consecuencias:
 - Para prenderlo o apagarlo hay que **recrear el contenedor**, lo que corta unos segundos todo lo que
   ese servicio atiende (moderador, tutor, evaluador).
 
-`compose.server.yaml` y `compose.mesh.yaml` ya pasan esa variable al contenedor
-(`SPRING_PROFILES_ACTIVE: "${SPRING_PROFILES_ACTIVE:-default}"`), así que no hizo falta tocar ningún
-compose. El valor sale del `.env` que está junto al compose en el servidor, fuera del repositorio.
+`compose.server.yaml` **fija** `SPRING_PROFILES_ACTIVE=prod` y no lo lee del `.env` (decisión
+posterior al incidente del 2026-10-23, para no volver a activar `dev` por accidente). Por eso el
+perfil no se prende editando el `.env`: se agrega con el overlay versionado
+[`compose.server.moderacion-fake.yaml`](../../compose.server.moderacion-fake.yaml), que sólo suma
+`moderacion-fake` sobre `prod`. `compose.mesh.yaml` sigue leyendo la variable del `.env` porque es
+laboratorio local; no se usa para el servidor compartido.
 
 ### Prender
 
-1. En el `.env` del servidor: `SPRING_PROFILES_ACTIVE=default,moderacion-fake`. Si ya había otro perfil,
-   no lo reemplaces: agregá `,moderacion-fake` a la lista.
-2. Recrear solo `llm-service`:
+1. Recrear solo `llm-service` con el overlay:
 
    ```bash
-   docker compose -f compose.server.yaml up -d
+   docker compose -f compose.server.yaml -f compose.server.moderacion-fake.yaml up -d --no-deps llm-service
    ```
-
-   En el mesh, el nombre de proyecto importa:
-
-   ```bash
-   docker compose -p llm-service -f compose.mesh.yaml up -d --build
-   ```
-3. Confirmar en los logs que aparece `PERFIL moderacion-fake ACTIVO`:
+2. Confirmar en los logs que aparece `PERFIL moderacion-fake ACTIVO`:
 
    ```bash
    docker compose -f compose.server.yaml logs llm-service
@@ -82,7 +77,11 @@ compose. El valor sale del `.env` que está junto al compose en el servidor, fue
 
 ### Apagar (volver al moderador real)
 
-Sacar `moderacion-fake` del `.env` (queda `SPRING_PROFILES_ACTIVE=default`) y repetir el mismo comando.
+Recrear `llm-service` sin el overlay, para volver a `prod`:
+
+```bash
+docker compose -f compose.server.yaml up -d --no-deps llm-service
+```
 
 > **Para volver a la IA real hacen falta las keys en el contenedor.** Hoy `compose.server.yaml` y
 > `compose.mesh.yaml` no pasan al contenedor las variables `LLM_MODERATION_*` ni las keys de Groq y
