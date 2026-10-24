@@ -533,16 +533,20 @@ public class RagIngestionJobWorker {
     boolean transientFailure = failureClassifier.isTransient(failure);
     if (transientFailure && attempts < maxAttempts) {
       Duration wait = backoffFor(attempts);
+      if (!failures.requeueOwned(job, attempts, OffsetDateTime.now(clock).plus(wait), errorCode)) {
+        // Otra instancia ya tomó el trabajo: no se reencoló nada en su nombre.
+        LOG.info("Ingesta transitoria sobre un claim ya reemplazado [jobId={}, code={}]", job.id(), errorCode);
+        return false;
+      }
       LOG.warn(
           "Ingesta transitoria, se reintenta en {} [jobId={}, attempts={}, code={}]",
           wait,
           job.id(),
           attempts,
           errorCode);
-      boolean queued = failures.requeueOwned(job, attempts, OffsetDateTime.now(clock).plus(wait), errorCode);
       metrics.recordJobStateTransition(
           RagMaterialMetricContext.from(job).orElse(null), RagJobState.QUEUED);
-      return queued;
+      return true;
     }
     discardPermanently(
         job,

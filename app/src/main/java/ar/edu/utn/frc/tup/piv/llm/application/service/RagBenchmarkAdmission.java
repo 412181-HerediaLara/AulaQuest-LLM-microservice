@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagBenchmarkPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagBenchmarkRun;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagModality;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicy;
@@ -71,6 +72,34 @@ public final class RagBenchmarkAdmission {
     if (replay != null && replay.isPresent()) {
       return mapper.convertValue(replay.get(), RagBenchmarkRun.class);
     }
+    // La reserva ya confirmó. Un rechazo previo a vectorizar (curso sin IA,
+    // sin casos o sin documentos, clave de otra corrida) la libera: si no, la
+    // clave respondería "en curso" para siempre. Una falla incierta, posterior
+    // a invocar embeddings, conserva la reserva para no pagar dos veces.
+    try {
+      return admitted(request, actor, normalized, identity, storedKey, computation);
+    } catch (RuntimeException failure) {
+      if (rejectedBeforeDispatch(failure)) {
+        try {
+          transactions.executeWithoutResult(status -> idempotency.release(OPERATION, actor, identity));
+        } catch (RuntimeException releaseFailure) {
+          failure.addSuppressed(releaseFailure);
+        }
+      }
+      throw failure;
+    }
+  }
+
+  private static boolean rejectedBeforeDispatch(RuntimeException failure) {
+    return failure instanceof CourseAiDisabledException
+        || failure instanceof RagBenchmarkService.NoBenchmarkCasesException
+        || failure instanceof RagBenchmarkService.NoActiveDocumentsException
+        || failure instanceof CodedException coded
+            && CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED.equals(coded.code());
+  }
+
+  private RagBenchmarkRun admitted(Request request, CallerIdentity actor, String normalized, UUID identity,
+      String storedKey, Supplier<RagBenchmarkRun> computation) {
     var legacy = runs.findRunByIdempotencyKey(normalized);
     if (legacy.isPresent()) {
       var result = legacy.get();

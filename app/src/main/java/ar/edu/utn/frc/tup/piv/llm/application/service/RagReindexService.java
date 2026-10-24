@@ -133,7 +133,12 @@ public class RagReindexService {
     // ADR-027: cada curso puede tener su modelo de embeddings; se vectoriza por curso.
     Map<UUID, List<PendingChunk>> byCourse = new LinkedHashMap<>();
     batch.forEach(chunk -> byCourse.computeIfAbsent(chunk.courseCohortId(), k -> new ArrayList<>()).add(chunk));
-    List<EmbeddedChunk> embedded = new ArrayList<>(batch.size());
+    Duration perCourse = timeout.multipliedBy(LEASE_TIMEOUT_MULTIPLIER).plus(LEASE_MARGIN);
+    Duration lease = perCourse.compareTo(MINIMUM_LEASE) < 0 ? MINIMUM_LEASE : perCourse;
+    // Los cursos se vectorizan uno detrás de otro: el claim del lote tiene que
+    // cubrir a todos hasta que les toque su renovación propia.
+    store.renew(batch, lease.multipliedBy(byCourse.size()));
+    int updated = 0;
     for (Map.Entry<UUID, List<PendingChunk>> entry : byCourse.entrySet()) {
       UUID course = entry.getKey();
       List<PendingChunk> chunks = entry.getValue();
@@ -142,12 +147,12 @@ public class RagReindexService {
         LOG.debug("Reindexado RAG: cohorte sin IA excluida temporalmente [cohorte={}]", course);
         continue;
       }
-      Duration lease = timeout.multipliedBy(LEASE_TIMEOUT_MULTIPLIER).plus(LEASE_MARGIN);
-      if (!store.renew(chunks, lease.compareTo(MINIMUM_LEASE) < 0 ? MINIMUM_LEASE : lease)) {
+      if (!store.renew(chunks, lease)) {
         continue;
       }
       try {
-        embedded.addAll(embed(course, chunks));
+        // Se guarda por curso, mientras su claim sigue vigente.
+        updated += store.update(embed(course, chunks));
       } catch (CourseAiDisabledException e) {
         if (course != null) {
           nonAiCohorts.put(course, now.plus(NON_AI_COHORT_TTL));
@@ -155,7 +160,6 @@ public class RagReindexService {
         LOG.debug("Reindexado RAG: cohorte sin IA interceptada [cohorte={}]", course);
       }
     }
-    int updated = store.update(embedded);
     LOG.info("Reindexado RAG [lote={}, actualizados={}]", batch.size(), updated);
     return updated;
   }

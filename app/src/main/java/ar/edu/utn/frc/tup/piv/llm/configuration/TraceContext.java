@@ -62,6 +62,16 @@ public final class TraceContext {
     }
   }
 
+  /** @param key clave del MDC a restablecer
+   * @param previous valor que tenía antes de procesar el trabajo, o null */
+  public static void restoreMdc(String key, String previous) {
+    if (previous == null) {
+      org.slf4j.MDC.remove(key);
+    } else {
+      org.slf4j.MDC.put(key, previous);
+    }
+  }
+
   /** @param traceparent valor recibido, puede ser null
    * @return true si es un {@code traceparent} W3C bien formado, con versión
    * distinta de {@code ff} y trace-id/parent-id no nulos (todo ceros) */

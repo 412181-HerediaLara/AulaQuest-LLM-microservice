@@ -2,6 +2,9 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidDocumentSourceException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagDocumentIngestionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
@@ -323,17 +326,37 @@ public class RagIngestionService {
     if (replay.isPresent()) {
       return execution.parse(replay.get());
     }
+    // La reserva ya confirmó. Un rechazo definitivo (archivo inválido, calidad
+    // insuficiente, curso sin IA) la libera: si no, la clave respondería "en
+    // curso" para siempre en vez del 422. Una falla incierta, posterior a un
+    // pago al proveedor, conserva la reserva para no pagar dos veces.
+    try {
+      return indexNew(courseCohortId, fileName, bytes, idempotencyKey, actor);
+    } catch (RuntimeException failure) {
+      if (definitiveRejection(failure)) {
+        execution.releaseQuietly(() -> idempotency.release(OPERATION, actor, idempotencyKey), failure);
+      }
+      throw failure;
+    }
+  }
 
+  private static boolean definitiveRejection(RuntimeException failure) {
+    return failure instanceof IngestionQualityBelowThresholdException
+        || failure instanceof InvalidDocumentSourceException
+        || failure instanceof CourseAiDisabledException
+        || failure instanceof CodedException coded
+            && CatalogCodes.LLM_RAG_INVALID_SOURCE_FILE.equals(coded.code());
+  }
+
+  private RagDocument indexNew(
+      UUID courseCohortId, String fileName, byte[] bytes, UUID idempotencyKey, CallerIdentity actor)
+      throws IOException {
     UUID documentId = UUID.randomUUID();
     long start = System.nanoTime();
     ExtractedDocument extracted;
     try {
       extracted = textExtractor.extractTextWithPages(bytes);
     } catch (IOException exception) {
-      execution.local(() -> {
-        idempotency.release(OPERATION, actor, idempotencyKey);
-        return null;
-      });
       metrics.recordIngestionDuration(Duration.ofNanos(System.nanoTime() - start), METRIC_SOURCE_FILE, "failure");
       metrics.recordIngestionFailure(METRIC_SOURCE_FILE, RagFailureReason.CORRUPTED_DOCUMENT);
       // Una IOException del extractor se rechaza con 422 y no deja ninguna

@@ -37,6 +37,21 @@ final class RagUploadExecution {
     return transactions.execute(status -> work.get());
   }
 
+  /** Libera la reserva de un pedido rechazado. Si la base tampoco permite
+   * liberarla, la falla original sigue siendo la que ve el llamador.
+   * @param release borrado de la reserva sin respuesta
+   * @param failure falla que interrumpió el pedido */
+  void releaseQuietly(Runnable release, Exception failure) {
+    try {
+      local(() -> {
+        release.run();
+        return null;
+      });
+    } catch (RuntimeException releaseFailure) {
+      failure.addSuppressed(releaseFailure);
+    }
+  }
+
   /** @param node resultado durable
    * @return documento original */
   RagDocument parse(JsonNode node) {

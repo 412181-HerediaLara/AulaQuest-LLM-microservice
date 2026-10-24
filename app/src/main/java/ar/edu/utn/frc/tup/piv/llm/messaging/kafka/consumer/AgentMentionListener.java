@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionEventSer
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionLimits;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.MentionSource;
+import ar.edu.utn.frc.tup.piv.llm.configuration.AgentMentionKafkaConfiguration;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.AgentMentionResolvedPayload;
@@ -94,7 +95,8 @@ public class AgentMentionListener {
    * @param key clave del mensaje (request_id)
    * @param topic tópico de origen
    * @param headers headers con traceparent y X-Request-Id */
-  @KafkaListener(topics = {KafkaTopics.CHAT_EVENTS, KafkaTopics.COMMUNITY_EVENTS}, groupId = CONSUMER_GROUP)
+  @KafkaListener(topics = {KafkaTopics.CHAT_EVENTS, KafkaTopics.COMMUNITY_EVENTS}, groupId = CONSUMER_GROUP,
+      containerFactory = AgentMentionKafkaConfiguration.CONTAINER_FACTORY)
   public void onMessage(
       @Payload String rawValue,
       @Header(value = KafkaHeaders.RECEIVED_KEY, required = false) String key,
@@ -122,8 +124,8 @@ public class AgentMentionListener {
       putCorrelation(traceparent, requestId);
       handle(new Received(topic, key, rawValue, envelope, eventType, source), traceparent, requestId);
     } finally {
-      restore(TraceContext.REQUEST_ID_MDC_KEY, previousRequest);
-      restore(TraceContext.TRACEPARENT_MDC_KEY, previousTrace);
+      TraceContext.restoreMdc(TraceContext.REQUEST_ID_MDC_KEY, previousRequest);
+      TraceContext.restoreMdc(TraceContext.TRACEPARENT_MDC_KEY, previousTrace);
     }
   }
 
@@ -179,14 +181,6 @@ public class AgentMentionListener {
         resolution.retryAfterSeconds(),
         OffsetDateTime.now(ZoneOffset.UTC),
         resolution.reasonCode());
-  }
-
-  private static void restore(String key, String previous) {
-    if (previous == null) {
-      MDC.remove(key);
-    } else {
-      MDC.put(key, previous);
-    }
   }
 
   private static String excerpt(String text) {

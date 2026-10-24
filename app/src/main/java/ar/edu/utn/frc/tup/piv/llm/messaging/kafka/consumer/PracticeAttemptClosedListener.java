@@ -112,8 +112,8 @@ public class PracticeAttemptClosedListener {
     try {
       process(rawValue, key, correlation);
     } finally {
-      restore(TraceContext.REQUEST_ID_MDC_KEY, previousRequest);
-      restore(TraceContext.TRACEPARENT_MDC_KEY, previousTrace);
+      TraceContext.restoreMdc(TraceContext.REQUEST_ID_MDC_KEY, previousRequest);
+      TraceContext.restoreMdc(TraceContext.TRACEPARENT_MDC_KEY, previousTrace);
     }
   }
 
@@ -170,14 +170,6 @@ public class PracticeAttemptClosedListener {
     // reentrega el evento, pero el claim/resultado existente impide otra inferencia.
     transactions.executeWithoutResult(status ->
         consumedEvents.tryReserve(eventId, KafkaTopics.LLM_EVENTS, eventType, CONSUMER_GROUP));
-  }
-
-  private static void restore(String key, String previous) {
-    if (previous == null) {
-      MDC.remove(key);
-    } else {
-      MDC.put(key, previous);
-    }
   }
 
   // true si la compuerta resolvió el aviso y no hay que evaluarlo.

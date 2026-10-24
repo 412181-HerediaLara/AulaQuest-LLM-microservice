@@ -425,6 +425,23 @@ class RagIngestionJobWorkerTest {
     verify(staging, never()).delete(any());
   }
 
+  @Test
+  void aRetryOverAReplacedClaimIsNotCountedAsQueued() {
+    RagIngestionJob job = fileJob("https://storage/obj?sig=1", 1);
+    onlyOneJob(job);
+    when(objectDownload.download(any(), any(), any()))
+        .thenThrow(new ObjectDownloadException("El almacenamiento rechazó la descarga", 503));
+    // Otra instancia ya tomó el trabajo: este worker no lo reencoló.
+    when(failures.requeueOwned(any(), anyInt(), any(), any())).thenReturn(false);
+
+    worker.processNext();
+
+    verify(failures).requeueOwned(eq(job), eq(1), any(OffsetDateTime.class), any());
+    // Sin reencolar ni descartar: el trabajo sigue siendo de la otra instancia.
+    verify(failures, never()).discardAndReport(any(), anyInt(), any(), any());
+    verify(failures, never()).reportFailed(any(), anyInt(), any(), any());
+  }
+
   /** @return el mismo trabajo con la huella declarada de {@code bytes} */
   private static RagIngestionJob withDeclaredHashOf(RagIngestionJob job, byte[] bytes)
       throws Exception {

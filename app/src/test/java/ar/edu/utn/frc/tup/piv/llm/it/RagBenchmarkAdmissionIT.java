@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagBenchmarkAdmission;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagBenchmarkRun;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagModality;
 import java.math.BigDecimal;
@@ -46,6 +48,20 @@ class RagBenchmarkAdmissionIT extends AbstractIntegrationIT {
         () -> { throw new IllegalStateException("failure after dispatch"); })).isInstanceOf(IllegalStateException.class);
     assertThatThrownBy(() -> admission.run(request, actor, key,
         () -> { throw new AssertionError("uncertain inference repeated"); })).isInstanceOf(CodedException.class);
+  }
+
+  @Test
+  void aRejectionBeforeEmbeddingReleasesTheKeyForTheNextRequest() {
+    var request = request();
+    var actor = actor();
+    String key = UUID.randomUUID().toString();
+    assertThatThrownBy(() -> admission.run(request, actor, key, () -> {
+      throw new CourseAiDisabledException(request.courseCohortId(), AiCallDomain.RAG);
+    })).isInstanceOf(CourseAiDisabledException.class);
+
+    // Sin liberar, la clave respondería "en curso" para siempre.
+    var retried = admission.run(request, actor, key, () -> result(request));
+    assertThat(retried.courseCohortId()).isEqualTo(request.courseCohortId());
   }
 
   @Test
