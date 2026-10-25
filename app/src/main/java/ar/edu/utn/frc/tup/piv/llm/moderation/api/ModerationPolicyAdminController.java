@@ -70,7 +70,7 @@ public class ModerationPolicyAdminController {
   @PostMapping(BASE + "/versions")
   public ResponseEntity<ModerationPolicyVersionResponse> createVersion(
       @Valid @RequestBody ModerationPolicyVersionRequest request) {
-    CallerIdentity caller = authorization.requireManager();
+    CallerIdentity caller = authorization.requirePermittedUserOrManager();
     return ResponseEntity.status(HttpStatus.CREATED).body(ModerationPolicyApiMapper.toVersion(
         service.createFromCorpus(ModerationPolicyApiMapper.toCommand(request,
             new ChangeContext(request.reason(), caller.delegatedUserId())))));
@@ -94,7 +94,7 @@ public class ModerationPolicyAdminController {
   public ResponseEntity<ModerationPolicyActivationResponse> activate(
       @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
       @Valid @RequestBody ModerationPolicyActivationRequest request) {
-    CallerIdentity caller = authorization.requireManager();
+    CallerIdentity caller = authorization.requirePermittedUserOrManager();
     var activation = service.activate(new ActivatePolicyCommand(request.version(),
         request.expectedActiveVersion(),
         new ChangeContext(request.reason(), caller.delegatedUserId()),

@@ -65,7 +65,7 @@ public class ModelDeploymentController {
   @GetMapping("${app.api.private-path}/admin/model-adapters")
   public ModelAdapterPage listAdapters() {
     if (authorization.isHumanCaller()) {
-      authorization.requireHumanAdmin();
+      authorization.requirePermittedAccount();
     } else {
       authorization.require();
     }

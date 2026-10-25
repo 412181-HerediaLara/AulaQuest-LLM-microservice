@@ -65,7 +65,7 @@ public class AiCredentialFundsController {
       @RequestParam(name = "from", required = false) String from,
       @RequestParam(name = "to", required = false) String to,
       @RequestParam(name = "include_non_ai", required = false) String includeNonAi) {
-    authorization.requireConsumptionAdmin();
+    authorization.requirePermittedConsumptionActor();
     var filter = ConsumptionFilter.parse(from, to, includeNonAi, clock);
     return new CredentialsResponse(ConsumptionPeriodResponse.of(filter),
         funds.credentialsInPeriod(filter).stream().map(CredentialSpendItem::from).toList());
@@ -82,7 +82,7 @@ public class AiCredentialFundsController {
       @PathVariable("credential_id") UUID credentialId,
       @RequestHeader(name = IDEMPOTENCY_KEY, required = false) String idempotencyKey,
       @RequestBody ProviderFundsRequest body) {
-    var actor = authorization.requireConsumptionAdmin();
+    var actor = authorization.requirePermittedConsumptionActor();
     return CredentialFundsItem.from(
         funds.correct(KeyAccess.admin(), credentialId, FundsChanges.of(body, idempotencyKey), actor));
   }
@@ -99,7 +99,7 @@ public class AiCredentialFundsController {
       @PathVariable("credential_id") UUID credentialId,
       @RequestHeader(name = IDEMPOTENCY_KEY, required = false) String idempotencyKey,
       @RequestBody ProviderFundsRequest body) {
-    var actor = authorization.requireConsumptionAdmin();
+    var actor = authorization.requirePermittedConsumptionActor();
     return CredentialFundsItem.from(
         funds.topUp(KeyAccess.admin(), credentialId, FundsChanges.of(body, idempotencyKey), actor));
   }

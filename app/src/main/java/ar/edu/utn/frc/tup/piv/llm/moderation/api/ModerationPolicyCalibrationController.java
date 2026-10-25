@@ -71,7 +71,7 @@ public class ModerationPolicyCalibrationController {
   @PostMapping(BASE + "/responses/completions")
   public ResponseEntity<ModerationPolicyResponsesResponse> complete(
       @Valid @RequestBody ModerationPolicyCompletionRequest request) {
-    authorization.requireManager();
+    authorization.requirePermittedUserOrManager();
     return ResponseEntity.status(HttpStatus.ACCEPTED).body(
         ModerationPolicyCalibrationApiMapper.toResponses(completion.complete(request.provider(),
             CompletionScope.valueOf(request.dataset()), request.confirmedCalls())));
@@ -81,7 +81,7 @@ public class ModerationPolicyCalibrationController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.policy.write")
   @PostMapping(BASE + "/calibrations")
   public ModerationPolicyCalibrationResponse calibrate() {
-    authorization.requireManager();
+    authorization.requirePermittedUserOrManager();
     return ModerationPolicyCalibrationApiMapper.toCalibration(calibration.calibrate());
   }
 

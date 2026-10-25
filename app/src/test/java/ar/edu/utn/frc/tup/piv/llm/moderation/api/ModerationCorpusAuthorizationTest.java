@@ -44,4 +44,26 @@ class ModerationCorpusAuthorizationTest {
 
     assertThatThrownBy(authorization::requireReader).isInstanceOf(CodedException.class);
   }
+
+  @Test
+  void permittedUserOrManagerAcceptsAHumanCallerWithoutTheAdminRole() {
+    UUID user = UUID.randomUUID();
+    var token = UsernamePasswordAuthenticationToken.authenticated(user.toString(), null, List.of());
+    token.setDetails(new GatewayCallerDetails(user.toString(), null, null, Set.of(), Set.of()));
+    SecurityContextHolder.getContext().setAuthentication(token);
+
+    assertThat(authorization.requirePermittedUserOrManager().delegatedUserId()).isEqualTo(user);
+  }
+
+  @Test
+  void permittedUserOrManagerKeepsTheAdminAndScopeRuleForServices() {
+    var token = UsernamePasswordAuthenticationToken.authenticated(
+        "gateway-service", null, List.of(new SimpleGrantedAuthority("llm.moderation-corpus.manage")));
+    token.setDetails(new GatewayCallerDetails(
+        UUID.randomUUID().toString(), null, null, Set.of(), Set.of()));
+    SecurityContextHolder.getContext().setAuthentication(token);
+
+    assertThatThrownBy(authorization::requirePermittedUserOrManager)
+        .isInstanceOf(CodedException.class);
+  }
 }

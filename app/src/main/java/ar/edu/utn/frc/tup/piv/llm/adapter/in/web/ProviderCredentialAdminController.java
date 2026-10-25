@@ -54,7 +54,7 @@ public class ProviderCredentialAdminController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_WRITE)
   @PatchMapping("/provider-credentials/{id}")
   public CredentialSummaryResponse update(@PathVariable UUID id, @RequestBody UpdateCredential request) {
-    var actor = authorization.requireModelAdmin();
+    var actor = authorization.requirePermittedAccountOrService();
     return card(service.update(null, id,
         new ProviderCredentialAdminService.CredentialEdit(request.displayName(), request.configuration()),
         actor.delegatedUserId()));
@@ -67,7 +67,7 @@ public class ProviderCredentialAdminController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_WRITE)
   @PutMapping("/provider-credentials/{id}/secret")
   public CredentialSummaryResponse rotate(@PathVariable UUID id, @Valid @RequestBody RotateSecret request) {
-    var actor = authorization.requireModelAdmin();
+    var actor = authorization.requirePermittedAccountOrService();
     return card(service.rotate(null, id, request.secrets(), actor.delegatedUserId()));
   }
 
@@ -77,7 +77,7 @@ public class ProviderCredentialAdminController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_WRITE)
   @PostMapping("/provider-credentials/connection-test")
   public ConnectionTestResponse testNew(@Valid @RequestBody ConnectionTestRequest request) {
-    authorization.requireModelAdmin();
+    authorization.requirePermittedAccountOrService();
     return response(service.testConnection(
         request.providerKey(),
         request.configuration() == null ? Map.of() : request.configuration(),
@@ -90,7 +90,7 @@ public class ProviderCredentialAdminController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_WRITE)
   @PostMapping("/provider-credentials/{id}/connection-test")
   public ConnectionTestResponse testExisting(@PathVariable UUID id) {
-    authorization.requireModelAdmin();
+    authorization.requirePermittedAccountOrService();
     return response(service.testConnection(null, id));
   }
 
@@ -102,7 +102,7 @@ public class ProviderCredentialAdminController {
   @PostMapping("/provider-credentials/{id}/models")
   public CredentialSummaryResponse.Model registerModel(
       @PathVariable UUID id, @Valid @RequestBody RegisterModel request) {
-    authorization.requireModelAdmin();
+    authorization.requirePermittedAccountOrService();
     var saved = service.registerModel(null, id, request.modelId(), request.kind());
     return new CredentialSummaryResponse.Model(saved.id(), saved.modelId(), saved.kind());
   }
@@ -113,7 +113,7 @@ public class ProviderCredentialAdminController {
   @DeleteMapping("/model-deployments/{id}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void removeModel(@PathVariable UUID id) {
-    authorization.requireModelAdmin();
+    authorization.requirePermittedAccountOrService();
     service.removeModel(null, id);
   }
 
@@ -122,7 +122,7 @@ public class ProviderCredentialAdminController {
   @RequireReadOrWrite(AdminGroup.PROVIDER)
   @GetMapping("/secret-store/status")
   public SecretStoreStatusResponse status() {
-    authorization.requireModelAdmin();
+    authorization.requirePermittedAccountOrService();
     var status = service.status();
     return new SecretStoreStatusResponse(status.store(), status.reachable());
   }

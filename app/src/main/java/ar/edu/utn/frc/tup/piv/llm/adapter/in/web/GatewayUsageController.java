@@ -117,7 +117,7 @@ public class GatewayUsageController {
   @RequireReadOrWrite(AdminGroup.CONSUMPTION)
   @GetMapping("/budget-policies")
   public List<BudgetPolicyResponse> policies() {
-    authorization.requireHumanAdmin();
+    authorization.requirePermittedAccount();
     return budgetRepository.listPolicies().stream().map(BudgetPolicyResponse::from).toList();
   }
 
@@ -133,7 +133,7 @@ public class GatewayUsageController {
       @Valid @RequestBody UpdateBudgetPolicyRequest request,
       @RequestHeader("X-Request-Id") String requestId,
       @RequestHeader("traceparent") String traceparent) {
-    var actor = authorization.requireHumanAdmin();
+    var actor = authorization.requirePermittedAccount();
     if (actor.delegatedUserId() == null) {
       throw LlmErrorCode.UNAUTHENTICATED.exception("Identidad ADMIN requerida");
     }

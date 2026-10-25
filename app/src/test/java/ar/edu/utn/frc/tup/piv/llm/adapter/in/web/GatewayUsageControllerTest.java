@@ -69,7 +69,7 @@ class GatewayUsageControllerTest {
   void policyUpdateRequiresHumanAdminAndPersistsReasonWithTraceHeaders() {
     UUID actor = UUID.randomUUID();
     UUID policy = UUID.randomUUID();
-    when(authorization.requireHumanAdmin()).thenReturn(CallerIdentity.ofUser(actor, "request-1", null));
+    when(authorization.requirePermittedAccount()).thenReturn(CallerIdentity.ofUser(actor, "request-1", null));
     var limits = new GatewayBudgetPort.BudgetPolicyLimits(1000L, 2_000_000L, new BigDecimal("20.00"));
     var saved = new GatewayBudgetPort.BudgetPolicyVersion(policy, "EVALUATOR", "UTC_DAY", limits,
         new GatewayBudgetPort.BudgetPolicyDates(Instant.parse("2026-10-13T00:00:00Z"), null),
@@ -92,7 +92,7 @@ class GatewayUsageControllerTest {
     assertThat(fieldNames(json)).containsExactlyInAnyOrder("policy_id", "function_key", "period_kind",
         "max_calls", "max_tokens", "max_cost_usd", "effective_from", "effective_to",
         "changed_by_user_id", "reason");
-    verify(authorization).requireHumanAdmin();
+    verify(authorization).requirePermittedAccount();
     verify(repository).savePolicy(change);
   }
 

@@ -186,7 +186,7 @@ public class ProviderCredentialController {
    * @return la identidad resuelta del llamador. */
   private CallerIdentity authorize() {
     return authorization.isHumanCaller()
-        ? authorization.requireHumanAdmin()
+        ? authorization.requirePermittedAccount()
         : authorization.require();
   }
 

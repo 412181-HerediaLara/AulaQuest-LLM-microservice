@@ -48,4 +48,14 @@ public class ModerationCorpusAuthorization {
     return HumanPrincipalSupport.isHumanCaller()
         ? HumanPrincipalSupport.requireUser() : requireManager();
   }
+
+  /** Policy write routes: a human caller was already authorized by
+   * {@code llm.policy.write}, so any gateway user passes; services keep the
+   * ADMIN and scope rule of {@link #requireManager()}.
+   * @return the human actor or the delegated service identity
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
+   *     401 or 403 when the identity or the service scope is missing */
+  public CallerIdentity requirePermittedUserOrManager() {
+    return requireReader();
+  }
 }
