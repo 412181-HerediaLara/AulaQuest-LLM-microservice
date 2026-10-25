@@ -3,7 +3,6 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.http;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseRosterPort;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseServiceTokenProvider;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.HashMap;
@@ -43,24 +42,19 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
 
   /** Cliente HTTP hacia courses-service, vía el API Gateway. */
   private final RestClient client;
-  /** Token M2M estático; en blanco se pide uno por client_credentials. */
-  private final String serviceToken;
-  /** Emisor de tokens M2M renovables, usado cuando no hay token estático. */
-  private final CourseServiceTokenProvider tokenProvider;
+  /** Token Bearer M2M, con la regla compartida por los clientes de Courses. */
+  private final CourseServiceBearerToken bearerToken;
 
   /** @param builder builder de {@link RestClient}
    * @param gatewayBaseUrl URL base del Gateway para llamadas a Courses
-   * @param serviceTokenParam token de servicio M2M
-   * @param tokenProviderParam emisor de tokens M2M si el estático está vacío */
+   * @param bearerTokenParam token Bearer M2M hacia Courses */
   @Autowired
   public GatewayCoursesRosterClient(
       RestClient.Builder builder,
       @Value("${llm.courses.base-url}") String gatewayBaseUrl,
-      @Value("${llm.courses.service-token:}") String serviceTokenParam,
-      CourseServiceTokenProvider tokenProviderParam) {
+      CourseServiceBearerToken bearerTokenParam) {
     this.client = builder.baseUrl(gatewayBaseUrl).build();
-    this.serviceToken = serviceTokenParam;
-    this.tokenProvider = tokenProviderParam;
+    this.bearerToken = bearerTokenParam;
   }
 
   /** {@inheritDoc} */
@@ -133,11 +127,7 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
   }
 
   private void propagateCorrelation(MultiValueMap<String, String> headers, CallerIdentity caller) {
-    String token =
-        (serviceToken == null || serviceToken.isBlank()) && tokenProvider != null
-            ? tokenProvider.getAccessToken()
-            : serviceToken;
-    headers.set(HttpHeaders.AUTHORIZATION, "Bearer " + token);
+    headers.set(HttpHeaders.AUTHORIZATION, "Bearer " + bearerToken.value());
     headers.set(
         "X-Request-Id",
         caller != null && caller.requestId() != null

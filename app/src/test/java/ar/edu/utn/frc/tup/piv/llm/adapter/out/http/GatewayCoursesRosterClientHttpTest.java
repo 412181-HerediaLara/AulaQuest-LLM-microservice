@@ -79,8 +79,7 @@ class GatewayCoursesRosterClientHttpTest {
     return new GatewayCoursesRosterClient(
         RestClient.builder(),
         "http://127.0.0.1:" + server.getAddress().getPort(),
-        token,
-        provider);
+        new CourseServiceBearerToken(token, provider));
   }
 
   /** Emisor fijo, para el caso sin token estático. */
