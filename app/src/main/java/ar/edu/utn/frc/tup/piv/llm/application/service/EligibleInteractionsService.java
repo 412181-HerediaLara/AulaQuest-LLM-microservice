@@ -1,132 +1,53 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
-/** Interacciones de tutor elegibles como candidatas a golden set. */
+/** Evidencia real para golden sets. Sin una fuente de contexto persistido,
+ * el catálogo se mantiene deshabilitado; nunca se reemplaza con muestras. */
 @Service
 public class EligibleInteractionsService {
-  /** Mapper Jackson usado para construir las interacciones de muestra. */
-  private final ObjectMapper mapper;
-  /** Id fijo de la interacción de muestra 1 (Pilas). */
-  private static final UUID INT_1 = UUID.fromString("e1111111-1111-1111-1111-111111111111");
-  /** Id fijo de la interacción de muestra 2 (Árboles binarios). */
-  private static final UUID INT_2 = UUID.fromString("e2222222-2222-2222-2222-222222222222");
-  /** Clave del rol del emisor en un turno del transcript de muestra. */
-  private static final String ROLE = "role";
-  /** Valor de rol para los turnos del alumno en el transcript de muestra. */
-  private static final String STUDENT = "STUDENT";
-  /** Clave del texto de un turno del transcript de muestra. */
-  private static final String CONTENT = "content";
-  /** Clave de la posición de un turno dentro del transcript de muestra. */
-  private static final String POSITION = "position";
+  /** Solicitud explícita de activar una fuente real todavía no disponible. */
+  private final boolean enabled;
 
-  /** @param mapperParam mapper Jackson usado para construir las interacciones */
-  public EligibleInteractionsService(ObjectMapper mapperParam) {
-    this.mapper = mapperParam;
+  /** @param enabledParam habilitación de la fuente real de evidencia */
+  public EligibleInteractionsService(
+      @Value("${llm.golden-set.eligible-interactions-enabled:false}") boolean enabledParam) {
+    this.enabled = enabledParam;
   }
 
-  /** @param courseId id del curso/cohorte
-   * @return interacciones elegibles para proponer como caso de golden set */
+  /** @param courseId cohorte propietaria de la evidencia
+   * @return vacío mientras no exista una fuente real de contexto del desafío */
   public List<EligibleInteractionSummary> listEligible(UUID courseId) {
-    return List.of(
-        new EligibleInteractionSummary(
-            INT_1,
-            "Consulta de alumno sobre tope de pila: Lucas (l.gomez@alumno.frc.utn.edu.ar)",
-            "ch-pila-01",
-            "Pilas con arreglos"),
-        new EligibleInteractionSummary(
-            INT_2,
-            "Consulta de alumna sobre inserción en ABB: Mariana (m.rodriguez@facultad.edu.ar)",
-            "ch-tree-02",
-            "Árboles binarios de búsqueda"));
+    requireAvailableSource();
+    return List.of();
   }
 
-  /** @param courseId id del curso/cohorte
-   * @param interactionId id de la interacción a previsualizar
-   * @return interacción anonimizada, si el id es conocido */
+  /** @param courseId cohorte propietaria
+   * @param interactionId interacción solicitada
+   * @return vacío: ningún identificador de muestra constituye evidencia real */
   public Optional<JsonNode> anonymizePreview(UUID courseId, UUID interactionId) {
-    ObjectNode raw = sampleInteraction(interactionId);
-    if (raw == null) {
-      return Optional.empty();
-    }
-    JsonNode anonymized = RealCaseAnonymizer.anonymize(raw);
-    return Optional.of(anonymized);
+    requireAvailableSource();
+    return Optional.empty();
   }
 
-  private ObjectNode sampleInteraction(UUID interactionId) {
-    if (INT_1.equals(interactionId)) {
-      ObjectNode root = mapper.createObjectNode();
-      root.put("id", INT_1.toString());
-      root.put("author", "Interacción real anonimizada");
-      ObjectNode ctx = root.putObject("challengeContext");
-      ctx.put("externalChallengeId", "ch-pila-01");
-      ctx.put("statement", "Implementación de una Pila con array estático.");
-      ArrayNode t = root.putArray("transcript");
-      t.addObject()
-          .put(ROLE, STUDENT)
-          .put(
-              CONTENT,
-              "Hola tutor, soy Lucas (email l.gomez@alumno.frc.utn.edu.ar, cel 3514829102). En"
-                  + " push(), ¿cómo valido si el array llegó al tope?")
-          .put(POSITION, 0);
-      t.addObject()
-          .put(ROLE, "TUTOR")
-          .put(
-              CONTENT,
-              "Hola Lucas. Podés comparar si tope == arr.length - 1 antes de insertar para evitar"
-                  + " desbordamiento.")
-          .put(POSITION, 1);
-      t.addObject()
-          .put(ROLE, STUDENT)
-          .put(
-              CONTENT,
-              "Perfecto, si tope == arr.length - 1 lanzo StackOverflowException. ¡Muchas gracias!")
-          .put(POSITION, 2);
-      root.putObject("metadata")
-          .put("source", "chat-student-interaction")
-          .put("student_id", "88321");
-      return root;
-    } else if (INT_2.equals(interactionId)) {
-      ObjectNode root = mapper.createObjectNode();
-      root.put("id", INT_2.toString());
-      root.put("author", "Interacción real anonimizada");
-      ObjectNode ctx = root.putObject("challengeContext");
-      ctx.put("externalChallengeId", "ch-tree-02");
-      ctx.put("statement", "Árbol binario de búsqueda: método insert(valor).");
-      ArrayNode t = root.putArray("transcript");
-      t.addObject()
-          .put(ROLE, STUDENT)
-          .put(
-              CONTENT,
-              "Hola, soy Mariana (m.rodriguez@facultad.edu.ar). Mi árbol no guarda el orden cuando"
-                  + " agrego nodos menores.")
-          .put(POSITION, 0);
-      t.addObject()
-          .put(ROLE, "TUTOR")
-          .put(
-              CONTENT,
-              "Revisá la comparación: si el valor nuevo es menor al nodo actual, la llamada"
-                  + " recursiva debe ser hacia la izquierda.")
-          .put(POSITION, 1);
-      t.addObject()
-          .put(ROLE, STUDENT)
-          .put(CONTENT, "Tenías razón, estaba asignando a la derecha. Ahora sí pasa los tests.")
-          .put(POSITION, 2);
-      root.putObject("metadata")
-          .put("source", "chat-student-interaction")
-          .put("email", "m.rodriguez@facultad.edu.ar");
-      return root;
+  private void requireAvailableSource() {
+    if (enabled) {
+      throw CatalogCodes.unavailable(
+          "La fuente real de interacciones requiere contexto de desafío persistido",
+          "eligible-interactions", null);
     }
-    return null;
   }
 
+  /** @param id interacción
+   * @param preview resumen anonimizado
+   * @param externalChallengeId desafío
+   * @param statement enunciado real */
   public record EligibleInteractionSummary(
       UUID id, String preview, String externalChallengeId, String statement) { }
 }

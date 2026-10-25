@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.Par14Thresholds;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.ParameterCache;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.ParameterCatalog;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -17,10 +18,28 @@ import org.springframework.kafka.listener.ConsumerSeekAware.ConsumerSeekCallback
 class ParameterEventListenerTest {
   private static final String KEY = ParameterCatalog.CHAT_MAX_MESSAGES_PER_EXERCISE;
   private final ParameterCache cache = new ParameterCache();
-  private final ParameterEventListener listener = new ParameterEventListener(cache, new ObjectMapper());
+  private final Par14Thresholds par14 = new Par14Thresholds();
+  private final ParameterEventListener listener = new ParameterEventListener(cache, par14, new ObjectMapper());
 
   private static String event(String type, String payload) {
     return "{\"event_type\":\"" + type + "\",\"payload\":" + payload + "}";
+  }
+
+  @Test
+  void par14GoesToTheCalibrationThresholdsNotToTheCache() {
+    listener.onMessage(event("GLOBAL_CONFIGURATION_CHANGED",
+        "{\"param_key\":\"PAR-14\",\"value\":{\"average\":4,\"dimension\":9},\"version\":3}"));
+
+    assertThat(par14.current().dimension()).isEqualTo(9);
+    assertThat(par14.current().average()).isEqualByComparingTo("4");
+  }
+
+  @Test
+  void anInvalidPar14KeepsTheUsualThresholds() {
+    listener.onMessage(event("GLOBAL_CONFIGURATION_CHANGED",
+        "{\"param_key\":\"PAR-14\",\"value\":{\"promedio\":4},\"version\":3}"));
+
+    assertThat(par14.current().dimension()).isEqualTo(10);
   }
 
   @Test

@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 9.16.0
+  version: 9.17.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -133,7 +133,11 @@ channels:
       Dominio Administración (Tema 12). Consumido por llm-service: los valores de los parámetros `t07.*` que
       Backoffice fija (PARAMETER_DEFINITION_CREATED y GLOBAL_CONFIGURATION_CHANGED), con el grupo propio
       `tema-07-llm-service-parameter-group`. Filtra por event_type, ignora el resto y las claves que no declaró, y
-      descarta con aviso un mensaje roto sin frenar la partición. Propuesto: cambio de modelo (MODEL_CHANGED).
+      descarta con aviso un mensaje roto sin frenar la partición. Al reasignarse una partición vuelve a leer el
+      tópico desde el principio para reconstruir los valores (la caché vive en memoria). Además lee PAR-14, que
+      no está en el catálogo `t07.*` (`param_key: PAR-14`, `value: {average, dimension}`): el MAE máximo y el
+      mayor error individual con los que aprueba una calibración; si nunca llegó un valor válido rigen 5 y 10 y
+      queda un aviso en el log; un valor inválido se descarta con aviso y se conserva el último válido. Propuesto: cambio de modelo (MODEL_CHANGED).
     messages:
       modelChanged: { $ref: '#/components/messages/ModelChanged' }
       parameterDefinitionCreated: { $ref: '#/components/messages/ParameterValueEvent' }
@@ -870,7 +874,9 @@ components:
     ParameterValueChangedEvent:
       description: >
         Valor que Backoffice fija para un parámetro. llm-service usa `value` y, si falta, `default_value`;
-        una `version` menor o igual a la guardada no reemplaza el valor. Una clave que no declaró se ignora.
+        una `version` menor o igual a la guardada no reemplaza el valor. Una clave `t07.*` que no declaró se
+        ignora; `PAR-14` se acepta aunque no esté en el catálogo y su `value` es un objeto
+        `{average, dimension}` con `average` numérico ≥ 0 y `dimension` entero entre 0 y 100.
       allOf:
         - $ref: '#/components/schemas/Envelope'
         - type: object
@@ -1361,6 +1367,15 @@ components:
 
 # Historial de versiones
 
+# - **v9.17.0 (2026-10-25):** las dos claves declaradas en la v9.14.0 pasan a READY (#275): el tope de
+#   mensajes por desafío (`t07.chat.max_messages_per_exercise`) y la cuota diaria del tutor
+#   (`t07.chat.daily_queries_per_student`) ya mueven el código con el valor publicado, y
+#   `catalog_version` sube a 2. Sin valor publicado rige lo configurado (variable de entorno
+#   incluida) y el override por alumno sigue teniendo prioridad. La calibración deja de usar 5 y 10
+#   fijos (#291): lee PAR-14 (`param_key: PAR-14`, `value: {average, dimension}`) del mismo
+#   `GLOBAL_CONFIGURATION_CHANGED` de `administration.events`; si nunca llegó un valor válido rigen 5 y 10 y
+#   queda un aviso en el log; uno inválido se descarta con aviso y se conserva el último válido. No cambian canales, keys, envelope ni el catálogo publicado; el
+#   `failure_code` sigue siendo `PAR14_NOT_MET`. Aditivo.
 # - **v9.16.0 (2026-10-25):** se espeja el contrato bilateral v1.7.0. `CourseMaterialPublishedEvent`
 #   suma `text/html` al enum de MIME para un `.html`/`.htm` publicado como FILE, con el mismo tope de
 #   20 MB y sin firma binaria (la integridad la da `content_hash`). Sin campos nuevos ni cambios en

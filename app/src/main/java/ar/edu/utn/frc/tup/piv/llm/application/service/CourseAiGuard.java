@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseCohortNotFoundException;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.lang.Nullable;
 
 /**
  * Guarda de aplicación que decide si un curso/cohorte puede consumir IA.
@@ -32,6 +33,9 @@ public class CourseAiGuard {
 
   /** Detector de embeddings en proceso; {@code null} los trata como externos. */
   private final InProcessEmbeddings inProcessEmbeddings;
+
+  /** Telemetría; ausente solo en constructores de pruebas. */
+  private final GuardDecisionMetrics metrics;
 
   /**
    * Constructor de compatibilidad: sin fuente de permiso de calibración,
@@ -60,14 +64,25 @@ public class CourseAiGuard {
    * @param calibrationPermissionsParam puerto hacia el permiso de calibración
    * @param inProcessEmbeddingsParam detector de embeddings locales, o null
    */
-  @Autowired
   public CourseAiGuard(
       CourseAiModePort modesParam,
       CourseCalibrationPermissionPort calibrationPermissionsParam,
       InProcessEmbeddings inProcessEmbeddingsParam) {
+    this(modesParam, calibrationPermissionsParam, inProcessEmbeddingsParam, null);
+  }
+
+  /** @param modesParam modo de IA de Cursos
+   * @param calibrationPermissionsParam permisos de calibración
+   * @param inProcessEmbeddingsParam detector de embeddings locales
+   * @param metricsParam métricas de decisiones */
+  @Autowired
+  public CourseAiGuard(CourseAiModePort modesParam,
+      CourseCalibrationPermissionPort calibrationPermissionsParam,
+      InProcessEmbeddings inProcessEmbeddingsParam, @Nullable GuardDecisionMetrics metricsParam) {
     this.modes = modesParam;
     this.calibrationPermissions = calibrationPermissionsParam;
     this.inProcessEmbeddings = inProcessEmbeddingsParam;
+    this.metrics = metricsParam;
   }
 
   /** {@code true} solo con {@code AI_ENABLED}; con {@code null}, {@code UNKNOWN}
@@ -75,7 +90,10 @@ public class CourseAiGuard {
    * @param courseCohortId identificador de la cohorte
    * @return true solo con {@code AI_ENABLED} */
   public boolean allows(UUID courseCohortId) {
-    return modeOf(courseCohortId).allowsAiSpend();
+    CourseAiMode mode = modeOf(courseCohortId);
+    boolean allowed = mode.allowsAiSpend();
+    decision(mode, "ai", allowed ? "ALLOWED" : "BLOCKED");
+    return allowed;
   }
 
   /** Modo de IA de la cohorte, sin propagar fallas del puerto. Es el estado
@@ -119,7 +137,11 @@ public class CourseAiGuard {
    * @throws CourseAiDisabledException si {@link #allows(UUID)} devuelve false
    */
   public void requireAi(UUID courseCohortId, AiCallDomain domain) {
-    if (!allows(courseCohortId)) {
+    CourseAiMode mode = modeOf(courseCohortId);
+    boolean allowed = mode.allowsAiSpend();
+    AiCallDomain capability = domain == null ? AiCallDomain.UNATTRIBUTED : domain;
+    decision(mode, capability.wire(), allowed ? "ALLOWED" : "BLOCKED");
+    if (!allowed) {
       throw new CourseAiDisabledException(courseCohortId, domain);
     }
   }
@@ -142,12 +164,21 @@ public class CourseAiGuard {
   public RagAccess ragAccess(UUID courseCohortId) {
     CourseAiMode current = modeOf(courseCohortId);
     if (current.allowsAiSpend()) {
+      decision(current, "rag", "ALLOWED");
       return RagAccess.AI_ENABLED;
     }
     if (inProcessEmbeddings != null && inProcessEmbeddings.forCourse(courseCohortId)) {
+      decision(current, "rag", "IN_PROCESS");
       return RagAccess.IN_PROCESS;
     }
+    decision(current, "rag", "BLOCKED");
     return RagAccess.BLOCKED;
+  }
+
+  private void decision(CourseAiMode mode, String capability, String outcome) {
+    if (metrics != null) {
+      metrics.record(mode, capability, outcome);
+    }
   }
 
   /** Formas de acceso al RAG según el modo del curso y su función embedding. */

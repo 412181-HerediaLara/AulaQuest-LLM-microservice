@@ -28,13 +28,12 @@ final class OpenAiCompatibleRequestFactory {
     return create(baseUrl, apiKey, invocation, null);
   }
 
-  /** Crea la solicitud de chat; con formato pide un json_schema.
-   * @param baseUrl URL base normalizada del proveedor
-   * @param apiKey secreto que se envía en la autorización
+  /** @param baseUrl URL base normalizada del proveedor
+   * @param apiKey secreto de la autorización
    * @param invocation parámetros y contenido de la invocación
-   * @param format esquema que debe respetar la salida, o {@code null}
-   * @return solicitud HTTP lista para el transporte
-   * @throws JsonProcessingException si el payload no se puede serializar */
+   * @param format esquema de la salida, o {@code null}
+   * @return solicitud de chat, con json_schema si hay formato
+   * @throws JsonProcessingException si el payload no se serializa */
   HttpRequest create(String baseUrl, String apiKey, ProviderInvocation invocation, ResponseFormat format)
       throws JsonProcessingException {
     InferenceSettings settings = invocation.settings();

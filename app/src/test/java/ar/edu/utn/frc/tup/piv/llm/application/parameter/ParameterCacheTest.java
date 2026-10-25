@@ -34,6 +34,16 @@ class ParameterCacheTest {
   }
 
   @Test
+  void publishedIsEmptyUntilAValidValueArrives() {
+    assertThat(cache.published(KEY)).isEmpty();
+    cache.update(KEY, "many", 1);
+    assertThat(cache.published(KEY)).isEmpty();
+    cache.update(KEY, "9", 2);
+    assertThat(cache.published(KEY)).hasValue(9);
+    assertThat(cache.published("t07.nope")).isEmpty();
+  }
+
+  @Test
   void anUnknownKeyOrANullValueIsIgnored() {
     assertThat(cache.update("t07.nope", "1", 1)).isFalse();
     assertThat(cache.update(KEY, null, 1)).isFalse();
