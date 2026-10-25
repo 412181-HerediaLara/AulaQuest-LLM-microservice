@@ -41,7 +41,7 @@ class RagStatementMaterialSearchTest {
   private static final String STATEMENT = "Explicá qué política sigue una pila.";
   private static final float[] VECTOR = {0.1f, 0.2f};
   private static final OpenAnswerMaterialProperties PROPERTIES =
-      new OpenAnswerMaterialProperties(3, 0.3, 0.0, Duration.ofSeconds(3));
+      new OpenAnswerMaterialProperties(3, 0.3, 0.0, Duration.ofSeconds(3), true);
 
   private final RagActiveDocumentQueryPort documents = mock(RagActiveDocumentQueryPort.class);
   private final EmbeddingInvocationService embeddings = mock(EmbeddingInvocationService.class);

@@ -183,7 +183,9 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
           Map.entry("PUT /api/llm/courses/{courseId}/evaluator-skill-catalog/order",
               "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
           Map.entry("PUT /api/llm/model-assignments/{function}/candidates",
-              "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"));
+              "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
+          Map.entry("POST /api/llm/rag/chat",
+              "learner_id es obligatorio: la validación del cuerpo corre antes de la guarda de identidad"));
 
   @Autowired private RequestMappingHandlerMapping mapeo;
 
@@ -289,6 +291,9 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
               s ->
                   GatewayHeaders.humanAs(USUARIO_PRUEBA, "ADMIN", "TEACHER", "PROFESSOR").apply(s));
       if (r.status() == 400 && VALIDA_ANTES.containsKey(op.clave())) {
+        continue;
+      }
+      if (r.status() == 422 && VALIDA_ANTES.containsKey(op.clave())) {
         continue;
       }
       if (r.status() != 401 && r.status() != 403) {

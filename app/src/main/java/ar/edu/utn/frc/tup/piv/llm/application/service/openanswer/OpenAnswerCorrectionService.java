@@ -79,6 +79,9 @@ public class OpenAnswerCorrectionService {
   /** Camino con IA para lo que las reglas dejan en duda. */
   private final AiCorrectionRefiner refiner;
 
+  /** Si los términos del enunciado se priorizan sobre los del fragmento. */
+  private boolean statementTermsFirst = true;
+
   /** @param referencesParam material de referencia
    * @param idempotencyParam registro de idempotencia
    * @param mapperParam mapper Jackson
@@ -98,6 +101,14 @@ public class OpenAnswerCorrectionService {
     this.properties = propertiesParam;
     this.meters = metersParam;
     this.refiner = refinerParam;
+  }
+
+  /** Lee el interruptor de prioridad del enunciado; sin él queda encendido.
+   * @param materialProperties configuración del material del corrector */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setMaterialProperties(OpenAnswerMaterialProperties materialProperties) {
+    this.statementTermsFirst = materialProperties == null
+        || !Boolean.FALSE.equals(materialProperties.statementTermsFirst());
   }
 
   /** Sugiere la corrección de una respuesta abierta.
@@ -136,12 +147,15 @@ public class OpenAnswerCorrectionService {
   private OpenAnswerCorrectionResult evaluate(UUID courseCohortId, ValidCorrection valid) {
     ReferenceMaterial reference = references.referenceFor(
         courseCohortId, valid.origin(), valid.questionStatement());
-    List<String> keyTerms = reference.isPresent()
-        ? KeyTerms.of(reference.fragments(), valid.referenceAnswer(), properties.maxFragmentTerms())
-        : List.of();
+    List<String> keyTerms = statementTermsFirst
+        ? KeyTerms.of(reference.fragments(), valid.referenceAnswer(),
+            valid.questionStatement(), properties.maxFragmentTerms())
+        : KeyTerms.of(reference.fragments(), valid.referenceAnswer(),
+            properties.maxFragmentTerms());
     CorrectionVerdict verdict =
         CoverageCorrector.correct(valid.studentAnswer(), keyTerms, valid.tolerance());
-    boolean suspect = TEXT_SCREEN.rejectionReason(valid.studentAnswer()).isPresent();
+    boolean suspect = TEXT_SCREEN.rejectionReason(valid.studentAnswer()).isPresent()
+        || TEXT_SCREEN.hasInstructionEvasion(valid.studentAnswer());
     AiCorrectionRefiner.AiRefinement withAi = refiner.refine(
         new AiCorrectionRefiner.AiQuestion(courseCohortId, valid.questionStatement(),
             valid.gradingInstructions(), reference.fragments(), valid.studentAnswer(), suspect),

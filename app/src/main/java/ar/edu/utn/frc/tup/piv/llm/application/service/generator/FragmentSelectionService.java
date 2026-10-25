@@ -32,6 +32,8 @@ public final class FragmentSelectionService {
   private final GeneratorMaterialPort material;
   /** Validador del pedido. */
   private final GenerationRequestValidator validator;
+  /** Filtro de material de bajo contenido del generador. */
+  private final CoverageFragmentSelector.CoverFilter coverFilter;
 
   /**
    * Crea el servicio.
@@ -41,8 +43,21 @@ public final class FragmentSelectionService {
    */
   public FragmentSelectionService(
       GeneratorMaterialPort materialParam, GenerationRequestValidator validatorParam) {
+    this(materialParam, validatorParam, true,
+        CoverageFragmentSelector.DEFAULT_MIN_INFORMATIVE_WORDS);
+  }
+
+  /** @param materialParam puerto de lectura
+   * @param validatorParam validador del pedido
+   * @param coverFilterEnabledParam si se filtra bajo contenido
+   * @param minInformativeWordsParam mínimo de palabras */
+  public FragmentSelectionService(
+      GeneratorMaterialPort materialParam, GenerationRequestValidator validatorParam,
+      boolean coverFilterEnabledParam, int minInformativeWordsParam) {
     this.material = materialParam;
     this.validator = validatorParam;
+    this.coverFilter = new CoverageFragmentSelector.CoverFilter(
+        coverFilterEnabledParam, minInformativeWordsParam);
   }
 
   /** Asigna un fragmento a cada lugar del plan.
@@ -64,7 +79,8 @@ public final class FragmentSelectionService {
         scope.documents().stream()
             .map(range -> candidatesOf(courseCohortId, range, active.get(range.documentId()), used))
             .toList();
-    return CoverageFragmentSelector.select(candidates, scope.focusTopic(), plan, seed);
+    return CoverageFragmentSelector.select(
+        candidates, scope.focusTopic(), plan, seed, coverFilter);
   }
 
   private static void checkAvailability(MaterialScope scope, Map<UUID, MaterialDocument> active) {
