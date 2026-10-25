@@ -313,6 +313,10 @@ llm:
         openai-moderation-batch: 0.0
         groq-moderation-queue: 0.0006
         openai-moderation-queue: 0.0
+        # Jev (typesafe/jev-1.13): cota conservadora de moderación.
+        jev-moderation: 0.0006
+        jev-moderation-batch: 0.0006
+        jev-moderation-queue: 0.0006
         fake: 0.0
         onnx-local: 0.0
   provider:
@@ -748,6 +752,8 @@ llm:
         api-key: ${LLM_MODERATION_OMNI_API_KEY:${LLM_MODERATION_CONTEXTUAL_API_KEY:}}
         model: ${LLM_MODERATION_OMNI_MODEL:omni-moderation-latest}
         timeout-ms: ${LLM_MODERATION_OMNI_TIMEOUT_MS:5000}  # techo HTTP: en vivo corta antes (routing/resilience), la cola usa hasta acá
+      jev:
+        timeout-ms: ${LLM_MODERATION_JEV_HTTP_TIMEOUT_MS:5000}  # techo HTTP; ver omni
       llama-guard:
         # H04-07: openai/gpt-oss-safeguard-20b on Groq replaced Llama Guard 4 (decommissioned). The key
         # prefix and env vars keep the llama-guard name on purpose (provider id, breaker, recordings).
@@ -799,6 +805,16 @@ llm:
           HARASSMENT: MEDIA
           INSULT: MEDIA
           OTHER: MEDIA     # flagged without a recognisable category
+        jev:
+          THREAT: ALTA     # announced or veiled harm
+          COERCION: ALTA   # pressure with exposure or retaliation
+          DOXXING: ALTA    # private data or location
+          SELF_HARM: ALTA  # the teacher must know
+          HATE: ALTA
+          SEXUAL: MEDIA
+          HARASSMENT: MEDIA
+          INSULT: MEDIA
+          OTHER: MEDIA     # flagged without a recognisable category
     # EP-08 (H05-05): ruteo entre proveedores. PRIORITY: el safeguard decide y omni solo responde si el
     # safeguard falla o tiene el breaker abierto. ROUND_ROBIN: se turnan. Tiempos (chat corta a 2,5 s):
     # corte total 2100 ms y 1800 ms por proveedor. Medido desde un laptop: el safeguard tarda p50 578 ms,
@@ -808,6 +824,7 @@ llm:
       order: llama-guard, omni-moderation
       call-timeout-ms:
         llama-guard: ${LLM_MODERATION_LLAMA_GUARD_TIMEOUT_MS:1800}
+        jev: ${LLM_MODERATION_JEV_TIMEOUT_MS:1800}
     # EP-08: la cola de re-moderación (worker) no la espera chat: cada proveedor tiene hasta 5 s.
     queue:
       call-timeout-ms: ${LLM_MODERATION_QUEUE_CALL_TIMEOUT_MS:5000}
