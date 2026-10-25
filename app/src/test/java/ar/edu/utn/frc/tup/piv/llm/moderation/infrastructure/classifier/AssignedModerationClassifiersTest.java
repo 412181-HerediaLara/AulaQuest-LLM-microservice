@@ -76,6 +76,11 @@ class AssignedModerationClassifiersTest {
           .containsExactly("llama-guard", "omni-moderation");
       assertThat(list).extracting(c -> c.config().map(ProviderConfig::model).orElseThrow())
           .containsExactly("openai/gpt-oss-safeguard-20b", "omni-moderation-latest");
+      AssignedClassifier safeguard = (AssignedClassifier) list.getFirst();
+      assertThat(safeguard.target().provider()).isEqualTo("openai-compatible");
+      assertThat(safeguard.target().model()).isEqualTo("openai/gpt-oss-safeguard-20b");
+      assertThat(safeguard.target().deploymentId()).isNotNull();
+      assertThat(safeguard.target().credential().id()).isEqualTo(GROQ);
     });
   }
 

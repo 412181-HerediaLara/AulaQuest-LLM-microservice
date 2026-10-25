@@ -21,6 +21,7 @@ Reglas que todos los ejemplos respetan:
 | `domain-detail-tutor.json` | `GET .../domains/tutor` | detalle con modelos y latencia |
 | `timeseries-week.json` | `GET .../timeseries?granularity=week` | con semana parcial |
 | `timeseries-month-tutor.json` | `GET .../timeseries?granularity=month&domain=tutor` | mes sin consumo con cero |
+| `course-students-usage.json` | `GET /api/llm/courses/{id}/ai-consumption/students` | éxito, uso del tutor por alumno (docente o ADMIN) |
 | `users-students.json` | `GET .../users?role=STUDENT` | éxito, con `course_pools` |
 | `users-professors.json` | `GET .../users?role=PROFESSOR` | éxito |
 | `course-budget-put-request.json` | `PUT /api/llm/admin/courses/{id}/ai-budget` | cuerpo |

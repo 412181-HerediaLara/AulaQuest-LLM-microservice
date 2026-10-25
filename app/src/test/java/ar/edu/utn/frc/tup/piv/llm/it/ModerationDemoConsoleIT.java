@@ -1,6 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationRemoderationWorker;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.DemoModerationClassifiers.DemoProviderState;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -34,6 +37,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @TestPropertySource(properties = "llm.moderation.resilience.minimum-calls=100000")
 class ModerationDemoConsoleIT extends AbstractIntegrationIT {
 
+    private static final String COURSE = "f494b610-3d10-4267-87c1-b0b2635d450d";
     private static final String DECISIONS = "/api/llm/moderation/v1/decisions";
     private static final String CONSOLE = "/api/llm/moderation/demo";
     private static final String INSULT = "sos un pelotudo";
@@ -43,8 +47,11 @@ class ModerationDemoConsoleIT extends AbstractIntegrationIT {
     @Autowired DemoProviderState providers;
     @Autowired ModerationRemoderationWorker worker;
 
+    @MockitoBean CourseAiGuard courseGuard;
+
     @BeforeEach
     void drainForeignJobs() {
+        org.mockito.Mockito.when(courseGuard.modeOf(UUID.fromString(COURSE))).thenReturn(CourseAiMode.AI_ENABLED);
         jdbc.update("UPDATE llm.moderation_remoderation_queue SET status = 'DONE' WHERE status = 'PENDING'");
     }
 
@@ -73,9 +80,9 @@ class ModerationDemoConsoleIT extends AbstractIntegrationIT {
 
     private JsonNode decide(String key, String candidate) throws Exception {
         return call(post(DECISIONS).content("""
-                { "idempotency_key": "%s", "course_cohort_id": "cohorte-demo", "sender_id": "alumno-1", "candidate": "%s",
+                { "idempotency_key": "%s", "course_cohort_id": "%s", "sender_id": "alumno-1", "candidate": "%s",
                   "context": [ { "position": -1, "sender_id": "a1", "text": "dejá de molestar" } ] }
-                """.formatted(key, candidate)));
+                """.formatted(key, COURSE, candidate)));
     }
 
     private JsonNode outage(String provider, boolean enabled) throws Exception {

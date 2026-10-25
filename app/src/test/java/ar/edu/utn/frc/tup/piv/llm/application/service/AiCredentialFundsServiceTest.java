@@ -60,6 +60,31 @@ class AiCredentialFundsServiceTest {
       new AiCredentialFundsService(funds, queries, bookkeeping, Clock.fixed(NOW, ZoneOffset.UTC));
   private final CallerIdentity actor = CallerIdentity.ofUser(ADMIN, "req", null);
 
+  @Test
+  void aTeacherSeesOnlyTheirOwnKeysWithWhatEachOneSpentInThePeriod() {
+    var filter = new ConsumptionFilter(LocalDate.parse("2026-10-01"), LocalDate.parse("2026-10-23"), false);
+    when(queries.spentInPeriod(eq(filter), anyList()))
+        .thenReturn(new PeriodSpend(Map.of(PERSONAL.id(), new BigDecimal("0.40")), Map.of()));
+
+    var mine = service.ownerCredentialsInPeriod(TEACHER, filter);
+
+    assertThat(mine).singleElement().satisfies(item -> {
+      assertThat(item.balance().credentialId()).isEqualTo(PERSONAL.id());
+      assertThat(item.periodSpentUsd()).isEqualByComparingTo("0.40");
+    });
+    var ids = ArgumentCaptor.forClass(java.util.Collection.class);
+    verify(queries).spentInPeriod(eq(filter), ids.capture());
+    assertThat(ids.getValue()).containsExactly(PERSONAL.id());
+  }
+
+  @Test
+  void anotherTeacherOrOneWithoutKeysSeesNothingAndNoSpendIsRead() {
+    var filter = new ConsumptionFilter(LocalDate.parse("2026-10-01"), LocalDate.parse("2026-10-23"), false);
+
+    assertThat(service.ownerCredentialsInPeriod(UUID.randomUUID(), filter)).isEmpty();
+    verify(queries, never()).spentInPeriod(any(), any());
+  }
+
   private static FundedKey key(String scope, String name, UUID course, UUID owner) {
     return new FundedKey(UUID.randomUUID(), "openai-compatible", name, scope, course, owner);
   }

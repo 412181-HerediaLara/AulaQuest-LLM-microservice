@@ -72,6 +72,9 @@ public class ModerationEventPublisher implements ModerationEventPublisherPort {
     payload.put("category", event.category());
     payload.put("decision_id", event.decisionId());
     payload.put("resolved_at", event.resolvedAt().toString());
+    if (event.diagnosticCode() != null) {
+      payload.put("diagnostic_code", event.diagnosticCode());
+    }
 
     kafkaEventProducer.enqueueForCourse(
         KafkaTopics.LLM_EVENTS, event.messageId(), "MODERATION_DECISION_RESOLVED", payload,
@@ -92,6 +95,9 @@ public class ModerationEventPublisher implements ModerationEventPublisherPort {
     payload.put("message_id", event.messageId());
     payload.put("decision_id", event.decisionId());
     payload.put("expired_at", event.expiredAt().toString());
+    if (event.diagnosticCode() != null) {
+      payload.put("diagnostic_code", event.diagnosticCode());
+    }
 
     kafkaEventProducer.enqueueForCourse(
         KafkaTopics.LLM_EVENTS, event.messageId(), "MODERATION_DECISION_EXPIRED", payload,

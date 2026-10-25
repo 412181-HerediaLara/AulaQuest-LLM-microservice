@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ResponseFormat;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.URI;
@@ -177,9 +178,16 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
   @Override
   public ProviderReply invoke(
       ProviderCredentialMaterial credential, ProviderInvocation invocation) {
+    return invoke(credential, invocation, null);
+  }
+
+  @Override
+  public ProviderReply invoke(
+      ProviderCredentialMaterial credential, ProviderInvocation invocation, ResponseFormat format) {
     validate(credential);
     try {
-      HttpRequest request = requests.create(baseUrl(credential), credential.secret(API_KEY_FIELD), invocation);
+      HttpRequest request = requests.create(
+          baseUrl(credential), credential.secret(API_KEY_FIELD), invocation, format);
       return responses.parse(responseTransport.apply(request));
     } catch (Exception exception) {
       throw OpenAiCompatibleFailureMapper.normalize(exception);

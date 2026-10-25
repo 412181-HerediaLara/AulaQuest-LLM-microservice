@@ -18,7 +18,8 @@
   "balance": {
     "funded_usd": "60.0000",
     "consumed_usd": "18.2500",
-    "remaining_usd": "41.7500"
+    "remaining_usd": "41.7500",
+    "undeclared_providers": 0
   },
   "estimated": true
 }

@@ -224,6 +224,27 @@ public class DeferredEvaluationRepository {
         reason);
   }
 
+  /** Cierra sin evaluar los intentos estacionados de un curso que quedó sin
+   * IA y purga su transcripción (D3), como {@link #markCompleted}.
+   * @param courseCohortId curso confirmado sin IA
+   * @param reason motivo con el que esperaban
+   * @return ids de los intentos cerrados */
+  public List<UUID> completeParked(UUID courseCohortId, String reason) {
+    return jdbc.queryForList(
+        """
+        update llm.deferred_evaluations
+        set state = 'COMPLETED', transcript = null, next_retry_at = null,
+            next_attempt_at = null, lease_id = null, lease_until = null,
+            completed_at = now(), updated_at = now()
+        where course_cohort_id = ? and state = 'DEFERRED'
+          and next_retry_at is null and next_attempt_at is null and last_reason = ?
+        returning attempt_id
+        """,
+        UUID.class,
+        courseCohortId,
+        reason);
+  }
+
   /** Completes the pending retry after receiving the source transcript.
    * @param attemptId attempt whose source resent the transcript
    * @param organizationId organization that owns the attempt */

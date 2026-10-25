@@ -81,7 +81,8 @@ public final class TextChunker {
       for (String piece : splitIntoPieces(pageText, targetSize, overlap)) {
         candidates.add(
             DocumentChunk.nuevo(courseCohortId, documentId, documentName, page.pageNumber(), 0, piece)
-                .conSeccion(sectionTitle));
+                .conSeccion(sectionTitle)
+                .conFuente(page.sourcePath(), page.sourceRevision()));
       }
     }
 
@@ -99,7 +100,8 @@ public final class TextChunker {
                   chunk.pageNumber(),
                   i,
                   chunk.contentText())
-              .conSeccion(chunk.sectionTitle()));
+              .conSeccion(chunk.sectionTitle())
+              .conFuente(chunk.sourcePath(), chunk.sourceRevision()));
     }
     return chunks;
   }
@@ -157,7 +159,10 @@ public final class TextChunker {
       if (end < textLength) {
         int naturalBoundary = findNaturalBoundary(text, start, end);
         if (naturalBoundary > start + (targetSize / 2)) {
-          end = naturalBoundary;
+          // El límite natural no puede estirar el fragmento más allá de la
+          // ventana pedida: un separador que empieza justo en `end` devuelve
+          // end+1/end+2 y rompería el tope de `size`.
+          end = Math.min(naturalBoundary, end);
         }
       }
 

@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -188,7 +189,18 @@ class AiCorrectionRefinerTest {
     when(budget.exhausted(COURSE)).thenReturn(true);
 
     assertThat(refiner.refine(question(false), PARTIAL).outcome()).isEqualTo(AiOutcome.UNAVAILABLE);
-    verifyNoInteractions(judge);
+    // Solo la key personal del docente puede servir; el modelo del sistema nunca.
+    verify(judge, never()).evaluate(any(), any(), anyList(), any(), any());
+  }
+
+  // La bolsa del curso es de las keys de la plataforma: la key personal del docente no la usa.
+  @Test
+  void anExhaustedCourseBudgetStillCorrectsWithTheTeachersPersonalKey() {
+    when(budget.exhausted(COURSE)).thenReturn(true);
+    when(judge.evaluateWithPersonalKey(any(), any(), anyList(), any(), any())).thenReturn(Optional.of(MET));
+
+    assertThat(refiner.refine(question(false), PARTIAL).outcome()).isEqualTo(AiOutcome.APPLIED);
+    verify(judge, never()).evaluate(any(), any(), anyList(), any(), any());
   }
 
   // L7 · CA2: con saldo se usa IA; la bolsa se consulta antes de invocar.
@@ -214,7 +226,7 @@ class AiCorrectionRefinerTest {
 
     assertThat(springRefiner(budgets, consumption, true).refine(question(false), PARTIAL).outcome())
         .isEqualTo(AiOutcome.UNAVAILABLE);
-    verifyNoInteractions(judge);
+    verify(judge, never()).evaluate(any(), any(), anyList(), any(), any());
   }
 
   // L7: con su interruptor apagado (por defecto) ni se lee la bolsa.

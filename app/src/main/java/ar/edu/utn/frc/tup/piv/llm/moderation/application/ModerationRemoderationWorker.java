@@ -23,8 +23,10 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.List;
-import java.util.Optional;
-import java.util.UUID;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
+import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.ProviderCostScope;
+import org.slf4j.MDC;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -41,8 +43,13 @@ import org.springframework.transaction.support.TransactionOperations;
 @Component
 public class ModerationRemoderationWorker {
 
+  /** Explicit internal quota exhaustion, distinct from technical retries. */
+  private static final String QUOTA_EXHAUSTED = "QUOTA_EXHAUSTED";
+
   /** Logger de la clase. */
   private static final Logger LOG = LoggerFactory.getLogger(ModerationRemoderationWorker.class);
+  /** Valor de classifier_used para las decisiones deterministas. */
+  private static final String DETERMINISTIC = "deterministic";
 
   /** Cola de re-moderación. */
   private final ModerationRemoderationQueuePort queue;
@@ -161,15 +168,30 @@ public class ModerationRemoderationWorker {
       }
       return;
     }
-    List<RemoderationWorkItem> batch = queue.claimNext(settings.batchSize());
-    if (batch.isEmpty()) {
-      return;
-    }
-    LOG.info("Re-moderación: tomados {} trabajos pendientes", batch.size());
-    for (RemoderationWorkItem item : batch) {
-      if (!resolveOrFail(item)) {
-        handleFailure(item);
+    List<RemoderationWorkItem> failed = new java.util.ArrayList<>();
+    int processed = 0;
+    while (processed < settings.batchSize()) {
+      List<RemoderationWorkItem> batch = queue.claimNext(1);
+      if (batch.isEmpty()) {
+        break;
       }
+      for (RemoderationWorkItem item : batch) {
+        if (!resolveOrFail(item)) {
+          failed.add(item);
+        }
+        processed++;
+      }
+    }
+    failed.forEach(this::retryWithCorrelation);
+  }
+
+  private void retryWithCorrelation(RemoderationWorkItem item) {
+    java.util.Map<String, String> previous = MDC.getCopyOfContextMap();
+    try {
+      restoreCorrelation(item);
+      handleFailure(item);
+    } finally {
+      TraceContext.restoreMdc(previous);
     }
   }
 
@@ -178,47 +200,99 @@ public class ModerationRemoderationWorker {
    * @param item trabajo reclamado
    * @return {@code true} si quedó resuelto, {@code false} si hay que reintentarlo */
   private boolean resolveOrFail(RemoderationWorkItem item) {
+    java.util.Map<String, String> previous = MDC.getCopyOfContextMap();
     try {
-      return process(item);
+      restoreCorrelation(item);
+      return ProviderCostScope.with(null, () -> process(item));
     } catch (RuntimeException e) {
       LOG.error(
           "Re-moderación falló para message_id='{}': {}",
           LogSafe.value(item.messageId()), e.getClass().getSimpleName());
       return false;
+    } finally {
+      TraceContext.restoreMdc(previous);
     }
+  }
+
+  private static void restoreCorrelation(RemoderationWorkItem item) {
+    String requestId = item.claim().requestId();
+    String trace = item.claim().traceparent();
+    MDC.put(TraceContext.REQUEST_ID_MDC_KEY,
+        TraceContext.isValidRequestId(requestId) ? requestId : "moderation-" + item.id());
+    MDC.put(TraceContext.TRACEPARENT_MDC_KEY,
+        TraceContext.isValidTraceparent(trace) ? trace : TraceContext.newRoot());
+    if (item.courseId() != null) {
+      MDC.put(TraceContext.COURSE_COHORT_ID_MDC_KEY, item.courseId());
+    }
+  }
+
+  private boolean owns(RemoderationWorkItem item) {
+    return item.claim().token() == null || queue.lockClaim(item);
   }
 
   /** Idempotente: una clave que ya tiene decisión final no se re-modera.
    * @param item trabajo reclamado
    * @return {@code true} si quedó resuelto, {@code false} si hay que reintentar */
   private boolean process(RemoderationWorkItem item) {
+    if (!Boolean.TRUE.equals(transactions.execute(status -> owns(item)))) {
+      return true;
+    }
+    if (item.claim().token() != null && item.attempts() > settings.maxAttempts()) {
+      expireForTeacher(item);
+      return true;
+    }
     if (decisionRepository.findLatestByKey(item.messageId())
         .filter(d -> d.getDecision() != ModerationDecisionEnum.PENDING)
         .isPresent()) {
-      queue.markDone(item.id());
+      transactions.executeWithoutResult(status -> {
+        if (owns(item)) {
+          queue.markDone(item.id());
+        }
+      });
       LOG.debug(
           "message_id='{}' ya tiene decisión final; no se re-modera.",
           LogSafe.value(item.messageId()));
       return true;
     }
 
-    if (isCourseWithoutAi(item.courseId())) {
+    CourseAiMode mode = NoAiModeration.courseMode(guard, item.courseId());
+    if (mode == CourseAiMode.UNKNOWN) {
+      return false;
+    }
+    if (mode == CourseAiMode.NO_AI) {
       return processWithoutAi(item);
     }
+    return processWithAi(item);
+  }
 
+  private boolean processWithAi(RemoderationWorkItem item) {
     long start = System.currentTimeMillis();
-    Optional<ProviderVerdict> result =
+    RoundRobinModerationRouter.Routing routing =
         AiCallScope.with(
             AiCallAttribution.lenient(AiCallDomain.MODERATION, item.courseId(), item.senderId()),
             () ->
-                classifiers.router().classify(
+                classifiers.router().route(
                     new ClassificationRequest(item.candidate(), item.context(), item.courseId(), null)));
-    if (result.isEmpty()) {
+    if (routing.outOfService() && fallback != null && fallback.active()) {
+      FallbackVerdict deterministic = fallback.evaluate(item.candidate());
+      if (deterministic == FallbackVerdict.SELF_HARM) {
+        expireForTeacher(item, QUOTA_EXHAUSTED);
+      } else {
+        resolveDeterministically(item, deterministic, "QUOTA_EXHAUSTED");
+      }
+      return true;
+    }
+    if (routing.verdict() == null) {
+      transactions.executeWithoutResult(status -> {
+        if (owns(item)) {
+          queue.recordDiagnostic(item.id(), routing.diagnosticCode());
+        }
+      });
       return false;
     }
 
     long latency = Math.max(1, System.currentTimeMillis() - start);
-    ProviderVerdict verdict = result.get();
+    ProviderVerdict verdict = routing.verdict();
     String provider = verdict.provider();
     ModerationDecision finalDecision =
         ModerationDecision.verdict(
@@ -245,14 +319,14 @@ public class ModerationRemoderationWorker {
    * @return {@code true} si quedó resuelto y sale de la cola */
   private boolean processWithoutAi(RemoderationWorkItem item) {
     FallbackVerdict verdict = fallback != null ? fallback.evaluate(item.candidate()) : FallbackVerdict.NONE;
-    if (verdict == FallbackVerdict.SELF_HARM) {
-      expireForTeacher(item);
+    if (fallback == null || !fallback.active() || verdict == FallbackVerdict.SELF_HARM) {
+      expireForTeacher(item, "NO_AI");
       LOG.info(
           "Re-moderación sin IA message_id='{}': SELF_HARM al docente (EXPIRED)",
           LogSafe.value(item.messageId()));
       return true;
     }
-    resolveDeterministically(item, verdict, false);
+    resolveDeterministically(item, verdict, "NO_AI");
     return true;
   }
 
@@ -260,41 +334,53 @@ public class ModerationRemoderationWorker {
    * determinista (BAJA) con su métrica interna (curso sin IA o IA ausente).
    * @param item trabajo reclamado
    * @param verdict lo que dijeron los detectores (SELF_HARM nunca llega acá)
-   * @param outage true si el curso tiene IA y se agotaron los reintentos */
-  private void resolveDeterministically(RemoderationWorkItem item, FallbackVerdict verdict, boolean outage) {
+   * @param diagnostic explicit cause of deterministic classification */
+  private void resolveDeterministically(RemoderationWorkItem item, FallbackVerdict verdict, String diagnostic) {
     ModerationDecision finalDecision = switch (verdict) {
       case THREAT -> ModerationDecision.verdict(
           item.messageId(),
-          "deterministic",
+          DETERMINISTIC,
           1L,
           ContentHash.sha256(item.candidate()),
           new ModerationDecision.Outcome(ModerationSeverity.ALTA, ModerationCategory.THREAT));
+      case HATE -> ModerationDecision.verdict(
+          item.messageId(),
+          DETERMINISTIC,
+          1L,
+          ContentHash.sha256(item.candidate()),
+          new ModerationDecision.Outcome(ModerationSeverity.ALTA, ModerationCategory.OFFENSIVE));
       case INSULT -> ModerationDecision.verdict(
           item.messageId(),
-          "deterministic",
+          DETERMINISTIC,
           1L,
           ContentHash.sha256(item.candidate()),
           new ModerationDecision.Outcome(ModerationSeverity.MEDIA, ModerationCategory.OFFENSIVE));
       // La posible autolesión nunca se publica: va al docente antes de llegar acá.
       case SELF_HARM -> throw new IllegalArgumentException("SELF_HARM no se resuelve con el determinista");
       case NONE -> {
-        if (outage) {
-          ModerationMetricsService.recordUnverifiedOutage(meters, item.courseId());
-        } else {
-          ModerationMetricsService.recordUnverifiedNoAi(meters, item.courseId());
-        }
         yield ModerationDecision.verdict(
             item.messageId(),
-            "deterministic",
+            DETERMINISTIC,
             1L,
             ContentHash.sha256(item.candidate()),
             new ModerationDecision.Outcome(ModerationSeverity.BAJA, null));
       }
     };
 
-    ModerationDecision saved = transactions.execute(status -> resolve(item, finalDecision));
+    ModerationDecision diagnosed = finalDecision.withDegradationReason(diagnostic);
+    ModerationDecision saved = transactions.execute(status -> {
+      ModerationDecision stored = resolve(item, diagnosed);
+      if (verdict == FallbackVerdict.NONE && diagnosed.getIncidentId().equals(stored.getIncidentId())) {
+        if (QUOTA_EXHAUSTED.equals(diagnostic)) {
+          ModerationMetricsService.recordUnverifiedOutage(meters, item.courseId());
+        } else {
+          ModerationMetricsService.recordUnverifiedNoAi(meters, item.courseId());
+        }
+      }
+      return stored;
+    });
     LOG.info(
-        "Re-moderado sin IA message_id='{}' -> {} {} (provider=deterministic)",
+        "Re-moderado sin IA message_id='{}' -> {} {} (provider=" + DETERMINISTIC + ")",
         LogSafe.value(item.messageId()), saved.getDecision(), saved.getSeverity());
   }
 
@@ -303,25 +389,20 @@ public class ModerationRemoderationWorker {
    * llm.moderation.queue.failed, venga de donde venga.
    * @param item trabajo que nadie va a resolver */
   private void expireForTeacher(RemoderationWorkItem item) {
-    transactions.executeWithoutResult(
-        status -> {
-          queue.markFailed(item.id());
-          expiredNotifier.notifyExpired(item.messageId());
-        });
-    failedCounter.increment();
+    expireForTeacher(item, "RETRIES_EXHAUSTED");
   }
 
-  /** Determina si el curso opera en modo sin IA.
-   * @param courseId identificador de la cohorte
-   * @return {@code true} si la cohorte opera en modo sin IA */
-  private boolean isCourseWithoutAi(String courseId) {
-    if (guard == null || courseId == null || courseId.isBlank()) {
-      return false;
-    }
-    try {
-      return !guard.allows(UUID.fromString(courseId.trim()));
-    } catch (IllegalArgumentException e) {
-      return false;
+  private void expireForTeacher(RemoderationWorkItem item, String diagnostic) {
+    Boolean expired = transactions.execute(status -> {
+      if (!owns(item)) {
+        return false;
+      }
+      queue.markFailed(item.id());
+      expiredNotifier.notifyExpired(item.messageId(), diagnostic);
+      return true;
+    });
+    if (Boolean.TRUE.equals(expired)) {
+      failedCounter.increment();
     }
   }
 
@@ -330,6 +411,9 @@ public class ModerationRemoderationWorker {
    * @param finalDecision veredicto final
    * @return la decisión guardada */
   private ModerationDecision resolve(RemoderationWorkItem item, ModerationDecision finalDecision) {
+    if (!owns(item)) {
+      throw new IllegalStateException("Moderation claim is no longer owned");
+    }
     ModerationDecision saved =
         decisionRepository.insertSuperseding(
             item.messageId(), finalDecision, item.courseId(), null, null);
@@ -342,7 +426,7 @@ public class ModerationRemoderationWorker {
               ModerationSeverity.toWire(saved.getSeverity()),
               saved.getCategory(),
               saved.getIncidentId(),
-              null));
+              null).withDiagnostic(saved.getDegradationReason()));
     }
     queue.markDone(item.id());
     return saved;
@@ -354,11 +438,15 @@ public class ModerationRemoderationWorker {
    * @param item trabajo sin proveedor disponible */
   private void handleFailure(RemoderationWorkItem item) {
     try {
-      if (item.attempts() + 1 >= settings.maxAttempts()) {
+      if ((item.claim().token() == null ? item.attempts() + 1 : item.attempts()) >= settings.maxAttempts()) {
         exhausted(item);
       } else {
-        long delay = backoffMillis(item.attempts());
-        queue.scheduleRetry(item.id(), delay);
+        long delay = backoffMillis(item.claim().token() == null ? item.attempts() : Math.max(0, item.attempts() - 1));
+        transactions.executeWithoutResult(status -> {
+          if (owns(item)) {
+            queue.scheduleRetry(item.id(), delay);
+          }
+        });
         LOG.warn(
             "Re-moderación difiere reintento para message_id='{}' (intento {}, en {} ms)",
             LogSafe.value(item.messageId()), item.attempts() + 1, delay);
@@ -382,8 +470,11 @@ public class ModerationRemoderationWorker {
     FallbackVerdict verdict = fallback.evaluate(item.candidate());
     if (verdict == FallbackVerdict.SELF_HARM) {
       expireAfterRetries(item);
+    } else if (verdict == FallbackVerdict.THREAT || verdict == FallbackVerdict.HATE
+        || verdict == FallbackVerdict.INSULT) {
+      resolveDeterministically(item, verdict, "RETRIES_EXHAUSTED");
     } else {
-      resolveDeterministically(item, verdict, true);
+      expireAfterRetries(item);
     }
   }
 

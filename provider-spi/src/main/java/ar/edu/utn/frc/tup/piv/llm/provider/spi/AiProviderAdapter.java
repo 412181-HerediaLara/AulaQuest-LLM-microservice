@@ -30,6 +30,17 @@ public interface AiProviderAdapter {
    * @return respuesta completa del proveedor */
   ProviderReply invoke(ProviderCredentialMaterial credential, ProviderInvocation invocation);
 
+  /** Por defecto ignora el formato y delega en la invocación sin esquema; solo
+   * los adapters que lo soportan lo sobrescriben.
+   * @param credential credencial a usar
+   * @param invocation parámetros de la invocación
+   * @param format esquema que debe respetar la salida, o {@code null}
+   * @return respuesta completa del proveedor */
+  default ProviderReply invoke(
+      ProviderCredentialMaterial credential, ProviderInvocation invocation, ResponseFormat format) {
+    return invoke(credential, invocation);
+  }
+
   /** Por defecto delega en {@link #invoke} y entrega el texto completo como un
    * único delta, para proveedores sin streaming real.
    * @param credential credencial a usar

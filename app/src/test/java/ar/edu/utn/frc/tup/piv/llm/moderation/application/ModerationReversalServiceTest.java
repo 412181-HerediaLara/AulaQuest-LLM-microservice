@@ -52,6 +52,15 @@ class ModerationReversalServiceTest {
   }
 
   @Test
+  void anotherMessagesDecisionCannotIncrementFalsePositives() {
+    UUID id = UUID.randomUUID();
+    when(decisions.findByDecisionId(id))
+        .thenReturn(Optional.of(decision(ModerationDecisionEnum.BLOCK, "llama-guard", "ALTA")));
+    assertThat(service.record("another-message", id)).isEqualTo(ModerationReversalService.Outcome.MESSAGE_MISMATCH);
+    assertThat(count("llama-guard", "HIGH")).isZero();
+  }
+
+  @Test
   void blockIsCountedByProviderAndWireSeverity() {
     UUID id = UUID.randomUUID();
     when(decisions.findByDecisionId(id))

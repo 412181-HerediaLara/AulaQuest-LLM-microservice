@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 9.13.0
+  version: 9.16.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -87,6 +87,7 @@ channels:
       moderationDecisionExpired: { $ref: '#/components/messages/ModerationDecisionExpired' }
       materialIndexingFailed: { $ref: '#/components/messages/MaterialIndexingFailed' }
       agentMentionResolved: { $ref: '#/components/messages/AgentMentionResolved' }
+      parameterCatalogDeclared: { $ref: '#/components/messages/ParameterCatalogDeclared' }
   courses.events:
     address: courses.events
     x-topic-status: available
@@ -128,9 +129,15 @@ channels:
   administration.events:
     address: administration.events
     x-topic-status: available
-    description: "Dominio Administración (Tema 12). Consumido por llm-service (propuesto): cambio de modelo."
+    description: >
+      Dominio Administración (Tema 12). Consumido por llm-service: los valores de los parámetros `t07.*` que
+      Backoffice fija (PARAMETER_DEFINITION_CREATED y GLOBAL_CONFIGURATION_CHANGED), con el grupo propio
+      `tema-07-llm-service-parameter-group`. Filtra por event_type, ignora el resto y las claves que no declaró, y
+      descarta con aviso un mensaje roto sin frenar la partición. Propuesto: cambio de modelo (MODEL_CHANGED).
     messages:
       modelChanged: { $ref: '#/components/messages/ModelChanged' }
+      parameterDefinitionCreated: { $ref: '#/components/messages/ParameterValueEvent' }
+      globalConfigurationChanged: { $ref: '#/components/messages/ParameterValueEvent' }
 operations:
   consumeAttemptClosed:
     action: receive
@@ -300,8 +307,30 @@ operations:
     channel: { $ref: '#/channels/llm.events' }
     x-implementation-status: implemented
     x-message-key: material_id
+  publishParameterCatalogDeclared:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: implemented
+    x-message-key: T07_LLM
+    description: >
+      En cada arranque (con Kafka habilitado) encola por el outbox el catálogo completo de parámetros `t07.*`
+      que Backoffice puede gestionar. Si no puede encolar, avisa y reintenta en el próximo arranque.
+  consumeParameterDefinitionCreated:
+    action: receive
+    channel: { $ref: '#/channels/administration.events' }
+    x-implementation-status: implemented
+  consumeGlobalConfigurationChanged:
+    action: receive
+    channel: { $ref: '#/channels/administration.events' }
+    x-implementation-status: implemented
 components:
   messages:
+    ParameterCatalogDeclared:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/ParameterCatalogDeclaredEvent' }
+    ParameterValueEvent:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/ParameterValueChangedEvent' }
     AttemptClosed:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/AttemptClosedEvent' }
@@ -471,6 +500,9 @@ components:
         `conversation_id`, `close_reason` y, en cada turno, `interaction_id`, `position` y `at`. Un turno con
         `outcome` `unavailable` no va al modelo ni se penaliza. Un `transcript` vacío, o con solo turnos
         `unavailable`, cierra el intento con SCORE_NOT_EVALUATED sin llamar al modelo.
+        Un intento de un curso sin IA (`ai_enabled = false` en Cursos) no produce ningún `SCORE_*`, tampoco
+        SCORE_NOT_EVALUATED: llm-service lo confirma sin publicar nada. Si Cursos no informa el modo, el intento
+        espera sin publicar y se evalúa cuando Cursos lo confirme con IA; si lo confirma sin IA, no hay respuesta.
         Límites del piloto acordados y no validados todavía: 200 turnos, 4000 puntos de código por turno, 512 KiB.
       allOf:
         - $ref: '#/components/schemas/EnvelopeEntrante'
@@ -819,6 +851,53 @@ components:
                 course_id: { type: string, format: uuid }
                 reason: { type: string }
                 failed_at: { type: string, format: date-time }
+    ParameterCatalogDeclaredEvent:
+      description: >
+        Snapshot completo de los parámetros que Tema 07 declara; `catalog_version` crece cada vez que cambia
+        la lista. Todas las claves empiezan con `t07.` (nunca PAR-* ni SYS-) y `default_value` es el que usa
+        el código. `readiness`: READY si el código ya lee el valor, PLANNED si solo está declarado.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: PARAMETER_CATALOG_DECLARED }
+            payload:
+              type: object
+              additionalProperties: false
+              required: [catalog_version, parameters]
+              properties:
+                catalog_version: { type: integer, minimum: 1 }
+                parameters:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [key, parameter_type, value_type, default_value, readiness]
+                    properties:
+                      key: { type: string, pattern: '^t07\.' }
+                      parameter_type: { type: string, enum: [SYSTEM, COURSE] }
+                      value_type: { type: string, enum: [INTEGER, DECIMAL, BOOLEAN, STRING, OBJECT, ARRAY] }
+                      default_value: {}
+                      min_value: { type: [integer, 'null'] }
+                      max_value: { type: [integer, 'null'] }
+                      readiness: { type: string, enum: [READY, PLANNED] }
+    ParameterValueChangedEvent:
+      description: >
+        Valor que Backoffice fija para un parámetro. llm-service usa `value` y, si falta, `default_value`;
+        una `version` menor o igual a la guardada no reemplaza el valor. Una clave que no declaró se ignora.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { enum: [PARAMETER_DEFINITION_CREATED, GLOBAL_CONFIGURATION_CHANGED] }
+            payload:
+              type: object
+              required: [param_key, version]
+              properties:
+                param_key: { type: string }
+                value: {}
+                default_value: {}
+                version: { type: integer, minimum: 1 }
     LlmBudgetAlertEvent:
       description: >
         PROPUESTO: alerta de presupuesto de IA por período. Sin publicador todavía; la key del mensaje
@@ -910,6 +989,7 @@ components:
                   description: 'Categoría pública, solo para docente y ADMIN. null con ALLOW; siempre presente con BLOCK.'
                 decision_id: { type: string, format: uuid, description: 'decision_id de la fila final (append-only).' }
                 resolved_at: { type: string, format: date-time }
+                diagnostic_code: { type: string, description: 'Diagnóstico opcional; no reemplaza decision ni requiere cambios del listener.' }
     ModerationDecisionExpiredEvent:
       description: >
         EP-08: nadie pudo resolver un candidato que la API respondió PENDING (agotó los reintentos o superó el TTL de
@@ -927,6 +1007,7 @@ components:
                 message_id: { type: string, description: 'idempotency_key del POST /decisions (es el id del mensaje de chat).' }
                 decision_id: { type: string, format: uuid, description: 'decision_id de la fila PENDING que quedó sin resolver.' }
                 expired_at: { type: string, format: date-time }
+                diagnostic_code: { type: string, description: 'Diagnóstico opcional; no requiere cambios del listener.' }
     ModerationDecisionReversedEvent:
       description: >
         EP-08, lo emite chat (producer `tema-11-chat`) cuando un docente o ADMIN revierte un bloqueo de llm-service
@@ -1066,9 +1147,9 @@ components:
     CourseMaterialPublishedEvent:
       description: >
         Material publicado por Courses (documentos, texto o imágenes). El envelope y el payload de RAG usan
-        snake_case sin aliases. Espeja el contrato bilateral v1.5.0: un FILE (o un evento sin `source_type`)
+        snake_case sin aliases. Espeja el contrato bilateral v1.7.0: un FILE (o un evento sin `source_type`)
         exige objeto, hash, tamaño, tipo y nombre; LINK y VIDEO (implementados) exigen `url` y no llevan
-        campos de archivo.
+        campos de archivo; REPOSITORY (implementado) exige `url` y `repository` con `commit_sha`.
         En una cohorte sin IA el material no se indexa: se publica `chunk_count: 0` y no habrá otro
         resultado para esa versión aunque después se encienda la IA. Si la IA se enciende dentro de las
         24 h que dura la copia en staging, llm-service lo indexa por su cuenta; pasado ese plazo la URL
@@ -1077,6 +1158,7 @@ components:
         FILE: implemented
         LINK: implemented
         VIDEO: implemented
+        REPOSITORY: implemented
       allOf:
         - $ref: '#/components/schemas/EnvelopeEntrante'
         - type: object
@@ -1090,10 +1172,16 @@ components:
                     properties: { source_type: { const: FILE } }
                   then:
                     required: [object, content_hash, size_bytes, media_type, file_name]
+                    not:
+                      anyOf:
+                        - required: [repository]
                 - if:
                     not: { required: [source_type] }
                   then:
                     required: [object, content_hash, size_bytes, media_type, file_name]
+                    not:
+                      anyOf:
+                        - required: [repository]
                 - if:
                     required: [source_type]
                     properties: { source_type: { enum: [LINK, VIDEO] } }
@@ -1106,6 +1194,7 @@ components:
                         - required: [size_bytes]
                         - required: [media_type]
                         - required: [file_name]
+                        - required: [repository]
                 # IMP-09: VIDEO solo admite un link de YouTube; el resto se rechaza
                 # temprano en el consumidor.
                 - if:
@@ -1116,26 +1205,53 @@ components:
                       url:
                         type: string
                         pattern: '^https?://([A-Za-z0-9-]+\.)*(youtube\.com|youtu\.be)([:/?#].*)?$'
+                - if:
+                    required: [source_type]
+                    properties: { source_type: { const: REPOSITORY } }
+                  then:
+                    required: [url, repository]
+                    properties:
+                      url:
+                        type: string
+                        pattern: '^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(/.*)?$'
+                    not:
+                      anyOf:
+                        - required: [object]
+                        - required: [content_hash]
+                        - required: [size_bytes]
+                        - required: [media_type]
+                        - required: [file_name]
               properties:
                 material_id: { type: string, format: uuid }
-                version: { type: integer, minimum: 1 }
+                version:
+                  type: integer
+                  minimum: 1
+                  description: >
+                    Para FILE, LINK y VIDEO, en esta etapa siempre 1. Para REPOSITORY es monotónica:
+                    1 en el alta y n+1 al refrescar a un commit nuevo.
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  description: "Nombre legible del material para la cita; opcional."
                 source_type:
                   type: string
-                  enum: [FILE, LINK, VIDEO]
+                  enum: [FILE, LINK, VIDEO, REPOSITORY]
                   default: FILE
                   description: >
-                    Opcional, FILE por defecto. FILE, LINK (página web) y VIDEO (transcripción de un
-                    link de YouTube) están implementados. Los flags `llm.rag.sources.link-enabled` y
-                    `llm.rag.sources.video-enabled` están en `true` por defecto; ponerlos en `false`
-                    manda LINK/VIDEO a dead-letter.
+                    Opcional, FILE por defecto. FILE, LINK (página web), VIDEO (transcripción de un
+                    link de YouTube) y REPOSITORY (repositorio público de GitHub) están implementados.
+                    Los flags `llm.rag.sources.link-enabled`, `llm.rag.sources.video-enabled` y
+                    `llm.rag.sources.repository-enabled` habilitan cada origen externo.
                 object: { $ref: '#/components/schemas/CourseMaterialObject' }
                 content_hash: { $ref: '#/components/schemas/CourseMaterialContentHash' }
-                size_bytes: { type: integer, minimum: 1, maximum: 20971520, description: "Solo FILE. Tope efectivo 20 MB; no aplica a LINK ni VIDEO." }
+                size_bytes: { type: integer, minimum: 1, maximum: 20971520, description: "Solo FILE. Tope efectivo 20 MB; no aplica a LINK, VIDEO ni REPOSITORY." }
                 media_type:
                   type: string
                   description: >
-                    Solo FILE. Tipo MIME declarado; LINK y VIDEO no lo declaran (el tipo de extracción lo
-                    decide `source_type`).
+                    Solo FILE. Tipo MIME declarado; LINK, VIDEO y REPOSITORY no lo declaran (el tipo de
+                    extracción lo decide `source_type`). CSV, TXT, Markdown y HTML no tienen firma
+                    binaria: su integridad la da `content_hash`.
                   enum:
                     - application/pdf
                     - application/msword
@@ -1146,15 +1262,40 @@ components:
                     - application/vnd.openxmlformats-officedocument.presentationml.presentation
                     - text/csv
                     - text/plain
+                    - text/markdown
+                    - text/html
                     - image/png
                     - image/jpeg
                     - image/webp
+                repository:
+                  type: object
+                  description: >
+                    Solo REPOSITORY. Referencia estructurada al repositorio público de GitHub; `url`
+                    es la URL canónica. `url` y `repository` deben coincidir en owner, repo y path.
+                  required: [provider, owner, repo, ref, commit_sha]
+                  properties:
+                    provider: {type: string, enum: [GITHUB]}
+                    owner: {type: string, pattern: '^[A-Za-z0-9_.-]+$'}
+                    repo: {type: string, pattern: '^[A-Za-z0-9_.-]+$'}
+                    ref:
+                      type: string
+                      description: "Rama, tag o SHA solicitado; informativa: se indexa `commit_sha`."
+                    commit_sha:
+                      type: string
+                      pattern: '^[0-9a-fA-F]{40}$'
+                      description: >
+                        Commit inmutable resuelto por Cursos. Obligatorio; llm-service no re-resuelve
+                        `ref`. Si `url` trae un SHA, debe coincidir.
+                    path: {type: string, description: "Subdirectorio; vacío o ausente = raíz."}
+                    license:
+                      type: string
+                      description: "Licencia SPDX opcional; si falta se usa la de la API de GitHub. La ausencia no bloquea."
                 url:
                   type: string
                   format: uri
                   pattern: '^https?://'
                   maxLength: 2048
-                  description: "LINK: página web a extraer. VIDEO: página del video en YouTube (host youtube.com o youtu.be; otro host se rechaza temprano). Absoluta, http/https y de destino público. No se registra en logs."
+                  description: "LINK: página web a extraer. VIDEO: página del video en YouTube (host youtube.com o youtu.be; otro host se rechaza temprano). REPOSITORY: URL canónica de GitHub en el commit. LINK con host github.com se rechaza: usar REPOSITORY. No se registra en logs."
                 transcript_url:
                   type: string
                   format: uri
@@ -1164,8 +1305,14 @@ components:
                   x-status: proposed
                 file_name: { type: string, pattern: '^[^/\\]+$', description: "Solo FILE. Nombre para mostrar; sin separadores de ruta." }
                 course_cohort_id: { type: string, format: uuid }
-                unit: { type: string, description: "Sección opcional del material." }
-                topic: { type: string, description: "Tema opcional del material." }
+                unit:
+                  type: string
+                  deprecated: true
+                  description: "Aceptado por compatibilidad; no se aplica al RAG."
+                topic:
+                  type: string
+                  deprecated: true
+                  description: "Aceptado por compatibilidad; no se aplica al RAG."
                 language: { type: string, pattern: '^[a-z]{2}$', default: es }
                 ownership: { $ref: '#/components/schemas/CourseMaterialOwnership' }
                 published_at: { type: string, format: date-time, pattern: 'Z$' }
@@ -1228,6 +1375,30 @@ components:
 
 # Historial de versiones
 
+# - **v9.16.0 (2026-10-25):** se espeja el contrato bilateral v1.7.0. `CourseMaterialPublishedEvent`
+#   suma `text/html` al enum de MIME para un `.html`/`.htm` publicado como FILE, con el mismo tope de
+#   20 MB y sin firma binaria (la integridad la da `content_hash`). Sin campos nuevos ni cambios en
+#   canales, keys, envelope o en el enum de `failure_reason`. Aditivo y compatible hacia atrás.
+#   Se renumera a 9.16.0 porque 9.15.0 quedó ocupado por el cambio del evaluador sin IA.
+# - **v9.15.0 (2026-10-24):** un intento de un curso sin IA (`ai_enabled = false`) ya no produce ningún
+#   `SCORE_*`. **Cambia lo que recibe Motor:** antes, un intento sin IA y sin chat publicaba
+#   `SCORE_NOT_EVALUATED NO_CHAT` y Motor lo cerraba enseguida; ahora no recibe ningún evento y lo cierra en
+#   neutro al vencer el plazo del práctico (24 h por defecto). Sin dato de Cursos, el intento espera sin
+#   publicar nada. No cambian canales, keys, envelope ni payloads.
+# - **v9.14.0 (2026-10-24):** catálogo de parámetros dinámicos (#275). llm-service publica
+#   `PARAMETER_CATALOG_DECLARED` en `llm.events` (key `T07_LLM`, producer `tema-07-llm-service`) en cada
+#   arranque, con `catalog_version` y la lista completa de claves `t07.*`; y consume
+#   `PARAMETER_DEFINITION_CREATED` y `GLOBAL_CONFIGURATION_CHANGED` de `administration.events` con el grupo
+#   `tema-07-llm-service-parameter-group`. Los topics se configuran con `llm.parameters.events-topic` y
+#   `llm.parameters.administration-topic`. La forma del payload de la declaración es propuesta a Backoffice;
+#   las claves iniciales están declaradas PLANNED hasta que el código lea el valor publicado. Aditivo: no
+#   toca eventos existentes ni el envelope. `MODEL_CHANGED` sigue propuesto.
+# - **v9.13.0 (2026-10-24):** se espeja el contrato bilateral v1.6.0. `CourseMaterialPublishedEvent`
+#   suma `source_type = REPOSITORY` con `url` canónica de GitHub y objeto `repository`
+#   (`provider`, `owner`, `repo`, `ref`, `commit_sha` obligatorio, `path`, `license`); agrega `title`
+#   opcional y `text/markdown` al enum de MIME; `version` es monotónica solo para REPOSITORY; `unit` y
+#   `topic` quedan deprecados y no se aplican al RAG. Sin cambios en canales, keys, envelope ni en el
+#   enum de `failure_reason`. Compatible hacia atrás.
 # - **v9.11.1 (2026-10-23):** corrección del contrato de la v9.11.0: se acotan `context_id` y
 #   `message_id` a 128 caracteres y `sender_role` a 32 (los anchos de `agent_mentions`), y
 #   `recent_messages` debe ser un array. Un payload fuera de tope va a `event_dead_letter` en vez

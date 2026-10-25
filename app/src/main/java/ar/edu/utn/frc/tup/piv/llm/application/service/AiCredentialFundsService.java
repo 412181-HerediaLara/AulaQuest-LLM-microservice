@@ -86,6 +86,23 @@ public class AiCredentialFundsService {
         .toList();
   }
 
+  /** Las keys personales de un docente con lo que gastaron en el período, en
+   * todos los cursos donde las usó. Solo lo ve su dueño.
+   * @param owner docente
+   * @param filter período del gasto y si cuenta el consumo de cursos sin IA
+   * @return cada key personal activa del docente con su saldo y su gasto */
+  public List<KeySpend> ownerCredentialsInPeriod(UUID owner, ConsumptionFilter filter) {
+    List<CredentialBalance> balances = balances(KeyAccess.owner(owner), filter.includeNonAi());
+    if (balances.isEmpty()) {
+      return List.of();
+    }
+    List<UUID> ids = balances.stream().map(CredentialBalance::credentialId).toList();
+    Map<UUID, BigDecimal> spent = queries.spentInPeriod(filter, ids).byCredential();
+    return balances.stream()
+        .map(balance -> new KeySpend(balance, spent.getOrDefault(balance.credentialId(), zero())))
+        .toList();
+  }
+
   /** @param access keys que se pueden ver
    * @param includeNonAi si cuenta el consumo de cursos sin IA
    * @return el saldo de cada key activa que permite el acceso */

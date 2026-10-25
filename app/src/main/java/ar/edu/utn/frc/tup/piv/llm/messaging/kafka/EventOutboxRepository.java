@@ -30,7 +30,7 @@ public class EventOutboxRepository {
   public static final String MATERIAL_INDEXING_FAILED = "MATERIAL_INDEXING_FAILED";
 
   /** Organización de un curso para las filas del outbox, con la misma regla que
-   * el trigger {@code llm.fill_organization_id} de V190 para las tablas por
+   * el trigger {@code llm.fill_organization_id} de V194 para las tablas por
    * curso: el dueño registrado en {@code llm.course_organizations} o, si el
    * curso nunca se registró, TUP. Recibe el id del curso como único parámetro
    * y no debe usarse con un curso nulo (evento de plataforma). */

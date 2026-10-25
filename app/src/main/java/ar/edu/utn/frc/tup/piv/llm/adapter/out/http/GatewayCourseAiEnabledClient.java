@@ -96,7 +96,7 @@ public class GatewayCourseAiEnabledClient
       RestClient.Builder builder,
       @Value("${llm.courses.base-url}") String gatewayBaseUrl,
       CourseServiceBearerToken serviceTokenParam,
-      @Value("${llm.courses.ai-enabled-cache-ttl-seconds:60}") long ttlSeconds,
+      @Value("${llm.courses.ai-enabled-cache-ttl-seconds:10}") long ttlSeconds,
       @Value("${llm.courses.ai-enabled-timeout-ms:1500}") long timeoutMs,
       Clock clockParam) {
     this(builder, gatewayBaseUrl, serviceTokenParam, ttlSeconds, timeoutMs,
@@ -120,7 +120,7 @@ public class GatewayCourseAiEnabledClient
       RestClient.Builder builder,
       @Value("${llm.courses.base-url}") String gatewayBaseUrl,
       CourseServiceBearerToken serviceTokenParam,
-      @Value("${llm.courses.ai-enabled-cache-ttl-seconds:60}") long ttlSeconds,
+      @Value("${llm.courses.ai-enabled-cache-ttl-seconds:10}") long ttlSeconds,
       @Value("${llm.courses.ai-enabled-timeout-ms:1500}") long timeoutMs,
       @Value("${llm.courses.calibration-permission-cache-ttl-seconds:3}")
           long calibrationTtlSeconds,

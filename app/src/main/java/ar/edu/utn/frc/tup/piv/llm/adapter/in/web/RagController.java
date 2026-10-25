@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagDocumentViewResponse
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagIngestionJobResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.RagGatewayAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionAuditPort;
@@ -41,7 +42,9 @@ import org.springframework.web.multipart.MultipartFile;
 
 /** `/api/llm/rag/**` — `docs/contracts/llm-service-v1.openapi.yaml` (EP-09).
  * Reusa {@link RagGatewayAuthorization}: scope M2M propio, distinto del tutor
- * (EP-05). Portado de `demoLLMSpringAi/.../controller/RagController.java`. */
+ * (EP-05). La gestión de material también acepta al docente con su sesión del
+ * Gateway (T12); el chat sigue siendo solo M2M. Portado de
+ * `demoLLMSpringAi/.../controller/RagController.java`. */
 @RestController
 @RequestMapping("${app.api.private-path}/rag")
 public class RagController {
@@ -61,7 +64,7 @@ public class RagController {
   /** Resuelve la respuesta del chat contra la base documental RAG. */
   private final RagChatService chatService;
 
-  /** Resuelve la identidad del llamador para el scope M2M propio de RAG. */
+  /** Resuelve la identidad del llamador: docente humano o scope M2M propio de RAG. */
   private final RagGatewayAuthorization authorization;
 
   /** Verifica que el llamador sea docente del curso propietario. */
@@ -113,7 +116,7 @@ public class RagController {
   @GetMapping("/documents")
   public List<RagDocumentViewResponse> listDocuments(
       @RequestParam(COURSE_COHORT_ID_PARAM) UUID courseCohortId) {
-    CallerIdentity actor = authorization.require();
+    CallerIdentity actor = authorization.requireMaterialManager();
     courseAuthorization.requireCourseTeacher(courseCohortId, actor);
     List<RagDocument> documents = ingestion.list(courseCohortId);
     Map<UUID, Integer> pending = pending(documents.stream().map(RagDocument::id).toList());
@@ -135,7 +138,7 @@ public class RagController {
       @RequestParam("file") MultipartFile file,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey)
       throws IOException {
-    CallerIdentity actor = authorization.require();
+    CallerIdentity actor = authorization.requireMaterialManager();
     courseAuthorization.requireCourseMutation(courseCohortId, actor);
     // Corta por tamaño antes de materializar el archivo en memoria (#669).
     ingestion.validateDeclaredUploadSize(file.getSize(), file.getOriginalFilename());
@@ -159,7 +162,7 @@ public class RagController {
       @RequestParam(COURSE_COHORT_ID_PARAM) UUID courseCohortId,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey)
       throws IOException {
-    CallerIdentity actor = authorization.require();
+    CallerIdentity actor = authorization.requireMaterialManager();
     courseAuthorization.requireCourseMutation(courseCohortId, actor);
     RagDocument document = ingestion.uploadSample(courseCohortId, idempotencyKey, actor);
     return ResponseEntity.status(HttpStatus.CREATED).body(RagDocumentResponse.from(document));
@@ -173,7 +176,7 @@ public class RagController {
   @DeleteMapping("/documents/{id}")
   public ResponseEntity<Void> deleteDocument(
       @PathVariable UUID id) {
-    CallerIdentity actor = authorization.require();
+    CallerIdentity actor = authorization.requireMaterialManager();
     UUID courseCohortId =
         ingestion
             .get(id)
@@ -197,7 +200,7 @@ public class RagController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_RAG_READ)
   @GetMapping("/documents/{id}/quality-report")
   public ResponseEntity<QualityReportResponse> getQualityReport(@PathVariable UUID id) {
-    CallerIdentity actor = authorization.require();
+    CallerIdentity actor = authorization.requireMaterialManager();
     RagDocument doc =
         ingestion
             .get(id)
@@ -222,7 +225,7 @@ public class RagController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_RAG_WRITE)
   @PostMapping("/documents/{id}/activate")
   public ResponseEntity<RagDocumentViewResponse> activateDocument(@PathVariable UUID id) {
-    CallerIdentity actor = authorization.require();
+    CallerIdentity actor = authorization.requireMaterialManager();
     RagDocument doc =
         ingestion
             .get(id)
@@ -242,7 +245,7 @@ public class RagController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_RAG_READ)
   @GetMapping("/documents/{id}/chunks")
   public List<DocumentChunkResponse> chunks(@PathVariable UUID id) {
-    CallerIdentity actor = authorization.require();
+    CallerIdentity actor = authorization.requireMaterialManager();
     authorizeDocument(id, actor);
     return ingestion.getChunks(id).stream().map(DocumentChunkResponse::from).toList();
   }
@@ -253,7 +256,7 @@ public class RagController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_RAG_READ)
   @GetMapping("/documents/{id}/images")
   public List<ImageDetectionResponse> images(@PathVariable UUID id) {
-    CallerIdentity actor = authorization.require();
+    CallerIdentity actor = authorization.requireMaterialManager();
     authorizeDocument(id, actor);
     byte[] bytes = resolvePdfBytesOrThrow(id);
     return ingestion.detectImages(bytes).stream().map(ImageDetectionResponse::from).toList();
@@ -267,7 +270,7 @@ public class RagController {
   @PostMapping("/documents/{id}/images/{imageIndex}/decode")
   public DiagramDecodeResponse decodeImage(
       @PathVariable UUID id, @PathVariable int imageIndex) {
-    CallerIdentity actor = authorization.require();
+    CallerIdentity actor = authorization.requireMaterialManager();
     authorizeDocument(id, actor);
     byte[] bytes = resolvePdfBytesOrThrow(id);
     return DiagramDecodeResponse.from(ingestion.decodeImage(bytes, imageIndex));
@@ -283,7 +286,7 @@ public class RagController {
   public ResponseEntity<Void> indexDiagram(
       @PathVariable UUID id,
       @RequestBody DiagramDecodeRequest result) {
-    CallerIdentity actor = authorization.require();
+    CallerIdentity actor = authorization.requireMaterialManager();
     authorizeDocumentMutation(id, actor);
     ingestion.indexDiagram(id, result.toDomain());
     return ResponseEntity.status(HttpStatus.CREATED).build();
@@ -298,6 +301,10 @@ public class RagController {
   public RagChatResponse chat(
       @RequestBody ChatRequest body,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
+    if (body.learnerId() == null) {
+      throw CatalogCodes.unprocessable(
+          "learner_id es obligatorio", "learner_id", CatalogCodes.VALIDATION_REQUIRED, Map.of());
+    }
     var actor = authorization.require();
     if (courseAuthorization.requireRagParticipant(body.courseCohortId(), body.learnerId(), actor)) {
       actor = authorization.requireLearner(body.learnerId());
@@ -319,7 +326,7 @@ public class RagController {
   @GetMapping("/jobs")
   public List<RagIngestionJobResponse> listJobs(
       @RequestParam(COURSE_COHORT_ID_PARAM) UUID courseCohortId) {
-    CallerIdentity actor = authorization.require();
+    CallerIdentity actor = authorization.requireMaterialManager();
     courseAuthorization.requireCourseTeacher(courseCohortId, actor);
     return jobs.findByCourseCohortId(courseCohortId).stream()
         .map(RagIngestionJobResponse::from)
@@ -333,7 +340,7 @@ public class RagController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_RAG_WRITE)
   @PostMapping("/jobs/{id}/retry")
   public ResponseEntity<RagIngestionJobResponse> retryJob(@PathVariable UUID id) {
-    CallerIdentity actor = authorization.require();
+    CallerIdentity actor = authorization.requireMaterialManager();
     RagIngestionJob job =
         jobs.findById(id)
             .orElseThrow(

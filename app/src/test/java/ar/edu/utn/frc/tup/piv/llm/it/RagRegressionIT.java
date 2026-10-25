@@ -122,7 +122,7 @@ class RagRegressionIT extends AbstractIntegrationIT {
   }
 
   private void modelAnswers(String text) {
-    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), any()))
+    when(models.invokeTutorWithActor(anyString(), anyString(), any(), any(), any()))
         .thenReturn(new ModelInvocationResult(text, "fake", "fake-tutor"));
   }
 
@@ -130,7 +130,7 @@ class RagRegressionIT extends AbstractIntegrationIT {
   private String promptSentToTheModel() {
     ArgumentCaptor<String> system = ArgumentCaptor.forClass(String.class);
     ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
-    verify(models).invokeWithActor(eq(ModelFunction.TUTOR), system.capture(), user.capture(), any(), any());
+    verify(models).invokeTutorWithActor(system.capture(), user.capture(), any(), any(), any());
     return system.getValue() + "\n" + user.getValue();
   }
 

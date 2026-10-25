@@ -71,8 +71,6 @@ public class ModerationPolicyPreviewService {
           "No hay un proveedor que decida y se pueda examinar");
     }
     List<CorpusCase> cases = golden.cases(record.corpus().goldenVersion());
-    ExamResult.Pairing pairing = new ExamResult.Pairing(record.examHash(),
-        record.corpus().goldenVersion());
     SeverityClassifier policy = record.policy().toClassifier();
     List<PolicyPreview.ProviderExam> exams = new ArrayList<>();
     Map<String, Object> missing = new HashMap<>();
@@ -82,7 +80,8 @@ public class ModerationPolicyPreviewService {
       Optional<Map<String, ClassificationResult>> answers = answersOf(cases, config);
       if (answers.isPresent()) {
         exams.add(new PolicyPreview.ProviderExam(decides,
-            PolicyExam.run(policy, config.provider(), pairing, cases, answers.get())));
+            PolicyExam.run(policy, config.provider(), new ExamResult.Pairing(record.examHash(),
+                record.corpus().goldenVersion(), classifierFingerprint(config)), cases, answers.get())));
       } else if (decides) {
         missing.put(config.provider(), cases.size() - found(cases, config));
       }
@@ -99,6 +98,10 @@ public class ModerationPolicyPreviewService {
     return new PolicyPreview(version, record.corpus().goldenVersion(), active.orElse(null), diff,
         exams, exams.stream().filter(PolicyPreview.ProviderExam::decides)
             .allMatch(one -> one.exam().meetsTarget()));
+  }
+
+  static String classifierFingerprint(ProviderConfig config) {
+    return config.identityFingerprint();
   }
 
   // Las respuestas por referencia de caso, o vacío si falta alguna.

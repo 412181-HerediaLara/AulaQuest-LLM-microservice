@@ -242,6 +242,11 @@ class DocumentUploadValidatorTest {
         .doesNotThrowAnyException();
     assertThatCode(() -> validator.validateDocumentSignature(new byte[] {0, 1}, "Text/Plain"))
         .doesNotThrowAnyException();
+    assertThatCode(
+            () -> validator.validateDocumentSignature(
+                "<html><body><p>texto</p></body></html>".getBytes(StandardCharsets.UTF_8),
+                SupportedMediaTypes.HTML))
+        .doesNotThrowAnyException();
   }
 
   @Test

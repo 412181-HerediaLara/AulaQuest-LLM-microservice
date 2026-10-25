@@ -25,6 +25,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.LexicalSearchPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
@@ -35,6 +36,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicyPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.MessageRepository;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -136,7 +140,45 @@ class RagChatFallbackTest {
     assertThat(response.respuesta()).contains("evidencia léxica uno");
     assertThat(response.fuentes()).hasSize(2);
     verify(models, never())
+        .invokeTutorWithActor(anyString(), anyString(), any(), any(), nullable(CallerIdentity.class));
+  }
+
+  @Test
+  void providerFailureFallsBackToLexicalExtractiveAnswer() {
+    // Una caída del proveedor (incluido onnx-local) no puede devolver 503:
+    // degrada por el camino léxico como un timeout.
+    when(embeddings.embed(anyString(), any()))
+        .thenThrow(
+            new ProviderException(
+                "PROVIDER_INVOCATION_FAILED",
+                "safe",
+                null,
+                ProviderFailure.of(ProviderFailureCategory.PROVIDER_FAILURE)));
+    when(lexicalSearch.searchTopK(any(), anyList(), anyString(), anyInt()))
+        .thenReturn(List.of(chunk("evidencia léxica uno", 0.80), chunk("evidencia léxica dos", 0.60)));
+
+    var response = ask("¿cómo se balancea un árbol AVL?");
+
+    assertThat(response.estado()).isEqualTo("OK");
+    assertThat(response.tokensGastados()).isZero();
+    assertThat(response.respuesta()).contains("evidencia léxica uno");
+    assertThat(response.fuentes()).hasSize(2);
+    verify(models, never())
         .invokeWithActor(any(), anyString(), anyString(), any(), nullable(CallerIdentity.class));
+  }
+
+  @Test
+  void anOpenBreakerOnEmbeddingsFallsBackToLexical() {
+    when(embeddings.embed(anyString(), any()))
+        .thenThrow(new ProviderUnavailableException("circuit breaker abierto"));
+    when(lexicalSearch.searchTopK(any(), anyList(), anyString(), anyInt()))
+        .thenReturn(List.of(chunk("evidencia léxica uno", 0.80), chunk("evidencia léxica dos", 0.60)));
+
+    var response = ask("¿cómo se balancea un árbol AVL?");
+
+    assertThat(response.estado()).isEqualTo("OK");
+    assertThat(response.tokensGastados()).isZero();
+    assertThat(response.respuesta()).contains("evidencia léxica uno");
   }
 
   @Test
@@ -145,7 +187,7 @@ class RagChatFallbackTest {
         .thenReturn(new EmbeddingResult(new float[4], "fake", "m"));
     when(vectorStore.searchTopK(any(), anyList(), any(), anyInt()))
         .thenReturn(List.of(chunk("evidencia vectorial uno", 0.90), chunk("evidencia vectorial dos", 0.80)));
-    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), any()))
+    when(models.invokeTutorWithActor(anyString(), anyString(), any(), any(), any()))
         .thenThrow(new ModelTimeoutException("t"));
 
     var response = ask("¿cómo se rota un AVL?");

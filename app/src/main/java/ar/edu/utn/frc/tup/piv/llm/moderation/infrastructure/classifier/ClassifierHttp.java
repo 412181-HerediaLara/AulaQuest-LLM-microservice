@@ -16,7 +16,7 @@ import org.springframework.web.client.RestClientResponseException;
 /** HTTP común de los adapters de clasificadores. La API key sale de la
  * configuración y nunca se loguea: un fallo registra proveedor, latencia y
  * status, sin key, sin texto y sin cuerpo de respuesta. */
-final class ClassifierHttp {
+public final class ClassifierHttp {
 
   /** Logger de la clase. */
   private static final Logger LOG = LoggerFactory.getLogger(ClassifierHttp.class);
@@ -25,7 +25,24 @@ final class ClassifierHttp {
   /** Nanosegundos por milisegundo. */
   private static final long NANOS_PER_MILLI = 1_000_000L;
 
+  /** Actual destination captured by the assignment adapter. */
+  private static final ThreadLocal<Target> TARGET = new ThreadLocal<>();
+
   private ClassifierHttp() { }
+
+  static <T> T withTarget(Target target, Supplier<T> body) {
+    Target previous = TARGET.get();
+    TARGET.set(target);
+    try {
+      return body.get();
+    } finally {
+      if (previous == null) {
+        TARGET.remove();
+      } else {
+        TARGET.set(previous);
+      }
+    }
+  }
 
   /** @param baseUrl URL base del proveedor
    * @param apiKey API key (vacía: sin Authorization)
@@ -53,11 +70,11 @@ final class ClassifierHttp {
    * @param request llamada HTTP
    * @param <T> tipo de la respuesta
    * @return respuesta del proveedor */
-  static <T> T call(String provider, String model, Supplier<T> request) {
+  public static <T> T call(String provider, String model, Supplier<T> request) {
     ProviderDispatchScope.mark(ProviderDispatchScope.Stage.PREPARING);
     var session = GatewayPhysicalScope.currentAttempt();
     if (session != null) {
-      session.prepare(new Target(provider, model, null));
+      session.prepare(TARGET.get() == null ? new Target(provider, model, null) : TARGET.get());
     }
     long start = System.nanoTime();
     ProviderDispatchScope.mark(ProviderDispatchScope.Stage.ENTERED);
@@ -81,7 +98,7 @@ final class ClassifierHttp {
   /** Guarda uso antes del parser sin fabricar contadores ausentes.
    * @param input entrada conocida
    * @param output salida conocida */
-  static void usage(Integer input, Integer output) {
+  public static void usage(Integer input, Integer output) {
     var session = GatewayPhysicalScope.currentAttempt();
     if (session != null) {
       session.reported(input, output);
@@ -92,7 +109,7 @@ final class ClassifierHttp {
    * @param parser parser funcional vigente
    * @param <T> resultado
    * @return veredicto */
-  static <T> T parsed(Supplier<T> parser) {
+  public static <T> T parsed(Supplier<T> parser) {
     try {
       return parser.get();
     } catch (RuntimeException failure) {

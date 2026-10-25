@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureNormalizer;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ResponseFormat;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.data.embedding.Embedding;
@@ -55,10 +56,10 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
   private static final String API_KEY_HEADER = "x-goog-api-key";
   /** URL base de la API REST de Gemini, incluida la versión beta de previews. */
   private static final String API_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
-  /** Capacidades reales: descubre modelos, no implementa streaming real ni
-   * JSON estructurado por configuración, y acepta los parámetros de muestreo. */
+  /** Capacidades reales: descubre modelos, no implementa streaming real, pide
+   * JSON con responseMimeType y acepta los parámetros de muestreo. */
   private static final ProviderCapabilities CAPABILITIES =
-      new ProviderCapabilities(true, false, false, true, true, true, true, true);
+      new ProviderCapabilities(true, false, true, true, true, true, true, true);
   /** Dimensiones con las que se piden los embeddings: 768 (producto @768 de
    * ADR-023) para encajar con la columna `vector(768)` sin migrar.
    * `gemini-embedding-001` es 3072 nativo y admite este truncado. */
@@ -163,6 +164,12 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
   @Override
   public ProviderReply invoke(
       ProviderCredentialMaterial credential, ProviderInvocation invocation) {
+    return invoke(credential, invocation, null);
+  }
+
+  @Override
+  public ProviderReply invoke(
+      ProviderCredentialMaterial credential, ProviderInvocation invocation, ResponseFormat format) {
     validate(credential);
     try {
       InferenceSettings settings = invocation.settings();
@@ -183,6 +190,15 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
       if (settings.seed() != null) {
         generation.put("seed", settings.seed());
       }
+      if (settings.structuredJson()) {
+        generation.put("responseMimeType", "application/json");
+      }
+      if (format != null) {
+        // responseJsonSchema y no responseSchema: ese es el subconjunto
+        // OpenAPI de Google y rechaza additionalProperties.
+        generation.put("responseMimeType", "application/json");
+        generation.set("responseJsonSchema", withoutSchemaKeyword(json.readTree(format.jsonSchema())));
+      }
       String model = URLEncoder.encode(invocation.modelId(), StandardCharsets.UTF_8);
       HttpRequest request = HttpRequest.newBuilder(
           URI.create(API_BASE_URL + "/models/" + model + ":" + GENERATE_CONTENT))
@@ -194,6 +210,15 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
     } catch (Exception exception) {
       throw translateFailure(exception);
     }
+  }
+
+  /** @param schema esquema parseado del llamador
+   * @return el mismo esquema sin la clave {@code $schema}, que Gemini no admite */
+  private static JsonNode withoutSchemaKeyword(JsonNode schema) {
+    if (schema instanceof com.fasterxml.jackson.databind.node.ObjectNode object) {
+      object.remove("$schema");
+    }
+    return schema;
   }
 
   /** Conserva la clasificación HTTP de send(); normaliza solo lo demás.

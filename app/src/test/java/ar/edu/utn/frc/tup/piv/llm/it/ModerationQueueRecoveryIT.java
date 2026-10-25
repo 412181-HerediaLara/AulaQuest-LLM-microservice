@@ -73,7 +73,7 @@ class ModerationQueueRecoveryIT extends AbstractIntegrationIT {
 
         ModerationDecision held = decide(key);
         assertThat(held.getDecision()).isEqualTo(ModerationDecisionEnum.PENDING);
-        assertThat(held.getDegradationReason()).isEqualTo(ModerationReasonCode.CONTEXTUAL_UNAVAILABLE);
+        assertThat(held.getDegradationReason()).isEqualTo("CIRCUIT_OPEN");
         assertThat(queuedStatus(key)).isEqualTo("PENDING");
 
         // Still down: the worker retries later and the candidate stays held (CA3).

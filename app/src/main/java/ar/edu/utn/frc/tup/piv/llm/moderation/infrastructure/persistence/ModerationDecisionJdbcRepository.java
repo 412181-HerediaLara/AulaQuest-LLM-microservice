@@ -189,6 +189,65 @@ public class ModerationDecisionJdbcRepository implements ModerationDecisionRepos
     return findLatestByKey(decision.getMessageId()).orElse(decision);
   }
 
+  /** Social decisions retain the original sender for safe replay.
+   * @param decision decision
+   * @param courseId cohort
+   * @param senderId sender
+   * @return inserted or winning decision */
+  @Override
+  public ModerationDecision insertCandidate(
+      ModerationDecision decision, String courseId, String senderId) {
+    String sql =
+        """
+        INSERT INTO llm.moderation_decisions (
+            message_id, course_id, sender_id, decision, reason_code, classifier_used, latency_ms,
+            incident_id, content_hash, message_text, degradation_reason, severity, category,
+            supersedes_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, NULL)
+        ON CONFLICT (message_id, supersedes_id) DO NOTHING
+        """
+            + RETURNING_COLUMNS;
+
+    List<ModerationDecision> inserted =
+        jdbcTemplate.query(
+            sql,
+            rowMapper,
+            decision.getMessageId(),
+            courseId,
+            senderId,
+            decision.getDecision().name(),
+            decision.getReasonCode(),
+            decision.getClassifierUsed(),
+            decision.getLatencyMs(),
+            decision.getIncidentId(),
+            decision.getContentHash(),
+            decision.getDegradationReason(),
+            decision.getSeverity(),
+            decision.getCategory());
+
+    if (!inserted.isEmpty()) {
+      return inserted.get(0);
+    }
+    // Ya existía: devuelvo la vigente sin crear fila nueva (idempotencia).
+    return findLatestByKey(decision.getMessageId()).orElse(decision);
+  }
+
+  /** No content is read to validate a known origin.
+   * @param messageId key
+   * @param courseId cohort
+   * @param senderId sender
+   * @return whether a known origin conflicts */
+  @Override
+  public boolean originConflicts(String messageId, String courseId, String senderId) {
+    return Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
+        SELECT EXISTS (SELECT 1 FROM llm.moderation_decisions
+          WHERE message_id = ? AND (
+            (course_id IS NOT NULL AND course_id IS DISTINCT FROM ?)
+            OR (sender_id IS NOT NULL AND sender_id IS DISTINCT FROM ?)))
+        """, Boolean.class, messageId, courseId, senderId));
+  }
+
+
   /** @param messageId clave del PENDING que se reemplaza (si ya no lo es, choca
    *     con la primera fila y se devuelve la vigente)
    * @param decision decisión final

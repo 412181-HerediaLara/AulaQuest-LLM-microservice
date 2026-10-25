@@ -10,6 +10,23 @@ import java.util.UUID;
  * la vigente ({@link #findLatestByKey}). */
 public interface ModerationDecisionRepositoryPort {
 
+  /** @param decision new social decision
+   * @param courseId original cohort
+   * @param senderId original sender
+   * @return inserted or winning decision */
+  default ModerationDecision insertCandidate(ModerationDecision decision, String courseId, String senderId) {
+    return insertIfAbsent(decision, courseId, null, null);
+  }
+
+  /** Historical unknown metadata is compatible; known origins must match.
+   * @param messageId key
+   * @param courseId cohort
+   * @param senderId sender
+   * @return whether a known origin contradicts this request */
+  default boolean originConflicts(String messageId, String courseId, String senderId) {
+    return false;
+  }
+
   /** Busca una decisión previa por message_id para control de idempotencia.
    * @param messageId identificador del mensaje evaluado
    * @return la decisión previa, si existe */
