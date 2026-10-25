@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.MaterialIndexedPayload;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.MaterialIndexingFailedPayload;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagCommittedObservation;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -91,7 +92,7 @@ public class RagIngestionFailureReporter {
       return false;
     }
     RagMaterialMetricContext context = RagMaterialMetricContext.from(job).orElse(null);
-    metrics.recordJobStateTransition(context, RagJobState.DEFERRED_NO_AI);
+    RagCommittedObservation.record(() -> metrics.recordJobStateTransition(context, RagJobState.DEFERRED_NO_AI));
     if (!reportsResultToCourses(job)) {
       return true;
     }
@@ -106,7 +107,7 @@ public class RagIngestionFailureReporter {
                     new MaterialIndexedPayload(
                         job.contentId(), job.version(), job.courseCohortId(), 0)));
     if (queued) {
-      metrics.recordMaterialResult("indexed", null);
+      RagCommittedObservation.record(() -> metrics.recordMaterialResult("indexed", null));
     }
     return true;
   }
@@ -126,8 +127,8 @@ public class RagIngestionFailureReporter {
       return;
     }
     RagMaterialMetricContext context = RagMaterialMetricContext.from(job).orElse(null);
-    metrics.recordIngestionFailure(context, job.sourceType().name(), RagFailureReason.fromDetails(details));
-    metrics.recordJobStateTransition(context, RagJobState.DEAD_LETTER);
+    RagCommittedObservation.record(() -> metrics.recordIngestionFailure(context, job.sourceType().name(), RagFailureReason.fromDetails(details)));
+    RagCommittedObservation.record(() -> metrics.recordJobStateTransition(context, RagJobState.DEAD_LETTER));
     publish(job, details);
   }
 
@@ -168,7 +169,7 @@ public class RagIngestionFailureReporter {
                         job.contentId(), reportedVersion, job.courseCohortId(),
                         document.chunkCount())));
     if (queued) {
-      metrics.recordMaterialResult("indexed", null);
+      RagCommittedObservation.record(() -> metrics.recordMaterialResult("indexed", null));
     }
     return true;
   }
@@ -188,8 +189,8 @@ public class RagIngestionFailureReporter {
       return;
     }
     RagMaterialMetricContext context = RagMaterialMetricContext.from(job).orElse(null);
-    metrics.recordIngestionFailure(context, job.sourceType().name(), RagFailureReason.fromDetails(details));
-    metrics.recordJobStateTransition(context, RagJobState.FAILED);
+    RagCommittedObservation.record(() -> metrics.recordIngestionFailure(context, job.sourceType().name(), RagFailureReason.fromDetails(details)));
+    RagCommittedObservation.record(() -> metrics.recordJobStateTransition(context, RagJobState.FAILED));
     publish(job, details);
   }
 
@@ -205,12 +206,12 @@ public class RagIngestionFailureReporter {
     RecoveredJobs recovered = jobs.recoverStaleRunning(staleBefore, maxAttempts, retryDelay);
     for (RagIngestionJob job : recovered.requeued()) {
       RagMaterialMetricContext context = RagMaterialMetricContext.from(job).orElse(null);
-      metrics.recordJobStateTransition(context, RagJobState.QUEUED);
+      RagCommittedObservation.record(() -> metrics.recordJobStateTransition(context, RagJobState.QUEUED));
     }
     for (RagIngestionJob job : recovered.discarded()) {
       RagMaterialMetricContext context = RagMaterialMetricContext.from(job).orElse(null);
-      metrics.recordIngestionFailure(context, job.sourceType().name(), RagFailureReason.fromDetails(details));
-      metrics.recordJobStateTransition(context, RagJobState.DEAD_LETTER);
+      RagCommittedObservation.record(() -> metrics.recordIngestionFailure(context, job.sourceType().name(), RagFailureReason.fromDetails(details)));
+      RagCommittedObservation.record(() -> metrics.recordJobStateTransition(context, RagJobState.DEAD_LETTER));
       publish(job, details);
     }
     return recovered.discarded();
@@ -245,7 +246,7 @@ public class RagIngestionFailureReporter {
                         job.courseCohortId(),
                         failureReason)));
     if (queued) {
-      metrics.recordMaterialResult("failed", failureReason.name());
+      RagCommittedObservation.record(() -> metrics.recordMaterialResult("failed", failureReason.name()));
     }
   }
 

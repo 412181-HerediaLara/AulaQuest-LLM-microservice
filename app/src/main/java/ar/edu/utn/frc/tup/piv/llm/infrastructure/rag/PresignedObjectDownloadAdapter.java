@@ -121,6 +121,14 @@ public class PresignedObjectDownloadAdapter implements ObjectDownloadPort {
       throw new ObjectDownloadException(
           "No se pudo contactar el almacenamiento", 0, networkFailure);
     }
+    var deadline = java.util.concurrent.CompletableFuture.runAsync(() -> {
+      try {
+        response.body().close();
+      } catch (IOException closeFailure) {
+        LOG.debug("No se pudo cerrar la descarga vencida [{}]", closeFailure.getClass().getSimpleName());
+      }
+    }, java.util.concurrent.CompletableFuture.delayedExecutor(
+        timeout.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS));
     try (InputStream body = response.body()) {
       if (response.statusCode() < HTTP_OK_MIN || response.statusCode() >= HTTP_OK_MAX) {
         throw new ObjectDownloadException(
@@ -138,6 +146,8 @@ public class PresignedObjectDownloadAdapter implements ObjectDownloadPort {
     } catch (IOException readFailure) {
       throw new ObjectDownloadException(
           "No se pudo leer el objeto descargado", 0, readFailure);
+    } finally {
+      deadline.cancel(false);
     }
   }
 

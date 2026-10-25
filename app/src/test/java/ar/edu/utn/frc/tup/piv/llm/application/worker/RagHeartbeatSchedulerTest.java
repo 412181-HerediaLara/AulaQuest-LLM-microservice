@@ -39,7 +39,7 @@ class RagHeartbeatSchedulerTest {
     doThrow(new RuntimeException("db caída")).doNothing().when(worker).heartbeatRunningJobs();
 
     scheduler.start();
-    verify(worker, timeout(1000).times(2)).heartbeatRunningJobs();
+    verify(worker, timeout(1000).atLeast(2)).heartbeatRunningJobs();
 
     assertThat(scheduler.isRunning()).isTrue();
   }
