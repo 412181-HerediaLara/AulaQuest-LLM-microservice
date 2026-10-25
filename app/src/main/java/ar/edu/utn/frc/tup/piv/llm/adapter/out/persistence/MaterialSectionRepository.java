@@ -21,16 +21,15 @@ public class MaterialSectionRepository implements MaterialSectionPort, RagUnitOr
           + " values (?, ?, ?) on conflict (course_cohort_id, content_id) do update set"
           + " course_section_id = excluded.course_section_id, updated_at = now()";
 
-  /** Alta o reemplazo de la sección; la unidad y el orden nulos conservan los
-   * que había (HU 11990). */
+  /** Alta o reemplazo de la ubicación completa: sección, unidad y orden juntos;
+   * los nulos borran los que había (HU 11990). */
   private static final String UPSERT_PLACEMENT =
       "insert into llm.rag_material_sections (course_cohort_id, content_id, course_section_id,"
           + " unit_section_id, unit_order) values (?, ?, ?, ?, ?)"
           + " on conflict (course_cohort_id, content_id) do update set"
           + " course_section_id = excluded.course_section_id,"
-          + " unit_section_id = coalesce(excluded.unit_section_id,"
-          + " llm.rag_material_sections.unit_section_id),"
-          + " unit_order = coalesce(excluded.unit_order, llm.rag_material_sections.unit_order),"
+          + " unit_section_id = excluded.unit_section_id,"
+          + " unit_order = excluded.unit_order,"
           + " updated_at = now()";
 
   /** Mayor orden de unidad entre los materiales con enlace activo de la sección,

@@ -25,8 +25,8 @@ final class MaterialSectionRecorder {
   }
 
   /** Un evento sin el campo deja la sección desconocida; {@code null} es
-   * material de la cohorte, sin sección. La unidad y su orden inválidos o
-   * ausentes conservan los que había.
+   * material de la cohorte, sin sección. Con el campo, el evento trae la
+   * ubicación completa: la unidad y su orden ausentes o inválidos se borran.
    * @param payload nodo `payload` de un {@code COURSE_MATERIAL_PUBLISHED}
    * @param courseCohortId cohorte ya validada
    * @param materialId material ya validado */
@@ -45,12 +45,9 @@ final class MaterialSectionRecorder {
       }
     }
     MaterialPlacement read = MaterialPlacementReader.read(payload);
-    UUID cohort = UUID.fromString(courseCohortId);
-    if (read == null || (read.unitSectionId() == null && read.unitOrder() == null)) {
-      sections.put(cohort, materialId, section);
-    } else {
-      sections.putPlacement(cohort, materialId,
-          new MaterialPlacement(section, read.unitSectionId(), read.unitOrder()));
-    }
+    sections.putPlacement(UUID.fromString(courseCohortId), materialId,
+        read == null
+            ? new MaterialPlacement(section, null, null)
+            : new MaterialPlacement(section, read.unitSectionId(), read.unitOrder()));
   }
 }

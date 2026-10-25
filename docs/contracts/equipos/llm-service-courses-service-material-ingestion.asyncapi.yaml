@@ -71,13 +71,13 @@ info:
     dicen en qué sección y en qué unidad de primer nivel está el material, y el orden de esa unidad.
     llm-service los guarda por material para que el tutor use solo el material de la unidad del
     desafío y de las anteriores. Sin ellos, el material es visible para cualquier unidad (como hasta
-    la 1.7.0). Un valor inválido (no uuid, o un orden negativo o no entero) se ignora, no rechaza el
-    material.
+    la 1.7.0). Un valor inválido (no uuid, o un orden negativo o no entero) se toma como ausente, no
+    rechaza el material.
 
-    Al republicar un material ya indexado, los campos que faltan conservan el valor anterior (no
-    se borran). Para sacar un material de una unidad, Cursos debe republicarlo con `unit_order`
-    explícito (el de la nueva ubicación); si lo republica sin los tres campos, sigue oculto para
-    las unidades anteriores a la que tenía.
+    Un evento con `course_section_id` (aunque sea `null`) trae la ubicación completa: llm-service
+    reemplaza los tres campos juntos, y la unidad o el orden que no vienen se borran. Así, mover un
+    material a la raíz del curso (sin sección, sin unidad) lo vuelve visible para todas las
+    unidades. Un evento sin `course_section_id` no cambia la ubicación guardada.
 defaultContentType: application/json
 servers:
   eventBus:

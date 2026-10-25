@@ -14,8 +14,8 @@ public interface MaterialSectionPort {
    * @param courseSectionId sección, o {@code null} si es de la cohorte */
   void put(UUID courseCohortId, String contentId, UUID courseSectionId);
 
-  /** Guarda la sección y la unidad que informó Cursos (HU 11990). La sección
-   * se reemplaza; la unidad y su orden nulos conservan los que había.
+  /** Guarda la ubicación que informó Cursos (HU 11990): sección, unidad y orden
+   * se reemplazan juntos; una unidad u orden nulo borra el que había.
    * @param courseCohortId cohorte del material
    * @param contentId material de Cursos
    * @param placement sección, unidad y orden de la unidad */

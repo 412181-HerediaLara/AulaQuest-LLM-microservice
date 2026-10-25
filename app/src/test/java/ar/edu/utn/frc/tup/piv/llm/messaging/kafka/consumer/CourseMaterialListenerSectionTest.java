@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -77,7 +78,9 @@ class CourseMaterialListenerSectionTest {
     listener.onMessage(envelope(file(cohort, material, "\"course_section_id\":\"" + section + "\",")),
         cohort.toString(), headers());
 
-    verify(sections).put(cohort, material.toString(), section);
+    // Sin unidad en el evento: la ubicación es completa y la unidad queda vacía.
+    verify(sections).putPlacement(cohort, material.toString(), new MaterialPlacement(section, null, null));
+    verify(sections, never()).put(any(), any(), any());
   }
 
   @Test
@@ -89,8 +92,9 @@ class CourseMaterialListenerSectionTest {
     listener.onMessage(envelope(file(cohort, cohortMaterial, "\"course_section_id\":null,")), "k", headers());
     listener.onMessage(envelope(file(cohort, unknown, "")), "k", headers());
 
-    verify(sections).put(cohort, cohortMaterial.toString(), null);
-    verify(sections, never()).put(cohort, unknown.toString(), null);
+    verify(sections).putPlacement(
+        cohort, cohortMaterial.toString(), new MaterialPlacement(null, null, null));
+    verify(sections, never()).putPlacement(eq(cohort), eq(unknown.toString()), any());
   }
 
   @Test
@@ -100,7 +104,7 @@ class CourseMaterialListenerSectionTest {
 
     listener.onMessage(envelope(file(cohort, material, "\"course_section_id\":\"unidad-1\",")), "k", headers());
 
-    verify(sections, never()).put(any(), any(), any());
+    verify(sections, never()).putPlacement(any(), any(), any());
   }
 
   @Test
@@ -116,7 +120,7 @@ class CourseMaterialListenerSectionTest {
 
     listener.onMessage(envelope(link), "k", headers());
 
-    verify(sections).put(cohort, material.toString(), section);
+    verify(sections).putPlacement(cohort, material.toString(), new MaterialPlacement(section, null, null));
   }
 
   @Test
@@ -151,7 +155,7 @@ class CourseMaterialListenerSectionTest {
 
   @ParameterizedTest
   @ValueSource(strings = {"-1", "1.5", "\"dos\"", "null"})
-  void anInvalidUnitOrderKeepsOnlyTheSectionWithoutDeadLetter(String unitOrder) {
+  void anInvalidUnitOrderClearsTheUnitWithoutDeadLetter(String unitOrder) {
     UUID cohort = UUID.randomUUID();
     UUID material = UUID.randomUUID();
     UUID section = UUID.randomUUID();
@@ -159,8 +163,8 @@ class CourseMaterialListenerSectionTest {
     listener.onMessage(envelope(file(cohort, material, "\"course_section_id\":\"" + section + "\","
         + "\"unit_section_id\":\"no-uuid\",\"unit_order\":" + unitOrder + ",")), "k", headers());
 
-    verify(sections).put(cohort, material.toString(), section);
-    verify(sections, never()).putPlacement(any(), any(), any());
+    verify(sections).putPlacement(cohort, material.toString(), new MaterialPlacement(section, null, null));
+    verify(sections, never()).put(any(), any(), any());
     verifyNoInteractions(deadLetters);
   }
 

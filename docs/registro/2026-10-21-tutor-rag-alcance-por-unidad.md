@@ -73,7 +73,7 @@ Documentos históricos relacionados:
 ## Evidencia de prueba
 
 - `PgVectorStoreAdapterIT`: búsqueda vectorial acotada por `maxUnitOrder`, documentos compartidos con menor orden y visibilidad de material sin unidad.
-- `MaterialSectionUnitScopeIT`: unidad y orden en `rag_material_sections`, conservación de la unidad al republicar solo la sección, vínculos activos y resolución de orden por cohorte y sección.
+- `MaterialSectionUnitScopeIT`: unidad y orden en `rag_material_sections`, reemplazo de la ubicación completa al republicar (la unidad ausente se borra; el backfill de solo sección la conserva), vínculos activos y resolución de orden por cohorte y sección.
 - `TutorRagContextServiceTest`: resolución de orden de unidad, flag apagada (ignora la sección), sobrecargas sin sección y captura defensiva de excepciones de persistencia sin HTTP 5xx.
 - `TutorInteractionHttpTest`: recepción de `course_section_id` opcional en `POST /api/llm/v1/tutor/interactions`, huella de idempotencia y validación de formato UUID (400 ProblemDetail).
 - `CourseMaterialListenerSectionTest`: unidad y orden del evento guardados con la sección; valores inválidos ignorados sin dead-letter.

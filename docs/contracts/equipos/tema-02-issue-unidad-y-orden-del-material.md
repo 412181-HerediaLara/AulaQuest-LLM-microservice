@@ -46,8 +46,9 @@ dead-letter.
    - una sección cambia de padre (se mueve a otra unidad);
    - un material se mueve de sección.
 
-   Si se republica sin los campos, `llm-service` conserva la unidad anterior. Para sacar un material
-   de una unidad hay que mandar la nueva ubicación explícita.
+   Cada publicación con `course_section_id` es la ubicación completa: `llm-service` reemplaza
+   sección, unidad y orden juntos, y la unidad que no viene se borra. Si el material pasa a la raíz
+   del curso, alcanza con publicarlo con `course_section_id: null` y sin los otros dos.
 
 3. **Republicar una vez el material ya publicado**, con los campos. Hoy en producción hay 27
    materiales activos en 9 cohortes: 16 sin sección conocida y ninguno con unidad.

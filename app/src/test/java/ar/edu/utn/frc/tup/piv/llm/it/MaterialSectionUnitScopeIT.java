@@ -92,7 +92,7 @@ class MaterialSectionUnitScopeIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void aSectionOnlyRepublishKeepsTheUnitAndAPlacementReplacesTheSection() {
+  void aSectionBackfillKeepsTheUnitAndAPlacementReplacesItWhole() {
     UUID cohort = UUID.randomUUID();
     UUID section = UUID.randomUUID();
     UUID moved = UUID.randomUUID();
@@ -109,8 +109,24 @@ class MaterialSectionUnitScopeIT extends AbstractIntegrationIT {
     sections.putPlacement(cohort, "cnt-1", new MaterialPlacement(section, null, 4));
     assertThat(row(cohort, "cnt-1"))
         .containsEntry("course_section_id", section)
-        .containsEntry("unit_section_id", unit)
+        .containsEntry("unit_section_id", null)
         .containsEntry("unit_order", 4);
+  }
+
+  @Test
+  void movingAMaterialToTheCohortRootClearsItsUnit() {
+    UUID cohort = UUID.randomUUID();
+    UUID section = UUID.randomUUID();
+    material(cohort, "cnt-1", true);
+    sections.putPlacement(cohort, "cnt-1", new MaterialPlacement(section, UUID.randomUUID(), 3));
+
+    sections.putPlacement(cohort, "cnt-1", new MaterialPlacement(null, null, null));
+
+    assertThat(row(cohort, "cnt-1"))
+        .containsEntry("course_section_id", null)
+        .containsEntry("unit_section_id", null)
+        .containsEntry("unit_order", null);
+    assertThat(sections.findUnitOrder(cohort, section)).isEmpty();
   }
 
   private Map<String, Object> row(UUID cohort, String contentId) {
