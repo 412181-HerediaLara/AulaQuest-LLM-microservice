@@ -51,10 +51,18 @@ class Par14ThresholdsTest {
         "{\"promedio\":5,\"dimension\":10}", "{\"average\":5}", "{\"average\":\"5\",\"dimension\":10}",
         "{\"average\":-1,\"dimension\":10}", "{\"average\":5,\"dimension\":101}",
         "{\"average\":5,\"dimension\":-1}", "{\"average\":5,\"dimension\":1.5}", "{\"average\":500,\"dimension\":10}",
+        "{\"average\":100.9,\"dimension\":10}", "{\"average\":5,\"dimension\":\"10\"}",
         "\"not json\"", "null"}) {
       assertThat(par14.update(json(invalid), 1)).as(invalid).isFalse();
     }
     assertThat(par14.update(null, 1)).isFalse();
     assertThat(par14.current()).isEqualTo(Thresholds.DEFAULT);
+  }
+
+  @Test
+  void theCeilingItselfIsAccepted() throws Exception {
+    assertThat(par14.update(json("{\"average\":100,\"dimension\":100}"), 1)).isTrue();
+
+    assertThat(par14.current()).isEqualTo(new Thresholds(new BigDecimal("100"), 100));
   }
 }

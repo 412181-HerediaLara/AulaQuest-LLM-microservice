@@ -18,7 +18,9 @@ import org.springframework.stereotype.Service;
 public final class CalibrationMetricsService {
   /** Metrics persistence boundary. */
   private final CalibrationMetricsPort metrics;
-  /** PAR-14 vigente: el límite que se muestra es el que decide la corrida. */
+  /** PAR-14 vigente. El umbral con el que se juzgó cada corrida no se persiste:
+   * se muestra el vigente al consultar, que coincide salvo que PAR-14 haya
+   * cambiado después de la corrida. */
   private final Par14Thresholds limits;
 
   /** @param metricsParam metrics persistence */

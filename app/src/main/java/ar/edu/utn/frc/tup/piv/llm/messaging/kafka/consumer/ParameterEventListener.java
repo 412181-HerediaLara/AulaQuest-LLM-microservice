@@ -81,7 +81,9 @@ public class ParameterEventListener implements ConsumerSeekAware {
       String key = payload.get("param_key").asText();
       long version = payload.get("version").asLong();
       if (Par14Thresholds.KEY.equals(key)) {
-        par14.update(value, version);
+        if (!par14.update(value, version)) {
+          LOG.debug("PAR-14 ignorado (versión vieja o valor inválido)");
+        }
       } else if (!cache.update(key, value.asText(), version)) {
         LOG.debug("Parámetro ignorado (ajeno o versión vieja) [{}]", key);
       }

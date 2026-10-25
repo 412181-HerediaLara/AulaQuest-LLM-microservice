@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.parameter;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Thresholds;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.math.BigDecimal;
 import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -72,8 +73,9 @@ public class Par14Thresholds {
       }
       var average = node.get("average").decimalValue();
       int dimension = node.get("dimension").asInt();
-      boolean valid = average.signum() >= 0 && dimension >= 0
-          && dimension <= MAX_POINTS && average.intValue() <= MAX_POINTS;
+      boolean valid = average.signum() >= 0
+          && average.compareTo(BigDecimal.valueOf(MAX_POINTS)) <= 0
+          && dimension >= 0 && dimension <= MAX_POINTS;
       return valid ? new Thresholds(average, dimension) : null;
     } catch (Exception unreadable) {
       return null;
