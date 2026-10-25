@@ -26,6 +26,20 @@ public interface ModerationRemoderationQueuePort {
    * @return los trabajos reclamados */
   List<RemoderationWorkItem> claimNext(int limit);
 
+  /** Locks and verifies ownership inside the terminal transaction.
+   * @param item claimed item
+   * @return true only for the current, unexpired owner */
+  default boolean lockClaim(RemoderationWorkItem item) {
+    return item.claim().token() == null;
+  }
+
+  /** Persist safe diagnosis without storing provider messages.
+   * @param id claimed row
+   * @param code bounded operational code */
+  default void recordDiagnostic(long id, String code) {
+    // Compatibility for historical in-memory implementations.
+  }
+
   /** Marca un trabajo DONE (re-moderado) y borra su texto.
    * @param id id del trabajo */
   void markDone(long id);
@@ -34,7 +48,7 @@ public interface ModerationRemoderationQueuePort {
    * @param id id del trabajo */
   void markFailed(long id);
 
-  /** Suma un intento y difiere el siguiente (backoff).
+  /** Difiere el siguiente intento (backoff); el reclamo ya contó el intento actual.
    * @param id id del trabajo
    * @param delayMillis espera antes del próximo intento, en ms */
   void scheduleRetry(long id, long delayMillis);

@@ -1,6 +1,11 @@
 # ==============================================================================
 # Docker Compose para desplegar llm-service vinculado a la mesh Tailscale.
 #
+# Laboratorio local: NO es el compose del servidor compartido. Ese es `compose.server.yaml`,
+# que fija `SPRING_PROFILES_ACTIVE=prod` y no lo toma del `.env`. Acá el perfil sí puede salir del
+# `.env` para pruebas locales, pero el default también es `prod` (nunca `default`, que activa mocks).
+# No levantar este stack contra el entorno compartido.
+#
 # Uso:
 #   docker compose -f compose.mesh.yaml up -d
 #
@@ -14,13 +19,13 @@ services:
     image: pgvector/pgvector:pg16
     container_name: tpi-llm-postgres
     environment:
-      POSTGRES_DB: llm
-      POSTGRES_USER: ${SPRING_DATASOURCE_USERNAME:-llm}
-      POSTGRES_PASSWORD: ${SPRING_DATASOURCE_PASSWORD:?Set SPRING_DATASOURCE_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env}
+      POSTGRES_USER: ${DB_USER:?Set DB_USER in .env}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
     volumes:
       - llm-postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U llm -d llm"]
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 5s
       timeout: 3s
       retries: 12
@@ -31,7 +36,7 @@ services:
     container_name: mesh-llm
     hostname: llm-service
     environment:
-      - TS_AUTHKEY=${TS_AUTHKEY}
+      - TS_AUTHKEY=${TS_AUTHKEY:?Set TS_AUTHKEY in .env}
       - TS_STATE_DIR=/var/lib/tailscale
       - TS_HOSTNAME=llm-service
       - TS_USERSPACE=false
@@ -50,9 +55,8 @@ services:
       start_period: 20s
 
   llm-service:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    # The mesh deployment consumes the same immutable GHCR image as the server deployment.
+    image: ghcr.io/2026-p4-be/tpi-llm:${LLM_IMAGE_TAG:?Set LLM_IMAGE_TAG to an immutable X.Y.Z or SHA tag}
     container_name: llm-service
     # Comparte el namespace de red del sidecar Tailscale:
     # SIN ports:, SIN networks:, SIN dns:, SIN extra_hosts:.
@@ -66,25 +70,29 @@ services:
     environment:
       SERVER_PORT: "${SERVER_PORT:-8086}"
       MANAGEMENT_PORT: "${MANAGEMENT_PORT:-8087}"
-      SPRING_DATASOURCE_URL: "${SPRING_DATASOURCE_URL:-jdbc:postgresql://postgres:5432/llm}"
-      SPRING_DATASOURCE_USERNAME: "${SPRING_DATASOURCE_USERNAME:-llm}"
-      SPRING_DATASOURCE_PASSWORD: "${SPRING_DATASOURCE_PASSWORD:?Set SPRING_DATASOURCE_PASSWORD in .env}"
-      LLM_CREDENTIALS_MASTER_KEY: "${LLM_CREDENTIALS_MASTER_KEY}"
+      DB_URL: "${DB_URL:?Set DB_URL in .env}"
+      DB_USER: "${DB_USER:?Set DB_USER in .env}"
+      DB_PASSWORD: "${DB_PASSWORD:?Set DB_PASSWORD in .env}"
+      LLM_CREDENTIALS_MASTER_KEY: "${LLM_CREDENTIALS_MASTER_KEY:?Set LLM_CREDENTIALS_MASTER_KEY in .env}"
+      LLM_CREDENTIALS_STORE: vault
+      LLM_CREDENTIALS_CACHE_TTL: "${LLM_CREDENTIALS_CACHE_TTL:-PT5M}"
       # ADR-027: todas las API keys van al Vault de la plataforma (FQDN: "tpi-vault" a secas no resuelve
       # desde la mesh). .vault/ trae role_id, secret_id y ca.pem del AppRole g03 (nunca se commitea).
-      VAULT_ADDR: "${VAULT_ADDR:-https://tpi-vault.tail767776.ts.net:8200}"
+      VAULT_ADDR: "${VAULT_ADDR:?Set VAULT_ADDR in .env}"
       VAULT_CACERT: /vault/tls/ca.pem
       LLM_VAULT_ROLE_ID_FILE: /vault/auth/role_id
       LLM_VAULT_SECRET_ID_FILE: /vault/auth/secret_id
+      LLM_VAULT_KV_MOUNT: "${LLM_VAULT_KV_MOUNT:?Set LLM_VAULT_KV_MOUNT in .env}"
+      LLM_VAULT_PATH_PREFIX: "${LLM_VAULT_PATH_PREFIX:?Set LLM_VAULT_PATH_PREFIX in .env}"
       # Conectividad a plataforma vía MagicDNS
-      EUREKA_URL: "${EUREKA_URL:-http://tpi-plataforma.tail767776.ts.net:8761/eureka/}"
-      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: "${EUREKA_URL:-http://tpi-plataforma.tail767776.ts.net:8761/eureka/}"
-      GATEWAY_URL: "${GATEWAY_URL:-http://tpi-plataforma.tail767776.ts.net:8080}"
+      EUREKA_URL: "${EUREKA_URL:?Set EUREKA_URL in .env}"
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: "${EUREKA_URL:?Set EUREKA_URL in .env}"
+      GATEWAY_URL: "${GATEWAY_URL:?Set GATEWAY_URL in .env}"
       # Bus Kafka de la plataforma vía MagicDNS: event-bus:29092 solo existe dentro de la red Docker del host de
       # plataforma; desde la mesh el broker se anuncia como tpi-plataforma:9092. Apagado por defecto hasta que
       # existan llm.events y llm.events.DLT en el broker compartido.
-      KAFKA_BOOTSTRAP: "${KAFKA_BOOTSTRAP:-tpi-plataforma.tail767776.ts.net:9092}"
-      LLM_KAFKA_ENABLED: "${LLM_KAFKA_ENABLED:-false}"
+      KAFKA_BOOTSTRAP: "${KAFKA_BOOTSTRAP:?Set KAFKA_BOOTSTRAP in .env}"
+      LLM_KAFKA_ENABLED: "${LLM_KAFKA_ENABLED:?Set LLM_KAFKA_ENABLED in .env}"
       # X-Service-Id que el tutor acepta (llm.tutor.trusted-service). Tema 05 se registra en la plataforma
       # como practical-challenge-service (su tpi-integration.yml), y es el X-Service-Id que manda el Gateway:
       # con otro valor el tutor responde 401 a todas sus llamadas.
@@ -97,16 +105,25 @@ services:
       LLM_EVALUATION_APPEAL_TRUSTED_SERVICE: "${LLM_EVALUATION_APPEAL_TRUSTED_SERVICE:-practical-challenge-service}"
       # Bot de prueba (provider fake): solo se carga con el perfil dev y LLM_PROVIDER_FAKE_ENABLED=true.
       # Mientras Tema 05 prueba contra el bot, en el .env: SPRING_PROFILES_ACTIVE=dev y LLM_PROVIDER_FAKE_ENABLED=true.
-      SPRING_PROFILES_ACTIVE: "${SPRING_PROFILES_ACTIVE:-default}"
+      SPRING_PROFILES_ACTIVE: "${SPRING_PROFILES_ACTIVE:-prod}"
       LLM_PROVIDER_FAKE_ENABLED: "${LLM_PROVIDER_FAKE_ENABLED:-false}"
       # courses-service vía Gateway: obligatorias sin el perfil workbench (el servicio no arranca sin ellas).
       # El token M2M lo emite la plataforma (identidad); sin default a propósito: nada de tokens mock en la mesh.
-      LLM_COURSES_BASE_URL: "${LLM_COURSES_BASE_URL:-${GATEWAY_URL:-http://tpi-plataforma.tail767776.ts.net:8080}}"
-      LLM_COURSES_SERVICE_TOKEN: "${LLM_COURSES_SERVICE_TOKEN:?falta LLM_COURSES_SERVICE_TOKEN en .env (token M2M de la plataforma)}"
+      LLM_COURSES_BASE_URL: "${LLM_COURSES_BASE_URL:?Set LLM_COURSES_BASE_URL in .env}"
+      LLM_COURSES_SERVICE_TOKEN: ""
+      LLM_GENERATOR_JOBS_PRODUCER: real
+      LLM_GENERATOR_JOBS_ENABLED: "${LLM_GENERATOR_JOBS_ENABLED:?Set LLM_GENERATOR_JOBS_ENABLED in .env}"
+      LLM_CHALLENGES_BASE_URL: "${LLM_CHALLENGES_BASE_URL:?Set LLM_CHALLENGES_BASE_URL in .env}"
+      LLM_USERS_BASE_URL: "${LLM_USERS_BASE_URL:?Set LLM_USERS_BASE_URL in .env}"
+      LLM_MODERATION_CONTEXTUAL_URL: "${LLM_MODERATION_CONTEXTUAL_URL:?Set LLM_MODERATION_CONTEXTUAL_URL in .env}"
+      LLM_MODERATION_OMNI_URL: "${LLM_MODERATION_OMNI_URL:?Set LLM_MODERATION_OMNI_URL in .env}"
+      # Provider keys are stored in Vault; this legacy value remains empty unless
+      # an approved migration explicitly supplies it.
+      GROQ_API_KEY: ""
       # JWKS a través del API Gateway (nunca a users-service directo)
-      JWKS_URL: "${JWKS_URL:-http://tpi-plataforma.tail767776.ts.net:8080/.well-known/jwks.json}"
-      APP_CLIENT_ID: "${APP_CLIENT_ID:-llm-service}"
-      APP_CLIENT_SECRET: "${APP_CLIENT_SECRET:-}"
+      JWKS_URL: "${JWKS_URL:?Set JWKS_URL in .env}"
+      APP_CLIENT_ID: "${APP_CLIENT_ID:?Set APP_CLIENT_ID in .env}"
+      APP_CLIENT_SECRET: "${APP_CLIENT_SECRET:?Set APP_CLIENT_SECRET in .env}"
       # Spring Cloud: registrar solo la IP virtual de Tailscale (100.x)
       SPRING_CLOUD_INETUTILS_PREFERRED_NETWORKS_0: "100."
       EUREKA_INSTANCE_PREFER_IP_ADDRESS: "true"

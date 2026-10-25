@@ -2,16 +2,22 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayIdentitySupport;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.HumanPrincipalSupport;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelAssignmentService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.List;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -49,21 +55,43 @@ public final class ModelAssignmentController {
 
   /** Obtiene el modelo asignado a una función del gateway.
    * @param function nombre de la función (p. ej. "tutor", "evaluator").
-   * @return la asignación vigente para la función.
-   * @throws IllegalStateException si la función no tiene modelo asignado.
-   * @throws IllegalArgumentException si {@code function} no es una función */
+   * @return la asignación vigente para la función, con {@code model_deployment_id}
+   *     en {@code null} si no tiene modelo asignado.
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException si
+   *     {@code function} no es una función */
   @GetMapping("/{function}")
   public Assignment get(@PathVariable String function) {
     authorize();
-    var chain = assignments.load(parse(function));
-    return new Assignment(chain.candidates().getFirst().deployment().id());
+    ModelFunction parsed = parse(function);
+    var chain = assignments.load(parsed);
+    if (chain.isEmpty() && parsed == ModelFunction.AGENT) {
+      var tutor = assignments.load(ModelFunction.TUTOR);
+      return new Assignment(principal(tutor), tutor.isPresent() ? ModelFunction.TUTOR.name() : null);
+    }
+    return new Assignment(principal(chain));
+  }
+
+  private static UUID principal(java.util.Optional<ModelCandidateChainPort.RuntimeChain> chain) {
+    return chain.map(value -> value.candidates().getFirst().deployment().id()).orElse(null);
+  }
+
+  /** Borra el modelo global propio del agente: vuelve a heredar del Tutor.
+   * Solo el agente admite volver a heredar; en las demás funciones la ruta
+   * no existe (405).
+   * @return la asignación efectiva después de borrar el override global */
+  @DeleteMapping("/agent")
+  public Assignment deleteAgent() {
+    authorize();
+    assignments.resetGlobal(ModelFunction.AGENT);
+    return get(ModelFunction.AGENT.name());
   }
 
   /** @param function nombre de la función a asignar.
    * @param body modelo a asignar.
    * @param idempotencyKey clave de idempotencia para evitar asignaciones
    * @return la asignación aplicada.
-   * @throws IllegalArgumentException si {@code function} no es una función */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException si
+   *     {@code function} no es una función */
   @PutMapping("/{function}")
   public Assignment put(
       @PathVariable String function,
@@ -71,19 +99,23 @@ public final class ModelAssignmentController {
       @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
     var actor = authorize();
     if (body.modelDeploymentId() == null) {
-      throw new IllegalArgumentException("modelDeploymentId es obligatorio");
+      throw CatalogCodes.unprocessable("modelDeploymentId es obligatorio", "model_deployment_id",
+          CatalogCodes.VALIDATION_REQUIRED, Map.of());
     }
     assignments.replaceSingle(parse(function), body.modelDeploymentId(), actor);
-    return body;
+    // Con fila propia ya no hereda: no se repite el inherited_from que
+    // mande el cliente.
+    return new Assignment(body.modelDeploymentId());
   }
 
   /** @param function valor de la ruta de función
-   * @return configuración de candidatos TUTOR */
+   * @return configuración de candidatos de TUTOR o de la moderación social */
   @GetMapping("/{function}/candidates")
   public CandidateResponse candidates(@PathVariable String function) {
     authorize();
-    ModelFunction parsed = tutorOnly(parse(function));
-    var chain = assignments.load(parsed);
+    ModelFunction parsed = withCandidates(parse(function));
+    var chain = assignments.load(parsed).orElseThrow(() -> LlmErrorCode.LLM_MODEL_NOT_ASSIGNED
+        .exceptionWithStatus(HttpStatus.NOT_FOUND, "La función no tiene modelo asignado"));
     var principal = chain.candidates().getFirst();
     return new CandidateResponse(parsed.name(), chain.enabled(), principal.deployment().id(),
         chain.candidates().stream().skip(1).map(candidate -> new BackupEntry(candidate.deployment().id(),
@@ -93,12 +125,12 @@ public final class ModelAssignmentController {
   /** @param function valor de la ruta de función
    * @param body cadena de candidatos
    * @param idempotencyKey clave de la solicitud
-   * @return configuración de candidatos TUTOR persistida */
+   * @return configuración de candidatos persistida */
   @PutMapping("/{function}/candidates")
   public CandidateResponse putCandidates(@PathVariable String function, @Valid @RequestBody CandidatePutRequest body,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
     var actor = authorize();
-    ModelFunction parsed = tutorOnly(parse(function));
+    ModelFunction parsed = withCandidates(parse(function));
     var result = assignments.replaceCandidates(parsed, body.principalModelDeploymentId(),
         body.backups().stream().map(value -> new ModelAssignmentService.Backup(value.modelDeploymentId(),
             value.priority())).toList(), actor);
@@ -114,9 +146,11 @@ public final class ModelAssignmentController {
         trustedService, requiredScope, adminDelegatingServices);
   }
 
-  private static ModelFunction tutorOnly(ModelFunction function) {
-    if (function != ModelFunction.TUTOR) {
-      throw new IllegalArgumentException("La cadena de candidatos solo está disponible para TUTOR");
+  private static ModelFunction withCandidates(ModelFunction function) {
+    if (!function.supportsBackups()) {
+      throw LlmErrorCode.LLM_CHAIN_FUNCTION_NOT_SUPPORTED.exception(
+          "La cadena de candidatos no está disponible para esta función",
+          Map.of("function", function.name()));
     }
     return function;
   }
@@ -127,10 +161,18 @@ public final class ModelAssignmentController {
         .filter(ModelFunction::assignable)
         .filter(function -> function.name().equals(normalized))
         .findFirst()
-        .orElseThrow(() -> new IllegalArgumentException("Función desconocida: " + raw));
+        .orElseThrow(() -> CourseModelAssignmentController.unknownFunction(raw, "function", null));
   }
 
-  public record Assignment(@JsonProperty("model_deployment_id") UUID modelDeploymentId) { }
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  public record Assignment(@JsonProperty("model_deployment_id") UUID modelDeploymentId,
+                           @JsonProperty("inherited_from") String inheritedFrom) {
+    /** Compatibilidad: sin herencia declarada.
+     * @param modelDeploymentIdParam deployment asignado */
+    public Assignment(UUID modelDeploymentIdParam) {
+      this(modelDeploymentIdParam, null);
+    }
+  }
 
   public record BackupEntry(
       @NotNull @JsonProperty("model_deployment_id") UUID modelDeploymentId,

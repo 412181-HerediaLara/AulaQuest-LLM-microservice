@@ -10,12 +10,4 @@ public interface CourseAiModePort {
    * @param courseCohortId id del curso/cohorte
    * @return el modo de IA de la cohorte */
   CourseAiMode modeOf(UUID courseCohortId);
-
-  /** Indica si la cohorte se trata como con IA por configuración de demo, sin
-   * consultar a Courses. Quien no fuerza cohortes no necesita redefinirlo.
-   * @param courseCohortId id del curso/cohorte
-   * @return {@code true} solo si la cohorte está forzada con IA */
-  default boolean forcesAi(UUID courseCohortId) {
-    return false;
-  }
 }

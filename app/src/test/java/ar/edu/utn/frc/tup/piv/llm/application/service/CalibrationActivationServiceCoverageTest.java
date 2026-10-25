@@ -1,5 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import org.springframework.http.HttpStatus;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunTargets;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -184,8 +187,7 @@ class CalibrationActivationServiceCoverageTest {
                         audit, skillsVersions, expiration,
                         new CalibrationBaselinePersistence(runs, hierarchy, events))
                     .activateAndMigrate(courseId, runId, actor, token, Set.of()))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessage("CALIBRATION_RUN_NOT_FOUND");
+        .satisfies(error -> assertCoded(error, "CALIBRATION_RUN_NOT_FOUND", HttpStatus.CONFLICT));
     verify(hierarchy, never()).saveBaseline(org.mockito.ArgumentMatchers.any(), eq(actor));
   }
 
@@ -201,5 +203,14 @@ class CalibrationActivationServiceCoverageTest {
         new CalibrationRunRepository.RunMetrics(null, null),
         new CalibrationRunRepository.RunAudit(
             "MANUAL", java.time.Instant.now(), null, null, null, null));
+  }
+
+  private static void assertCoded(Throwable error, String code, HttpStatus status) {
+    assertThat(error).isInstanceOfSatisfying(CodedException.class, coded -> {
+      assertThat(coded.code()).isEqualTo(code);
+      assertThat(LlmErrorCode.statusOf(coded)).isEqualTo(status);
+      assertThat(coded.getMessage())
+          .isEqualTo("La operación de verificación de calibración no pudo completarse.");
+    });
   }
 }

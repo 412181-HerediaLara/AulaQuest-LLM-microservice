@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.generator;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GenerationDraftStore;
@@ -20,9 +22,11 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.ExamPlan;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GeneratedQuestion;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.InvalidGenerationRequestException;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.NoApprovedQuestionsException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.MaterialDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.MaterialScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.PlanSlot;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionAnswer;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionAssignment;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionDraft;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionEdit;
@@ -35,6 +39,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewedQuestion;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -107,13 +112,107 @@ public class DraftReviewService {
    * @param options opciones de una pregunta de opción múltiple
    * @param correctOptionIndex índice de la opción correcta
    * @param correctAnswer respuesta de verdadero o falso
-   * @param expectedAnswer respuesta de una palabra o guía de desarrollo */
+   * @param expectedAnswer respuesta de una palabra o guía de desarrollo
+   * @param structured campos de emparejar, ordenar y completar */
   public record EditCommand(
       String statement,
       List<String> options,
       Integer correctOptionIndex,
       Boolean correctAnswer,
-      String expectedAnswer) { }
+      String expectedAnswer,
+      StructuredEdit structured) {
+
+    /** Edición de los cuatro tipos originales, sin campos estructurados.
+     * @param statementParam nuevo enunciado
+     * @param optionsParam opciones de una pregunta de opción múltiple
+     * @param correctOptionIndexParam índice de la opción correcta
+     * @param correctAnswerParam respuesta de verdadero o falso
+     * @param expectedAnswerParam respuesta de una palabra o guía de desarrollo */
+    public EditCommand(
+        String statementParam,
+        List<String> optionsParam,
+        Integer correctOptionIndexParam,
+        Boolean correctAnswerParam,
+        String expectedAnswerParam) {
+      this(
+          statementParam,
+          optionsParam,
+          correctOptionIndexParam,
+          correctAnswerParam,
+          expectedAnswerParam,
+          StructuredEdit.NONE);
+    }
+  }
+
+  /** @param pairs pares de emparejar
+   * @param orderedItems elementos de ordenar, en el orden correcto
+   * @param text texto de completar o de Cloze, con un marcador por hueco
+   * @param gaps huecos de completar
+   * @param numeric valor y margen de la numérica
+   * @param blanks huecos de Cloze */
+  public record StructuredEdit(
+      List<QuestionAnswer.Pair> pairs,
+      List<String> orderedItems,
+      String text,
+      List<QuestionAnswer.Gap> gaps,
+      NumericEdit numeric,
+      List<BlankEdit> blanks) {
+
+    /** Sin campos estructurados. */
+    public static final StructuredEdit NONE = new StructuredEdit(null, null, null, null);
+
+    /** Edición de emparejar, ordenar y completar, sin numérica ni Cloze.
+     * @param pairsParam pares de emparejar
+     * @param orderedItemsParam elementos de ordenar
+     * @param textParam texto de completar
+     * @param gapsParam huecos de completar */
+    public StructuredEdit(
+        List<QuestionAnswer.Pair> pairsParam,
+        List<String> orderedItemsParam,
+        String textParam,
+        List<QuestionAnswer.Gap> gapsParam) {
+      this(pairsParam, orderedItemsParam, textParam, gapsParam, null, null);
+    }
+  }
+
+  /** Valor y margen de una numérica; los nulos los rechaza el lector.
+   * @param expectedValue valor esperado
+   * @param tolerance margen aceptado */
+  public record NumericEdit(BigDecimal expectedValue, BigDecimal tolerance) {
+
+    // Mismas claves que pide el prompt; un nulo viaja como null.
+    void putInto(Map<String, Object> model) {
+      model.put("expectedValue", expectedValue);
+      model.put("tolerance", tolerance);
+    }
+  }
+
+  /** @param type tipo del hueco, en texto: uno inválido responde 400
+   * @param points puntaje del hueco
+   * @param options opciones, si es de opción múltiple
+   * @param correctOptionIndex opción correcta, si es de opción múltiple
+   * @param expectedAnswer palabra, si es de una palabra
+   * @param numeric valor y margen, si es numérico */
+  public record BlankEdit(
+      String type,
+      BigDecimal points,
+      List<String> options,
+      Integer correctOptionIndex,
+      String expectedAnswer,
+      NumericEdit numeric) {
+
+    // El hueco con las claves que pide el prompt; el lector valida según el tipo.
+    Map<String, Object> model() {
+      Map<String, Object> model = new LinkedHashMap<>();
+      model.put("type", type);
+      model.put("points", points);
+      model.put("options", options);
+      model.put("correctOptionIndex", correctOptionIndex);
+      model.put("correctAnswer", expectedAnswer);
+      (numeric == null ? new NumericEdit(null, null) : numeric).putInto(model);
+      return model;
+    }
+  }
 
   /**
    * Devuelve la última versión del borrador o la pedida.
@@ -307,11 +406,7 @@ public class DraftReviewService {
           draft.ensureEditable();
           Instant now = clock.instant();
           ReviewDraft approved =
-              draft.approve(
-                  actor.delegatedUserId(),
-                  now,
-                  activeDocuments(courseCohortId, draft).orElse(null),
-                  acknowledgeRetiredSources);
+              approveDraft(draft, actor, now, courseCohortId, acknowledgeRetiredSources);
           var approval =
               new GenerationDraftStore.DraftApproval(
                   actor.delegatedUserId(), now, approved.approvedCount(), approved.discardedCount());
@@ -356,6 +451,22 @@ public class DraftReviewService {
               actor);
           return created;
         });
+  }
+
+  // El dominio no conoce el catálogo de errores: acá se traduce su rechazo.
+  private ReviewDraft approveDraft(
+      ReviewDraft draft, CallerIdentity actor, Instant now, UUID courseCohortId,
+      boolean acknowledgeRetiredSources) {
+    try {
+      return draft.approve(
+          actor.delegatedUserId(),
+          now,
+          activeDocuments(courseCohortId, draft).orElse(null),
+          acknowledgeRetiredSources);
+    } catch (NoApprovedQuestionsException none) {
+      throw new CodedException(
+          CatalogCodes.LLM_DRAFT_NO_APPROVED_QUESTIONS, none.getMessage(), none);
+    }
   }
 
   // Sin GeneratorMaterialPort (productor simulado) se aprueba sin chequear
@@ -411,7 +522,7 @@ public class DraftReviewService {
 
   private GeneratedQuestion readEdition(ReviewedQuestion current, EditCommand command) {
     String json = editionJson(current.type(), command);
-    return reader.read(
+    return reader.readEdition(
         json, new PlanSlot(current.type(), current.difficulty()), current.source());
   }
 
@@ -427,6 +538,20 @@ public class DraftReviewService {
       case TRUE_FALSE -> model.put("correctAnswer", command.correctAnswer());
       case SHORT_ANSWER -> model.put("correctAnswer", command.expectedAnswer());
       case OPEN_ANSWER -> model.put("expectedAnswer", command.expectedAnswer());
+      case MATCHING -> model.put("pairs", pairsModel(structured(command).pairs()));
+      case ORDERING -> model.put("orderedItems", structured(command).orderedItems());
+      case MISSING_WORD -> {
+        model.put("text", structured(command).text());
+        model.put("gaps", gapsModel(structured(command).gaps()));
+      }
+      case NUMERIC -> {
+        NumericEdit numeric = structured(command).numeric();
+        (numeric == null ? new NumericEdit(null, null) : numeric).putInto(model);
+      }
+      case CLOZE -> {
+        model.put("text", structured(command).text());
+        model.put("blanks", blanksModel(structured(command).blanks()));
+      }
       default -> throw new IllegalStateException("Tipo de pregunta desconocido: " + type);
     }
     try {
@@ -434,6 +559,43 @@ public class DraftReviewService {
     } catch (JsonProcessingException e) {
       throw new IllegalStateException("No se pudo armar el JSON de la edición", e);
     }
+  }
+
+  // Sin pares la lista queda vacía y el lector la rechaza.
+  private static List<Map<String, String>> pairsModel(List<QuestionAnswer.Pair> pairs) {
+    if (pairs == null) {
+      return List.of();
+    }
+    return pairs.stream()
+        .map(pair -> Map.of("left", nullToEmpty(pair.left()), "right", nullToEmpty(pair.right())))
+        .toList();
+  }
+
+  private static List<Map<String, Object>> gapsModel(List<QuestionAnswer.Gap> gaps) {
+    if (gaps == null) {
+      return List.of();
+    }
+    return gaps.stream()
+        .map(gap -> Map.<String, Object>of("options", gap.options(), "correctIndex", gap.correctIndex()))
+        .toList();
+  }
+
+  // Un hueco nulo queda vacío y el lector lo rechaza por su tipo.
+  private static List<Map<String, Object>> blanksModel(List<BlankEdit> blanks) {
+    if (blanks == null) {
+      return List.of();
+    }
+    return blanks.stream()
+        .map(blank -> blank == null ? Map.<String, Object>of() : blank.model())
+        .toList();
+  }
+
+  private static StructuredEdit structured(EditCommand command) {
+    return command.structured() == null ? StructuredEdit.NONE : command.structured();
+  }
+
+  private static String nullToEmpty(String value) {
+    return value == null ? "" : value;
   }
 
   private static QuestionAssignment assignmentOf(ReviewedQuestion question) {

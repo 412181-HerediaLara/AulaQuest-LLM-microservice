@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.HashSet;
 import java.util.Map;
@@ -28,6 +29,14 @@ class FakeAiProviderAdapterTest {
   private final ProviderCredentialMaterial credential =
       new ProviderCredentialMaterial("fake", Map.of(), Map.of());
   private final InferenceSettings settings = new InferenceSettings("test", null, null, null, null, false, 512);
+
+  @Test
+  void chatModelsPublishTheDemoContextWindow() {
+    assertThat(adapter.discoverModels(credential))
+        .isNotEmpty()
+        .allSatisfy(model -> assertThat(model.metadata())
+            .containsEntry("context_window_tokens", 8192L));
+  }
 
   @Test
   void validTutorModelIsDeterministic() {
@@ -189,6 +198,84 @@ class FakeAiProviderAdapterTest {
   }
 
   @Test
+  void generatorBuildsAValidMatchingQuestionWithDistinctPairs() throws Exception {
+    JsonNode question = invokeGenerator("MATCHING", FRAGMENT);
+
+    assertThat(question.path("type").asText()).isEqualTo("MATCHING");
+    assertThat(question.path("statement").asText()).hasSizeBetween(10, 500);
+    JsonNode pairs = question.path("pairs");
+    assertThat(pairs).hasSize(3);
+    Set<String> lefts = new HashSet<>();
+    pairs.forEach(pair -> {
+      assertThat(pair.path("left").asText()).isNotBlank();
+      assertThat(pair.path("right").asText()).isNotBlank();
+      lefts.add(pair.path("left").asText().toLowerCase());
+    });
+    assertThat(lefts).hasSize(3);
+  }
+
+  @Test
+  void generatorBuildsAValidOrderingQuestion() throws Exception {
+    JsonNode question = invokeGenerator("ORDERING", FRAGMENT);
+
+    assertThat(question.path("type").asText()).isEqualTo("ORDERING");
+    JsonNode items = question.path("orderedItems");
+    assertThat(items).hasSize(3);
+    Set<String> distinct = new HashSet<>();
+    items.forEach(item -> distinct.add(item.asText().toLowerCase()));
+    assertThat(distinct).hasSize(3);
+  }
+
+  @Test
+  void generatorBuildsAValidMissingWordQuestionWithOneMarkerPerGap() throws Exception {
+    JsonNode question = invokeGenerator("MISSING_WORD", FRAGMENT);
+
+    assertThat(question.path("type").asText()).isEqualTo("MISSING_WORD");
+    String text = question.path("text").asText();
+    JsonNode gaps = question.path("gaps");
+    assertThat(gaps).hasSize(1);
+    assertThat(text.split("___", -1)).hasSize(2);
+    assertThat(gaps.get(0).path("options")).hasSize(3);
+    assertThat(gaps.get(0).path("correctIndex").asInt()).isZero();
+  }
+
+  @Test
+  void generatorTakesTheNumericValueFromTheFragment() throws Exception {
+    JsonNode question = invokeGenerator("NUMERIC", "HTTP usa el puerto 80 y HTTPS el 443,5 de prueba.");
+
+    assertThat(question.path("type").asText()).isEqualTo("NUMERIC");
+    assertThat(question.path("expectedValue").decimalValue())
+        .isIn(new BigDecimal("80"), new BigDecimal("443.5"));
+    assertThat(question.path("tolerance").asInt()).isZero();
+  }
+
+  @Test
+  void withoutNumbersTheNumericValueIsOneThatTheValidatorRejects() throws Exception {
+    JsonNode question = invokeGenerator("NUMERIC", FRAGMENT);
+
+    assertThat(question.path("expectedValue").asInt()).isEqualTo(1);
+    assertThat(FRAGMENT).doesNotContain("1");
+  }
+
+  @Test
+  void generatorBuildsAClozeWithANumericBlankOnlyWhenTheFragmentHasNumbers() throws Exception {
+    JsonNode withoutNumbers = invokeGenerator("CLOZE", FRAGMENT);
+    assertThat(withoutNumbers.path("type").asText()).isEqualTo("CLOZE");
+    assertThat(withoutNumbers.path("blanks")).hasSize(2);
+    assertThat(withoutNumbers.path("text").asText().split("___", -1)).hasSize(3);
+    assertThat(withoutNumbers.path("blanks").get(0).path("type").asText()).isEqualTo("MULTIPLE_CHOICE");
+    assertThat(withoutNumbers.path("blanks").get(0).path("options")).hasSize(4);
+    assertThat(withoutNumbers.path("blanks").get(1).path("type").asText()).isEqualTo("SHORT_ANSWER");
+    assertThat(FRAGMENT).contains(withoutNumbers.path("blanks").get(1).path("correctAnswer").asText());
+
+    JsonNode withNumbers = invokeGenerator("CLOZE", FRAGMENT + " Admite hasta 64 niveles.");
+    assertThat(withNumbers.path("blanks")).hasSize(3);
+    assertThat(withNumbers.path("text").asText().split("___", -1)).hasSize(4);
+    assertThat(withNumbers.path("blanks").get(2).path("type").asText()).isEqualTo("NUMERIC");
+    assertThat(withNumbers.path("blanks").get(2).path("expectedValue").asInt()).isEqualTo(64);
+  }
+
+  @Test
   void generatorTakesTheLastFragmentBlockAndNotTheSystemMention() throws Exception {
     String first = "PRIMERBLOQUE contiene la palabra alfabeto y solo eso.";
     String last = "SEGUNDOBLOQUE explica que la recursion se apoya en un caso base claro.";
@@ -282,6 +369,36 @@ class FakeAiProviderAdapterTest {
         + question
         + "\n</mensaje_alumno>"
         + "\n\nResponde guiando al alumno de forma socrática, sin darle código resuelto ni la solución directa:\n";
+  }
+
+  // Registro 2026-10-23: el prompt del corrector con rúbrica recibe su propio formato.
+  @Test
+  void theOpenAnswerRubricPromptGetsARubricEvaluation() {
+    var reply = adapter.invoke(credential, invocation(FakeProviderAdapter.EVALUATOR_MODEL_ID,
+        "Sos un corrector de preguntas abiertas de un curso.\n\n<rubrica>r</rubrica>"));
+
+    assertThat(reply.text()).contains("\"correct\": true").contains("\"score\": 1.0")
+        .contains("\"justification\"");
+    assertThat(adapter.invoke(credential, invocation(FakeProviderAdapter.EVALUATOR_MODEL_ID,
+        "Otro prompt que menciona Sos un corrector de preguntas abiertas")).text())
+        .doesNotContain("\"justification\": \"Justificación fake con la rúbrica.\"");
+  }
+
+  @Test
+  void theRubricSuggestionPromptGetsARubricWithBothGeneratorModels() {
+    String prompt = "Sos un asistente que ayuda a un docente a escribir la rúbrica de una pregunta.\n\n"
+        + "<enunciado>e</enunciado>";
+
+    for (String model : new String[] {
+        FakeProviderAdapter.GENERATOR_MODEL_ID, FakeProviderAdapter.EVALUATOR_AUTHORING_MODEL_ID}) {
+      assertThat(adapter.invoke(credential, invocation(model, prompt)).text())
+          .contains("\"grading_instructions\"").contains("\"rationale\"");
+    }
+    // Solo el comienzo del prompt elige la rúbrica: otro prompt sigue el camino de siempre.
+    assertThatThrownBy(() -> adapter.invoke(credential, invocation(
+            FakeProviderAdapter.EVALUATOR_AUTHORING_MODEL_ID,
+            "Otro prompt que menciona Sos un asistente que ayuda a un docente a escribir la rúbrica")))
+        .isInstanceOf(ProviderException.class);
   }
 
   @Test

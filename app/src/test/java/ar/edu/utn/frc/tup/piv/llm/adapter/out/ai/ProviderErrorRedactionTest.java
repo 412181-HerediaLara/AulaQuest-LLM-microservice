@@ -134,7 +134,8 @@ class ProviderErrorRedactionTest {
             new ProviderRegistry(List.of(adapter)), gateway,
             mock(ar.edu.utn.frc.tup.piv.llm.application.service
                 .ProviderCredentialAdminService.class)),
-        auth, mock(EvaluatorModelEvents.class));
+        auth, mock(EvaluatorModelEvents.class), ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor.disabled(),
+        mock(ar.edu.utn.frc.tup.piv.llm.application.service.AiCredentialFundsService.class));
     MockMvc mvc = MockMvcBuilders.standaloneSetup(controller)
         .addPlaceholderValue("app.api.private-path", "/api/llm")
         .setControllerAdvice(new ApiExceptionHandler())
@@ -146,7 +147,7 @@ class ProviderErrorRedactionTest {
         .andExpect(status().isUnprocessableEntity())
         .andReturn();
     String invokeBody = invokeResult.getResponse().getContentAsString();
-    assertThat(invokeBody).contains("El proveedor no pudo completar la operación")
+    assertThat(invokeBody).contains("El proveedor no aceptó la configuración o la solicitud de IA.")
         .contains("PROVIDER_HTTP_401").doesNotContain(SENTINEL, "Authorization", "body=");
     assertThat(invokeResult.getResponse().getContentType()).contains("application/problem+json");
 
@@ -157,7 +158,7 @@ class ProviderErrorRedactionTest {
         .andExpect(status().isUnprocessableEntity())
         .andReturn();
     String validateBody = validateResult.getResponse().getContentAsString();
-    assertThat(validateBody).contains("El proveedor no pudo completar la operación")
+    assertThat(validateBody).contains("El proveedor no aceptó la configuración o la solicitud de IA.")
         .contains("PROVIDER_HTTP_401").doesNotContain(SENTINEL, "Authorization", "body=");
     assertThat(validateResult.getResponse().getContentType()).contains("application/problem+json");
 

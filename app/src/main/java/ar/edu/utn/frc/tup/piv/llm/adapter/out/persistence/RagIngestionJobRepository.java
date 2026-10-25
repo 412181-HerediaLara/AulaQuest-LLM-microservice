@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialPlacement;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionJobQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionObservationPort;
@@ -47,7 +46,7 @@ public class RagIngestionJobRepository
       "id, course_cohort_id, content_id, source_type, url, transcript_url, version, state,"
           + " attempts, document_id, last_error, traceparent, request_id, created_at, updated_at,"
           + " object_ref, content_hash, media_type, size_bytes, file_name, unit, topic,"
-          + " course_section_id, unit_section_id, unit_order";
+          + " source_ref, source_path, license, next_attempt_at";
 
   /** Prefijo común de las consultas de lectura de trabajos. */
   private static final String SELECT_COLUMNS = "select " + COLUMNS;
@@ -63,6 +62,10 @@ public class RagIngestionJobRepository
 
   /** Causa registrada cuando se retira todo el material del curso (#3985). */
   static final String COURSE_RETIRED = "COURSE_RETIRED";
+
+  /** Causa registrada cuando el trabajo diferido superó la ventana de staging:
+   * su copia y su URL prefirmada ya vencieron y no se puede reanudar. */
+  static final String STAGING_EXPIRED = "STAGING_EXPIRED";
 
   /** Cuerpo estructurado del descarte para la columna `payload` de
    * `event_dead_letter` (CA2). JSONB y no texto: los consumidores del topic
@@ -99,15 +102,11 @@ public class RagIngestionJobRepository
         "select pg_advisory_xact_lock(hashtextextended(?, 0))",
         (RowCallbackHandler) rs -> { },
         courseCohortId + ":" + source.contentId() + ":" + source.version());
-    MaterialPlacement placement = source.placement();
-    UUID courseSectionId = placement == null ? null : placement.courseSectionId();
-    UUID unitSectionId = placement == null ? null : placement.unitSectionId();
-    Integer unitOrder = placement == null ? null : placement.unitOrder();
     int inserted =
         jdbc.update(
             "insert into llm.rag_ingestion_jobs (id, course_cohort_id, content_id, source_type, url,"
                 + " transcript_url, version, traceparent, request_id, object_ref, content_hash,"
-                + " media_type, size_bytes, file_name, unit, topic, course_section_id, unit_section_id, unit_order)"
+                + " media_type, size_bytes, file_name, unit, topic, source_ref, source_path, license)"
                 + " select ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? where not exists (select 1 from"
                 + " llm.rag_ingestion_jobs where course_cohort_id = ? and content_id = ?"
                 + " and version = ? and state in ('QUEUED', 'RUNNING', 'DEFERRED_NO_AI'))",
@@ -127,9 +126,9 @@ public class RagIngestionJobRepository
             source.fileName(),
             source.unit(),
             source.topic(),
-            courseSectionId,
-            unitSectionId,
-            unitOrder,
+            source.sourceRef(),
+            source.sourcePath(),
+            source.license(),
             courseCohortId,
             source.contentId(),
             source.version());
@@ -159,10 +158,11 @@ public class RagIngestionJobRepository
       return Optional.empty();
     }
     RagIngestionJob claimed = rows.get(0);
-    jdbc.update(
-        "update llm.rag_ingestion_jobs set state = 'RUNNING', updated_at = now() where id = ?",
-        claimed.id());
-    return Optional.of(withState(claimed, RagJobState.RUNNING));
+    return jdbc.query(
+        "update llm.rag_ingestion_jobs set state = 'RUNNING', updated_at = now(),"
+            + " next_attempt_at = greatest(clock_timestamp(), next_attempt_at + interval '1 microsecond')"
+            + " where id = ? returning " + COLUMNS,
+        (rs, rowNum) -> mapRow(rs), claimed.id()).stream().findFirst();
   }
 
   /** Renueva el lease de los trabajos que esta instancia sigue procesando. Un
@@ -216,7 +216,8 @@ public class RagIngestionJobRepository
     List<RagIngestionJob> requeued =
         jdbc.query(
             "update llm.rag_ingestion_jobs set state = 'QUEUED', attempts = attempts + 1,"
-                + " last_error = ?, next_attempt_at = now() + (? * interval '1 millisecond'),"
+                + " last_error = ?, next_attempt_at = greatest(next_attempt_at + interval '1 microsecond',"
+                + " clock_timestamp() + (? * interval '1 millisecond')),"
                 + " updated_at = now()"
                 + " where state = 'RUNNING' and updated_at < ? and attempts < ? returning "
                 + COLUMNS,
@@ -315,7 +316,7 @@ public class RagIngestionJobRepository
   public boolean retryFailed(UUID id) {
     return jdbc.update(
             "update llm.rag_ingestion_jobs set state = 'QUEUED', attempts = 0,"
-                + " next_attempt_at = now(), last_error = null,"
+                + " next_attempt_at = greatest(next_attempt_at + interval '1 microsecond', clock_timestamp()), last_error = null,"
                 + " document_id = case when state = 'DEAD_LETTER' then null else document_id end,"
                 + " updated_at = now()"
                 + " where id = ? and url is not null"
@@ -340,9 +341,8 @@ public class RagIngestionJobRepository
         > 0;
   }
 
-  /** Lista los identificadores de cohortes que tienen al menos un trabajo en
-   * estado {@code DEFERRED_NO_AI}, sin bloquear filas: la consulta del modo de
-   * IA de cada cohorte va por HTTP y no debe hacerse con filas tomadas.
+  /** Cohortes con al menos un trabajo {@code DEFERRED_NO_AI}, sin bloquear
+   * filas: la consulta del modo de IA de cada cohorte va por HTTP.
    * @param afterParam última cohorte revisada; {@code null} empieza
    * @param limitParam tamaño de la página
    * @return cohortes posteriores a {@code afterParam}, en orden */
@@ -359,18 +359,59 @@ public class RagIngestionJobRepository
         limitParam);
   }
 
-  /** Reanuda todos los trabajos {@code DEFERRED_NO_AI} de una cohorte,
-   * pasándolos a {@code QUEUED} con {@code attempts=0} y
+  /** Reanuda los trabajos {@code DEFERRED_NO_AI} con la copia de staging
+   * vigente, pasándolos a {@code QUEUED} con {@code attempts=0} y
    * {@code next_attempt_at=now()}.
    * @param cohortId cohorte cuyos trabajos se reanudan
+   * @param maxAgeHours ventana de staging en horas, desde la creación
    * @return cantidad de trabajos reanudados */
   @Override
-  public int resumeDeferred(UUID cohortId) {
+  public int resumeDeferred(UUID cohortId, int maxAgeHours) {
     return jdbc.update(
         "update llm.rag_ingestion_jobs set state = 'QUEUED', attempts = 0,"
-            + " next_attempt_at = now(), updated_at = now()"
-            + " where course_cohort_id = ? and state = 'DEFERRED_NO_AI'",
-        cohortId);
+            + " next_attempt_at = greatest(next_attempt_at + interval '1 microsecond', clock_timestamp()), updated_at = now()"
+            + " where course_cohort_id = ? and state = 'DEFERRED_NO_AI'"
+            + " and created_at >= now() - make_interval(hours => ?)",
+        cohortId,
+        maxAgeHours);
+  }
+
+  /** Marca {@code DEAD_LETTER} los diferidos fuera de la ventana de staging y
+   * deja la traza en {@code event_dead_letter}, sin evento nuevo. Es atómica: si
+   * falla la traza, no queda un trabajo cerrado sin registro.
+   * @param cohortId cohorte cuyos trabajos se expiran
+   * @param maxAgeHours ventana de staging en horas, desde la creación
+   * @return cantidad de trabajos expirados */
+  @Override
+  @Transactional
+  public int expireDeferred(UUID cohortId, int maxAgeHours) {
+    List<UUID> candidates = jdbc.queryForList(
+        "select id from llm.rag_ingestion_jobs"
+            + " where course_cohort_id = ? and state = 'DEFERRED_NO_AI'"
+            + " and created_at < now() - make_interval(hours => ?)",
+        UUID.class,
+        cohortId,
+        maxAgeHours);
+    int expired = 0;
+    for (UUID id : candidates) {
+      if (markDeferredExpired(id, maxAgeHours)) {
+        logDeadLetter(id, STAGING_EXPIRED);
+        expired++;
+      }
+    }
+    return expired;
+  }
+
+  private boolean markDeferredExpired(UUID id, int maxAgeHours) {
+    return jdbc.update(
+        "update llm.rag_ingestion_jobs set state = 'DEAD_LETTER', last_error = ?,"
+            + " url = null, updated_at = now()"
+            + " where id = ? and state = 'DEFERRED_NO_AI'"
+            + " and created_at < now() - make_interval(hours => ?)",
+        STAGING_EXPIRED,
+        id,
+        maxAgeHours)
+        > 0;
   }
 
   /** Indica si el trabajo tiene la marca {@code no_ai_result_reported=true}.
@@ -407,7 +448,8 @@ public class RagIngestionJobRepository
   @Override
   public void requeue(UUID id, int attempts, OffsetDateTime nextAttemptAt, String reason) {
     jdbc.update(
-        "update llm.rag_ingestion_jobs set state = 'QUEUED', attempts = ?, next_attempt_at = ?,"
+        "update llm.rag_ingestion_jobs set state = 'QUEUED', attempts = ?,"
+            + " next_attempt_at = greatest(next_attempt_at + interval '1 microsecond', ?::timestamptz),"
             + " last_error = ?, updated_at = now() where id = ? and state = 'RUNNING'",
         attempts,
         nextAttemptAt,
@@ -438,7 +480,7 @@ public class RagIngestionJobRepository
     ResultTotals totals = jdbc.queryForObject(
         "select count(*) as results, count(*) filter (where state in ('FAILED', 'DEAD_LETTER'))"
             + " as failures from llm.rag_ingestion_jobs where"
-            + " (media_type is not null or source_type in ('LINK', 'VIDEO'))"
+            + " (media_type is not null or source_type <> 'FILE')"
             + " and state in ('SUCCEEDED', 'FAILED', 'DEAD_LETTER')"
             + " and (last_error is null or last_error not in (?, ?))"
             + " and updated_at >= ? and updated_at < ?",
@@ -446,7 +488,7 @@ public class RagIngestionJobRepository
         MATERIAL_REMOVED, COURSE_RETIRED, windowStart, terminalBefore);
     List<RagIngestionJob> missing = jdbc.query(
         SELECT_COLUMNS + " from llm.rag_ingestion_jobs j where"
-            + " (media_type is not null or source_type in ('LINK', 'VIDEO'))"
+            + " (media_type is not null or source_type <> 'FILE')"
             + " and state in ('SUCCEEDED', 'FAILED', 'DEAD_LETTER')"
             + " and (last_error is null or last_error not in (?, ?))"
             + " and updated_at >= ? and updated_at < ?"
@@ -552,17 +594,45 @@ public class RagIngestionJobRepository
         .isEmpty();
   }
 
-  private RagIngestionJob withState(RagIngestionJob job, RagJobState state) {
-    return new RagIngestionJob(
-        job.identity(),
-        job.source(),
-        new RagIngestionJob.Progress(
-            state,
-            job.attempts(),
-            job.documentId(),
-            job.lastError(),
-            job.createdAt(),
-            job.updatedAt()));
+  /** @param job generación reclamada
+   * @return propiedad vigente bloqueada en la transacción local */
+  @Override
+  public boolean lockClaim(RagIngestionJob job) {
+    return !jdbc.queryForList(
+        "select id from llm.rag_ingestion_jobs where id = ? and state = 'RUNNING'"
+            + " and next_attempt_at = ? for update", UUID.class, job.id(), job.progress().claimGeneration()).isEmpty();
+  }
+
+  /** @param job generación reclamada
+   * @return si no fue reemplazada, sin bloquear */
+  @Override
+  public boolean isCurrentClaim(RagIngestionJob job) {
+    return Boolean.TRUE.equals(jdbc.queryForObject(
+        "select exists(select 1 from llm.rag_ingestion_jobs where id = ? and next_attempt_at = ?)",
+        Boolean.class, job.id(), job.progress().claimGeneration()));
+  }
+
+  /** {@inheritDoc}. El lock de material es el mismo que usa enqueue. */
+  @Override
+  public boolean lockCleanup(RagIngestionJob job) {
+    jdbc.query("select pg_advisory_xact_lock(hashtextextended(?, 0))", (RowCallbackHandler) rs -> { },
+        job.courseCohortId() + ":" + job.contentId() + ":" + job.version());
+    boolean own = !jdbc.queryForList("select id from llm.rag_ingestion_jobs where id = ?"
+        + " and next_attempt_at = ? and state in ('SUCCEEDED','FAILED','DEAD_LETTER') for update",
+        UUID.class, job.id(), job.progress().claimGeneration()).isEmpty();
+    return own && !Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from llm.rag_ingestion_jobs"
+        + " where course_cohort_id = ? and content_id = ? and version = ? and id <> ?"
+        + " and state in ('QUEUED','RUNNING','DEFERRED_NO_AI'))", Boolean.class,
+        job.courseCohortId(), job.contentId(), job.version(), job.id()));
+  }
+
+  /** @param jobs generaciones de esta instancia */
+  @Override
+  public void touchClaims(Collection<RagIngestionJob> jobs) {
+    for (RagIngestionJob job : jobs) {
+      jdbc.update("update llm.rag_ingestion_jobs set updated_at = now() where id = ?"
+          + " and state = 'RUNNING' and next_attempt_at = ?", job.id(), job.progress().claimGeneration());
+    }
   }
 
   private static RagIngestionJob mapRow(java.sql.ResultSet rs) throws java.sql.SQLException {
@@ -585,16 +655,16 @@ public class RagIngestionJobRepository
             rs.getString("unit"),
             rs.getString("topic"),
             null,
-            MaterialPlacement.ofNullable(
-                rs.getObject("course_section_id", UUID.class),
-                rs.getObject("unit_section_id", UUID.class),
-                rs.getObject("unit_order", Integer.class))),
+            rs.getString("source_ref"),
+            rs.getString("source_path"),
+            rs.getString("license"), null),
         new RagIngestionJob.Progress(
             RagJobState.valueOf(rs.getString("state")),
             rs.getInt("attempts"),
             rs.getObject("document_id", UUID.class),
             rs.getString("last_error"),
             rs.getObject("created_at", OffsetDateTime.class),
-            rs.getObject("updated_at", OffsetDateTime.class)));
+            rs.getObject("updated_at", OffsetDateTime.class),
+            rs.getObject("next_attempt_at", OffsetDateTime.class)));
   }
 }

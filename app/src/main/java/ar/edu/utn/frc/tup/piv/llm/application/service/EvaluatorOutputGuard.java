@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.JustificationLeakGuard;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.TruncatedModelResponseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -16,6 +17,45 @@ final class EvaluatorOutputGuard {
   private final JustificationLeakGuard guard;
   /** Donde se cuenta cada detección. */
   private final EvaluationOutcomeRecorder outcomes;
+
+  /** Diagnóstico estructurado que nunca conserva el texto copiado. */
+  static final class JustificationLeak extends IllegalStateException {
+    private static final long serialVersionUID = 1L;
+    /** Clave segura de la dimensión afectada. */
+    private final String dimensionKey;
+    /** Longitud del tramo coincidente, sin conservar el texto. */
+    private final int overlapChars;
+
+    JustificationLeak(String dimensionParam, int overlapParam) {
+      super("La justificación reproduce contenido interno del prompt");
+      this.dimensionKey = dimensionParam != null && dimensionParam.matches("[a-zA-Z0-9_]{1,40}")
+          ? dimensionParam : "unknown";
+      this.overlapChars = overlapParam;
+    }
+
+    String dimension() {
+      return dimensionKey;
+    }
+
+    int overlap() {
+      return overlapChars;
+    }
+  }
+
+  /** Solo agrega metadatos comprobados y sanitizados.
+   * Nunca registra el mensaje de la excepción.
+   * @param cause causa original del diferimiento
+   * @return diagnóstico seguro o cadena vacía */
+  static String safeDiagnostic(Throwable cause) {
+    if (cause instanceof JustificationLeak leak) {
+      return " [dimension='" + leak.dimension() + "', overlap=" + leak.overlap()
+          + " caracteres seguidos]";
+    }
+    if (cause instanceof TruncatedModelResponseException) {
+      return " [respuesta truncada por el tope de salida]";
+    }
+    return "";
+  }
 
   /** @param minLeakChars caracteres seguidos que cuentan como fuga
    * @param outcomesParam registro de la métrica de detecciones */
@@ -41,10 +81,8 @@ final class EvaluatorOutputGuard {
         if (outcomes != null) {
           outcomes.recordJustificationLeak();
         }
-        throw new IllegalStateException(
-            "la justificación de '" + entry.getKey() + "' reproduce "
-                + guard.longestOverlap(entry.getValue(), sensitive)
-                + " caracteres seguidos del contenido interno del prompt");
+        throw new JustificationLeak(
+            entry.getKey(), guard.longestOverlap(entry.getValue(), sensitive));
       }
     }
   }

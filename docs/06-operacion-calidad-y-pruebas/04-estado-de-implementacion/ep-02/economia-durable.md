@@ -1,9 +1,47 @@
 # Sprint 3 — infraestructura económica interna del Gateway
 
-## Cierre multidominio — rama de implementación, 2026-10-21
+## Créditos — incremento de lectura 4.14.0
 
-Base: develop `9765fe851` (#252 mergeada). Esta sección describe código de la nueva rama,
-no un despliegue. La evidencia de pruebas se mantiene en [la matriz](economia-durable-pruebas.md).
+Se agrega CREDITS_V1 (100.000 créditos/USD), derivado centralmente del ledger actual.
+No cambia inicialización, recargas, pagadores, reservas, costos ni enforcement.
+STUDENT usa /me/ai-consumption y su historial; ADMIN consulta política, cuenta,
+historial y llamadas durables. PROFESSOR consulta proyecciones aditivas de Créditos
+y USD de sus cohortes/alumnos, con autorización de lectura de Courses y auditoría;
+no obtiene acceso ADMIN. Las APIs monetarias previas continúan.
+Ver [contrato](../../../contracts/equipos/creditos-estudiantes.md)
+y [handoff](../../../contracts/equipos/handoff-integracion-creditos.md).
+No activar flags ni volver a sembrar precios o migraciones para usar esta proyección.
+La verificación desplegada debe comprobar SHA, Gateway, Courses y auditoría; IT local
+no la sustituye. Los apartados posteriores conservan la evidencia de incrementos previos.
+
+## Cierre de integración — 2026-10-23
+
+Base auditada del incremento: develop `81dedd076`, OpenAPI 4.10.0, Flyway V177.
+Al resolver la PR #278 se reconcilió con develop `c3ccc049b`, que incorpora #274,
+#276 y #282 y llega a V180. #230, #252, #257 y #265 siguen integradas.
+La aclaración HTTP de esta rama se publica como 4.13.1, preservando esos contratos;
+no implica despliegue ni activación. Los gates anteriores son históricos y no validan
+este árbol. La evidencia propia se agrega a [la matriz](economia-durable-pruebas.md).
+
+El chat estudiantil RAG exige M2M confiable, scope, delegado explícito coincidente con
+learner_id e inscripción activa. Conserva docente y propiedad de conversación antes
+del replay/historial, incluso con flags económicos apagados. El docente no utiliza
+el saldo de un estudiante indicado en el body.
+
+El embedding local certificado por el motor se excluye del sobre monetario y conserva
+su registro físico sin retención financiera. La ausencia de tarifa externa no se
+interpreta como gratuidad. Tutor personal USER conserva la política #265: costos
+separados, auxiliares del sistema reservados y fallback autorizado atómicamente.
+El tope personal es observado, no una garantía de gasto duro ante concurrencia o NULL.
+
+Las secciones FIXED e incrementos anteriores debajo conservan contexto histórico:
+sus menciones a políticas comerciales aún pendientes no sustituyen las decisiones
+prospectivas aprobadas ni describen el estado actual de PROVIDER_COST.
+
+## Cierre multidominio — implementación original, 2026-10-21
+
+Base histórica: develop `9765fe851` (#252 mergeada); el incremento se integró mediante #257.
+No acredita un despliegue. La evidencia de pruebas se mantiene en [la matriz](economia-durable-pruebas.md).
 El incremento no crea otro ledger ni modifica la contabilidad histórica de Tutor.
 
 ### Política funcional (#7914)
@@ -15,7 +53,10 @@ No consta acta firmada ni aprobación institucional adicional; no se atribuyen f
 |---|---|---|---|---|
 | Tutor y su clasificador de intención | Alumno | Alumno + cohorte | 429, sin otro despacho; recarga autorizada | Identidad, membresía, idempotencia e intentos |
 | Agente: recuperación y generación | Alumno vía chat-service | Alumno + cohorte | 429 explícito, no abstención por falta de saldo | Mensaje, fingerprint íntegro y claim con token |
-| Chat RAG: embedding y respuesta | Alumno vía servicio confiable | Alumno + cohorte | Núcleo protegido; HTTP estudiantil condicionado a #230 | Membresía, conversación propia, clave y operaciones hijas |
+| Chat RAG: embedding y respuesta | Alumno vía servicio confiable | Alumno + cohorte | 429 explícito; guard estudiantil conectado en 4.13.1 | Delegado explícito, membresía, conversación propia, clave e intentos |
+| Tutor personal USER activado por docente | Alumno | Docente; fuera del saldo individual | Tope personal vigente; fallback al sistema solo con admisión financiera | Activación, revisión y registro físico USER; no se inventa tarifa |
+| Embedding ONNX certificado en proceso | Flujo de asistencia | Sin factura externa | Sin débito ni retención; sigue sujeto a validación técnica | Motor/modelo efectivos y registro físico, sin tarifa ficticia |
+| practical_grader | Proceso académico | Curso/institución | Fuera del saldo del alumno; límites institucionales separados | Dominio institucional y V177 |
 | Embeddings de asistencia | Heredado del flujo | Misma cuenta del alumno | Misma reserva; no inferir pagador de EMBEDDING | Scope original y destino físico |
 | Ingesta/reindexación de RAG | Docente o worker de material | Curso | Conservar diferido/NO_AI existente, sin consultar saldo del alumno | Trabajo y cohorte del material |
 | Evaluador y corrector institucional | Proceso académico | Curso/plataforma | Conservar cuotas, diferido y revisión vigentes | Operación académica; no identidad estudiantil heredada |
@@ -43,8 +84,8 @@ La retención funcional no elimina la identidad durable del ledger.
 
 RAG valida propietario de conversación antes de historial/caché/gasto y excluye la caché
 conversacional compartida del nuevo flujo protegido. La ingesta no hereda ese pagador.
-El guard HTTP de #230 no se modifica unilateralmente: RAG_CHAT no debe habilitarse en un entorno
-hasta coordinarlo, aunque la configuración interna permita probar el núcleo en IT.
+La corrección de guard estudiantil está autorizada expresamente para este cierre. La activación
+de RAG_CHAT en un entorno sigue requiriendo verificación de Gateway/Courses y autorización operativa.
 
 La admisión normal no sobrecompromete saldo. Costos tardíos excepcionales se registran completos,
 con deuda auditada y bloqueo posterior; esto reemplaza el criterio histórico absoluto de #7917,
@@ -82,18 +123,44 @@ ni del total de admisión JDBC. No usa etiquetas de alumno, credencial o endpoin
 
 La aprobación del código no habilita servidores. Activación: cadena Flyway íntegra, todos los
 escritores actualizados, precios/destinos verificados, identidad y Courses reales, datos sintéticos,
-acuerdos de consumidores y evidencia integrada. La divergencia histórica V146–V149 del servidor
-de Picco sigue siendo un bloqueo de ese entorno: no se certifica compatibilidad ni se usa repair.
+acuerdos de consumidores y evidencia integrada. #10366, Closed en Taiga, registra una regularización
+histórica del servidor, mientras documentos anteriores conservan advertencias V146–V149 divergentes.
+Son evidencias de cortes distintos: no se afirma divergencia actual ni compatibilidad del candidato.
+El responsable del entorno debe aportar SHA y validación de historial/checksums actuales en lectura.
+No repetir las operaciones históricas, usar repair ni certificar ese entorno desde Testcontainers.
 
 F5/#177 y el acuerdo de ownership F7 continúan externos. Los fondos declarados de proveedor/key
 no se restan otra vez del saldo individual ni se convierten en saldo real conocido del proveedor.
 
 ### Seguimiento de Taiga: propuestas, no escrituras acreditadas
 
-Proyecto 1804026, épica #170/367417. El inventario de partida contiene 13 US abiertas y
-34 tareas no cerradas; no debe interpretarse como cierre técnico de todas ellas. El MCP
-permite estados, comentarios y descripciones con versión. No expone creación de tareas,
-aunque el usuario tenga add_task. No se usa API directa ni otra vía para eludirlo.
+Proyecto 1804026, épica #170/367417. El inventario auditado el 2026-10-22 contiene 37 US
+y 225 tareas; 10 US no Done y 35 tareas no Closed. No se reconstruyó ese inventario en
+este incremento: solo se releyeron los diez elementos propios afectados. La skill vigente
+permite estados y comentarios con aprobación por fila; las descripciones/criterios son
+propuestas, no ediciones autorizadas por esa skill. No expone creación de tareas, aunque
+el usuario tenga add_task. No se usa API directa ni otra vía para eludirlo.
+
+Lecturas puntuales del cierre, responsable 855555; ninguna escritura aplicada. Las
+recomendaciones Ready for test se condicionan al gate definitivo y a todos sus criterios:
+
+| Tarea | Versión leída | Estado actual | Propuesta | Límite/evidencia a presentar |
+|---|---:|---|---|---|
+| #7914 | 3 | In progress | Sin cambio | Matriz vigente; firma formal de Producto no acreditada, no inventarla. |
+| #7915 | 4 | In progress | Sin cambio | Recorridos de alumno cubiertos; criterio de todas las funciones/curso sigue ligado a F5. |
+| #7916 | 3 | In progress | Ready for test si gate PASS | HTTP 429, flags OFF, RAG y composición personal/sistema; sin merge todavía. |
+| #7917 | 3 | In progress | Sin cambio; criterio propuesto | Reservas normales atómicas y deuda excepcional tardía aprobada; no «saldo nunca negativo». |
+| #7918 | 4 | In progress | Ready for test si gate PASS | Proveedor simulado, PostgreSQL, corte sin despachos y regresiones económicas. |
+| #7919 | 3 | In progress | Sin cambio | Ejemplos 429/409/503 publicados en runbook; referencia/aceptación de consumidores pendiente. |
+| #9873 | 5 | Closed | Sin cambio | Proponer numeración vigente y evidencia clean/upgrade; no reabrir ni cerrar otra vez. |
+| #9888 | 3 | In progress | Sin cambio | Falta acuerdo explícito F7 con Picco. |
+| #9890 | 3 | In progress | Sin cambio | Aclarar discrepancia título/criterio; no inventar autoridad F5. |
+| #9891 | 2 | New | Sin cambio | Adaptador F5 no iniciado sin acuerdo. |
+
+Antes de una escritura: releer estados reales, relación con la épica, responsable y
+version; mostrar matriz con commit/prueba, obtener aprobación de filas y confirmación
+MCP, aplicar solo el campo permitido y verificar resultado. Esta lectura no aprueba
+transiciones. No pasar Closed antes del merge ni Done mientras falten criterios.
 
 La aprobación del plan no sustituye la aprobación por fila de la skill taiga-backlog.
 Estas ediciones propias se presentaron y permanecen pendientes; no se cambiaron estados,
@@ -102,18 +169,18 @@ responsables, descripciones ni comentarios en Taiga durante su preparación:
 | Tarea / versión consultada | Fragmento propuesto | Respaldo y límite |
 |---|---|---|
 | #7917 / v3 | La admisión normal no sobrecompromete mediante reservas atómicas. Evidencia tardía puede producir deuda excepcional íntegra y auditada; saldo insuficiente bloquea nuevas admisiones. Conservar idempotencia y concurrencia. | Decisión de Facu y aclaración expresa del usuario; reemplaza solo «saldo nunca negativo». |
-| #9873 / v3 | Probar base limpia, upgrade V140→cadena final y V165→migraciones nuevas; preservar checksums y datos anteriores. Economía histórica V146–V148, correlación V157, PROVIDER_COST V165. | Renumeraciones aprobadas; no reducir el objetivo de compatibilidad ni editar SQL aplicado. |
+| #9873 / v5 | Probar base limpia, upgrade V140→cadena final vigente y los cortes cubiertos por GatewayEconomicUpgradeIT; preservar checksums y datos anteriores. Economía histórica V146–V148, correlación V157, PROVIDER_COST V165. Este cierre no agrega migraciones. | Renumeraciones aprobadas; no reducir el objetivo de compatibilidad ni editar SQL aplicado. |
 | #7914 / v3 | Referenciar la matriz de funciones de este documento y las decisiones registradas de Facu. No consta acta firmada ni aprobación institucional adicional. | Conservar los criterios válidos; una firma oficial realmente exigible sigue pendiente, no se presume obtenida. |
 
 Antes de aplicar cualquier fila: releer responsable/estado/version, confirmar la aprobación,
 enviar solo el campo autorizado y releer. Conflicto o 403 deja la operación pendiente.
-Los estados de partida de las tres tareas son In progress y su responsable es 855555.
+El responsable de esas tres tareas es 855555; #9873 ya está Closed, las otras In progress.
 
 | Trabajo | Recomendación condicionada al gate/merge | Pendiente que no debe ocultarse |
 |---|---|---|
 | #7914, #7919 | Ready for test cuando documento y validación estén completos y se apruebe la fila de transición | #7914 no acredita firma institucional; #7919 requiere aceptación de consumidores, no solo ejemplo HTTP. |
-| #7915–#7918 | Mantener In progress si falta un recorrido/criterio; proponer Ready for test solo sobre alcance completo acreditado | RAG HTTP estudiantil #230 y cualquier función sin consumidor productivo. Un IT no es E2E desplegada. |
-| #9873 | Ready for test tras clean/upgrade y gate satisfactorios, con criterio reconciliado aprobado | Historial persistente divergente no resuelto por Testcontainers. |
+| #7915–#7918 | Mantener In progress si falta un criterio; proponer Ready for test solo sobre alcance completo acreditado | La corrección HTTP no cierra F5 ni crea consumidores inexistentes. Un IT no es E2E desplegada. |
+| #9873 | Conservar Closed; preparar criterio actualizado y evidencia clean/upgrade | Testcontainers no certifica el historial persistente del entorno candidato. |
 | #9888 | In progress | Acuerdo F7 con Picco no confirmado. |
 | #9890 / #9891 | In progress / New | F5/G177: no implementar otro adaptador hasta acordar la autoridad. |
 | #10357, #10359, #10360 | Evidencia de rotación/caché/métricas para sus responsables | No reasignar ni cerrar trabajo de Picco o tareas sin asignar. |

@@ -146,6 +146,7 @@ class ModerationGatewayWiringTest {
     router.classify(REQUEST);
 
     assertThat(router.classify(REQUEST)).isEmpty();
+    assertThat(router.route(REQUEST).outOfService()).as("sin cuota la IA queda fuera de servicio").isTrue();
   }
 
   @Test
@@ -183,6 +184,58 @@ class ModerationGatewayWiringTest {
   }
 
   @Test
+  void theRoutersFollowTheAssignmentAndFallBackToTheConfigurationWithoutIt() {
+    var configuredOmni = new Fake("omni-moderation", () -> ClassificationResult.allow("omni-moderation"));
+    var assignedSafeguard = new Fake("llama-guard", () -> ClassificationResult.block("THREAT", 1.0, "llama-guard"));
+    java.util.concurrent.atomic.AtomicReference<Optional<List<ModerationClassifierPort>>> assignment =
+        new java.util.concurrent.atomic.AtomicReference<>(Optional.empty());
+    var source = ModerationClassifierSource.of(List.of(configuredOmni), routing, assignment::get);
+    var live = config.assignedModerationRouter(source, gateway, routing, replay(null));
+    var queue = config.assignedModerationWorkerRouter(source, gateway, routing, 3000, replay(null));
+
+    assertThat(live.classify(REQUEST)).hasValueSatisfying(v -> assertThat(v.provider()).isEqualTo("omni-moderation"));
+    assignment.set(Optional.of(List.of(assignedSafeguard)));
+    assertThat(live.classify(REQUEST)).hasValueSatisfying(v -> assertThat(v.provider()).isEqualTo("llama-guard"));
+    assertThat(queue.classify(REQUEST)).hasValueSatisfying(v -> assertThat(v.provider()).isEqualTo("llama-guard"));
+    assertThat(source.order()).containsExactly("llama-guard");
+    assignment.set(Optional.empty());
+    assertThat(live.classify(REQUEST)).hasValueSatisfying(v -> assertThat(v.provider()).isEqualTo("omni-moderation"));
+
+    assertThat(saved).extracting(entry -> entry.call().function()).containsExactly(
+        ModelFunction.SOCIAL_MODERATION, ModelFunction.SOCIAL_MODERATION, ModelFunction.SOCIAL_MODERATION_QUEUE,
+        ModelFunction.SOCIAL_MODERATION);
+  }
+
+  @Test
+  void theWrappedCandidatesAreReusedWhileTheAssignmentDoesNotChange() {
+    var safeguard = new Fake("llama-guard", () -> ClassificationResult.allow("llama-guard"));
+    List<ModerationClassifierPort> assignedList = List.of(safeguard);
+    AtomicInteger wraps = new AtomicInteger();
+    var candidates = new WrappedCandidates(() -> assignedList, c -> {
+      wraps.incrementAndGet();
+      return c;
+    });
+
+    var first = candidates.get();
+
+    assertThat(candidates.get()).isSameAs(first);
+    assertThat(wraps).hasValue(1);
+  }
+
+  @Test
+  void batchProvidersFollowTheAssignmentToo() {
+    var configured = new Fake("omni-moderation", () -> ClassificationResult.allow("omni-moderation"));
+    var assignedSafeguard = new Fake("llama-guard", () -> ClassificationResult.allow("llama-guard"));
+    var source = ModerationClassifierSource.of(
+        List.of(configured), routing, () -> Optional.of(List.of(assignedSafeguard)));
+
+    var providers = new ModerationProvidersAdapter(source, routing, gateway);
+
+    assertThat(providers.cacheable()).extracting(ModerationClassifierPort::providerId).containsExactly("llama-guard");
+    assertThat(providers.deciding()).containsExactly("llama-guard");
+  }
+
+  @Test
   void theQueueRouterUsesItsOwnBudget() {
     GatewayBudget budget = new GatewayBudget();
     budget.setLimit(ModelFunction.SOCIAL_MODERATION, new GatewayBudget.Limit(1, java.math.BigDecimal.TEN));
@@ -194,7 +247,9 @@ class ModerationGatewayWiringTest {
     var queue = factory.queue(classifier, 3000);
     chat.classify(REQUEST);
 
-    assertThatThrownBy(() -> chat.classify(REQUEST)).isInstanceOf(BudgetExceededException.class);
+    assertThatThrownBy(() -> chat.classify(REQUEST))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationQuotaExhaustedException.class)
+        .hasCauseInstanceOf(BudgetExceededException.class);
 
     assertThat(queue.classify(REQUEST).flagged()).isFalse();
     assertThat(budget.snapshot(ModelFunction.SOCIAL_MODERATION_QUEUE).calls()).isEqualTo(1);

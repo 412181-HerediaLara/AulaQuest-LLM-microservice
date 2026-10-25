@@ -5,13 +5,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationMetricsPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.DimensionMetric;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import org.springframework.web.server.ResponseStatusException;
 
 class CalibrationMetricsServiceTest {
   private final CalibrationMetricsPort port = mock(CalibrationMetricsPort.class);
@@ -34,7 +34,13 @@ class CalibrationMetricsServiceTest {
     when(port.belongsToCourse(course, run)).thenReturn(false);
 
     assertThatThrownBy(() -> service.findDimensions(course, run))
-        .isInstanceOf(ResponseStatusException.class);
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            e -> {
+              assertThat(e.code()).isEqualTo("CALIBRATION_RESOURCE_NOT_FOUND");
+              assertThat(e.getMessage()).isEqualTo("Calibration resource not found");
+              assertThat(e.params()).containsEntry("runId", run.toString());
+            });
   }
 
   @Test

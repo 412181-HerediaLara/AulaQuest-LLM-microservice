@@ -81,8 +81,36 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // + 4 recursos financieros prospectivos: saldo propio, saldo administrado, recarga e historial.
   // + 1 lectura ADMIN de proveedores de moderación incorporada desde develop (#251).
   // + 3 consultas docentes de consumo por cohorte (resumen, dominios y evolución).
-  private static final int INVENTARIO_ESPERADO = 291;
+  // + 3 rutas de la key personal por curso (GET, PUT y DELETE /courses/{courseId}/personal-keys).
+  // + 5 rutas de autoría del evaluador incorporadas desde develop (borradores del prompt de evaluación,
+  //   prompt detallado de la rúbrica y propuestas del golden set sintético).
+  // + 2 rutas del switch del agente por curso (GET y PUT /courses/{courseId}/agent).
+  // + 3 rutas de Authoring: POST /v1/courses/{courseCohortId}/practical-change-set-requests
+  //   y sus GET de estado y ChangeSet, con autorización M2M de Prácticos.
+  // + 10 lecturas CREDITS_V1: 2 propias, 4 ADMIN y 4 de cohorte/docente.
+  // + 5 rutas del saldo por key: recarga ADMIN y corrección/recarga en las keys de curso y personales.
+  // + 9 rutas del golden set institucional del admin (/admin/golden-sets).
+  // + 2 rutas de la key personal en más funciones: POST /courses/{courseId}/personal-keys/{function}/probe
+  //   y GET /me/ai-consumption/credentials.
+  // 332: inventario de controladores de producción. El descubrimiento filtra
+  // los @RestController de src/test (target/test-classes), que se colaban según
+  // qué contexto cacheado reutilizara la corrida y movían el conteo. Con el
+  // filtro, el número es estable y la tolerancia ±3 sigue detectando un alta de
+  // endpoints sin revisar.
+  private static final int INVENTARIO_ESPERADO = 332;
   private static final int TOLERANCIA_INVENTARIO = 3;
+  /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
+  private static final Set<String> CREDITOS = Set.of(
+      "GET /api/llm/me/ai-consumption",
+      "GET /api/llm/me/ai-consumption/history",
+      "GET /api/llm/admin/consumption/credit-policy",
+      "GET /api/llm/admin/consumption/credits",
+      "GET /api/llm/admin/consumption/credits/history",
+      "GET /api/llm/admin/consumption/calls",
+      "GET /api/llm/courses/{course_cohort_id}/ai-consumption/credits",
+      "GET /api/llm/courses/{course_cohort_id}/ai-consumption/credits/students",
+      "GET /api/llm/courses/{course_cohort_id}/ai-consumption/credits/students/{student_id}",
+      "GET /api/llm/courses/{course_cohort_id}/ai-consumption/credits/history");
   private static final String PAQUETE_SERVICIO = "ar.edu.utn.frc.tup.piv.llm";
   private static final Pattern VARIABLE_DE_RUTA = Pattern.compile("\\{[^}]+}");
   private static final String VALOR_UUID = "00000000-0000-4000-8000-0000000000ab";
@@ -160,7 +188,9 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
           Map.entry("PUT /api/llm/courses/{courseId}/evaluator-skill-catalog/order",
               "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
           Map.entry("PUT /api/llm/model-assignments/{function}/candidates",
-              "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"));
+              "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
+          Map.entry("POST /api/llm/rag/chat",
+              "learner_id es obligatorio: la validación del cuerpo corre antes de la guarda de identidad"));
 
   @Autowired private RequestMappingHandlerMapping mapeo;
 
@@ -189,6 +219,9 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
     assertThat(operaciones.stream().map(Operacion::clave))
         .as("Las rutas públicas declaradas deben existir en el servicio (exención no vencida)")
         .containsAll(PUBLICAS.keySet());
+    assertThat(operaciones.stream().map(Operacion::clave))
+        .as("Las diez lecturas de Créditos deben formar parte del inventario protegido")
+        .containsAll(CREDITOS);
   }
 
   @Test
@@ -265,6 +298,9 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
       if (r.status() == 400 && VALIDA_ANTES.containsKey(op.clave())) {
         continue;
       }
+      if (r.status() == 422 && VALIDA_ANTES.containsKey(op.clave())) {
+        continue;
+      }
       if (r.status() != 401 && r.status() != 403) {
         fallos.add(op.clave() + " -> " + r);
       }
@@ -281,7 +317,8 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
         mapeo.getHandlerMethods().entrySet()) {
       Class<?> controller = entrada.getValue().getBeanType();
       if (!controller.isAnnotationPresent(RestController.class)
-          || !controller.getPackageName().startsWith(PAQUETE_SERVICIO)) {
+          || !controller.getPackageName().startsWith(PAQUETE_SERVICIO)
+          || !isProductionController(controller)) {
         continue;
       }
       Set<String> patrones = entrada.getKey().getPatternValues();
@@ -297,6 +334,21 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
         .distinct()
         .sorted(Comparator.comparing(Operacion::clave))
         .toList();
+  }
+
+  /**
+   * Descarta los controladores que viven en {@code target/test-classes}: son fixtures de otras
+   * pruebas y no forman parte del inventario que expone el servicio. Sin este filtro, el conteo
+   * dependía de qué contexto cacheado reutilizara la corrida.
+   *
+   * @param controller clase del handler descubierto
+   * @return true si la clase se cargó desde las clases de producción
+   */
+  private static boolean isProductionController(Class<?> controller) {
+    var source = controller.getProtectionDomain().getCodeSource();
+    return source == null
+        || source.getLocation() == null
+        || !source.getLocation().toString().contains("test-classes");
   }
 
   /** Ejecuta la operación con la identidad indicada; devuelve status y detalle del ProblemDetail. */

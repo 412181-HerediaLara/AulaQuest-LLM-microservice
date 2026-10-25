@@ -2,15 +2,19 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseModelAssignmentService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotNull;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -19,8 +23,9 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Modelos por función de un curso (ADR-027 §4): el docente activo del curso o
- * un ADMIN, por el Gateway. Sin personalizar, rige la configuración global. */
+/** Modelos por función de un curso (ADR-027 §4): el docente activo del curso
+ * los ve; desde el 2026-10-21 solo un ADMIN los cambia. Sin personalizar, rige
+ * la configuración global. */
 @RestController
 public class CourseModelAssignmentController {
   /** Reglas de asignación por curso. */
@@ -43,7 +48,7 @@ public class CourseModelAssignmentController {
     this.courses = coursesParam;
   }
 
-  /** "Modelos del curso": las cuatro funciones con su origen.
+  /** "Modelos del curso": las funciones del curso con su origen.
    * @param courseId curso
    * @return lo que rige para cada función */
   @GetMapping("${app.api.private-path}/courses/{courseId}/model-assignments")
@@ -60,10 +65,12 @@ public class CourseModelAssignmentController {
   @PutMapping("${app.api.private-path}/courses/{courseId}/model-assignments/{function}")
   public AssignmentView assign(
       @PathVariable UUID courseId, @PathVariable String function, @Valid @RequestBody AssignmentRequest request) {
-    var actor = courses.requireCourseEditor(courseId, authorization::require);
+    var actor = courses.requireCourseAiAdmin(courseId, authorization::require);
     if (request.backups() != null && request.backups().stream().map(Backup::priority).distinct().count()
         != request.backups().size()) {
-      throw new IllegalArgumentException("Las prioridades de respaldo no pueden repetirse");
+      throw CatalogCodes.unprocessable(
+          "Las prioridades de respaldo no pueden repetirse",
+          "backups", CatalogCodes.VALIDATION_DUPLICATE, Map.of());
     }
     List<UUID> chain = new java.util.ArrayList<>();
     chain.add(request.principal());
@@ -80,7 +87,7 @@ public class CourseModelAssignmentController {
    * @return la función como queda */
   @DeleteMapping("${app.api.private-path}/courses/{courseId}/model-assignments/{function}")
   public AssignmentView reset(@PathVariable UUID courseId, @PathVariable String function) {
-    courses.requireCourseEditor(courseId, authorization::require);
+    courses.requireCourseAiAdmin(courseId, authorization::require);
     return view(service.reset(courseId, parse(function)));
   }
 
@@ -94,16 +101,34 @@ public class CourseModelAssignmentController {
   }
 
   static ModelFunction parse(String raw) {
+    return parse(raw, "function");
+  }
+
+  /** @param raw nombre de la función recibido
+   * @param field campo del pedido que lo trajo, para el error de validación
+   * @return la función asignable */
+  static ModelFunction parse(String raw, String field) {
     ModelFunction function;
     try {
       function = ModelFunction.valueOf(raw.toUpperCase(Locale.ROOT));
     } catch (IllegalArgumentException unknown) {
-      throw new IllegalArgumentException("Función desconocida: " + raw, unknown);
+      throw unknownFunction(raw, field, unknown);
     }
-    if (!function.assignable()) {
-      throw new IllegalArgumentException("Función desconocida: " + raw);
+    if (!function.courseAssignable()) {
+      throw unknownFunction(raw, field, null);
     }
     return function;
+  }
+
+  /** @param raw nombre de la función recibido
+   * @param field campo del pedido que lo trajo
+   * @param cause causa original, o {@code null}
+   * @return validación 422 con las funciones permitidas */
+  static CodedException unknownFunction(String raw, String field, Throwable cause) {
+    List<String> allowed = Arrays.stream(ModelFunction.values()).filter(ModelFunction::assignable)
+        .map(Enum::name).toList();
+    return CatalogCodes.unprocessable("Función desconocida: " + raw, field,
+        CatalogCodes.VALIDATION_INVALID_VALUE, Map.of("allowed", allowed), cause);
   }
 
   static AssignmentView view(CourseModelAssignmentService.FunctionView view) {
@@ -112,7 +137,7 @@ public class CourseModelAssignmentController {
       backups.add(new Backup(view.backups().get(i), i + 1));
     }
     return new AssignmentView(view.function().name(), view.source(), view.principal(), backups, view.activationState(),
-        new AssignedView(view.assignedBy(), view.assignedAt()));
+        view.inheritedFrom(), new AssignedView(view.assignedBy(), view.assignedAt()));
   }
 
   /** @param principal modelo principal
@@ -125,15 +150,15 @@ public class CourseModelAssignmentController {
   public record Backup(@NotNull @JsonProperty("model_deployment_id") UUID modelDeploymentId,
       @Min(1) @Max(2) int priority) { }
 
-  /** @param function función en mayúscula
-   * @param source {@code COURSE} (personalizada) o {@code GLOBAL} (hereda)
-   * @param principal modelo principal, o nulo si la global no tiene
-   * @param backups respaldos
-   * @param activationState {@code ACTIVE} o {@code PENDING_CALIBRATION}
-   * @param assigned quién la asignó y cuándo (en el JSON, al mismo nivel) */
+  // function: función en mayúscula. source: COURSE (personalizada) o GLOBAL
+  // (hereda). principal: modelo principal, o nulo si la global no tiene.
+  // backups: respaldos. activationState: ACTIVE o PENDING_CALIBRATION.
+  // inheritedFrom: función de la que hereda el modelo, o nulo.
+  // assigned: quién la asignó y cuándo (en el JSON, al mismo nivel).
   public record AssignmentView(
       String function, String source, @JsonProperty("principal_model_deployment_id") UUID principal,
       List<Backup> backups, @JsonProperty("activation_state") String activationState,
+      @JsonProperty("inherited_from") String inheritedFrom,
       @com.fasterxml.jackson.annotation.JsonUnwrapped AssignedView assigned) { }
 
   /** Gana la última asignación; nulos si la función usa la configuración global.
@@ -143,7 +168,7 @@ public class CourseModelAssignmentController {
       @JsonProperty("assigned_by_user_id") UUID assignedBy,
       @JsonProperty("assigned_at") java.time.Instant assignedAt) { }
 
-  /** @param items las cuatro funciones */
+  /** @param items las funciones del curso */
   public record AssignmentPage(List<AssignmentView> items) { }
 
   /** @param function función en mayúscula

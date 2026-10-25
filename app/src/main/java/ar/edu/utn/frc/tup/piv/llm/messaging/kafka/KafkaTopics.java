@@ -20,6 +20,14 @@ public final class KafkaTopics {
    * nuestro (`MODERATION_DECISION_REVERSED`). Message Key: message_id. */
   public static final String CHAT_EVENTS = "chat.events";
 
+  /** Tópico del dominio Comunidad (Tema 14): de ahí entran las menciones al
+   * agente en los foros ({@code COMMUNITY_AGENT_MENTIONED}). Key: request_id. */
+  public static final String COMMUNITY_EVENTS = "community.events";
+
+  /** Tópico de Backoffice: de ahí entran los valores de los parámetros que declaramos
+   * ({@code PARAMETER_DEFINITION_CREATED}, {@code GLOBAL_CONFIGURATION_CHANGED}). */
+  public static final String ADMINISTRATION_EVENTS = "administration.events";
+
   /** Tópico de eventos de evaluación usado por listeners y workers de resiliencia F5. */
   public static final String EVALUATION_EVENTS = "evaluation-events";
 

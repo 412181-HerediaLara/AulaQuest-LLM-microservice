@@ -1,6 +1,43 @@
 # 15 — AI Gateway interno y economía durable
 
-Estado: ampliación multidominio sobre develop `9765fe851`, con #252 integrada.
+## Fronteras transaccionales y recuperación de consumidores
+
+El cierre de robustez separa claim durable, invocación sin transacción del consumidor y
+finalización corta con fencing. No se suspende una transacción que todavía retenga locks
+para eludir la guarda del ledger. El agente confirma deduplicación y outbox juntos;
+evaluación conserva su claim inicial en la cola existente y comprueba el lease para cada
+fase de persistencia. El marcador Kafka posterior puede repetirse sin otra inferencia.
+
+RAG reindexado incorpora V185 (token/expiración en chunks) y compara contenido, modelo y
+documento activo antes de aplicar vectores. Los trabajos de material reutilizan
+`next_attempt_at` como generación monotónica al reclamar; el heartbeat no modifica esa
+generación. Un worker reemplazado no finaliza, reencola ni limpia recursos del nuevo.
+La subida confirma documento, páginas, calidad, chunks y replay en su fase final, no
+mantiene una transacción durante embeddings. Benchmark reclama idempotencia antes de IA.
+
+La [matriz F01–F29](../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-02/robustez-flujos-gateway.md)
+contiene diagramas, garantías, pruebas seleccionadas y límites. El
+[contrato de errores](../contracts/equipos/manejo-errores-ia.md) distingue saldo estudiantil,
+cuotas operativas y capacidad/facturación del proveedor. Ninguna de estas correcciones
+activa flags, cambia tarifas o certifica un despliegue.
+
+## Proyección de Créditos — CREDITS_V1
+
+Las lecturas aditivas 4.14.0 convierten el estado USD canónico a Créditos en backend
+(100.000 por USD), sin otra wallet, migraciones ni cambios de admisión. STUDENT tiene
+DTO propio sin USD; ADMIN puede consultar política y vínculos físicos/financieros.
+Las lecturas usan snapshots MVCC cortos, sin locks de cohorte; la auditoría ADMIN es
+obligatoria. PROFESSOR obtiene una proyección aditiva de su cohorte y alumnos,
+con Créditos y USD, previa autorización de lectura en Courses y auditoría obligatoria.
+Incluye todos los scopes de credencial y dominios registrados, sin equiparar costo
+físico con cargo estudiantil. Las APIs monetarias anteriores se conservan. Ver el
+[contrato](../contracts/equipos/creditos-estudiantes.md) y la
+[decisión](../registro/2026-10-23-creditos-estudiantiles.md).
+Este incremento de rama no acredita despliegue, aceptación frontend ni E2E.
+
+Estado: cierre de integración reconciliado con develop `c3ccc049b`, incluidas #274, #276 y #282,
+sobre las garantías de #230, #252, #257 y #265.
+Las correcciones de esta rama no constituyen un despliegue ni una E2E acreditada.
 Las evidencias previas de #211 son históricas y no acreditan este incremento; ver la matriz vigente.
 La infraestructura económica existe y sus flags están apagados. Este documento no aprueba
 una activación general ni un acuerdo F5/F7. Las políticas de pagador aprobadas por Facu
@@ -22,7 +59,7 @@ no utilizado. Los detalles de saldo, locks, inicialización, migración V165 y a
 OBSERVE → ENFORCE están en el [estado económico y runbook](../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-02/economia-durable.md).
 Las secciones históricas de tarifa fija no deben interpretarse como política del nuevo modo.
 
-**Ampliación multidominio 2026-10-21 (rama, no despliegue):** `MultidomainBudgetGate`
+**Ampliación multidominio 2026-10-21 (integrada en #257; despliegue no acreditado):** `MultidomainBudgetGate`
 reutiliza PROVIDER_COST con namespaces independientes para RAG y agente. La cuenta es la
 misma del alumno/cohorte; las operaciones hijas y los intentos no comparten identidad física.
 Nuevos flujos requieren `LLM_GATEWAY_ECONOMY_MULTIDOMAIN_FLOWS` explícito, vacío por defecto,
@@ -32,8 +69,22 @@ El agente verifica delegación e inscripción antes del replay y reserva antes d
 V166 conserva las menciones históricas sin fingerprint: en enforcement no son evidencia
 suficiente para repetir una respuesta; un token de procesamiento impide que otro worker la
 finalice. RAG verifica propietario antes del historial/replay y evita caché conversacional
-compartida. Su núcleo económico no habilita el guard HTTP estudiantil pendiente de #230:
-sin integración/coordinación compatible, RAG_CHAT debe permanecer desactivado.
+compartida. La corrección 4.13.1 conecta el guard HTTP estudiantil existente: solo servicio
+M2M confiable, scope y delegado explícito coincidente con learner_id, más inscripción activa
+en Courses. El docente conserva su acceso y no imputa al alumno del body. No habilita acceso
+humano estudiantil general ni modifica permisos ADMIN. RAG_CHAT continúa opt-in y OFF por defecto.
+
+**Composición local/personal (cierre 2026-10-22):** el SPI declara si el modelo efectivo
+es cómputo no facturable en proceso; el valor por defecto es false. Solo ONNX con motor
+OnnxTextEmbedder y modelo cargado coincidente lo acredita. Un transporte remoto, una URL
+local o la falta de precio no lo hacen. Esos embeddings conservan su hecho físico sin
+crear retenciones financieras ni tarifas ficticias; los demás despachos exigen bindings.
+
+Tutor anticipa la activación personal únicamente para no reservar la respuesta del sistema
+que quizá no se ejecute. Clasificador/retrieval del sistema conservan sus reservas. M1
+revalida la activación personal al despachar y el fallback obtiene capacidad adicional
+atómicamente del mismo ledger. USER queda fuera del débito del alumno conforme a #265.
+Esto no convierte el tope personal observado en una reserva concurrente garantizada.
 
 La elegibilidad filtra la cadena administrativa por cotización específica, revisión activa,
 suspensión económica y capacidad. La vista de capacidad no autoriza gasto: begin/authorize
@@ -435,7 +486,7 @@ La activación del evaluador por calibración de #186 es código del baseline, n
 | Calibración / equipo Calibración | CalibrationProviderAdapter abre una sesión física por intento de #206, sin GatewayExecutor | El parser existente de RealCalibrationExecutor refina el mismo intento a VALID/INVALID; cuota y reglas académicas intactas |
 | Moderación / equipo Moderación | #181 integrado: GatewayModerationClassifier envuelve LIVE, QUEUE y BATCH | ClassifierHttp prepara el intento antes de HTTP y captura uso antes del parser; sin identidad de credencial/deployment inventada |
 | Generación / equipo Generación | GatewayQuestionModel usa GatewayExecutor; QuestionDraftProducer y DraftReviewService aportan atribución | Mantener selección global GENERATOR; cobro lógico no conectado; validación funcional pertenece al generador |
-| Agentes / equipo Agentes | AgentMentionService usa TUTOR; RagQueryService usa embeddings | Curso/dominio agent y usuario válido; límites y permisos funcionales permanecen en su módulo |
+| Agentes / equipo Agentes | AgentMentionService usa AGENT si tiene fila propia y, si no, hereda TUTOR; RagQueryService usa embeddings | Curso/dominio agent y usuario válido; límites y permisos funcionales permanecen en su módulo |
 | Courses / Tema 02 | Ports de membresía y modo IA, asignaciones/bolsa informativas existentes | Nunca consultar su DB; HTTP por API Gateway; piso lógico interno opt-in bajo el lock administrativo existente |
 | Back Office / Tema 12 | Superficie administrativa existente y delegación al llm-service | Sin API pública nueva de ledger/reconciliación; acordar autorización y contrato antes de implementarla |
 | Vault / Picco e Identity | ProviderSecretStorePort y almacenamiento existentes de #182 | Picco conserva ABM/selección; Identity opera Vault; F7 de débitos/reportes requiere coordinación |

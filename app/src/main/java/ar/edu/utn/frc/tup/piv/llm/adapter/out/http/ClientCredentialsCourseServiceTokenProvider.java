@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.http;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseServiceTokenProvider;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -7,18 +9,17 @@ import java.net.http.HttpClient;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Map;
 import java.util.Objects;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
-import org.springframework.web.server.ResponseStatusException;
 
 /**
  * Proveedor renovable de tokens M2M vía client_credentials ante Users.
@@ -56,6 +57,8 @@ public class ClientCredentialsCourseServiceTokenProvider implements CourseServic
 
   /** Motivo del 503 cuando no se obtiene token. */
   private static final String TOKEN_ERROR = "Error de emisión de token M2M";
+  /** Dependencia que emite el token, para {@code params.dependency}. */
+  private static final String IDENTITY = "identity";
 
   /** Cliente HTTP hacia Users. */
   private final RestClient restClient;
@@ -222,7 +225,7 @@ public class ClientCredentialsCourseServiceTokenProvider implements CourseServic
       failFastWhileBackingOff(now);
       try {
         return fetchNewToken(now);
-      } catch (ResponseStatusException ex) {
+      } catch (CodedException ex) {
         retryNotBefore = currentClock.instant().plus(FAILURE_BACKOFF);
         throw ex;
       }
@@ -231,8 +234,12 @@ public class ClientCredentialsCourseServiceTokenProvider implements CourseServic
 
   private void failFastWhileBackingOff(Instant now) {
     if (now.isBefore(retryNotBefore)) {
-      throw new ResponseStatusException(
-          HttpStatus.SERVICE_UNAVAILABLE, TOKEN_ERROR);
+      throw new CodedException(
+          CatalogCodes.SERVICE_UNAVAILABLE,
+          TOKEN_ERROR,
+          Map.of(
+              "dependency", IDENTITY,
+              "retryAfterSeconds", Math.max(1L, Duration.between(now, retryNotBefore).toSeconds())));
     }
   }
 
@@ -254,15 +261,15 @@ public class ClientCredentialsCourseServiceTokenProvider implements CourseServic
           .body(TokenResponse.class);
     } catch (RestClientResponseException ex) {
       LOGGER.error("Fallo HTTP al solicitar token M2M: status {}", ex.getStatusCode().value());
-      throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, TOKEN_ERROR, ex);
+      throw CatalogCodes.unavailable(TOKEN_ERROR, IDENTITY, ex);
     } catch (RuntimeException ex) {
       LOGGER.error("Excepcion inesperada al solicitar token M2M hacia Users: {}", ex.getMessage());
-      throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, TOKEN_ERROR, ex);
+      throw CatalogCodes.unavailable(TOKEN_ERROR, IDENTITY, ex);
     }
 
     if (response == null || response.resolvedToken() == null || response.resolvedToken().isBlank()) {
       LOGGER.error("Respuesta vacia o token nulo recibido desde Users token endpoint");
-      throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, TOKEN_ERROR);
+      throw CatalogCodes.unavailable(TOKEN_ERROR, IDENTITY, null);
     }
 
     long expiresIn = response.resolvedExpiresIn() > 0 ? response.resolvedExpiresIn() : DEFAULT_EXPIRES_IN_SECONDS;

@@ -9,6 +9,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.AssignAllocation;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CourseBudgetEntry;
@@ -28,8 +30,6 @@ import java.util.UUID;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 
 class CourseBudgetServiceTest {
 
@@ -148,10 +148,10 @@ class CourseBudgetServiceTest {
 
     assertThatThrownBy(
             () -> service.assign(new AssignAllocation(COURSE, List.of(STUDENT), "1", null, KEY, anonymous)))
-        .isInstanceOf(ResponseStatusException.class);
+        .isInstanceOf(CodedException.class);
     assertThatThrownBy(() -> service.fixTotal(COURSE, "1", "x", anonymous))
-        .isInstanceOf(ResponseStatusException.class);
-    assertThatThrownBy(() -> service.mine(COURSE, anonymous)).isInstanceOf(ResponseStatusException.class);
+        .isInstanceOf(CodedException.class);
+    assertThatThrownBy(() -> service.mine(COURSE, anonymous)).isInstanceOf(CodedException.class);
   }
 
   @Test
@@ -167,10 +167,10 @@ class CourseBudgetServiceTest {
   @Test
   void aFailureReleasesTheKeyAndPropagates() {
     when(memberships.membership(any(), any(), any()))
-        .thenThrow(new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE));
+        .thenThrow(LlmErrorCode.SERVICE_UNAVAILABLE.exception("service unavailable"));
 
     assertThatThrownBy(() -> service.assign(command(List.of(STUDENT), "1")))
-        .isInstanceOf(ResponseStatusException.class);
+        .isInstanceOf(CodedException.class);
     verify(bookkeeping).release(ACTOR, KEY);
     verify(budgets, never()).appendAllocations(anyString(), any());
   }
@@ -179,8 +179,8 @@ class CourseBudgetServiceTest {
   void aTeacherIsNotAStudentOfTheCourse() {
     when(memberships.membership(any(), any(), any())).thenReturn(new Membership("TEACHER", "ACTIVE"));
 
-    assertThatThrownBy(() -> service.mine(COURSE, ACTOR)).isInstanceOf(ResponseStatusException.class);
+    assertThatThrownBy(() -> service.mine(COURSE, ACTOR)).isInstanceOf(CodedException.class);
     assertThatThrownBy(() -> service.assign(command(List.of(STUDENT), "1")))
-        .isInstanceOf(ResponseStatusException.class);
+        .isInstanceOf(CodedException.class);
   }
 }

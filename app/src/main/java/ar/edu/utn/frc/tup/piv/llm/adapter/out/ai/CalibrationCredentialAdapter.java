@@ -39,6 +39,11 @@ public final class CalibrationCredentialAdapter implements CalibrationCredential
   }
 
   @Override
+  public boolean isPersonalKey(UUID deploymentId) {
+    return credentials.isPersonalKeyDeployment(deploymentId);
+  }
+
+  @Override
   public void activate(UUID deploymentId) {
     credentials.activate(deploymentId);
   }

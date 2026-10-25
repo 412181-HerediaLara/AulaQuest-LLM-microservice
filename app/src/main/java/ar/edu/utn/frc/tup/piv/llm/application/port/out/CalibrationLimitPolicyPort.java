@@ -1,6 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import java.time.Instant;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -36,7 +39,12 @@ public interface CalibrationLimitPolicyPort {
 
     /** Validates policy identity, temporal range, and configured limits. */
     public LimitPolicy {
-      if (policyId == null || limits == null || effectiveFrom == null
+      if (effectiveFrom == null) {
+        throw CatalogCodes.unprocessable(
+            "Calibration limit policy identity or validity is invalid",
+            "effective_from", CatalogCodes.VALIDATION_REQUIRED, Map.of());
+      }
+      if (policyId == null || limits == null
           || (effectiveTo != null && !effectiveTo.isAfter(effectiveFrom))) {
         throw new IllegalArgumentException("Calibration limit policy identity or validity is invalid");
       }
@@ -89,7 +97,9 @@ public interface CalibrationLimitPolicyPort {
       requireNonNegative(maxContextTokens, "maxContextTokens");
       requireNonNegative(maxRequestsPerWindow, "maxRequestsPerWindow");
       if (windowSeconds != null && windowSeconds < 1) {
-        throw new IllegalArgumentException("windowSeconds must be positive");
+        throw CatalogCodes.unprocessable(
+            "windowSeconds must be positive",
+            "limits.window_seconds", CatalogCodes.VALIDATION_OUT_OF_RANGE, Map.of("min", 1));
       }
     }
 
@@ -98,7 +108,11 @@ public interface CalibrationLimitPolicyPort {
      */
     private static void requireNonNegative(Number value, String field) {
       if (value != null && value.longValue() < 0) {
-        throw new IllegalArgumentException(field + " must be non-negative");
+        throw CatalogCodes.unprocessable(
+            field + " must be non-negative",
+            "limits." + field.replaceAll("([A-Z])", "_$1").toLowerCase(Locale.ROOT),
+            CatalogCodes.VALIDATION_OUT_OF_RANGE,
+            Map.of("min", 0));
       }
     }
   }

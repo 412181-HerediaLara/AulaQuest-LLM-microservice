@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.agent;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentMentionLogPort;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -10,8 +12,6 @@ import java.util.Objects;
 import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Rearma la respuesta de una mención ya registrada (#6686), para que un
  * reintento con el mismo {@code message_id} reciba lo mismo sin volver a
@@ -43,7 +43,7 @@ final class MentionReplay {
    * @param recorded fila guardada para el {@code message_id}
    * @param request mención recibida
    * @return la respuesta de la primera vez, o vacía
-   * @throws ResponseStatusException 400 o 429 si así terminó la primera vez */
+   * @throws CodedException 400 o 429 si así terminó la primera vez */
   Optional<AgentMentionService.Response> responseFor(
       AgentMentionLogPort.Recorded recorded, AgentMentionService.Request request) {
     if (!Objects.equals(recorded.courseCohortId(), request.cohortUuid())) {
@@ -76,9 +76,9 @@ final class MentionReplay {
               List.of(),
               AgentMentionService.STATUS_BLOCKED);
       case GUARDRAIL_BLOCKED ->
-          throw new ResponseStatusException(HttpStatus.BAD_REQUEST, GUARDRAIL_MESSAGE);
+          throw new CodedException(CatalogCodes.LLM_AGENT_GUARDRAIL_BLOCKED, GUARDRAIL_MESSAGE);
       case QUOTA_EXCEEDED -> quotaCut(recorded);
-      case DROPPED_ROLE, COURSE_DISABLED, LOOP_SUSPECTED, AI_DISABLED -> Optional.empty();
+      case DROPPED_ROLE, COURSE_DISABLED, LOOP_SUSPECTED, AI_DISABLED, FAILED -> Optional.empty();
     };
   }
 
@@ -110,7 +110,8 @@ final class MentionReplay {
   private static List<AgentMentionService.Citation> citations(
       AgentMentionLogPort.Recorded recorded) {
     return recorded.citations().stream()
-        .map(c -> new AgentMentionService.Citation(c.documentName(), c.pageNumber(), c.excerpt()))
+        .map(c -> new AgentMentionService.Citation(
+            c.documentId(), c.documentName(), c.pageNumber(), c.chunkIndex(), c.excerpt()))
         .toList();
   }
 }

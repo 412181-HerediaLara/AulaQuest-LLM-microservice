@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.MaterialSectionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIngestionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialRetirementService;
@@ -8,6 +9,8 @@ import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.configuration.RagSourceProperties;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentUploadValidator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryRef;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryUrl;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportedMediaTypes;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.YouTubeUrl;
@@ -23,6 +26,7 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.messaging.handler.annotation.Header;
@@ -107,6 +111,9 @@ public class CourseMaterialListener {
   /** Orígenes aceptados además de FILE (contrato v1.4.0, propuestos). */
   private final RagSourceProperties sources;
 
+  /** Sección de Cursos de cada material (V180). */
+  private final MaterialSectionRecorder sections;
+
   /** @param materialIngestionParam servicio de encolado de ingesta
    * @param retirementParam retiro del material dado de baja
    * @param consumedEventsParam repositorio de deduplicación
@@ -120,12 +127,28 @@ public class CourseMaterialListener {
       DeadLetterPublisher deadLetterPublisherParam,
       ObjectMapper mapperParam,
       RagSourceProperties sourcesParam) {
+    this(materialIngestionParam, retirementParam, consumedEventsParam, deadLetterPublisherParam,
+        mapperParam, sourcesParam, null);
+  }
+
+  // Constructor de Spring: el de seis parámetros más dónde se guarda la
+  // sección de cada material (V180).
+  @Autowired
+  CourseMaterialListener(
+      RagMaterialIngestionService materialIngestionParam,
+      RagMaterialRetirementService retirementParam,
+      KafkaConsumedEventsRepository consumedEventsParam,
+      DeadLetterPublisher deadLetterPublisherParam,
+      ObjectMapper mapperParam,
+      RagSourceProperties sourcesParam,
+      MaterialSectionPort sectionsParam) {
     this.materialIngestion = materialIngestionParam;
     this.retirement = retirementParam;
     this.consumedEvents = consumedEventsParam;
     this.deadLetterPublisher = deadLetterPublisherParam;
     this.mapper = mapperParam;
     this.sources = sourcesParam;
+    this.sections = new MaterialSectionRecorder(sectionsParam);
   }
 
   /** @param rawValue cuerpo crudo del mensaje Kafka (el envelope serializado)
@@ -208,8 +231,8 @@ public class CourseMaterialListener {
       return;
     }
     if (!externalEnabled(sourceType)) {
-      // LINK/VIDEO: propuestos en el contrato v1.4.0 (x-proposed-values). Con el
-      // flag apagado el listener los manda a dead-letter, igual que hoy.
+      // LINK, VIDEO y REPOSITORY se habilitan por configuración. Con el flag
+      // apagado el listener los manda a dead-letter en vez de ignorarlos.
       deadLetter(
           key,
           rawValue,
@@ -255,6 +278,7 @@ public class CourseMaterialListener {
       deadLetter(key, rawValue, rejection, "invalid_published");
       return;
     }
+    sections.record(payload, courseCohortId, materialId);
 
     RagIngestionJob.Source source =
         new RagIngestionJob.Source(
@@ -269,10 +293,13 @@ public class CourseMaterialListener {
             mediaType,
             fileName,
             sizeBytes,
-            text(payload, "unit"),
-            text(payload, "topic"),
+            // unit y topic se aceptan por compatibilidad pero no se aplican al RAG.
+            null,
+            null,
             language,
-            MaterialPlacementReader.read(payload));
+            null,
+            null,
+            null, null);
     materialIngestion
         .enqueue(UUID.fromString(courseCohortId), source)
         .ifPresentOrElse(
@@ -288,9 +315,9 @@ public class CourseMaterialListener {
                     version));
   }
 
-  /** Encola un material LINK o VIDEO (contrato v1.4.0); requiere `url`.
+  /** Encola un material LINK, VIDEO o REPOSITORY (contrato v1.6.0); requiere `url`.
    * @param payload nodo `payload` de un {@code COURSE_MATERIAL_PUBLISHED}
-   * @param sourceType LINK o VIDEO
+   * @param sourceType LINK, VIDEO o REPOSITORY
    * @param correlation headers de correlación del evento
    * @param key clave del mensaje Kafka
    * @param rawValue cuerpo crudo, para dead-letter */
@@ -305,6 +332,15 @@ public class CourseMaterialListener {
     int version = payload.path("version").asInt(0);
     String url = text(payload, "url");
     String transcriptUrl = text(payload, "transcript_url");
+    JsonNode repository = payload.path("repository");
+    String provider = text(repository, "provider");
+    String owner = text(repository, "owner");
+    String repo = text(repository, "repo");
+    String ref = text(repository, "ref");
+    String commitSha = text(repository, "commit_sha");
+    String path = text(repository, "path");
+    String license = text(repository, "license");
+    String title = text(payload, "title");
     JsonNode ownership = payload.path("ownership");
     String rejection =
         rejectExternal(
@@ -317,28 +353,54 @@ public class CourseMaterialListener {
                 text(ownership, "uploaded_by"),
                 text(ownership, "owner_service"),
                 text(payload, "published_at"),
-                text(payload, "language")));
+                text(payload, "language"),
+                provider,
+                owner,
+                repo,
+                ref,
+                commitSha,
+                path,
+                license,
+                title));
     if (rejection != null) {
       deadLetter(key, rawValue, rejection, "invalid_published");
       return;
+    }
+    sections.record(payload, courseCohortId, materialId);
+    String canonicalUrl = url;
+    String sourceRef = null;
+    String sourcePath = null;
+    String sourceLicense = null;
+    String displayName = null;
+    if (sourceType == SourceType.REPOSITORY) {
+      RepositoryRef parsed = RepositoryUrl.parse(url);
+      sourceRef = isBlank(commitSha) ? parsed.ref() : commitSha;
+      sourcePath = isBlank(path) ? parsed.path() : path;
+      sourceLicense = RepositoryDescriptorValidator.storableLicense(license);
+      displayName = RepositoryDescriptorValidator.displayName(title, parsed.repo());
+      canonicalUrl = RepositoryUrl.canonical(new RepositoryRef(
+          parsed.owner(), parsed.repo(), sourceRef, sourcePath));
     }
     RagIngestionJob.Source source =
         new RagIngestionJob.Source(
             materialId,
             sourceType,
-            url,
+            canonicalUrl,
             transcriptUrl,
             version,
             new RagIngestionJob.Correlation(correlation.traceparent(), correlation.requestId()),
             null,
             null,
             null,
+            displayName,
+            null,
+            // unit y topic se aceptan por compatibilidad pero no se aplican al RAG.
             null,
             null,
-            text(payload, "unit"),
-            text(payload, "topic"),
             text(payload, "language"),
-            MaterialPlacementReader.read(payload));
+            sourceRef,
+            sourcePath,
+            sourceLicense, null);
     materialIngestion
         .enqueue(UUID.fromString(courseCohortId), source)
         .ifPresentOrElse(
@@ -355,31 +417,76 @@ public class CourseMaterialListener {
                     version));
   }
 
-  /** Valida los campos de un descriptor LINK/VIDEO (exige `url`, no objeto).
-   * Un VIDEO debe apuntar a YouTube: es el único proveedor de subtítulos que
-   * llm-service sabe leer (IMP-09, contrato v1.4.0).
-   * @param sourceType LINK o VIDEO
+  /** Valida un descriptor LINK, VIDEO o REPOSITORY.
+   * @param sourceType tipo de origen
    * @param external campos ya parseados
-   * @return el motivo de rechazo, o {@code null} si el descriptor es válido */
+   * @return el motivo de rechazo, o {@code null} */
   private static String rejectExternal(SourceType sourceType, External external) {
+    String identity = rejectExternalIdentity(external);
+    if (identity != null) {
+      return identity;
+    }
+    String source = rejectExternalSource(sourceType, external);
+    if (source != null) {
+      return source;
+    }
+    String ownership = rejectExternalOwnership(external);
+    if (ownership != null) {
+      return ownership;
+    }
+    return rejectExternalLanguage(external);
+  }
+
+  /** @param external descriptor externo
+   * @return el motivo de rechazo, o {@code null} */
+  private static String rejectExternalIdentity(External external) {
     if (!isUuid(external.courseCohortId()) || !isUuid(external.materialId())) {
       return "COURSE_MATERIAL_PUBLISHED sin course_cohort_id o material_id válidos";
     }
     if (external.version() < MIN_VERSION) {
       return "COURSE_MATERIAL_PUBLISHED sin version válida";
     }
+    return null;
+  }
+
+  /** @param sourceType tipo de origen
+   * @param external descriptor externo
+   * @return el motivo de rechazo, o {@code null} */
+  private static String rejectExternalSource(SourceType sourceType, External external) {
     if (isBlank(external.url())) {
-      return "COURSE_MATERIAL_PUBLISHED sin url para un origen LINK o VIDEO";
+      return sourceType == SourceType.REPOSITORY
+          ? "COURSE_MATERIAL_PUBLISHED sin url para un origen REPOSITORY"
+          : "COURSE_MATERIAL_PUBLISHED sin url para un origen LINK o VIDEO";
     }
     if (sourceType == SourceType.VIDEO && !YouTubeUrl.isSupported(external.url())) {
       return "COURSE_MATERIAL_PUBLISHED con url de VIDEO fuera de YouTube";
     }
+    if (sourceType == SourceType.LINK
+        && RepositoryDescriptorValidator.isGitHubUrl(external.url())) {
+      return "COURSE_MATERIAL_PUBLISHED con url de LINK de GitHub; usar source_type REPOSITORY";
+    }
+    return sourceType == SourceType.REPOSITORY
+        ? RepositoryDescriptorValidator.reject(new RepositoryDescriptorValidator.RepositoryDescriptor(
+            external.url(), external.provider(), external.owner(), external.repo(),
+            external.ref(), external.commitSha(), external.path(), external.license()))
+        : null;
+  }
+
+  /** @param external descriptor externo
+   * @return el motivo de rechazo, o {@code null} */
+  private static String rejectExternalOwnership(External external) {
     if (!isUuid(external.uploadedBy()) || !OWNER_SERVICE.equals(external.ownerService())) {
       return "COURSE_MATERIAL_PUBLISHED sin ownership válido";
     }
     if (!isIsoZ(external.publishedAt())) {
       return "COURSE_MATERIAL_PUBLISHED sin published_at válido";
     }
+    return null;
+  }
+
+  /** @param external descriptor externo
+   * @return el motivo de rechazo, o {@code null} */
+  private static String rejectExternalLanguage(External external) {
     if (!isBlank(external.language()) && !LANGUAGE.matcher(external.language()).matches()) {
       return "COURSE_MATERIAL_PUBLISHED con language fuera de ISO 639-1";
     }
@@ -406,11 +513,12 @@ public class CourseMaterialListener {
     return switch (sourceType) {
       case LINK -> sources.linkEnabled();
       case VIDEO -> sources.videoEnabled();
+      case REPOSITORY -> sources.repositoryEnabled();
       case FILE -> true;
     };
   }
 
-  // Campos del descriptor LINK/VIDEO ya parseados.
+  // Campos del descriptor externo ya parseados.
   private record External(
       String courseCohortId,
       String materialId,
@@ -419,7 +527,15 @@ public class CourseMaterialListener {
       String uploadedBy,
       String ownerService,
       String publishedAt,
-      String language) { }
+      String language,
+      String provider,
+      String owner,
+      String repo,
+      String ref,
+      String commitSha,
+      String path,
+      String license,
+      String title) { }
 
   /** Orquesta las validaciones del descriptor de `COURSE_MATERIAL_PUBLISHED`.
    * @param published campos del descriptor ya parseados

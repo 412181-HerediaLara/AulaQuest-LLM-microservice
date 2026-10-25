@@ -9,10 +9,12 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicyPort;
 import java.util.List;
 import java.util.OptionalInt;
+import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 
@@ -34,25 +36,33 @@ public class TutorRagContextService implements TutorRagContextPort {
   /** Consulta de orden de unidad por sección de curso (HU 11990). Puede ser null. */
   private final RagUnitOrderQueryPort unitOrders;
 
+  /** Si el tutor acota el material por unidad (HU 11990). Apagado: ignora la sección. */
+  private final boolean unitScopeEnabled;
+
   /** @param ragQueryParam recuperación aislada por cohorte
    * @param supportPoliciesParam política de respaldo vigente
    * @param unitOrdersParam consulta de orden de unidad por sección; null deja
-   *     la búsqueda sin tope de unidad */
+   *     la búsqueda sin tope de unidad
+   * @param unitScopeEnabledParam {@code llm.rag.unit-scope.enabled}; apagado por
+   *     defecto hasta que Cursos y Desafío práctico envíen los datos */
   @Autowired
   public TutorRagContextService(
       RagQueryService ragQueryParam,
       SupportPolicyPort supportPoliciesParam,
-      @Nullable RagUnitOrderQueryPort unitOrdersParam) {
+      @Nullable RagUnitOrderQueryPort unitOrdersParam,
+      @Value("${llm.rag.unit-scope.enabled:false}") boolean unitScopeEnabledParam) {
     this.ragQuery = ragQueryParam;
     this.supportPolicies = supportPoliciesParam;
     this.unitOrders = unitOrdersParam;
+    this.unitScopeEnabled = unitScopeEnabledParam;
   }
 
-  /** @param ragQueryParam recuperación aislada por cohorte
+  /** Sin alcance por unidad.
+   * @param ragQueryParam recuperación aislada por cohorte
    * @param supportPoliciesParam política de respaldo vigente */
   public TutorRagContextService(
       RagQueryService ragQueryParam, SupportPolicyPort supportPoliciesParam) {
-    this(ragQueryParam, supportPoliciesParam, null);
+    this(ragQueryParam, supportPoliciesParam, null, false);
   }
 
   /** Recupera el contexto de la cohorte y lo evalúa contra la política de
@@ -63,10 +73,22 @@ public class TutorRagContextService implements TutorRagContextPort {
    * @return evidencia y citas, o la evaluación de respaldo insuficiente */
   @Override
   public RagContext contextFor(UUID courseCohortId, String question) {
+    return contextFor(courseCohortId, question, null);
+  }
+
+  /** Recupera el contexto solo de los documentos permitidos de la cohorte.
+   *
+   * @param courseCohortId cohorte cuyo material se consulta
+   * @param question pregunta del alumno
+   * @param allowedDocuments documentos permitidos, o {@code null} para todos
+   * @return evidencia y citas, o la evaluación de respaldo insuficiente */
+  @Override
+  public RagContext contextFor(UUID courseCohortId, String question, Set<UUID> allowedDocuments) {
     SupportPolicy policy = supportPolicies.current();
     List<DocumentChunk> retrieved =
         ragQuery.retrieveCohortContext(
-            courseCohortId, question, policy.topK(), supportPolicies.excludeSuspectChunks());
+            courseCohortId, question, policy.topK(), supportPolicies.excludeSuspectChunks(),
+            allowedDocuments);
     return buildContext(policy, retrieved);
   }
 
@@ -79,27 +101,14 @@ public class TutorRagContextService implements TutorRagContextPort {
   @Override
   public RagContext contextFor(UUID courseCohortId, UUID courseSectionId, String question) {
     SupportPolicy policy = supportPolicies.current();
-    List<DocumentChunk> retrieved;
-    if (courseSectionId == null || unitOrders == null) {
-      retrieved =
-          ragQuery.retrieveCohortContext(
-              courseCohortId, question, policy.topK(), supportPolicies.excludeSuspectChunks());
-    } else {
-      OptionalInt order = resolveUnitOrder(courseCohortId, courseSectionId);
-      if (order.isPresent()) {
-        retrieved =
-            ragQuery.retrieveCohortContext(
-                courseCohortId,
-                question,
-                policy.topK(),
-                supportPolicies.excludeSuspectChunks(),
-                order.getAsInt());
-      } else {
-        retrieved =
-            ragQuery.retrieveCohortContext(
-                courseCohortId, question, policy.topK(), supportPolicies.excludeSuspectChunks());
-      }
-    }
+    OptionalInt order = unitScopeEnabled && courseSectionId != null && unitOrders != null
+        ? resolveUnitOrder(courseCohortId, courseSectionId)
+        : OptionalInt.empty();
+    boolean excludeSuspects = supportPolicies.excludeSuspectChunks();
+    List<DocumentChunk> retrieved = order.isPresent()
+        ? ragQuery.retrieveCohortContextUpToUnit(
+            courseCohortId, question, policy.topK(), excludeSuspects, order.getAsInt())
+        : ragQuery.retrieveCohortContext(courseCohortId, question, policy.topK(), excludeSuspects);
     return buildContext(policy, retrieved);
   }
 

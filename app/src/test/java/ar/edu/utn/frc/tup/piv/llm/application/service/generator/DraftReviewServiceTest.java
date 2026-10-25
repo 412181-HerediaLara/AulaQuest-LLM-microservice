@@ -20,12 +20,14 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GenerationDraftStore;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GeneratorMaterialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.QuestionModelPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CodedAssertions;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ReviewEvent;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.Difficulty;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftNotEditableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftNotReadyException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftStatus;
@@ -38,6 +40,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.InvalidQuestionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.MaterialDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ModelUsage;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.PendingQuestionsException;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionAnswer;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.RegenerationLimitReachedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.RetiredSourcesException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewAction;
@@ -47,10 +50,12 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewedQuestion;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.SourceFragment;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -60,6 +65,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.http.HttpStatus;
 import org.springframework.transaction.support.TransactionOperations;
 
 /** Editar, descartar y regenerar una pregunta del borrador sin tocar las demás. */
@@ -209,6 +215,359 @@ class DraftReviewServiceTest {
     var captor = ArgumentCaptor.forClass(ReviewedQuestion.class);
     verify(store).updateQuestion(eq(cohort), eq(draft.id()), captor.capture());
     assertThat(captor.getValue().reviewStatus()).isEqualTo(ReviewStatus.PENDING);
+  }
+
+  private ReviewedQuestion structuredQuestion(QuestionAnswer answer) {
+    return new ReviewedQuestion(
+        UUID.randomUUID(),
+        1,
+        answer.type(),
+        Difficulty.MEDIUM,
+        LONG_STATEMENT,
+        answer,
+        ReviewStatus.PENDING,
+        false,
+        0,
+        List.of(),
+        source());
+  }
+
+  private ReviewedQuestion editStructured(
+      ReviewedQuestion question, DraftReviewService.StructuredEdit structured) {
+    var draft = draft(question);
+    lockReturns(draft);
+    when(store.updateQuestion(eq(cohort), eq(draft.id()), any())).thenReturn(true);
+    return service.editQuestion(
+        cohort,
+        requestId,
+        question.id(),
+        new DraftReviewService.EditCommand(LONG_STATEMENT, null, null, null, null, structured),
+        actor);
+  }
+
+  @Test
+  void editsTheThreeStructuredTypesThroughTheSameValidation() {
+    var matching =
+        editStructured(
+            structuredQuestion(
+                new QuestionAnswer.Matching(
+                    List.of(new QuestionAnswer.Pair("A", "1"), new QuestionAnswer.Pair("B", "2")))),
+            new DraftReviewService.StructuredEdit(
+                List.of(new QuestionAnswer.Pair("Pila", "LIFO"), new QuestionAnswer.Pair("Cola", "FIFO")),
+                null,
+                null,
+                null));
+    assertThat(matching.answer())
+        .isEqualTo(
+            new QuestionAnswer.Matching(
+                List.of(new QuestionAnswer.Pair("Pila", "LIFO"), new QuestionAnswer.Pair("Cola", "FIFO"))));
+
+    var ordering =
+        editStructured(
+            structuredQuestion(new QuestionAnswer.Ordering(List.of("a", "b", "c"))),
+            new DraftReviewService.StructuredEdit(null, List.of("c", "b", "a"), null, null));
+    assertThat(ordering.answer()).isEqualTo(new QuestionAnswer.Ordering(List.of("c", "b", "a")));
+
+    var missing =
+        editStructured(
+            structuredQuestion(
+                new QuestionAnswer.MissingWord(
+                    "Texto con un ___ hueco.", List.of(new QuestionAnswer.Gap(List.of("a", "b"), 0)))),
+            new DraftReviewService.StructuredEdit(
+                null,
+                null,
+                "Una pila apila y ___ elementos.",
+                List.of(new QuestionAnswer.Gap(List.of("desapila", "encola"), 1))));
+    assertThat(missing.answer())
+        .isEqualTo(
+            new QuestionAnswer.MissingWord(
+                "Una pila apila y ___ elementos.",
+                List.of(new QuestionAnswer.Gap(List.of("desapila", "encola"), 1))));
+    assertThat(missing.edited()).isTrue();
+  }
+
+  @Test
+  void aStructuredEditWithoutItsFieldsIsRejectedAndNothingIsSaved() {
+    var question =
+        structuredQuestion(
+            new QuestionAnswer.Matching(
+                List.of(new QuestionAnswer.Pair("A", "1"), new QuestionAnswer.Pair("B", "2"))));
+    lockReturns(draft(question));
+
+    assertThatThrownBy(
+            () ->
+                service.editQuestion(
+                    cohort,
+                    requestId,
+                    question.id(),
+                    new DraftReviewService.EditCommand(LONG_STATEMENT, null, null, null, null),
+                    actor))
+        .isInstanceOf(InvalidQuestionException.class)
+        .hasMessageContaining("pairs");
+    var missing =
+        structuredQuestion(
+            new QuestionAnswer.MissingWord(
+                "Texto con un ___ hueco.", List.of(new QuestionAnswer.Gap(List.of("a", "b"), 0))));
+    lockReturns(draft(missing));
+    assertThatThrownBy(
+            () ->
+                service.editQuestion(
+                    cohort,
+                    requestId,
+                    missing.id(),
+                    new DraftReviewService.EditCommand(
+                        LONG_STATEMENT,
+                        null,
+                        null,
+                        null,
+                        null,
+                        new DraftReviewService.StructuredEdit(
+                            null, null, null, List.of(new QuestionAnswer.Gap(List.of("a", "b"), 0)))),
+                    actor))
+        .isInstanceOf(InvalidQuestionException.class)
+        .hasMessageContaining("text");
+    verify(store, never()).updateQuestion(any(), any(), any());
+  }
+
+  @Test
+  void anInvalidOrderingEditOrAnEmptyPairIsRejectedAndNothingIsSaved() {
+    var ordering = structuredQuestion(new QuestionAnswer.Ordering(List.of("a", "b", "c")));
+    lockReturns(draft(ordering));
+    assertThatThrownBy(
+            () ->
+                service.editQuestion(
+                    cohort,
+                    requestId,
+                    ordering.id(),
+                    new DraftReviewService.EditCommand(
+                        LONG_STATEMENT,
+                        null,
+                        null,
+                        null,
+                        null,
+                        new DraftReviewService.StructuredEdit(null, List.of("a", "a"), null, null)),
+                    actor))
+        .isInstanceOf(InvalidQuestionException.class)
+        .hasMessageContaining("orderedItems");
+
+    var matching =
+        structuredQuestion(
+            new QuestionAnswer.Matching(
+                List.of(new QuestionAnswer.Pair("A", "1"), new QuestionAnswer.Pair("B", "2"))));
+    lockReturns(draft(matching));
+    assertThatThrownBy(
+            () ->
+                service.editQuestion(
+                    cohort,
+                    requestId,
+                    matching.id(),
+                    new DraftReviewService.EditCommand(
+                        LONG_STATEMENT,
+                        null,
+                        null,
+                        null,
+                        null,
+                        new DraftReviewService.StructuredEdit(
+                            List.of(new QuestionAnswer.Pair("", ""), new QuestionAnswer.Pair("B", "2")),
+                            null,
+                            null,
+                            null)),
+                    actor))
+        .isInstanceOf(InvalidQuestionException.class)
+        .hasMessageContaining("cada left");
+    verify(store, never()).updateQuestion(any(), any(), any());
+  }
+
+  @Test
+  void aGapWithNullElementsIsRejectedAndNothingIsSaved() {
+    var question =
+        structuredQuestion(
+            new QuestionAnswer.MissingWord(
+                "Texto con un ___ hueco.",
+                List.of(new QuestionAnswer.Gap(List.of("a", "b"), 0))));
+    lockReturns(draft(question));
+
+    assertThatThrownBy(
+            () ->
+                service.editQuestion(
+                    cohort,
+                    requestId,
+                    question.id(),
+                    new DraftReviewService.EditCommand(
+                        LONG_STATEMENT,
+                        null,
+                        null,
+                        null,
+                        null,
+                        new DraftReviewService.StructuredEdit(
+                            null,
+                            null,
+                            "Una pila apila y ___ y ___ elementos.",
+                            List.of(
+                                new QuestionAnswer.Gap(List.of(), -1),
+                                new QuestionAnswer.Gap(List.of("", "b"), 0)))),
+                    actor))
+        .isInstanceOf(InvalidQuestionException.class)
+        .hasMessageContaining("cada hueco debe tener entre")
+        .hasMessageContaining("cada opción de un hueco");
+    verify(store, never()).updateQuestion(any(), any(), any());
+  }
+
+  private static final DraftReviewService.NumericEdit NO_NUMBER = new DraftReviewService.NumericEdit(null, null);
+
+  private static final QuestionAnswer.Cloze CLOZE =
+      new QuestionAnswer.Cloze(
+          "Una pila ___ y una cola ___.",
+          List.of(
+              new QuestionAnswer.Blank(BigDecimal.ONE, new QuestionAnswer.SingleWord("apila")),
+              new QuestionAnswer.Blank(BigDecimal.ONE, new QuestionAnswer.SingleWord("encola"))));
+
+  private static DraftReviewService.StructuredEdit numericEdit(BigDecimal value, BigDecimal tolerance) {
+    return new DraftReviewService.StructuredEdit(
+        null, null, null, null, new DraftReviewService.NumericEdit(value, tolerance), null);
+  }
+
+  private static DraftReviewService.StructuredEdit clozeEdit(
+      String text, List<DraftReviewService.BlankEdit> blanks) {
+    return new DraftReviewService.StructuredEdit(null, null, text, null, null, blanks);
+  }
+
+  private void assertRejected(
+      ReviewedQuestion question, DraftReviewService.StructuredEdit structured, String error) {
+    lockReturns(draft(question));
+    assertThatThrownBy(
+            () ->
+                service.editQuestion(
+                    cohort,
+                    requestId,
+                    question.id(),
+                    new DraftReviewService.EditCommand(LONG_STATEMENT, null, null, null, null, structured),
+                    actor))
+        .isInstanceOf(InvalidQuestionException.class)
+        .hasMessageContaining(error);
+  }
+
+  @Test
+  void editsNumericAndClozeThroughTheSameValidation() {
+    var numeric =
+        editStructured(
+            structuredQuestion(new QuestionAnswer.Numeric(BigDecimal.TEN, BigDecimal.ZERO)),
+            numericEdit(new BigDecimal("3.5"), new BigDecimal("0.5")));
+    assertThat(numeric.answer())
+        .isEqualTo(new QuestionAnswer.Numeric(new BigDecimal("3.5"), new BigDecimal("0.5")));
+
+    var cloze =
+        editStructured(
+            structuredQuestion(CLOZE),
+            clozeEdit(
+                "Se ___ al superar ___; usa ___.",
+                List.of(
+                    new DraftReviewService.BlankEdit("SHORT_ANSWER", new BigDecimal("2"), null, null, "pila", null),
+                    new DraftReviewService.BlankEdit(
+                        "NUMERIC", BigDecimal.ONE, null, null, null,
+                        new DraftReviewService.NumericEdit(new BigDecimal("0.75"), BigDecimal.ZERO)),
+                    new DraftReviewService.BlankEdit(
+                        "MULTIPLE_CHOICE", new BigDecimal("0.5"), List.of("a", "b", "c", "d"), 3, null, NO_NUMBER))));
+    assertThat(cloze.answer())
+        .isEqualTo(
+            new QuestionAnswer.Cloze(
+                "Se ___ al superar ___; usa ___.",
+                List.of(
+                    new QuestionAnswer.Blank(new BigDecimal("2"), new QuestionAnswer.SingleWord("pila")),
+                    new QuestionAnswer.Blank(
+                        BigDecimal.ONE, new QuestionAnswer.Numeric(new BigDecimal("0.75"), BigDecimal.ZERO)),
+                    new QuestionAnswer.Blank(
+                        new BigDecimal("0.5"), new QuestionAnswer.Choice(List.of("a", "b", "c", "d"), 3)))));
+    assertThat(cloze.edited()).isTrue();
+  }
+
+  @Test
+  void anInvalidNumericOrClozeEditIsRejectedAndNothingIsSaved() {
+    var numeric = structuredQuestion(new QuestionAnswer.Numeric(BigDecimal.TEN, BigDecimal.ZERO));
+    assertRejected(numeric, DraftReviewService.StructuredEdit.NONE, "expectedValue debe ser un número");
+    assertRejected(numeric, numericEdit(BigDecimal.ONE, new BigDecimal("-1")), "tolerance debe ser");
+
+    var cloze = structuredQuestion(CLOZE);
+    assertRejected(cloze, DraftReviewService.StructuredEdit.NONE, "blanks debe tener entre 2 y 5 huecos");
+    var word = new DraftReviewService.BlankEdit("SHORT_ANSWER", BigDecimal.ONE, null, null, "pila", null);
+    assertRejected(
+        cloze,
+        clozeEdit("Una pila ___ y una cola ___.", Arrays.asList(word, null)),
+        "hueco 2: type debe ser");
+    assertRejected(
+        cloze,
+        clozeEdit(
+            "Una pila ___ y una cola ___.",
+            List.of(word, new DraftReviewService.BlankEdit("SHORT_ANSWER", null, null, null, "cola", null))),
+        "hueco 2: points debe ser un número mayor que 0");
+    assertRejected(
+        cloze,
+        clozeEdit(
+            "Una pila ___ y una cola ___.",
+            List.of(word, new DraftReviewService.BlankEdit("NUMERIC", BigDecimal.ONE, null, null, null, null))),
+        "hueco 2: expectedValue debe ser un número");
+    assertRejected(cloze, clozeEdit("Sin huecos en este texto.", List.of(word, word)), "text debe tener un ___");
+    verify(store, never()).updateQuestion(any(), any(), any());
+  }
+
+  private ReviewedQuestion editOriginal(ReviewedQuestion question, DraftReviewService.EditCommand command) {
+    var draft = draft(question);
+    lockReturns(draft);
+    when(store.updateQuestion(eq(cohort), eq(draft.id()), any())).thenReturn(true);
+    return service.editQuestion(cohort, requestId, question.id(), command, actor);
+  }
+
+  private void assertOriginalEditRejected(
+      ReviewedQuestion question, DraftReviewService.EditCommand command, String error) {
+    lockReturns(draft(question));
+    assertThatThrownBy(() -> service.editQuestion(cohort, requestId, question.id(), command, actor))
+        .isInstanceOf(InvalidQuestionException.class)
+        .hasMessageContaining(error);
+  }
+
+  @Test
+  void editsTrueFalseShortAndOpenAnswersThroughTheSameValidation() {
+    var trueFalse =
+        editOriginal(
+            structuredQuestion(new QuestionAnswer.TrueFalse(true)),
+            new DraftReviewService.EditCommand(LONG_STATEMENT, null, null, false, null));
+    assertThat(trueFalse.answer()).isEqualTo(new QuestionAnswer.TrueFalse(false));
+
+    var word =
+        editOriginal(
+            structuredQuestion(new QuestionAnswer.SingleWord("clave")),
+            new DraftReviewService.EditCommand(LONG_STATEMENT, null, null, null, "tupla"));
+    assertThat(word.answer()).isEqualTo(new QuestionAnswer.SingleWord("tupla"));
+
+    String guide = "Debe decir que la clave primaria identifica cada tupla de la tabla.";
+    var essay =
+        editOriginal(
+            structuredQuestion(new QuestionAnswer.Essay("Debe explicar para qué sirve la clave primaria.")),
+            new DraftReviewService.EditCommand(LONG_STATEMENT, null, null, null, guide));
+    assertThat(essay.answer()).isEqualTo(new QuestionAnswer.Essay(guide));
+    assertThat(List.of(trueFalse, word, essay))
+        .allSatisfy(edited -> assertThat(edited.edited()).isTrue());
+  }
+
+  @Test
+  void anInvalidTrueFalseShortOrOpenEditIsRejectedAndNothingIsSaved() {
+    assertOriginalEditRejected(
+        structuredQuestion(new QuestionAnswer.TrueFalse(true)),
+        new DraftReviewService.EditCommand(LONG_STATEMENT, null, null, null, null),
+        "correctAnswer debe ser true o false");
+    assertOriginalEditRejected(
+        structuredQuestion(new QuestionAnswer.SingleWord("clave")),
+        new DraftReviewService.EditCommand(LONG_STATEMENT, null, null, null, "clave primaria"),
+        "correctAnswer debe ser una sola palabra");
+    assertOriginalEditRejected(
+        structuredQuestion(new QuestionAnswer.Essay("Debe explicar para qué sirve la clave primaria.")),
+        new DraftReviewService.EditCommand(LONG_STATEMENT, null, null, null, "Muy corta"),
+        "expectedAnswer debe tener entre 20 y 1000 caracteres");
+    assertOriginalEditRejected(
+        structuredQuestion(new QuestionAnswer.TrueFalse(true)),
+        new DraftReviewService.EditCommand("Corto", null, null, true, null),
+        "statement debe tener entre 10 y 500 caracteres");
+    verify(store, never()).updateQuestion(any(), any(), any());
   }
 
   @Test
@@ -430,7 +789,9 @@ class DraftReviewServiceTest {
     lockReturns(draft);
 
     assertThatThrownBy(() -> service.approve(cohort, requestId, false, actor))
-        .isInstanceOf(IllegalStateException.class);
+        .satisfies(error -> CodedAssertions.assertCoded(
+            error, "LLM_DRAFT_NO_APPROVED_QUESTIONS", HttpStatus.CONFLICT))
+        .hasMessage("Debe haber al menos una pregunta aprobada");
     verify(store, never()).markApproved(any(), any(), any());
   }
 

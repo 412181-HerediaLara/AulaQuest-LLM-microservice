@@ -1,9 +1,12 @@
 package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
+import ar.edu.utn.frc.tup.piv.llm.application.model.ConsumptionTotals;
 import ar.edu.utn.frc.tup.piv.llm.application.model.DomainConsumption;
 import ar.edu.utn.frc.tup.piv.llm.application.model.PeriodConsumption;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ProviderConsumption;
+import ar.edu.utn.frc.tup.piv.llm.application.model.StudentUsage;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CourseConsumptionQuery;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CourseStudentUsageQuery;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.Granularity;
 import java.util.List;
 
@@ -21,4 +24,16 @@ public interface CourseConsumptionQueryPort {
    * @param granularity período de agrupación
    * @return períodos con hechos físicos */
   List<PeriodConsumption> timeseries(CourseConsumptionQuery query, Granularity granularity);
+
+  /** Lo gastado con keys personales de docentes, aparte: no es consumo de la
+   * plataforma ni cuenta contra el presupuesto del curso (decisión del 2026-10-21).
+   * @param query alcance
+   * @return totales agregados, sin keys ni docentes */
+  ConsumptionTotals personalKeys(CourseConsumptionQuery query);
+
+  /** Uso del tutor por alumno con la plataforma, sin keys personales.
+   * @param query cohorte, período y página
+   * @return hasta {@code size + 1} alumnos, del último uso al más antiguo; la fila
+   *     extra solo indica que hay otra página */
+  List<StudentUsage> students(CourseStudentUsageQuery query);
 }

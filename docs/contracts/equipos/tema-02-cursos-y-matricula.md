@@ -200,7 +200,7 @@ scope con el que hoy pide el token Tema 07 mientras Identity no registre `course
 Respuestas: `200`; `401` sin identidad; `403` sin scope; `404` si la cohorte no existe o está dada
 de baja.
 
-**Cómo lo usa Tema 07:** caché en memoria de 60 s (`llm.courses.ai-enabled-cache-ttl-seconds`);
+**Cómo lo usa Tema 07:** caché en memoria de 10 s (`llm.courses.ai-enabled-cache-ttl-seconds`, desde el 2026-10-24);
 ante 4xx, 5xx o timeout usa el último valor cacheado y, si no hay, no informa dato (`UNKNOWN`), que
 quien decide el camino trata como sin IA (ante la duda no se gasta). Ante `404` no asume «con IA» y
 descarta lo cacheado. El valor no sale en ninguna respuesta hacia afuera.
@@ -208,7 +208,7 @@ descarta lo cacheado. El valor no sale en ninguna respuesta hacia afuera.
 **Calibración:** el permiso se cachea 3 s (`llm.courses.calibration-permission-cache-ttl-seconds`) y
 nunca reutiliza un valor viejo ante una falla. La regla es `ai_enabled=true` **o**
 (`calibration_status=PENDING` **y** `ai_requested_at != null`). Si la cohorte no existe, LLM responde
-`404 COURSE_COHORT_NOT_FOUND`; si Cursos no se puede consultar, `503 CALIBRATION_DEPENDENCY_UNAVAILABLE`.
+`404 LLM_COURSE_COHORT_NOT_FOUND`; si Cursos no se puede consultar, `503 SERVICE_UNAVAILABLE` con `params.dependency=courses`. Los valores anteriores (`COURSE_COHORT_NOT_FOUND`, `CALIBRATION_DEPENDENCY_UNAVAILABLE`) ya no se emiten como `code` HTTP; siguen siendo valores de `CalibrationRun.failure_code`.
 
 **Respuestas de Tema 02** (issue [tpi-course#111](https://github.com/2026-P4-BE/tpi-course/issues/111),
 respondió Alexis Cantonati, confirmado por Tema 07 el 2026-10-11):

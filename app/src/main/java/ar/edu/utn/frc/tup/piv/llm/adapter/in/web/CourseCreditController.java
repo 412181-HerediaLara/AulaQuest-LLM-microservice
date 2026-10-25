@@ -1,0 +1,108 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.credits.CourseCreditResponseMapper;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.credits.CourseCreditResponses;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayUserSupport;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseCreditReadService;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CourseCreditQuery;
+import java.time.Clock;
+import java.util.Map;
+import java.util.UUID;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+/** Lecturas docentes por cohorte, sin abrir rutas ADMIN. */
+@RestController
+@RequestMapping("${app.api.private-path}/courses/{course_cohort_id}/ai-consumption/credits")
+public final class CourseCreditController {
+  /** Nombre contractual de la cohorte. */
+  private static final String COHORT = "course_cohort_id";
+  /** Nombre contractual del alumno. */
+  private static final String LEARNER_PARAMETER = "student_id";
+  /** Identidad confiable. */
+  private final GoldenSetAuthorization identities;
+  /** Pertenencia y lectura de la cohorte. */
+  private final CourseAuthorization courses;
+  /** Proyecciones auditadas. */
+  private final CourseCreditReadService service;
+  /** Conversión común y DTO docente. */
+  private final CourseCreditResponseMapper mapper;
+  /** Períodos UTC. */
+  private final Clock clock;
+
+  /** @param identitiesParam identidad
+   * @param coursesParam autoridad de cohorte
+   * @param serviceParam consultas
+   * @param mapperParam proyección
+   * @param clockParam reloj */
+  public CourseCreditController(GoldenSetAuthorization identitiesParam, CourseAuthorization coursesParam,
+      CourseCreditReadService serviceParam, CourseCreditResponseMapper mapperParam, Clock clockParam) {
+    identities = identitiesParam;
+    courses = coursesParam;
+    service = serviceParam;
+    mapper = mapperParam;
+    clock = clockParam;
+  }
+
+  /** @param course cohorte de ruta
+   * @param parameters período y agrupación
+   * @return saldos agregados y actividad por dominio/período */
+  @GetMapping
+  public CourseCreditResponses.CourseSummary summary(@PathVariable(COHORT) String course,
+      @RequestParam Map<String, String> parameters) {
+    var scope = scope(course, parameters, null, false);
+    return mapper.summary(service.summary(scope.query(), scope.actor()), scope.query());
+  }
+
+  /** @param course cohorte de ruta
+   * @param parameters período y paginación
+   * @return alumnos registrados confirmados por Courses */
+  @GetMapping("/students")
+  public CourseCreditResponses.Students students(@PathVariable(COHORT) String course,
+      @RequestParam Map<String, String> parameters) {
+    var scope = scope(course, parameters, null, false);
+    return mapper.students(service.students(scope.query(), scope.actor()), scope.query());
+  }
+
+  /** @param course cohorte de ruta
+   * @param student alumno cuya pertenencia se verifica
+   * @param parameters período y agrupación
+   * @return cuenta individual con costo físico separado */
+  @GetMapping("/students/{student_id}")
+  public CourseCreditResponses.Student student(@PathVariable(COHORT) String course,
+      @PathVariable(LEARNER_PARAMETER) String student, @RequestParam Map<String, String> parameters) {
+    var scope = scope(course, parameters, student, false);
+    return mapper.student(service.student(scope.query(), scope.actor()), scope.query());
+  }
+
+  /** @param course cohorte de ruta
+   * @param parameters alumno opcional, vista y cursor
+   * @return asientos o reservas sin payloads administrativos */
+  @GetMapping("/history")
+  public CourseCreditResponses.History history(@PathVariable(COHORT) String course,
+      @RequestParam Map<String, String> parameters) {
+    var scope = scope(course, parameters, null, true);
+    return CourseCreditResponseMapper.history(service.history(scope.query(), scope.actor()), scope.query());
+  }
+
+  private Authorized scope(String course, Map<String, String> parameters, String student, boolean history) {
+    var path = new CreditRequestParameters(Map.of(COHORT, course));
+    UUID cohort = path.requiredUuid(COHORT);
+    CallerIdentity actor = GatewayUserSupport.callerIsAdmin() ? identities.requireConsumptionAdmin()
+        : courses.requireCourseManager(cohort, identities::require);
+    var request = new CreditRequestParameters(parameters);
+    UUID learner = student == null ? history ? request.optionalUuid(LEARNER_PARAMETER) : null
+        : new CreditRequestParameters(Map.of(LEARNER_PARAMETER, student)).requiredUuid(LEARNER_PARAMETER);
+    return new Authorized(request.course(cohort, learner, history, clock), actor);
+  }
+
+  /** @param query alcance ya autorizado
+   * @param actor autoridad confiable */
+  private record Authorized(CourseCreditQuery query, CallerIdentity actor) { }
+}

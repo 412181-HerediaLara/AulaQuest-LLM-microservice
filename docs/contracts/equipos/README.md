@@ -25,11 +25,14 @@ lugar y se registre en [`registro/`](../../registro/README.md).
 
 | Archivo canónico | Contraparte | Qué cubre |
 |---|---|---|
+| [creditos-estudiantes.md](creditos-estudiantes.md) | STUDENT / PROFESSOR / ADMIN y consumidores frontend | Créditos y ledger canónico: vista propia sin USD, proyecciones docentes por cohorte y transparencia ADMIN; sin abrir rutas globales a profesores. |
+| [handoff-integracion-creditos.md](handoff-integracion-creditos.md) | Equipo frontend por definir | Guía autosuficiente de pantallas, ejemplos y validación integrada de créditos. |
 | [`backend-de-negocio.md`](backend-de-negocio.md) | Backend de negocio | Persistencia, orquestación interna y coordinación de casos de uso. |
 | [`frontend-angular.md`](frontend-angular.md) | Front End Angular / Workbench | Estados visibles, invocaciones y respuesta que el workbench debe representar. |
 | [`product-owner.md`](product-owner.md) | Product Owner | Decisiones de alcance, criterios y acuerdos que requieren validación de producto. |
 | [`tema-01-identidad-gateway.md`](tema-01-identidad-gateway.md) | Tema 01 — Identidad / API Gateway | Infraestructura compartida: Gateway, identidad delegada, trazabilidad y descubrimiento. |
 | [`tema-02-cursos-y-matricula.md`](tema-02-cursos-y-matricula.md) | Tema 02 — Cursos y Matrícula | Contexto de curso, cohorte y matrícula usado por el servicio. |
+| [`tema-02-spec-habilitacion-ia-calibracion.md`](tema-02-spec-habilitacion-ia-calibracion.md) | Tema 02 — Cursos y Matrícula | Spec bilateral para habilitar IA gobernada por calibración: toggle, proyección de `calibration_status`, lectura síncrona y eventos. |
 | [`tema-03-motor-de-desafios.md`](tema-03-motor-de-desafios.md) | Tema 03 — Motor de Desafíos | Sin contrato directo vigente; el flujo de práctica se media por Tema 05. |
 | [`tema-04-desafios-teoricos.md`](tema-04-desafios-teoricos.md) | Tema 04 — Desafíos Teóricos | Generador de preguntas teóricas: pedido, revisión, aprobación y material, con importación al banco de ítems. |
 | [`tema-05-desafios-practicos.md`](tema-05-desafios-practicos.md) | Tema 05 — Desafíos Prácticos | Tutor socrático síncrono, cierre de intento y score asíncrono. |
@@ -41,6 +44,7 @@ lugar y se registre en [`registro/`](../../registro/README.md).
 | [`tema-11-chat.md`](tema-11-chat.md) | Tema 11 — Chat | Invocación del tutor desde chats de alumnos y moderación. |
 | [`tema-12-backoffice-admin.md`](tema-12-backoffice-admin.md) | Tema 12 — Backoffice / ADMIN | Calibración, golden set, rúbricas editables y operaciones administrativas. |
 | [`llm-service-contrato-para-desafios-practicos.md`](llm-service-contrato-para-desafios-practicos.md) | Tema 05 — Desafíos Prácticos | Contrato detallado adicional citado desde [`../skillhub/README.md`](../skillhub/README.md). |
+| [`llm-service-contrato-authoring-practicos.md`](llm-service-contrato-authoring-practicos.md) | Tema 05 — Desafíos Prácticos | Copiloto de autoría: pedido durable de ChangeSet, estado, errores y límites. |
 | [`tema-05-skill-integrar-llm-service/SKILL.md`](tema-05-skill-integrar-llm-service/SKILL.md) | Tema 05 — Skill de integración | Skill ejecutable para integrar `llm-service` desde Tema 05. |
 
 ## Fuente y actualización

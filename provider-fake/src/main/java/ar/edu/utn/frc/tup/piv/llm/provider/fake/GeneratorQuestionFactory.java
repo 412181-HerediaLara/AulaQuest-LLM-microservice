@@ -1,7 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.provider.fake;
 
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
+import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -51,6 +53,46 @@ final class GeneratorQuestionFactory {
   /** Tipo de desarrollo, igual que en {@code QuestionType}. */
   private static final String TYPE_OPEN_ANSWER = "OPEN_ANSWER";
 
+  /** Tipo emparejar, igual que en {@code QuestionType}. */
+  private static final String TYPE_MATCHING = "MATCHING";
+
+  /** Tipo ordenar, igual que en {@code QuestionType}. */
+  private static final String TYPE_ORDERING = "ORDERING";
+
+  /** Tipo completar huecos, igual que en {@code QuestionType}. */
+  private static final String TYPE_MISSING_WORD = "MISSING_WORD";
+
+  /** Tipo numérica, igual que en {@code QuestionType}. */
+  private static final String TYPE_NUMERIC = "NUMERIC";
+
+  /** Tipo Cloze, igual que en {@code QuestionType}. */
+  private static final String TYPE_CLOZE = "CLOZE";
+
+  /** Número del fragmento, con coma o punto decimal. */
+  private static final Pattern NUMBER_TOKEN =
+      Pattern.compile("(?<![\\p{L}\\p{N}.,])-?\\d+(?:[.,]\\d+)?(?![\\p{N}])");
+
+  /** Valor fake cuando el fragmento no tiene números; el validador lo rechaza. */
+  private static final int NO_NUMBER = 1;
+
+  /** Clave del tipo de un hueco de Cloze. */
+  private static final String KEY_TYPE = "type";
+
+  /** Clave del valor esperado de la numérica. */
+  private static final String KEY_EXPECTED_VALUE = "expectedValue";
+
+  /** Clave del margen de la numérica. */
+  private static final String KEY_TOLERANCE = "tolerance";
+
+  /** Marcador de hueco, igual que en {@code QuestionJsonReader}. */
+  private static final String GAP_MARKER = "___";
+
+  /** Elementos fake de emparejar u ordenar, dentro de los topes del generador. */
+  private static final int LIST_ITEMS = 3;
+
+  /** Opciones fake de cada hueco. */
+  private static final int GAP_OPTIONS = 3;
+
   /** Largo máximo del enunciado fake, bajo el tope por defecto de 500. */
   private static final int STATEMENT_MAX_CHARS = 480;
 
@@ -95,6 +137,14 @@ final class GeneratorQuestionFactory {
           body.put("correctAnswer", sequence % PARITY == 0);
       case TYPE_SHORT_ANSWER -> body.put("correctAnswer", singleWord(fragment, sequence));
       case TYPE_OPEN_ANSWER -> body.put("expectedAnswer", essayAnswer(fragment, sequence));
+      case TYPE_MATCHING -> body.put("pairs", pairs(fragment, sequence));
+      case TYPE_ORDERING -> body.put("orderedItems", window(wordPool(fragment), sequence, LIST_ITEMS));
+      case TYPE_MISSING_WORD -> putMissingWord(body, fragment, sequence);
+      case TYPE_NUMERIC -> {
+        body.put(KEY_EXPECTED_VALUE, number(fragment, sequence));
+        body.put(KEY_TOLERANCE, 0);
+      }
+      case TYPE_CLOZE -> putCloze(body, text, fragment, sequence);
       default ->
           throw new ProviderException(
               "UNKNOWN_QUESTION_TYPE", "Tipo de pregunta no soportado: " + type);
@@ -163,6 +213,80 @@ final class GeneratorQuestionFactory {
       options.add(pool.get((offset + index) % pool.size()));
     }
     return options;
+  }
+
+  /** Empareja palabras del fragmento con la oración donde aparecen.
+   * @param fragment texto fuente.
+   * @param sequence número de invocación.
+   * @return pares distintos de palabra y oración. */
+  private static List<Map<String, String>> pairs(String fragment, long sequence) {
+    List<String> words = window(wordPool(fragment), sequence, LIST_ITEMS);
+    List<Map<String, String>> pairs = new ArrayList<>(words.size());
+    for (int index = 0; index < words.size(); index++) {
+      pairs.add(Map.of("left", words.get(index), "right", "Definición " + (index + 1) + " de " + words.get(index)));
+    }
+    return pairs;
+  }
+
+  /** Arma un texto con un hueco y las opciones, tomadas del fragmento.
+   * @param body pregunta en construcción.
+   * @param fragment texto fuente.
+   * @param sequence número de invocación. */
+  private static void putMissingWord(Map<String, Object> body, String fragment, long sequence) {
+    List<String> options = window(wordPool(fragment), sequence, GAP_OPTIONS);
+    body.put("text", "Completá la palabra que falta: " + GAP_MARKER + ".");
+    body.put("gaps", List.of(Map.of("options", options, "correctIndex", 0)));
+  }
+
+  /** Arma un texto con un hueco de opción múltiple, uno de palabra y, si el
+   * fragmento tiene números, uno numérico.
+   * @param body pregunta en construcción.
+   * @param prompt prompt completo.
+   * @param fragment texto fuente.
+   * @param sequence número de invocación. */
+  private static void putCloze(
+      Map<String, Object> body, String prompt, String fragment, long sequence) {
+    List<Map<String, Object>> blanks = new ArrayList<>();
+    blanks.add(Map.of(
+        KEY_TYPE, TYPE_MULTIPLE_CHOICE,
+        "options", choices(prompt, fragment, sequence),
+        "correctOptionIndex", 0));
+    blanks.add(Map.of(KEY_TYPE, TYPE_SHORT_ANSWER, "correctAnswer", singleWord(fragment, sequence)));
+    if (NUMBER_TOKEN.matcher(fragment).find()) {
+      blanks.add(Map.of(
+          KEY_TYPE, TYPE_NUMERIC, KEY_EXPECTED_VALUE, number(fragment, sequence), KEY_TOLERANCE, 0));
+    }
+    body.put("text", "Completá: " + String.join(" y ", Collections.nCopies(blanks.size(), GAP_MARKER)) + ".");
+    body.put("blanks", blanks);
+  }
+
+  /** @param fragment texto fuente.
+   * @param sequence número de invocación.
+   * @return un número del fragmento; si no hay, uno que el validador rechaza. */
+  private static Number number(String fragment, long sequence) {
+    List<String> numbers = new ArrayList<>();
+    Matcher matcher = NUMBER_TOKEN.matcher(fragment);
+    while (matcher.find()) {
+      numbers.add(matcher.group().replace(',', '.'));
+    }
+    return numbers.isEmpty() ? NO_NUMBER : new BigDecimal(pick(numbers, sequence));
+  }
+
+  /** @param pool palabras distintas.
+   * @param sequence número de invocación.
+   * @param count cantidad pedida.
+   * @return {@code count} palabras consecutivas; falla si el fragmento no alcanza. */
+  private static List<String> window(List<String> pool, long sequence, int count) {
+    if (pool.size() < count) {
+      throw new ProviderException(
+          "GENERATOR_FRAGMENT_TOO_SHORT", "El fragmento no alcanza para " + count + " elementos");
+    }
+    int offset = Math.floorMod(sequence, pool.size());
+    List<String> values = new ArrayList<>(count);
+    for (int index = 0; index < count; index++) {
+      values.add(pool.get((offset + index) % pool.size()));
+    }
+    return values;
   }
 
   /** @param fragment texto fuente.

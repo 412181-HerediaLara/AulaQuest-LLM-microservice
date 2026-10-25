@@ -21,6 +21,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidEmbeddingException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.EmbeddingInputType;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderEmbeddings;
 import java.time.Instant;
@@ -123,7 +124,7 @@ class DeploymentEmbeddingAdapterTest {
     when(deployments.forId(deploymentId)).thenReturn(Optional.empty());
 
     assertThatThrownBy(() -> adapter.embedQuery(onnx, "x"))
-        .isInstanceOf(IllegalStateException.class)
+        .isInstanceOf(ModelUnavailableException.class)
         .hasMessageContaining("deployment resuelto");
   }
 
@@ -132,7 +133,7 @@ class DeploymentEmbeddingAdapterTest {
     registered("REVOKED");
 
     assertThatThrownBy(() -> adapter.embedQuery(onnx, "x"))
-        .isInstanceOf(IllegalStateException.class)
+        .isInstanceOf(ModelUnavailableException.class)
         .hasMessageContaining("credencial");
     verifyNoInteractions(gateway);
   }

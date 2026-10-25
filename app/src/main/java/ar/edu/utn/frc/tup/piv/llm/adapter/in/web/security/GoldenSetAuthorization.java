@@ -75,7 +75,7 @@ public class GoldenSetAuthorization {
 
   /** Exige ADMIN (o servicio delegante) y el scope institucional.
    * @return la identidad delegada resuelta.
-   * @throws org.springframework.web.server.ResponseStatusException 403/401
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 403/401
    *     según falte ADMIN, el scope o la identidad sea inválida */
   public CallerIdentity requireInstitutionalManager() {
     return GatewayIdentitySupport.requireAdminAndScope(
@@ -85,7 +85,7 @@ public class GoldenSetAuthorization {
   /** Configuración global de IA editable solo por ADMIN (RF-IA-24): mismo
    * servicio y scope estándar que {@link #require()}, más el rol ADMIN.
    * @return la identidad delegada resuelta.
-   * @throws org.springframework.web.server.ResponseStatusException 403/401
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 403/401
    *     según falte ADMIN, el scope o la identidad sea inválida */
   public CallerIdentity requireAdmin() {
     return GatewayIdentitySupport.requireAdminAndScope(trustedService, requiredScope);
@@ -93,7 +93,7 @@ public class GoldenSetAuthorization {
 
   /** Proveedores y modelos: usuario ADMIN o servicio con scope (ADR-027).
    * @return la identidad del usuario ADMIN o la delegada por el servicio.
-   * @throws org.springframework.web.server.ResponseStatusException 403/401 */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 403/401 */
   public CallerIdentity requireModelAdmin() {
     return GatewayUserSupport.requireAdminUserOr(this::require);
   }
@@ -101,7 +101,7 @@ public class GoldenSetAuthorization {
   /** Consumo y dinero de IA: usuario ADMIN con su sesión del Gateway (la pantalla
    * del Backoffice llama directo) o, como antes, servicio con scope y ADMIN.
    * @return la identidad del usuario ADMIN o la delegada por el servicio.
-   * @throws org.springframework.web.server.ResponseStatusException 403/401 */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 403/401 */
   public CallerIdentity requireConsumptionAdmin() {
     if (isHumanCaller()) {
       return HumanPrincipalSupport.requireUserWithRole("ADMIN");
@@ -111,7 +111,7 @@ public class GoldenSetAuthorization {
 
   /** Exige el scope estándar (curso/golden set) e identidad delegada.
    * @return la identidad delegada resuelta.
-   * @throws org.springframework.web.server.ResponseStatusException 401/403
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403
    *     según falte el scope o la identidad delegada sea inválida */
   public CallerIdentity require() {
     return GatewayIdentitySupport.requireServiceAndScope(trustedService, requiredScope);
@@ -120,7 +120,7 @@ public class GoldenSetAuthorization {
   /** Platform templates affect every future course and therefore need their own
    * ADMIN scope.
    * @return la identidad delegada resuelta.
-   * @throws org.springframework.web.server.ResponseStatusException 401/403
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403
    *     según falte el scope o la identidad delegada sea inválida */
   public CallerIdentity requireTemplateManager() {
     return GatewayIdentitySupport.requireServiceAndScope(trustedService, templateRequiredScope);

@@ -10,6 +10,9 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import org.springframework.http.HttpStatus;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunView;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
@@ -100,7 +103,8 @@ class ChallengeSubcalibrationServiceTest {
     assertThatThrownBy(() -> service.start(start())).hasMessageContaining("candidato");
 
     when(hierarchy.findBaseline(COURSE, COURSE_RUN)).thenReturn(Optional.empty());
-    assertThatThrownBy(() -> service.start(start())).hasMessage("CALIBRATION_PRECONDITION_REQUIRED");
+    assertThatThrownBy(() -> service.start(start()))
+        .satisfies(error -> assertCoded(error, "CALIBRATION_PRECONDITION_REQUIRED", HttpStatus.CONFLICT));
     verify(runs, never()).enqueue(any());
   }
 
@@ -175,5 +179,14 @@ class ChallengeSubcalibrationServiceTest {
     when(subcalibrations.activeRun(COURSE, CHALLENGE)).thenReturn(Optional.of(OWN_RUN));
     assertThat(service.governing(COURSE, CHALLENGE)).isEqualTo(
         new ChallengeSubcalibrationService.Governing(ChallengeSubcalibrationService.Source.CHALLENGE, OWN_RUN));
+  }
+
+  private static void assertCoded(Throwable error, String code, HttpStatus status) {
+    assertThat(error).isInstanceOfSatisfying(CodedException.class, coded -> {
+      assertThat(coded.code()).isEqualTo(code);
+      assertThat(LlmErrorCode.statusOf(coded)).isEqualTo(status);
+      assertThat(coded.getMessage())
+          .isEqualTo("La operación de verificación de calibración no pudo completarse.");
+    });
   }
 }

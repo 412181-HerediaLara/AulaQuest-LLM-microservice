@@ -9,9 +9,12 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunReposito
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -36,29 +39,36 @@ public class InstitutionalCalibrationController {
 
   /** Resuelve la identidad del llamador y exige rol de gestor institucional. */
   private final GoldenSetAuthorization authorization;
+  /** Rastro de la reasignación del evaluador que dejó cada corrida aprobada. */
+  private final CalibrationAuditPort audit;
 
   /** @param runsParam repositorio de corridas de calibración institucional.
    * @param deploymentsParam repositorio del que se obtiene el modelo candidato
-   * @param authorizationParam resolución de identidad y autorización */
+   * @param authorizationParam resolución de identidad y autorización
+   * @param auditParam rastro de la reasignación del evaluador por corrida */
   public InstitutionalCalibrationController(
       CalibrationRunRepository runsParam,
       ProviderCredentialRepository deploymentsParam,
-      GoldenSetAuthorization authorizationParam) {
+      GoldenSetAuthorization authorizationParam,
+      CalibrationAuditPort auditParam) {
     this.runs = runsParam;
     this.deployments = deploymentsParam;
     this.authorization = authorizationParam;
+    this.audit = auditParam;
   }
 
   /** Obtiene el perfil de calibración institucional configurado (rúbrica y
    * golden set vigentes).
    * @return el perfil configurado.
-   * @throws IllegalStateException si no hay perfil institucional */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
+   *     si no hay perfil institucional (409) */
   @GetMapping("/profile")
   public InstitutionalProfileResponse profile() {
     authorization.requireHumanAdminOrInstitutionalManager();
     return toProfileResponse(
         runs.profile()
-            .orElseThrow(() -> new IllegalStateException("No hay perfil institucional configurado")));
+            .orElseThrow(() -> LlmErrorCode.LLM_INSTITUTIONAL_PROFILE_NOT_CONFIGURED.exception(
+                "No hay perfil institucional configurado")));
   }
 
   /** Configura el perfil de calibración institucional (rúbrica y golden set a
@@ -83,7 +93,8 @@ public class InstitutionalCalibrationController {
    * modelo candidato configurados.
    * @param key clave de idempotencia para evitar corridas duplicadas.
    * @return 202 Accepted con la corrida encolada.
-   * @throws IllegalStateException si no hay perfil institucional */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
+   *     si no hay perfil institucional (409) */
   @PostMapping("/runs")
   public ResponseEntity<CalibrationRunResponse> create(
       @RequestHeader("Idempotency-Key") UUID key) {
@@ -92,13 +103,15 @@ public class InstitutionalCalibrationController {
         runs.profile()
             .orElseThrow(
                 () ->
-                    new IllegalStateException(
+                    LlmErrorCode.LLM_INSTITUTIONAL_PROFILE_NOT_CONFIGURED.exception(
                         "Configure el perfil institucional antes de calibrar"));
     var target =
         deployments
             .calibrationTarget()
             .orElseThrow(
-                () -> new IllegalStateException("Seleccione un modelo candidato para calibrar"));
+                () ->
+                    LlmErrorCode.LLM_CALIBRATION_TARGET_NOT_SELECTED.exception(
+                        "Seleccione un modelo candidato para calibrar"));
     return ResponseEntity.accepted()
         .body(
             toRunResponse(
@@ -121,7 +134,27 @@ public class InstitutionalCalibrationController {
         runs.byId(runId)
             .filter(r -> "PLATFORM".equals(r.stage()))
             .orElseThrow(() -> new ResourceNotFoundException("La corrida institucional no existe"));
-    return new RunDetail(toRunResponse(run), runs.dimensionErrors(runId));
+    return new RunDetail(toRunResponse(run), runs.dimensionErrors(runId), promotionOf(run));
+  }
+
+  // Una corrida PASSED cuyo modelo no se pudo activar o asignar seguía mostrándose
+  // como aprobada sin más: el rastro de auditoría dice qué pasó con el evaluador.
+  // Se busca en toda corrida, porque una aprobada que después venció lo conserva.
+  private EvaluatorPromotionResponse promotionOf(Run run) {
+    return audit.lastEvaluatorPromotion(run.id())
+        .map(event -> new EvaluatorPromotionResponse(
+            promotionState(event.metadata().action().action()),
+            event.metadata().action().reasonCode(),
+            event.metadata().evidence().occurredAt()))
+        .orElse("PASSED".equals(run.state()) ? EvaluatorPromotionResponse.NONE : null);
+  }
+
+  private static String promotionState(String action) {
+    return switch (action) {
+      case "EVALUATOR_PROMOTED" -> "PROMOTED";
+      case "EVALUATOR_ACTIVATED" -> "ACTIVATED";
+      default -> "FAILED";
+    };
   }
 
   private static CalibrationRunResponse toRunResponse(Run run) {
@@ -163,8 +196,24 @@ public class InstitutionalCalibrationController {
   public record Page(List<CalibrationRunResponse> items) { }
 
   /** @param run la corrida de calibración institucional.
-   * @param dimensionErrors error de calibración por dimensión de rúbrica. */
+   * @param dimensionErrors error de calibración por dimensión de rúbrica.
+   * @param evaluatorPromotion qué pasó con el evaluador al aprobar; null si
+   *     no aprobó ni dejó rastro */
   public record RunDetail(
       CalibrationRunResponse run,
-      @JsonProperty("dimension_errors") Map<Dimension, BigDecimal> dimensionErrors) { }
+      @JsonProperty("dimension_errors") Map<Dimension, BigDecimal> dimensionErrors,
+      @JsonProperty("evaluator_promotion") @JsonInclude(JsonInclude.Include.ALWAYS)
+          EvaluatorPromotionResponse evaluatorPromotion) { }
+
+  /** @param state PROMOTED, ACTIVATED (activo, sin reasignar EVALUATOR), FAILED
+   *     o NONE (aprobó pero no hay rastro)
+   * @param reasonCode motivo de un fallo, o null
+   * @param at cuándo quedó el rastro, o null */
+  public record EvaluatorPromotionResponse(
+      String state,
+      @JsonProperty("reason_code") @JsonInclude(JsonInclude.Include.ALWAYS) String reasonCode,
+      @JsonInclude(JsonInclude.Include.ALWAYS) Instant at) {
+    /** La corrida aprobó pero no dejó rastro: promoción anterior a este registro. */
+    static final EvaluatorPromotionResponse NONE = new EvaluatorPromotionResponse("NONE", null, null);
+  }
 }

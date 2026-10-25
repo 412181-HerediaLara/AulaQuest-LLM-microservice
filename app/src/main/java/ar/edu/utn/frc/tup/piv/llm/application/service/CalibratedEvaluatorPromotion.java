@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationCredentialPort;
@@ -32,6 +34,9 @@ public class CalibratedEvaluatorPromotion {
   private static final String PROMOTED_ACTION = "EVALUATOR_PROMOTED";
   /** Acción auditada cuando la reasignación falla. */
   private static final String PROMOTION_FAILED_ACTION = "EVALUATOR_PROMOTION_FAILED";
+  /** Acción auditada cuando el deployment quedó activo y la reasignación
+   * está apagada. */
+  private static final String ACTIVATED_ACTION = "EVALUATOR_ACTIVATED";
 
   /** Estado de los deployments candidatos. */
   private final CalibrationCredentialPort deployments;
@@ -78,11 +83,33 @@ public class CalibratedEvaluatorPromotion {
    * @param deploymentId deployment que pasó la calibración
    * @param runId corrida institucional que lo aprobó */
   public void promote(UUID deploymentId, UUID runId) {
-    transactions.executeWithoutResult(status -> {
-      deployments.markVerifiedByCalibration(deploymentId);
-      deployments.activate(deploymentId);
-    });
+    // La key personal de un docente nunca es el evaluador de la plataforma.
+    if (deployments.isPersonalKey(deploymentId)) {
+      var rejection = new CodedException(CatalogCodes.LLM_DEPLOYMENT_FOREIGN_SCOPE,
+          "La key personal de un docente no se promueve a evaluador", Map.of("deploymentId", deploymentId));
+      metrics.recordPromotionFailure();
+      auditFailure(deploymentId, runId, rejection);
+      LOG.error("El deployment {} de la corrida {} es de una key personal: no se activa ni se asigna", deploymentId,
+          runId);
+      return;
+    }
+    try {
+      transactions.executeWithoutResult(status -> {
+        deployments.markVerifiedByCalibration(deploymentId);
+        deployments.activate(deploymentId);
+      });
+    } catch (RuntimeException failure) {
+      // La corrida ya quedó PASSED: sin este rastro, un candidato que no se
+      // puede activar parecía promovido y el evaluador seguía siendo el anterior.
+      metrics.recordPromotionFailure();
+      auditFailure(deploymentId, runId, failure);
+      LOG.error("No se pudo activar el deployment {} que aprobó la corrida {}: el evaluador no cambió",
+          deploymentId, runId, failure);
+      return;
+    }
     if (!assignEvaluator) {
+      // Sin rastro, una activación exitosa se leía como corrida anterior al registro.
+      auditSuccess(ACTIVATED_ACTION, deploymentId, runId);
       return;
     }
     try {
@@ -97,16 +124,17 @@ public class CalibratedEvaluatorPromotion {
           deploymentId, runId, failure);
       return;
     }
-    auditSuccess(deploymentId, runId);
+    auditSuccess(PROMOTED_ACTION, deploymentId, runId);
   }
 
-  /** Audita la reasignación aplicada. Un fallo de auditoría no revierte la
-   * asignación ya hecha, solo se registra.
-   * @param deploymentId deployment asignado
+  /** Audita la activación o la reasignación aplicada. Un fallo de auditoría no
+   * revierte lo ya hecho, solo se registra.
+   * @param action acción auditada
+   * @param deploymentId deployment activado o asignado
    * @param runId corrida que lo aprobó */
-  private void auditSuccess(UUID deploymentId, UUID runId) {
+  private void auditSuccess(String action, UUID deploymentId, UUID runId) {
     try {
-      recordAudit(PROMOTED_ACTION, deploymentId, runId, null);
+      recordAudit(action, deploymentId, runId, null);
     } catch (RuntimeException auditFailure) {
       LOG.error("No se pudo auditar la reasignación de EVALUATOR de la corrida {}", runId,
           auditFailure);
@@ -115,7 +143,9 @@ public class CalibratedEvaluatorPromotion {
 
   private void auditFailure(UUID deploymentId, UUID runId, RuntimeException failure) {
     try {
-      recordAudit(PROMOTION_FAILED_ACTION, deploymentId, runId, failure.getClass().getSimpleName());
+      String reason = failure instanceof CodedException coded
+          ? coded.code() : failure.getClass().getSimpleName();
+      recordAudit(PROMOTION_FAILED_ACTION, deploymentId, runId, reason);
     } catch (RuntimeException auditFailure) {
       LOG.error("No se pudo auditar el fallo de reasignación de EVALUATOR de la corrida {}", runId,
           auditFailure);

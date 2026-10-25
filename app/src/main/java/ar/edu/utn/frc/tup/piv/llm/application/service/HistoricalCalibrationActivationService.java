@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.DeploymentVerificationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorDeploymentPort;
@@ -10,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.ActiveCalibration;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillSnapshot;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -29,12 +32,6 @@ public class HistoricalCalibrationActivationService {
 
   /** Registrador de eventos de diagnóstico. */
   private static final Logger LOG = LoggerFactory.getLogger(HistoricalCalibrationActivationService.class);
-
-  /** Código de error RFC 7807 para precondiciones fallidas en reactivación. */
-  private static final String ERR_PRECONDITION_FAILED = "REACTIVATION_PRECONDITION_FAILED";
-
-  /** Código de error RFC 7807 cuando la corrida histórica no es reactivable. */
-  private static final String ERR_NOT_REACTIVATABLE = "HISTORICAL_CALIBRATION_NOT_REACTIVATABLE";
 
   /** Repositorio de corridas de calibración. */
   private final HistoricalCalibrationPort historicalCalibrationPort;
@@ -92,35 +89,37 @@ public class HistoricalCalibrationActivationService {
       VerificationPolicyService.RequestContext requestContext) {
 
     if (reason == null || reason.isBlank()) {
-      throw new IllegalArgumentException("MANUAL_VERIFICATION_REASON_REQUIRED");
+      throw failure(CatalogCodes.MANUAL_VERIFICATION_REASON_REQUIRED, courseId, runId);
     }
 
     if (actor == null || actor.delegatedUserId() == null) {
-      throw new IllegalStateException(ERR_NOT_REACTIVATABLE);
+      throw notReactivatable(courseId, runId);
     }
 
     HistoricalCalibrationPort.HistoricalRun historicalRun = historicalCalibrationPort.findHistoricalRun(courseId, runId)
-          .orElseThrow(() -> new IllegalStateException(ERR_NOT_REACTIVATABLE));
+          .orElseThrow(() -> notReactivatable(courseId, runId));
 
       if (!"PASSED".equalsIgnoreCase(historicalRun.state())) {
-        throw new IllegalStateException(ERR_NOT_REACTIVATABLE);
+        throw notReactivatable(courseId, runId);
       }
 
       ModelDeploymentSummary activeEvaluator = evaluatorDeploymentPort.resolveActiveEvaluator()
-          .orElseThrow(() -> new IllegalArgumentException(ERR_PRECONDITION_FAILED));
+          .orElseThrow(() -> preconditionFailed(courseId, runId));
 
-      validateDeploymentMatch(historicalRun, activeEvaluator);
-      validateSkillSafety(runId);
+      validateDeploymentMatch(courseId, runId, historicalRun, activeEvaluator);
+      validateSkillSafety(courseId, runId);
 
       CallerIdentity correlatedActor = new CallerIdentity(actor.serviceId(), actor.delegatedUserId(),
           requestContext.requestId(), requestContext.traceparent());
       calibrationWorkflowService.activate(courseId, runId, correlatedActor);
 
     return historicalCalibrationPort.activeCalibration(courseId)
-        .orElseThrow(() -> new IllegalStateException("CALIBRATION_ACTIVATION_CONFLICT"));
+        .orElseThrow(() -> failure(CatalogCodes.CALIBRATION_ACTIVATION_CONFLICT, courseId, runId));
   }
 
   private void validateDeploymentMatch(
+      UUID courseId,
+      UUID runId,
       HistoricalCalibrationPort.HistoricalRun historicalRun,
       ModelDeploymentSummary activeEvaluator) {
 
@@ -128,7 +127,7 @@ public class HistoricalCalibrationActivationService {
         || !historicalRun.modelDeploymentId().equals(activeEvaluator.id())) {
       LOG.warn("Reactivación rechazada: deployment histórico {} != activo {}",
           historicalRun.modelDeploymentId(), activeEvaluator.id());
-      throw new IllegalArgumentException(ERR_PRECONDITION_FAILED);
+      throw preconditionFailed(courseId, runId);
     }
 
     Optional<ModelDeploymentSummary> historicalDeploymentSummary =
@@ -139,7 +138,7 @@ public class HistoricalCalibrationActivationService {
           || !Objects.equals(dep.modelId(), activeEvaluator.modelId())
           || !Objects.equals(dep.modelVersion(), activeEvaluator.modelVersion());
       if (mismatch) {
-        throw new IllegalArgumentException(ERR_PRECONDITION_FAILED);
+        throw preconditionFailed(courseId, runId);
       }
     }
 
@@ -147,21 +146,33 @@ public class HistoricalCalibrationActivationService {
         deploymentVerificationPort.observe(activeEvaluator.id());
     if (observed.isEmpty() || historicalRun.providerFingerprint() == null
         || observed.get().providerFingerprint() == null) {
-      throw new IllegalArgumentException(ERR_PRECONDITION_FAILED);
+      throw preconditionFailed(courseId, runId);
     }
     if (!Objects.equals(historicalRun.providerFingerprint(), observed.get().providerFingerprint())) {
-      throw new IllegalArgumentException(ERR_PRECONDITION_FAILED);
+      throw preconditionFailed(courseId, runId);
     }
   }
 
-  private void validateSkillSafety(UUID runId) {
+  private void validateSkillSafety(UUID courseId, UUID runId) {
     List<SkillSnapshot> skillSnapshots = skillSnapshotPort.findSnapshots(runId);
     for (SkillSnapshot snapshot : skillSnapshots) {
       if (!skillSafetyPort.isSkillSafe(snapshot.skillVersionId())) {
         LOG.warn("Reactivación rechazada: skill {} ({}) no es segura",
             snapshot.skillKey(), snapshot.skillVersionId());
-        throw new IllegalArgumentException(ERR_PRECONDITION_FAILED);
+        throw preconditionFailed(courseId, runId);
       }
     }
+  }
+
+  private static CodedException notReactivatable(UUID courseId, UUID runId) {
+    return failure(CatalogCodes.HISTORICAL_CALIBRATION_NOT_REACTIVATABLE, courseId, runId);
+  }
+
+  private static CodedException preconditionFailed(UUID courseId, UUID runId) {
+    return failure(CatalogCodes.REACTIVATION_PRECONDITION_FAILED, courseId, runId);
+  }
+
+  private static CodedException failure(String code, UUID courseId, UUID runId) {
+    return CatalogCodes.calibrationConflict(code, Map.of("courseId", courseId, "runId", runId));
   }
 }

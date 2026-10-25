@@ -1,0 +1,259 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.out.inference;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.inference.InferenceOutcomeUnknownException;
+import ar.edu.utn.frc.tup.piv.llm.application.inference.InferenceProviderRejectedException;
+import ar.edu.utn.frc.tup.piv.llm.application.inference.InferenceProviderUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.application.inference.PracticalInferenceEnabled;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.InferenceModelPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
+import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyAttempt;
+import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyRouting;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceKey;
+import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation;
+import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation.WaitReason;
+import ar.edu.utn.frc.tup.piv.llm.domain.inference.ModelRun;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import java.math.BigDecimal;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Component;
+
+/**
+ * Modelo de la función PRACTICAL_GRADER por el AI Gateway ({@link
+ * GatewayExecutor}: presupuesto diario, breaker, timeout y uso), sin
+ * reintentos: un reenvío ciego podría cobrar dos veces. Lo que no salió se
+ * rechaza sin cobro; un timeout queda incierto. El breaker es propio de la
+ * función: lo abren solo las fallas de evaluar prácticos.
+ */
+@Component
+@PracticalInferenceEnabled
+public class GatewayPracticalGraderModel implements InferenceModelPort {
+  /** Qué modelo atiende cada función. */
+  private final FunctionModelConfigRepository configs;
+  /** Despliegues de modelo. */
+  private final ModelDeploymentRepository deployments;
+  /** Puerto runtime del proveedor. */
+  private final ModelInvocationPort adapter;
+  /** Decorador común de toda llamada a un proveedor. */
+  private final GatewayExecutor executor;
+  /** Precio y estimación de tokens. */
+  private final GatewayUsageLog usage;
+  /** Cotas de la llamada. */
+  private final PracticalInferenceLimits limits;
+  /** Key personal que un docente activó para el evaluador de prácticos del curso. */
+  private PersonalKeyAttempt personalKeys = PersonalKeyAttempt.NONE;
+
+  /** @param configsParam modelo asignado por función
+   * @param deploymentsParam despliegues de modelo
+   * @param adapterParam puerto runtime del proveedor
+   * @param executorParam decorador del AI Gateway
+   * @param usageParam precio y estimación de tokens
+   * @param limitsParam cotas de la llamada */
+  public GatewayPracticalGraderModel(FunctionModelConfigRepository configsParam,
+      ModelDeploymentRepository deploymentsParam, ModelInvocationPort adapterParam, GatewayExecutor executorParam,
+      GatewayUsageLog usageParam, PracticalInferenceLimits limitsParam) {
+    this.configs = configsParam;
+    this.deployments = deploymentsParam;
+    this.adapter = adapterParam;
+    this.executor = executorParam;
+    this.usage = usageParam;
+    this.limits = limitsParam;
+  }
+
+  /** @param personalKeysParam activaciones de la key personal por curso */
+  @Autowired(required = false)
+  void setPersonalKeys(PersonalKeyRouting personalKeysParam) {
+    this.personalKeys = new PersonalKeyAttempt(personalKeysParam);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public boolean available(UUID courseCohortId) {
+    return deployment(courseCohortId).isPresent();
+  }
+
+  /** HALF_OPEN no frena: esta llamada prueba al proveedor y no queda trabado.
+   * {@inheritDoc} */
+  @Override
+  public boolean ready(UUID courseCohortId) {
+    return deployment(courseCohortId)
+        .flatMap(deployment -> executor.breakerState(target(deployment).breakerKey()))
+        .map(state -> state != CircuitBreaker.State.OPEN)
+        .orElse(true);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public BigDecimal estimateUsd(UUID courseCohortId, List<InferenceOperation.Message> messages,
+      Integer maxOutputTokens) {
+    var deployment = deployment(courseCohortId).orElse(null);
+    if (deployment == null) {
+      return BigDecimal.ZERO;
+    }
+    return usage.costOf(provider(deployment), deployment.modelId(), inputTokens(messages),
+        limits.outputTokens(maxOutputTokens));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Reply invoke(InferenceKey key, InferenceOperation.Payload payload) {
+    var attribution = new AiCallAttribution(AiCallDomain.PRACTICAL_GRADER, key.courseCohortId(), null);
+    // Decisión del 2026-10-24: si un docente activó su key para el evaluador de
+    // prácticos del curso, se prueba primero; ante una falla que no generó sigue
+    // el modelo del curso, que es el que reservó el presupuesto. Un timeout sí
+    // generó (o pudo generar): se responde resultado incierto, nunca se repite
+    // con la key de la plataforma.
+    var personal = AiCallScope.with(attribution, () -> {
+      try {
+        return personalKeys.attempt(PersonalKeyUse.PRACTICAL_GRADER,
+            candidate -> call(candidate.deployment(), candidate.credentialId(), payload, attribution));
+      } catch (ModelTimeoutException e) {
+        throw new InferenceOutcomeUnknownException("provider timeout", e);
+      }
+    });
+    if (personal.isPresent()) {
+      return personal.get();
+    }
+    var deployment = deployment(key.courseCohortId())
+        .orElseThrow(() -> new InferenceProviderRejectedException("no model assigned"));
+    try {
+      return call(deployment, null, payload, attribution);
+    } catch (ModelTimeoutException e) {
+      throw new InferenceOutcomeUnknownException("provider timeout", e);
+    } catch (RuntimeException e) {
+      throw rejection(e);
+    }
+  }
+
+  // Con la key de un docente (credentialId) el costo no es de la plataforma: la
+  // reserva se libera entera.
+  private Reply call(ModelDeploymentSummary deployment, UUID credentialId, InferenceOperation.Payload payload,
+      AiCallAttribution attribution) {
+    var timeout = limits.timeout(payload.timeoutMs());
+    int outputCap = limits.outputTokens(payload.maxOutputTokens());
+    var request = new ModelInvocationRequest(ModelFunction.PRACTICAL_GRADER, join(payload, "system"),
+        join(payload, "user"), timeout, deployment.modelId(), false);
+    var invocation = new ResolvedModelInvocation(request, deployment, null, outputCap);
+    int estimatedIn = inputTokens(payload.messages());
+    var spec = new GatewayExecutor.Spec<>(
+        new GatewayExecutor.Target(ModelFunction.PRACTICAL_GRADER, provider(deployment), deployment.modelId(),
+            credentialId),
+        new GatewayExecutor.Execution<>(estimatedIn, timeout, new GatewayExecutor.Callbacks<>(
+            () -> adapter.invoke(invocation),
+            result -> new int[] {
+              result.inputTokens() != null ? result.inputTokens() : estimatedIn,
+              result.outputTokens() != null ? result.outputTokens() : GatewayUsageLog.estimateTokens(result.text())
+            },
+            result -> { })),
+        new GatewayExecutor.FailurePolicy(
+            "El evaluador de prácticos superó el timeout de " + timeout.toMillis() + "ms",
+            "Fallo al invocar el evaluador de prácticos", ModelTimeoutException::new, false),
+        attribution);
+    ModelInvocationResult result = AiCallScope.with(attribution, () -> executor.run(spec));
+    return reply(result, deployment, estimatedIn, outputCap, credentialId != null);
+  }
+
+  // Sin generar y reintentable (breaker propio, 429 sin cuota agotada, tope
+  // diario): espera. El resto es un rechazo terminal sin cobro.
+  private static RuntimeException rejection(RuntimeException failure) {
+    if (failure instanceof BudgetExceededException) {
+      return new InferenceProviderUnavailableException(WaitReason.BUDGET_EXHAUSTED, failure);
+    }
+    if (failure instanceof ProviderUnavailableException || rateLimited(failure)) {
+      return new InferenceProviderUnavailableException(WaitReason.MODEL_UNAVAILABLE, failure);
+    }
+    return new InferenceProviderRejectedException("provider call failed", failure);
+  }
+
+  private static boolean rateLimited(Throwable failure) {
+    Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+    for (Throwable cause = failure; cause != null && visited.add(cause); cause = cause.getCause()) {
+      if (cause instanceof ProviderException provider && provider.metadata() != null
+          && provider.metadata().category() == ProviderFailureCategory.CAPACITY_LIMITED) {
+        return !provider.metadata().economicExhausted();
+      }
+    }
+    return false;
+  }
+
+  private static GatewayExecutor.Target target(ModelDeploymentSummary deployment) {
+    return new GatewayExecutor.Target(ModelFunction.PRACTICAL_GRADER, provider(deployment), deployment.modelId());
+  }
+
+  /** El proveedor no permite consultar una llamada por id: lo incierto queda
+   * así, con la reserva tomada, hasta que el llamador regenere con otro id.
+   * {@inheritDoc} */
+  @Override
+  public Optional<Reply> lookup(InferenceKey key) {
+    return Optional.empty();
+  }
+
+  private Reply reply(ModelInvocationResult result, ModelDeploymentSummary deployment, int estimatedIn,
+      int outputCap, boolean personalKey) {
+    boolean reported = result.inputTokens() != null && result.outputTokens() != null;
+    int in = result.inputTokens() != null ? result.inputTokens() : estimatedIn;
+    int out = result.outputTokens() != null ? result.outputTokens() : GatewayUsageLog.estimateTokens(result.text());
+    ModelRun.FinishReason finish = finishReason(result, outputCap);
+    boolean truncated = finish == ModelRun.FinishReason.LENGTH;
+    var run = new ModelRun(new ModelRun.Model(provider(deployment), deployment.modelId(), deployment.modelVersion()),
+        new ModelRun.Usage(in, out, reported), finish);
+    var cost = personalKey ? BigDecimal.ZERO : usage.costOf(provider(deployment), deployment.modelId(), in, out);
+    return new Reply(result.text(), truncated, cost, reported, run);
+  }
+
+  // El motivo que informa el proveedor manda; sin él, se infiere del tope.
+  // outputTokens ya trae el razonamiento, que el proveedor cobra como salida.
+  private static ModelRun.FinishReason finishReason(ModelInvocationResult result, int outputCap) {
+    if (result.completion().finish() != null) {
+      return result.completion().finish();
+    }
+    if (result.outputTokens() == null) {
+      return null;
+    }
+    return result.outputTokens() >= outputCap ? ModelRun.FinishReason.LENGTH : ModelRun.FinishReason.STOP;
+  }
+
+  private Optional<ModelDeploymentSummary> deployment(UUID courseCohortId) {
+    return configs.find(ModelFunction.PRACTICAL_GRADER, courseCohortId)
+        .filter(FunctionModelConfigRepository.Config::enabled)
+        .flatMap(config -> deployments.byId(config.modelDeploymentId()));
+  }
+
+  private static int inputTokens(List<InferenceOperation.Message> messages) {
+    return messages.stream().mapToInt(m -> GatewayUsageLog.estimateTokens(m.content())).sum();
+  }
+
+  private static String join(InferenceOperation.Payload payload, String role) {
+    return payload.messages().stream().filter(m -> role.equals(m.role()))
+        .map(InferenceOperation.Message::content).collect(Collectors.joining("\n\n"));
+  }
+
+  private static String provider(ModelDeploymentSummary deployment) {
+    return deployment.provider() == null ? "" : deployment.provider().toLowerCase(Locale.ROOT);
+  }
+}

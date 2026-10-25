@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.security;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -14,7 +15,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.web.server.ResponseStatusException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 
 class RagGatewayAuthorizationTest {
   private static final String TRUSTED_SERVICE = "practice-service";
@@ -79,13 +80,13 @@ class RagGatewayAuthorizationTest {
     authenticate("another-service", REQUIRED_SCOPE, UUID.randomUUID().toString());
 
     assertThatThrownBy(authorization::require)
-        .isInstanceOf(ResponseStatusException.class)
+        .isInstanceOf(CodedException.class)
         .satisfies(
             ex -> {
-              var rse = (ResponseStatusException) ex;
-              assertThat(rse.getStatusCode())
+              var rse = (CodedException) ex;
+              assertThat(LlmErrorCode.statusOf(rse))
                   .isEqualTo(org.springframework.http.HttpStatus.UNAUTHORIZED);
-              assertThat(rse.getReason()).isEqualTo("Falta el permiso requerido");
+              assertThat(rse.getMessage()).isEqualTo("Falta el permiso requerido");
             });
   }
 
@@ -94,13 +95,13 @@ class RagGatewayAuthorizationTest {
     authenticate(TRUSTED_SERVICE, "llm.tutor.interact", UUID.randomUUID().toString());
 
     assertThatThrownBy(authorization::require)
-        .isInstanceOf(ResponseStatusException.class)
+        .isInstanceOf(CodedException.class)
         .satisfies(
             ex -> {
-              var rse = (ResponseStatusException) ex;
-              assertThat(rse.getStatusCode())
+              var rse = (CodedException) ex;
+              assertThat(LlmErrorCode.statusOf(rse))
                   .isEqualTo(org.springframework.http.HttpStatus.UNAUTHORIZED);
-              assertThat(rse.getReason()).isEqualTo("Falta el permiso requerido");
+              assertThat(rse.getMessage()).isEqualTo("Falta el permiso requerido");
             });
   }
 
@@ -109,13 +110,13 @@ class RagGatewayAuthorizationTest {
     authenticate(TRUSTED_SERVICE, null, UUID.randomUUID().toString());
 
     assertThatThrownBy(authorization::require)
-        .isInstanceOf(ResponseStatusException.class)
+        .isInstanceOf(CodedException.class)
         .satisfies(
             ex -> {
-              var rse = (ResponseStatusException) ex;
-              assertThat(rse.getStatusCode())
+              var rse = (CodedException) ex;
+              assertThat(LlmErrorCode.statusOf(rse))
                   .isEqualTo(org.springframework.http.HttpStatus.UNAUTHORIZED);
-              assertThat(rse.getReason()).isEqualTo("Falta el permiso requerido");
+              assertThat(rse.getMessage()).isEqualTo("Falta el permiso requerido");
             });
   }
 
@@ -124,13 +125,13 @@ class RagGatewayAuthorizationTest {
     authenticate(TRUSTED_SERVICE, REQUIRED_SCOPE, null);
 
     assertThatThrownBy(authorization::require)
-        .isInstanceOf(ResponseStatusException.class)
+        .isInstanceOf(CodedException.class)
         .satisfies(
             ex -> {
-              var rse = (ResponseStatusException) ex;
-              assertThat(rse.getStatusCode())
+              var rse = (CodedException) ex;
+              assertThat(LlmErrorCode.statusOf(rse))
                   .isEqualTo(org.springframework.http.HttpStatus.FORBIDDEN);
-              assertThat(rse.getReason()).isEqualTo("Identidad delegada ausente");
+              assertThat(rse.getMessage()).isEqualTo("Identidad delegada ausente");
             });
   }
 
@@ -139,13 +140,92 @@ class RagGatewayAuthorizationTest {
     authenticate(TRUSTED_SERVICE, REQUIRED_SCOPE, "not-a-uuid");
 
     assertThatThrownBy(authorization::require)
-        .isInstanceOf(ResponseStatusException.class)
+        .isInstanceOf(CodedException.class)
         .satisfies(
             ex -> {
-              var rse = (ResponseStatusException) ex;
-              assertThat(rse.getStatusCode())
+              var rse = (CodedException) ex;
+              assertThat(LlmErrorCode.statusOf(rse))
                   .isEqualTo(org.springframework.http.HttpStatus.FORBIDDEN);
-              assertThat(rse.getReason()).isEqualTo("Identidad delegada inválida");
+              assertThat(rse.getMessage()).isEqualTo("Identidad delegada inválida");
             });
+  }
+
+  @Test
+  void learnerRequiresAnExplicitMatchingDelegationNotAnIdentityFromTheBody() {
+    UUID learner = UUID.randomUUID();
+    authenticate(TRUSTED_SERVICE, REQUIRED_SCOPE, null);
+    assertThatThrownBy(() -> authorization.requireLearner(learner)).isInstanceOf(CodedException.class);
+    authenticate(TRUSTED_SERVICE, REQUIRED_SCOPE, UUID.randomUUID().toString());
+    assertThatThrownBy(() -> authorization.requireLearner(learner)).isInstanceOf(CodedException.class);
+    authenticate(TRUSTED_SERVICE, REQUIRED_SCOPE, learner.toString());
+    assertThat(authorization.requireLearner(learner).delegatedUserId()).isEqualTo(learner);
+    assertThatThrownBy(() -> authorization.requireLearner(null)).isInstanceOf(CodedException.class);
+  }
+
+  /** Usuario con su sesión del Gateway, como lo deja el filtro: X-User-Id y X-User-Roles. */
+  private static void authenticateHuman(UUID user, String role) {
+    var token =
+        UsernamePasswordAuthenticationToken.authenticated(
+            user.toString(), null, List.<GrantedAuthority>of(new SimpleGrantedAuthority("ROLE_" + role)));
+    token.setDetails(new GatewayCallerDetails(user.toString(), "req-1", "tp-1", Set.of(role)));
+    SecurityContextHolder.getContext().setAuthentication(token);
+  }
+
+  @Test
+  void aTeacherWithHisOwnSessionManagesMaterialWithoutTheServiceScope() {
+    UUID teacher = UUID.randomUUID();
+    authenticateHuman(teacher, "PROFESSOR");
+
+    var actor = authorization.requireMaterialManager();
+
+    assertThat(actor.user()).isTrue();
+    assertThat(actor.delegatedUserId()).isEqualTo(teacher);
+    // El chat no se abre a humanos: sigue exigiendo el servicio con scope.
+    assertThatThrownBy(authorization::require)
+        .isInstanceOfSatisfying(CodedException.class, ex ->
+            assertThat(LlmErrorCode.statusOf(ex))
+                .isEqualTo(org.springframework.http.HttpStatus.UNAUTHORIZED));
+  }
+
+  @Test
+  void theWorkbenchUserStillManagesMaterialThroughItsBypass() {
+    // El usuario sintético de workbench no trae X-User-Roles: no debe caer en la rama humana.
+    UUID workbenchUser = UUID.randomUUID();
+    authenticateAsWorkbench(workbenchUser);
+
+    var actor = authorization.requireMaterialManager();
+
+    assertThat(actor.delegatedUserId()).isEqualTo(workbenchUser);
+    assertThat(actor.user()).isFalse();
+  }
+
+  @Test
+  void aStudentWithHisOwnSessionCannotManageMaterial() {
+    authenticateHuman(UUID.randomUUID(), "STUDENT");
+
+    assertThatThrownBy(authorization::requireMaterialManager)
+        .isInstanceOfSatisfying(CodedException.class, ex ->
+            assertThat(LlmErrorCode.statusOf(ex))
+                .isEqualTo(org.springframework.http.HttpStatus.FORBIDDEN));
+  }
+
+  @Test
+  void aServiceStillNeedsItsScopeToManageMaterial() {
+    UUID delegated = UUID.randomUUID();
+    authenticate(TRUSTED_SERVICE, REQUIRED_SCOPE, delegated.toString());
+    assertThat(authorization.requireMaterialManager().serviceId()).isEqualTo(TRUSTED_SERVICE);
+
+    authenticate(TRUSTED_SERVICE, "llm.tutor.interact", delegated.toString());
+    assertThatThrownBy(authorization::requireMaterialManager)
+        .isInstanceOfSatisfying(CodedException.class, ex ->
+            assertThat(LlmErrorCode.statusOf(ex))
+                .isEqualTo(org.springframework.http.HttpStatus.UNAUTHORIZED));
+  }
+
+  @Test
+  void studentChatDoesNotInheritTheWorkbenchBypass() {
+    UUID learner = UUID.randomUUID();
+    authenticateAsWorkbench(learner);
+    assertThatThrownBy(() -> authorization.requireLearner(learner)).isInstanceOf(CodedException.class);
   }
 }

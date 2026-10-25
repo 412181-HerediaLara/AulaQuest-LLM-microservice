@@ -20,7 +20,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewDraft;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewedQuestion;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.SourceFragment;
-import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.JudgeVerdict;
 import ar.edu.utn.frc.tup.piv.llm.support.GatewayHeaders;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
@@ -37,10 +36,11 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 
 /**
  * Base de los ITs de L7 (G03): el corrector con su camino con IA y el corte por bolsa del curso
- * encendidos, contra PostgreSQL real. La similitud es la real: vectoriza por el AI Gateway con el
- * proveedor fake, con un precio por token para que cada llamada cueste y quede en el registro. El
- * juez y el modo del curso se simulan para fijar cada escenario. El corte por bolsa del evaluador
- * queda apagado: el corrector usa su propio interruptor.
+ * encendidos, contra PostgreSQL real. La evaluación con la rúbrica es la real (registro
+ * 2026-10-23): pasa por el AI Gateway con el modelo fake del evaluador, que responde en el formato
+ * de la rúbrica, con un precio por token para que cada llamada cueste y quede en el registro. El
+ * modo del curso se simula para fijar cada escenario. El corte por bolsa del evaluador queda
+ * apagado: el corrector usa su propio interruptor.
  */
 @TestPropertySource(properties = {
   "llm.open-answer.enabled=true",
@@ -64,12 +64,10 @@ abstract class AbstractOpenAnswerBudgetIT extends AbstractGenerationIT {
 
   @Autowired private GenerationDraftStore draftStore;
   @Autowired private AiConsumptionQueryPort consumption;
-  @MockitoBean protected OpenAnswerJudgePort judge;
 
   @BeforeEach
   void courseWithAi() {
     when(modes.modeOf(any())).thenReturn(CourseAiMode.AI_ENABLED);
-    when(judge.judge(anyString(), anyList(), anyString(), any())).thenReturn(new JudgeVerdict(true, 0.95));
     cleanTheCourse();
   }
 

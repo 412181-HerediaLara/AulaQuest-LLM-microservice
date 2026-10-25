@@ -18,6 +18,9 @@ public class ModerationMetricsService {
 
   /** Nombre del contador de moderaciones aprobadas sin IA en cursos sin IA. */
   public static final String UNVERIFIED_NO_AI_COUNTER = "llm.moderation.no_ai.unverified";
+  /** Aprobadas sin IA en cursos con IA porque la IA no estuvo (sin cuota o
+   * reintentos agotados): aparte, para no mezclarlas con los cursos sin IA. */
+  public static final String UNVERIFIED_OUTAGE_COUNTER = "llm.moderation.outage.unverified";
   /** Tag del id de cohorte en el contador. */
   public static final String COURSE_COHORT_ID_TAG = "course_cohort_id";
 
@@ -54,14 +57,47 @@ public class ModerationMetricsService {
    * @param registry registro de métricas de Micrometer; null no hace nada
    * @param courseCohortId identificador de la cohorte */
   public static void recordUnverifiedNoAi(MeterRegistry registry, String courseCohortId) {
+    increment(registry, UNVERIFIED_NO_AI_COUNTER,
+        "Moderation decisions allowed without AI verification on courses without AI", courseCohortId);
+  }
+
+  /** Aprobación determinista en un curso con IA porque la IA no estuvo.
+   * @param courseCohortId identificador de la cohorte */
+  public void recordUnverifiedOutage(String courseCohortId) {
+    recordUnverifiedOutage(this.meterRegistry, courseCohortId);
+  }
+
+  /** Aprobación determinista en un curso con IA porque la IA no estuvo.
+   * @param registry registro de métricas de Micrometer; null no hace nada
+   * @param courseCohortId identificador de la cohorte */
+  public static void recordUnverifiedOutage(MeterRegistry registry, String courseCohortId) {
+    increment(registry, UNVERIFIED_OUTAGE_COUNTER,
+        "Moderation decisions allowed without AI verification because the AI was out", courseCohortId);
+  }
+
+  private static void increment(
+      MeterRegistry registry, String name, String description, String courseCohortId) {
     if (registry == null) {
       return;
     }
-    Counter.builder(UNVERIFIED_NO_AI_COUNTER)
-        .description("Moderation decisions allowed without AI verification on courses without AI")
-        .tag(COURSE_COHORT_ID_TAG, courseCohortId != null ? courseCohortId : "none")
+    org.slf4j.LoggerFactory.getLogger(ModerationMetricsService.class).debug(
+        "Moderation aggregate {} for cohort {}", name, LogSafe.value(courseCohortId));
+    Runnable increment = () -> Counter.builder(name)
+        .description(description)
+        .tag(COURSE_COHORT_ID_TAG, "all")
         .register(registry)
         .increment();
+    if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+      org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+          new org.springframework.transaction.support.TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+              increment.run();
+            }
+          });
+    } else {
+      increment.run();
+    }
   }
 
   /** No pensado para extensión.

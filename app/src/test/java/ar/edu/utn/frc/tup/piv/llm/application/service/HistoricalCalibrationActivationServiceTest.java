@@ -9,6 +9,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.DeploymentVerificationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorDeploymentPort;
@@ -26,6 +28,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 
 class HistoricalCalibrationActivationServiceTest {
 
@@ -101,8 +104,8 @@ class HistoricalCalibrationActivationServiceTest {
   @DisplayName("Reactivación rechazada con 400 MANUAL_VERIFICATION_REASON_REQUIRED si el motivo está vacío")
   void reactivate_failsWhenReasonBlank() {
     assertThatThrownBy(() -> service.reactivateHistoricalCalibration(courseId, runId, "   ", teacherActor, context()))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("MANUAL_VERIFICATION_REASON_REQUIRED");
+        .isInstanceOfSatisfying(CodedException.class,
+        error -> assertCoded(error, "MANUAL_VERIFICATION_REASON_REQUIRED", HttpStatus.BAD_REQUEST));
 
     verify(calibrationWorkflowService, never()).activate(any(), any(), any());
   }
@@ -114,8 +117,8 @@ class HistoricalCalibrationActivationServiceTest {
 
     assertThatThrownBy(() -> service.reactivateHistoricalCalibration(
         courseId, runId, "Motivo válido", teacherActor, context()))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessage("HISTORICAL_CALIBRATION_NOT_REACTIVATABLE");
+        .isInstanceOfSatisfying(CodedException.class,
+        error -> assertCoded(error, "HISTORICAL_CALIBRATION_NOT_REACTIVATABLE", HttpStatus.CONFLICT));
 
     verify(calibrationWorkflowService, never()).activate(any(), any(), any());
   }
@@ -128,8 +131,8 @@ class HistoricalCalibrationActivationServiceTest {
 
     assertThatThrownBy(() -> service.reactivateHistoricalCalibration(
         courseId, runId, "Motivo válido", teacherActor, context()))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessage("HISTORICAL_CALIBRATION_NOT_REACTIVATABLE");
+        .isInstanceOfSatisfying(CodedException.class,
+        error -> assertCoded(error, "HISTORICAL_CALIBRATION_NOT_REACTIVATABLE", HttpStatus.CONFLICT));
 
     verify(calibrationWorkflowService, never()).activate(any(), any(), any());
   }
@@ -142,8 +145,8 @@ class HistoricalCalibrationActivationServiceTest {
 
     assertThatThrownBy(() -> service.reactivateHistoricalCalibration(
         courseId, runId, "Motivo válido", teacherActor, context()))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessage("HISTORICAL_CALIBRATION_NOT_REACTIVATABLE");
+        .isInstanceOfSatisfying(CodedException.class,
+        error -> assertCoded(error, "HISTORICAL_CALIBRATION_NOT_REACTIVATABLE", HttpStatus.CONFLICT));
 
     verify(calibrationWorkflowService, never()).activate(any(), any(), any());
   }
@@ -157,8 +160,8 @@ class HistoricalCalibrationActivationServiceTest {
 
     assertThatThrownBy(() -> service.reactivateHistoricalCalibration(
         courseId, runId, "Motivo válido", teacherActor, context()))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("REACTIVATION_PRECONDITION_FAILED");
+        .isInstanceOfSatisfying(CodedException.class,
+        error -> assertCoded(error, "REACTIVATION_PRECONDITION_FAILED", HttpStatus.UNPROCESSABLE_ENTITY));
 
     verify(calibrationWorkflowService, never()).activate(any(), any(), any());
   }
@@ -176,8 +179,8 @@ class HistoricalCalibrationActivationServiceTest {
 
     assertThatThrownBy(() -> service.reactivateHistoricalCalibration(
         courseId, runId, "Motivo válido", teacherActor, context()))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("REACTIVATION_PRECONDITION_FAILED");
+        .isInstanceOfSatisfying(CodedException.class,
+        error -> assertCoded(error, "REACTIVATION_PRECONDITION_FAILED", HttpStatus.UNPROCESSABLE_ENTITY));
 
     verify(calibrationWorkflowService, never()).activate(any(), any(), any());
   }
@@ -204,8 +207,8 @@ class HistoricalCalibrationActivationServiceTest {
 
     assertThatThrownBy(() -> service.reactivateHistoricalCalibration(
         courseId, runId, "Motivo válido", teacherActor, context()))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("REACTIVATION_PRECONDITION_FAILED");
+        .isInstanceOfSatisfying(CodedException.class,
+        error -> assertCoded(error, "REACTIVATION_PRECONDITION_FAILED", HttpStatus.UNPROCESSABLE_ENTITY));
 
     verify(calibrationWorkflowService, never()).activate(any(), any(), any());
   }
@@ -226,8 +229,8 @@ class HistoricalCalibrationActivationServiceTest {
 
     assertThatThrownBy(() -> service.reactivateHistoricalCalibration(
         courseId, runId, "Motivo válido", teacherActor, context()))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("REACTIVATION_PRECONDITION_FAILED");
+        .isInstanceOfSatisfying(CodedException.class,
+        error -> assertCoded(error, "REACTIVATION_PRECONDITION_FAILED", HttpStatus.UNPROCESSABLE_ENTITY));
   }
 
   @Test
@@ -247,8 +250,8 @@ class HistoricalCalibrationActivationServiceTest {
 
     assertThatThrownBy(() -> service.reactivateHistoricalCalibration(
         courseId, runId, "Motivo válido", teacherActor, context()))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("REACTIVATION_PRECONDITION_FAILED");
+        .isInstanceOfSatisfying(CodedException.class,
+        error -> assertCoded(error, "REACTIVATION_PRECONDITION_FAILED", HttpStatus.UNPROCESSABLE_ENTITY));
   }
 
   @Test
@@ -264,8 +267,8 @@ class HistoricalCalibrationActivationServiceTest {
 
     assertThatThrownBy(() -> service.reactivateHistoricalCalibration(
         courseId, runId, "Motivo válido", teacherActor, context()))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("REACTIVATION_PRECONDITION_FAILED");
+        .isInstanceOfSatisfying(CodedException.class,
+        error -> assertCoded(error, "REACTIVATION_PRECONDITION_FAILED", HttpStatus.UNPROCESSABLE_ENTITY));
   }
 
   @Test
@@ -285,8 +288,8 @@ class HistoricalCalibrationActivationServiceTest {
 
     assertThatThrownBy(() -> service.reactivateHistoricalCalibration(
         courseId, runId, "Motivo válido", teacherActor, context()))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessage("CALIBRATION_ACTIVATION_CONFLICT");
+        .isInstanceOfSatisfying(CodedException.class,
+        error -> assertCoded(error, "CALIBRATION_ACTIVATION_CONFLICT", HttpStatus.CONFLICT));
   }
 
   private HistoricalCalibrationPort.HistoricalRun mockRun(UUID id, UUID course, String state, UUID modelDepId) {
@@ -301,4 +304,19 @@ class HistoricalCalibrationActivationServiceTest {
     return new VerificationPolicyService.RequestContext("req-42", "00-trace-42");
   }
 
+
+  @Test
+  @DisplayName("La falla codificada lleva courseId y runId como params")
+  void reactivate_failureCarriesCourseAndRunParams() {
+    assertThatThrownBy(() -> service.reactivateHistoricalCalibration(courseId, runId, " ", teacherActor, context()))
+        .isInstanceOfSatisfying(CodedException.class, error -> {
+          assertThat(error.params()).containsEntry("courseId", courseId).containsEntry("runId", runId);
+          assertThat(error.getMessage()).isEqualTo("La operación de verificación de calibración no pudo completarse.");
+        });
+  }
+
+  private static void assertCoded(CodedException error, String code, HttpStatus status) {
+    assertThat(error.code()).isEqualTo(code);
+    assertThat(LlmErrorCode.statusOf(error)).isEqualTo(status);
+  }
 }

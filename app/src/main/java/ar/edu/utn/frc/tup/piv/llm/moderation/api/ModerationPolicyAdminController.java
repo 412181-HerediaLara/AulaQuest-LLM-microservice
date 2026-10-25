@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.api;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProblemDetailsFactory;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.moderation.api.dto.ModerationPolicyActivationRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.api.dto.ModerationPolicyActivationResponse;
@@ -13,6 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationPolicyService
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.dto.ActivatePolicyCommand;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.dto.ChangeContext;
 import jakarta.validation.Valid;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -21,7 +24,6 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 
 /** API admin de las versiones de política de moderación (MOD-H10a). Mismo
  * acceso que el corpus: ADMIN del Back Office con el scope
@@ -100,8 +102,12 @@ public class ModerationPolicyAdminController {
     try {
       return UUID.fromString(text == null ? "" : text.trim()).toString();
     } catch (IllegalArgumentException exception) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-          "Idempotency-Key es obligatoria y debe ser un UUID", exception);
+      throw ProblemDetailsFactory.invalidFields(
+          "Idempotency-Key es obligatoria y debe ser un UUID",
+          List.of(
+              ProblemDetailsFactory.validationError(
+                  "Idempotency-Key", LlmErrorCode.VALIDATION_INVALID_FORMAT)),
+          exception);
     }
   }
 }

@@ -108,11 +108,9 @@ class CourseMutationAuthorizationGuardTest {
   /**
    * Deuda F19-G4 (RAG, skills versionadas, presets y skills del evaluador): mutadores que autorizan al curso sin exigir escritura y que aún no se migran. Cada entrada debe seguir violando; el test lo verifica. Quitar cada entrada al migrarla.
    */
-  private static final Set<String> PENDIENTES_DE_MIGRAR = Set.of(
-      // El chat RAG es una consulta: lo usa también el docente de solo lectura y no
-      // depende de que Cursos informe can_write. Queda acá hasta que Cursos/PO confirmen
-      // que es lectura y haya lugar en EXCEPCIONES (hoy en el tope).
-      "RagController#chat");
+  // Chat usa ahora requireRagParticipant, una autorización explícita de consulta
+  // propia/docente, probada por HTTP. No se agrega una excepción de escritura.
+  private static final Set<String> PENDIENTES_DE_MIGRAR = Set.of();
 
   @Test
   void everyCourseMutationAlsoRequiresWriteAccess() {
@@ -166,6 +164,15 @@ class CourseMutationAuthorizationGuardTest {
               assertThat(COURSE_AUTHORIZATION.matcher(body).find()).isTrue();
               assertThat(WRITE_AUTHORIZATION.matcher(body).find()).isTrue();
             });
+  }
+
+  @Test
+  void participantAuthorizationIsConfinedToTheChatQueryAndStillChecksDelegation() {
+    var methods = mutators();
+    assertThat(methods.entrySet().stream()
+        .filter(entry -> entry.getValue().contains("requireRagParticipant("))
+        .map(Map.Entry::getKey).toList()).containsExactly("RagController#chat");
+    assertThat(methods.get("RagController#chat")).contains("requireLearner(", "responder(");
   }
 
   /** Claves {@code Clase#método} de los mutadores que autorizan al curso sin escritura. */

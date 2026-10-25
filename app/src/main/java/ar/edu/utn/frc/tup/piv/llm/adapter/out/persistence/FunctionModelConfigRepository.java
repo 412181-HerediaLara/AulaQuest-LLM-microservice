@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 import ar.edu.utn.frc.tup.piv.llm.application.model.FunctionModelConfiguration;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionModelNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.util.Locale;
 import java.util.Optional;
@@ -100,7 +101,7 @@ public class FunctionModelConfigRepository implements FunctionModelAssignmentPor
   /** {@inheritDoc} */
   @Override
   public boolean enabled(ModelFunction function) {
-    return find(function).orElseThrow(() -> new IllegalStateException("La función no tiene modelo asignado"))
+    return find(function).orElseThrow(() -> new FunctionModelNotAssignedException(function))
         .enabled();
   }
 
@@ -141,6 +142,12 @@ public class FunctionModelConfigRepository implements FunctionModelAssignmentPor
 
   private String key(ModelFunction function) {
     return function.name().toLowerCase(Locale.ROOT);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public void delete(ModelFunction function) {
+    jdbc.update("delete from llm.function_model_config where function=?", key(function));
   }
 
   /**

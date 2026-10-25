@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application;
 
+import static ar.edu.utn.frc.tup.piv.llm.application.service.CodedAssertions.assertCoded;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -11,8 +12,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagIngestionService;
@@ -35,10 +38,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import org.springframework.web.server.ResponseStatusException;
+import org.springframework.http.HttpStatus;
 
 @org.junit.jupiter.api.extension.ExtendWith(org.springframework.boot.test.system.OutputCaptureExtension.class)
 class RagIngestionServiceTest {
@@ -95,6 +99,38 @@ class RagIngestionServiceTest {
     assertThat(result.previewText()).isNotBlank();
     assertThat(result.active()).isTrue();
     verify(vectorStore).indexChunks(any(), anyList(), anyList());
+  }
+
+  @Test
+  void aFileNameLongerThanTheColumnIsTruncatedBeforePersisting() throws Exception {
+    String pageText =
+        "Contenido de la página uno, con longitud suficiente (más de 100 caracteres) para "
+            + "que TextChunker no descarte el fragmento por ser demasiado corto.";
+    DocumentExtractionPort extractor = mock(DocumentExtractionPort.class);
+    when(extractor.extractTextWithPages(any()))
+        .thenReturn(new ExtractedDocument(1, List.of(new ExtractedPage(1, pageText)), pageText));
+    DiagramDetectionPort diagrams = mock(DiagramDetectionPort.class);
+    when(diagrams.detectImages(any())).thenReturn(List.of());
+    VectorStorePort vectorStore = mock(VectorStorePort.class);
+    RagDocumentRepository documents = mock(RagDocumentRepository.class);
+    when(documents.save(any(), any())).thenAnswer(invocation -> invocation.getArgument(0));
+    EmbeddingInvocationService embeddings = mock(EmbeddingInvocationService.class);
+    when(embeddings.embedBatch(anyList(), any()))
+        .thenReturn(List.of(new EmbeddingResult(new float[768], "fake", "fake-embedding-768")));
+    RagIngestionService service =
+        buildService(extractor, diagrams, vectorStore, documents, embeddings);
+
+    RagDocument result =
+        service.upload(
+            UUID.randomUUID(),
+            "x".repeat(300) + ".pdf",
+            fakePdf("contenido pdf simulado"),
+            UUID.randomUUID(),
+            actor);
+
+    // La columna es VARCHAR(255): un nombre más largo no puede llegar a la
+    // escritura ni al hash de idempotencia, y la extensión se conserva.
+    assertThat(result.fileName()).hasSize(255).endsWith(".pdf");
   }
 
   @Test
@@ -355,10 +391,10 @@ class RagIngestionServiceTest {
                     fakePdf("cuerpo corrupto"),
                     UUID.randomUUID(),
                     actor))
-        .isInstanceOf(ResponseStatusException.class)
+        .isInstanceOf(CodedException.class)
         .satisfies(
             ex ->
-                assertThat(((ResponseStatusException) ex).getStatusCode().value()).isEqualTo(422));
+                assertThat(LlmErrorCode.statusOf((CodedException) ex).value()).isEqualTo(422));
   }
 
   @Test
@@ -441,8 +477,13 @@ class RagIngestionServiceTest {
             documents,
             mock(EmbeddingInvocationService.class));
 
-    assertThatThrownBy(() -> service.indexDiagram(UUID.randomUUID(), DiagramDecodeResult.vacio(0)))
-        .isInstanceOf(IllegalArgumentException.class);
+    UUID missing = UUID.randomUUID();
+
+    assertThatThrownBy(() -> service.indexDiagram(missing, DiagramDecodeResult.vacio(0)))
+        .satisfies(error -> assertCoded(
+            error, "LLM_RAG_DOCUMENT_NOT_FOUND", HttpStatus.UNPROCESSABLE_ENTITY,
+            Map.of("documentId", missing.toString())))
+        .hasMessage("Fuente no encontrada: " + missing);
   }
 
   // El embedding del diagrama pertenece al curso del documento y al dominio rag.

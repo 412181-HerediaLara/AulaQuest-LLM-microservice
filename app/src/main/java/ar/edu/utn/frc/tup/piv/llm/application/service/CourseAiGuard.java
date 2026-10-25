@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationDependencyUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseCohortNotFoundException;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,6 +30,9 @@ public class CourseAiGuard {
   /** Puerto de salida para consultar el permiso de calibración. */
   private final CourseCalibrationPermissionPort calibrationPermissions;
 
+  /** Detector de embeddings en proceso; {@code null} los trata como externos. */
+  private final InProcessEmbeddings inProcessEmbeddings;
+
   /**
    * Constructor de compatibilidad: sin fuente de permiso de calibración,
    * cualquier consulta de calibración queda denegada.
@@ -40,15 +44,30 @@ public class CourseAiGuard {
   }
 
   /**
+   * Sin detector de embeddings locales: el RAG sigue el modo de IA del curso.
+   *
    * @param modesParam puerto hacia el dato de modo de IA por cohorte
    * @param calibrationPermissionsParam puerto hacia el permiso de calibración
+   */
+  public CourseAiGuard(
+      CourseAiModePort modesParam,
+      CourseCalibrationPermissionPort calibrationPermissionsParam) {
+    this(modesParam, calibrationPermissionsParam, null);
+  }
+
+  /**
+   * @param modesParam puerto hacia el dato de modo de IA por cohorte
+   * @param calibrationPermissionsParam puerto hacia el permiso de calibración
+   * @param inProcessEmbeddingsParam detector de embeddings locales, o null
    */
   @Autowired
   public CourseAiGuard(
       CourseAiModePort modesParam,
-      CourseCalibrationPermissionPort calibrationPermissionsParam) {
+      CourseCalibrationPermissionPort calibrationPermissionsParam,
+      InProcessEmbeddings inProcessEmbeddingsParam) {
     this.modes = modesParam;
     this.calibrationPermissions = calibrationPermissionsParam;
+    this.inProcessEmbeddings = inProcessEmbeddingsParam;
   }
 
   /** {@code true} solo con {@code AI_ENABLED}; con {@code null}, {@code UNKNOWN}
@@ -56,18 +75,28 @@ public class CourseAiGuard {
    * @param courseCohortId identificador de la cohorte
    * @return true solo con {@code AI_ENABLED} */
   public boolean allows(UUID courseCohortId) {
+    return modeOf(courseCohortId).allowsAiSpend();
+  }
+
+  /** Modo de IA de la cohorte, sin propagar fallas del puerto. Es el estado
+   * resuelto que necesitan los dominios que distinguen {@code NO_AI} de
+   * {@code UNKNOWN} (p. ej. el motivo de degradación de la moderación).
+   * @param courseCohortId identificador de la cohorte
+   * @return {@code UNKNOWN} sin cohorte o si Courses no responde */
+  public CourseAiMode modeOf(UUID courseCohortId) {
     if (courseCohortId == null) {
-      return false;
+      return CourseAiMode.UNKNOWN;
     }
     try {
-      return modes.modeOf(courseCohortId).allowsAiSpend();
+      CourseAiMode current = modes.modeOf(courseCohortId);
+      return current == null ? CourseAiMode.UNKNOWN : current;
     } catch (RuntimeException e) {
-      return false;
+      return CourseAiMode.UNKNOWN;
     }
   }
 
   /** Permiso de calibración: si Cursos no responde, {@code UNAVAILABLE} aunque
-   * ai_enabled esté cacheado; una cohorte forzada por demo calibra sin consultarlo.
+   * ai_enabled esté cacheado.
    * @param courseCohortId identificador de la cohorte
    * @return el permiso de calibración; nunca lanza */
   public CalibrationPermission calibrationPermission(UUID courseCohortId) {
@@ -75,9 +104,6 @@ public class CourseAiGuard {
       return CalibrationPermission.UNAVAILABLE;
     }
     try {
-      if (modes.forcesAi(courseCohortId)) {
-        return CalibrationPermission.ALLOWED;
-      }
       CalibrationPermission permission = calibrationPermissions.permissionOf(courseCohortId);
       return permission == null ? CalibrationPermission.UNAVAILABLE : permission;
     } catch (RuntimeException e) {
@@ -95,6 +121,61 @@ public class CourseAiGuard {
   public void requireAi(UUID courseCohortId, AiCallDomain domain) {
     if (!allows(courseCohortId)) {
       throw new CourseAiDisabledException(courseCohortId, domain);
+    }
+  }
+
+  /** El RAG corre con IA y, con embeddings ONNX local, también sin IA confirmada
+   * e incluso con {@code UNKNOWN}: no gasta. Sin embeddings locales, {@code UNKNOWN}
+   * sigue fail-closed.
+   * @param courseCohortId identificador de la cohorte
+   * @return true si el RAG de la cohorte puede vectorizar */
+  public boolean allowsRag(UUID courseCohortId) {
+    return ragAccess(courseCohortId) != RagAccess.BLOCKED;
+  }
+
+  /** Acceso al RAG de la cohorte. Lee el modo una sola vez para que una
+   * respuesta no mezcle dos estados distintos si Courses cambia en el medio.
+   * El camino con IA tiene prioridad: que el embedding sea local no debe
+   * apagar la generación de un curso que sí usa IA.
+   * @param courseCohortId identificador de la cohorte
+   * @return el acceso vigente; {@code BLOCKED} si no corresponde vectorizar */
+  public RagAccess ragAccess(UUID courseCohortId) {
+    CourseAiMode current = modeOf(courseCohortId);
+    if (current.allowsAiSpend()) {
+      return RagAccess.AI_ENABLED;
+    }
+    if (inProcessEmbeddings != null && inProcessEmbeddings.forCourse(courseCohortId)) {
+      return RagAccess.IN_PROCESS;
+    }
+    return RagAccess.BLOCKED;
+  }
+
+  /** Formas de acceso al RAG según el modo del curso y su función embedding. */
+  public enum RagAccess {
+    /** La cohorte usa IA: camino con embeddings y modelo. */
+    AI_ENABLED,
+    /** Cohorte sin IA confirmada o {@code UNKNOWN} con embeddings en proceso
+     * (sin costo ni modelo). */
+    IN_PROCESS,
+    /** Sin acceso: embeddings externos en una cohorte sin IA confirmada. */
+    BLOCKED
+  }
+
+  /** Como {@link #allowsRag(UUID)}, pero lanza si no corresponde.
+   * @param courseCohortId identificador de la cohorte a verificar
+   * @throws CourseAiDisabledException si {@link #allowsRag(UUID)} devuelve false */
+  public void requireRag(UUID courseCohortId) {
+    requireRag(ragAccess(courseCohortId), courseCohortId);
+  }
+
+  /** Lanza si un acceso ya resuelto no permite vectorizar, sin volver a
+   * consultar el modo (evita mezclar dos lecturas en la misma request).
+   * @param access acceso resuelto por {@link #ragAccess(UUID)}
+   * @param courseCohortId identificador de la cohorte
+   * @throws CourseAiDisabledException si {@code access} es {@link RagAccess#BLOCKED} */
+  public void requireRag(RagAccess access, UUID courseCohortId) {
+    if (access == RagAccess.BLOCKED) {
+      throw new CourseAiDisabledException(courseCohortId, AiCallDomain.RAG);
     }
   }
 
@@ -135,13 +216,29 @@ public class CourseAiGuard {
   /** Corta si la atribución (o, sin curso, el alcance actual) es de un curso sin IA.
    * @param attribution atribución de la llamada; {@code null} usa el alcance actual */
   public void requireForCall(AiCallAttribution attribution) {
+    requireForCall(attribution, null);
+  }
+
+  /** Como {@link #requireForCall(AiCallAttribution)}, salvo los embeddings del
+   * RAG en proceso (sin costo), validados contra la cohorte: {@code UNKNOWN}
+   * sigue fallando cerrado.
+   * @param attribution atribución de la llamada; {@code null} usa el alcance actual
+   * @param provider proveedor de la llamada, o {@code null} si no se conoce
+   * @throws CourseAiDisabledException si la cohorte no puede vectorizar */
+  public void requireForCall(AiCallAttribution attribution, String provider) {
     AiCallAttribution effective =
         attribution != null && attribution.courseCohortId() != null
             ? attribution
             : AiCallScope.current();
     UUID course = effective.courseCohortId();
-    if (course != null) {
-      requireAi(course, effective.domain());
+    if (course == null) {
+      return;
     }
+    if (effective.domain() == AiCallDomain.RAG
+        && InProcessEmbeddings.PROVIDER.equals(provider)) {
+      requireRag(course);
+      return;
+    }
+    requireAi(course, effective.domain());
   }
 }

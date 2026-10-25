@@ -29,6 +29,35 @@ class RoundRobinModerationRouterTest {
       new ClassificationRequest("sos un pelotudo", List.of(), "curso-42", "student");
 
   @Test
+  void aRouterFromASourceFollowsTheCandidatesOfEachCall() {
+    CountingClassifier first = new CountingClassifier("llama-guard");
+    CountingClassifier second = new CountingClassifier("omni");
+    java.util.concurrent.atomic.AtomicReference<List<ModerationClassifierCandidate>> current =
+        new java.util.concurrent.atomic.AtomicReference<>(null);
+    RoundRobinModerationRouter router = RoundRobinModerationRouter.fromSource(
+        current::get, allAvailable(), POLICY, RoundRobinModerationRouter.DEFAULT_MAX_ATTEMPTS,
+        ModerationRoutingMode.PRIORITY);
+
+    assertThat(router.candidateCount()).isZero();
+    assertThat(router.classify(REQ)).isEmpty();
+    current.set(List.of(candidate("llama-guard", first)));
+    assertThat(router.classify(REQ)).hasValueSatisfying(v -> assertThat(v.provider()).isEqualTo("llama-guard"));
+    current.set(List.of(candidate("omni", second), candidate("llama-guard", first)));
+    assertThat(router.classify(REQ)).hasValueSatisfying(v -> assertThat(v.provider()).isEqualTo("omni"));
+
+    assertThat(router.candidateCount()).isEqualTo(2);
+    assertThat(router.mode()).isEqualTo(ModerationRoutingMode.PRIORITY);
+    assertThat(first.calls.get()).isEqualTo(1);
+  }
+
+  @Test
+  void aRouterNeedsASource() {
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> RoundRobinModerationRouter.fromSource(
+            null, allAvailable(), POLICY, 1, null))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
   void distributesCallsEvenlyAcrossAvailableProviders() {
     CountingClassifier omni = new CountingClassifier("omni");
     CountingClassifier llama = new CountingClassifier("llama_guard");
@@ -233,6 +262,66 @@ class RoundRobinModerationRouterTest {
         IllegalArgumentException.class,
         () -> new ModerationClassifierCandidate("omni", null)))
         .isNotNull();
+  }
+
+  @Test
+  void everyBreakerOpenIsNotOutOfService() {
+    // Un breaker se abre por errores pasajeros: no alcanza para publicar sin IA (revisión PR #285).
+    CountingClassifier omni = new CountingClassifier("omni");
+    RoundRobinModerationRouter router = new RoundRobinModerationRouter(
+        List.of(candidate("omni", omni)), availableSet(Set.of()), POLICY);
+
+    RoundRobinModerationRouter.Routing routing = router.route(REQ);
+
+    assertThat(routing.outOfService()).isFalse();
+    assertThat(routing.verdict()).isNull();
+    assertThat(omni.calls.get()).isZero();
+  }
+
+  @Test
+  void withoutQuotaOnTheOnlyProviderLeftTheAiIsOutOfService() {
+    RoundRobinModerationRouter router = new RoundRobinModerationRouter(
+        List.of(candidate("omni", new CountingClassifier("omni")),
+            candidate("llama-guard", request -> { throw new ModerationQuotaExhaustedException(null); })),
+        availableSet(Set.of("llama-guard")), POLICY);
+
+    assertThat(router.route(REQ).outOfService()).isFalse();
+  }
+
+  @Test
+  void withoutQuotaOnEveryProviderTheAiIsOutOfService() {
+    RoundRobinModerationRouter router = new RoundRobinModerationRouter(
+        List.of(candidate("omni", request -> { throw new ModerationQuotaExhaustedException(null); }),
+            candidate("llama-guard", request -> { throw new ModerationQuotaExhaustedException(null); })),
+        allAvailable(), POLICY);
+
+    assertThat(router.route(REQ).outOfService()).isTrue();
+    assertThat(router.classify(REQ)).isEmpty();
+  }
+
+  @Test
+  void aProviderThatFailsForAnyOtherReasonIsOnlyABlip() {
+    RoundRobinModerationRouter router = new RoundRobinModerationRouter(
+        List.of(candidate("omni", new FailingClassifier("omni")),
+            candidate("llama-guard", request -> { throw new ModerationQuotaExhaustedException(null); })),
+        allAvailable(), POLICY, 2, ModerationRoutingMode.PRIORITY);
+
+    RoundRobinModerationRouter.Routing routing = router.route(REQ);
+
+    assertThat(routing.verdict()).isNull();
+    assertThat(routing.outOfService()).isFalse();
+  }
+
+  @Test
+  void withoutCandidatesItFailsOnTheSafeSideAndAnAnswerIsNotOutOfService() {
+    // Sin candidatos es un error de configuración: PENDING, nunca publicar (revisión PR #285).
+    RoundRobinModerationRouter none = new RoundRobinModerationRouter(List.of(), allAvailable(), POLICY);
+    RoundRobinModerationRouter answering = new RoundRobinModerationRouter(
+        List.of(candidate("omni", new CountingClassifier("omni"))), allAvailable(), POLICY);
+
+    assertThat(none.route(REQ)).isEqualTo(RoundRobinModerationRouter.Routing.UNANSWERED);
+    assertThat(answering.route(REQ).outOfService()).isFalse();
+    assertThat(answering.route(REQ).verdict().provider()).isEqualTo("omni");
   }
 
   private static ModerationClassifierCandidate candidate(String provider, ModerationClassifierPortStub classifier) {

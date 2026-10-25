@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.AgentMentionController;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.AgentMentionRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.AgentMentionResponse;
@@ -87,7 +88,7 @@ class AgentMentionUnitTest {
     QuotaExceededException ex = new QuotaExceededException("agent", 3600, "Cuota agotada");
     assertThat(ex.getFunctionKey()).isEqualTo("agent");
     assertThat(ex.getRetryAfterSeconds()).isEqualTo(3600);
-    assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+    assertThat(LlmErrorCode.statusOf(ex)).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
     assertThat(ex.getHeaders().getFirst(HttpHeaders.RETRY_AFTER)).isEqualTo("3600");
   }
 

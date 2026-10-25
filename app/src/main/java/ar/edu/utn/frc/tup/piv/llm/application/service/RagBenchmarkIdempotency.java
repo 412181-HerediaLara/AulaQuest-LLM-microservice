@@ -1,7 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagBenchmarkPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagBenchmarkRun;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Supplier;
 import org.springframework.dao.DuplicateKeyException;
@@ -46,16 +48,17 @@ final class RagBenchmarkIdempotency {
   }
 
   /** @param idempotencyKey clave recibida
-   * @return la clave recortada, o {@code null} si viene ausente o en blanco
-   * @throws IllegalArgumentException si supera el máximo admitido */
-  private static String normalize(String idempotencyKey) {
+   * @return la clave recortada, o {@code null} si viene ausente o en blanco;
+   *     si supera el máximo admitido lanza una validación 422 */
+  static String normalize(String idempotencyKey) {
     if (idempotencyKey == null || idempotencyKey.isBlank()) {
       return null;
     }
     String key = idempotencyKey.trim();
     if (key.length() > MAX_KEY_LENGTH) {
-      throw new IllegalArgumentException(
-          "Idempotency-Key no puede superar " + MAX_KEY_LENGTH + " caracteres");
+      throw CatalogCodes.unprocessable(
+          "Idempotency-Key no puede superar " + MAX_KEY_LENGTH + " caracteres",
+          "idempotencyKey", CatalogCodes.VALIDATION_TOO_LONG, Map.of("max", MAX_KEY_LENGTH));
     }
     return key;
   }

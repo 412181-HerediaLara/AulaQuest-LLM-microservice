@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelAssignmentCandidatePort;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionModelNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.util.List;
@@ -58,6 +59,10 @@ public class FunctionModelCandidateRepository implements ModelCandidateChainPort
 
   /** Columna del curso de la credencial en la consulta administrativa (ADR-027). */
   private static final int ADMIN_CREDENTIAL_COURSE_COLUMN = 7;
+  /** Columna del dueño de la key personal en la consulta administrativa. */
+  private static final int ADMIN_CREDENTIAL_OWNER_COLUMN = 8;
+  /** Columna del tipo del modelo (chat, embedding o moderation). */
+  private static final int ADMIN_KIND_COLUMN = 9;
   /** Cliente JDBC. */
   private final JdbcTemplate jdbc;
 
@@ -94,7 +99,7 @@ public class FunctionModelCandidateRepository implements ModelCandidateChainPort
   public RuntimeChain loadRuntime(ModelFunction function) {
     var rows = query(GLOBAL_CHAIN, key(function), key(function));
     if (rows.isEmpty() || rows.getFirst().candidate().priority() != 0) {
-      throw new IllegalStateException("La función no tiene modelo asignado");
+      throw new FunctionModelNotAssignedException(function);
     }
     return new RuntimeChain(function, rows.getFirst().enabled(), rows.stream().map(Row::candidate).toList());
   }
@@ -168,7 +173,7 @@ public class FunctionModelCandidateRepository implements ModelCandidateChainPort
     }
     String placeholders = String.join(",", java.util.Collections.nCopies(ids.size(), "?"));
     return jdbc.query("select d.id,d.state::text,d.credential_id,d.provider_key,c.state::text,c.provider_key,"
-            + "c.course_cohort_id"
+            + "c.course_cohort_id,c.owner_user_id,coalesce(d.capabilities->>'kind','chat')"
             + " from llm.model_deployments d join llm.provider_credentials c on c.id=d.credential_id"
             + " where d.id in (" + placeholders + ") order by d.id for share",
         (rs, row) ->
@@ -179,7 +184,9 @@ public class FunctionModelCandidateRepository implements ModelCandidateChainPort
                 rs.getString(ADMIN_DEPLOYMENT_PROVIDER_KEY_COLUMN),
                 rs.getString(ADMIN_CREDENTIAL_STATE_COLUMN),
                 rs.getString(ADMIN_CREDENTIAL_PROVIDER_KEY_COLUMN),
-                rs.getObject(ADMIN_CREDENTIAL_COURSE_COLUMN, UUID.class)),
+                rs.getObject(ADMIN_CREDENTIAL_COURSE_COLUMN, UUID.class),
+                rs.getObject(ADMIN_CREDENTIAL_OWNER_COLUMN, UUID.class),
+                rs.getString(ADMIN_KIND_COLUMN).toLowerCase(Locale.ROOT)),
         ids.toArray());
   }
 

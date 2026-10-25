@@ -83,7 +83,7 @@ Reemplaza la tabla de ADR-001 §4. **Obligatoria** = sin default en `application
 | `LLM_GATEWAY_MAX_ATTEMPTS` / `_BACKOFF_MS` | 3 / 200 | Reintentos hacia proveedores |
 | `LLM_GATEWAY_BREAKER_MIN_CALLS` / `_FAILURE_RATE` / `_OPEN_WAIT_S` | 5 / 50 / 30 | Circuit breaker hacia proveedores |
 | `LLM_EVALUATION_RUBRIC_VERSION_ID` / `_TIMEOUT_MS` / `_RETRY_AFTER_MINUTES` | `10000000-0000-0000-0000-000000000002` / 8000 / 30 | Evaluación de intentos |
-| `LLM_EVALUATION_RUBRIC_FROM_CALIBRATION_ENABLED` | `false` | La rúbrica del intento sale de la calibración vigente (desafío, luego curso); sin ella se difiere. Apagado se usa `LLM_EVALUATION_RUBRIC_VERSION_ID` |
+| `LLM_EVALUATION_RUBRIC_FROM_CALIBRATION_ENABLED` | `false` | La rúbrica del intento sale de la calibración vigente (desafío, luego curso); sin ella, o si es modular con las modulares apagadas, se usa `LLM_EVALUATION_RUBRIC_VERSION_ID`. Apagado, siempre esa |
 | `LLM_MODERATION_CONTEXTUAL_URL` / `_API_KEY` / `_MODEL` | — | Clasificador contextual de moderación |
 | `NOTIFICATIONS_ENABLED` / `NOTIFICATIONS_MODERATION_EVENTS_PATH` | `true` / `/api/notifications/v1/moderation-events` | Aviso de decisiones de moderación |
 | `KAFKA_BOOTSTRAP` / `LLM_KAFKA_ENABLED` / `LLM_KAFKA_OUTBOX_POLL_MS` | `event-bus:29092` / `false` / `2000` | Broker Kafka; relay y consumidores solo corren con `LLM_KAFKA_ENABLED=true` (ADR-002) |

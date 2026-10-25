@@ -1,11 +1,14 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.openanswer;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.IdempotencyKeyReusedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.RequestInProgressException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.openanswer.CorrectionCommandValidator.ValidCorrection;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.UntrustedTextScreen;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.AiOutcome;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CorrectionPath;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CorrectionVerdict;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CoverageCorrector;
@@ -24,7 +27,6 @@ import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.dao.InvalidDataAccessApiUsageException;
 import org.springframework.stereotype.Service;
 
 /**
@@ -43,8 +45,9 @@ public class OpenAnswerCorrectionService {
   /** Versión de las reglas del camino sin IA. */
   static final String CORRECTOR_VERSION = "open-answer-no-ai-v1";
 
-  /** Versión del camino con IA: reglas, embeddings y juez. */
-  static final String AI_CORRECTOR_VERSION = "open-answer-ai-v1";
+  /** Versión del camino con IA: evaluación con la rúbrica del docente
+   * (registro 2026-10-23). La v1 era similitud por embeddings y juez. */
+  static final String AI_CORRECTOR_VERSION = "open-answer-ai-v2";
 
   /** Métrica de correcciones por camino, motivo y origen del material. */
   static final String CORRECTIONS = "llm.open_answer.corrections";
@@ -76,6 +79,9 @@ public class OpenAnswerCorrectionService {
   /** Camino con IA para lo que las reglas dejan en duda. */
   private final AiCorrectionRefiner refiner;
 
+  /** Si los términos del enunciado se priorizan sobre los del fragmento. */
+  private boolean statementTermsFirst = true;
+
   /** @param referencesParam material de referencia
    * @param idempotencyParam registro de idempotencia
    * @param mapperParam mapper Jackson
@@ -97,6 +103,14 @@ public class OpenAnswerCorrectionService {
     this.refiner = refinerParam;
   }
 
+  /** Lee el interruptor de prioridad del enunciado; sin él queda encendido.
+   * @param materialProperties configuración del material del corrector */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setMaterialProperties(OpenAnswerMaterialProperties materialProperties) {
+    this.statementTermsFirst = materialProperties == null
+        || !Boolean.FALSE.equals(materialProperties.statementTermsFirst());
+  }
+
   /** Sugiere la corrección de una respuesta abierta.
    * @param command pedido de corrección
    * @param key clave de idempotencia
@@ -115,8 +129,12 @@ public class OpenAnswerCorrectionService {
     boolean completed = false;
     try {
       OpenAnswerCorrectionResult result = evaluate(command.courseCohortId(), valid);
-      idempotency.complete(OPERATION, owner, key, null, mapper.valueToTree(result));
-      completed = true;
+      // D7: una falla de la IA no queda fijada; el finally libera la clave y
+      // un reintento con la misma vuelve a intentar con IA.
+      if (result.aiOutcome() != AiOutcome.UNAVAILABLE) {
+        idempotency.complete(OPERATION, owner, key, null, mapper.valueToTree(result));
+        completed = true;
+      }
       record(result, caller.requestId());
       return result;
     } finally {
@@ -127,23 +145,27 @@ public class OpenAnswerCorrectionService {
   }
 
   private OpenAnswerCorrectionResult evaluate(UUID courseCohortId, ValidCorrection valid) {
-    ReferenceMaterial reference = references.referenceFor(courseCohortId, valid.origin());
-    List<String> keyTerms = reference.isPresent()
-        ? KeyTerms.of(reference.fragments(), valid.referenceAnswer(), properties.maxFragmentTerms())
-        : List.of();
+    ReferenceMaterial reference = references.referenceFor(
+        courseCohortId, valid.origin(), valid.questionStatement());
+    List<String> keyTerms = statementTermsFirst
+        ? KeyTerms.of(reference.fragments(), valid.referenceAnswer(),
+            valid.questionStatement(), properties.maxFragmentTerms())
+        : KeyTerms.of(reference.fragments(), valid.referenceAnswer(),
+            properties.maxFragmentTerms());
     CorrectionVerdict verdict =
         CoverageCorrector.correct(valid.studentAnswer(), keyTerms, valid.tolerance());
-    boolean suspect = TEXT_SCREEN.rejectionReason(valid.studentAnswer()).isPresent();
-    Optional<CorrectionVerdict> withAi = refiner.refine(
+    boolean suspect = TEXT_SCREEN.rejectionReason(valid.studentAnswer()).isPresent()
+        || TEXT_SCREEN.hasInstructionEvasion(valid.studentAnswer());
+    AiCorrectionRefiner.AiRefinement withAi = refiner.refine(
         new AiCorrectionRefiner.AiQuestion(courseCohortId, valid.questionStatement(),
-            reference.fragments(), valid.studentAnswer(), suspect),
+            valid.gradingInstructions(), reference.fragments(), valid.studentAnswer(), suspect),
         verdict);
-    if (withAi.isPresent()) {
-      return new OpenAnswerCorrectionResult(
-          withAi.get(), CorrectionPath.AI, reference.kind(), suspect, AI_CORRECTOR_VERSION);
+    if (withAi.outcome() == AiOutcome.APPLIED) {
+      return new OpenAnswerCorrectionResult(withAi.verdict(), CorrectionPath.AI, reference.kind(),
+          suspect, AI_CORRECTOR_VERSION, AiOutcome.APPLIED, withAi.evaluation());
     }
-    return new OpenAnswerCorrectionResult(
-        verdict, CorrectionPath.NO_AI, reference.kind(), suspect, CORRECTOR_VERSION);
+    return new OpenAnswerCorrectionResult(verdict, CorrectionPath.NO_AI, reference.kind(), suspect,
+        CORRECTOR_VERSION, withAi.outcome(), null);
   }
 
   // La misma clave con otro cuerpo es un error del llamador; con el pedido
@@ -151,17 +173,12 @@ public class OpenAnswerCorrectionService {
   private Optional<JsonNode> reserve(CallerIdentity owner, UUID key, String fingerprint) {
     try {
       return idempotency.replay(OPERATION, owner, key, fingerprint);
-    } catch (IllegalArgumentException exception) {
-      throw new IdempotencyKeyReusedException(exception);
-    } catch (IllegalStateException exception) {
-      throw new RequestInProgressException(exception);
-    } catch (InvalidDataAccessApiUsageException exception) {
-      // Spring traduce las dos anteriores al salir del repositorio (mismo
-      // criterio que FundsBookkeeping); cualquier otra causa es un error real.
-      if (exception.getCause() instanceof IllegalArgumentException) {
+    } catch (CodedException exception) {
+      // Cualquier otra falla codificada es un error real y sigue su camino.
+      if (CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED.equals(exception.code())) {
         throw new IdempotencyKeyReusedException(exception);
       }
-      if (exception.getCause() instanceof IllegalStateException) {
+      if (CatalogCodes.LLM_REQUEST_IN_PROGRESS.equals(exception.code())) {
         throw new RequestInProgressException(exception);
       }
       throw exception;
@@ -191,17 +208,20 @@ public class OpenAnswerCorrectionService {
             "path", result.path().name(),
             "review_reason", result.verdict().reason().name(),
             "reference_kind", result.referenceKind().name(),
-            "suspect_answer", Boolean.toString(result.suspectAnswer()))
+            "suspect_answer", Boolean.toString(result.suspectAnswer()),
+            "ai_outcome", result.aiOutcome().name())
         .increment();
     if (LOG.isInfoEnabled()) {
+      // Nunca la justificación ni la rúbrica: son solo para el docente.
       LOG.info(
           "Corrección de pregunta abierta request_id={} path={} review_reason={} reference_kind={}"
-              + " suspect_answer={}",
+              + " suspect_answer={} ai_outcome={}",
           requestId,
           result.path(),
           result.verdict().reason(),
           result.referenceKind(),
-          result.suspectAnswer());
+          result.suspectAnswer(),
+          result.aiOutcome());
     }
   }
 }

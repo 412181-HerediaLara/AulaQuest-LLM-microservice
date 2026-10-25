@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionAnswer;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionType;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.SourceFragment;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -215,5 +216,184 @@ class QuestionJsonReaderTest {
         .isInstanceOf(InvalidQuestionException.class)
         .hasMessageContaining("statement")
         .hasMessageContaining("expectedAnswer");
+  }
+
+  private static String matching(String pairs) {
+    return "{\"type\":\"MATCHING\",\"statement\":\"" + STATEMENT + "\",\"pairs\":[" + pairs + "]}";
+  }
+
+  private static String ordering(String items) {
+    return "{\"type\":\"ORDERING\",\"statement\":\"" + STATEMENT + "\",\"orderedItems\":[" + items + "]}";
+  }
+
+  private static String missingWord(String text, String gaps) {
+    return "{\"type\":\"MISSING_WORD\",\"statement\":\"" + STATEMENT + "\",\"text\":\"" + text
+        + "\",\"gaps\":[" + gaps + "]}";
+  }
+
+  @Test
+  void aFractionalCorrectOptionIndexIsRejected() {
+    assertThat(
+            errorsOf(
+                GOOD_CHOICE.replace("\"correctOptionIndex\":1", "\"correctOptionIndex\":1.5"),
+                QuestionType.MULTIPLE_CHOICE))
+        .contains("correctOptionIndex debe indicar una sola opción existente");
+  }
+
+  @Test
+  void theStructuredTypesKeepTheLengthAndCountLimitsSharedWithTheFront() {
+    String longItem = "x".repeat(201);
+    assertThat(
+            errorsOf(
+                matching("{\"left\":\"Pila\",\"right\":\"LIFO\"},{\"left\":\"Cola\",\"right\":\"lifo\"}"),
+                QuestionType.MATCHING))
+        .containsExactly("los elementos de cada lado de pairs deben ser distintos entre sí");
+    assertThat(
+            errorsOf(
+                matching("{\"left\":\"" + longItem + "\",\"right\":\"LIFO\"},{\"left\":\"Cola\",\"right\":\"FIFO\"}"),
+                QuestionType.MATCHING))
+        .containsExactly("cada left debe tener entre 1 y 200 caracteres");
+    String nine =
+        String.join(
+            ",", java.util.stream.IntStream.rangeClosed(1, 9).mapToObj(i -> "\"Paso " + i + "\"").toList());
+    assertThat(errorsOf(ordering(nine), QuestionType.ORDERING))
+        .containsExactly("orderedItems debe tener entre 3 y 8 elementos");
+    assertThat(errorsOf(ordering("\"Uno\",\"Dos\",\"" + longItem + "\""), QuestionType.ORDERING))
+        .containsExactly("cada elemento de orderedItems debe tener entre 1 y 200 caracteres");
+    String text = "Una pila apila y ___ elementos en orden.";
+    assertThat(
+            errorsOf(
+                missingWord(text, "{\"options\":[\"a\",\"b\",\"c\",\"d\",\"e\"],\"correctIndex\":0}"),
+                QuestionType.MISSING_WORD))
+        .containsExactly("cada hueco debe tener entre 2 y 4 opciones");
+    assertThat(
+            errorsOf(
+                missingWord(text, "{\"options\":[\"a\",\"" + longItem + "\"],\"correctIndex\":0}"),
+                QuestionType.MISSING_WORD))
+        .containsExactly("cada opción de un hueco debe tener entre 1 y 200 caracteres");
+    assertThat(
+            errorsOf(
+                missingWord("___ " + "x".repeat(497), "{\"options\":[\"a\",\"b\"],\"correctIndex\":0}"),
+                QuestionType.MISSING_WORD))
+        .containsExactly("text debe tener entre 10 y 500 caracteres");
+  }
+
+  @Test
+  void readsAMatchingQuestionWithItsPairsInOrder() {
+    var question =
+        reader.read(
+            matching("{\"left\":\"Pila\",\"right\":\"LIFO\"},{\"left\":\" Cola \",\"right\":\"FIFO\"}"),
+            slot(QuestionType.MATCHING),
+            source);
+
+    assertThat(question.answer())
+        .isEqualTo(
+            new QuestionAnswer.Matching(
+                List.of(new QuestionAnswer.Pair("Pila", "LIFO"), new QuestionAnswer.Pair("Cola", "FIFO"))));
+    assertThat(question.type()).isEqualTo(QuestionType.MATCHING);
+  }
+
+  @Test
+  void matchingNeedsEnoughDistinctNonBlankPairs() {
+    assertThat(errorsOf(matching("{\"left\":\"Pila\",\"right\":\"LIFO\"}"), QuestionType.MATCHING))
+        .anyMatch(error -> error.startsWith("pairs debe tener entre"));
+    assertThat(
+            errorsOf(
+                matching("{\"left\":\"Pila\",\"right\":\"LIFO\"},{\"left\":\"pila\",\"right\":\"FIFO\"}"),
+                QuestionType.MATCHING))
+        .contains("los elementos de cada lado de pairs deben ser distintos entre sí");
+    assertThat(
+            errorsOf(
+                matching("{\"left\":\"Pila\",\"right\":\"\"},{\"left\":\"Cola\",\"right\":\"FIFO\"}"),
+                QuestionType.MATCHING))
+        .anyMatch(error -> error.startsWith("cada right"));
+    String nine =
+        String.join(
+            ",",
+            java.util.stream.IntStream.rangeClosed(1, 9)
+                .mapToObj(i -> "{\"left\":\"L" + i + "\",\"right\":\"R" + i + "\"}")
+                .toList());
+    assertThat(errorsOf(matching(nine), QuestionType.MATCHING))
+        .anyMatch(error -> error.startsWith("pairs debe tener entre"));
+  }
+
+  @Test
+  void readsAnOrderingQuestionWithItsItemsInTheCorrectOrder() {
+    var question =
+        reader.read(
+            ordering("\"Calcular\",\"Ubicar\",\"Agregar\""), slot(QuestionType.ORDERING), source);
+
+    assertThat(question.answer())
+        .isEqualTo(new QuestionAnswer.Ordering(List.of("Calcular", "Ubicar", "Agregar")));
+  }
+
+  @Test
+  void orderingNeedsAtLeastThreeDistinctItems() {
+    assertThat(errorsOf(ordering("\"Uno\",\"Dos\""), QuestionType.ORDERING))
+        .anyMatch(error -> error.startsWith("orderedItems debe tener entre"));
+    assertThat(errorsOf(ordering("\"Uno\",\"Dos\",\"uno\""), QuestionType.ORDERING))
+        .contains("los elementos de orderedItems deben ser distintos entre sí");
+    assertThat(errorsOf(ordering("\"Uno\",2,\"Tres\""), QuestionType.ORDERING))
+        .anyMatch(error -> error.startsWith("cada elemento de orderedItems"));
+  }
+
+  @Test
+  void readsAMissingWordQuestionWithOneMarkerPerGap() {
+    var question =
+        reader.read(
+            missingWord(
+                "Una pila apila y ___ elementos; una cola ___ por el final.",
+                "{\"options\":[\"desapila\",\"encola\"],\"correctIndex\":0},"
+                    + "{\"options\":[\"encola\",\"desapila\",\"ordena\"],\"correctIndex\":0}"),
+            slot(QuestionType.MISSING_WORD),
+            source);
+
+    assertThat(question.answer())
+        .isEqualTo(
+            new QuestionAnswer.MissingWord(
+                "Una pila apila y ___ elementos; una cola ___ por el final.",
+                List.of(
+                    new QuestionAnswer.Gap(List.of("desapila", "encola"), 0),
+                    new QuestionAnswer.Gap(List.of("encola", "desapila", "ordena"), 0))));
+  }
+
+  @Test
+  void missingWordNeedsAsManyMarkersAsGaps() {
+    assertThat(
+            errorsOf(
+                missingWord(
+                    "Una pila apila y ___ elementos sin otro hueco.",
+                    "{\"options\":[\"a\",\"b\"],\"correctIndex\":0},{\"options\":[\"c\",\"d\"],\"correctIndex\":1}"),
+                QuestionType.MISSING_WORD))
+        .contains("text debe tener un ___ por cada hueco de gaps");
+    assertThat(errorsOf(missingWord("Un texto largo sin huecos para completar.", ""), QuestionType.MISSING_WORD))
+        .contains("gaps debe tener entre 1 y " + StructuredAnswerReader.MAX_GAPS + " huecos");
+    int tooMany = StructuredAnswerReader.MAX_GAPS + 1;
+    String manyMarkers = "Texto con huecos: " + "___ ".repeat(tooMany).trim();
+    String manyGaps =
+        String.join(",", Collections.nCopies(tooMany, "{\"options\":[\"a\",\"b\"],\"correctIndex\":0}"));
+    assertThat(errorsOf(missingWord(manyMarkers, manyGaps), QuestionType.MISSING_WORD))
+        .containsExactly("gaps debe tener entre 1 y " + StructuredAnswerReader.MAX_GAPS + " huecos");
+  }
+
+  @Test
+  void eachGapNeedsDistinctOptionsAndAnExistingCorrectIndex() {
+    String text = "Una pila apila y ___ elementos en orden.";
+    assertThat(
+            errorsOf(missingWord(text, "{\"options\":[\"solo\"],\"correctIndex\":0}"), QuestionType.MISSING_WORD))
+        .anyMatch(error -> error.startsWith("cada hueco debe tener entre"));
+    assertThat(
+            errorsOf(
+                missingWord(text, "{\"options\":[\"Igual\",\"igual\"],\"correctIndex\":0}"),
+                QuestionType.MISSING_WORD))
+        .contains("las opciones de cada hueco deben ser distintas entre sí");
+    assertThat(
+            errorsOf(
+                missingWord(text, "{\"options\":[\"a\",\"b\"],\"correctIndex\":2}"), QuestionType.MISSING_WORD))
+        .contains("correctIndex de cada hueco debe indicar una opción existente");
+    assertThat(
+            errorsOf(
+                missingWord(text, "{\"options\":[\"a\",\"b\"],\"correctIndex\":\"0\"}"), QuestionType.MISSING_WORD))
+        .contains("correctIndex de cada hueco debe indicar una opción existente");
   }
 }

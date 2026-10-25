@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationResult;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.FallbackVerdict;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecision;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionResolvedEvent;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.RemoderationWorkItem;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.RoundRobinModerationRouter;
@@ -38,7 +39,7 @@ import static org.mockito.Mockito.when;
  * Pruebas unitarias para AC-14: Re-moderación sin IA (FR-062).
  * Con curso sin IA (NO_AI y UNKNOWN): router/clasificador 0 invocaciones,
  * THREAT/INSULT -> BLOCK deterministic, NONE -> ALLOW deterministic con métrica,
- * SELF_HARM -> queda PENDING y sale de la cola sin llamar al modelo.
+ * SELF_HARM -> FAILED + EXPIRED (revisión del docente) sin llamar al modelo.
  * Con AI_ENABLED o sin curso: comportamiento actual (invoca router).
  */
 class ModerationRemoderationNoAiTest {
@@ -78,6 +79,7 @@ class ModerationRemoderationNoAiTest {
     @BeforeEach
     void setUp() {
         when(router.candidateCount()).thenReturn(1);
+        when(fallback.active()).thenReturn(true);
         when(decisionRepository.insertSuperseding(any(), any(), any(), any(), any()))
                 .thenAnswer(inv -> inv.getArgument(1));
     }
@@ -96,13 +98,18 @@ class ModerationRemoderationNoAiTest {
     @EnumSource(value = CourseAiMode.class, names = {"NO_AI", "UNKNOWN"})
     void reModerateThreatResolvesBlockAltaWithoutRouter(CourseAiMode mode) {
         when(modes.modeOf(cohortId)).thenReturn(mode);
-        when(queue.claimNext(10)).thenReturn(List.of(item(1, "te voy a matar", cohortId.toString())));
+        when(queue.claimNext(1)).thenReturn(List.of(item(1, "te voy a matar", cohortId.toString()))).thenReturn(List.of());
         when(decisionRepository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
         when(fallback.evaluate("te voy a matar")).thenReturn(FallbackVerdict.THREAT);
 
         worker.processQueue();
+        if (mode == CourseAiMode.UNKNOWN) {
+            verify(router, never()).route(any());
+            verify(queue, never()).markDone(org.mockito.ArgumentMatchers.anyLong());
+            return;
+        }
 
-        verify(router, never()).classify(any(ClassificationRequest.class));
+        verify(router, never()).route(any(ClassificationRequest.class));
         verify(decisionRepository).insertSuperseding(
                 org.mockito.ArgumentMatchers.eq("msg-1"), any(), any(), any(), any());
         ArgumentCaptor<ModerationDecisionResolvedEvent> captor =
@@ -118,13 +125,18 @@ class ModerationRemoderationNoAiTest {
     @EnumSource(value = CourseAiMode.class, names = {"NO_AI", "UNKNOWN"})
     void reModerateInsultResolvesBlockMediaWithoutRouter(CourseAiMode mode) {
         when(modes.modeOf(cohortId)).thenReturn(mode);
-        when(queue.claimNext(10)).thenReturn(List.of(item(2, "sos un idiota", cohortId.toString())));
+        when(queue.claimNext(1)).thenReturn(List.of(item(2, "sos un idiota", cohortId.toString()))).thenReturn(List.of());
         when(decisionRepository.findLatestByKey("msg-2")).thenReturn(Optional.empty());
         when(fallback.evaluate("sos un idiota")).thenReturn(FallbackVerdict.INSULT);
 
         worker.processQueue();
+        if (mode == CourseAiMode.UNKNOWN) {
+            verify(router, never()).route(any());
+            verify(queue, never()).markDone(org.mockito.ArgumentMatchers.anyLong());
+            return;
+        }
 
-        verify(router, never()).classify(any(ClassificationRequest.class));
+        verify(router, never()).route(any(ClassificationRequest.class));
         verify(decisionRepository).insertSuperseding(
                 org.mockito.ArgumentMatchers.eq("msg-2"), any(), any(), any(), any());
         ArgumentCaptor<ModerationDecisionResolvedEvent> captor =
@@ -140,13 +152,18 @@ class ModerationRemoderationNoAiTest {
     @EnumSource(value = CourseAiMode.class, names = {"NO_AI", "UNKNOWN"})
     void reModerateNoneResolvesAllowDeterministicWithMetric(CourseAiMode mode) {
         when(modes.modeOf(cohortId)).thenReturn(mode);
-        when(queue.claimNext(10)).thenReturn(List.of(item(3, "hola profe", cohortId.toString())));
+        when(queue.claimNext(1)).thenReturn(List.of(item(3, "hola profe", cohortId.toString()))).thenReturn(List.of());
         when(decisionRepository.findLatestByKey("msg-3")).thenReturn(Optional.empty());
         when(fallback.evaluate("hola profe")).thenReturn(FallbackVerdict.NONE);
 
         worker.processQueue();
+        if (mode == CourseAiMode.UNKNOWN) {
+            verify(router, never()).route(any());
+            verify(queue, never()).markDone(org.mockito.ArgumentMatchers.anyLong());
+            return;
+        }
 
-        verify(router, never()).classify(any(ClassificationRequest.class));
+        verify(router, never()).route(any(ClassificationRequest.class));
         verify(decisionRepository).insertSuperseding(
                 org.mockito.ArgumentMatchers.eq("msg-3"), any(), any(), any(), any());
         ArgumentCaptor<ModerationDecisionResolvedEvent> captor =
@@ -158,7 +175,7 @@ class ModerationRemoderationNoAiTest {
 
         double count = meterRegistry
                 .get("llm.moderation.no_ai.unverified")
-                .tag("course_cohort_id", cohortId.toString())
+                .tag("course_cohort_id", "all")
                 .counter()
                 .count();
         assertThat(count).isEqualTo(1.0);
@@ -166,31 +183,41 @@ class ModerationRemoderationNoAiTest {
 
     @ParameterizedTest
     @EnumSource(value = CourseAiMode.class, names = {"NO_AI", "UNKNOWN"})
-    void reModerateSelfHarmLeavesQueueWithoutCallingRouter(CourseAiMode mode) {
+    void reModerateSelfHarmGoesToTheTeacherWithoutCallingRouter(CourseAiMode mode) {
         when(modes.modeOf(cohortId)).thenReturn(mode);
-        when(queue.claimNext(10)).thenReturn(List.of(item(4, "me quiero lastimar", cohortId.toString())));
-        when(decisionRepository.findLatestByKey("msg-4")).thenReturn(Optional.empty());
+        when(queue.claimNext(1)).thenReturn(List.of(item(4, "me quiero lastimar", cohortId.toString()))).thenReturn(List.of());
+        when(decisionRepository.findLatestByKey("msg-4")).thenReturn(
+                Optional.empty(),
+                Optional.of(ModerationDecision.pending("msg-4", "ENGINE_UNAVAILABLE", "none", 0L, "h")));
         when(fallback.evaluate("me quiero lastimar")).thenReturn(FallbackVerdict.SELF_HARM);
 
         worker.processQueue();
+        if (mode == CourseAiMode.UNKNOWN) {
+            verify(router, never()).route(any());
+            verify(queue, never()).markDone(org.mockito.ArgumentMatchers.anyLong());
+            return;
+        }
 
-        verify(router, never()).classify(any(ClassificationRequest.class));
+        verify(router, never()).route(any(ClassificationRequest.class));
         verify(decisionRepository, never()).insertSuperseding(any(), any(), any(), any(), any());
         verify(eventPublisher, never()).publishDecisionResolved(any());
-        verify(queue).markDone(4);
+        verify(eventPublisher).publishDecisionExpired(any());
+        verify(queue).markFailed(4);
+        assertThat(meterRegistry.get("llm.moderation.queue.failed").counter().count())
+                .as("también cuenta para la alerta de FAILED").isEqualTo(1.0);
     }
 
     @Test
     void reModerateAiEnabledCallsRouter() {
         when(modes.modeOf(cohortId)).thenReturn(CourseAiMode.AI_ENABLED);
-        when(queue.claimNext(10)).thenReturn(List.of(item(5, "sos un pelotudo", cohortId.toString())));
+        when(queue.claimNext(1)).thenReturn(List.of(item(5, "sos un pelotudo", cohortId.toString()))).thenReturn(List.of());
         when(decisionRepository.findLatestByKey("msg-5")).thenReturn(Optional.empty());
-        when(router.classify(any(ClassificationRequest.class)))
-                .thenReturn(Optional.of(severity.assess(ClassificationResult.block("OFFENSIVE", 0.9, "omni"))));
+        when(router.route(any(ClassificationRequest.class)))
+                .thenReturn(new RoundRobinModerationRouter.Routing(severity.assess(ClassificationResult.block("OFFENSIVE", 0.9, "omni")), false));
 
         worker.processQueue();
 
-        verify(router, times(1)).classify(any(ClassificationRequest.class));
+        verify(router, times(1)).route(any(ClassificationRequest.class));
         verify(decisionRepository).insertSuperseding(
                 org.mockito.ArgumentMatchers.eq("msg-5"), any(), any(), any(), any());
         verify(eventPublisher).publishDecisionResolved(any(ModerationDecisionResolvedEvent.class));
@@ -199,17 +226,17 @@ class ModerationRemoderationNoAiTest {
 
     @Test
     void reModerateNullOrNonUuidCourseCallsRouter() {
-        when(queue.claimNext(10)).thenReturn(List.of(
+        when(queue.claimNext(1)).thenReturn(List.of(
                 item(6, "mensaje sin curso", null),
-                item(7, "mensaje con texto", "not-a-uuid")));
+                item(7, "mensaje con texto", "not-a-uuid"))).thenReturn(List.of());
         when(decisionRepository.findLatestByKey(any())).thenReturn(Optional.empty());
-        when(router.classify(any(ClassificationRequest.class)))
-                .thenReturn(Optional.of(severity.assess(ClassificationResult.allow("omni"))));
+        when(router.route(any(ClassificationRequest.class)))
+                .thenReturn(new RoundRobinModerationRouter.Routing(severity.assess(ClassificationResult.allow("omni")), false));
 
         worker.processQueue();
 
-        verify(router, times(2)).classify(any(ClassificationRequest.class));
+        verify(router).route(any(ClassificationRequest.class));
         verify(queue).markDone(6);
-        verify(queue).markDone(7);
+        verify(queue).scheduleRetry(org.mockito.ArgumentMatchers.eq(7L), org.mockito.ArgumentMatchers.anyLong());
     }
 }

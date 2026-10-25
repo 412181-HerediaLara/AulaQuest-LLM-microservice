@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialPlacement;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import java.util.List;
@@ -9,22 +8,13 @@ import java.util.UUID;
 
 /** Document version operations used by the material indexer. */
 public interface RagMaterialDocumentPort {
-  /** Metadata pedagógica del material. Nulo conserva el existente;
-   * cadena vacía lo borra.
+  /** Metadata pedagógica que pertenece al material (no al archivo canónico).
+   * Un valor nulo conserva el existente en el vínculo; para borrarlo hay que
+   * enviar cadena vacía.
    * @param fileName nombre visible de la subida
    * @param unit unidad del material, o {@code null}
-   * @param topic tema del material, o {@code null}
-   * @param placement ubicación de unidad (HU 11990), o {@code null} */
-  record MaterialMetadata(String fileName, String unit, String topic, MaterialPlacement placement) {
-
-    /** Constructor de compatibilidad sin ubicación de unidad (HU 11990).
-     * @param fileNameArg nombre visible de la subida
-     * @param unitArg     unidad del material, o {@code null}
-     * @param topicArg    tema del material, o {@code null} */
-    public MaterialMetadata(String fileNameArg, String unitArg, String topicArg) {
-      this(fileNameArg, unitArg, topicArg, null);
-    }
-  }
+   * @param topic tema del material, o {@code null} */
+  record MaterialMetadata(String fileName, String unit, String topic) { }
 
   /** @param courseCohortId owning cohort
    * @param contentId material identifier
@@ -108,7 +98,7 @@ public interface RagMaterialDocumentPort {
 
   /** Persists the indexed material.
    * @param document document metadata
-   * @param source ingestion source
+   * @param source ingestion source; su {@code sourceRef} lleva la revisión resuelta
    * @param hash content hash
    * @return the persisted document */
   RagDocument saveMaterial(RagDocument document, RagIngestionJob.Source source, String hash);

@@ -26,7 +26,9 @@ import org.springframework.stereotype.Component;
  * sigue al tutor como si la capa no existiera. */
 @Component
 public class TutorIntentClassifier {
-  /** Función del AI Gateway que atiende al clasificador (sin migración). */
+  /** Función del AI Gateway que atiende al clasificador (sin migración). Si un
+   * docente activó su key para ella en el curso ({@code PersonalKeyUse#MODERATOR}),
+   * el Gateway la prueba antes que la del sistema. */
   static final ModelFunction FUNCTION = ModelFunction.MODERATOR;
   /** Versión del prompt medido, guardada con cada mensaje cortado. */
   static final String PROMPT_VERSION = "intent-v2";

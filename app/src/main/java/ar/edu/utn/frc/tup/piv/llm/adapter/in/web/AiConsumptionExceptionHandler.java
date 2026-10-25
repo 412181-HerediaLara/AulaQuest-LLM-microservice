@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.ConsumptionFormat;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.AmountBelowMinimumException;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.IdempotencyConflictException;
@@ -11,6 +12,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.consumption.UnknownConsumptionProviderE
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
 import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
+import java.util.List;
+import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.Ordered;
@@ -22,12 +25,14 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.server.ResponseStatusException;
 
-/** Errores RFC 7807 de las consultas de consumo de IA.
- * Cada problema lleva {@code type} {@code urn:tpi:llm:problem:<slug>} y la
- * extension {@code error}, como pide el contrato. */
+/** Errores RFC 9457 de las consultas de consumo de IA.
+ * Cada problema conserva su {@code type} {@code urn:tpi:llm:problem:<slug>} y la
+ * extensión {@code error}, y suma la forma común ({@code code}, {@code params},
+ * {@code errors}, {@code timestamp}). */
 @RestControllerAdvice(
     assignableTypes = {AiConsumptionController.class, CourseBudgetController.class,
-        AiCredentialFundsController.class, IndividualBudgetController.class, CourseConsumptionController.class})
+        AiCredentialFundsController.class, IndividualBudgetController.class, CourseConsumptionController.class,
+        StudentCreditController.class, AdminCreditController.class, CourseCreditController.class})
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public final class AiConsumptionExceptionHandler {
   /** Prefijo de los tipos de problema del servicio. */
@@ -61,8 +66,16 @@ public final class AiConsumptionExceptionHandler {
       case STALE_CLAIM, OPERATION_CLOSED, ATTEMPT_IN_FLIGHT -> "operation_unavailable";
       default -> "dependency_unavailable";
     };
+    LlmErrorCode errorCode = switch (failure.reason()) {
+      case INSUFFICIENT_BALANCE -> LlmErrorCode.LLM_AI_BALANCE_EXHAUSTED;
+      case IDEMPOTENCY_CONFLICT -> LlmErrorCode.LLM_IDEMPOTENCY_KEY_REUSED;
+      case STALE_CLAIM, OPERATION_CLOSED, ATTEMPT_IN_FLIGHT -> LlmErrorCode.LLM_OPERATION_UNAVAILABLE;
+      default -> LlmErrorCode.SERVICE_UNAVAILABLE;
+    };
+    Map<String, Object> params = errorCode == LlmErrorCode.SERVICE_UNAVAILABLE
+        ? Map.of("dependency", "storage") : Map.of();
     var result = problem(status, code.replace('_', '-'), "Operación económica no disponible",
-        "No fue posible completar la operación económica de forma segura", request);
+        "No fue posible completar la operación económica de forma segura", request, errorCode, params);
     result.setProperty(PROP_ERROR, code);
     return result;
   }
@@ -73,13 +86,19 @@ public final class AiConsumptionExceptionHandler {
   @ExceptionHandler(InvalidConsumptionParameterException.class)
   ProblemDetail invalidParameter(
       InvalidConsumptionParameterException exception, HttpServletRequest request) {
+    List<Map<String, Object>> errors =
+        List.of(ProblemDetailsFactory.validationError(exception.parameter(),
+            LlmErrorCode.VALIDATION_INVALID_VALUE, Map.of("parameter", exception.parameter())));
     ProblemDetail problem =
         problem(
             HttpStatus.UNPROCESSABLE_ENTITY,
             "invalid-parameter",
             "Parámetro inválido",
             exception.getMessage(),
-            request);
+            request,
+            LlmErrorCode.VALIDATION_ERROR,
+            Map.of("parameter", exception.parameter()));
+    problem.setProperty(ProblemDetailsFactory.ERRORS, errors);
     problem.setProperty(PROP_ERROR, "invalid_parameter");
     problem.setProperty("parameter", exception.parameter());
     return problem;
@@ -97,7 +116,9 @@ public final class AiConsumptionExceptionHandler {
             "not-found",
             "No encontrado",
             exception.getMessage(),
-            request);
+            request,
+            LlmErrorCode.LLM_CONSUMPTION_DOMAIN_UNKNOWN,
+            Map.of());
     problem.setProperty(PROP_ERROR, "not_found");
     return problem;
   }
@@ -114,7 +135,9 @@ public final class AiConsumptionExceptionHandler {
             "not-found",
             "No encontrado",
             exception.getMessage(),
-            request);
+            request,
+            LlmErrorCode.LLM_CONSUMPTION_PROVIDER_UNKNOWN,
+            Map.of());
     problem.setProperty(PROP_ERROR, "not_found");
     return problem;
   }
@@ -131,7 +154,9 @@ public final class AiConsumptionExceptionHandler {
             "invalid-amount",
             "Monto inválido",
             exception.getMessage(),
-            request);
+            request,
+            LlmErrorCode.LLM_INVALID_AMOUNT,
+            Map.of());
     problem.setProperty(PROP_ERROR, "invalid_amount");
     return problem;
   }
@@ -148,7 +173,9 @@ public final class AiConsumptionExceptionHandler {
             "invalid-amount",
             "Monto inválido",
             exception.getMessage(),
-            request);
+            request,
+            LlmErrorCode.LLM_AMOUNT_BELOW_MINIMUM,
+            Map.of("minimumUsd", ConsumptionFormat.usd(exception.minimumUsd())));
     problem.setProperty(PROP_ERROR, "invalid_amount");
     problem.setProperty("minimum_usd", ConsumptionFormat.usd(exception.minimumUsd()));
     return problem;
@@ -165,7 +192,9 @@ public final class AiConsumptionExceptionHandler {
             "budget-exceeded",
             "La asignación supera el dinero disponible del curso",
             "La suma de lo asignado superaría el total del curso.",
-            request);
+            request,
+            LlmErrorCode.LLM_ALLOCATION_EXCEEDS_BUDGET,
+            Map.of("availableUsd", ConsumptionFormat.usd(exception.availableUsd())));
     problem.setProperty(PROP_ERROR, "budget_exceeded");
     problem.setProperty("available_usd", ConsumptionFormat.usd(exception.availableUsd()));
     return problem;
@@ -183,7 +212,9 @@ public final class AiConsumptionExceptionHandler {
             "idempotency-conflict",
             "Clave de idempotencia reutilizada con otro contenido",
             "La Idempotency-Key ya se usó con un payload distinto o sigue en curso.",
-            request);
+            request,
+            LlmErrorCode.LLM_IDEMPOTENCY_KEY_REUSED,
+            Map.of());
     problem.setProperty(PROP_ERROR, "idempotency_conflict");
     return problem;
   }
@@ -193,7 +224,23 @@ public final class AiConsumptionExceptionHandler {
    * @return 401 o 403; cualquier otro estado se relanza para que lo resuelva Spring */
   @ExceptionHandler(ResponseStatusException.class)
   ProblemDetail status(ResponseStatusException exception, HttpServletRequest request) {
-    HttpStatus status = HttpStatus.valueOf(exception.getStatusCode().value());
+    ProblemDetail handled = byStatus(HttpStatus.valueOf(exception.getStatusCode().value()), request);
+    if (handled == null) {
+      throw exception;
+    }
+    return handled;
+  }
+
+  /** @param exception falla codificada de autenticación o de autorización
+   * @param request peticion en curso
+   * @return el mismo problema que para 401, 403 y 503; otros estados, la forma común */
+  @ExceptionHandler(CodedException.class)
+  ProblemDetail coded(CodedException exception, HttpServletRequest request) {
+    ProblemDetail handled = byStatus(LlmErrorCode.statusOf(exception), request);
+    return handled == null ? ProblemDetailsFactory.coded(exception, request) : handled;
+  }
+
+  private ProblemDetail byStatus(HttpStatus status, HttpServletRequest request) {
     if (status == HttpStatus.SERVICE_UNAVAILABLE) {
       logger.warn("Una dependencia del reparto de IA no responde");
       return unavailable(request);
@@ -207,12 +254,14 @@ public final class AiConsumptionExceptionHandler {
               request.getRequestURI().startsWith("/api/llm/courses/")
                   ? "Se requiere autorización sobre la cohorte para consultar su consumo de IA."
                   : "Se requiere el rol ADMIN para consultar el consumo de IA.",
-              request);
+              request,
+              LlmErrorCode.FORBIDDEN,
+              Map.of());
       problem.setProperty(PROP_ERROR, "forbidden");
       return problem;
     }
     if (status != HttpStatus.UNAUTHORIZED) {
-      throw exception;
+      return null;
     }
     ProblemDetail problem =
         problem(
@@ -220,7 +269,9 @@ public final class AiConsumptionExceptionHandler {
             "unauthorized",
             "No autenticado",
             "Se requiere una sesión válida para consultar el consumo de IA.",
-            request);
+            request,
+            LlmErrorCode.UNAUTHENTICATED,
+            Map.of());
     problem.setProperty(PROP_ERROR, "unauthorized");
     return problem;
   }
@@ -242,7 +293,9 @@ public final class AiConsumptionExceptionHandler {
             "dependency-unavailable",
             "Dependencia no disponible",
             "No se pudo consultar una dependencia. Reintentá en unos segundos.",
-            request);
+            request,
+            LlmErrorCode.SERVICE_UNAVAILABLE,
+            Map.of("retryAfterSeconds", RETRY_AFTER_SECONDS));
     problem.setProperty(PROP_ERROR, "dependency_unavailable");
     problem.setProperty("retry_after", RETRY_AFTER_SECONDS);
     return problem;
@@ -253,11 +306,14 @@ public final class AiConsumptionExceptionHandler {
       String slug,
       String title,
       String detail,
-      HttpServletRequest request) {
+      HttpServletRequest request,
+      LlmErrorCode code,
+      Map<String, Object> params) {
     ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
     problem.setType(URI.create(TYPE_PREFIX + slug));
     problem.setTitle(title);
     problem.setInstance(URI.create(request.getRequestURI()));
-    return problem;
+    ProblemDetailsFactory.addCorrelation(problem, request);
+    return ProblemDetailsFactory.decorate(problem, code.code(), params, List.of());
   }
 }

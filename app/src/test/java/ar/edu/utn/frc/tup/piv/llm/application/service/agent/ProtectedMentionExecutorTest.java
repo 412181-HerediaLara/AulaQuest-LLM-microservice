@@ -1,23 +1,28 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.agent;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentMentionLogPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.MultidomainBudgetGate;
 import ar.edu.utn.frc.tup.piv.llm.configuration.MultidomainBudgetSettings.Flow;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.StudentBudgetRejected;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.web.server.ResponseStatusException;
+import org.springframework.http.HttpStatus;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static ar.edu.utn.frc.tup.piv.llm.application.service.CodedAssertions.assertCoded;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -56,13 +61,15 @@ class ProtectedMentionExecutorTest {
     var teacher = new AgentMentionService.Request("message", course.toString(), "thread", "teacher", student.toString(), "q");
     assertTrue(executor.controls(teacher));
     assertFalse(executor.enabled(teacher));
-    assertThrows(ResponseStatusException.class, () -> executor.validateActor(teacher, actor));
+    assertCoded(assertThrows(CodedException.class, () -> executor.validateActor(teacher, actor)),
+        "LLM_COURSE_NOT_TEACHER", HttpStatus.FORBIDDEN, Map.of("courseId", course.toString()));
     when(memberships.membership(course, student, actor))
         .thenReturn(new CourseMembershipPort.Membership("PROFESSOR", "ACTIVE", true, true));
     executor.validateActor(teacher, actor);
     when(memberships.membership(course, student, actor))
         .thenReturn(new CourseMembershipPort.Membership("PROFESSOR", "INACTIVE", true, true));
-    assertThrows(ResponseStatusException.class, () -> executor.validateActor(teacher, actor));
+    assertCoded(assertThrows(CodedException.class, () -> executor.validateActor(teacher, actor)),
+        "LLM_COURSE_NOT_TEACHER", HttpStatus.FORBIDDEN, Map.of("courseId", course.toString()));
     verify(log, never()).find(any());
   }
 
@@ -85,10 +92,29 @@ class ProtectedMentionExecutorTest {
 
   @Test
   void replayChecksMembershipAndActorBeforeExposingAnAnswer() {
-    assertThrows(ResponseStatusException.class, () -> executor.stored(request, new CallerIdentity("chat-service", UUID.randomUUID(), "r", "t")));
+    assertCoded(assertThrows(CodedException.class,
+        () -> executor.stored(request, new CallerIdentity("chat-service", UUID.randomUUID(), "r", "t"))),
+        "LLM_DELEGATED_IDENTITY_INVALID", HttpStatus.FORBIDDEN);
     when(memberships.membership(course, student, actor)).thenReturn(new CourseMembershipPort.Membership("STUDENT", "INACTIVE"));
-    assertThrows(ResponseStatusException.class, () -> executor.stored(request, actor));
+    assertCoded(assertThrows(CodedException.class, () -> executor.stored(request, actor)),
+        "LLM_STUDENT_NOT_ACTIVE", HttpStatus.FORBIDDEN,
+        Map.of("courseId", course.toString(), "studentId", student.toString()));
     verify(log, never()).find("message");
+  }
+
+  @Test
+  void aNonUuidStudentOrCohortIsAFieldValidationError() {
+    var badStudent = new AgentMentionService.Request("message", course.toString(), "thread", "student", "nope", "q");
+    var badCohort = new AgentMentionService.Request("message", "nope", "thread", "student", student.toString(), "q");
+    var missingCohort = new AgentMentionService.Request("message", null, "thread", "student", student.toString(), "q");
+    assertEquals(List.of(Map.of("field", "student_id", "code", "VALIDATION_INVALID_FORMAT", "params", Map.of())),
+        assertCoded(assertThrows(CodedException.class, () -> executor.validateActor(badStudent, actor)),
+            "VALIDATION_ERROR", HttpStatus.BAD_REQUEST).errors());
+    assertEquals(List.of(Map.of("field", "cohort_id", "code", "VALIDATION_INVALID_FORMAT", "params", Map.of())),
+        assertCoded(assertThrows(CodedException.class, () -> executor.validateActor(badCohort, actor)),
+            "VALIDATION_ERROR", HttpStatus.BAD_REQUEST).errors());
+    assertCoded(assertThrows(CodedException.class, () -> executor.validateActor(missingCohort, actor)),
+        "VALIDATION_ERROR", HttpStatus.BAD_REQUEST);
   }
 
   @Test
@@ -136,6 +162,32 @@ class ProtectedMentionExecutorTest {
     doThrow(new IllegalStateException("synthetic")).when(gate).invoke(any(), any(), any(), any());
     assertThrows(IllegalStateException.class, () -> executor.execute(entry(), request, actor, Duration.ofSeconds(2), Optional::empty));
     verify(log).releaseProtected(any(), any());
+  }
+
+  // D7: el @agente tiene su propia key; si la generación saldrá con ella no se cotiza contra el saldo del alumno.
+  @Test
+  void theGenerationStageIsQuotedOnlyWhenNoTeacherKeyServesTheAgent() {
+    when(log.claimProtected(any(), any())).thenReturn(true);
+    when(gate.invoke(any(), any(), any(), any())).thenReturn(Optional.empty());
+    var captured = org.mockito.ArgumentCaptor.forClass(MultidomainBudgetGate.Plan.class);
+    var personalKeys = mock(ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyRouting.class);
+
+    executor.execute(entry(), request, actor, Duration.ofSeconds(2), Optional::empty);
+    verify(gate).invoke(any(), any(), captured.capture(), any());
+    assertEquals(List.of(ModelFunction.EMBEDDING, ModelFunction.TUTOR), captured.getValue().stages());
+
+    executor.setPersonalKeys(personalKeys);
+    executor.execute(entry(), request, actor, Duration.ofSeconds(2), Optional::empty);
+    org.mockito.Mockito.verify(gate, org.mockito.Mockito.times(2)).invoke(any(), any(), captured.capture(), any());
+    assertEquals(List.of(ModelFunction.EMBEDDING, ModelFunction.TUTOR), captured.getValue().stages());
+
+    when(personalKeys.resolve(org.mockito.ArgumentMatchers.eq(PersonalKeyUse.AGENT), any())).thenReturn(Optional.of(
+        new ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort.ModelCandidate(0,
+            new ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary(UUID.randomUUID(), "fake", "m", "1",
+                "ENABLED"), UUID.randomUUID())));
+    executor.execute(entry(), request, actor, Duration.ofSeconds(2), Optional::empty);
+    org.mockito.Mockito.verify(gate, org.mockito.Mockito.times(3)).invoke(any(), any(), captured.capture(), any());
+    assertEquals(List.of(ModelFunction.EMBEDDING), captured.getValue().stages());
   }
 
   private AgentMentionService.Request request(String text) {

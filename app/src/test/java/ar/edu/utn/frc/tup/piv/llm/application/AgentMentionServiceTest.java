@@ -256,6 +256,38 @@ class AgentMentionServiceTest {
   }
 
   // ─────────────────────────────────────────────────────────────
+  // Función propia del agente
+  // ─────────────────────────────────────────────────────────────
+
+  @Nested
+  @DisplayName("AGENT — función propia con herencia de Tutor")
+  class AgentModelOverride {
+
+    @Test
+    @DisplayName("Con override usa la función AGENT y no la del Tutor")
+    void withAnOverrideItInvokesTheAgentFunction() {
+      service.setAgentModelSelection(course -> ModelFunction.AGENT);
+      DocumentChunk chunk =
+          DocumentChunk.nuevo(UUID.randomUUID(), UUID.randomUUID(), "Apunte", 1, 1, "Un puntero.")
+              .conSimilitud(0.85);
+      when(ragQueryService.queryCohortContext(any(UUID.class), anyString(), anyInt()))
+          .thenReturn(List.of(chunk));
+      when(modelInvocationService.invokeWithActor(
+              eq(ModelFunction.AGENT), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
+          .thenReturn(new ModelInvocationResult("Respuesta con AGENT.", "tok", "model-v1"));
+
+      Optional<AgentMentionService.Response> result =
+          service.processMention(request("¿qué es un puntero?"), ACTOR);
+
+      assertThat(result).isPresent();
+      verify(modelInvocationService).invokeWithActor(
+          eq(ModelFunction.AGENT), anyString(), anyString(), any(), nullable(CallerIdentity.class));
+      verify(modelInvocationService, never()).invokeWithActor(
+          eq(ModelFunction.TUTOR), anyString(), anyString(), any(), nullable(CallerIdentity.class));
+    }
+  }
+
+  // ─────────────────────────────────────────────────────────────
   // Helper
   // ─────────────────────────────────────────────────────────────
 

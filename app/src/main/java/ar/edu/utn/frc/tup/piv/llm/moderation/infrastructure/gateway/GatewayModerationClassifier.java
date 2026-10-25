@@ -10,16 +10,20 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor.Ta
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationResult;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassifierInput;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationQuotaExhaustedException;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ProviderConfig;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationClassifierPort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.MeteredClassifier;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.MeteredClassifier.Metered;
 import java.time.Duration;
+import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.AssignedClassifier;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.ProviderCostScope;
 import java.util.Optional;
 
 /** Corre un clasificador de moderación dentro del AI Gateway (MOD-H08): el
@@ -67,23 +71,26 @@ public final class GatewayModerationClassifier implements ModerationClassifierPo
     int estimatedInput = GatewayUsageLog.estimateTokens(ClassifierInput.render(request));
     Spec<Metered> spec =
         new Spec<>(
-            new Target(function, providerKey(), model()),
+            new Target(function, providerKey(), model(), credentialId(), null),
             new Execution<>(
                 estimatedInput,
                 timeout,
                 new Callbacks<>(() -> meter(request), GatewayModerationClassifier::usageOf, m -> { })),
             failurePolicy(),
             attribution());
-    return executor.run(spec).result();
+    try {
+      return ProviderCostScope.with(null, () -> executor.run(spec).result());
+    } catch (BudgetExceededException noBudget) {
+      // Sin cuota no es un corte pasajero: IA fuera de servicio.
+      throw new ModerationQuotaExhaustedException(noBudget);
+    }
   }
 
   // Todo lo que clasifica es moderación: sin alcance (lotes del
   // corpus) no queda sin atribuir.
   private static AiCallAttribution attribution() {
     AiCallAttribution current = AiCallScope.current();
-    return current.domain() == AiCallDomain.UNATTRIBUTED
-        ? new AiCallAttribution(AiCallDomain.MODERATION, current.courseCohortId(), current.userId())
-        : current;
+    return new AiCallAttribution(AiCallDomain.MODERATION, current.courseCohortId(), current.userId());
   }
 
   /** No pensado para extensión.
@@ -105,6 +112,10 @@ public final class GatewayModerationClassifier implements ModerationClassifierPo
       return metered.classifyMetered(request);
     }
     return new Metered(delegate.classify(request), null);
+  }
+
+  private java.util.UUID credentialId() {
+    return delegate instanceof AssignedClassifier assigned ? assigned.target().credential().id() : null;
   }
 
   private String providerKey() {

@@ -20,7 +20,9 @@ import org.springframework.core.type.filter.AnnotationTypeFilter;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RestController;
+import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
+import org.yaml.snakeyaml.constructor.SafeConstructor;
 
 /**
  * H05 (ex-H08)·CA1/CA4: el contrato OpenAPI publicado describe únicamente operaciones que el
@@ -73,7 +75,9 @@ class OpenApiContractTest {
   private static Set<String> contractOperations() throws IOException {
     Map<String, Object> doc;
     try (InputStream in = Files.newInputStream(CONTRACT)) {
-      doc = new Yaml().load(in);
+      LoaderOptions options = new LoaderOptions();
+      options.setAllowDuplicateKeys(false);
+      doc = new Yaml(new SafeConstructor(options)).load(in);
     }
     String server =
         ((Map<String, Object>) ((java.util.List<?>) doc.get("servers")).get(0))
@@ -94,8 +98,8 @@ class OpenApiContractTest {
   private static Set<String> controllerOperations() {
     StandardEnvironment env = new StandardEnvironment();
     // Las rutas apagadas por flag (el pedido de generación, EP-11·H01, y el corrector de preguntas
-    // abiertas, LLM-EP12-H01) se cuentan como construidas: el contrato las describe aunque el flag
-    // esté apagado por defecto.
+    // abiertas, LLM-EP12-H01, el asistente del evaluador del tutor y la inferencia de prácticos) se
+    // cuentan como construidas: el contrato las describe aunque el flag esté apagado por defecto.
     env.getPropertySources()
         .addFirst(
             new MapPropertySource(
@@ -103,7 +107,9 @@ class OpenApiContractTest {
                 Map.of(
                     "app.api.private-path", "/api/llm",
                     "llm.generator.jobs.enabled", "true",
-                    "llm.open-answer.enabled", "true")));
+                    "llm.open-answer.enabled", "true",
+                    "llm.evaluation.detailed-prompt.enabled", "true",
+                    "llm.inference.practical.enabled", "true")));
     ClassPathScanningCandidateComponentProvider scanner =
         new ClassPathScanningCandidateComponentProvider(false);
     scanner.setEnvironment(env);

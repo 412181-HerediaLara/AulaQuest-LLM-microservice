@@ -1,9 +1,12 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.agent;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentMentionLogPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentMentionLogPort.Protection;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyRouting;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.LogicalInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.MultidomainBudgetGate;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.ProviderCostScope;
@@ -11,6 +14,7 @@ import ar.edu.utn.frc.tup.piv.llm.configuration.MultidomainBudgetSettings.Flow;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.StudentBudgetRejected;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -19,17 +23,19 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
-import org.springframework.http.HttpStatus;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Claim funcional con fencing; la autorización monetaria sigue en el ledger. */
 @Component
 public final class ProtectedMentionExecutor {
+  /** Detalle cuando el rol declarado no coincide con la membresía. */
+  private static final String ROLE_MISMATCH = "El rol no coincide con la membresía de la cohorte";
   /** Registro funcional existente. */
   private final AgentMentionLogPort log;
   /** Admisión monetaria existente. */
@@ -40,6 +46,8 @@ public final class ProtectedMentionExecutor {
   private final MentionReplay replay;
   /** Propietario del procesamiento síncrono, nunca heredado por workers. */
   private final ThreadLocal<Protection> owner = new ThreadLocal<>();
+  /** Key personal que un docente activó para el @agente del curso, o {@code null}. */
+  private PersonalKeyRouting personalKeys;
 
   /** @param logParam registro
    * @param gateParam admisión
@@ -63,6 +71,12 @@ public final class ProtectedMentionExecutor {
    * @return si exige identidad antes de excluir el saldo individual */
   public boolean controls(AgentMentionService.Request request) {
     return gate.enforces(Flow.AGENT_MENTION, request.cohortUuid());
+  }
+
+  /** @param personalKeysParam activaciones de la key personal por curso */
+  @Autowired(required = false)
+  void setPersonalKeys(PersonalKeyRouting personalKeysParam) {
+    this.personalKeys = personalKeysParam;
   }
 
   /** @param request mención
@@ -99,8 +113,13 @@ public final class ProtectedMentionExecutor {
     try {
       var attribution = new AiCallAttribution(AiCallDomain.AGENT, UUID.fromString(request.cohortId()), actor.delegatedUserId());
       return gate.invoke(Flow.AGENT_MENTION, LogicalInvocationRequest.agent(actor, attribution, request.messageId(), fingerprint),
-          new MultidomainBudgetGate.Plan(timeout, List.of(ModelFunction.EMBEDDING, ModelFunction.TUTOR)), body);
+          new MultidomainBudgetGate.Plan(timeout, stages(attribution)), body);
     } catch (StudentBudgetRejected failure) {
+      if (failure.code() == StudentBudgetRejected.Code.DEPENDENCY_UNAVAILABLE
+          || failure.code() == StudentBudgetRejected.Code.OPERATION_UNAVAILABLE) {
+        log.releaseProtected(request.messageId(), protection);
+        throw failure;
+      }
       var rejected = new AgentMentionLogPort.Entry(pending.mention(), "economic_rejected", null,
           List.of(), pending.requestId(), pending.traceparent());
       if (!log.recordProtected(rejected, new Protection(fingerprint, protection.token(), failure.code().name()))) {
@@ -117,6 +136,16 @@ public final class ProtectedMentionExecutor {
         owner.set(before);
       }
     }
+  }
+
+  // La generación que saldrá primero con la key de un docente no se cotiza contra
+  // el saldo del alumno; M1 vuelve a validar la key antes del despacho y, si cae
+  // al modelo del sistema, obtiene la capacidad adicional como en el tutor.
+  private List<ModelFunction> stages(AiCallAttribution attribution) {
+    boolean personalGeneration = personalKeys != null
+        && personalKeys.resolve(PersonalKeyUse.AGENT, attribution).isPresent();
+    return personalGeneration ? List.of(ModelFunction.EMBEDDING)
+        : List.of(ModelFunction.EMBEDDING, ModelFunction.TUTOR);
   }
 
   /** @param entry resultado funcional
@@ -139,22 +168,36 @@ public final class ProtectedMentionExecutor {
    * @param request mención
    * @param actor servicio ya autenticado */
   public void validateActor(AgentMentionService.Request request, CallerIdentity actor) {
-    UUID student;
-    UUID course;
-    try {
-      student = UUID.fromString(request.studentId());
-      course = UUID.fromString(request.cohortId());
-    } catch (IllegalArgumentException | NullPointerException invalid) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La admisión económica requiere UUID reales", invalid);
-    }
+    UUID student = uuid(request.studentId(), "student_id");
+    UUID course = uuid(request.cohortId(), "cohort_id");
     if (actor == null || actor.user() || !student.equals(actor.delegatedUserId())) {
-      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Identidad económica no verificable");
+      throw new CodedException(
+          CatalogCodes.LLM_DELEGATED_IDENTITY_INVALID, "Identidad económica no verificable");
     }
     var member = memberships.membership(course, student, actor);
-    boolean matches = "student".equalsIgnoreCase(request.senderRole()) ? member.isActiveStudent()
-        : "teacher".equalsIgnoreCase(request.senderRole()) && member.isActiveCourseTeacher();
-    if (!matches) {
-      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "El rol no coincide con la membresía de la cohorte");
+    boolean declaredStudent = "student".equalsIgnoreCase(request.senderRole());
+    if (declaredStudent && !member.isActiveStudent()) {
+      throw new CodedException(
+          CatalogCodes.LLM_STUDENT_NOT_ACTIVE,
+          ROLE_MISMATCH,
+          Map.of("courseId", course.toString(), "studentId", student.toString()));
+    }
+    if (!declaredStudent && !("teacher".equalsIgnoreCase(request.senderRole()) && member.isActiveCourseTeacher())) {
+      throw new CodedException(
+          CatalogCodes.LLM_COURSE_NOT_TEACHER, ROLE_MISMATCH, Map.of("courseId", course.toString()));
+    }
+  }
+
+  private static UUID uuid(String value, String field) {
+    try {
+      return UUID.fromString(value);
+    } catch (IllegalArgumentException | NullPointerException invalid) {
+      throw new CodedException(
+          CatalogCodes.VALIDATION_ERROR,
+          "La admisión económica requiere UUID reales",
+          Map.of(),
+          List.of(CatalogCodes.fieldError(field, CatalogCodes.VALIDATION_INVALID_FORMAT, Map.of())),
+          invalid);
     }
   }
 

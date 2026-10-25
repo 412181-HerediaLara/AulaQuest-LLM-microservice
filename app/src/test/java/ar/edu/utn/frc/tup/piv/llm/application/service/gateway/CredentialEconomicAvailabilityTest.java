@@ -136,6 +136,67 @@ class CredentialEconomicAvailabilityTest {
     verify(store, never()).reopen(any(), any(), any());
   }
 
+  // D5: la key personal de un docente se cuida aunque el interruptor de la plataforma esté apagado.
+  @Test
+  void aPersonalKeyIsGuardedEvenWithTheSwitchOffAndCountsFailuresAndSuccesses() {
+    var teacher = UUID.randomUUID();
+    var personal = personalCredential(teacher);
+    when(credentials.get(id)).thenReturn(Optional.of(personal));
+    var off = new CredentialEconomicAvailability(false, store, credentials, 2, 5, 20);
+    var key = new CredentialEconomicAvailabilityPort.Key(id, CredentialRevision.of(personal));
+
+    assertEquals("ok", off.execute(personal, () -> "ok"));
+    verify(store).recordSuccess(key);
+    assertThrows(ProviderException.class, () -> off.execute(personal, () -> { throw failure(false); }));
+    verify(store).recordFailure(key, new CredentialEconomicAvailabilityPort.FailurePolicy(2,
+        java.time.Duration.ofMinutes(5), java.time.Duration.ofMinutes(20)));
+    assertTrue(off.permitsPersonal(id));
+    when(store.suspension(any())).thenReturn(Optional.of(UUID.randomUUID()));
+    assertFalse(off.permitsPersonal(id));
+    var calls = new AtomicInteger();
+    assertThrows(ProviderException.class, () -> off.execute(personal, calls::incrementAndGet));
+    assertEquals(0, calls.get());
+  }
+
+  @Test
+  void aPlatformKeyNeverCountsFailuresAndAnEconomicFailureOfAPersonalKeyIsAQuotaSuspensionNotACount() {
+    assertThrows(ProviderException.class, () -> availability.execute(credential, () -> { throw failure(false); }));
+    verify(store, never()).recordFailure(any(), any());
+    assertEquals("ok", availability.execute(credential, () -> "ok"));
+    verify(store, never()).recordSuccess(any());
+
+    var personal = personalCredential(UUID.randomUUID());
+    when(credentials.get(id)).thenReturn(Optional.of(personal));
+    assertThrows(ProviderException.class, () -> availability.execute(personal, () -> { throw failure(true); }));
+    verify(store).suspend(new CredentialEconomicAvailabilityPort.Key(id, CredentialRevision.of(personal)));
+    verify(store, never()).recordFailure(any(), any());
+  }
+
+  @Test
+  void theProbeOfAPersonalKeyResetsItsFailureCountAndTheSuspensionIsReportedOnlyForPersonalKeys() {
+    var personal = personalCredential(UUID.randomUUID());
+    when(credentials.get(id)).thenReturn(Optional.of(personal));
+    var key = new CredentialEconomicAvailabilityPort.Key(id, CredentialRevision.of(personal));
+    var until = Instant.parse("2026-10-24T15:00:00Z");
+    var suspension = new CredentialEconomicAvailabilityPort.Suspension(UUID.randomUUID(), "REPEATED_FAILURES",
+        Instant.parse("2026-10-24T14:50:00Z"), until);
+    when(store.current(key)).thenReturn(Optional.of(suspension));
+    var off = new CredentialEconomicAvailability(false, store, credentials);
+
+    assertEquals("probe", off.administrativeProbe(personal, actor, () -> "probe"));
+    verify(store).recordSuccess(key);
+    assertEquals(Optional.of(suspension), off.suspensionOf(id));
+    when(credentials.get(id)).thenReturn(Optional.of(credential));
+    assertEquals(Optional.empty(), off.suspensionOf(id));
+  }
+
+  private ProviderCredentialPort.Credential personalCredential(UUID owner) {
+    return new ProviderCredentialPort.Credential(new ProviderCredentialPort.CredentialIdentity(id, "openai-compatible", "synthetic"),
+        new ProviderCredentialPort.CredentialSecrets(null, null, "mask", "synthetic/path", 1),
+        new ProviderCredentialPort.CredentialStatus(Map.of("baseUrl", "https://example.invalid"), "ACTIVE", Instant.EPOCH,
+            null, null, owner));
+  }
+
   private ProviderCredentialPort.Credential credential(UUID credentialId, int version) {
     return new ProviderCredentialPort.Credential(new ProviderCredentialPort.CredentialIdentity(credentialId, "openai-compatible", "synthetic"),
         new ProviderCredentialPort.CredentialSecrets(null, null, "mask", "synthetic/path", version),

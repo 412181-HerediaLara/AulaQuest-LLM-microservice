@@ -37,6 +37,18 @@ La seguridad y gobierno del contenido de skills (auditoría, confianza cero, pub
 reglas de sanitización) vive en
 [04 — Seguridad y gobierno de skills](../../04-seguridad-datos-y-cumplimiento/04-seguridad-y-gobierno-de-skills.md).
 
+## Prompt detallado y golden set asistido
+
+14. [Prompt detallado y golden set asistido](14-prompt-detallado-y-golden-set-asistido.md) — el docente recibe un
+   prompt detallado y casos con notas sugeridas por la IA (en DRAFT), y aprueba el prompt por versión de rúbrica.
+
+## Certificación de capacidades de deployment
+
+[`15-certificacion-de-capacidades-de-deployment.md`](15-certificacion-de-capacidades-de-deployment.md) —
+implementado (2026-10-22). Explica de dónde sale la ventana de contexto certificada que exige la
+calibración por draft, el snapshot en `llm.model_deployments.capabilities`, el worker de
+reconciliación y los `409` accionables cuando un proveedor no publica el dato.
+
 ## Plan de calibración real y activación (PAR14)
 
 [`plan-calibracion-real-y-activacion-par14.md`](plan-calibracion-real-y-activacion-par14.md) —

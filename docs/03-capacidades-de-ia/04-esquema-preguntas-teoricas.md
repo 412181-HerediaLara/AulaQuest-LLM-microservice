@@ -14,6 +14,11 @@ pregunta. La dificultad no la pide el modelo: la fija el plan del parcial.
 | `TRUE_FALSE` | `correctAnswer` (booleano) | sin opciones |
 | `SHORT_ANSWER` | `correctAnswer` (texto) | una sola palabra, sin espacios |
 | `OPEN_ANSWER` | `expectedAnswer` | respuesta guía; la corrige el docente |
+| `MATCHING` | `pairs` (lista de `{left, right}`) | entre 2 y 8 pares; los elementos de cada lado, distintos entre sí |
+| `ORDERING` | `orderedItems` | entre 3 y 8 elementos distintos, en el orden correcto |
+| `MISSING_WORD` | `text`, `gaps` (lista de `{options, correctIndex}`) | `text` con los mismos límites que el enunciado; entre 1 y 5 huecos; un `___` en `text` por hueco; entre 2 y N opciones distintas por hueco y un índice existente |
+| `NUMERIC` | `expectedValue`, `tolerance` (números JSON) | `tolerance` mayor o igual a 0; `expectedValue` tiene que aparecer en el fragmento (ver respaldo) |
+| `CLOZE` | `text`, `blanks` (lista de `{type, ...}`) | `text` con los mismos límites que el enunciado; entre 2 y 5 huecos; un `___` en `text` por hueco; cada hueco es `MULTIPLE_CHOICE` (`options`, `correctOptionIndex`), `SHORT_ANSWER` (`correctAnswer`) o `NUMERIC` (`expectedValue`, `tolerance`) y cumple las reglas de ese tipo; el modelo no propone `points`: si lo manda se ignora y cada hueco vale 1 (solo la edición del docente lo cambia, con un número mayor que 0) |
 
 Todos llevan `type` (debe coincidir con el lugar del plan) y `statement` (enunciado).
 
@@ -22,7 +27,18 @@ Todos llevan `type` (debe coincidir con el lugar del plan) y `statement` (enunci
 {"type":"TRUE_FALSE","statement":"Un índice hash ordena las claves.","correctAnswer":false}
 {"type":"SHORT_ANSWER","statement":"¿Cómo se llama el proceso de ...?","correctAnswer":"normalización"}
 {"type":"OPEN_ANSWER","statement":"Explique ...","expectedAnswer":"Debe mencionar ..."}
+{"type":"MATCHING","statement":"Uní cada estructura con su política.","pairs":[{"left":"Pila","right":"LIFO"},{"left":"Cola","right":"FIFO"}]}
+{"type":"ORDERING","statement":"Ordená los pasos.","orderedItems":["Calcular el hash","Ubicar la posición","Agregar la clave"]}
+{"type":"MISSING_WORD","statement":"Completá.","text":"Una pila apila y ___.","gaps":[{"options":["desapila","encola"],"correctIndex":0}]}
+{"type":"NUMERIC","statement":"¿Qué puerto usa HTTPS?","expectedValue":443,"tolerance":0}
+{"type":"CLOZE","statement":"Completá.","text":"Se ___ al superar ___.","blanks":[{"type":"SHORT_ANSWER","correctAnswer":"redimensiona"},{"type":"NUMERIC","expectedValue":0.75,"tolerance":0}]}
 ```
+
+Los tres últimos tipos se sumaron el 2026-10-22 ([registro](../registro/2026-10-22-generador-tipos-emparejar-ordenar-completar.md)). En el borrador viajan en snake_case (`pairs`, `ordered_items`, `text`, `gaps` con `correct_index`), con la misma forma que el banco de Tema 04. El prompt para el modelo pide entre 3 y 6 pares o elementos y entre 1 y 3 huecos; la validación acepta un margen mayor.
+
+`NUMERIC` y `CLOZE` se sumaron después ([registro](../registro/2026-10-22-generador-tipos-numerica-cloze.md), instrucciones `generator-theory-v3`). En el borrador viajan como `expected_value` y `tolerance` y como `text` y `blanks`; cada hueco lleva `type`, `points` y los campos de su tipo con los mismos nombres que la pregunta (`options` y `correct_option_index`, `expected_answer`, o `expected_value` y `tolerance`). El modelo no propone puntaje: cada hueco vale 1 y el docente lo edita. El prompt pide entre 2 y 3 huecos; la validación acepta hasta 5.
+
+**Respaldo en el fragmento (`AnswerGrounding`):** además de la palabra de `SHORT_ANSWER`, el valor de `NUMERIC` tiene que aparecer en el fragmento. Se compara por valor y admite coma o punto decimal: 0.75 queda respaldado por "0,75" y 8 por "8,0", pero no por "8,5", "443" ni "IPv8". En `CLOZE` se revisan los huecos de palabra y numéricos, y el error indica el número de hueco. La edición del docente no pasa por este control.
 
 Un cerco de código (```` ```json ````) alrededor del objeto se tolera y se descarta.
 
@@ -138,10 +154,11 @@ de sistema (`domain/rag/PromptLeakCheck.leaks`), no cumple el esquema (`Question
 respaldada (`AnswerGrounding`). Pasado el tope, la pregunta queda fallida con sus motivos y el resto del
 borrador sigue.
 
-## Tipos posibles a futuro (no implementados)
+## Tipos de pregunta: implementados y posibles
 
-Lista de tipos de pregunta que pidió el equipo (la misma que ofrece Moodle). **No se implementa ninguno
-por ahora**: la primera versión queda en los cuatro tipos de arriba, decididos el 01/10/2026.
+Lista de tipos de pregunta que pidió el equipo (la misma que ofrece Moodle). La primera versión quedó en
+cuatro tipos, decididos el 01/10/2026; el 2026-10-22 se sumaron emparejar, ordenar y completar huecos, y el
+2026-10-22 también numérica y Cloze.
 
 | Tipo | Estado | Nota |
 |---|---|---|
@@ -149,13 +166,14 @@ por ahora**: la primera versión queda en los cuatro tipos de arriba, decididos 
 | Verdadero/Falso | implementado | `TRUE_FALSE` |
 | Respuesta corta | parcial | `SHORT_ANSWER` solo acepta una palabra, sin espacios |
 | Respuesta abierta | implementado | `OPEN_ANSWER`, la corrige el docente |
-| Emparejamiento | pendiente | se puede generar desde un fragmento |
-| Poner en orden | pendiente | se puede generar desde un fragmento |
-| Elige la palabra perdida | pendiente | se puede generar desde un fragmento |
-| Numérica | pendiente | se puede generar desde un fragmento |
-| Respuestas anidadas (Cloze) | pendiente | se puede generar desde un fragmento |
+| Emparejamiento | implementado | `MATCHING` |
+| Poner en orden | implementado | `ORDERING` |
+| Elige la palabra perdida | implementado | `MISSING_WORD` |
+| Numérica | implementado | `NUMERIC`; el valor tiene que aparecer en el fragmento y el margen lo propone el modelo (editable). Con material sin números la pregunta queda fallida |
+| Respuestas anidadas (Cloze) | implementado | `CLOZE`; huecos de opción múltiple, palabra o numérica, con 1 punto cada uno (editable) |
 | Calculada, calculada opción múltiple, calculada simple | descartado por ahora | usan variables con comodines y fórmulas: no salen de un fragmento y obligan a cambiar la regla de la fuente |
-| Emparejamiento aleatorio | descartado por ahora | arma el ejercicio sacando preguntas cortas de un banco: no es un tipo que se genere |
+| Emparejamiento aleatorio | descartado | el banco de Tema 04 no permite crearlo con `POST /items`: se arma con preguntas `SHORT_ANSWER` del banco |
+| Arrastrar y soltar (marcadores o imagen) | descartado | necesita una imagen y coordenadas; el generador trabaja con texto |
 
 Sumar uno de los pendientes sigue el procedimiento de "Pregunta ya armada": un valor en `QuestionType`,
 una variante en `QuestionAnswer`, su lectura y validación, y una versión nueva del prompt. Además

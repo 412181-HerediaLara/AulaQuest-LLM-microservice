@@ -6,13 +6,17 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository.CourseSkillView;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository.EvaluatorSkill;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillMarkdownSanitizer;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -22,6 +26,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 
@@ -258,7 +263,12 @@ class EvaluatorSkillRepositoryTest {
     verify(jdbc).update(contains("evaluator_skill_version_favorites"), eq(userId), eq("k1"), eq(2));
 
     repository.removeFavorite(userId, "k1");
-    verify(jdbc).update(anyString(), eq(userId), eq("k1"));
+    // La FK del historial es ON DELETE RESTRICT (V104): primero se borra el historial.
+    InOrder removal = inOrder(jdbc);
+    removal.verify(jdbc).update(contains("evaluator_skill_favorite_visibility_history"),
+        eq(userId), eq("k1"));
+    removal.verify(jdbc).update(startsWith("delete from llm.evaluator_skill_version_favorites"),
+        eq(userId), eq("k1"));
 
     when(jdbc.queryForObject(anyString(), eq(Integer.class), eq(userId), eq("k1"))).thenReturn(1);
     assertThat(repository.isFavorite(userId, "k1")).isTrue();
@@ -383,9 +393,12 @@ class EvaluatorSkillRepositoryTest {
     assertThat(clone.name()).isEqualTo("Orig (Copia)");
 
     when(jdbc.query(anyString(), any(RowMapper.class), eq("missing"))).thenReturn(List.of());
-    org.junit.jupiter.api.Assertions.assertThrows(
-        IllegalArgumentException.class,
-        () -> repository.cloneSkill("missing", "clone-key", "name", authorId));
+    assertThatThrownBy(() -> repository.cloneSkill("missing", "clone-key", "name", authorId))
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            e ->
+                assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value())
+                    .isEqualTo("LLM_SKILL_ORIGIN_NOT_FOUND:422"));
   }
 
   @Test
@@ -400,8 +413,44 @@ class EvaluatorSkillRepositoryTest {
     // D-120: sólo se clonan skills públicas; clonar una privada filtraría su
     // contenido a quien no es su autor.
     assertThatThrownBy(() -> repository.cloneSkill("orig", "copy", "n", UUID.randomUUID()))
-        .isInstanceOf(IllegalArgumentException.class)
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value()).isEqualTo("LLM_SKILL_SOURCE_NOT_PUBLIC:422"))
         .hasMessageContaining("públicas");
+  }
+
+  @Test
+  void cloneSkill_codesTheLegacyFailuresWithTheirParams() {
+    UUID authorId = UUID.randomUUID();
+    EvaluatorSkill privateOrigin =
+        new EvaluatorSkill(
+            "orig", "Orig", "D", "PROMPT", "inst", true, authorId, 1, "PRIVATE", "AVAILABLE",
+            null, "", 0, null, null, false);
+    when(jdbc.query(anyString(), any(RowMapper.class), eq("orig"))).thenReturn(List.of(privateOrigin));
+
+    assertThatThrownBy(() -> repository.cloneSkill("orig", "copy", "n", authorId))
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            e ->
+                assertThat(e.params())
+                    .containsEntry("originKey", "orig")
+                    .containsEntry("visibility", "PRIVATE"));
+  }
+
+  @Test
+  void cloneSkill_reportsAMissingSourceVersionAsConflict() {
+    EvaluatorSkill origin = new EvaluatorSkill("orig", "Orig", "D", "PROMPT", "inst", true);
+    when(jdbc.query(anyString(), any(RowMapper.class), eq("orig"))).thenReturn(List.of(origin));
+    when(jdbc.query(contains("select v.skill_version_id"), any(RowMapper.class), eq("orig")))
+        .thenReturn(List.of());
+
+    assertThatThrownBy(() -> repository.cloneSkill("orig", "copy", "n", UUID.randomUUID()))
+        .hasMessage("SKILL_SOURCE_VERSION_NOT_FOUND")
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            e -> {
+              assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value())
+                  .isEqualTo("SKILL_VERSION_NOT_FOUND:409");
+              assertThat(e.params()).containsEntry("skillKey", "orig");
+            });
   }
 
   @Test
@@ -427,7 +476,7 @@ class EvaluatorSkillRepositoryTest {
     // saveSkill() hace upsert: sin esta comprobación, clonar sobre una clave
     // existente sobrescribía la skill de otro autor en lugar de fallar.
     assertThatThrownBy(() -> repository.cloneSkill("orig", "taken", "n", authorId))
-        .isInstanceOf(IllegalArgumentException.class)
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value()).isEqualTo("LLM_SKILL_TARGET_ALREADY_EXISTS:422"))
         .hasMessageContaining("ya está en uso");
 
     verify(jdbc, never()).update(anyString(), eq("taken"), any(), any(), any(), any(), any(), any(), any(),

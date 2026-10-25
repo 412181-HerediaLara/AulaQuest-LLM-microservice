@@ -37,12 +37,12 @@ final class MaterialPlacementReader {
     if (node == null || node.isNull()) {
       return null;
     }
-    String text = node.asText();
-    if (isUuid(text)) {
-      return UUID.fromString(text);
+    try {
+      return UUID.fromString(node.asText());
+    } catch (IllegalArgumentException notUuid) {
+      LOG.debug("Campo {} no es un UUID válido", field);
+      return null;
     }
-    LOG.debug("Campo {} no es un UUID válido", field);
-    return null;
   }
 
   private static Integer unitOrderOrNull(JsonNode payload) {
@@ -61,17 +61,5 @@ final class MaterialPlacementReader {
     }
     LOG.debug("Campo unit_order no es un entero >= 0 válido");
     return null;
-  }
-
-  private static boolean isUuid(String value) {
-    if (value == null || value.isBlank()) {
-      return false;
-    }
-    try {
-      UUID.fromString(value);
-      return true;
-    } catch (IllegalArgumentException notUuid) {
-      return false;
-    }
   }
 }

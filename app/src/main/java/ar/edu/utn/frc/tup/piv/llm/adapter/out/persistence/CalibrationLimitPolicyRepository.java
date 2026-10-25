@@ -1,8 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationLimitPolicyPort;
 import java.sql.Timestamp;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -59,12 +62,19 @@ public class CalibrationLimitPolicyRepository implements CalibrationLimitPolicyP
       Timestamp oldStart = jdbc.queryForObject("select effective_from from llm.calibration_policies"
           + " where policy_id = ?", Timestamp.class, current.getFirst());
       if (oldStart != null && !effectiveFrom.isAfter(oldStart.toInstant())) {
-        throw new IllegalArgumentException("New calibration policy must start after current version");
+        throw new CodedException(
+            CatalogCodes.LLM_CALIBRATION_POLICY_START_INVALID,
+            "New calibration policy must start after current version",
+            Map.of(
+                "effectiveFrom", effectiveFrom.toString(),
+                "currentEffectiveFrom", oldStart.toInstant().toString()));
       }
       int closed = jdbc.update("update llm.calibration_policies set effective_to = ?"
           + " where policy_id = ? and effective_to is null", Timestamp.from(effectiveFrom), current.getFirst());
       if (closed != ONE_CLOSED_POLICY) {
-        throw new IllegalStateException("CALIBRATION_POLICY_VERSION_CONFLICT");
+        throw CatalogCodes.calibrationConflict(
+            CatalogCodes.CALIBRATION_POLICY_VERSION_CONFLICT,
+            Map.of("policyId", current.getFirst()));
       }
     }
     UUID id = policy.policyId();

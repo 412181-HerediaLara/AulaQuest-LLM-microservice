@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelResponseSchema;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.TruncatedModelResponseException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
@@ -90,7 +91,9 @@ public class FallbackInvocationExecutor {
    * @param function función invocada
    * @return si el gateway puede reintentar la llamada */
   public static boolean retries(ModelFunction function) {
-    return function != ModelFunction.TUTOR && function != ModelFunction.MODERATOR;
+    return function != ModelFunction.TUTOR
+        && function != ModelFunction.MODERATOR
+        && function != ModelFunction.AUTHORING;
   }
 
   /** @param input datos de la invocación
@@ -206,7 +209,10 @@ public class FallbackInvocationExecutor {
                               ? result.outputTokens()
                               : GatewayUsageLog.estimateTokens(result.text())
                         },
-                    result -> callSchema.validate(function, result.text()))),
+                    result -> {
+                      TruncatedModelResponseException.rejectTruncatedEvaluator(function, result);
+                      callSchema.validate(function, result.text());
+                    })),
             new GatewayExecutor.FailurePolicy(
                 "El adaptador de "
                     + function.name().toLowerCase(Locale.ROOT)
@@ -230,6 +236,7 @@ public class FallbackInvocationExecutor {
         ? result
         : new ModelInvocationResult(text, result.provider(), result.model(), result.inputTokens(),
             result.outputTokens(), result.deploymentId(), result.profileHash(),
-            result.profileSnapshotId(), result.systemPrompt(), result.userPrompt(), result.invocationId());
+            result.profileSnapshotId(), result.systemPrompt(), result.userPrompt(), result.invocationId(),
+            result.completion());
   }
 }

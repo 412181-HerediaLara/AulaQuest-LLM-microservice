@@ -1,5 +1,9 @@
 # EP-02 · AI Gateway, modelos y resiliencia — estado
 
+El cierre de robustez posterior a Créditos #286 se documenta en
+[recorridos F01–F29](robustez-flujos-gateway.md), con causas raíz, escenarios y lectura de
+resultados reales. No confundir los gates históricos de abajo con el HEAD del incremento.
+
 Preparación de integración Back Office sobre develop `e66a29a57` (#220 y #218 mergeadas):
 [matriz de endpoints, fixtures y guía E2E](../../../contracts/equipos/tema-12-consumo-ia-pantallas.md#9-matriz-operativa-verificada--base-e66a29a57-2026-10-18).
 No cambia permisos S1, DTO C1, políticas comerciales ni esquema. El E2E con Gateway/FE real

@@ -84,6 +84,15 @@ llm:
       enabled: ${LLM_CALIBRATIONS_PROMOTE_EVALUATOR_ENABLED:false}
   providers:
     allow-private-endpoints: ${LLM_PROVIDERS_ALLOW_PRIVATE_ENDPOINTS:false}
+    gemini:
+      # Modelos de chat que el adapter Gemini descubre y permite registrar. Sin lista
+      # mantiene el único modelo evaluado; separados por coma, sin el prefijo "models/".
+      # Para usar Gemini como EVALUATOR o PRACTICAL_GRADER, sumar acá el modelo que
+      # se le asigne a esa función (ej. "gemini-3.5-flash-lite,<modelo-evaluador>").
+      # EVALUATOR y PRACTICAL_GRADER piden JSON (responseMimeType); en modelos con razonamiento,
+      # thoughtsTokenCount se factura como salida y consume LLM_EVALUATION_MAX_OUTPUT_TOKENS:
+      # si no alcanza, Gemini corta con MAX_TOKENS y el intento se difiere como truncado.
+      allowed-models: ${LLM_PROVIDERS_GEMINI_ALLOWED_MODELS:gemini-3.5-flash-lite}
     # "Probar conexión" por usuario y por minuto (HU 10087); 0 lo apaga.
     connection-test:
       max-per-minute: ${LLM_PROVIDERS_CONNECTION_TEST_MAX_PER_MINUTE:10}
@@ -92,6 +101,26 @@ llm:
     # con ":free", solo la gratuita. Vacío ofrece el catálogo entero del proveedor.
     discovery:
       allowed-models: ${LLM_PROVIDERS_DISCOVERY_ALLOWED_MODELS:}
+    # Worker que certifica la ventana de contexto de cada deployment desde el catálogo /models del
+    # proveedor (calibración por draft). Sin snapshot certificado, el POST de calibración responde
+    # 409 accionable. El proveedor es la fuente de verdad: no hay límites hardcodeados.
+    capability-refresh:
+      enabled: ${LLM_PROVIDER_CAPABILITY_REFRESH_ENABLED:true}
+      initial-delay-ms: ${LLM_PROVIDER_CAPABILITY_REFRESH_INITIAL_DELAY_MS:30000}
+      interval-ms: ${LLM_PROVIDER_CAPABILITY_REFRESH_INTERVAL_MS:300000}
+      batch-size: ${LLM_PROVIDER_CAPABILITY_REFRESH_BATCH_SIZE:5}
+      failure-backoff-ms: ${LLM_PROVIDER_CAPABILITY_REFRESH_FAILURE_BACKOFF_MS:1800000}
+      # Un snapshot más viejo que esto se vuelve a certificar: un alias del proveedor puede cambiar su
+      # ventana de contexto y el límite no debe quedar desactualizado.
+      refresh-after-ms: ${LLM_PROVIDER_CAPABILITY_REFRESH_REFRESH_AFTER_MS:86400000}
+  # Key personal del docente (ADR-027/ADR-029): generador de teóricos (uno por docente) y tutor,
+  # clasificador, autoría y corrección de prácticos, corrección de abiertas, @agente y evaluador
+  # (uno por curso, el último reemplaza al anterior).
+  personal-keys:
+    # Al arrancar, pasa a la key del sistema las asignaciones de curso que apuntan a una key personal.
+    # Es idempotente; false la apaga.
+    cleanup-overrides:
+      enabled: ${LLM_PERSONAL_KEYS_CLEANUP_ENABLED:true}
   # Red de seguridad por curso: corta antes del proveedor si el curso no usa IA.
   course-ai:
     enforce: ${LLM_COURSE_AI_ENFORCE:true}
@@ -143,6 +172,10 @@ llm:
     # Vacío por defecto: no se registra el bean y todo queda como hoy.
     material:
       source: ${LLM_GENERATOR_MATERIAL_SOURCE:}
+      # EP-11: descarta portada, índice y páginas de bajo contenido cuando hay
+      # suficiente material informativo. Si no alcanza, se usan igual.
+      cover-filter-enabled: ${LLM_GENERATOR_MATERIAL_COVER_FILTER_ENABLED:true}
+      min-informative-words: ${LLM_GENERATOR_MATERIAL_MIN_INFORMATIVE_WORDS:25}
     # EP-11·H01: pedido de generación y trabajo diferido. Apagado por defecto: sin el generador real
     # un pedido quedaría pendiente para siempre. Encendido exige un bean GeneratorMaterialPort.
     jobs:
@@ -160,7 +193,25 @@ llm:
       max-running: ${LLM_GENERATOR_JOBS_MAX_RUNNING:10m}
       poll-delay-ms: ${LLM_GENERATOR_JOBS_POLL_DELAY_MS:2000}
       simulated-delay: ${LLM_GENERATOR_JOBS_SIMULATED_DELAY:0s}
+  # Practical challenge authoring copilot: durable queue, per-cohort concurrency,
+  # operation timeout and job retries (three total attempts).
+  authoring:
+    # ChangeSets carry complete files: the 512 default would truncate real sources.
+    max-output-tokens: ${LLM_AUTHORING_MAX_OUTPUT_TOKENS:8192}
+    max-concurrent-jobs-per-cohort: ${LLM_AUTHORING_MAX_CONCURRENT_JOBS_PER_COHORT:3}
+    operation-timeout: ${LLM_AUTHORING_OPERATION_TIMEOUT:PT2M}
+    max-retries: ${LLM_AUTHORING_MAX_RETRIES:3}
+    retry-backoff-base: ${LLM_AUTHORING_RETRY_BACKOFF_BASE:PT1S}
+    retry-backoff-max: ${LLM_AUTHORING_RETRY_BACKOFF_MAX:PT30S}
+    retry-jitter: ${LLM_AUTHORING_RETRY_JITTER:true}
   gateway:
+    # Corte automático de la key personal de un docente (D5, ADR-029): N fallas seguidas la suspenden
+    # un rato, duplicando la espera hasta el máximo. Aplica siempre a las keys personales; el
+    # interruptor de economía gobierna solo a las de la plataforma.
+    personal-keys:
+      failure-threshold: ${LLM_GATEWAY_PERSONAL_KEYS_FAILURE_THRESHOLD:3}
+      suspension-minutes: ${LLM_GATEWAY_PERSONAL_KEYS_SUSPENSION_MINUTES:10}
+      suspension-max-minutes: ${LLM_GATEWAY_PERSONAL_KEYS_SUSPENSION_MAX_MINUTES:60}
     # Presupuesto financiero: todo apagado por defecto. Bindings de precios en configuración
     # externa autorizada; nunca se precargan tarifas, UUID de alumnos ni aperturas productivas.
     economy:
@@ -171,7 +222,7 @@ llm:
       recovery-enabled: ${LLM_GATEWAY_ECONOMY_RECOVERY_ENABLED:false}
       credential-availability-enabled: ${LLM_GATEWAY_ECONOMY_CREDENTIAL_AVAILABILITY_ENABLED:false}
       multidomain:
-        # RAG_CHAT requiere además coordinación del guard HTTP con #230.
+        # RAG_CHAT exige M2M delegado, membresía y activación operativa explícita.
         flows: ${LLM_GATEWAY_ECONOMY_MULTIDOMAIN_FLOWS:}
       individual:
         mode: ${LLM_GATEWAY_ECONOMY_INDIVIDUAL_MODE:OFF}
@@ -208,6 +259,11 @@ llm:
         open-answer-grader:
           max-calls: ${LLM_GATEWAY_BUDGET_OPEN_ANSWER_GRADER_MAX_CALLS:6000}
           max-cost-usd: ${LLM_GATEWAY_BUDGET_OPEN_ANSWER_GRADER_MAX_COST_USD:5}
+        # Agente con función propia (AGENT). Mientras hereda del Tutor usa el
+        # presupuesto del Tutor; este límite solo aplica cuando tiene override.
+        agent:
+          max-calls: ${LLM_GATEWAY_BUDGET_AGENT_MAX_CALLS:2000}
+          max-cost-usd: ${LLM_GATEWAY_BUDGET_AGENT_MAX_COST_USD:5}
     # Servicio confiable de la API administrativa (rúbricas, golden sets, calibración, credenciales,
     # modelos): Back Office (Tema 12). El generador y el resto de los dominios tienen el suyo.
     trusted-service: backoffice-service
@@ -242,6 +298,12 @@ llm:
         # ejemplo qwen): el precio por modelo y por tipo de token queda para #5013.
         # Ver ep-05/medicion-modelo-real.md.
         openai-compatible: 0.0006
+        # Gemini: el precio de salida de gemini-3.5-flash-lite (USD 2.50/M, razonamiento incluido;
+        # ai.google.dev/gemini-api/docs/pricing al 2026-10-24), aplicado a entrada y salida. Es
+        # cota conservadora SOLO para ese modelo: si se habilita otro más caro (en
+        # LLM_PROVIDERS_GEMINI_ALLOWED_MODELS), pisar LLM_GATEWAY_PRICING_USDPER1KTOKENS_GEMINI con
+        # su precio de salida, o el presupuesto diario frena tarde. Sin tarifa se cobraba 0.
+        gemini: ${LLM_GATEWAY_PRICING_USDPER1KTOKENS_GEMINI:0.0025}
         # MOD-H08: moderación social. Claves propias del gateway (no las del tutor), así que cada
         # breaker y cada costo son independientes. Groq: cota conservadora, la misma tarifa de salida
         # que arriba. 0.0 en OpenAI es deliberado (se asume gratuita la API de moderaciones; verificar contra su facturación).
@@ -280,8 +342,8 @@ llm:
     trusted-service: ${LLM_REQUIRED_RESOURCES_TRUSTED_SERVICE:course-service}
   evaluation:
     # Evaluación de intentos cerrados (ATTEMPT_CLOSED → SCORE_*, ambos en llm.events).
-    # Rúbrica por defecto: la plantilla institucional sembrada (V14). Solo se usa con
-    # rubric-from-calibration.enabled=false; encendido, la rúbrica sale de la calibración vigente.
+    # Rúbrica por defecto: la plantilla institucional sembrada (V14). Con
+    # rubric-from-calibration.enabled=false siempre; encendido, solo si no hay calibración vigente.
     rubric-version-id: ${LLM_EVALUATION_RUBRIC_VERSION_ID:10000000-0000-0000-0000-000000000002}
     timeout-ms: ${LLM_EVALUATION_TIMEOUT_MS:8000}
     retry-after-minutes: ${LLM_EVALUATION_RETRY_AFTER_MINUTES:30}
@@ -317,14 +379,22 @@ llm:
       # Una fila RUNNING más vieja que esto se considera abandonada (el proceso murió a mitad del
       # reintento) y vuelve a la cola. Debe superar con holgura el timeout del modelo (8 s).
       lease-minutes: ${LLM_EVALUATION_DEFERRED_RETRY_LEASE_MINUTES:10}
+    # Un curso con intentos esperando el dato de Cursos que pasa a sin IA se cierra (y su
+    # transcripción se purga, sin vuelta atrás) solo si sigue sin IA al menos este tiempo.
+    no-ai-confirmation-minutes: ${LLM_EVALUATION_NO_AI_CONFIRMATION_MINUTES:10}
     # US #368: evaluar con rúbricas modulares de N dimensiones. Apagado hasta que Tema 05 acepte
     # `dimensions` como mapa libre; mientras tanto una rúbrica modular se difiere (RUBRIC_UNAVAILABLE)
     # y SCORE_CALCULATED sigue saliendo con las 5 claves institucionales.
     modular-rubrics:
       enabled: ${LLM_EVALUATION_MODULAR_RUBRICS_ENABLED:false}
-    # La rúbrica sale de la calibración vigente (del desafío o, si no hay, del curso) y no de
-    # rubric-version-id. Sin calibración no hay rúbrica por defecto: el intento se difiere
-    # (RUBRIC_UNAVAILABLE) y deferred-retry lo retoma. Apagado: se usa rubric-version-id.
+    # Asistente del evaluador del tutor: prompt detallado a partir del prompt del docente y la
+    # rúbrica 1..N, y golden set asistido con notas sugeridas por la IA. Apagado: sin rutas ni worker.
+    detailed-prompt:
+      enabled: ${LLM_EVALUATION_DETAILED_PROMPT_ENABLED:false}
+      poll-delay-ms: ${LLM_EVALUATION_DETAILED_PROMPT_POLL_DELAY_MS:2000}
+    # La rúbrica sale de la calibración vigente (del desafío o, si no hay, del curso): la del
+    # docente se usa solo si la calibró. Sin calibración, o si la calibrada es modular con
+    # modular-rubrics apagado, se usa rubric-version-id (la institucional). Apagado: siempre esa.
     rubric-from-calibration:
       enabled: ${LLM_EVALUATION_RUBRIC_FROM_CALIBRATION_ENABLED:false}
     # US #4993: una justificación que reproduce al menos esta cantidad de caracteres seguidos de un
@@ -340,16 +410,60 @@ llm:
       enabled: ${LLM_EVALUATION_SKILLS_ENABLED:false}
       max-chars-per-skill: ${LLM_EVALUATION_SKILLS_MAX_CHARS_PER_SKILL:500}
       max-total-chars: ${LLM_EVALUATION_SKILLS_MAX_TOTAL_CHARS:2000}
+  # Inferencia para Desafíos Prácticos (contrato 0.2.0, purpose PRACTICAL_GRADER). Apagado: sin
+  # rutas, beans ni worker (404). Plazos, topes y cotas son configuración, no contrato.
+  inference:
+    practical:
+      enabled: ${LLM_INFERENCE_PRACTICAL_ENABLED:false}
+      trusted-service: ${LLM_INFERENCE_PRACTICAL_TRUSTED_SERVICE:practical-challenge-service}
+      required-scope: ${LLM_INFERENCE_PRACTICAL_REQUIRED_SCOPE:llm.inference.invoke}
+      # Practical: 4 MiB de archivos y 512 KiB de fuente por pedido; se suma margen por el JSON.
+      max-request-bytes: ${LLM_INFERENCE_PRACTICAL_MAX_REQUEST_BYTES:4718592}
+      max-timeout: ${LLM_INFERENCE_PRACTICAL_MAX_TIMEOUT:PT60S}
+      dispatch-lease: ${LLM_INFERENCE_PRACTICAL_DISPATCH_LEASE:PT5M}
+      poll-delay-ms: ${LLM_INFERENCE_PRACTICAL_POLL_DELAY_MS:1000}
+      reconcile-delay-ms: ${LLM_INFERENCE_PRACTICAL_RECONCILE_DELAY_MS:30000}
+      retry-backoff: ${LLM_INFERENCE_PRACTICAL_RETRY_BACKOFF:PT60S}
+      batch-size: ${LLM_INFERENCE_PRACTICAL_BATCH_SIZE:10}
+      retention:
+        output: ${LLM_INFERENCE_PRACTICAL_RETENTION_OUTPUT:P30D}
+        # Plazo máximo entre el estado terminal y la corrección definitiva: lo informa Practical.
+        correction-window: ${LLM_INFERENCE_PRACTICAL_RETENTION_CORRECTION_WINDOW:P0D}
+        idempotency: ${LLM_INFERENCE_PRACTICAL_RETENTION_IDEMPOTENCY:P365D}
+      budget:
+        course-cap-usd: ${LLM_INFERENCE_PRACTICAL_BUDGET_COURSE_CAP_USD:5}
+        window: ${LLM_INFERENCE_PRACTICAL_BUDGET_WINDOW:P30D}
   agent:
+    # Tope de salida cuando el agente usa su función propia (AGENT). Al heredar
+    # del Tutor rige el tope del Tutor.
+    max-output-tokens: ${LLM_AGENT_MAX_OUTPUT_TOKENS:1024}
     # LLM-S18-H02 #4060: el sender_role se contrasta con X-Delegated-User/X-User-Roles. En false
     # solo se loguea la discrepancia, hasta que la adenda con chat-service (#4048) confirme
     # los headers y el scope.
     trusted-service: chat-service
     required-scope: llm.agent.mention
     enforce-gateway-identity: ${LLM_AGENT_ENFORCE_GATEWAY_IDENTITY:false}
-    # #4050: all = el agente atiende todos los cursos; per-course = solo los habilitados en
-    # llm.course_agent_settings (un curso sin fila se ignora sin RAG ni modelo).
+    # #4050: all (por defecto) = el agente atiende todos los cursos; per-course = solo los
+    # habilitados en llm.course_agent_settings (un curso sin fila se ignora sin RAG ni modelo).
+    # El docente prende el agente de su curso con PUT /courses/{id}/agent. El flip a per-course
+    # es un rollout aparte, con los cursos activos ya habilitados: no se cambia con este feature.
     enablement-mode: ${LLM_AGENT_ENABLEMENT_MODE:all}
+    # El agente responde en lugares públicos y solo cita material de secciones abiertas para todo
+    # el curso. Las secciones se leen de Cursos (scopes course.sections.read y
+    # course.restrictions.read) y se guardan este tiempo; sin Cursos solo cita material sin sección.
+    public-sections-cache-ttl-seconds: ${LLM_AGENT_PUBLIC_SECTIONS_CACHE_TTL_SECONDS:60}
+    # false = cita todo el material del curso, como el tutor, sin mirar secciones: salida temporal
+    # mientras Identity no otorgue course.sections.read y course.restrictions.read (hoy Users los
+    # rechaza y, cerrado, el agente no cita nada). Con los scopes otorgados volver a true.
+    public-material-filter: ${LLM_AGENT_PUBLIC_MATERIAL_FILTER:true}
+    # Completa la sección del material indexado antes de V180 (scope course.activities.read).
+    # Apagado hasta que Cursos otorgue los scopes: sin ellos solo genera 403 cada corrida.
+    section-backfill:
+      enabled: ${LLM_AGENT_SECTION_BACKFILL_ENABLED:false}
+      initial-delay-ms: ${LLM_AGENT_SECTION_BACKFILL_INITIAL_DELAY_MS:60000}
+      interval-ms: ${LLM_AGENT_SECTION_BACKFILL_INTERVAL_MS:21600000}
+      # Tope de cohortes por corrida: evita una ráfaga de llamadas a Cursos al arrancar.
+      max-cohorts-per-run: ${LLM_AGENT_SECTION_BACKFILL_MAX_COHORTS:50}
     # #4049: retención de llm.agent_mentions (borrado definitivo, diario a las 03:15).
     mentions:
       retention-days: ${LLM_AGENT_MENTIONS_RETENTION_DAYS:30}
@@ -377,10 +491,23 @@ llm:
     reject-coverage: ${LLM_OPEN_ANSWER_REJECT_COVERAGE:0.3}
     max-edit-distance: ${LLM_OPEN_ANSWER_MAX_EDIT_DISTANCE:2}
     max-fragment-terms: ${LLM_OPEN_ANSWER_MAX_FRAGMENT_TERMS:10}
-    # LLM-EP12-H02: camino con IA, solo para cursos con IA y solo para lo que las reglas dejan en
-    # duda. Similitud por embeddings (función embedding) y, en la zona gris, juez con el modelo de la
-    # función evaluator, todo por el AI Gateway. Apagado por defecto; umbrales provisorios hasta
-    # calibrarlos con respuestas corregidas a mano por la cátedra.
+    # STATEMENT_SEARCH: material de las preguntas sin origin, buscado en el RAG de la cohorte con el
+    # enunciado (nunca con la respuesta). Con el camino con IA encendido y un curso con IA, búsqueda
+    # vectorial con el modelo de embeddings del curso (cuota del corrector) y, si falla o no
+    # encuentra nada, léxica. En un curso sin IA o con el modo sin confirmar, solo léxica: ningún
+    # modelo, ni siquiera embeddings locales (registro 2026-10-20). Ver el registro del 2026-10-23.
+    material:
+      top-k: ${LLM_OPEN_ANSWER_MATERIAL_TOP_K:3}
+      vector-min-score: ${LLM_OPEN_ANSWER_MATERIAL_VECTOR_MIN_SCORE:${llm.rag.min-score-threshold:0.30}}
+      lexical-min-score: ${LLM_OPEN_ANSWER_MATERIAL_LEXICAL_MIN_SCORE:0.0}
+      embedding-timeout: ${LLM_OPEN_ANSWER_MATERIAL_EMBEDDING_TIMEOUT:3s}
+      # Prioriza los términos del enunciado que aparecen en el material sobre los
+      # más frecuentes del fragmento (fragmentos multi-tema). Apagarlo vuelve al
+      # comportamiento anterior sin recompilar.
+      statement-terms-first: ${LLM_OPEN_ANSWER_MATERIAL_STATEMENT_TERMS_FIRST:true}
+    # LLM-EP12-H02: camino con IA, solo para cursos con IA. Desde el registro 2026-10-23 toda respuesta
+    # se evalúa con la rúbrica del docente, con el modelo de la función open_answer_grader (sin
+    # asignación propia, el de evaluator), por el AI Gateway. Apagado por defecto.
     ai:
       enabled: ${LLM_OPEN_ANSWER_AI_ENABLED:false}
       # L7: con la bolsa del curso gastada el corrector no llama a ningún modelo y cae al camino sin
@@ -388,17 +515,15 @@ llm:
       # (llm.consumption.course-budget.enabled). Apagado por defecto.
       course-budget:
         enabled: ${LLM_OPEN_ANSWER_AI_COURSE_BUDGET_ENABLED:false}
-      accept-similarity: ${LLM_OPEN_ANSWER_AI_ACCEPT_SIMILARITY:0.85}
-      reject-similarity: ${LLM_OPEN_ANSWER_AI_REJECT_SIMILARITY:0.6}
-      judge-min-confidence: ${LLM_OPEN_ANSWER_AI_JUDGE_MIN_CONFIDENCE:0.8}
       # Tope de cada intento al AI Gateway. No puede superar el plazo (deadline), que es el que manda
       # sobre el total: con un timeout mayor, el servicio no arranca.
       timeout: ${LLM_OPEN_ANSWER_AI_TIMEOUT:8s}
-      # LLM-EP12-H02: plazo de todo el camino con IA (similitud y juez, con sus reintentos). Tiene que
-      # quedar por debajo de los 25 s del API Gateway: si no, el servicio no arranca. El juez usa lo
-      # que dejó la similitud y no se lo llama si queda menos que judge-min-time (positivo); en ese caso
-      # queda el resultado sin IA, con needs_review. judge-min-time tiene que cubrir la latencia p95 del
-      # juez: con menos, se lo llama con un intento que no llega a responder y gasta cuota igual.
+      # LLM-EP12-H02: plazo de todo el camino con IA (modo del curso, bolsa y evaluación con la
+      # rúbrica, con sus reintentos). Tiene que quedar por debajo de los 25 s del API Gateway: si no,
+      # el servicio no arranca. No se llama al modelo si queda menos que judge-min-time (positivo); en
+      # ese caso sale ai_outcome UNAVAILABLE con el resultado sin IA. judge-min-time tiene que cubrir
+      # la latencia p95 del modelo: con menos, se lo llama con un intento que no llega a responder y
+      # gasta cuota igual.
       deadline: ${LLM_OPEN_ANSWER_AI_DEADLINE:15s}
       judge-min-time: ${LLM_OPEN_ANSWER_AI_JUDGE_MIN_TIME:2s}
   tutor:
@@ -432,10 +557,16 @@ llm:
     base-url: ${LLM_COURSES_BASE_URL}
     service-token: ${LLM_COURSES_SERVICE_TOKEN:}
     token-uri: ${LLM_COURSES_TOKEN_URI:/api/users/public/auth/token}
-    # El permiso de calibración no puede esperar los 60 s de ai_enabled: Cursos
+    # Cursos no avisa cuando cambia ai_enabled: el nuevo modo se ve al vencer esta
+    # caché. Con una sola consulta en vuelo por cohorte, es una consulta por cohorte
+    # en uso cada TTL (más las del permiso de calibración, durante una corrida).
+    ai-enabled-cache-ttl-seconds: ${LLM_COURSES_AI_ENABLED_CACHE_TTL_SECONDS:10}
+    # El permiso de calibración no puede esperar los 10 s de ai_enabled: Cursos
     # escribe ai_requested_at justo antes de calibrar. Una ventana corta evita
     # consultar a Courses en cada caso de la corrida sin bloquear el pedido.
     calibration-permission-cache-ttl-seconds: ${LLM_COURSES_CALIBRATION_PERMISSION_CACHE_TTL_SECONDS:3}
+    # Scopes del token para leer secciones, restricciones y actividades (filtro del agente).
+    sections-token-scope: ${LLM_COURSES_SECTIONS_TOKEN_SCOPE:course.sections.read course.restrictions.read course.activities.read}
   users:
     base-url: ${LLM_USERS_BASE_URL:http://api-gateway}
   context-budget:
@@ -444,6 +575,11 @@ llm:
     trusted-service: practice-service
     required-scope: llm.rag.query
     embedding-timeout-ms: 8000
+    # HU 11990: alcance del tutor por unidad. Apagado por defecto: el tutor busca en todo
+    # el curso aunque llegue course_section_id. Se enciende (LLM_RAG_UNITSCOPE_ENABLED=true)
+    # cuando Cursos y Desafío práctico ya envían los datos.
+    unit-scope:
+      enabled: false
     # LLM-EP09-H10 (T2/T3): índice léxico (FTS nativo) y selector de modalidad de
     # indexado. `both` (default) escribe vectores y léxico; `lexical` no invoca al
     # proveedor de embeddings; `vectors` deja de mantener el índice léxico.
@@ -457,6 +593,9 @@ llm:
     modality:
       mode: ${LLM_RAG_MODALITY:con-ia}
       fallback-enabled: ${LLM_RAG_MODALITY_FALLBACK:true}
+    chat:
+      # Tope de salida propio del chat RAG. El tutor conserva 512 por su plazo de 2,5 s.
+      max-output-tokens: ${LLM_RAG_CHAT_MAX_OUTPUT_TOKENS:2048}
     # LLM-EP09-H03 (#3948): reindexado de fragmentos sin vector o con el de otro modelo (ADR-023).
     reindex:
       enabled: ${LLM_RAG_REINDEX_ENABLED:true}
@@ -537,6 +676,20 @@ llm:
     sources:
       link-enabled: ${LLM_RAG_SOURCES_LINK_ENABLED:true}
       video-enabled: ${LLM_RAG_SOURCES_VIDEO_ENABLED:true}
+      # El contrato 1.6.0 ya está acordado. El flag sigue apagado hasta que Cursos emita
+      # source_type=REPOSITORY en el entorno (hoy, transitoriamente, publica un LINK al permalink
+      # del commit, que el listener rechaza). Solo repositorios públicos; el token es opcional y
+      # sirve únicamente para ampliar el rate limit de la API de GitHub.
+      repository-enabled: ${LLM_RAG_SOURCES_REPOSITORY_ENABLED:false}
+    repository:
+      api-base-url: ${LLM_RAG_REPOSITORY_API_BASE_URL:https://api.github.com}
+      token: ${LLM_RAG_REPOSITORY_TOKEN:}
+      max-files: ${LLM_RAG_REPOSITORY_MAX_FILES:200}
+      max-text-bytes: ${LLM_RAG_REPOSITORY_MAX_TEXT_BYTES:10485760}
+      max-file-bytes: ${LLM_RAG_REPOSITORY_MAX_FILE_BYTES:5242880}
+      max-depth: ${LLM_RAG_REPOSITORY_MAX_DEPTH:10}
+      index-source-code: ${LLM_RAG_REPOSITORY_INDEX_SOURCE_CODE:false}
+      timeout: ${LLM_RAG_REPOSITORY_TIMEOUT:30s}
     worker-delay-ms: ${LLM_RAG_WORKER_DELAY_MS:5000}
     # Heartbeat del job en ejecución: renueva updated_at para que un job largo no
     # sea tratado como huérfano. El umbral de huérfano y los intentos máximos son
@@ -588,6 +741,11 @@ llm:
       api-key: ${LLM_MODERATION_CONTEXTUAL_API_KEY:}
       model: ${LLM_MODERATION_CONTEXTUAL_MODEL:omni-moderation-latest}
       timeout-ms: 300
+    # Asignación de la moderación social (función social_moderation, Modelos LLM): con el AI Gateway, si hay
+    # una, sus modelos reemplazan a los de classifiers (abajo); el principal decide y el respaldo responde si
+    # falla. Cada instancia la relee cada refresh-delay-ms. Sin asignación rigen classifiers.
+    assignment:
+      refresh-delay-ms: ${LLM_MODERATION_ASSIGNMENT_REFRESH_DELAY_MS:30000}
     # EP-08 / H04-02: moderation classifiers. Keys only from the environment, never in code or logs.
     classifiers:
       omni:
@@ -609,7 +767,9 @@ llm:
     offensive:
       default-threshold: 0.70
     # Respaldo sin IA (docs/02-arquitectura-y-plataforma/20-moderacion-respaldo-sin-ia.md): solo actúa si ningún
-    # proveedor respondió. Bloquea amenazas explícitas (HIGH) e insultos dirigidos (MEDIUM); nunca aprueba.
+    # proveedor respondió. Bloquea amenazas explícitas (HIGH) e insultos dirigidos (MEDIUM). Ante un corte pasajero
+    # nunca aprueba (tampoco con breakers abiertos); sin cuota del día lo que no marca se publica (contrato
+    # §3.3). Apagado (false), sin IA nunca se publica nada.
     fallback:
       deterministic:
         enabled: ${LLM_MODERATION_FALLBACK_ENABLED:true}
@@ -684,6 +844,10 @@ llm:
       reversed-days: ${MODERATION_RETENTION_REVERSED_DAYS:90}
       unresolved-timeout-days: ${MODERATION_RETENTION_UNRESOLVED_TIMEOUT_DAYS:90}
       cron: ${MODERATION_RETENTION_CRON:0 0 3 * * *}
+  parameters:
+    # Catálogo de parámetros dinámicos (#275): dónde se declara y de dónde se leen los valores.
+    events-topic: ${LLM_PARAMETERS_EVENTS_TOPIC:llm.events}
+    administration-topic: ${LLM_PARAMETERS_ADMINISTRATION_TOPIC:administration.events}
   kafka:
     # Desactivado por defecto hasta que Notificaciones asigne los tópicos definitivos (KAFKA_EVENT_STANDARD.md §4).
     # El outbox (KafkaEventProducer) siempre escribe; el relay y los @KafkaListener solo se activan
@@ -717,10 +881,6 @@ llm:
     # deben habilitar una promoción global del evaluador fuera de un entorno de prueba.
     institutional-calibration:
       enabled: ${LLM_DEMO_INSTITUTIONAL_CALIBRATION_ENABLED:false}
-    # TRANSITORIO para demos: ids de cohorte (separados por coma, o `*` para todas) que se tratan como
-    # con IA sin consultar ai_enabled a Courses. Vacío (default) no fuerza ninguna; quitarlo cuando
-    # Courses lo informe.
-    force-ai-cohorts: ${LLM_DEMO_FORCE_AI_COHORTS:}
   notifications:
     # F5: habilitar solo tras acordar el directorio Gateway y el topic con Notificaciones.
     enabled: ${LLM_NOTIFICATIONS_ENABLED:false}

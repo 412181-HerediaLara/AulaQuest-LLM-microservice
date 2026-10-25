@@ -1,5 +1,33 @@
 # 08 — Registro de consumo de IA, calidad del costo y consultas
 
+## Robustez de productores de consumo
+
+Los consumidores de agente, evaluación y RAG separan sus transacciones de negocio de
+la invocación al modelo. Un rollback de nota/material/outbox no elimina hechos físicos
+ya registrados; un worker cuyo claim venció no puede aplicar un resultado sobre la
+generación nueva. Cada intento conserva su evidencia, incluido fallo y failover, sin
+trasladar todo el gasto al ganador ni convertir desconocidos en cero.
+
+El cierre no cambia precisión, tarifas, saldos ni pagadores. Consultar
+[escenarios y límites F01–F29](../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-02/robustez-flujos-gateway.md)
+y el [catálogo para consumidores](../contracts/equipos/manejo-errores-ia.md).
+
+## Créditos y evidencia administrativa
+
+Las nuevas proyecciones 4.14.0 separan saldo financiero en Créditos de estadísticas
+físicas de tokens. El historial financiero procede del ledger, nunca de sumar
+ai_call_log; los intentos físicos se agregan independientemente de sus revisiones
+de liquidación. El detalle ADMIN conserva el snapshot aplicado, sin llamarlo
+verificado si esa aprobación no está registrada. Desconocidos siguen null.
+Reservas y deuda no se presentan como nuevos cargos. Contrato y limitaciones:
+[Créditos estudiantiles](../contracts/equipos/creditos-estudiantes.md).
+
+La proyección docente /courses/{cohort}/ai-consumption/credits y sus variantes
+students e history agrega Créditos y USD desde las mismas fuentes, previa lectura
+autorizada en Courses. Incluye todos los dominios/scopes físicos sin imputarlos
+automáticamente al alumno; el histórico económico solo añade dominio acreditado
+por el intento o la operación persistidos. No modifica reportes docentes anteriores.
+
 > ai_call_log es el registro canónico de consumo físico. El camino legacy usa una cola y
 > cálculos/estimaciones; no garantiza una fila por cada invocación ni una factura exacta.
 > La feature económica de Sprint 3 añade un camino durable opt-in, con flags apagados.
@@ -13,6 +41,24 @@ son de Back Office. La [matriz por endpoint y guía E2E](../contracts/equipos/te
 distingue autorización humana vigente, restricciones M2M y comprobaciones pendientes del Gateway real.
 
 ## Qué se guarda
+
+### Separación económica vigente en el cierre 4.13.1
+
+- Tutor con key USER personal: el pagador externo es el docente; se registra el intento,
+  pero no se liquida contra el saldo individual. Si cae al sistema, solo sus intentos
+  autorizados y los auxiliares del sistema generan liquidaciones del alumno.
+- ONNX efectivamente en proceso: sin factura externa; conserva el registro físico, sin
+  inventar precio, credencial o liquidación. Si no existe tarifa de catálogo, la fila
+  informativa puede conservar cost_usd NULL: no se reescribe como un cero tarifado.
+- Proveedor externo: fallback genérico o precio ausente nunca habilitan ENFORCE. Un costo
+  desconocido continúa siendo desconocido; no se transforma en cero.
+- El dominio practical_grader incorporado en V177 corresponde a corrección institucional,
+  no a gasto del alumno. Los clientes con catálogo estático de diez dominios deben admitirlo.
+- Los totales informativos, personal_keys y el saldo financiero son conceptos distintos;
+  no deben sumarse como si representaran dinero disponible de una misma cuenta.
+
+Los flujos y límites están en la arquitectura y el runbook EP-02. Estas correcciones son
+código de la rama: no acreditan precios cargados, un SHA desplegado ni aceptación frontend.
 
 Base V82, extendida por V138/V139 de #182, V146–V148 económicas de #190 y V149–V152 de Picco.
 V157 amplía exclusivamente la correlación request_id a 200 caracteres, sin truncar identidad.
@@ -85,7 +131,7 @@ como texto y deja vacío el que no sea UUID.
 | RAG: ingesta e indexado | `rag` | `RagIngestionService` (subida y diagramas) y `RagMaterialIndexer` (jobs de Cursos) | Atribuye curso; sin usuario |
 | Moderación del chat | `moderation` | `ModerationCandidateDecisionService` y `ModerationRemoderationWorker` | Atribuye curso y emisor (`llm.moderation.via-gateway`, `true` por defecto); con `false` no pasa por el Gateway (ver abajo) |
 | Moderación por lotes (corpus) | `moderation` | `GatewayModerationClassifier`, si el llamador no abrió alcance | Sin curso ni usuario |
-| Corrector de abiertas | `open_answer_grader` | `AiCorrectionRefiner`, `EmbeddingOpenAnswerSimilarity` | Atribuye curso; sin usuario |
+| Corrector de abiertas | `open_answer_grader` | `AiCorrectionRefiner`, `GatewayOpenAnswerJudge` | Atribuye curso; sin usuario |
 | Desafío personalizado | `personalized_challenge` | — | No hay código que lo use todavía: el panel lo muestra en cero |
 | Calibración | `platform` | RealCalibrationExecutor y frontera física de CalibrationProviderAdapter | Cohorte de la ejecución si existe; usuario desconocido NULL; cada retry es físico, sin otra cuota |
 | Evaluación en sombra | `platform` | `ShadowEvaluationRunner` | Sin curso ni usuario |
@@ -96,8 +142,9 @@ Los embeddings pedidos sin atribución explícita (`embed(texto, timeout)`) toma
 llamador (`AiCallScope.current()`), igual que el modo durable; antes quedaban `unattributed` aunque se
 pidieran dentro de un alcance.
 
-La llamada de TUTOR que hace el agente conserva su función (`TUTOR`) y se atribuye al dominio `agent`:
-la función y el dominio son cosas distintas.
+El agente se atribuye al dominio `agent`, siempre distinto de la función. Sin fila propia usa la función
+`TUTOR` (hereda su modelo, presupuesto y breaker); con una fila global o de curso usa `AGENT`, con su
+modelo, presupuesto y breaker propios. La función y el dominio siguen siendo cosas distintas.
 
 La conexión lógica del cierre Sprint 3 envuelve solamente la invocación principal de Tutor,
 con su identidad autenticada y su Idempotency-Key/fingerprint original. El clasificador, el
@@ -167,7 +214,12 @@ Rige el precio con `effective_from` más reciente que no sea futuro. Tabla vací
 
 El script manual `scripts/sql/ai-model-price-verificados.sql` conserva únicamente las tarifas Groq
 `openai/gpt-oss-120b`, `openai/gpt-oss-20b` y `qwen/qwen3.8-27b`, con la fuente y fecha documentadas
-en [la medición EP-05](../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-05/medicion-modelo-real.md).
+en [la medición EP-05](../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-05/medicion-modelo-real.md),
+y el safeguard de moderación `openai/gpt-oss-safeguard-20b` (USD 0.075/M entrada, 0.30/M salida,
+[ficha oficial de Groq](https://console.groq.com/docs/model/openai/gpt-oss-safeguard-20b) consultada
+el 2026-10-23) bajo sus tres claves de gateway: `groq-moderation`, `groq-moderation-batch` y
+`groq-moderation-queue`. Sin esas filas cada llamada de moderación deja
+`event=ai_model_price_missing pricing_source=PROVIDER_FALLBACK` y el panel marca el costo como estimado.
 El nombre del script no constituye autorización operativa ni acredita vigencia comercial actual:
 el dueño del costo debe confirmar la carga en el entorno correspondiente. `gemini-embedding-001`
 queda **fuera del INSERT ejecutable**, pendiente de confirmación según
@@ -222,7 +274,7 @@ los ponga en cero. Si la base no responde, el servicio arranca igual con los con
 
 `GatewayUsageLog` pregunta a `CourseAiEnabledPort.findAiEnabled(courseCohortId)`. Responde
 `GatewayCourseAiEnabledClient`, que lee `ai_enabled` de la cohorte en Courses por el Gateway
-(`GET /api/course/course-cohorts/{id}`, scope `course.cohorts.read`) con una caché de 60 s (historia
+(`GET /api/course/course-cohorts/{id}`, scope `course.cohorts.read`) con una caché de 10 s (historia
 ref 7692). La propiedad global `llm.consumption.course-ai-enabled` ya no existe.
 
 Si el dato se desconoce (Courses no responde o devuelve 403), la fila se registra con

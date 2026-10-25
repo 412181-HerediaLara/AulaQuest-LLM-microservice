@@ -33,6 +33,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
       "llm.calibrations.dispatch-delay-ms=3600000",
       // Los IT de verificación reclaman y completan ventanas con su worker manual.
       "llm.calibrations.verification-poll-ms=3600000",
+      // fixedDelay no evita la primera pasada al arrancar el contexto: sin esto el scheduler le
+      // gana la ventana al worker manual de PeriodicVerificationWindowConcurrencyIT.
+      "llm.calibrations.verification-initial-delay-ms=3600000",
       "llm.evaluations.resume-delay-ms=3600000",
       // El reintento de intentos diferidos (US #369) lo maneja a mano su IT.
       "llm.evaluation.deferred-retry.delay-ms=3600000",
@@ -55,7 +58,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
       "llm.moderation.policy.refresh-enabled=false",
       "llm.provider.fake.enabled=true",
       // El registro de llamadas de IA se escribe en el mismo hilo para que los ITs lo lean ya.
-      "llm.consumption.async-persist=false"
+      "llm.consumption.async-persist=false",
+      // Each IT drives the authoring worker manually; otherwise it would steal requests.
+      "llm.authoring.poll-delay-ms=3600000"
     })
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
@@ -117,8 +122,9 @@ public abstract class AbstractIntegrationIT {
           "evaluator".equals(function) ? "fake-evaluator-v1" : "fake-" + function;
       jdbc.update(
           "insert into llm.model_deployments (id, credential_id, provider_key, adapter_version,"
-              + " model_id, model_version, capabilities, evaluator_state) values (?, ?, 'fake',"
-              + " '1', ?, 'v1', '{}'::jsonb, 'CANDIDATE') on conflict (id) do nothing",
+              + " model_id, model_version, capabilities, evaluator_state, state) values (?, ?, 'fake',"
+              + " '1', ?, 'v1', '{}'::jsonb, 'CANDIDATE', 'ENABLED') on conflict (id) do update set"
+              + " state='ENABLED'",
           deployment,
           FAKE_CREDENTIAL,
           modelId);

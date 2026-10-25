@@ -144,6 +144,10 @@ que el formulario no asume OpenAI:
 | `gemini` | `{}` | `{"apiKey": "AIza…"}` | URL fija; tiene modelos de embeddings |
 | `onnx-local` | — | — | Viene instalado y no necesita clave (`mask`: "No necesita clave") |
 
+Con `baseUrl` en `api.openai.com`, `openai-compatible` queda solo para la moderación del chat: "Probar
+conexión" ofrece únicamente `omni-moderation-latest`, y registrar un modelo de chat o de embeddings
+responde 400 `validation_error` con `field: model_id`. Los modelos ya registrados siguen funcionando.
+
 **Flujo "Agregar proveedor" de la maqueta:**
 1. `connection-test`. Si da 422, se muestra el error y no se guarda nada.
 2. `POST provider-credentials`.
@@ -159,6 +163,16 @@ que el formulario no asume OpenAI:
 | Guardar Tutor (principal + hasta 2 respaldos) | `PUT /api/llm/model-assignments/tutor/candidates` `{principal_model_deployment_id, backups: [{model_deployment_id, priority}]}` + `Idempotency-Key`. Los modelos tienen que ser de proveedores configurados distintos (Groq y OpenRouter cuentan como distintos). |
 | Evaluador: candidato y calibración | Las rutas `/api/llm/admin/evaluator-models/**` que ya existen |
 | Quitar un modelo que ya no se usa | `DELETE /api/llm/admin/model-deployments/{id}` (204, o 409 si una función lo usa) |
+
+**OpenAPI 4.16.0 — función sin modelo asignado (2026-10-23).** `GET
+/api/llm/model-assignments/{function}` responde **200** con `{"model_deployment_id": null}` cuando
+la función todavía no tiene asignación; ya no responde `503`. La pantalla debe mostrar "sin modelo
+asignado" en esa tarjeta y **no reintentar** la llamada (el `forkJoin` tiene que resolver con
+`catchError` por rama). El `503` queda solo para una caída real de storage (`dependency: storage`).
+En las rutas internas, la misma condición se informa como `503` con `error: model_not_assigned` y
+`code: LLM_MODEL_NOT_ASSIGNED`, distinguible del `503` de storage.
+`GET /api/llm/model-assignments/{function}/candidates` responde **404** con `error:
+model_not_assigned` cuando no hay asignación (antes `503`).
 
 ### IA del curso (Curso → Configuración → IA del curso)
 
@@ -187,8 +201,8 @@ Una clave de otro curso o una global responde 404 en estas rutas.
 | Acción | Llamada |
 |---|---|
 | Modelos elegibles | `GET /api/llm/courses/{courseId}/model-deployments`: todos los globales habilitados más los de las claves del curso |
-| Qué rige hoy | `GET /api/llm/courses/{courseId}/model-assignments` → las cuatro funciones con `source` (`COURSE` o `GLOBAL`) y `activation_state` |
-| Personalizar | `PUT /api/llm/courses/{courseId}/model-assignments/{tutor\|moderator\|evaluator\|embedding}` `{principal_model_deployment_id, backups?}`. Una regla incumplida responde 422 con el motivo en `detail` (modelo de otro curso, tipo equivocado, proveedor repetido, modelo no habilitado o proveedor no instalado). Lo elegido se usa tal cual: si falla, no cae a lo global |
+| Qué rige hoy | `GET /api/llm/courses/{courseId}/model-assignments` → todas las funciones del curso con `source` (`COURSE` o `GLOBAL`), `activation_state` e `inherited_from` (`TUTOR` cuando el agente hereda) |
+| Personalizar | `PUT /api/llm/courses/{courseId}/model-assignments/{tutor\|moderator\|evaluator\|embedding\|practical_grader\|authoring\|open_answer_grader\|generator\|agent}` `{principal_model_deployment_id, backups?}`. Una regla incumplida responde 422 con el motivo en `detail` (modelo de otro curso, tipo equivocado, proveedor repetido, modelo no habilitado o proveedor no instalado). Lo elegido se usa tal cual: si falla, no cae a lo global |
 | Volver a la global | `DELETE /api/llm/courses/{courseId}/model-assignments/{function}` |
 | Indicador en Modelos LLM (ADMIN) | `GET /api/llm/admin/course-model-overrides` |
 

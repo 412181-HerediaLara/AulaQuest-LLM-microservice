@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.application.service.CodedAssertions.assertCoded;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -11,10 +12,13 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.TutorGatewayAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorInteractionService;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 
 class TutorInteractionControllerCoverageTest {
   private final HttpHeaders headers = new HttpHeaders();
@@ -29,7 +33,59 @@ class TutorInteractionControllerCoverageTest {
             null, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "hola", "low", null);
 
     assertThatThrownBy(() -> controller.create(body, UUID.randomUUID(), null))
-        .isInstanceOf(IllegalArgumentException.class);
+        .satisfies(error -> {
+          var coded = assertCoded(error, "VALIDATION_ERROR", HttpStatus.UNPROCESSABLE_ENTITY);
+          assertThat(coded.getMessage())
+              .isEqualTo("attemptId, challengeId, courseCohortId y learnerId son obligatorios");
+          assertThat(coded.errors()).containsExactly(
+              Map.of("field", "attempt_id", "code", "VALIDATION_REQUIRED", "params", Map.of()));
+        });
+  }
+
+  @Test
+  void listsEveryMissingIdentifierInTheValidationErrors() {
+    var controller = controllerWithValidIdentity();
+    var body =
+        new TutorInteractionController.Request(
+            null, null, null, UUID.randomUUID(), "hola", "low", null);
+
+    assertThatThrownBy(() -> controller.create(body, UUID.randomUUID(), null))
+        .satisfies(error -> assertThat(assertCoded(
+                error, "VALIDATION_ERROR", HttpStatus.UNPROCESSABLE_ENTITY).errors())
+            .extracting(e -> e.get("field"))
+            .containsExactly("attempt_id", "challenge_id", "course_cohort_id"));
+  }
+
+  @Test
+  void rejectsABlankMessage() {
+    var controller = controllerWithValidIdentity();
+    var body =
+        new TutorInteractionController.Request(
+            UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+            " ", "low", null);
+
+    assertThatThrownBy(() -> controller.create(body, UUID.randomUUID(), null))
+        .satisfies(error -> {
+          var coded = assertCoded(error, "VALIDATION_ERROR", HttpStatus.UNPROCESSABLE_ENTITY);
+          assertThat(coded.getMessage()).isEqualTo("message es obligatorio");
+          assertThat(coded.errors()).containsExactly(
+              Map.of("field", "message", "code", "VALIDATION_REQUIRED", "params", Map.of()));
+        });
+  }
+
+  @Test
+  void rejectsAMissingRiskLevelAsRequired() {
+    var controller = controllerWithValidIdentity();
+    var body =
+        new TutorInteractionController.Request(
+            UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+            "hola", null, null);
+
+    assertThatThrownBy(() -> controller.create(body, UUID.randomUUID(), null))
+        .satisfies(error -> assertThat(assertCoded(
+                error, "VALIDATION_ERROR", HttpStatus.UNPROCESSABLE_ENTITY).errors())
+            .containsExactly(
+                Map.of("field", "risk_level", "code", "VALIDATION_REQUIRED", "params", Map.of())));
   }
 
   @Test
@@ -46,7 +102,13 @@ class TutorInteractionControllerCoverageTest {
             null);
 
     assertThatThrownBy(() -> controller.create(body, UUID.randomUUID(), null))
-        .isInstanceOf(IllegalArgumentException.class);
+        .satisfies(error -> {
+          var coded = assertCoded(error, "VALIDATION_ERROR", HttpStatus.UNPROCESSABLE_ENTITY);
+          assertThat(coded.getMessage()).isEqualTo("riskLevel debe ser high, medium o low");
+          assertThat(coded.errors()).containsExactly(Map.of(
+              "field", "risk_level", "code", "VALIDATION_INVALID_VALUE",
+              "params", Map.of("allowed", List.of("high", "medium", "low"))));
+        });
   }
 
   @Test

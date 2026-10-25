@@ -8,6 +8,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort.Membership;
@@ -16,7 +18,6 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
-import org.springframework.web.server.ResponseStatusException;
 
 class ActiveStudentCheckTest {
   private static final UUID COURSE = UUID.randomUUID();
@@ -32,7 +33,7 @@ class ActiveStudentCheckTest {
   }
 
   private static int status(Throwable failure) {
-    return ((ResponseStatusException) failure).getStatusCode().value();
+    return LlmErrorCode.statusOf((CodedException) failure).value();
   }
 
   @Test
@@ -83,12 +84,28 @@ class ActiveStudentCheckTest {
     List<UUID> ids = students(10);
     when(memberships.membership(eq(COURSE), any(), eq(ACTOR))).thenReturn(STUDENT);
     when(memberships.membership(COURSE, ids.get(2), ACTOR))
-        .thenThrow(new ResponseStatusException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE));
+        .thenThrow(LlmErrorCode.SERVICE_UNAVAILABLE.exception("service unavailable"));
     when(memberships.membership(COURSE, ids.get(7), ACTOR))
         .thenReturn(new Membership("TEACHER", "ACTIVE"));
 
     assertThatThrownBy(() -> check.requireAll(COURSE, ids, ACTOR))
         .satisfies(failure -> assertThat(status(failure)).isEqualTo(503));
+  }
+
+  @Test
+  void aStudentWhoIsNotActiveIsRejectedWithItsCatalogCodeAndIds() {
+    UUID only = UUID.randomUUID();
+    when(memberships.membership(COURSE, only, ACTOR)).thenReturn(new Membership(null, null));
+
+    assertThatThrownBy(() -> check.require(COURSE, only, ACTOR))
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            failure -> {
+              assertThat(failure.code()).isEqualTo("LLM_STUDENT_NOT_ACTIVE");
+              assertThat(failure.params())
+                  .containsEntry("courseId", COURSE.toString())
+                  .containsEntry("studentId", only.toString());
+            });
   }
 
   @Test

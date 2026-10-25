@@ -52,6 +52,7 @@ class RagIngestionFailureReporterNoAiTest {
   void setUp() {
     failurePort = mock(RagIngestionFailurePort.class);
     queuePort = mock(RagIngestionWorkerQueuePort.class);
+    when(queuePort.lockClaim(any())).thenReturn(true);
     eventProducer = mock(KafkaEventProducer.class);
     metrics = mock(RagMetrics.class);
     reporter = new RagIngestionFailureReporter(failurePort, eventProducer, metrics, queuePort);
@@ -184,8 +185,7 @@ class RagIngestionFailureReporterNoAiTest {
             1024L,
             null,
             null,
-            null,
-            null),
+            null, null, null, null, null),
         new RagIngestionJob.Progress(
             RagJobState.RUNNING, 0, null, null, OffsetDateTime.now(), OffsetDateTime.now()));
   }
@@ -207,8 +207,7 @@ class RagIngestionFailureReporterNoAiTest {
             null,
             null,
             null,
-            null,
-            null),
+            null, null, null, null, null),
         new RagIngestionJob.Progress(
             RagJobState.RUNNING, 0, null, null, OffsetDateTime.now(), OffsetDateTime.now()));
   }

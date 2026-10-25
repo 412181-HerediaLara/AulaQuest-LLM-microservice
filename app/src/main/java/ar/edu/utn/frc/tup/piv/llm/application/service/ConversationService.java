@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditLoggingPort;
@@ -14,8 +16,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -113,7 +117,7 @@ public class ConversationService {
     UUID idempotencyKey = request.idempotencyKey();
     CallerIdentity actor = request.actor();
     if (courseCohortId == null || learnerId == null) {
-      throw new IllegalArgumentException("courseCohortId y learnerId son obligatorios");
+      throw missingIdentifiers(courseCohortId, learnerId);
     }
 
     String hash = hash(courseCohortId, learnerId, challengeId, titulo);
@@ -133,6 +137,19 @@ public class ConversationService {
     idempotency.complete(
         OPERATION, actor, idempotencyKey, conversation.id(), mapper.valueToTree(conversation));
     return conversation;
+  }
+
+  private static CodedException missingIdentifiers(UUID courseCohortId, UUID learnerId) {
+    List<Map<String, Object>> missing = new ArrayList<>();
+    if (courseCohortId == null) {
+      missing.add(CatalogCodes.fieldError(
+          "course_cohort_id", CatalogCodes.VALIDATION_REQUIRED, Map.of()));
+    }
+    if (learnerId == null) {
+      missing.add(CatalogCodes.fieldError(
+          "learner_id", CatalogCodes.VALIDATION_REQUIRED, Map.of()));
+    }
+    return CatalogCodes.unprocessable("courseCohortId y learnerId son obligatorios", missing);
   }
 
   /** @param learnerId alumno dueño de las conversaciones
@@ -178,7 +195,8 @@ public class ConversationService {
       String contenido,
       AppendContext context) {
     if (contenido == null || contenido.isBlank()) {
-      throw new IllegalArgumentException("El contenido del mensaje no puede estar vacío");
+      throw CatalogCodes.unprocessable("El contenido del mensaje no puede estar vacío",
+          "contenido", CatalogCodes.VALIDATION_REQUIRED, Map.of());
     }
     Conversation conversation =
         conversations
@@ -189,13 +207,17 @@ public class ConversationService {
     if (requestingLearnerId != null && !conversation.learnerId().equals(requestingLearnerId)) {
       throw new ConversationOwnershipException(conversationId);
     }
+    if (!conversation.isAbierta()) {
+      throw new CodedException(CatalogCodes.LLM_CONVERSATION_CLOSED,
+          "No se pueden agregar mensajes a una conversación cerrada");
+    }
     CallerIdentity actor = context != null ? context.actor() : null;
     UUID attemptId = context != null ? context.attemptId() : null;
     UUID idempotencyKey = context != null ? context.idempotencyKey() : null;
     String traceId = actor != null ? actor.traceId() : null;
-    // Crear el mensaje valida que la conversación siga abierta. Va antes de
-    // reservar la Idempotency-Key: si fallara después, la clave quedaría
-    // reservada y cada reintento daría 409.
+    // Validar que la conversación siga abierta va antes de reservar la
+    // Idempotency-Key: si fallara después, la clave quedaría reservada y cada
+    // reintento daría 409.
     Message mensaje = conversation.crearMensajeAlumno(contenido.trim(), attemptId, traceId);
     if (idempotencyKey != null && actor != null) {
       String hash = hashMessage(conversationId, contenido);

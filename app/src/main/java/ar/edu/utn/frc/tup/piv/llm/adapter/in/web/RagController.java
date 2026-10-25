@@ -11,6 +11,8 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagDocumentViewResponse
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagIngestionJobResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.RagGatewayAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagChatService;
@@ -37,11 +39,12 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
-import org.springframework.web.server.ResponseStatusException;
 
 /** `/api/llm/rag/**` — `docs/contracts/llm-service-v1.openapi.yaml` (EP-09).
  * Reusa {@link RagGatewayAuthorization}: scope M2M propio, distinto del tutor
- * (EP-05). Portado de `demoLLMSpringAi/.../controller/RagController.java`. */
+ * (EP-05). La gestión de material también acepta al docente con su sesión del
+ * Gateway (T12); el chat sigue siendo solo M2M. Portado de
+ * `demoLLMSpringAi/.../controller/RagController.java`. */
 @RestController
 @RequestMapping("${app.api.private-path}/rag")
 public class RagController {
@@ -56,7 +59,7 @@ public class RagController {
   /** Resuelve la respuesta del chat contra la base documental RAG. */
   private final RagChatService chatService;
 
-  /** Resuelve la identidad del llamador para el scope M2M propio de RAG. */
+  /** Resuelve la identidad del llamador: docente humano o scope M2M propio de RAG. */
   private final RagGatewayAuthorization authorization;
 
   /** Verifica que el llamador sea docente del curso propietario. */
@@ -107,7 +110,7 @@ public class RagController {
   @GetMapping("/documents")
   public List<RagDocumentViewResponse> listDocuments(
       @RequestParam(COURSE_COHORT_ID_PARAM) UUID courseCohortId) {
-    CallerIdentity actor = authorization.require();
+    CallerIdentity actor = authorization.requireMaterialManager();
     courseAuthorization.requireCourseTeacher(courseCohortId, actor);
     List<RagDocument> documents = ingestion.list(courseCohortId);
     Map<UUID, Integer> pending = pending(documents.stream().map(RagDocument::id).toList());
@@ -128,7 +131,7 @@ public class RagController {
       @RequestParam("file") MultipartFile file,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey)
       throws IOException {
-    CallerIdentity actor = authorization.require();
+    CallerIdentity actor = authorization.requireMaterialManager();
     courseAuthorization.requireCourseMutation(courseCohortId, actor);
     // Corta por tamaño antes de materializar el archivo en memoria (#669).
     ingestion.validateDeclaredUploadSize(file.getSize(), file.getOriginalFilename());
@@ -151,7 +154,7 @@ public class RagController {
       @RequestParam(COURSE_COHORT_ID_PARAM) UUID courseCohortId,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey)
       throws IOException {
-    CallerIdentity actor = authorization.require();
+    CallerIdentity actor = authorization.requireMaterialManager();
     courseAuthorization.requireCourseMutation(courseCohortId, actor);
     RagDocument document = ingestion.uploadSample(courseCohortId, idempotencyKey, actor);
     return ResponseEntity.status(HttpStatus.CREATED).body(RagDocumentResponse.from(document));
@@ -164,7 +167,7 @@ public class RagController {
   @DeleteMapping("/documents/{id}")
   public ResponseEntity<Void> deleteDocument(
       @PathVariable UUID id) {
-    CallerIdentity actor = authorization.require();
+    CallerIdentity actor = authorization.requireMaterialManager();
     UUID courseCohortId =
         ingestion
             .get(id)
@@ -172,7 +175,7 @@ public class RagController {
             .orElseThrow(() -> new RagDocumentNotFoundException(id));
     try {
       courseAuthorization.requireCourseMutation(courseCohortId, actor);
-    } catch (ResponseStatusException forbidden) {
+    } catch (CodedException forbidden) {
       var notFound = new RagDocumentNotFoundException(id);
       notFound.initCause(forbidden);
       throw notFound;
@@ -187,14 +190,13 @@ public class RagController {
    * @return el reporte de calidad, o 404 si no existe */
   @GetMapping("/documents/{id}/quality-report")
   public ResponseEntity<QualityReportResponse> getQualityReport(@PathVariable UUID id) {
-    CallerIdentity actor = authorization.require();
+    CallerIdentity actor = authorization.requireMaterialManager();
     RagDocument doc =
         ingestion
             .get(id)
             .orElseThrow(
                 () ->
-                    new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "No existe reporte de calidad para el documento: " + id));
+                    documentNotFound("No existe reporte de calidad para el documento: " + id, id));
     requireCourseTeacherOrNotFound(doc.courseCohortId(), actor, id);
     return ingestion
         .getQualityReport(id)
@@ -202,8 +204,9 @@ public class RagController {
         .map(ResponseEntity::ok)
         .orElseThrow(
             () ->
-                new ResponseStatusException(
-                    HttpStatus.NOT_FOUND, "No existe reporte de calidad para el documento: " + id));
+                LlmErrorCode.LLM_RAG_QUALITY_REPORT_NOT_FOUND.exception(
+                    "No existe reporte de calidad para el documento: " + id,
+                    Map.of("documentId", id.toString())));
   }
 
   /** Activa una versión del material para la cohorte (Shadow Indexing, HU #4008).
@@ -211,14 +214,13 @@ public class RagController {
    * @return 200 OK con el documento activado */
   @PostMapping("/documents/{id}/activate")
   public ResponseEntity<RagDocumentViewResponse> activateDocument(@PathVariable UUID id) {
-    CallerIdentity actor = authorization.require();
+    CallerIdentity actor = authorization.requireMaterialManager();
     RagDocument doc =
         ingestion
             .get(id)
             .orElseThrow(
                 () ->
-                    new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, MISSING_SOURCE_MESSAGE + id));
+                    documentNotFound(MISSING_SOURCE_MESSAGE + id, id));
     requireCourseMutationOrNotFound(doc.courseCohortId(), actor, id);
     RagDocument activated =
         versionActivation.activate(id, doc.courseCohortId(), auditActor(actor));
@@ -231,7 +233,7 @@ public class RagController {
    * @return los fragmentos del documento. */
   @GetMapping("/documents/{id}/chunks")
   public List<DocumentChunkResponse> chunks(@PathVariable UUID id) {
-    CallerIdentity actor = authorization.require();
+    CallerIdentity actor = authorization.requireMaterialManager();
     authorizeDocument(id, actor);
     return ingestion.getChunks(id).stream().map(DocumentChunkResponse::from).toList();
   }
@@ -241,7 +243,7 @@ public class RagController {
    * @return las imágenes detectadas. */
   @GetMapping("/documents/{id}/images")
   public List<ImageDetectionResponse> images(@PathVariable UUID id) {
-    CallerIdentity actor = authorization.require();
+    CallerIdentity actor = authorization.requireMaterialManager();
     authorizeDocument(id, actor);
     byte[] bytes = resolvePdfBytesOrThrow(id);
     return ingestion.detectImages(bytes).stream().map(ImageDetectionResponse::from).toList();
@@ -254,7 +256,7 @@ public class RagController {
   @PostMapping("/documents/{id}/images/{imageIndex}/decode")
   public DiagramDecodeResponse decodeImage(
       @PathVariable UUID id, @PathVariable int imageIndex) {
-    CallerIdentity actor = authorization.require();
+    CallerIdentity actor = authorization.requireMaterialManager();
     authorizeDocument(id, actor);
     byte[] bytes = resolvePdfBytesOrThrow(id);
     return DiagramDecodeResponse.from(ingestion.decodeImage(bytes, imageIndex));
@@ -269,7 +271,7 @@ public class RagController {
   public ResponseEntity<Void> indexDiagram(
       @PathVariable UUID id,
       @RequestBody DiagramDecodeRequest result) {
-    CallerIdentity actor = authorization.require();
+    CallerIdentity actor = authorization.requireMaterialManager();
     authorizeDocumentMutation(id, actor);
     ingestion.indexDiagram(id, result.toDomain());
     return ResponseEntity.status(HttpStatus.CREATED).build();
@@ -283,8 +285,14 @@ public class RagController {
   public RagChatResponse chat(
       @RequestBody ChatRequest body,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
+    if (body.learnerId() == null) {
+      throw CatalogCodes.unprocessable(
+          "learner_id es obligatorio", "learner_id", CatalogCodes.VALIDATION_REQUIRED, Map.of());
+    }
     var actor = authorization.require();
-    courseAuthorization.requireCourseTeacher(body.courseCohortId(), actor);
+    if (courseAuthorization.requireRagParticipant(body.courseCohortId(), body.learnerId(), actor)) {
+      actor = authorization.requireLearner(body.learnerId());
+    }
     var request =
         new RagChatService.Request(
             body.courseCohortId(),
@@ -301,7 +309,7 @@ public class RagController {
   @GetMapping("/jobs")
   public List<RagIngestionJobResponse> listJobs(
       @RequestParam(COURSE_COHORT_ID_PARAM) UUID courseCohortId) {
-    CallerIdentity actor = authorization.require();
+    CallerIdentity actor = authorization.requireMaterialManager();
     courseAuthorization.requireCourseTeacher(courseCohortId, actor);
     return jobs.findByCourseCohortId(courseCohortId).stream()
         .map(RagIngestionJobResponse::from)
@@ -314,29 +322,27 @@ public class RagController {
    * @return 200 OK con el trabajo reencolado, o 409 si no es reintentable */
   @PostMapping("/jobs/{id}/retry")
   public ResponseEntity<RagIngestionJobResponse> retryJob(@PathVariable UUID id) {
-    CallerIdentity actor = authorization.require();
+    CallerIdentity actor = authorization.requireMaterialManager();
     RagIngestionJob job =
         jobs.findById(id)
             .orElseThrow(
                 () ->
-                    new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "Trabajo de ingesta no encontrado: " + id));
+                    jobNotFound(id, null));
     try {
       courseAuthorization.requireCourseMutation(job.courseCohortId(), actor);
-    } catch (ResponseStatusException forbidden) {
-      throw new ResponseStatusException(
-          HttpStatus.NOT_FOUND, "Trabajo de ingesta no encontrado: " + id, forbidden);
+    } catch (CodedException forbidden) {
+      throw jobNotFound(id, forbidden);
     }
     if (!RagIngestionJobService.canRetry(job)) {
-      throw new ResponseStatusException(
-          HttpStatus.CONFLICT,
+      throw LlmErrorCode.LLM_RAG_INGESTION_JOB_NOT_RETRYABLE.exception(
           "Solo se pueden reintentar trabajos en FAILED o en DEAD_LETTER por WORKER_INTERRUPTED"
-              + " (estado actual: " + job.state() + ")");
+              + " (estado actual: " + job.state() + ")",
+          retryParams(job));
     }
     boolean retried = jobs.retryFailed(id);
     if (!retried) {
-      throw new ResponseStatusException(
-          HttpStatus.CONFLICT, "No se pudo reintentar el trabajo: " + id);
+      throw LlmErrorCode.LLM_RAG_INGESTION_JOB_NOT_RETRYABLE.exception(
+          "No se pudo reintentar el trabajo: " + id, retryParams(job));
     }
     RagIngestionJob updated = jobs.findById(id).orElse(job);
     return ResponseEntity.ok(RagIngestionJobResponse.from(updated));
@@ -354,8 +360,7 @@ public class RagController {
             .get(id)
             .orElseThrow(
                 () ->
-                    new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, MISSING_SOURCE_MESSAGE + id));
+                    documentNotFound(MISSING_SOURCE_MESSAGE + id, id));
     requireCourseTeacherOrNotFound(document.courseCohortId(), actor, id);
   }
 
@@ -364,7 +369,7 @@ public class RagController {
         ingestion
             .get(id)
             .orElseThrow(
-                () -> new ResponseStatusException(HttpStatus.NOT_FOUND, MISSING_SOURCE_MESSAGE + id));
+                () -> documentNotFound(MISSING_SOURCE_MESSAGE + id, id));
     requireCourseMutationOrNotFound(document.courseCohortId(), actor, id);
   }
 
@@ -377,7 +382,7 @@ public class RagController {
   private void requireCourseMutationOrNotFound(UUID courseCohortId, CallerIdentity actor, UUID id) {
     try {
       courseAuthorization.requireCourseMutation(courseCohortId, actor);
-    } catch (ResponseStatusException forbidden) {
+    } catch (CodedException forbidden) {
       var notFound = new RagDocumentNotFoundException(id);
       notFound.initCause(forbidden);
       throw notFound;
@@ -387,18 +392,36 @@ public class RagController {
   private void requireCourseTeacherOrNotFound(UUID courseCohortId, CallerIdentity actor, UUID id) {
     try {
       courseAuthorization.requireCourseTeacher(courseCohortId, actor);
-    } catch (ResponseStatusException forbidden) {
+    } catch (CodedException forbidden) {
       var notFound = new RagDocumentNotFoundException(id);
       notFound.initCause(forbidden);
       throw notFound;
     }
   }
 
+  private static CodedException documentNotFound(String detail, UUID id) {
+    return LlmErrorCode.LLM_RAG_DOCUMENT_NOT_FOUND.exception(
+        detail, Map.of("documentId", id.toString()));
+  }
+
+  private static CodedException jobNotFound(UUID id, Throwable cause) {
+    Map<String, Object> params = Map.of("jobId", id.toString());
+    String detail = "Trabajo de ingesta no encontrado: " + id;
+    return cause == null
+        ? LlmErrorCode.LLM_RAG_INGESTION_JOB_NOT_FOUND.exception(detail, params)
+        : new CodedException(
+            LlmErrorCode.LLM_RAG_INGESTION_JOB_NOT_FOUND.code(), detail, params, List.of(), cause);
+  }
+
+  private static Map<String, Object> retryParams(RagIngestionJob job) {
+    return Map.of("jobId", job.id().toString(), "state", String.valueOf(job.state()));
+  }
+
   private byte[] resolvePdfBytesOrThrow(UUID id) {
     return ingestion
         .getPdfBytes(id)
         .orElseThrow(
-            () -> new ResponseStatusException(HttpStatus.NOT_FOUND, MISSING_SOURCE_MESSAGE + id));
+            () -> documentNotFound(MISSING_SOURCE_MESSAGE + id, id));
   }
 
   /** Espejo de `RagChatRequest` del contrato v1.

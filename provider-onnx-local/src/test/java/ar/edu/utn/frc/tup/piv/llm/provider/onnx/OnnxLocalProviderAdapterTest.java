@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderEmbeddingRequest;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -40,6 +41,15 @@ class OnnxLocalProviderAdapterTest {
     assertThat(descriptor.key()).isEqualTo("onnx-local");
     assertThat(descriptor.credentialFields()).isEmpty();
     assertThat(descriptor.capabilities().streaming()).isFalse();
+  }
+
+  @Test
+  void onlyTheActualInProcessEngineCertifiesTheLoadedModelAsNonBillable() {
+    assertThat(adapter("", "").isNonBillableLocalModel(MODEL)).isFalse();
+    var engine = org.mockito.Mockito.mock(OnnxTextEmbedder.class);
+    var local = new OnnxLocalProviderAdapter(new OnnxLocalSettings(MODEL, "", ""), engine);
+    assertThat(local.isNonBillableLocalModel(MODEL)).isTrue();
+    assertThat(local.isNonBillableLocalModel("different-model")).isFalse();
   }
 
   @Test
@@ -141,7 +151,12 @@ class OnnxLocalProviderAdapterTest {
     assertThatThrownBy(() -> failing.embed(CREDENTIAL, request))
         .isInstanceOf(ProviderException.class)
         .hasCauseInstanceOf(IllegalStateException.class)
-        .extracting(error -> ((ProviderException) error).code())
-        .isEqualTo("PROVIDER_INVOCATION_FAILED");
+        .satisfies(error -> {
+          var providerError = (ProviderException) error;
+          assertThat(providerError.code()).isEqualTo("PROVIDER_INVOCATION_FAILED");
+          // Saturación recuperable, no material inválido: la ingesta reintenta.
+          assertThat(providerError.category())
+              .isEqualTo(ProviderFailureCategory.PROVIDER_FAILURE);
+        });
   }
 }

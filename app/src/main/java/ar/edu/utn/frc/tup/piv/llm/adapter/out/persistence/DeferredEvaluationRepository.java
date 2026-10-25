@@ -84,8 +84,8 @@ public class DeferredEvaluationRepository {
           last_reason = excluded.last_reason,
           next_retry_at = excluded.next_retry_at,
           next_attempt_at = excluded.next_attempt_at,
-          lease_id = null,
-          lease_until = null,
+          lease_id = case when deferred_evaluations.state = 'RUNNING' then deferred_evaluations.lease_id else null end,
+          lease_until = case when deferred_evaluations.state = 'RUNNING' then deferred_evaluations.lease_until else null end,
           deferral_cause = excluded.deferral_cause,
           incident_id = coalesce(excluded.incident_id, deferred_evaluations.incident_id),
           updated_at = now()
@@ -203,6 +203,27 @@ public class DeferredEvaluationRepository {
         reason);
   }
 
+  /** Cierra sin evaluar los intentos estacionados de un curso que quedó sin
+   * IA y purga su transcripción (D3), como {@link #markCompleted}.
+   * @param courseCohortId curso confirmado sin IA
+   * @param reason motivo con el que esperaban
+   * @return ids de los intentos cerrados */
+  public List<UUID> completeParked(UUID courseCohortId, String reason) {
+    return jdbc.queryForList(
+        """
+        update llm.deferred_evaluations
+        set state = 'COMPLETED', transcript = null, next_retry_at = null,
+            next_attempt_at = null, lease_id = null, lease_until = null,
+            completed_at = now(), updated_at = now()
+        where course_cohort_id = ? and state = 'DEFERRED'
+          and next_retry_at is null and next_attempt_at is null and last_reason = ?
+        returning attempt_id
+        """,
+        UUID.class,
+        courseCohortId,
+        reason);
+  }
+
   /** Completa el reproceso pendiente sólo después de recibir el transcript de origen.
    * @param attemptId intento cuyo origen reenvió el transcript */
   private void resumeWaitingReprocessing(UUID attemptId) {
@@ -303,9 +324,37 @@ public class DeferredEvaluationRepository {
         update llm.deferred_evaluations
            set lease_until = now() + make_interval(secs => cast(? as double precision)),
                updated_at = now()
-         where attempt_id = ? and state = 'RUNNING' and lease_id = ?
+         where attempt_id = ? and state = 'RUNNING' and lease_id = ? and lease_until > clock_timestamp()
         """,
         lease.toSeconds(), attemptId, leaseId) == 1;
+  }
+
+  /** Reclamo inicial sobre la misma cola que recupera evaluaciones abandonadas.
+   * @param attempt intento con evidencia
+   * @param lease vigencia
+   * @return token de la fila nueva; no toma una fila de otro worker */
+  public Optional<UUID> claimInitial(DeferredAttempt attempt, Duration lease) {
+    return jdbc.query("""
+        insert into llm.deferred_evaluations
+          (attempt_id, course_cohort_id, learner_id, challenge_id, transcript, state,
+           last_reason, retry_count, max_retries, lease_id, lease_until, last_attempt_at)
+        values (?, ?, ?, ?, ?::jsonb, 'RUNNING', 'INITIAL_EVALUATION', 0, ?, gen_random_uuid(),
+                clock_timestamp() + (? * interval '1 millisecond'), clock_timestamp())
+        on conflict (attempt_id) do nothing returning lease_id
+        """, (rs, row) -> rs.getObject("lease_id", UUID.class), attempt.attemptId(), attempt.courseCohortId(),
+        attempt.learnerId(), attempt.challengeId(), toJson(attempt.transcript()), currentPolicy().maxRetries(), lease.toMillis())
+        .stream().findFirst();
+  }
+
+  /** Bloquea el lease en una fase corta.
+   * DEFERRED permite cerrar el reintento que acaba de diferirse.
+   * @param attemptId intento
+   * @param leaseId propietario
+   * @return si todavía pertenece al worker */
+  public boolean lockLease(UUID attemptId, UUID leaseId) {
+    return !jdbc.queryForList("select attempt_id from llm.deferred_evaluations"
+        + " where attempt_id = ? and lease_id = ? and state in ('RUNNING', 'DEFERRED')"
+        + " and lease_until > clock_timestamp() for update", UUID.class, attemptId, leaseId).isEmpty();
   }
 
   /** Cierra un reintento fallido: vuelve a diferir o agota la fila.

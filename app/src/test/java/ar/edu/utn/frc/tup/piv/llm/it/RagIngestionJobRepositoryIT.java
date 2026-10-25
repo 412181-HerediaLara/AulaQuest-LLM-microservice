@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionFailurePort.RecoveredJobs;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialPlacement;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
@@ -37,6 +36,7 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
   @Autowired RagIngestionJobRepository repository;
   @Autowired JdbcTemplate jdbc;
   @Autowired TransactionTemplate transactions;
+  @Autowired ar.edu.utn.frc.tup.piv.llm.application.worker.RagIngestionFailureReporter reporter;
 
   private final List<UUID> createdDocuments = new ArrayList<>();
 
@@ -64,6 +64,44 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
    * {@code course_cohort_id + content_id + version} (idempotencia de US #4446). */
   private RagIngestionJob enqueued() {
     return enqueued(cohort, UUID.randomUUID().toString(), 1).orElseThrow();
+  }
+
+  @Test
+  void reclaimedGenerationFencesOldIndexingHeartbeatAndFinalization() {
+    RagIngestionJob queued = enqueued();
+    RagIngestionJob old = repository.claimNextQueued().orElseThrow();
+    jdbc.update("update llm.rag_ingestion_jobs set updated_at = now() - interval '1 hour' where id = ?", queued.id());
+    repository.recoverStaleRunning(OffsetDateTime.now().minusMinutes(10), 4, Duration.ZERO);
+    RagIngestionJob current = repository.claimNextQueued().orElseThrow();
+    assertThat(current.progress().claimGeneration()).isAfter(old.progress().claimGeneration());
+    assertThat(Boolean.TRUE.equals(transactions.execute(status -> repository.lockClaim(old)))).isFalse();
+    assertThat(Boolean.TRUE.equals(transactions.execute(status -> repository.lockClaim(current)))).isTrue();
+    jdbc.update("update llm.rag_ingestion_jobs set updated_at = now() - interval '1 minute' where id = ?", queued.id());
+    OffsetDateTime before = repository.findById(queued.id()).orElseThrow().updatedAt();
+    repository.touchClaims(List.of(old));
+    assertThat(repository.findById(queued.id()).orElseThrow().updatedAt()).isEqualTo(before);
+    assertThat(repository.isCurrentClaim(old)).isFalse();
+    assertThat(repository.isCurrentClaim(current)).isTrue();
+    reporter.reportFailed(old, old.attempts() + 1, "SYNTHETIC_FAILURE", "PROCESSING_ERROR");
+    assertThat(repository.findById(queued.id()).orElseThrow().state()).isEqualTo(RagJobState.RUNNING);
+    assertEqualsEventsFor(queued, 0);
+    reporter.reportFailed(current, current.attempts() + 1, "SYNTHETIC_FAILURE", "PROCESSING_ERROR");
+    assertThat(repository.findById(queued.id()).orElseThrow().state()).isEqualTo(RagJobState.FAILED);
+    assertEqualsEventsFor(queued, 1);
+    var cleaned = new java.util.concurrent.atomic.AtomicBoolean();
+    reporter.releaseOwned(old, () -> cleaned.set(true));
+    assertThat(cleaned).isFalse();
+    reporter.releaseOwned(current, () -> cleaned.set(true));
+    assertThat(cleaned).isTrue();
+    repository.enqueue(current.courseCohortId(), current.source()).orElseThrow();
+    cleaned.set(false);
+    reporter.releaseOwned(current, () -> cleaned.set(true));
+    assertThat(cleaned).as("otro trabajo del mismo material conserva su copia").isFalse();
+  }
+
+  private void assertEqualsEventsFor(RagIngestionJob job, int expected) {
+    assertThat(jdbc.queryForObject("select count(*) from llm.event_outbox where message_key = ?",
+        Integer.class, job.contentId())).isEqualTo(expected);
   }
 
   /** @param contentId material a procesar
@@ -293,8 +331,7 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
                 2048L,
                 unit,
                 topic,
-                null,
-                null))
+                null, null, null, null, null))
         .orElseThrow();
   }
 
@@ -320,8 +357,7 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
                     2048L,
                     null,
                     null,
-                    null,
-                    null))
+                    null, null, null, null, null))
             .orElseThrow();
 
     assertThat(repository.findById(job.id()).orElseThrow().source().mediaType())
@@ -756,44 +792,5 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
 
     assertThat(removal.orTimeout(5, TimeUnit.SECONDS).join()).isEqualTo(1);
     assertThat(repository.isRunning(job.id())).isFalse();
-  }
-
-  @Test
-  void enqueuedJobWithPlacementPreservesLocationOnRead() {
-    UUID courseSectionId = UUID.randomUUID();
-    UUID unitSectionId = UUID.randomUUID();
-    MaterialPlacement placement = new MaterialPlacement(courseSectionId, unitSectionId, 3);
-    RagIngestionJob job =
-        repository
-            .enqueue(
-                cohort,
-                new RagIngestionJob.Source(
-                    UUID.randomUUID().toString(),
-                    SourceType.LINK,
-                    "https://example.com/item",
-                    null,
-                    1,
-                    new RagIngestionJob.Correlation("tp", "req"),
-                    null,
-                    null,
-                    null,
-                    "item.pdf",
-                    1024L,
-                    "Unidad 1",
-                    "Tema 1",
-                    null,
-                    placement))
-            .orElseThrow();
-
-    RagIngestionJob found = repository.findById(job.id()).orElseThrow();
-    assertThat(found.source().placement()).isEqualTo(placement);
-  }
-
-  @Test
-  void enqueuedJobWithoutPlacementReturnsNullPlacementOnRead() {
-    RagIngestionJob job = enqueued();
-
-    RagIngestionJob found = repository.findById(job.id()).orElseThrow();
-    assertThat(found.source().placement()).isNull();
   }
 }

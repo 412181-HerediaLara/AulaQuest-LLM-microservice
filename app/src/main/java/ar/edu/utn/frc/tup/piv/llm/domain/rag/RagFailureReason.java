@@ -54,7 +54,7 @@ public enum RagFailureReason {
               "OBJECT_NOT_FOUND",
               "OBJECT_ACCESS_DENIED",
               "RETRIES_EXHAUSTED" -> DOWNLOAD_ERROR;
-      case "QUALITY_BELOW_THRESHOLD" -> QUALITY_BELOW_THRESHOLD;
+      case "QUALITY_BELOW_THRESHOLD", "QUALITY_CHECK_FAILED" -> QUALITY_BELOW_THRESHOLD;
       case "DATABASE_ERROR" -> STORAGE_ERROR;
       default -> UNKNOWN;
     };

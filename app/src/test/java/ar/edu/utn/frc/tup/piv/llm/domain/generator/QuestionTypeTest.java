@@ -29,7 +29,7 @@ class QuestionTypeTest {
   @Test
   @DisplayName("fromStored rechaza un nombre que no es de ningún tipo")
   void rejectsAnUnknownName() {
-    assertThatThrownBy(() -> QuestionType.fromStored("NUMERIC"))
+    assertThatThrownBy(() -> QuestionType.fromStored("CALCULATED"))
         .isInstanceOf(IllegalArgumentException.class);
   }
 }

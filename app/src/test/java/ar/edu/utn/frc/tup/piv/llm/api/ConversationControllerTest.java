@@ -31,7 +31,7 @@ import org.mockito.Mockito;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.server.ResponseStatusException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 
 class ConversationControllerTest {
 
@@ -245,22 +245,31 @@ class ConversationControllerTest {
     var createBody = new ConversationController.CreateRequest(UUID.randomUUID(), null, null, "t");
 
     assertThatThrownBy(() -> controller.create(createBody, UUID.randomUUID()))
-        .isInstanceOf(ResponseStatusException.class)
+        .isInstanceOf(CodedException.class)
         .hasMessageContaining("learnerId es obligatorio");
+    assertThatThrownBy(() -> controller.create(createBody, UUID.randomUUID()))
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            e -> {
+              assertThat(e.code()).isEqualTo("VALIDATION_ERROR");
+              assertThat(e.errors()).singleElement().satisfies(error ->
+                  assertThat(error).containsEntry("field", "learnerId")
+                      .containsEntry("code", "VALIDATION_REQUIRED"));
+            });
 
     assertThatThrownBy(() -> controller.list(null, null, null))
-        .isInstanceOf(ResponseStatusException.class)
+        .isInstanceOf(CodedException.class)
         .hasMessageContaining("learnerId es obligatorio");
 
     assertThatThrownBy(() -> controller.messages(convId, null))
-        .isInstanceOf(ResponseStatusException.class)
+        .isInstanceOf(CodedException.class)
         .hasMessageContaining("learnerId es obligatorio");
 
     assertThatThrownBy(
             () ->
                 controller.appendMessage(
                     convId, new ConversationController.AppendMessageRequest("hola"), null, null))
-        .isInstanceOf(ResponseStatusException.class)
+        .isInstanceOf(CodedException.class)
         .hasMessageContaining("learnerId es obligatorio");
   }
 

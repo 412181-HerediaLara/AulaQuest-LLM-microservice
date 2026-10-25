@@ -12,11 +12,13 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionWorkerQueuePort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
+import ar.edu.utn.frc.tup.piv.llm.application.service.InProcessEmbeddings;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIndexer;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
@@ -66,6 +68,7 @@ class RagIngestionJobWorkerNoAiTest {
   @BeforeEach
   void setUp() {
     jobs = mock(RagIngestionWorkerQueuePort.class);
+    when(jobs.isCurrentClaim(any())).thenReturn(true);
     ingestion = mock(RagMaterialIndexer.class);
     urlExtraction = mock(UrlExtractionPort.class);
     courseContent = mock(CourseContentPort.class);
@@ -76,6 +79,12 @@ class RagIngestionJobWorkerNoAiTest {
     diagramDetection = mock(DiagramDetectionPort.class);
     ocr = mock(OcrPort.class);
     failures = mock(RagIngestionFailureReporter.class);
+    org.mockito.Mockito.doAnswer(call -> {
+      if (jobs.isCurrentClaim(call.getArgument(0))) {
+        call.<Runnable>getArgument(1).run();
+      }
+      return null;
+    }).when(failures).releaseOwned(any(), any());
     metrics = mock(RagMetrics.class);
     modePort = mock(CourseAiModePort.class);
     guard = new CourseAiGuard(modePort);
@@ -186,6 +195,19 @@ class RagIngestionJobWorkerNoAiTest {
     verify(staging).delete(MaterialStagingPort.key(job.contentId(), job.version()));
   }
 
+  @Test
+  void aReclaimedJobDoesNotLetTheOldWorkerDeleteTheNewOwnersStaging() {
+    when(modePort.modeOf(cohortId)).thenReturn(CourseAiMode.NO_AI);
+    RagIngestionJob job = aLinkJob();
+    when(jobs.claimNextQueued()).thenReturn(Optional.of(job), Optional.empty());
+    when(jobs.isCurrentClaim(job)).thenReturn(false);
+    when(failures.deferAndReport(job)).thenReturn(false);
+
+    createWorker(guard).processNext();
+
+    verify(staging, never()).delete(any());
+  }
+
   private RagDocument indexed(RagIngestionJob job) {
     return new RagDocument(
         new RagDocument.Identity(UUID.randomUUID(), cohortId, OffsetDateTime.now()),
@@ -211,9 +233,27 @@ class RagIngestionJobWorkerNoAiTest {
             null,
             null,
             null,
-            null,
-            null),
+            null, null, null, null, null),
         new RagIngestionJob.Progress(
             RagJobState.RUNNING, 0, null, null, OffsetDateTime.now(), OffsetDateTime.now()));
+  }
+
+  @Test
+  void noAiCourseWithLocalEmbeddingsIndexesInsteadOfDeferring() {
+    when(modePort.modeOf(cohortId)).thenReturn(CourseAiMode.NO_AI);
+    InProcessEmbeddings inProcess = mock(InProcessEmbeddings.class);
+    when(inProcess.forCourse(cohortId)).thenReturn(true);
+    RagIngestionJob job = aLinkJob();
+    when(jobs.claimNextQueued()).thenReturn(Optional.of(job)).thenReturn(Optional.empty());
+    when(urlExtraction.extractMainText(job.url())).thenReturn("Texto del enlace");
+    RagDocument doc = indexed(job);
+    when(ingestion.ingestText(any(), any(), any()))
+        .thenReturn(new RagMaterialIndexer.Indexed(doc, job.version()));
+    when(failures.completeAndReport(any(), any(), anyInt())).thenReturn(true);
+
+    createWorker(new CourseAiGuard(modePort, id -> CalibrationPermission.DENIED, inProcess)).processNext();
+
+    verify(failures, never()).deferAndReport(any());
+    verify(failures).completeAndReport(eq(job), eq(doc), eq(job.version()));
   }
 }

@@ -38,7 +38,6 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.server.ResponseStatusException;
 
 class VersionedSkillsControllerTest {
   private final SkillManagementUseCase management = mock(SkillManagementUseCase.class);
@@ -177,7 +176,7 @@ class VersionedSkillsControllerTest {
   void mapsCourseAuthorizationAndCourseTimeout() throws Exception {
     UUID courseId = UUID.randomUUID();
     when(management.create(any())).thenReturn(result(SkillState.AVAILABLE));
-    doThrow(new ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN))
+    doThrow(LlmErrorCode.FORBIDDEN.exception("forbidden"))
         .when(resourceAuthorization).requireCourseMutation(any(), any());
     String body = "{\"name\":\"Review\",\"course_cohort_id\":\"" + courseId
         + "\",\"content_markdown\":\"# Safe\"}";
@@ -186,7 +185,7 @@ class VersionedSkillsControllerTest {
         .andExpect(status().isForbidden())
         .andExpect(jsonPath("$.code").value("SKILL_FORBIDDEN"));
 
-    doThrow(new ResponseStatusException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE))
+    doThrow(LlmErrorCode.SERVICE_UNAVAILABLE.exception("service unavailable"))
         .when(resourceAuthorization).requireCourseMutation(any(), any());
     mvc.perform(post("/api/llm/evaluator-skills")
             .contentType(MediaType.APPLICATION_JSON).content(body))
@@ -299,7 +298,7 @@ class VersionedSkillsControllerTest {
     when(visibility.skillKey(versionId)).thenReturn("private-review");
     when(visibility.owner("private-review")).thenReturn(UUID.randomUUID());
     when(visibility.courseIds("private-review")).thenReturn(java.util.List.of(courseId));
-    doThrow(new ResponseStatusException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE))
+    doThrow(LlmErrorCode.SERVICE_UNAVAILABLE.exception("service unavailable"))
         .when(resourceAuthorization).requireCourseTeacher(courseId, actor);
 
     mvc.perform(get("/api/llm/evaluator-skill-versions/{id}/content", versionId))
@@ -370,7 +369,7 @@ class VersionedSkillsControllerTest {
     when(visibility.version(versionId)).thenReturn(java.util.Optional.of(
         new SkillVersionPort.SkillVersionWithMetadata(suspended, "Review", "", "PRIVATE",
             actor.delegatedUserId())));
-    doThrow(new ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN))
+    doThrow(LlmErrorCode.FORBIDDEN.exception("forbidden"))
         .when(resourceAuthorization).requireAdmin(actor);
 
     mvc.perform(post("/api/llm/evaluator-skill-versions/{id}/transitions", versionId)

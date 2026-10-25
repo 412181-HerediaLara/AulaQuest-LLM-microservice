@@ -26,14 +26,19 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /** Reindexado de fragmentos RAG (LLM-EP09-H03, #3948): completa los que
  * quedaron pendientes de embedding (#3947) y reembebe los de otro modelo
  * (ADR-023, plan de reindexado). Cada lote se toma, vectoriza y guarda en una
- * sola transacción: si el proceso se cae, el lote vuelve a quedar pendiente. */
+ * fases cortas de claim y cierre; nunca mantiene transacciones durante embeddings. */
 @Service
 public class RagReindexService {
+  /** Margen conservador del lease respecto del plazo de la invocación. */
+  private static final long LEASE_TIMEOUT_MULTIPLIER = 3;
+  /** Margen de preparación/cierre de cada lote. */
+  private static final Duration LEASE_MARGIN = Duration.ofSeconds(10);
+  /** Piso de vigencia para lotes rápidos. */
+  private static final Duration MINIMUM_LEASE = Duration.ofSeconds(30);
   /** Registro del avance (sin contenido de los fragmentos). */
   private static final Logger LOG = LoggerFactory.getLogger(RagReindexService.class);
 
@@ -107,7 +112,6 @@ public class RagReindexService {
 
   /** Procesa un lote de reindexado excluyendo cohortes sin IA.
    * @return fragmentos actualizados en este lote */
-  @Transactional
   public int reindexNextBatch() {
     Instant now = clock.instant();
     nonAiCohorts.entrySet().removeIf(entry -> !entry.getValue().isAfter(now));
@@ -118,20 +122,37 @@ public class RagReindexService {
     if (batch.isEmpty()) {
       return 0;
     }
+    try {
+      return process(batch, now);
+    } finally {
+      store.release(batch);
+    }
+  }
+
+  private int process(List<PendingChunk> batch, Instant now) {
     // ADR-027: cada curso puede tener su modelo de embeddings; se vectoriza por curso.
     Map<UUID, List<PendingChunk>> byCourse = new LinkedHashMap<>();
     batch.forEach(chunk -> byCourse.computeIfAbsent(chunk.courseCohortId(), k -> new ArrayList<>()).add(chunk));
-    List<EmbeddedChunk> embedded = new ArrayList<>(batch.size());
+    Duration perCourse = timeout.multipliedBy(LEASE_TIMEOUT_MULTIPLIER).plus(LEASE_MARGIN);
+    Duration lease = perCourse.compareTo(MINIMUM_LEASE) < 0 ? MINIMUM_LEASE : perCourse;
+    // Los cursos se vectorizan uno detrás de otro: el claim del lote tiene que
+    // cubrir a todos hasta que les toque su renovación propia.
+    store.renew(batch, lease.multipliedBy(byCourse.size()));
+    int updated = 0;
     for (Map.Entry<UUID, List<PendingChunk>> entry : byCourse.entrySet()) {
       UUID course = entry.getKey();
       List<PendingChunk> chunks = entry.getValue();
-      if (course != null && guard != null && !guard.allows(course)) {
+      if (course != null && guard != null && !guard.allowsRag(course)) {
         nonAiCohorts.put(course, now.plus(NON_AI_COHORT_TTL));
         LOG.debug("Reindexado RAG: cohorte sin IA excluida temporalmente [cohorte={}]", course);
         continue;
       }
+      if (!store.renew(chunks, lease)) {
+        continue;
+      }
       try {
-        embedded.addAll(embed(course, chunks));
+        // Se guarda por curso, mientras su claim sigue vigente.
+        updated += store.update(embed(course, chunks));
       } catch (CourseAiDisabledException e) {
         if (course != null) {
           nonAiCohorts.put(course, now.plus(NON_AI_COHORT_TTL));
@@ -139,9 +160,8 @@ public class RagReindexService {
         LOG.debug("Reindexado RAG: cohorte sin IA interceptada [cohorte={}]", course);
       }
     }
-    store.update(embedded);
-    LOG.info("Reindexado RAG [lote={}, actualizados={}]", batch.size(), embedded.size());
-    return embedded.size();
+    LOG.info("Reindexado RAG [lote={}, actualizados={}]", batch.size(), updated);
+    return updated;
   }
 
   private List<EmbeddedChunk> embed(UUID course, List<PendingChunk> chunks) {
@@ -153,7 +173,7 @@ public class RagReindexService {
     for (int i = 0; i < chunks.size() && i < results.size(); i++) {
       EmbeddingResult result = results.get(i);
       if (result != null && result.vector() != null && result.vector().length > 0) {
-        embedded.add(new EmbeddedChunk(chunks.get(i).id(), result.vector(), result.modelKey()));
+        embedded.add(new EmbeddedChunk(chunks.get(i).id(), result.vector(), result.modelKey(), chunks.get(i)));
       }
     }
     return embedded;

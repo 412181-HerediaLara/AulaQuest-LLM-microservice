@@ -26,9 +26,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Decisiones del 16/10 de punta a punta contra Postgres: "Mis keys" (HU 10110), cada docente
- * maneja solo las suyas, "Usar en este curso" en un paso (HU 10109), el evaluador anterior
- * mientras se calibra el nuevo (tarea 10137) y los fondos por key (tarea 10131). */
+/** Decisiones del 16/10 y del 21/10 de punta a punta contra Postgres: "Mis keys" (HU 10110), cada
+ * docente maneja solo las suyas y las activa por curso (solo generador y tutor), el paso único
+ * (HU 10109) deprecado, el evaluador anterior mientras se calibra el nuevo (tarea 10137, ahora de la
+ * mano de un ADMIN) y los fondos por key (tarea 10131). */
 @Transactional
 class MyKeysAndCourseSetupIT extends AbstractIntegrationIT {
   private static final String ME = "/api/llm/me";
@@ -74,7 +75,13 @@ class MyKeysAndCourseSetupIT extends AbstractIntegrationIT {
   private static UUID teachingCourse() {
     UUID course = UUID.randomUUID();
     CURSOS_DEL_DOCENTE.add(course);
+    CURSOS_CON_PROFESSOR.add(course);
     return course;
+  }
+
+  private JsonNode admin(UUID user, MockHttpServletRequestBuilder request, int status) throws Exception {
+    USUARIOS_ADMIN.add(user.toString());
+    return call(user, "ADMIN", request, status);
   }
 
   private static String fakeKey(String name) {
@@ -99,39 +106,39 @@ class MyKeysAndCourseSetupIT extends AbstractIntegrationIT {
 
     String model = teacher(ana, post(ME + "/provider-credentials/" + key + "/models")
         .content("{\"model_id\":\"fake-tutor-valid\"}"), 200).get("id").asText();
-    var options = teacher(ana, get("/api/llm/courses/" + course + "/model-deployments"), 200).get("items");
-    JsonNode mine = null;
-    for (JsonNode option : options) {
-      if (option.get("id").asText().equals(model)) {
-        mine = option;
-      }
-    }
-    assertThat(mine).isNotNull();
-    assertThat(mine.get("mine").asBoolean()).isTrue();
-    assertThat(mine.get("credential_scope").asText()).isEqualTo("USER");
-    assertThat(mine.get("kind").asText()).isEqualTo("chat");
-    assertThat(values(teacher(beto, get("/api/llm/courses/" + course + "/model-deployments"), 200).get("items"),
+    // Desde el 21/10 las funciones del curso no ofrecen modelos de keys personales, ni al dueño.
+    assertThat(values(teacher(ana, get("/api/llm/courses/" + course + "/model-deployments"), 200).get("items"),
         "id")).doesNotContain(model);
+    teacher(ana, put("/api/llm/courses/" + course + "/model-assignments/moderator")
+        .content("{\"principal_model_deployment_id\":\"" + model + "\"}"), 403);
 
     // Cada docente maneja solo las suyas.
-    var foreign = teacher(beto, put("/api/llm/courses/" + course + "/model-assignments/moderator")
-        .content("{\"principal_model_deployment_id\":\"" + model + "\"}"), 422);
-    assertThat(foreign.get("detail").asText()).contains("otro docente");
+    var foreign = teacher(beto, put("/api/llm/courses/" + course + "/personal-keys/generator")
+        .content("{\"model_deployment_id\":\"" + model + "\"}"), 422);
+    assertThat(foreign.get("detail").asText()).contains("tus keys personales");
     teacher(beto, patch(ME + "/provider-credentials/" + key).content("{\"display_name\":\"Robada\"}"), 404);
     assertThat(values(teacher(beto, get(ME + "/provider-credentials"), 200).get("items"), "id")).doesNotContain(key);
 
-    var assigned = teacher(ana, put("/api/llm/courses/" + course + "/model-assignments/moderator")
-        .content("{\"principal_model_deployment_id\":\"" + model + "\"}"), 200);
-    assertThat(assigned.get("assigned_by_user_id").asText()).isEqualTo(ana.toString());
-    assertThat(assigned.get("assigned_at").isNull()).isFalse();
-    teacher(ana, put("/api/llm/courses/" + other + "/model-assignments/moderator")
-        .content("{\"principal_model_deployment_id\":\"" + model + "\"}"), 200);
-    var listed = teacher(ana, get("/api/llm/courses/" + course + "/model-assignments"), 200).get("items");
-    assertThat(listed.toString()).contains(ana.toString());
+    // S2: el tutor y el generador solo admiten el modelo recomendado, no cualquiera de la key.
+    var notRecommended = teacher(ana, put("/api/llm/courses/" + course + "/personal-keys/generator")
+        .content("{\"model_deployment_id\":\"" + model + "\"}"), 422);
+    assertThat(notRecommended.get("code").asText()).isEqualTo("LLM_DEPLOYMENT_KIND_MISMATCH");
+    jdbc.update("update llm.model_deployments set model_id='openai/gpt-oss-120b' where id=?::uuid", model);
 
-    // La misma key en los dos cursos; rotarla una vez la cambia en los dos.
-    var card = teacher(ana, get(ME + "/provider-credentials"), 200).get("items").get(0);
-    assertThat(card.get("usage").toString()).contains(course.toString()).contains(other.toString());
+    // La misma key, activada en los dos cursos donde enseña; rotarla una vez la cambia en los dos.
+    var activated = teacher(ana, put("/api/llm/courses/" + course + "/personal-keys/generator")
+        .content("{\"model_deployment_id\":\"" + model + "\"}"), 200);
+    assertThat(activated.get("owner_user_id").asText()).isEqualTo(ana.toString());
+    teacher(ana, put("/api/llm/courses/" + other + "/personal-keys/tutor")
+        .content("{\"model_deployment_id\":\"" + model + "\"}"), 200);
+    assertThat(values(teacher(ana, get("/api/llm/courses/" + course + "/personal-keys"), 200).get("items"),
+        "function")).containsExactly("generator");
+    // B10: "Mi consumo con mis keys" lo ve solo su dueño.
+    assertThat(values(teacher(ana, get(ME + "/ai-consumption/credentials"), 200).get("items"), "credential_id"))
+        .containsExactly(key);
+    assertThat(teacher(beto, get(ME + "/ai-consumption/credentials"), 200).get("items")).hasSize(1);
+    assertThat(values(teacher(beto, get(ME + "/ai-consumption/credentials"), 200).get("items"), "credential_id"))
+        .doesNotContain(key);
     var rotated = teacher(ana, put(ME + "/provider-credentials/" + key + "/secret").content("{\"secrets\":{}}"), 200);
     assertThat(rotated.get("rotated_at").isNull()).isFalse();
     assertThat(teacher(ana, post(ME + "/provider-credentials/" + key + "/connection-test"), 200)
@@ -142,104 +149,60 @@ class MyKeysAndCourseSetupIT extends AbstractIntegrationIT {
         .content("{\"display_name\":\"Mi fake renombrada " + UUID.randomUUID() + "\"}"), 200).get("id").asText())
         .isEqualTo(key);
 
-    teacher(ana, delete(ME + "/provider-credentials/" + key), 409);
-    teacher(ana, delete(ME + "/model-deployments/" + model), 409);
+    // Una activación no es un uso que impida quitarla: quitar la key la desactiva en todos los cursos.
+    teacher(ana, delete(ME + "/provider-credentials/" + key), 200);
+    assertThat(teacher(ana, get("/api/llm/courses/" + course + "/personal-keys"), 200).get("items")).isEmpty();
+    assertThat(teacher(ana, get("/api/llm/courses/" + other + "/personal-keys"), 200).get("items")).isEmpty();
 
     // El admin no tiene "Mis keys"; un servicio tampoco.
     call(UUID.randomUUID(), "ADMIN", get(ME + "/provider-credentials"), 403);
   }
 
-  @Test
-  void usarEnEsteCursoAppliesKeyModelAndFunctionsAllOrNothing() throws Exception {
-    UUID ana = UUID.randomUUID();
-    UUID course = teachingCourse();
-    String base = "/api/llm/courses/" + course;
-    String name = "Paso único " + UUID.randomUUID();
-
-    var applied = teacher(ana, post(base + "/ai-setup").content("{\"new_credential\":" + fakeKey(name)
-        + ",\"model_id\":\"fake-tutor-valid\",\"functions\":[\"tutor\",\"moderator\"]}"), 200);
-    assertThat(values(applied.get("functions"), "source")).containsExactly("COURSE", "COURSE");
-    assertThat(values(applied.get("functions"), "assigned_by_user_id")).containsOnly(ana.toString());
-    String key = applied.get("credential_id").asText();
-    assertThat(teacher(ana, get(ME + "/provider-credentials"), 200).toString()).contains(name);
-    assertThat(configs.find(ModelFunction.MODERATOR, course).orElseThrow().modelDeploymentId().toString())
-        .isEqualTo(applied.get("model").get("id").asText());
-
-    // Con una key existente, y el Evaluador queda pendiente de calibración.
-    var evaluator = teacher(ana, post(base + "/ai-setup").content("{\"credential_id\":\"" + key
-        + "\",\"model_id\":\"fake-evaluator-valid\",\"functions\":[\"evaluator\"]}"), 200);
-    assertThat(evaluator.get("functions").get(0).get("activation_state").asText()).isEqualTo("PENDING_CALIBRATION");
-
-    teacher(ana, post(base + "/ai-setup").content("{\"credential_id\":\"" + key + "\",\"new_credential\":"
-        + fakeKey("Doble") + ",\"model_id\":\"fake-tutor-valid\",\"functions\":[\"tutor\"]}"), 422);
-    teacher(UUID.randomUUID(), post(base + "/ai-setup").content("{\"credential_id\":\"" + key
-        + "\",\"model_id\":\"fake-tutor-valid\",\"functions\":[\"tutor\"]}"), 404);
-    call(UUID.randomUUID(), "ADMIN", post(base + "/ai-setup").content("{\"credential_id\":\"" + key
-        + "\",\"model_id\":\"fake-tutor-valid\",\"functions\":[\"tutor\"]}"), 403);
-    teacher(ana, post("/api/llm/courses/" + UUID.randomUUID() + "/ai-setup").content("{\"credential_id\":\"" + key
-        + "\",\"model_id\":\"fake-tutor-valid\",\"functions\":[\"tutor\"]}"), 403);
-  }
-
-  @Test
-  void retryingUsarEnEsteCursoWithTheSameIdempotencyKeyDoesNotLoadTheKeyTwice() throws Exception {
-    UUID ana = UUID.randomUUID();
-    String base = "/api/llm/courses/" + teachingCourse();
-    String name = "Reintento " + UUID.randomUUID();
-    String body = "{\"new_credential\":" + fakeKey(name) + ",\"model_id\":\"fake-tutor-valid\",\"functions\":[\"tutor\"]}";
-    String key = UUID.randomUUID().toString();
-
-    var first = teacher(ana, post(base + "/ai-setup").header("Idempotency-Key", key).content(body), 200);
-    var again = teacher(ana, post(base + "/ai-setup").header("Idempotency-Key", key).content(body), 200);
-
-    assertThat(again.get("credential_id")).isEqualTo(first.get("credential_id"));
-    assertThat(values(teacher(ana, get(ME + "/provider-credentials"), 200).get("items"), "display_name"))
-        .containsOnlyOnce(name);
-    // La misma clave con otro pedido no se reutiliza.
-    teacher(ana, post(base + "/ai-setup").header("Idempotency-Key", key).content(body.replace("tutor\"]",
-        "moderator\"]")), 422);
-    // Ni con otra key: aunque la huella no la incluya, se compara con la que quedó en el almacén.
-    teacher(ana, post(base + "/ai-setup").header("Idempotency-Key", key).content(body.replace("\"secrets\":{}",
-        "\"secrets\":{\"apiKey\":\"otra-key\"}")), 422);
-  }
-
-  /** Sin la transacción del test: el pedido abre y deshace la suya, como en producción. */
+  /** Sin la transacción del test: si el pedido guardara algo, quedaría a la vista. */
   @Test
   @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
-  void aFailedUsarEnEsteCursoLeavesNothingBehind() throws Exception {
+  void theDeprecatedOneStepSetupAnswers422AndLeavesNothingBehind() throws Exception {
     UUID ana = UUID.randomUUID();
     UUID course = teachingCourse();
-    String failed = "No queda " + UUID.randomUUID();
+    String name = "Paso único " + UUID.randomUUID();
+    String body = "{\"new_credential\":" + fakeKey(name)
+        + ",\"model_id\":\"fake-tutor-valid\",\"functions\":[\"tutor\",\"moderator\"]}";
 
-    // Embeddings rechaza un modelo de chat después de guardar la key y asignar el moderador.
-    var rejected = teacher(ana, post("/api/llm/courses/" + course + "/ai-setup").content("{\"new_credential\":"
-        + fakeKey(failed) + ",\"model_id\":\"fake-tutor-valid\",\"functions\":[\"moderator\",\"embedding\"]}"),
-        422);
+    var rejected = teacher(ana, post("/api/llm/courses/" + course + "/ai-setup").content(body), 422);
+    teacher(ana, post("/api/llm/courses/" + course + "/ai-setup")
+        .header("Idempotency-Key", UUID.randomUUID().toString()).content(body), 422);
 
-    assertThat(rejected.get("detail").asText()).contains("embeddings");
+    assertThat(rejected.get("detail").asText()).contains("Tu key en este curso");
     assertThat(teacher(ana, get(ME + "/provider-credentials"), 200).get("items").size()).isZero();
+    assertThat(configs.courseOverrides(ModelFunction.TUTOR, course)).isFalse();
     assertThat(configs.courseOverrides(ModelFunction.MODERATOR, course)).isFalse();
+    teacher(ana, post("/api/llm/courses/" + UUID.randomUUID() + "/ai-setup").content(body), 403);
   }
 
   @Test
   void whileTheNewEvaluatorIsCalibratedTheCourseKeepsThePreviousOne() throws Exception {
+    UUID boss = UUID.randomUUID();
     UUID ana = UUID.randomUUID();
     UUID course = teachingCourse();
     String base = "/api/llm/courses/" + course;
-    String key = teacher(ana, post(ME + "/provider-credentials").content(fakeKey("Evaluadores " + UUID.randomUUID())),
+    // Desde el 21/10 el evaluador del curso lo elige un ADMIN, con keys del sistema (aquí, una del curso).
+    String key = admin(boss, post(base + "/provider-credentials").content(fakeKey("Evaluadores " + UUID.randomUUID())),
         200).get("id").asText();
-    UUID first = UUID.fromString(teacher(ana, post(ME + "/provider-credentials/" + key + "/models")
+    UUID first = UUID.fromString(admin(boss, post(base + "/provider-credentials/" + key + "/models")
         .content("{\"model_id\":\"fake-evaluator-valid\"}"), 200).get("id").asText());
-    UUID second = UUID.fromString(teacher(ana, post(ME + "/provider-credentials/" + key + "/models")
+    UUID second = UUID.fromString(admin(boss, post(base + "/provider-credentials/" + key + "/models")
         .content("{\"model_id\":\"fake-evaluator\"}"), 200).get("id").asText());
     var global = configs.find(ModelFunction.EVALUATOR);
 
     teacher(ana, put(base + "/model-assignments/evaluator")
+        .content("{\"principal_model_deployment_id\":\"" + first + "\"}"), 403);
+    admin(boss, put(base + "/model-assignments/evaluator")
         .content("{\"principal_model_deployment_id\":\"" + first + "\"}"), 200);
     assertThat(configs.find(ModelFunction.EVALUATOR, course)).isEqualTo(global);
     assertThat(assignments.activatePending(course, "evaluator", first)).isTrue();
     assertThat(configs.find(ModelFunction.EVALUATOR, course).orElseThrow().modelDeploymentId()).isEqualTo(first);
 
-    teacher(ana, put(base + "/model-assignments/evaluator")
+    admin(boss, put(base + "/model-assignments/evaluator")
         .content("{\"principal_model_deployment_id\":\"" + second + "\"}"), 200);
     assertThat(configs.find(ModelFunction.EVALUATOR, course).orElseThrow().modelDeploymentId()).isEqualTo(first);
     assertThat(configs.courseOverrides(ModelFunction.EVALUATOR, course)).isTrue();
@@ -247,7 +210,8 @@ class MyKeysAndCourseSetupIT extends AbstractIntegrationIT {
     assertThat(assignments.activatePending(course, "evaluator", second)).isTrue();
     assertThat(configs.find(ModelFunction.EVALUATOR, course).orElseThrow().modelDeploymentId()).isEqualTo(second);
 
-    assertThat(teacher(ana, delete(base + "/model-assignments/evaluator"), 200).get("source").asText())
+    teacher(ana, delete(base + "/model-assignments/evaluator"), 403);
+    assertThat(admin(boss, delete(base + "/model-assignments/evaluator"), 200).get("source").asText())
         .isEqualTo("GLOBAL");
     assertThat(configs.find(ModelFunction.EVALUATOR, course)).isEqualTo(global);
   }

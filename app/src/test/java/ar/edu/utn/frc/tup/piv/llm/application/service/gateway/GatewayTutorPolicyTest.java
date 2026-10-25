@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.InvocationFailureP
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
@@ -199,7 +200,7 @@ class GatewayTutorPolicyTest {
     Thread.currentThread().interrupt();
     try {
       assertThatThrownBy(() -> executor.runTutor(spec(ModelFunction.TUTOR, blocking(), ignored -> { }), observations::add))
-          .isInstanceOf(IllegalStateException.class).hasMessageContaining("interrumpida");
+          .isInstanceOf(ModelUnavailableException.class).hasMessageContaining("interrumpida");
       assertThat(Thread.currentThread().isInterrupted()).isTrue();
       assertThat(observations.getFirst().facts().signal()).isEqualTo(Signal.CANCELLED);
       assertThat(observations.getFirst().decision().action()).isEqualTo(Action.STOP);
@@ -299,6 +300,9 @@ class GatewayTutorPolicyTest {
   private GatewayExecutor executor() {
     var breakers = mock(ProviderBreakers.class);
     when(breakers.of("fake")).thenReturn(breaker);
+    // PRACTICAL_GRADER y AGENT tienen su propio breaker: misma política, otra clave.
+    when(breakers.of("fake|practical_grader")).thenReturn(breaker);
+    when(breakers.of("fake|agent")).thenReturn(breaker);
     when(breaker.tryAcquirePermission()).thenReturn(true);
     return new GatewayExecutor(FAST, budget, usage, breakers);
   }

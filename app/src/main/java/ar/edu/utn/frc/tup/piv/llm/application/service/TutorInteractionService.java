@@ -6,6 +6,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TutorInteractionAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorMetrics.Guardrail;
@@ -221,7 +223,7 @@ public class TutorInteractionService {
       @Value("${llm.tutor.invocation-timeout-ms:8000}") long timeoutMs,
       Guards guards) {
     TutorQuotaPolicy quotaPolicyParam = guards.quota();
-    economy = new TutorEconomicGate(guards, bookkeeping);
+    economy = new TutorEconomicGate(guards, bookkeeping, modelsParam::hasPersonalKey);
     this.models = modelsParam;
     this.metrics = metricsParam != null ? metricsParam : new TutorMetrics();
     this.intentGate = new TutorIntentGate(guards.classifier(), this.metrics);
@@ -513,7 +515,8 @@ public class TutorInteractionService {
       throw new ConversationOwnershipException(request.conversacionId());
     }
     if (!conversation.isAbierta()) {
-      throw new IllegalStateException("No se pueden agregar mensajes a una conversación cerrada");
+      throw new CodedException(CatalogCodes.LLM_CONVERSATION_CLOSED,
+          "No se pueden agregar mensajes a una conversación cerrada");
     }
     return conversation;
   }

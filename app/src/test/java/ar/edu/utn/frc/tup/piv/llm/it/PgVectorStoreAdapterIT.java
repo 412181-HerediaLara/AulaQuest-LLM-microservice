@@ -469,13 +469,22 @@ class PgVectorStoreAdapterIT extends AbstractIntegrationIT {
       boolean active,
       Integer unitOrder) {
     jdbc.update(
-        "insert into llm.rag_material_documents (course_cohort_id, content_id, document_id, active, unit_order)"
-            + " values (?, ?, ?, ?, ?)",
+        "insert into llm.rag_material_documents (course_cohort_id, content_id, document_id, active)"
+            + " values (?, ?, ?, ?)",
         courseCohortId,
         contentId,
         documentId,
-        active,
-        unitOrder);
+        active);
+    if (unitOrder != null) {
+      jdbc.update(
+          "insert into llm.rag_material_sections (course_cohort_id, content_id, course_section_id,"
+              + " unit_section_id, unit_order) values (?, ?, ?, ?, ?)",
+          courseCohortId,
+          contentId,
+          UUID.randomUUID(),
+          UUID.randomUUID(),
+          unitOrder);
+    }
   }
 
   @Test

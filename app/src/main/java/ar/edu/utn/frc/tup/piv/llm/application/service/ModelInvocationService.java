@@ -21,12 +21,16 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.TutorOperation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.RoutingAuditTrail;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.TutorRoutingDependencies;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelResponseSchema;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.TruncatedModelResponseException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
@@ -68,6 +72,10 @@ public class ModelInvocationService {
   private final Optional<FallbackInvocationExecutor> fallbackExecutor;
   /** Key de cada llamada, elección del curso y precarga (HU 10086, 10088, 10113). */
   private final CourseKeyRouting keys;
+  /** Key personal que un docente activó para el tutor del curso. */
+  private PersonalTutorAttempt personalTutor = PersonalTutorAttempt.NONE;
+  /** Key personal que un docente activó para otras funciones del curso. */
+  private PersonalKeyAttempt personalFunction = PersonalKeyAttempt.NONE;
 
   /** @param configsParam configuración de qué modelo atiende cada función
    * @param deploymentsParam repositorio de deployments de modelo
@@ -106,7 +114,25 @@ public class ModelInvocationService {
    * @throws IllegalStateException si no hay modelo */
   public ModelInvocationResult invoke(
       ModelFunction function, String systemPrompt, String userPrompt, Duration timeout) {
-    return invokeInternal(function, systemPrompt, userPrompt, timeout, null, null);
+    return invokeInternal(function, systemPrompt, userPrompt, timeout, null, null, null);
+  }
+
+  /** @param personalKeysParam activaciones de la key personal por curso */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setPersonalKeys(PersonalKeyRouting personalKeysParam) {
+    this.personalTutor = new PersonalTutorAttempt(personalKeysParam);
+    this.personalFunction = new PersonalKeyAttempt(personalKeysParam);
+  }
+
+  /** @param function etapa de una operación del tutor
+   * @return si esa etapa saldría primero con una key personal; no sustituye
+   *     la revalidación del despacho */
+  boolean hasPersonalKey(ModelFunction function) {
+    return switch (function) {
+      case TUTOR -> personalTutor.available();
+      case MODERATOR -> personalFunction.available(PersonalKeyUse.MODERATOR);
+      default -> false;
+    };
   }
 
   /** @param function función de IA
@@ -121,7 +147,7 @@ public class ModelInvocationService {
       String userPrompt,
       Duration timeout,
       List<String> expectedScoreKeys) {
-    return invokeInternal(function, systemPrompt, userPrompt, timeout, expectedScoreKeys, null);
+    return invokeInternal(function, systemPrompt, userPrompt, timeout, expectedScoreKeys, null, null);
   }
 
   /** @param function función a invocar
@@ -218,7 +244,7 @@ public class ModelInvocationService {
                     result.inputTokens() == null ? estimatedIn : result.inputTokens(),
                     result.outputTokens() == null
                         ? GatewayUsageLog.estimateTokens(result.text()) : result.outputTokens()
-                }, result -> schema.validate(function, result.text()))),
+                }, result -> validated(function, result, schema))),
         new GatewayExecutor.FailurePolicy(
             "El adaptador de " + name(function) + " superó el timeout de " + timeout.toMillis() + "ms",
             "Fallo al invocar el modelo de " + name(function), ModelTimeoutException::new,
@@ -229,7 +255,11 @@ public class ModelInvocationService {
   // HU 10113 (ADR-027): si el curso eligió el modelo, una falla no cae a
   // los respaldos globales; el TUTOR tiene su propia cadena del curso.
   private boolean globalFallbacks(ModelFunction function) {
-    return fallbackExecutor.isPresent() && function != ModelFunction.TUTOR && !keys.courseChose(function);
+    return fallbackExecutor.isPresent()
+        && function != ModelFunction.TUTOR
+        && function != ModelFunction.AUTHORING
+        && function != ModelFunction.AGENT
+        && !keys.courseChose(function);
   }
 
   private record InvocationOptions(String profileHash, TutorOperation operation,
@@ -247,20 +277,43 @@ public class ModelInvocationService {
       String userPrompt,
       Duration timeout,
       CallerIdentity actor) {
-    return invokeInternal(function, systemPrompt, userPrompt, timeout, null, actor);
+    return invokeInternal(function, systemPrompt, userPrompt, timeout, null, null, actor);
+  }
+
+  /** @param systemPrompt instrucciones del sistema
+   * @param userPrompt contenido del usuario
+   * @param timeout plazo de la invocación
+   * @param outputCapOverride tope de salida propio, o {@code null}
+   * @param actor identidad y correlación existentes
+   * @return resultado validado */
+  public ModelInvocationResult invokeTutorWithActor(
+      String systemPrompt,
+      String userPrompt,
+      Duration timeout,
+      Integer outputCapOverride,
+      CallerIdentity actor) {
+    return invokeInternal(ModelFunction.TUTOR, systemPrompt, userPrompt, timeout, null,
+        outputCapOverride, actor);
   }
 
   private ModelInvocationResult invokeInternal(
       ModelFunction function, String systemPrompt, String userPrompt, Duration timeout,
-      List<String> expectedScoreKeys, CallerIdentity actor) {
+      List<String> expectedScoreKeys, Integer outputCapOverride, CallerIdentity actor) {
     return GatewayPhysicalScope.operation(() ->
-        invokeInternalScoped(function, systemPrompt, userPrompt, timeout, expectedScoreKeys, actor));
+        invokeInternalScoped(function, systemPrompt, userPrompt, timeout, expectedScoreKeys,
+            outputCapOverride, actor));
   }
 
   private ModelInvocationResult invokeInternalScoped(ModelFunction function, String systemPrompt, String userPrompt,
-      Duration timeout, List<String> expectedScoreKeys, CallerIdentity actor) {
+      Duration timeout, List<String> expectedScoreKeys, Integer outputCapOverride, CallerIdentity actor) {
+    var personal = personalUse(function).flatMap(use -> personalFunction.attempt(use,
+        candidate -> invokePersonal(function, candidate, systemPrompt, userPrompt, timeout,
+            expectedScoreKeys, outputCapOverride)));
+    if (personal.isPresent()) {
+      return personal.get();
+    }
     if (function == ModelFunction.TUTOR && tutorRouting.isPresent()) {
-      return invokeTutor(systemPrompt, userPrompt, timeout, expectedScoreKeys, actor);
+      return invokeTutor(systemPrompt, userPrompt, timeout, expectedScoreKeys, outputCapOverride, actor);
     }
     TutorOperation operation = startOperation(function, timeout);
     var config = requireEnabledConfig(function);
@@ -287,7 +340,8 @@ public class ModelInvocationService {
     var request =
         new ModelInvocationRequest(
             function, systemPrompt, userPrompt, timeout, deployment.modelId());
-    var invocation = new ResolvedModelInvocation(request, deployment);
+    var invocation = new ResolvedModelInvocation(request, deployment, null, null,
+        outputCapOverride);
     int estimatedIn =
         GatewayUsageLog.estimateTokens(systemPrompt) + GatewayUsageLog.estimateTokens(userPrompt);
     var callSchema =
@@ -302,7 +356,8 @@ public class ModelInvocationService {
     Function<Duration, ModelInvocationResult> timedCall = operation == null ? null
         : effectiveTimeout -> normalized(function, adapter.invoke(new ResolvedModelInvocation(
             new ModelInvocationRequest(function, systemPrompt, userPrompt,
-                effectiveTimeout, deployment.modelId(), false), deployment, operation)), callSchema);
+                effectiveTimeout, deployment.modelId(), false), deployment, operation, null,
+            outputCapOverride)), callSchema);
     var spec = new GatewayExecutor.Spec<>(
             new GatewayExecutor.Target(function, providerKey, deployment.modelId(), keys.credentialOf(deployment)),
             new GatewayExecutor.Execution<>(
@@ -317,7 +372,7 @@ public class ModelInvocationService {
                               ? result.outputTokens()
                               : GatewayUsageLog.estimateTokens(result.text())
                         },
-                    result -> callSchema.validate(function, result.text())), timedCall),
+                    result -> validated(function, result, callSchema)), timedCall),
             new GatewayExecutor.FailurePolicy(
                 "El adaptador de "
                     + name(function)
@@ -334,13 +389,70 @@ public class ModelInvocationService {
         : executor.run(spec);
   }
 
+  // Solo con la key personal del docente, sin caer a la del sistema (sirve con
+  // la bolsa del curso agotada, que la key personal no usa).
+  /** @param function función de IA
+   * @param systemPrompt prompt de sistema
+   * @param userPrompt prompt de usuario
+   * @param timeout plazo de la invocación
+   * @return la respuesta, o vacío si no hay key personal usable o falló */
+  public Optional<ModelInvocationResult> invokeWithPersonalKeyOnly(
+      ModelFunction function, String systemPrompt, String userPrompt, Duration timeout) {
+    return personalUse(function).flatMap(use -> personalFunction.attempt(use,
+        candidate -> invokePersonal(function, candidate, systemPrompt, userPrompt, timeout, null, null)));
+  }
+
+  // Llamadas que pasan por acá y admiten key personal: clasificador, generador
+  // de prácticos, evaluador (mismo modelo calibrado; la calibración y el shadow
+  // corren bajo PLATFORM y no entran) y la generación del @agente, que sale con
+  // AGENT o, si hereda la del tutor, con TUTOR (D7). El tutor tiene su cadena.
+  private static Optional<PersonalKeyUse> personalUse(ModelFunction function) {
+    if (AiCallScope.current().domain() == AiCallDomain.AGENT
+        && (function == ModelFunction.AGENT || function == ModelFunction.TUTOR)) {
+      return Optional.of(PersonalKeyUse.AGENT);
+    }
+    return switch (function) {
+      case MODERATOR -> Optional.of(PersonalKeyUse.MODERATOR);
+      case AUTHORING -> Optional.of(PersonalKeyUse.AUTHORING);
+      case EVALUATOR -> Optional.of(PersonalKeyUse.EVALUATOR);
+      default -> Optional.empty();
+    };
+  }
+
+  // Una función que no es el tutor, con el modelo y la key personal de un
+  // docente: sin operación, sin respaldos globales; si falla, sigue el sistema.
+  private ModelInvocationResult invokePersonal(ModelFunction function, ModelCandidateChainPort.ModelCandidate candidate,
+      String systemPrompt, String userPrompt, Duration timeout, List<String> expectedScoreKeys,
+      Integer outputCapOverride) {
+    var deployment = candidate.deployment();
+    String providerKey = deployment.provider() == null ? "" : deployment.provider().toLowerCase(Locale.ROOT);
+    var invocation = new ResolvedModelInvocation(
+        new ModelInvocationRequest(function, systemPrompt, userPrompt, timeout, deployment.modelId()),
+        deployment, null, null, outputCapOverride);
+    int estimatedIn = GatewayUsageLog.estimateTokens(systemPrompt) + GatewayUsageLog.estimateTokens(userPrompt);
+    var schema = expectedScoreKeys == null ? new ModelResponseSchema() : new ModelResponseSchema(expectedScoreKeys);
+    return executor.run(new GatewayExecutor.Spec<>(
+        new GatewayExecutor.Target(function, providerKey, deployment.modelId(), candidate.credentialId()),
+        new GatewayExecutor.Execution<>(estimatedIn, timeout,
+            new GatewayExecutor.Callbacks<>(
+                () -> normalized(function, adapter.invoke(invocation), schema),
+                result -> new int[] {result.inputTokens() != null ? result.inputTokens() : estimatedIn,
+                    result.outputTokens() != null ? result.outputTokens()
+                        : GatewayUsageLog.estimateTokens(result.text())},
+                result -> validated(function, result, schema))),
+        new GatewayExecutor.FailurePolicy("El adaptador de " + name(function) + " superó el timeout de "
+            + timeout.toMillis() + "ms", "Fallo al invocar el modelo de " + name(function),
+            ModelTimeoutException::new, retries(function)),
+        AiCallScope.current()));
+  }
+
   private TutorOperation startOperation(ModelFunction function, Duration timeout) {
     return function == ModelFunction.TUTOR ? executor.startTutorOperation(timeout) : null;
   }
 
   private ModelInvocationResult invokeTutor(
       String systemPrompt, String userPrompt, Duration timeout, List<String> expectedScoreKeys,
-      CallerIdentity actor) {
+      Integer outputCapOverride, CallerIdentity actor) {
     keys.prefetchTutorKey();
     TutorOperation operation = executor.startTutorOperation(timeout);
     var trail = new RoutingAuditTrail();
@@ -352,40 +464,50 @@ public class ModelInvocationService {
       if (!chain.enabled()) {
         throw configurationFailure(ModelFunction.TUTOR, "La función tutor está deshabilitada");
       }
-      var failures = new TutorFailures(operation, trail);
-      for (var candidate : chain.candidates()) {
-        long candidateStarted = trail.startCandidate();
-        guardCandidate(candidate, operation, failures, trail);
-        if (!routing.eligibility().isEligible(candidate)) {
-          trail.skipped(candidate, candidateStarted);
-          continue;
-        }
-        var access = access(candidate);
-        if (!failures.allows(access)) {
-          trail.skipped(candidate, candidateStarted);
-          continue;
-        }
-        int attemptsBefore = operation.attempts();
-        var attempt = attemptCandidate(candidate, systemPrompt, userPrompt, timeout,
-            expectedScoreKeys, operation);
-        if (attempt.result() != null) {
-          trail.succeeded(candidate, candidateStarted, operation.recoverySucceeded());
-          return attempt.result();
-        }
-        trail.failed(candidate, candidateStarted, attempt.failure().observation(),
-            operation.attempts() > attemptsBefore);
-        failures.record(candidate, attempt.failure(), access);
-      }
-      trail.exhausted();
-      var financial = ProviderCostScope.current();
-      if (financial != null) {
-        financial.requireEconomicCandidate();
-      }
-      failures.exhausted();
-      throw new ProviderUnavailableException("La función tutor no tiene candidato invocable");
+      var request = new TutorRequest(
+          systemPrompt, userPrompt, timeout, expectedScoreKeys, outputCapOverride);
+      PersonalTutorAttempt.Call call = (candidate, observation) ->
+          invokeTutorCandidate(candidate, request, operation, observation);
+      return personalTutor.attempt(routing.eligibility(), operation, trail, call)
+          .orElseGet(() -> invokeTutorChain(chain, routing, operation, trail, call));
     } finally {
       tutorRouting.orElseThrow().observability().record(trail, actor);
     }
+  }
+
+  private ModelInvocationResult invokeTutorChain(ModelCandidateChainPort.RuntimeChain chain,
+      TutorRoutingDependencies routing, TutorOperation operation, RoutingAuditTrail trail,
+      PersonalTutorAttempt.Call call) {
+    var failures = new TutorFailures(operation, trail);
+    for (var candidate : chain.candidates()) {
+      long candidateStarted = trail.startCandidate();
+      guardCandidate(candidate, operation, failures, trail);
+      if (!routing.eligibility().isEligible(candidate)) {
+        trail.skipped(candidate, candidateStarted);
+        continue;
+      }
+      var access = access(candidate);
+      if (!failures.allows(access)) {
+        trail.skipped(candidate, candidateStarted);
+        continue;
+      }
+      int attemptsBefore = operation.attempts();
+      var attempt = attemptCandidate(candidate, call);
+      if (attempt.result() != null) {
+        trail.succeeded(candidate, candidateStarted, operation.recoverySucceeded());
+        return attempt.result();
+      }
+      trail.failed(candidate, candidateStarted, attempt.failure().observation(),
+          operation.attempts() > attemptsBefore);
+      failures.record(candidate, attempt.failure(), access);
+    }
+    trail.exhausted();
+    var financial = ProviderCostScope.current();
+    if (financial != null) {
+      financial.requireEconomicCandidate();
+    }
+    failures.exhausted();
+    throw new ProviderUnavailableException("La función tutor no tiene candidato invocable");
   }
 
   private static TutorRoutingDependencies requireCompleteRouting(
@@ -414,16 +536,10 @@ public class ModelInvocationService {
   }
 
   private CandidateAttempt attemptCandidate(
-      ModelCandidateChainPort.ModelCandidate candidate,
-      String systemPrompt,
-      String userPrompt,
-      Duration timeout,
-      List<String> expectedScoreKeys,
-      TutorOperation operation) {
+      ModelCandidateChainPort.ModelCandidate candidate, PersonalTutorAttempt.Call call) {
     var observation = new AtomicReference<GatewayExecutor.FailureObservation>();
     try {
-      return new CandidateAttempt(invokeTutorCandidate(candidate, systemPrompt, userPrompt, timeout,
-          expectedScoreKeys, operation, observation), null);
+      return new CandidateAttempt(call.invoke(candidate, observation), null);
     } catch (RuntimeException failure) {
       var observed = observation.get();
       if (observed == null) {
@@ -509,44 +625,54 @@ public class ModelInvocationService {
 
   private ModelInvocationResult invokeTutorCandidate(
       ModelCandidateChainPort.ModelCandidate candidate,
-      String systemPrompt,
-      String userPrompt,
-      Duration timeout,
-      List<String> expectedScoreKeys,
+      TutorRequest request,
       TutorOperation operation,
       AtomicReference<GatewayExecutor.FailureObservation> observation) {
     var deployment = candidate.deployment();
-    var schema = expectedScoreKeys == null ? new ModelResponseSchema() : new ModelResponseSchema(expectedScoreKeys);
-    int estimatedIn = GatewayUsageLog.estimateTokens(systemPrompt) + GatewayUsageLog.estimateTokens(userPrompt);
+    var schema = request.expectedScoreKeys() == null
+        ? new ModelResponseSchema() : new ModelResponseSchema(request.expectedScoreKeys());
+    int estimatedIn = GatewayUsageLog.estimateTokens(request.systemPrompt())
+        + GatewayUsageLog.estimateTokens(request.userPrompt());
     Function<Duration, ModelInvocationResult> timedCall = effectiveTimeout -> normalized(ModelFunction.TUTOR,
-        adapter.invoke(new ResolvedModelInvocation(new ModelInvocationRequest(ModelFunction.TUTOR, systemPrompt,
-            userPrompt, effectiveTimeout, deployment.modelId(), false), deployment, operation)), schema);
+        adapter.invoke(new ResolvedModelInvocation(new ModelInvocationRequest(ModelFunction.TUTOR,
+            request.systemPrompt(), request.userPrompt(), effectiveTimeout, deployment.modelId(), false),
+            deployment, operation, null, request.outputCapOverride())), schema);
     var spec = new GatewayExecutor.Spec<>(
         new GatewayExecutor.Target(ModelFunction.TUTOR, deployment.provider(), deployment.modelId(),
             keys.credentialOf(deployment)),
-        new GatewayExecutor.Execution<>(estimatedIn, timeout,
+        new GatewayExecutor.Execution<>(estimatedIn, request.timeout(),
             new GatewayExecutor.Callbacks<>(
                 () -> normalized(ModelFunction.TUTOR, adapter.invoke(new ResolvedModelInvocation(
-                    new ModelInvocationRequest(ModelFunction.TUTOR, systemPrompt, userPrompt, timeout,
-                        deployment.modelId()), deployment)), schema),
+                    new ModelInvocationRequest(ModelFunction.TUTOR, request.systemPrompt(),
+                        request.userPrompt(), request.timeout(), deployment.modelId()), deployment,
+                    null, null, request.outputCapOverride())), schema),
                 result -> new int[] {result.inputTokens() != null ? result.inputTokens() : estimatedIn,
                     result.outputTokens() != null ? result.outputTokens()
                         : GatewayUsageLog.estimateTokens(result.text())},
                 result -> schema.validate(ModelFunction.TUTOR, result.text())), timedCall),
         new GatewayExecutor.FailurePolicy("El adaptador de tutor superó el timeout de "
-            + timeout.toMillis() + "ms", "Fallo al invocar el modelo de tutor",
+            + request.timeout().toMillis() + "ms", "Fallo al invocar el modelo de tutor",
             ModelTimeoutException::new, false),
         AiCallScope.current());
     return executor.runTutor(spec, operation, observation::set);
   }
 
-  private IllegalStateException configurationFailure(ModelFunction function, String message) {
+  /** @param systemPrompt instrucciones del sistema
+   * @param userPrompt contenido del usuario
+   * @param timeout plazo de la invocación
+   * @param expectedScoreKeys claves de la rúbrica, o {@code null}
+   * @param outputCapOverride tope de salida propio, o {@code null} */
+  private record TutorRequest(
+      String systemPrompt, String userPrompt, Duration timeout,
+      List<String> expectedScoreKeys, Integer outputCapOverride) { }
+
+  private ModelUnavailableException configurationFailure(ModelFunction function, String message) {
     if (function == ModelFunction.TUTOR) {
       var facts = GatewayFailureSignal.gateway(Signal.FUNCTION_UNAVAILABLE);
       var decision = new InvocationFailurePolicy().decide(function, facts.signal(), facts.failure());
       recordTutorFailure(null, new GatewayExecutor.FailureObservation(facts, decision, 0));
     }
-    return new IllegalStateException(message);
+    return new ModelUnavailableException(message);
   }
 
   private void recordTutorFailure(
@@ -587,7 +713,16 @@ public class ModelInvocationService {
     return Objects.equals(text, result.text())
         ? result
         : new ModelInvocationResult(
-            text, result.provider(), result.model(), result.inputTokens(), result.outputTokens());
+            text, result.provider(), result.model(), result.inputTokens(), result.outputTokens())
+            .withCompletion(result.completion());
+  }
+
+  // Un JSON del evaluador cortado por el tope no se valida como si estuviera
+  // completo: se rechaza con su propio motivo.
+  private static void validated(
+      ModelFunction function, ModelInvocationResult result, ModelResponseSchema callSchema) {
+    TruncatedModelResponseException.rejectTruncatedEvaluator(function, result);
+    callSchema.validate(function, result.text());
   }
 
   private static ModelInvocationResult withDeployment(

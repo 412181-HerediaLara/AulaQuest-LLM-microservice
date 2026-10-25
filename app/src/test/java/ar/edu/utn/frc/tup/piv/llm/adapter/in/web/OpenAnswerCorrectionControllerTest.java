@@ -14,12 +14,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.OpenAnswerGatewayAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.openanswer.AiCorrectionRefiner;
 import ar.edu.utn.frc.tup.piv.llm.application.service.openanswer.OpenAnswerCorrectionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.openanswer.OpenAnswerProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.service.openanswer.ReferenceMaterialService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayIdentityFilter;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.AiOutcome;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.ReferenceKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.ReferenceMaterial;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -59,9 +62,11 @@ class OpenAnswerCorrectionControllerTest {
   @BeforeEach
   void setUp() {
     var properties = new OpenAnswerProperties(TRUSTED, SCOPE, 0.7, 0.3, 2, 10);
+    var refiner = mock(AiCorrectionRefiner.class);
+    when(refiner.refine(any(), any()))
+        .thenReturn(new AiCorrectionRefiner.AiRefinement(AiOutcome.NOT_APPLIED, null, null));
     var service = new OpenAnswerCorrectionService(
-        references, idempotency, new ObjectMapper(), properties, new SimpleMeterRegistry(),
-        mock(AiCorrectionRefiner.class));
+        references, idempotency, new ObjectMapper(), properties, new SimpleMeterRegistry(), refiner);
     var controller = new OpenAnswerCorrectionController(
         service, new OpenAnswerGatewayAuthorization(properties));
     mvc = MockMvcBuilders.standaloneSetup(controller)
@@ -70,7 +75,7 @@ class OpenAnswerCorrectionControllerTest {
         .addFilters(new GatewayIdentityFilter())
         .build();
     when(idempotency.replay(anyString(), any(), any(), anyString())).thenReturn(Optional.empty());
-    when(references.referenceFor(eq(course), any())).thenReturn(
+    when(references.referenceFor(eq(course), any(), any())).thenReturn(
         new ReferenceMaterial(ReferenceKind.GENERATOR_SOURCE, List.of(FRAGMENT)));
   }
 
@@ -90,7 +95,11 @@ class OpenAnswerCorrectionControllerTest {
         .andExpect(jsonPath("$.reference_kind").value("GENERATOR_SOURCE"))
         .andExpect(jsonPath("$.matched_terms", hasItem("aislamiento")))
         .andExpect(jsonPath("$.suspect_answer").value(false))
-        .andExpect(jsonPath("$.corrector_version").value("open-answer-no-ai-v1"));
+        .andExpect(jsonPath("$.corrector_version").value("open-answer-no-ai-v1"))
+        .andExpect(jsonPath("$.ai_outcome").value("NOT_APPLIED"))
+        .andExpect(jsonPath("$.score").doesNotExist())
+        .andExpect(jsonPath("$.justification").doesNotExist())
+        .andExpect(jsonPath("$.model").doesNotExist());
   }
 
   @Test
@@ -106,7 +115,7 @@ class OpenAnswerCorrectionControllerTest {
 
   @Test
   void withoutOriginOrToleranceTheCourseDefaultsApply() throws Exception {
-    when(references.referenceFor(course, Optional.empty())).thenReturn(ReferenceMaterial.none());
+    when(references.referenceFor(eq(course), eq(Optional.empty()), any())).thenReturn(ReferenceMaterial.none());
 
     mvc.perform(asTheoreticalService(post(path)).content(
             "{\"question_statement\":\"Enunciado\",\"student_answer\":\"Una respuesta cualquiera\"}"))
@@ -116,7 +125,7 @@ class OpenAnswerCorrectionControllerTest {
 
   @Test
   void withoutMaterialTheAnswerGoesToTheTeacherWithoutCoverage() throws Exception {
-    when(references.referenceFor(eq(course), any())).thenReturn(ReferenceMaterial.none());
+    when(references.referenceFor(eq(course), any(), any())).thenReturn(ReferenceMaterial.none());
 
     mvc.perform(asTheoreticalService(post(path)).content(BODY))
         .andExpect(status().isOk())
@@ -164,7 +173,7 @@ class OpenAnswerCorrectionControllerTest {
             .content(BODY))
         .andExpect(status().isUnauthorized());
 
-    verify(references, never()).referenceFor(any(), any());
+    verify(references, never()).referenceFor(any(), any(), any());
   }
 
   @Test
@@ -182,21 +191,28 @@ class OpenAnswerCorrectionControllerTest {
   @Test
   void theSameKeyWhileTheFirstRequestRunsIsAConflict() throws Exception {
     when(idempotency.replay(anyString(), any(), any(), anyString()))
-        .thenThrow(new IllegalStateException("La solicitud original sigue en curso"));
+        .thenThrow(
+            new CodedException(
+                CatalogCodes.LLM_REQUEST_IN_PROGRESS, "La solicitud original sigue en curso"));
 
     mvc.perform(asTheoreticalService(post(path)).content(BODY))
         .andExpect(status().isConflict())
-        .andExpect(jsonPath("$.error").value("request_in_progress"));
+        .andExpect(jsonPath("$.error").value("request_in_progress"))
+        .andExpect(jsonPath("$.code").value("LLM_REQUEST_IN_PROGRESS"));
   }
 
   @Test
   void theSameKeyWithAnotherBodyIsRejected() throws Exception {
     when(idempotency.replay(anyString(), any(), any(), anyString()))
-        .thenThrow(new IllegalArgumentException("La Idempotency-Key fue usada con otro payload"));
+        .thenThrow(
+            new CodedException(
+                CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED,
+                "La Idempotency-Key fue usada con otro payload"));
 
     mvc.perform(asTheoreticalService(post(path)).content(BODY))
         .andExpect(status().isUnprocessableEntity())
-        .andExpect(jsonPath("$.error").value("idempotency_key_reused"));
+        .andExpect(jsonPath("$.error").value("idempotency_key_reused"))
+        .andExpect(jsonPath("$.code").value("LLM_IDEMPOTENCY_KEY_REUSED"));
   }
 
   @Test

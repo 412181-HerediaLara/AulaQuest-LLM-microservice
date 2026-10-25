@@ -4,7 +4,7 @@ import java.util.OptionalInt;
 import java.util.UUID;
 
 /** Puerto de consulta del orden de unidad de una sección (HU 11990).
- * Implementado por {@code RagDocumentRepository} (ISP). */
+ * Implementado por {@code MaterialSectionRepository} (ISP). */
 public interface RagUnitOrderQueryPort {
 
   /** Mayor {@code unit_order} activo de la sección (HU 11990).

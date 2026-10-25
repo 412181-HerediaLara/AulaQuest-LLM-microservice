@@ -59,6 +59,7 @@ class DeferredEvaluationRetryWorkerTest {
         new DeferredEvaluationRetryWorker(deferred, evaluation, recorder, transactions, policy, metrics);
     when(deferred.claimDueRetries(10, policy.lease())).thenReturn(List.of(entry));
     when(deferred.renewLease(any(), any(), any())).thenReturn(true);
+    when(deferred.lockLease(any(), any())).thenReturn(true);
     when(deferred.releaseStaleRunning(policy.lease())).thenReturn(List.of());
   }
 
@@ -104,6 +105,16 @@ class DeferredEvaluationRetryWorkerTest {
   @Test
   void aRetryThatWaitsForItsCalibrationIsNeitherAFailureNorAnAnnouncement() {
     when(evaluation.retry(any())).thenReturn(EvaluationOutcome.CALIBRATION_PENDING);
+
+    worker.retryDue();
+
+    verify(deferred, never()).recordRetryFailure(any(), any(), any());
+    verify(recorder, never()).recordRetryExhausted(any());
+  }
+
+  @Test
+  void aRetrySkippedBecauseTheCourseIsWithoutAiHasNoEffectsInTheWorker() {
+    when(evaluation.retry(any())).thenReturn(EvaluationOutcome.SKIPPED_NO_AI);
 
     worker.retryDue();
 

@@ -10,6 +10,24 @@
 > bolsa agotada (L7) no agrega campos: reusa `needs_review` (sección 8).
 > El contrato del generador de preguntas con Tema 04 sigue en
 > [`tema-04-desafios-teoricos.md`](tema-04-desafios-teoricos.md) y no cambia.
+>
+> **Actualización 2026-10-23 (OpenAPI 4.15.0, aditivo):** acordado por Discord entre LLM y Teóricos,
+> con visto bueno total de LLM
+> ([registro](../../registro/2026-10-23-g03-corrector-con-rubrica-del-docente.md)). El camino con IA
+> deja de decidir por similitud de embeddings y **evalúa con la rúbrica del docente**
+> (`grading_instructions`). Se suman `score`, `justification`, `prompt_version`, `model` y `ai_outcome`,
+> que distingue una falla técnica (`UNAVAILABLE`) de una IA que no correspondía (`NOT_APPLIED`). El
+> modelo del corrector pasa a ser el de la función `OPEN_ANSWER_GRADER`.
+>
+> **Actualización 2026-10-24 (OpenAPI 4.18.0, aditivo):** LLM publica el catálogo de rúbricas
+> predefinidas (`GET /api/llm/v1/open-answer-rubrics`, sección 4.7,
+> [registro](../../registro/2026-10-24-g03-rubricas-predefinidas.md)). Lo llama el editor de preguntas
+> del docente; el back de Tema 04 no cambia.
+>
+> **Actualización 2026-10-24 (OpenAPI 4.21.0, aditivo):** LLM publica el asistente de rúbricas
+> (`POST /api/llm/v1/courses/{course_cohort_id}/open-answer-rubric-suggestions`, sección 4.8,
+> [registro](../../registro/2026-10-24-g03-asistente-de-rubricas.md)). También lo llama el editor de
+> preguntas del docente; el back de Tema 04 no cambia.
 
 ---
 
@@ -21,9 +39,12 @@
 | Sugerir si una respuesta **abierta** (`OPEN_ANSWER`) está bien o mal, con el motivo | Tema 07 (`llm-service`), con esta operación |
 | Decidir la nota | **El docente**, siempre, desde la cola de corrección de Tema 04 |
 
-- El resultado es una **sugerencia binaria** (`correct` verdadero o falso). No hay puntaje parcial.
-- El camino sin IA **nunca da un veredicto final**: toda respuesta sale con `needs_review: true`.
-- Tema 07 no guarda la respuesta del alumno ni el resultado: el pedido trae todo lo necesario.
+- El resultado es una **sugerencia** (`correct` verdadero o falso). Con la rúbrica del docente (camino
+  con IA) suma un puntaje parcial sugerido, `score`, de 0 a 1. Ninguno de los dos es una nota.
+- Ningún camino **da un veredicto final**: toda respuesta sale con `needs_review: true`.
+- Tema 07 no guarda la respuesta del alumno ni el resultado: el pedido trae todo lo necesario, incluida
+  la rúbrica del docente. Tema 04 conserva la versión de la pregunta, la sugerencia y la decisión del
+  docente.
 - **Fuera de este contrato:** la corrección de los tipos objetivos, el evaluador del uso de IA (EP-06),
   el generador (EP-11) y las pantallas.
 
@@ -34,7 +55,8 @@
 1. El alumno entrega. La evaluación queda `DEFERRED` porque tiene al menos un ítem `OPEN_ANSWER`.
 2. **Fuera del camino del alumno** (desde su propia cola diferida), el back de Tema 04 pide una
    corrección por cada respuesta abierta pendiente.
-3. Tema 07 obtiene el material de referencia (sección 5), mide la cobertura y responde la sugerencia.
+3. Tema 07 obtiene el material de referencia (sección 5), mide la cobertura y, en un curso con IA,
+   evalúa la respuesta con la rúbrica del docente. Responde la sugerencia.
 4. Tema 04 guarda la sugerencia en la respuesta pendiente y la muestra en la cola del docente (HU36).
 5. El docente acepta o cambia la nota; la decisión queda en el historial (HU34).
 6. Si Tema 07 no responde o devuelve error, la respuesta queda en la cola manual, sin nota sugerida.
@@ -82,7 +104,9 @@ omitidos, errores `application/problem+json` con `error` y `request_id`.
   "student_answer": "Que una transaccion no ve los cambios a medias de otra que corre al mismo tiempo.",
   "reference_answer": "Las transacciones concurrentes no ven los efectos intermedios de las demás.",
   "origin": { "generation_request_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7", "position": 3 },
-  "tolerance": { "accept_coverage": 0.7, "reject_coverage": 0.3, "max_edit_distance": 2 }
+  "tolerance": { "accept_coverage": 0.7, "reject_coverage": 0.3, "max_edit_distance": 2 },
+  "grading_instructions": "Correcta si explica que una transacción no ve los cambios intermedios de otra concurrente. Medio punto si solo nombra el aislamiento sin explicarlo.",
+  "rubric_ref": { "id": "concept-explanation", "version": 1 }
 }
 ```
 
@@ -96,8 +120,14 @@ omitidos, errores `application/problem+json` con `error` y `request_id`.
 | `tolerance.accept_coverage` | no | Proporción de términos clave (0 a 1) desde la que se sugiere `correct: true` |
 | `tolerance.reject_coverage` | no | Proporción por debajo de la cual la respuesta se considera sin cobertura. Menor que `accept_coverage` |
 | `tolerance.max_edit_distance` | no | Tope de la distancia de edición para aceptar un término con typo (0 a 3) |
+| `grading_instructions` | no | Rúbrica o instrucción del docente (`criterion.grading_instructions` del ítem), hasta 4000 caracteres. **Sale de la versión de la pregunta que vio el alumno**, no de la vigente. Solo la usa el camino con IA. Sin ella se usa la rúbrica predefinida por defecto |
+| `rubric_ref` | no | Rúbrica predefinida de la que salió `grading_instructions`: `{ id, version }` del catálogo (sección 4.7). Solo informativa y no se valida contra el catálogo: el texto viaja siempre en `grading_instructions`; un `rubric_ref` sin `grading_instructions` es `400` |
 
 - El curso-cohorte sale de la ruta, no del cuerpo.
+- **La rúbrica queda fija por intento:** vive en el `criterion` versionado de la pregunta. Si el docente
+  la edita, se crea una versión nueva y los intentos ya abiertos siguen con la anterior. Una rúbrica
+  predefinida se copia al `criterion` cuando el docente la elige, así una versión nueva de la
+  predefinida tampoco cambia los intentos abiertos.
 - Un campo desconocido se ignora.
 
 ### 4.3 Respuesta `200`
@@ -113,16 +143,43 @@ omitidos, errores `application/problem+json` con `error` y `request_id`.
   "matched_terms": ["transaccion", "concurrente", "cambios"],
   "missing_terms": ["intermedios"],
   "suspect_answer": false,
-  "corrector_version": "open-answer-no-ai-v1"
+  "corrector_version": "open-answer-no-ai-v1",
+  "ai_outcome": "NOT_APPLIED"
+}
+```
+
+Con la rúbrica del docente (camino con IA):
+
+```json
+{
+  "correct": true,
+  "needs_review": true,
+  "review_reason": "RUBRIC_MET",
+  "correction_path": "AI",
+  "reference_kind": "GENERATOR_SOURCE",
+  "coverage": 0.6,
+  "matched_terms": ["transaccion", "cambios"],
+  "missing_terms": ["intermedios", "concurrente"],
+  "suspect_answer": false,
+  "corrector_version": "open-answer-ai-v2",
+  "ai_outcome": "APPLIED",
+  "score": 1.0,
+  "justification": "Explica que una transacción no ve los cambios a medias de otra concurrente.",
+  "prompt_version": "open-answer-rubric-v1",
+  "model": "openai/gpt-oss-120b"
 }
 ```
 
 | Campo | Qué significa |
 |---|---|
 | `correct` | Sugerencia: la respuesta parece correcta. **No es una nota** |
-| `needs_review` | Siempre `true`, salvo con `JUDGED_CONFIDENT` en el camino con IA. El docente tiene que confirmar |
-| `review_reason` | `FULL_COVERAGE`, `PARTIAL_COVERAGE`, `NO_COVERAGE` o `NO_SUPPORT` sin IA; con IA, los de la segunda tabla |
-| `correction_path` | Qué camino resolvió: `NO_AI` o `AI` (solo en un curso con IA, H02) |
+| `needs_review` | Siempre `true`: el docente tiene que confirmar. Solo una respuesta guardada antes de la 4.15.0 con `JUDGED_CONFIDENT` puede traer `false` |
+| `review_reason` | `FULL_COVERAGE`, `PARTIAL_COVERAGE`, `NO_COVERAGE` o `NO_SUPPORT` sin IA; con la rúbrica, los de la segunda tabla |
+| `correction_path` | Qué camino resolvió: `NO_AI` o `AI` (solo con `ai_outcome: APPLIED`) |
+| `ai_outcome` | Qué pasó con la IA: `APPLIED`, `NOT_APPLIED` o `UNAVAILABLE` (tabla de abajo). Ausente en respuestas guardadas antes de la 4.15.0 |
+| `score` | Puntaje sugerido por la rúbrica, de 0 a 1. Solo con `APPLIED`. **No es una nota** |
+| `justification` | Por qué la rúbrica se cumple o no. Solo con `APPLIED`. **Solo para el docente** (sección 7) |
+| `prompt_version` y `model` | Versión del prompt base de Tema 07 y modelo que produjeron el resultado. Solo con `APPLIED` |
 | `reference_kind` | De dónde salió el material: `GENERATOR_SOURCE` (por `origin`), `STATEMENT_SEARCH` (búsqueda por enunciado) o `NONE` |
 | `coverage` | Proporción de términos clave presentes en la respuesta, de 0 a 1. Ausente si `NO_SUPPORT` |
 | `matched_terms` y `missing_terms` | Términos clave hallados y faltantes, normalizados. **Solo para el docente** (sección 7) |
@@ -136,26 +193,35 @@ omitidos, errores `application/problem+json` con `error` y `request_id`.
 | `NO_COVERAGE` | `coverage` < `reject_coverage`, o la respuesta no llega al mínimo de longitud o de términos distintos | `false` |
 | `NO_SUPPORT` | No hay material de referencia que respalde la pregunta | `false` |
 
-Camino con IA (LLM-EP12-H02), solo para lo que el camino sin IA dejó en `PARTIAL_COVERAGE` o
-`NO_COVERAGE` en un curso con IA:
+Camino con IA (desde la 4.15.0), para toda respuesta de un curso con IA, con la rúbrica del docente:
 
 | `review_reason` | Cuándo | `correct` | `needs_review` |
 |---|---|---|---|
-| `SEMANTIC_MATCH` | La similitud por embeddings con el material llega al umbral de aceptación | `true` | `true` |
-| `SEMANTIC_MISMATCH` | La similitud queda debajo del umbral de rechazo | `false` | `true` |
-| `JUDGED_CONFIDENT` | Zona gris: decidió el modelo juez con confianza suficiente | la del juez | `false` |
-| `JUDGED_LOW_CONFIDENCE` | Zona gris: el juez no estuvo seguro | `false` | `true` |
+| `RUBRIC_MET` | La respuesta cumple la rúbrica | `true` | `true` |
+| `RUBRIC_NOT_MET` | La respuesta no cumple la rúbrica; `score` puede reconocer una parte | `false` | `true` |
 
 `coverage`, `matched_terms` y `missing_terms` siguen siendo los del camino sin IA, para el docente.
+
+`SEMANTIC_MATCH`, `SEMANTIC_MISMATCH`, `JUDGED_CONFIDENT` y `JUDGED_LOW_CONFIDENCE` (similitud y juez,
+3.18.0 a 4.14.0) ya no se producen. Pueden llegar en una respuesta guardada antes por idempotencia.
+
+| `ai_outcome` | Cuándo | Qué hace Tema 04 |
+|---|---|---|
+| `APPLIED` | La IA corrigió con la rúbrica | Muestra la sugerencia al docente |
+| `NOT_APPLIED` | La IA no correspondía: curso sin IA, IA apagada o respuesta sospechosa. Es una decisión, no una falla | Muestra la sugerencia sin IA; la confirma el docente |
+| `UNAVAILABLE` | La IA debía corregir y no pudo: proveedor, plazo, salida inválida, bolsa o cuota agotadas, o no se pudo confirmar si el curso usa IA. **No dice cuál** | **Nunca la asienta sin el docente.** Muestra la sugerencia sin IA y puede volver a pedirla (sección 4.5) |
+
+Un valor desconocido de `ai_outcome` se trata como `UNAVAILABLE`.
 
 ### 4.4 Tiempo de respuesta
 
 - Objetivo: menos de 300 ms por pregunta. El camino sin IA solo ejecuta código y lee el material.
 - El API Gateway corta a los 25 s. Como Tema 04 llama desde su cola diferida, un corte no afecta al
   alumno: la respuesta queda en la cola manual y se puede reintentar con la misma clave.
-- Con IA (LLM-EP12-H02), todo el camino corre dentro de un plazo de Tema 07 (15 s por defecto, siempre
-  por debajo de los 25 s): si el juez no alcanza a responder dentro de él, no se lo llama y la respuesta
-  sale sin IA con `needs_review: true`. Así el camino con IA no debería llegar al corte del API Gateway.
+- Con IA, todo el camino corre dentro de un plazo de Tema 07 (15 s por defecto, siempre por debajo de
+  los 25 s): si el modelo no alcanza a responder dentro de él, la respuesta sale sin IA con
+  `ai_outcome: UNAVAILABLE` y `needs_review: true`. Así el camino con IA no debería llegar al corte del
+  API Gateway.
 
 ### 4.5 Idempotencia
 
@@ -167,9 +233,13 @@ Camino con IA (LLM-EP12-H02), solo para lo que el camino sin IA dejó en `PARTIA
 - La misma clave con otro cuerpo responde `422` `idempotency_key_reused`.
 - La misma clave mientras el primer pedido sigue en curso responde `409` `request_in_progress`.
 - Un pedido rechazado (`400`) no reserva la clave: se puede corregir y reenviar con la misma.
+- **Una respuesta con `ai_outcome: UNAVAILABLE` no se guarda bajo la clave** (desde la 4.15.0). Un
+  reintento con la misma clave vuelve a intentar con IA, así una falla técnica no queda fijada. Las
+  respuestas `APPLIED` y `NOT_APPLIED` sí se guardan.
 - **Recomendación para Tema 04:** derivar la clave de la respuesta a corregir (por ejemplo, un UUID
   v5 a partir del `evaluation_item_id`). Así un reintento usa la misma clave sin guardarla aparte.
-- Con el camino con IA (H02), esto evita volver a pagar el modelo ante un reintento.
+- Con el camino con IA, esto evita volver a pagar el modelo ante un reintento de una corrección que ya
+  salió bien.
 
 ### 4.6 Respuesta con intento de inyección
 
@@ -190,7 +260,84 @@ Si alguno detecta algo:
 - la respuesta trae `suspect_answer: true`, para que el docente sepa por qué mirarla con atención.
 
 En el camino sin IA ningún modelo lee la respuesta, así que una inyección no puede cambiar el
-resultado.
+resultado. Una respuesta sospechosa tampoco se manda al modelo del camino con IA: sale con el
+resultado sin IA y `ai_outcome: NOT_APPLIED`.
+
+En el camino con IA, el prompt separa tres capas: el prompt base de Tema 07 (con sus defensas y el
+formato de respuesta), la rúbrica del docente y la respuesta del alumno, delimitada y tratada solo como
+dato. La salida del modelo se valida contra su formato; una salida inválida es `UNAVAILABLE`.
+
+### 4.7 Rúbricas predefinidas
+
+`GET /api/llm/v1/open-answer-rubrics` (OpenAPI 4.18.0) devuelve el catálogo de rúbricas predefinidas
+del corrector, versionado en el código de LLM (D5).
+
+- **Quién llama:** el editor de preguntas abiertas del docente, por el API Gateway, con la identidad de
+  usuario que inyecta el Gateway. Acepta los roles `GESTOR`, `PROFESSOR`, `PROFESSOR_READ_ONLY`,
+  `TEACHER`, `DOCENTE` y `ADMIN`; un alumno o un servicio sin usuario recibe `403`. El back de Tema 04
+  no la llama ni necesita un scope nuevo.
+- **Cómo se usa:** el docente elige una rúbrica, el front copia su `grading_instructions` y su
+  `{ id, version }` al `criterion` del ítem y el docente puede editar el texto antes de guardar. Desde
+  ahí todo sigue igual: Tema 04 manda el texto en `grading_instructions` y la referencia en `rubric_ref`.
+- **Versiones:** solo se lista la versión vigente de cada rúbrica. Cambiar el texto sube la versión y un
+  `id` nunca se reutiliza. Como el texto queda copiado en la pregunta, una versión nueva no cambia las
+  preguntas que ya la eligieron.
+- **Por defecto:** la marcada con `default: true` (`general-criteria`) es la que usa el corrector cuando
+  la pregunta no trae `grading_instructions`.
+- Las rúbricas son criterio del docente: nunca llegan al alumno (regla 3 de la sección 7).
+- Apagada salvo `llm.open-answer.enabled=true`, como la corrección: sin el interruptor responde `404`.
+
+```json
+{
+  "rubrics": [
+    {
+      "id": "general-criteria",
+      "version": 1,
+      "title": "Criterio general",
+      "description": "Para cualquier pregunta abierta. Es la que se usa si la pregunta no tiene rúbrica.",
+      "grading_instructions": "La respuesta es correcta si responde lo que pide el enunciado, ...",
+      "default": true
+    }
+  ]
+}
+```
+
+| `id` | Para qué |
+|---|---|
+| `general-criteria` (por defecto) | Cualquier pregunta abierta: responde lo que pide el enunciado, sin errores conceptuales |
+| `concept-explanation` | Explicar un concepto, no solo nombrarlo |
+| `definition-elements` | Definir algo con sus elementos esenciales |
+| `comparison` | Comparar dos conceptos: al menos una semejanza y una diferencia |
+| `applied-example` | Dar un ejemplo propio que aplique bien el concepto |
+| `process-steps` | Describir los pasos de un proceso en orden |
+
+### 4.8 Asistente de rúbricas
+
+`POST /api/llm/v1/courses/{course_cohort_id}/open-answer-rubric-suggestions` (OpenAPI 4.21.0) sugiere una
+rúbrica para una pregunta abierta. Es la asistencia a pedido que pidió la cátedra: nunca bloquea al docente.
+
+- **Quién llama:** el editor de preguntas del docente, por el API Gateway, con la identidad del usuario.
+  Solo un docente del curso con permiso de edición, o un ADMIN. El back de Tema 04 no la llama.
+- **Pedido:** `question_statement` (obligatorio, hasta 2000), `grading_instructions` (la rúbrica actual del
+  docente, para mejorarla, hasta 4000) y `reference_answer` (hasta 2000). **Nunca respuestas de alumnos.**
+- **Respuesta `200`:** `grading_instructions` (la rúbrica sugerida), `rationale` (qué propuso y por qué),
+  `model` y `prompt_version`. Todo es solo para el docente y se muestra como texto.
+- **Cómo se usa:** si el docente acepta, el front copia el texto a `criterion.grading_instructions`, y el
+  docente puede editarlo. Una rúbrica sugerida no lleva `rubric_ref`, porque no sale del catálogo. LLM no
+  guarda la sugerencia.
+- **Sincrónico:** responde en el mismo pedido, con el plazo del camino con IA del corrector (15 s por
+  defecto, menor que los 25 s del Gateway).
+- **Modelo y cuota:** los de la función `generator`, como el asistente del evaluador del tutor.
+
+| Status | `error` | Qué hace el editor |
+|---|---|---|
+| 400 | `validation_error` | Falta el enunciado o un texto supera su tope; `violations[]` sin repetir los textos |
+| 401 | — | Sin identidad de usuario |
+| 403 | — | No es docente del curso con permiso de edición |
+| 404 | — | La operación está apagada (`llm.open-answer.enabled`) |
+| 409 | `ai_disabled` | El curso no usa IA o el camino con IA está apagado: no hay asistencia, el docente escribe la rúbrica o elige una predefinida |
+| 429 | `budget_exceeded` | La cuota está agotada: lo mismo que el 409 |
+| 503 | — | El modelo no respondió a tiempo o con el formato pedido: se puede reintentar |
 
 ---
 
@@ -201,9 +348,14 @@ Contra qué se corrige, en este orden:
 1. **Con `origin`:** el fragmento fuente que respaldó esa pregunta en el borrador aprobado del
    generador (`generation_request_id` + `position`). Tema 07 lo lee de su propio borrador; Tema 04
    no tiene que mandarlo.
-2. **Sin `origin`:** búsqueda léxica con `question_statement` en el material activo de la cohorte.
-   🟡 Depende de LLM-EP05-H06, que todavía no existe. Hasta entonces, una pregunta sin `origin` sale
-   `NO_SUPPORT` (va directo al docente).
+2. **Sin `origin`:** búsqueda en el RAG de la cohorte con `question_statement`
+   (`reference_kind: STATEMENT_SEARCH`, desde la OpenAPI 4.17.1), solo en documentos activos y sin
+   fragmentos con instrucciones embebidas. Se toman hasta 3 fragmentos. Si no encuentra nada, sale
+   `NO_SUPPORT` como antes. Detalle en el
+   [registro](../../registro/2026-10-23-g03-busqueda-por-enunciado.md):
+   - **curso con IA y camino con IA encendido:** búsqueda vectorial con el modelo de embeddings del
+     curso (cuenta en la cuota del corrector) y, si falla o no encuentra nada, léxica;
+   - **curso sin IA, modo sin confirmar o camino con IA apagado:** solo léxica, sin ningún modelo.
 3. Si hay `reference_answer`, sus términos se suman a los del fragmento, con un tope de 15 (los
    más repetidos): una rúbrica larga no puede diluir la cobertura hasta que ninguna respuesta la
    alcance.
@@ -245,8 +397,9 @@ inventada** (HU91 · CA3).
    pendiente hasta que el docente confirme o venza el plazo (HU96).
 2. **Cómo pasar la sugerencia a puntaje:** `correct: true` sugiere el puntaje completo del ítem;
    `false` sugiere 0. El docente puede poner cualquier otro valor.
-3. `matched_terms`, `missing_terms`, `suspect_answer`, `reference_answer` y el material **son solo
-   para el docente**: nunca llegan a la vista del alumno ni se escriben en logs.
+3. `matched_terms`, `missing_terms`, `suspect_answer`, `reference_answer`, `grading_instructions`,
+   `justification`, `score` y el material **son solo para el docente**: nunca llegan a la vista del
+   alumno ni se escriben en logs.
 4. El texto devuelto se muestra como texto, nunca como HTML.
 5. Un valor desconocido de `review_reason` o de `correction_path` se trata como "revisar": nunca rompe
    la cola ni se interpreta como correcto.
@@ -259,6 +412,10 @@ inventada** (HU91 · CA3).
    El alumno nunca ve la sugerencia (regla 3), así que el aviso no la menciona. Es el mismo para
    cualquier `review_reason` y `correction_path`: no dice si el curso usa IA, si la bolsa se agotó ni
    cuánto saldo queda.
+8. **Una falla técnica nunca es una nota:** una sugerencia con `ai_outcome: UNAVAILABLE`, desconocido
+   o ausente nunca se asienta sin el docente, aunque `correct` sea `false`.
+9. **Cómo pasar `score` a puntaje:** `score` por el puntaje del ítem sugiere el puntaje parcial. Sin
+   `score`, vale la regla 2. El docente puede poner cualquier otro valor.
 
 ---
 
@@ -286,6 +443,20 @@ inventada** (HU91 · CA3).
 - **Respuesta sospechosa en el camino con IA:** una respuesta con `suspect_answer: true` **no se
   manda al modelo**. Se queda con el resultado sin IA y `needs_review: true`, sin gastar tokens ni
   exponer al juez.
+- **Lo que suma la 4.15.0 (camino con rúbrica, acuerdo del 2026-10-23), sin romper:**
+  - en el pedido, `grading_instructions` y `rubric_ref`, opcionales;
+  - en la respuesta, `ai_outcome`, `score`, `justification`, `prompt_version` y `model`;
+  - `RUBRIC_MET` y `RUBRIC_NOT_MET` en `review_reason`;
+  - `needs_review` vuelve a ser siempre `true`: el juez con confianza alta ya no saca respuestas de la
+    revisión.
+- **Cambio de la regla de L7:** desde la 4.15.0, la bolsa agotada ya **no** es indistinguible para Tema
+  04 de un curso sin IA: sale `ai_outcome: UNAVAILABLE`, mientras que un curso sin IA sale
+  `NOT_APPLIED`. Sigue sin decir el motivo ni el saldo, y el alumno no ve nada de esto (regla 7 de la
+  sección 7).
+- **Cambio de idempotencia:** una respuesta `UNAVAILABLE` no se guarda bajo la clave (sección 4.5).
+- **Lo que suma la 4.18.0, sin romper:** la ruta del catálogo de rúbricas predefinidas (sección 4.7).
+  La corrección no cambia.
+- **Lo que suma la 4.21.0, sin romper:** el asistente de rúbricas (sección 4.8). La corrección no cambia.
 
 ---
 
@@ -295,23 +466,31 @@ inventada** (HU91 · CA3).
   Tema 07. Apagada, responde `404`.
 - Desarrollo local: con el perfil del laboratorio de Tema 07 y el material de demo del generador.
 - El camino sin IA no consume tokens ni embeddings, así que no gasta bolsa ni cupo.
-- El camino con IA tiene su propio interruptor (`llm.open-answer.ai.enabled`, apagado). Usa el
-  modelo asignado a la función `embedding` y, para el juez, el de la función `evaluator`, todo por
-  el AI Gateway. Sus umbrales son provisorios hasta calibrarlos con respuestas corregidas a mano por
-  la cátedra.
-- **Cuota propia del corrector (LLM-EP12-H02 · T5 y #240):** todo el camino con IA (los dos
-  embeddings y el juez) gasta de un presupuesto diario propio del AI Gateway (`OPEN_ANSWER_GRADER`),
-  separado del evaluador y del RAG. Usa los modelos asignados a `embedding` y a `evaluator`. Agotado,
-  el corrector cae al resultado sin IA con `needs_review: true`, igual que ante una caída del
-  proveedor, y ni el evaluador ni el RAG se enteran. Variables de Tema 07:
+- El camino con IA tiene su propio interruptor (`llm.open-answer.ai.enabled`, apagado). Desde la
+  4.15.0 usa el modelo de la función **`OPEN_ANSWER_GRADER`**, todo por el AI Gateway y siempre con la
+  key del sistema:
+  - lo asigna un **ADMIN**, por curso o global, con los endpoints de modelos por curso (ADR-027); el
+    docente lo ve, pero no lo cambia;
+  - sin asignación del curso rige la global, y sin global, el modelo de `evaluator`, como antes;
+  - cambiar el modelo del corrector no recalibra el evaluador del tutor.
+
+  La validación del camino con rúbrica es la de H02 · T2 redefinida, con un set sintético: no hay
+  respuestas corregidas a mano por la cátedra.
+- **Cuota propia del corrector (LLM-EP12-H02 · T5 y #240):** todo el camino con IA (el embedding de
+  la búsqueda por enunciado y la evaluación con la rúbrica) gasta de un presupuesto diario propio del
+  AI Gateway (`OPEN_ANSWER_GRADER`), separado del evaluador y del RAG. Agotado, el corrector cae al
+  resultado sin IA con `ai_outcome: UNAVAILABLE` y `needs_review: true`, igual que ante una caída del
+  proveedor, y ni el evaluador ni el RAG se enteran. El costo real se mide en las pruebas de
+  integración (D4 del registro del 2026-10-23). Variables de Tema 07:
 
   | Variable | Por defecto | Qué fija |
   |---|---|---|
-  | `LLM_GATEWAY_BUDGET_OPEN_ANSWER_GRADER_MAX_CALLS` | `6000` | Llamadas del corrector por día (UTC): hasta 3 por corrección, unas 2000 correcciones con juez |
+  | `LLM_GATEWAY_BUDGET_OPEN_ANSWER_GRADER_MAX_CALLS` | `6000` | Llamadas del corrector por día (UTC): con la rúbrica, hasta 2 por corrección (embedding de la búsqueda y evaluación), unas 3000 correcciones |
   | `LLM_GATEWAY_BUDGET_OPEN_ANSWER_GRADER_MAX_COST_USD` | `5` | Costo del corrector por día (UTC), en USD |
-- **Plazo del camino con IA (LLM-EP12-H02):** la similitud y el juez comparten un plazo total. El juez
-  usa lo que dejó la similitud y, si queda menos que su mínimo, no se lo llama: la respuesta sale sin IA
-  con `needs_review: true`. Con un plazo de 25 s o más, Tema 07 no arranca. Variables de Tema 07:
+- **Plazo del camino con IA (LLM-EP12-H02):** la búsqueda del material y la evaluación con la rúbrica
+  comparten un plazo total. Si queda menos que el mínimo para llamar al modelo, no se lo llama: la
+  respuesta sale sin IA con `ai_outcome: UNAVAILABLE`. Con un plazo de 25 s o más, Tema 07 no arranca.
+  Variables de Tema 07 (los nombres de las variables no cambian):
 
   | Variable | Por defecto | Qué fija |
   |---|---|---|
@@ -334,3 +513,10 @@ inventada** (HU91 · CA3).
 
 - **Respuesta con intento de inyección:** no se rechaza; se marca con `suspect_answer` (sección 4.6).
 - **Idempotencia:** se guarda la respuesta en el registro compartido, sin migración (sección 4.5).
+- **A5, camino con rúbrica sin material (2026-10-23):** corre igual, con el enunciado y la rúbrica del
+  docente (o la predefinida). El material, si lo hay, es contexto.
+- **Motivos del camino con rúbrica (2026-10-23):** `RUBRIC_MET` y `RUBRIC_NOT_MET` (sección 4.3).
+- **A6, listado de rúbricas predefinidas (2026-10-24):** `GET /api/llm/v1/open-answer-rubrics`, que llama
+  el editor de preguntas del docente por el Gateway (sección 4.7).
+- **A6, asistente de rúbricas (2026-10-24):** `POST /api/llm/v1/courses/{course_cohort_id}/open-answer-rubric-suggestions`,
+  sincrónico y sin migración, que llama el editor de preguntas del docente por el Gateway (sección 4.8).

@@ -1,7 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialAlreadyIndexedException;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialPlacement;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagActiveDocumentQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagDocumentRetirementPort;
@@ -9,7 +8,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagDocumentIngestionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagChatDocumentQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagBenchmarkDocumentQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagMaterialDocumentPort;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagUnitOrderQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionActivationPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentActivationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException;
@@ -17,7 +15,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
-import java.util.OptionalInt;
 import java.util.UUID;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -35,7 +32,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class RagDocumentRepository
     implements RagActiveDocumentQueryPort, RagDocumentRetirementPort,
         RagDocumentIngestionPort, RagChatDocumentQueryPort, RagBenchmarkDocumentQueryPort,
-        RagMaterialDocumentPort, RagVersionActivationPort, RagUnitOrderQueryPort {
+        RagMaterialDocumentPort, RagVersionActivationPort {
   /** Índice de V75: como mucho una versión activa por material y cohorte. */
   private static final String ONE_ACTIVE_VERSION_INDEX = "rag_documents_one_active_version_idx";
 
@@ -165,11 +162,10 @@ public class RagDocumentRepository
         "update llm.rag_documents set active = false, retired_at = now() where id = ?", id);
   }
 
-  /** Persiste un material (FILE/LINK/VIDEO) sin bytes de archivo (HU 4477) y
-   * con el hash del contenido indexado (HU #3989, tarea 3994).
+  /** Persiste el material indexado sin bytes de archivo.
    * @param document metadata del documento
-   * @param source material con su tipo, URL, identidad y versión
-   * @param contentHash SHA-256 del contenido indexado, o {@code null}
+   * @param source material con su tipo, URL y versión
+   * @param contentHash SHA-256 del contenido, o {@code null}
    * @return el mismo documento recibido */
   @Override
   public RagDocument saveMaterial(
@@ -177,8 +173,8 @@ public class RagDocumentRepository
     jdbc.update(
         "insert into llm.rag_documents (id, course_cohort_id, file_name, file_size_bytes,"
             + " page_count, chunk_count, uploaded_at, preview_text, active, source_type,"
-            + " source_url, content_id, version, content_hash, object_ref, unit, topic) values (?, ?, ?, ?, ?, ?,"
-            + " ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            + " source_url, content_id, version, content_hash, object_ref, unit, topic,"
+            + " source_revision, license) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         document.id(),
         document.courseCohortId(),
         document.fileName(),
@@ -195,7 +191,9 @@ public class RagDocumentRepository
         contentHash,
         source.objectRef(),
         source.unit(),
-        source.topic());
+        source.topic(),
+        source.resolvedRevision() != null ? source.resolvedRevision() : source.sourceRef(),
+        source.license());
     return document;
   }
 
@@ -351,31 +349,20 @@ public class RagDocumentRepository
     // La metadata es del material, no del archivo: un mismo documento compartido
     // por dos unidades conserva la unidad de cada enlace. Si el valor entrante es
     // nulo, no se borra el que ya estaba (la unidad es opcional en el contrato).
-    MaterialPlacement placement = metadata.placement();
-    UUID courseSectionId = placement == null ? null : placement.courseSectionId();
-    UUID unitSectionId = placement == null ? null : placement.unitSectionId();
-    Integer unitOrder = placement == null ? null : placement.unitOrder();
     jdbc.update(
         "insert into llm.rag_material_documents (course_cohort_id, content_id, document_id,"
-            + " active, file_name, unit, topic, course_section_id, unit_section_id, unit_order)"
-            + " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict"
+            + " active, file_name, unit, topic) values (?, ?, ?, ?, ?, ?, ?) on conflict"
             + " (course_cohort_id, content_id, document_id) do update set active = excluded.active,"
             + " file_name = coalesce(excluded.file_name, llm.rag_material_documents.file_name),"
             + " unit = coalesce(excluded.unit, llm.rag_material_documents.unit),"
-            + " topic = coalesce(excluded.topic, llm.rag_material_documents.topic),"
-            + " course_section_id = coalesce(excluded.course_section_id, llm.rag_material_documents.course_section_id),"
-            + " unit_section_id = coalesce(excluded.unit_section_id, llm.rag_material_documents.unit_section_id),"
-            + " unit_order = coalesce(excluded.unit_order, llm.rag_material_documents.unit_order)",
+            + " topic = coalesce(excluded.topic, llm.rag_material_documents.topic)",
         courseCohortId,
         contentId,
         documentId,
         active,
         metadata.fileName(),
         metadata.unit(),
-        metadata.topic(),
-        courseSectionId,
-        unitSectionId,
-        unitOrder);
+        metadata.topic());
     if (active) {
       syncCanonicalMetadataWhenSoleLink(courseCohortId, documentId, metadata);
     }
@@ -432,26 +419,6 @@ public class RagDocumentRepository
             Long.class,
             documentId);
     return count == null ? 0L : count;
-  }
-
-  /** @param courseCohortId cohorte propietaria
-   * @param courseSectionId sección del desafío cuyo orden se resuelve
-   * @return el mayor orden de unidad entre los vínculos activos, o vacío */
-  @Override
-  public OptionalInt findUnitOrder(UUID courseCohortId, UUID courseSectionId) {
-    if (courseCohortId == null || courseSectionId == null) {
-      return OptionalInt.empty();
-    }
-    Integer maxOrder =
-        jdbc.queryForObject(
-            "select max(unit_order) from llm.rag_material_documents"
-                + " where course_cohort_id = ? and active and unit_order is not null"
-                + " and (course_section_id = ? or unit_section_id = ?)",
-            Integer.class,
-            courseCohortId,
-            courseSectionId,
-            courseSectionId);
-    return maxOrder == null ? OptionalInt.empty() : OptionalInt.of(maxOrder);
   }
 
   /** @param courseCohortId cohorte propietaria

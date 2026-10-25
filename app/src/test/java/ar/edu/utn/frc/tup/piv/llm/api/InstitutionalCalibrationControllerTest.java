@@ -8,10 +8,13 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.InstitutionalCalibrationController;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.CalibrationRunResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -33,13 +36,17 @@ class InstitutionalCalibrationControllerTest {
   private final ProviderCredentialRepository deployments = mock(ProviderCredentialRepository.class);
   private final GoldenSetAuthorization auth = mock(GoldenSetAuthorization.class);
   private final InstitutionalCalibrationController controller =
-      new InstitutionalCalibrationController(runs, deployments, auth);
+      new InstitutionalCalibrationController(runs, deployments, auth, mock(CalibrationAuditPort.class));
   private final HttpHeaders headers = new HttpHeaders();
   private final UUID actor = UUID.randomUUID();
 
   InstitutionalCalibrationControllerTest() {
     when(auth.requireHumanAdminOrInstitutionalManager())
         .thenReturn(new CallerIdentity("svc", actor, "req", null));
+  }
+
+  private static String codeAndStatus(CodedException exception) {
+    return exception.code() + ":" + LlmErrorCode.statusOf(exception).value();
   }
 
   @Test
@@ -55,7 +62,8 @@ class InstitutionalCalibrationControllerTest {
   void profileFailsWhenNotConfigured() {
     when(runs.profile()).thenReturn(Optional.empty());
     assertThatThrownBy(() -> controller.profile())
-        .isInstanceOf(IllegalStateException.class)
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(codeAndStatus(e))
+            .isEqualTo("LLM_INSTITUTIONAL_PROFILE_NOT_CONFIGURED:409"))
         .hasMessageContaining("perfil institucional");
   }
 
@@ -101,7 +109,9 @@ class InstitutionalCalibrationControllerTest {
   void createFailsWithoutProfile() {
     when(runs.profile()).thenReturn(Optional.empty());
     assertThatThrownBy(() -> controller.create(UUID.randomUUID()))
-        .isInstanceOf(IllegalStateException.class);
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(codeAndStatus(e))
+            .isEqualTo("LLM_INSTITUTIONAL_PROFILE_NOT_CONFIGURED:409"))
+        .hasMessage("Configure el perfil institucional antes de calibrar");
   }
 
   @Test
@@ -111,7 +121,9 @@ class InstitutionalCalibrationControllerTest {
     when(runs.profile()).thenReturn(Optional.of(p));
     when(deployments.calibrationTarget()).thenReturn(Optional.empty());
     assertThatThrownBy(() -> controller.create(UUID.randomUUID()))
-        .isInstanceOf(IllegalStateException.class);
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(codeAndStatus(e))
+            .isEqualTo("LLM_CALIBRATION_TARGET_NOT_SELECTED:409"))
+        .hasMessage("Seleccione un modelo candidato para calibrar");
   }
 
   @Test
@@ -146,10 +158,13 @@ class InstitutionalCalibrationControllerTest {
             run.finishedAt(), run.failureCode(), run.failureDetail(), run.expirationReason());
     var detail =
         new InstitutionalCalibrationController.RunDetail(
-            response, Map.of(Dimension.AUTONOMY, BigDecimal.TEN));
+            response, Map.of(Dimension.AUTONOMY, BigDecimal.TEN),
+            new InstitutionalCalibrationController.EvaluatorPromotionResponse("FAILED", "X", null));
     JsonNode node = new ObjectMapper().registerModule(new JavaTimeModule()).valueToTree(detail);
 
-    assertThat(wireKeys(node)).containsExactlyInAnyOrder("run", "dimension_errors");
+    assertThat(wireKeys(node)).containsExactlyInAnyOrder("run", "dimension_errors", "evaluator_promotion");
+    assertThat(wireKeys(node.path("evaluator_promotion")))
+        .containsExactlyInAnyOrder("state", "reason_code", "at");
     assertThat(wireKeys(node.path("run")))
         .containsExactlyInAnyOrder(
             "id", "course_id", "stage", "state", "progress", "rubric_version_id",

@@ -19,6 +19,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 import org.springframework.stereotype.Service;
 
 /** Paralelo a {@link ModelInvocationService} pero para el puerto de
@@ -100,12 +101,31 @@ public class EmbeddingInvocationService {
   public EmbeddingResult embed(String text, Duration timeout, AiCallAttribution attribution,
       OperationDeadline deadline, ModelFunction budget) {
     Objects.requireNonNull(budget, "budget: falta la función de presupuesto de la llamada");
-    var config = requireEnabled();
+    var config = requireEnabled(null);
     return run(
         config,
         GatewayUsageLog.estimateTokens(text),
         new Window(timeout, deadline, budget),
         resolveAttribution(attribution),
+        () -> adapter.embedQuery(config, text),
+        result -> reportedUsage(result == null ? 0 : result.inputTokens()),
+        this::validate);
+  }
+
+  /** Mide con el modelo del curso y conserva la atribución del llamador
+   * (benchmark de plataforma), sin imputarle la bolsa (ADR-027).
+   * @param courseCohortId cohorte cuyo modelo de embedding se usa
+   * @param text texto a vectorizar
+   * @param timeout timeout de la invocación al adaptador
+   * @return resultado con el vector ya validado */
+  public EmbeddingResult embedWithCourseModel(UUID courseCohortId, String text, Duration timeout) {
+    Objects.requireNonNull(courseCohortId, "courseCohortId: falta la cohorte del modelo");
+    var config = requireEnabled(courseCohortId);
+    return run(
+        config,
+        GatewayUsageLog.estimateTokens(text),
+        new Window(timeout, null, ModelFunction.EMBEDDING),
+        resolveAttribution(AiCallScope.current()),
         () -> adapter.embedQuery(config, text),
         result -> reportedUsage(result == null ? 0 : result.inputTokens()),
         this::validate);
@@ -146,7 +166,7 @@ public class EmbeddingInvocationService {
     if (texts == null || texts.isEmpty()) {
       return List.of();
     }
-    var config = requireEnabled();
+    var config = requireEnabled(null);
     int tokens = texts.stream().mapToInt(GatewayUsageLog::estimateTokens).sum();
     return run(
         config,
@@ -167,9 +187,11 @@ public class EmbeddingInvocationService {
 
   /** Desde la V26 la asignación guarda el despliegue; proveedor y modelo salen
    * de ahí.
+   * @param courseOverride cohorte cuyo modelo se resuelve, o {@code null} para
+   *     usar el alcance de la llamada
    * @return el deployment asignado y habilitado para la función embedding */
-  private ModelDeploymentSummary requireEnabled() {
-    var config = configurationFor().orElseThrow(
+  private ModelDeploymentSummary requireEnabled(UUID courseOverride) {
+    var config = configurationFor(courseOverride).orElseThrow(
         () -> new EmbeddingConfigurationException(
             "La función embedding no tiene modelo asignado"));
     if (!config.enabled()) {
@@ -183,8 +205,10 @@ public class EmbeddingInvocationService {
   }
 
   // ADR-027: el modelo del curso de la llamada; si no lo personalizó, el global.
-  private Optional<FunctionModelConfiguration> configurationFor() {
-    var course = AiCallScope.current().courseCohortId();
+  // El override permite resolver el modelo de un curso sin cambiar la atribución
+  // del registro (benchmark de plataforma).
+  private Optional<FunctionModelConfiguration> configurationFor(UUID courseOverride) {
+    var course = courseOverride != null ? courseOverride : AiCallScope.current().courseCohortId();
     return course == null ? configs.findConfiguration(ModelFunction.EMBEDDING)
         : configs.findConfiguration(ModelFunction.EMBEDDING, course)
             .or(() -> configs.findConfiguration(ModelFunction.EMBEDDING));
@@ -241,20 +265,25 @@ public class EmbeddingInvocationService {
 
   /** Un vector nulo o vacío dentro del lote es un chunk que no se pudo
    * vectorizar (se tolera, ver {@link #embedBatch}); uno de otra dimensión es
-   * un modelo mal configurado y corta todo el lote antes de persistirlo.
+   * un modelo mal configurado y corta todo el lote antes de persistirlo, igual
+   * que uno con componentes no finitos.
    * @param batch resultados de vectorización que se validan antes de persistir */
   private void validateBatch(List<EmbeddingResult> batch) {
+    if (batch == null) {
+      throw new InvalidEmbeddingException("El adaptador de embeddings devolvió un lote nulo");
+    }
     for (EmbeddingResult result : batch) {
-      if (result != null
-          && result.vector() != null
-          && result.vector().length > 0
-          && result.vector().length != EXPECTED_DIMENSIONS) {
+      if (result == null || result.vector() == null || result.vector().length == 0) {
+        continue;
+      }
+      if (result.vector().length != EXPECTED_DIMENSIONS) {
         throw new InvalidEmbeddingException(
             "Un vector del lote tiene "
                 + result.vector().length
                 + " dimensiones, se esperaban "
                 + EXPECTED_DIMENSIONS);
       }
+      requireFinite(result);
     }
   }
 
@@ -276,6 +305,20 @@ public class EmbeddingInvocationService {
               + result.vector().length
               + " dimensiones, se esperaban "
               + EXPECTED_DIMENSIONS);
+    }
+    requireFinite(result);
+  }
+
+  // Un NaN o un Infinito entra a pgvector y contamina la búsqueda por similitud
+  // sin error visible: se rechaza como vector inválido (queda FAILED
+  // reintentable y el chunk vuelve a la cola de reindexado).
+  /** @param result resultado ya validado en dimensión */
+  private static void requireFinite(EmbeddingResult result) {
+    for (float value : result.vector()) {
+      if (!Float.isFinite(value)) {
+        throw new InvalidEmbeddingException(
+            "El vector contiene componentes no finitos (NaN o infinito)");
+      }
     }
   }
 }

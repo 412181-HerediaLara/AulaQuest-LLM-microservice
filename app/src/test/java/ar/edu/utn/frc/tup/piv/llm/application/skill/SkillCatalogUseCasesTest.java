@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.skill;
 
+import static ar.edu.utn.frc.tup.piv.llm.application.service.CodedAssertions.assertCoded;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -22,6 +23,7 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 
 class SkillCatalogUseCasesTest {
   private final SkillCatalogPort catalog = mock(SkillCatalogPort.class);
@@ -64,7 +66,10 @@ class SkillCatalogUseCasesTest {
     when(versions.findVersionWithMetadata(sourceId)).thenReturn(java.util.Optional.of(
         new SkillVersionPort.SkillVersionWithMetadata(unavailable, "Archived", "", "PUBLIC", actorId)));
     assertThatThrownBy(() -> new SkillCloneService(versions, catalog, sanitizer).clone(sourceId, "copy", actorId,
-        "req", "trace")).isInstanceOf(IllegalStateException.class);
+        "req", "trace"))
+        .satisfies(error -> assertCoded(
+            error, "LLM_SKILL_SOURCE_NOT_AVAILABLE", HttpStatus.CONFLICT))
+        .hasMessage("SKILL_SOURCE_NOT_AVAILABLE");
   }
 
   @Test
@@ -76,7 +81,9 @@ class SkillCatalogUseCasesTest {
         new SkillVersionPort.SkillVersionWithMetadata(source, "Private", "", "PRIVATE", actorId)));
 
     assertThatThrownBy(() -> new SkillCloneService(versions, catalog, sanitizer).clone(sourceId, "copy", actorId,
-        "req", "trace")).isInstanceOf(IllegalStateException.class)
+        "req", "trace"))
+        .satisfies(error -> assertCoded(error, "LLM_SKILL_SOURCE_NOT_PUBLIC",
+            HttpStatus.CONFLICT, Map.of("visibility", "PRIVATE")))
         .hasMessage("SKILL_SOURCE_NOT_PUBLIC");
   }
 

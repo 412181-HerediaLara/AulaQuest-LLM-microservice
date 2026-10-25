@@ -28,7 +28,10 @@ import org.slf4j.LoggerFactory;
 
 /** Construye los chunks visuales de un PDF (HU #3989): diagramas decodificados,
  * tablas con líneas y texto OCR de páginas escaneadas. Colaborador de
- * {@link RagIngestionService}, del que se extrajo para mantener la cohesión. */
+ * {@link RagIngestionService}, del que se extrajo para mantener la cohesión.
+ * Las tres etapas son locales y determinísticas (PDFBox y Tess4J): no invocan
+ * el AI Gateway, por eso siguen disponibles en una cohorte sin IA. El único
+ * modelo que participa de la ingesta es el embedding de los chunks. */
 final class RagVisualIndexer {
 
   /** Diagnóstico de detecciones fallidas. */
@@ -210,7 +213,10 @@ final class RagVisualIndexer {
       // patológico (muchas escaneadas) dejaría al worker ocupado sin fin. Al
       // agotarse el presupuesto se deja de reconocer; las páginas restantes
       // quedan sin texto y la evaluación de calidad las considera.
-      if (budgetExhausted(System.nanoTime() - start)) {
+      // B2: además del corte entre páginas, la propia página se acota con el
+      // presupuesto restante para que una escaneada lenta no se pase del tope.
+      Optional<Duration> budget = remainingOcrBudget(start);
+      if (budget.isPresent() && budget.get().isZero()) {
         LOG.warn(
             "Presupuesto de OCR agotado; se omiten las escaneadas restantes [documentId={},"
                 + " page={}]",
@@ -219,10 +225,7 @@ final class RagVisualIndexer {
         truncated = true;
         break;
       }
-      // B2: además del corte entre páginas, la propia página se acota con el
-      // presupuesto restante para que una escaneada lenta no se pase del tope.
-      Duration budget = remainingOcrBudget(start);
-      Optional<String> recognized = ocr.recognize(bytes, page.pageNumber(), budget);
+      Optional<String> recognized = ocr.recognize(bytes, page.pageNumber(), budget.orElse(null));
       recognized.ifPresent(
           text ->
               addSplitChunks(
@@ -250,13 +253,15 @@ final class RagVisualIndexer {
   }
 
   /** @param startNanos instante de inicio del OCR del documento
-   * @return el presupuesto restante, o {@code null} si el OCR no tiene tope */
-  private Duration remainingOcrBudget(long startNanos) {
+   * @return el presupuesto restante: vacío si el OCR no tiene tope, {@code ZERO}
+   *     si ya se agotó, o el plazo que queda. {@code ZERO} no se pasa a
+   *     {@code OcrBudget}, que lo interpreta como "sin tope". */
+  Optional<Duration> remainingOcrBudget(long startNanos) {
     if (maxOcrNanos <= 0) {
-      return null;
+      return Optional.empty();
     }
     long remaining = maxOcrNanos - (System.nanoTime() - startNanos);
-    return remaining <= 0 ? Duration.ZERO : Duration.ofNanos(remaining);
+    return Optional.of(remaining <= 0 ? Duration.ZERO : Duration.ofNanos(remaining));
   }
 
   /** @param elapsedNanos tiempo transcurrido del OCR en el documento

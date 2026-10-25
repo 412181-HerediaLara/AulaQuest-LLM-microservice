@@ -120,6 +120,128 @@ class EmbeddingInvocationServiceTest {
   }
 
   @Test
+  void rejectsAVectorWithNonFiniteComponents() {
+    var configs = mock(FunctionModelAssignmentPort.class);
+    var deployments = mock(ModelDeploymentRepository.class);
+    var cfg = asignado(deployments, "fake", "fake-embedding-768", "1", true);
+    when(configs.findConfiguration(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg));
+    var adapter = port();
+    float[] vector = new float[768];
+    vector[7] = Float.NaN;
+    when(adapter.embed(any()))
+        .thenReturn(new EmbeddingResult(vector, "fake", "fake-embedding-768"));
+    var service = new EmbeddingInvocationService(configs, deployments, adapter);
+
+    assertThatThrownBy(() -> service.embed("hola", Duration.ofSeconds(1)))
+        .isInstanceOf(InvalidEmbeddingException.class);
+  }
+
+  @Test
+  void embedBatchRejectsANonFiniteVector() {
+    var configs = mock(FunctionModelAssignmentPort.class);
+    var deployments = mock(ModelDeploymentRepository.class);
+    var cfg = asignado(deployments, "fake", "fake-embedding-768", "1", true);
+    when(configs.findConfiguration(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg));
+    var adapter = port();
+    float[] vector = new float[768];
+    vector[0] = Float.POSITIVE_INFINITY;
+    when(adapter.embedBatch(any()))
+        .thenReturn(List.of(new EmbeddingResult(vector, "fake", "fake-embedding-768")));
+    var service = new EmbeddingInvocationService(configs, deployments, adapter);
+
+    assertThatThrownBy(
+            () -> service.embedBatch(List.of("a"), Duration.ofSeconds(1)))
+        .isInstanceOf(InvalidEmbeddingException.class);
+  }
+
+  @Test
+  void everyBatchSizeAndTextLengthKeepsOneVectorPerText() {
+    var configs = mock(FunctionModelAssignmentPort.class);
+    var deployments = mock(ModelDeploymentRepository.class);
+    var cfg = asignado(deployments, "fake", "fake-embedding-768", "1", true);
+    when(configs.findConfiguration(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg));
+    var adapter = port();
+    when(adapter.embedBatch(any()))
+        .thenAnswer(
+            invocation -> {
+              List<String> texts = invocation.getArgument(0);
+              List<EmbeddingResult> results = new ArrayList<>();
+              for (int i = 0; i < texts.size(); i++) {
+                results.add(new EmbeddingResult(new float[768], "fake", "fake-embedding-768"));
+              }
+              return results;
+            });
+    var service =
+        new EmbeddingInvocationService(configs, deployments, adapter);
+    int[] lengths = {0, 1, 510, 511, 5000};
+
+    for (int size : new int[] {0, 1, 16, 17, 1000}) {
+      List<String> texts = new ArrayList<>();
+      for (int i = 0; i < size; i++) {
+        texts.add("x".repeat(lengths[i % lengths.length]));
+      }
+
+      var results = service.embedBatch(texts, Duration.ofSeconds(5));
+
+      assertThat(results).hasSize(size);
+    }
+  }
+
+  @Test
+  void rejectsANullResultForASingleEmbed() {
+    var configs = mock(FunctionModelAssignmentPort.class);
+    var deployments = mock(ModelDeploymentRepository.class);
+    var cfg = asignado(deployments, "fake", "fake-embedding-768", "1", true);
+    when(configs.findConfiguration(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg));
+    var adapter = port();
+    when(adapter.embed(any())).thenReturn(null);
+    var service = new EmbeddingInvocationService(configs, deployments, adapter);
+
+    assertThatThrownBy(() -> service.embed("hola", Duration.ofSeconds(1)))
+        .isInstanceOf(InvalidEmbeddingException.class);
+  }
+
+  @Test
+  void embedWithCourseModelRejectsANullResult() {
+    var configs = mock(FunctionModelAssignmentPort.class);
+    var deployments = mock(ModelDeploymentRepository.class);
+    var cfg = asignado(deployments, "fake", "fake-embedding-768", "1", true);
+    when(configs.findConfiguration(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg));
+    var adapter = port();
+    when(adapter.embed(any())).thenReturn(null);
+    var service = new EmbeddingInvocationService(configs, deployments, adapter);
+
+    assertThatThrownBy(
+            () -> service.embedWithCourseModel(UUID.randomUUID(), "hola", Duration.ofSeconds(1)))
+        .isInstanceOf(InvalidEmbeddingException.class);
+  }
+
+  @Test
+  void aNullBatchOfTextsReturnsEmptyWithoutCallingTheAdapter() {
+    var configs = mock(FunctionModelAssignmentPort.class);
+    var deployments = mock(ModelDeploymentRepository.class);
+    var adapter = port();
+    var service = new EmbeddingInvocationService(configs, deployments, adapter);
+
+    assertThat(service.embedBatch(null, Duration.ofSeconds(1))).isEmpty();
+    verifyNoInteractions(adapter);
+  }
+
+  @Test
+  void embedBatchRejectsANullBatchFromTheAdapter() {
+    var configs = mock(FunctionModelAssignmentPort.class);
+    var deployments = mock(ModelDeploymentRepository.class);
+    var cfg = asignado(deployments, "fake", "fake-embedding-768", "1", true);
+    when(configs.findConfiguration(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg));
+    var adapter = port();
+    when(adapter.embedBatch(any())).thenReturn(null);
+    var service = new EmbeddingInvocationService(configs, deployments, adapter);
+
+    assertThatThrownBy(() -> service.embedBatch(List.of("a"), Duration.ofSeconds(1)))
+        .isInstanceOf(InvalidEmbeddingException.class);
+  }
+
+  @Test
   void embedBatchToleratesIndividualNullVectors() {
     var configs = mock(FunctionModelAssignmentPort.class);
     var deployments = mock(ModelDeploymentRepository.class);
@@ -515,6 +637,103 @@ class EmbeddingInvocationServiceTest {
     verify(adapter)
         .embedQuery(
             argThat(deployment -> "course-embedding".equals(deployment.modelId())), eq("hola"));
+  }
+
+  // El benchmark mide con el modelo del curso, pero la llamada no se imputa a la cohorte.
+  @Test
+  void embedWithCourseModelUsesTheCourseDeploymentWithoutChargingTheCourseBag() {
+    var configs = mock(FunctionModelAssignmentPort.class);
+    var deployments = mock(ModelDeploymentRepository.class);
+    var global = asignado(deployments, "fake", "global-embedding", "1", true);
+    var course = UUID.randomUUID();
+    var courseCfg = asignado(deployments, "onnx-local", "course-embedding", "1", true);
+    when(configs.findConfiguration(ModelFunction.EMBEDDING)).thenReturn(Optional.of(global));
+    when(configs.findConfiguration(ModelFunction.EMBEDDING, course))
+        .thenReturn(Optional.of(courseCfg));
+    var adapter = port();
+    when(adapter.embed(any()))
+        .thenReturn(new EmbeddingResult(new float[768], "onnx-local", "course-embedding"));
+    var executor = spy(GatewayExecutor.disabled());
+    var seen = new java.util.concurrent.atomic.AtomicReference<AiCallAttribution>();
+    doAnswer(
+            invocation -> {
+              GatewayExecutor.Spec<?> spec = invocation.getArgument(0);
+              seen.set(spec.attribution());
+              return invocation.callRealMethod();
+            })
+        .when(executor)
+        .run(any(), any());
+    var service = new EmbeddingInvocationService(configs, deployments, adapter, executor);
+
+    AiCallScope.with(
+        new AiCallAttribution(AiCallDomain.PLATFORM, null, null),
+        () -> service.embedWithCourseModel(course, "hola", Duration.ofSeconds(1)));
+
+    verify(adapter)
+        .embedQuery(
+            argThat(deployment -> "course-embedding".equals(deployment.modelId())), eq("hola"));
+    assertThat(seen.get().domain()).isEqualTo(AiCallDomain.PLATFORM);
+    assertThat(seen.get().courseCohortId()).isNull();
+  }
+
+  // Sin modelo propio del curso, el benchmark usa el global (misma regla que la consulta).
+  @Test
+  void embedWithCourseModelFallsBackToTheGlobalModel() {
+    var configs = mock(FunctionModelAssignmentPort.class);
+    var deployments = mock(ModelDeploymentRepository.class);
+    var global = asignado(deployments, "onnx-local", "global-embedding", "1", true);
+    var course = UUID.randomUUID();
+    when(configs.findConfiguration(ModelFunction.EMBEDDING)).thenReturn(Optional.of(global));
+    when(configs.findConfiguration(ModelFunction.EMBEDDING, course))
+        .thenReturn(Optional.empty());
+    var adapter = port();
+    when(adapter.embed(any()))
+        .thenReturn(new EmbeddingResult(new float[768], "onnx-local", "global-embedding"));
+    var service = new EmbeddingInvocationService(configs, deployments, adapter);
+
+    service.embedWithCourseModel(course, "hola", Duration.ofSeconds(1));
+
+    verify(adapter)
+        .embedQuery(
+            argThat(deployment -> "global-embedding".equals(deployment.modelId())), eq("hola"));
+  }
+
+  // Un proveedor en proceso no consume el tope diario de la función.
+  @Test
+  void inProcessEmbeddingsDoNotConsumeTheDailyBudget() {
+    var configs = mock(FunctionModelAssignmentPort.class);
+    var deployments = mock(ModelDeploymentRepository.class);
+    var cfg = asignado(deployments, "onnx-local", "multilingual-e5-base", "1", true);
+    when(configs.findConfiguration(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg));
+    var adapter = port();
+    when(adapter.embed(any()))
+        .thenReturn(new EmbeddingResult(new float[768], "onnx-local", "multilingual-e5-base"));
+    var budget = new GatewayBudget();
+    var service = new EmbeddingInvocationService(configs, deployments, adapter,
+        new GatewayExecutor(GatewayPolicy.disabled(), budget, new GatewayUsageLog()));
+
+    service.embed("hola", Duration.ofSeconds(1));
+
+    assertThat(budget.snapshot(ModelFunction.EMBEDDING).calls()).isZero();
+  }
+
+  // Los proveedores externos siguen contando igual que antes.
+  @Test
+  void externalEmbeddingsKeepConsumingTheDailyBudget() {
+    var configs = mock(FunctionModelAssignmentPort.class);
+    var deployments = mock(ModelDeploymentRepository.class);
+    var cfg = asignado(deployments, "fake", "fake-embedding-768", "1", true);
+    when(configs.findConfiguration(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg));
+    var adapter = port();
+    when(adapter.embed(any()))
+        .thenReturn(new EmbeddingResult(new float[768], "fake", "fake-embedding-768"));
+    var budget = new GatewayBudget();
+    var service = new EmbeddingInvocationService(configs, deployments, adapter,
+        new GatewayExecutor(GatewayPolicy.disabled(), budget, new GatewayUsageLog()));
+
+    service.embed("hola", Duration.ofSeconds(1));
+
+    assertThat(budget.snapshot(ModelFunction.EMBEDDING).calls()).isEqualTo(1);
   }
 
   /** Mock que conserva los métodos {@code default} del puerto: el servicio llama

@@ -12,6 +12,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityEvaluator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialAlreadyIndexedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialVersionState;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryMetadata;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialFileName;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
@@ -52,8 +54,6 @@ public class RagMaterialIndexer {
   private static final Logger LOG = LoggerFactory.getLogger(RagMaterialIndexer.class);
   /** Longitud del extracto de preview guardado con el documento. */
   private static final int PREVIEW_LENGTH = 250;
-  /** Largo máximo del nombre visible (columna VARCHAR(255)). */
-  private static final int FILE_NAME_MAX_LENGTH = 255;
 
   /** Almacén de indexación configurable (vectores y/o léxico). */
   private final MaterialIndexPort materialIndex;
@@ -174,9 +174,9 @@ public class RagMaterialIndexer {
       throw new IllegalArgumentException("El texto extraído es obligatorio");
     }
     String fileName = materialName(job.source(), contentId);
-    MaterialMetadata metadata =
-        new MaterialMetadata(
-            fileName, job.source().unit(), job.source().topic(), job.source().placement());
+    // unit y topic se aceptan en el contrato por compatibilidad, pero no se
+    // aplican al RAG: no participan de filtros ni de la cita.
+    MaterialMetadata metadata = new MaterialMetadata(fileName, null, null);
     Optional<Integer> activeVersion = documents.activeVersion(courseCohortId, contentId);
     if (activeVersion.filter(indexed -> indexed >= version).isPresent()) {
       // Evento fuera de orden o reentrega: la versión activa ya es igual o más
@@ -264,12 +264,15 @@ public class RagMaterialIndexer {
           // Última comprobación antes de escribir: si el material se dio de baja
           // mientras se generaban los embeddings, el trabajo ya no está RUNNING y
           // persistir aquí lo resucitaría por encima de la baja.
-          if (!ingestionJobs.isRunning(job.id())) {
+          if (!ingestionJobs.lockClaim(job)) {
             throw new MaterialRemovedException(contentId);
           }
           // #7608: si otro proceso del mismo material ya escribió, se aborta.
           documents.lockAndRequireNotIndexed(courseCohortId, contentId, contentHash);
-          documents.saveMaterial(toWrite, job.source(), contentHash);
+          documents.saveMaterial(
+              toWrite,
+              job.source().conRevision(RepositoryMetadata.revision(pages)),
+              contentHash);
           documents.linkMaterial(courseCohortId, contentId, documentId, toWrite.active(), metadata);
           pageClassification.persist(documentId, classified);
           List<ExtractedPage> indexed =
@@ -480,19 +483,13 @@ public class RagMaterialIndexer {
    * @return nombre visible, acotado al largo de la columna */
   private String materialName(RagIngestionJob.Source source, String contentId) {
     if (source.fileName() != null && !source.fileName().isBlank()) {
-      return truncate(source.fileName());
+      return MaterialFileName.truncate(source.fileName());
     }
     String base =
         source.url() != null && !source.url().isBlank() ? source.url() : "Material " + contentId;
     if (source.sourceType() == SourceType.VIDEO) {
       base = "Video " + base;
     }
-    return truncate(base);
-  }
-
-  private static String truncate(String name) {
-    return name.length() > FILE_NAME_MAX_LENGTH
-        ? name.substring(0, FILE_NAME_MAX_LENGTH)
-        : name;
+    return MaterialFileName.truncate(base);
   }
 }

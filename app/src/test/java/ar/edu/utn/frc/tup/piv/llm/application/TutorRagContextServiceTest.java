@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
@@ -176,7 +177,8 @@ class TutorRagContextServiceTest {
                 return false;
               }
             },
-            unitOrders);
+            unitOrders,
+            true);
 
     var context = contextService.contextFor(cohort, sectionId, "¿qué es un AVL?");
 
@@ -185,6 +187,39 @@ class TutorRagContextServiceTest {
     verify(vectorStore)
         .searchTopKUpToUnit(eq(cohort), eq(List.of(documentId)), any(), eq(3), eq(false), eq(2));
     verify(vectorStore, never()).searchTopK(any(), any(), any(), anyInt());
+  }
+
+  @Test
+  void unitScopeDisabledIgnoresSectionAndSearchesWholeCourse() {
+    RagUnitOrderQueryPort unitOrders = mock(RagUnitOrderQueryPort.class);
+    UUID sectionId = UUID.randomUUID();
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt()))
+        .thenReturn(List.of(chunk(1, 0.9), chunk(2, 0.8)));
+
+    var contextService =
+        new TutorRagContextService(
+            new RagQueryService(documents, embeddings, vectorStore),
+            new SupportPolicyPort() {
+              @Override
+              public SupportPolicy current() {
+                return new SupportPolicy(0.7, 3, 2);
+              }
+
+              @Override
+              public boolean excludeSuspectChunks() {
+                return false;
+              }
+            },
+            unitOrders,
+            false);
+
+    var context = contextService.contextFor(cohort, sectionId, "¿qué es un AVL?");
+
+    assertThat(context.support()).isInstanceOf(SupportAssessment.Supported.class);
+    verifyNoInteractions(unitOrders);
+    verify(vectorStore, never())
+        .searchTopKUpToUnit(any(), any(), any(), anyInt(), anyBoolean(), anyInt());
+    verify(vectorStore).searchTopK(eq(cohort), eq(List.of(documentId)), any(), eq(3));
   }
 
   @Test
@@ -209,7 +244,8 @@ class TutorRagContextServiceTest {
                 return false;
               }
             },
-            unitOrders);
+            unitOrders,
+            true);
 
     var context = contextService.contextFor(cohort, unknownSection, "¿qué es un AVL?");
 
@@ -243,7 +279,8 @@ class TutorRagContextServiceTest {
                 return false;
               }
             },
-            unitOrders);
+            unitOrders,
+            true);
 
     var context = contextService.contextFor(cohort, sectionId, "¿qué es un AVL?");
 
@@ -274,7 +311,8 @@ class TutorRagContextServiceTest {
                 return false;
               }
             },
-            unitOrders);
+            unitOrders,
+            true);
 
     var context = contextService.contextFor(cohort, null, "¿qué es un AVL?");
 

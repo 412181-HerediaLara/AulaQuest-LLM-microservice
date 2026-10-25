@@ -23,6 +23,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationOwnershipException;
@@ -34,6 +35,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 
 class TutorInteractionServiceCoverageTest {
   private final ObjectMapper mapper = new ObjectMapper();
@@ -118,6 +120,19 @@ class TutorInteractionServiceCoverageTest {
     var response = service.respond(request("¿me ayudás?", "medium"), UUID.randomUUID(), actor);
 
     assertThat(response.state()).isEqualTo("unavailable");
+  }
+
+  @Test
+  void aModelThatCannotAnswerStillDegradesToUnavailableInsteadOfAnHttpError() {
+    var models = mock(ModelInvocationService.class);
+    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
+        .thenThrow(new ModelUnavailableException("Fallo al invocar el modelo de tutor"));
+    var service = service(models);
+
+    var response = service.respond(request("¿me ayudás?", "medium"), UUID.randomUUID(), actor);
+
+    assertThat(response.state()).isEqualTo("unavailable");
+    assertThat(response.message()).contains("no está disponible");
   }
 
   @Test
@@ -386,7 +401,8 @@ class TutorInteractionServiceCoverageTest {
 
     assertThatThrownBy(
             () -> service.respond(requestIn(cerrada, cerrada.id()), UUID.randomUUID(), actor))
-        .isInstanceOf(IllegalStateException.class)
+        .satisfies(error -> CodedAssertions.assertCoded(
+            error, "LLM_CONVERSATION_CLOSED", HttpStatus.CONFLICT))
         .hasMessageContaining("cerrada");
     verify(idempotency, never()).replay(anyString(), any(), any(), anyString());
     verify(messages, never()).save(any());

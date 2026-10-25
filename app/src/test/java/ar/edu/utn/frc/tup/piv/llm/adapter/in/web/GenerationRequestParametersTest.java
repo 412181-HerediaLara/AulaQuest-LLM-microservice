@@ -83,7 +83,10 @@ class GenerationRequestParametersTest {
 
     List<String> expected = Arrays.stream(types).map(t -> t.name().toLowerCase(Locale.ROOT)).toList();
     assertThat(names(parameters.get("type_percent"))).containsExactlyElementsOf(expected);
-    assertThat(expected).containsExactly("multiple_choice", "true_false", "short_answer", "open_answer");
+    assertThat(expected)
+        .containsExactly(
+            "multiple_choice", "true_false", "short_answer", "open_answer", "matching", "ordering", "missing_word",
+            "numeric", "cloze");
     expected.forEach(key -> assertThat(parameters.get("type_percent").get(key).asInt()).isEqualTo(25));
   }
 
@@ -114,7 +117,9 @@ class GenerationRequestParametersTest {
     JsonNode parameters = parametersOf(spec(all, levels, List.of(), null, null));
 
     assertThat(names(parameters.get("type_percent")))
-        .containsExactly("multiple_choice", "true_false", "short_answer", "open_answer");
+        .containsExactly(
+            "multiple_choice", "true_false", "short_answer", "open_answer", "matching", "ordering", "missing_word",
+            "numeric", "cloze");
     assertThat(names(parameters.get("difficulty_percent"))).containsExactly("easy", "medium", "hard");
   }
 

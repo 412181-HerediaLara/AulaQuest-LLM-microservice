@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayLogicalInvocation;
@@ -13,7 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
-import org.springframework.web.server.ResponseStatusException;
+import java.util.function.Predicate;
 
 /** Frontera financiera del Tutor, separada de la conversación pedagógica. */
 final class TutorEconomicGate {
@@ -27,11 +28,15 @@ final class TutorEconomicGate {
   private final TutorInteractionService.Bookkeeping bookkeeping;
   /** Etapas potenciales cotizadas antes del primer despacho. */
   private final List<ModelFunction> stages;
+  /** Preferencia personal anticipada por etapa; M1 la revalida al despachar. */
+  private final Predicate<ModelFunction> personalKey;
 
-  TutorEconomicGate(TutorInteractionService.Guards guards, TutorInteractionService.Bookkeeping bookkeepingParam) {
+  TutorEconomicGate(TutorInteractionService.Guards guards, TutorInteractionService.Bookkeeping bookkeepingParam,
+      Predicate<ModelFunction> personalKeyParam) {
     logical = guards.logical();
     individual = guards.individual();
     bookkeeping = bookkeepingParam;
+    personalKey = personalKeyParam;
     var selected = new ArrayList<ModelFunction>();
     selected.add(ModelFunction.TUTOR);
     if (guards.classifier() != null && guards.classifier().isEnabled()) {
@@ -56,15 +61,18 @@ final class TutorEconomicGate {
       return body.get();
     }
     try {
+      // No cotizar la etapa (tutor, clasificador) si primero sale con una key
+      // personal. El ledger suma capacidad atómicamente si M1 cae al sistema.
+      var billableStages = stages.stream().filter(function -> !personalKey.test(function)).toList();
       return individual.invoke(LogicalInvocationRequest.tutor(input.actor(), attribution, input.key(), input.fingerprint()),
-          timeout, stages, body);
+          timeout, billableStages, body);
     } catch (StudentBudgetRejected rejected) {
       var marker = bookkeeping.mapper().createObjectNode().put(ECONOMIC_ERROR, rejected.code().name());
       bookkeeping.audit().record(TutorInteractionService.OPERATION, "tutor-interaction", input.interactionId(),
           input.actor(), marker.toString());
       bookkeeping.idempotency().complete(TutorInteractionService.OPERATION, input.actor(), input.key(), input.interactionId(), marker);
       throw rejected;
-    } catch (ResponseStatusException unavailableMembership) {
+    } catch (CodedException unavailableMembership) {
       bookkeeping.idempotency().release(TutorInteractionService.OPERATION, input.actor(), input.key());
       throw unavailableMembership;
     }

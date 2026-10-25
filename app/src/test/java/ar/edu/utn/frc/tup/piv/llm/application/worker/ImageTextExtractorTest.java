@@ -112,8 +112,7 @@ class ImageTextExtractorTest {
             10L,
             null,
             null,
-            null,
-            null),
+            null, null, null, null, null),
         new RagIngestionJob.Progress(RagJobState.RUNNING, attempts, null, null));
   }
 }

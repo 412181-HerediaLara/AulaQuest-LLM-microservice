@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.EncryptedSecretService;
@@ -132,7 +133,9 @@ class ProviderChatIT extends AbstractIntegrationIT {
     mvc.perform(
             asTeacher(post(ADMIN + "/evaluator-models/" + deploymentId + "/chat"), course)
                 .content("{\"message\":\"caido\"}"))
-        .andExpect(status().is4xxClientError());
+        .andExpect(status().isServiceUnavailable())
+        .andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"))
+        .andExpect(jsonPath("$.params.dependency").value("llm-provider"));
   }
 
   @Test

@@ -16,7 +16,17 @@ public enum QuestionType {
   /** Pregunta cuya respuesta es una única palabra. */
   SHORT_ANSWER,
   /** Pregunta de desarrollo, corregida por el docente. */
-  OPEN_ANSWER;
+  OPEN_ANSWER,
+  /** Emparejar cada elemento de una lista con uno de otra. */
+  MATCHING,
+  /** Ordenar una lista de elementos. */
+  ORDERING,
+  /** Texto con huecos; cada hueco se completa eligiendo entre opciones. */
+  MISSING_WORD,
+  /** Respuesta numérica con un margen aceptado. */
+  NUMERIC,
+  /** Texto con huecos; cada hueco tiene su propio tipo y puntaje. */
+  CLOZE;
 
   /**
    * Nombre con el que se guardó el tipo antes del renombre. Lo usan las huellas

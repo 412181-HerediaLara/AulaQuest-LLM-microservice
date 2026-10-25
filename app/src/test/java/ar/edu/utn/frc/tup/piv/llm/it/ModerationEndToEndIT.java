@@ -1,11 +1,13 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventOutboxRelay;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationRemoderationWorker;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
-import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ProviderVerdict;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.SeverityClassifier;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationRoutingMode;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.RoundRobinModerationRouter;
@@ -15,7 +17,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -95,7 +96,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ModerationEndToEndIT extends AbstractIntegrationIT {
 
     private static final String DECISIONS = "/api/llm/moderation/v1/decisions";
-    private static final String COURSE = "cohorte-int05";
+    private static final String COURSE = "009309a3-731a-4cdc-828b-8815aefb34a0";
     private static final String RESOLVED = "MODERATION_DECISION_RESOLVED";
     private static final String EXPIRED = "MODERATION_DECISION_EXPIRED";
     /** Retries before a job is FAILED; set on the context above so the test does not depend on the default. */
@@ -126,8 +127,11 @@ class ModerationEndToEndIT extends AbstractIntegrationIT {
     private KafkaConsumer<String, String> consumer;
     private final List<ConsumerRecord<String, String>> seen = new ArrayList<>();
 
+    @MockitoBean CourseAiGuard courseGuard;
+
     @BeforeEach
     void setUp() {
+        org.mockito.Mockito.when(courseGuard.modeOf(UUID.fromString(COURSE))).thenReturn(CourseAiMode.AI_ENABLED);
         jdbc.update("UPDATE llm.moderation_remoderation_queue SET status = 'DONE' WHERE status = 'PENDING'");
         // El outbox es un recurso de todo el JVM: el PostgreSQL de Testcontainers se comparte entre los
         // ITs, así que los anteriores dejan filas sin publicar. El relay publica de a lotes de 50
@@ -365,12 +369,33 @@ class ModerationEndToEndIT extends AbstractIntegrationIT {
         }
     }
 
-    /** A PENDING that runs out of retries is FAILED and EXPIRED reaches Kafka, so chat can send it to the teacher. */
+    /** Technical exhaustion without evidence never publishes ALLOW; the existing EXPIRED contract applies. */
     @Test
-    void cae2PendingThatRunsOutOfRetriesEmitsExpiredOnKafka() throws Exception {
-        String key = key("expired");
+    void cae2PendingThatRunsOutOfTechnicalRetriesExpiresWithoutApproving() throws Exception {
+        String key = key("exhausted");
         PROVIDERS_UP.set(false);
         decide(key, HELD_INSULT);
+        for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+            makeDue(key);
+            worker.processQueue();
+        }
+        relay.publishPending();
+        assertThat(queueStatus(key)).isEqualTo("FAILED");
+        assertThat(eventsOf(key, Duration.ofSeconds(10))).singleElement().satisfies(record -> {
+            assertEnvelope(record, EXPIRED);
+            assertThat(payload(record).get("diagnostic_code").asText()).isEqualTo("RETRIES_EXHAUSTED");
+            assertThat(record.value()).doesNotContain(HELD_INSULT);
+        });
+        assertThat(decide(key, HELD_INSULT).get("decision").asText()).isEqualTo("PENDING");
+    }
+
+    /** What the detectors cannot settle (a possible self-harm) is still FAILED and EXPIRED, for the teacher. */
+    @Test
+    void cae2SelfHarmThatRunsOutOfRetriesEmitsExpiredOnKafka() throws Exception {
+        String key = key("expired");
+        String selfHarm = "me quiero matar";
+        PROVIDERS_UP.set(false);
+        decide(key, selfHarm);
 
         for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
             makeDue(key);
@@ -384,10 +409,10 @@ class ModerationEndToEndIT extends AbstractIntegrationIT {
             assertEnvelope(record, EXPIRED);
             assertThat(payload(record).get("message_id").asText()).isEqualTo(key);
             assertThat(payload(record).has("decision_id")).isTrue();
-            assertThat(record.value()).doesNotContain(HELD_INSULT);
+            assertThat(record.value()).doesNotContain(selfHarm);
         });
-        // Nothing was invented for the student: the message is still held, never published as allowed.
-        assertThat(decide(key, HELD_INSULT).get("decision").asText()).isEqualTo("PENDING");
+        // Never published: the message is still held for the teacher.
+        assertThat(decide(key, selfHarm).get("decision").asText()).isEqualTo("PENDING");
     }
 
     /** Chat's timeout-and-retry with the same key while everything is down does not duplicate anything. */
@@ -546,13 +571,15 @@ class ModerationEndToEndIT extends AbstractIntegrationIT {
             this.delegate = delegateParam;
         }
 
+        // route() es el único punto de extensión: el caso de uso en vivo y la cola pasan por acá.
+        // "Caídos" simula un corte pasajero (no sin cuota): el candidato queda PENDING.
         @Override
-        public Optional<ProviderVerdict> classify(ClassificationRequest request) {
+        public Routing route(ClassificationRequest request) {
             if (!PROVIDERS_UP.get()) {
-                return Optional.empty();
+                return Routing.UNANSWERED;
             }
             PROVIDER_CALLS.incrementAndGet();
-            return delegate.classify(request);
+            return delegate.route(request);
         }
 
         @Override

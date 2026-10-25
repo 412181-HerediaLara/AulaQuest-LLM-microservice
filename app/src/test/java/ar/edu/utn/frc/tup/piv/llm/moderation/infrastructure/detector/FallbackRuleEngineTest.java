@@ -21,6 +21,14 @@ class FallbackRuleEngineTest {
       "te voy a matar|THREAT",
       "t3 v0y a m4t4r|THREAT",
       "a la salida te rompo la cara|THREAT",
+      "los negros son una plaga|HATE",
+      "los judios son todos delincuentes|HATE",
+      "hay que matar a todos los inmigrantes|HATE",
+      "ese maricon de mierda|HATE",
+      "odio esta materia|NONE",
+      "este ejercicio me mata|NONE",
+      "el racismo es un problema social|NONE",
+      "los judios celebran una fiesta religiosa|NONE",
       "se donde vivis|NONE",
       "sos un forro|INSULT",
       "sos un forro!!!|INSULT",
@@ -60,13 +68,19 @@ class FallbackRuleEngineTest {
         new FallbackRuleEngine(new TextNormalizationPipeline(), registry, false, false);
 
     assertThat(disabled.evaluate("te voy a matar")).isEqualTo(FallbackVerdict.NONE);
+    assertThat(disabled.active()).as("apagado, su NONE no habilita publicar").isFalse();
+    assertThat(new FallbackRuleEngine(new TextNormalizationPipeline(), registry, true, false).active()).isTrue();
+    assertThat(ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.FallbackModerationPort.NONE.active()).isFalse();
   }
 
   @Test
   void countsEachResult() {
     engine.evaluate("te voy a matar");
+    engine.evaluate("los negros son una plaga");
 
     assertThat(registry.counter("moderation_fallback_deterministic_total", "result", "block_threat")
+        .count()).isEqualTo(1.0);
+    assertThat(registry.counter("moderation_fallback_deterministic_total", "result", "block_hate")
         .count()).isEqualTo(1.0);
   }
 

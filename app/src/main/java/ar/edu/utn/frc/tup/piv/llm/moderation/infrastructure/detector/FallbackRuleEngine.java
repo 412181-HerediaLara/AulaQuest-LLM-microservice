@@ -22,9 +22,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /** Respaldo sin IA (spec 20): reglas escritas que solo actúan cuando ningún
- * proveedor respondió. Prima la precisión: ante la duda devuelve NONE y el
- * candidato queda PENDING. Las listas viven en {@code moderation/fallback/} y
- * las mide FallbackRuleEngineCorpusTest contra el corpus. */
+ * proveedor respondió. Prima la precisión: ante la duda devuelve NONE (PENDING
+ * ante un corte; sin cuota o sin reintentos, se publica: contrato §3.3). Listas
+ * en {@code moderation/fallback/}, medidas por FallbackRuleEngineCorpusTest. */
 @Component
 public class FallbackRuleEngine implements FallbackModerationPort {
 
@@ -38,6 +38,8 @@ public class FallbackRuleEngine implements FallbackModerationPort {
       Pattern.compile("(?<=\\p{L})[!¡?¿.,;:]+(?=\\s|$)");
   /** Separador de palabras del texto normalizado. */
   private static final Pattern NON_ALNUM = Pattern.compile("[^a-z0-9]+");
+  /** Límites de cláusula para no cruzar agravios entre oraciones. */
+  private static final Pattern CLAUSE_SEPARATOR = Pattern.compile("[.,;:!?¡¿\\n]+");
   /** Mención; se cambia por "vos" antes de normalizar (el normalizador
    * convierte '@' en 'a'), así cuenta como destinatario con la misma
    * ventana que los demás marcadores. */
@@ -62,6 +64,8 @@ public class FallbackRuleEngine implements FallbackModerationPort {
   private final List<Pattern> selfHarm;
   /** Insultos, como secuencias de palabras normalizadas. */
   private final List<List<String>> insults;
+  /** Regla de odio: grupo y agravio en una ventana. */
+  private final HateSpeechRule hate;
   /** Marcadores de destinatario, como secuencias de palabras normalizadas. */
   private final List<List<String>> addressees;
   /** Señales de buena onda o autodirección. */
@@ -113,6 +117,9 @@ public class FallbackRuleEngine implements FallbackModerationPort {
     this.threats = patterns(resourceDir + "threat-patterns.txt");
     this.selfHarm = patterns(resourceDir + "self-harm-phrases.txt");
     this.insults = sequences(resourceDir + "insults.txt");
+    this.hate = new HateSpeechRule(
+        patterns(resourceDir + "hate-patterns.txt"),
+        sequences(resourceDir + "hate-targets.txt"));
     this.addressees = sequences(resourceDir + "addressee-markers.txt");
     this.friendly = phrases(resourceDir + "friendly-markers.txt");
     this.reported = phrases(resourceDir + "reported-speech-markers.txt");
@@ -120,6 +127,7 @@ public class FallbackRuleEngine implements FallbackModerationPort {
     counters.put(FallbackVerdict.NONE, counter(meters, "pending"));
     counters.put(FallbackVerdict.INSULT, counter(meters, "block_insult"));
     counters.put(FallbackVerdict.THREAT, counter(meters, "block_threat"));
+    counters.put(FallbackVerdict.HATE, counter(meters, "block_hate"));
     counters.put(FallbackVerdict.SELF_HARM, counter(meters, "self_harm_alert"));
   }
 
@@ -143,6 +151,13 @@ public class FallbackRuleEngine implements FallbackModerationPort {
     return selfHarmAlert;
   }
 
+  /** No pensado para extensión.
+   * @return el interruptor general del respaldo */
+  @Override
+  public boolean active() {
+    return enabled;
+  }
+
   private FallbackVerdict classify(String raw) {
     String cleaned = TRAILING_PUNCT.matcher(raw).replaceAll(" ");
     List<String> tokens = tokenize(MENTION.matcher(cleaned).replaceAll("vos"));
@@ -158,6 +173,9 @@ public class FallbackRuleEngine implements FallbackModerationPort {
     }
     if (anyFinds(threats, text)) {
       return FallbackVerdict.THREAT;
+    }
+    if (hate.matches(clauses(raw))) {
+      return FallbackVerdict.HATE;
     }
     boolean friendlyTone = friendly.foundIn(text, raw) || LAUGHTER.matcher(text).find();
     if (isDirectedInsult(tokens) && !friendlyTone) {
@@ -205,6 +223,13 @@ public class FallbackRuleEngine implements FallbackModerationPort {
   private List<String> tokenize(String text) {
     return Arrays.stream(NON_ALNUM.split(normalizer.normalize(text)))
         .filter(token -> !token.isEmpty())
+        .toList();
+  }
+
+  private List<List<String>> clauses(String raw) {
+    return Arrays.stream(CLAUSE_SEPARATOR.split(raw))
+        .map(segment -> tokenize(MENTION.matcher(segment).replaceAll("vos")))
+        .filter(clause -> !clause.isEmpty())
         .toList();
   }
 

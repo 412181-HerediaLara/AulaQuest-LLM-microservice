@@ -5,9 +5,11 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.ConsumptionPoint;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ConsumptionTotals;
 import ar.edu.utn.frc.tup.piv.llm.application.model.DomainConsumption;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ProviderConsumption;
+import ar.edu.utn.frc.tup.piv.llm.application.model.StudentUsagePage;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseConsumptionQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.UserConsumptionAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CourseConsumptionQuery;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CourseStudentUsageQuery;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.Granularity;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
@@ -17,6 +19,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Objects;
 import org.springframework.stereotype.Service;
 
 /** Lecturas de cohorte, con auditoría antes de consultar consumo. */
@@ -56,7 +59,7 @@ public final class CourseConsumptionService {
         (left, right) -> new ConsumptionTotals(left.calls() + right.calls(),
             left.tokensIn() + right.tokensIn(), left.tokensOut() + right.tokensOut(),
             left.costUsd().add(right.costUsd())));
-    return new Summary(total, providers);
+    return new Summary(total, providers, Objects.requireNonNullElse(queries.personalKeys(query), EMPTY));
   }
 
   /** @param query alcance autorizado
@@ -86,6 +89,21 @@ public final class CourseConsumptionService {
     return List.copyOf(points);
   }
 
+  /** @param query cohorte, período y página autorizados
+   * @param actor identidad confiable
+   * @return la página de alumnos con uso del tutor; lista vacía si no hubo */
+  public StudentUsagePage students(CourseStudentUsageQuery query, CallerIdentity actor) {
+    var details = mapper.createObjectNode().put("course_cohort_id", query.courseCohortId().toString())
+        .put("from", query.filter().from().toString()).put("to", query.filter().to().toString())
+        .put("include_non_ai", query.filter().includeNonAi())
+        .put("page", query.page()).put("size", query.size());
+    auditLog.record("consumption.course.students.queried", "ai-consumption-course", query.courseCohortId(),
+        actor, details.toString());
+    var rows = queries.students(query);
+    boolean hasMore = rows.size() > query.size();
+    return new StudentUsagePage(hasMore ? rows.subList(0, query.size()) : rows, hasMore);
+  }
+
   private void audit(CourseConsumptionQuery query, CallerIdentity actor, String operation, Granularity granularity) {
     var details = mapper.createObjectNode().put("course_cohort_id", query.courseCohortId().toString())
         .put("from", query.filter().from().toString()).put("to", query.filter().to().toString())
@@ -96,12 +114,20 @@ public final class CourseConsumptionService {
         actor, details.toString());
   }
 
-  /** @param totals subtotal conocido
-   * @param providers consumo por protocolo */
-  public record Summary(ConsumptionTotals totals, List<ProviderConsumption> providers) {
+  /** @param totals subtotal conocido de la plataforma
+   * @param providers consumo por protocolo
+   * @param personalKeys lo gastado con keys personales de docentes, aparte */
+  public record Summary(ConsumptionTotals totals, List<ProviderConsumption> providers, ConsumptionTotals personalKeys) {
     /** Copia defensiva. */
     public Summary {
       providers = List.copyOf(providers);
+    }
+
+    /** Sin keys personales.
+     * @param totalsParam totales de la plataforma
+     * @param providersParam desglose por protocolo */
+    public Summary(ConsumptionTotals totalsParam, List<ProviderConsumption> providersParam) {
+      this(totalsParam, providersParam, EMPTY);
     }
   }
 }

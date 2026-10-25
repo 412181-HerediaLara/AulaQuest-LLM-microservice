@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -22,7 +21,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingConfigurationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialPlacement;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
@@ -37,7 +35,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.transaction.PlatformTransactionManager;
 
@@ -124,10 +121,8 @@ class RagMaterialIndexerTest {
   }
 
   @Test
-  void reusingIdenticalContentUpdatesTheMaterialsUnitAndTopic() {
-    // Híbrido A+C: el hash evita re-vectorizar, pero la unidad/tema de la nueva
-    // subida quedan en el enlace del material, no en el archivo canónico si está
-    // compartido.
+  void reusingIdenticalContentDoesNotWriteUnitOrTopic() {
+    // Contrato 1.6.0: unit y topic quedaron deprecated y no se aplican al RAG.
     RagIngestionJob job = jobWithMetadata("Pradera.pdf", "Unidad I", "Pradera");
     byte[] bytes = "%PDF-1.7 mismo contenido".getBytes(StandardCharsets.UTF_8);
     String hash = sha256(bytes);
@@ -144,7 +139,7 @@ class RagMaterialIndexerTest {
             job.courseCohortId(),
             job.contentId(),
             alreadyIndexed.id(),
-            new MaterialMetadata("Pradera.pdf", "Unidad I", "Pradera"));
+            new MaterialMetadata("Pradera.pdf", null, null));
     verify(embeddings, never()).embedBatch(anyList(), any());
   }
 
@@ -165,8 +160,7 @@ class RagMaterialIndexerTest {
             null,
             unit,
             topic,
-            null,
-            null),
+            null, null, null, null, null),
         new RagIngestionJob.Progress(RagJobState.RUNNING, 1, null, null));
   }
 
@@ -294,7 +288,7 @@ class RagMaterialIndexerTest {
     when(pageClassification.classify(anyList())).thenReturn(List.of());
     when(embeddings.embedBatch(anyList(), any()))
         .thenReturn(List.of(new EmbeddingResult(new float[768], "m", "d")));
-    when(jobs.isRunning(job.id())).thenReturn(true);
+    when(jobs.lockClaim(job)).thenReturn(true);
     when(documents.saveMaterial(any(), any(), any()))
         .thenAnswer(invocation -> invocation.getArgument(0));
   }
@@ -315,7 +309,7 @@ class RagMaterialIndexerTest {
         new RagIngestionJob.Identity(UUID.randomUUID(), UUID.randomUUID()),
         new RagIngestionJob.Source(
             "cnt-img", SourceType.FILE, "http://example.com/f.png", null, 1, null,
-            null, null, "image/png", "f.png", 4L, null, null, null, null),
+            null, null, "image/png", "f.png", 4L, null, null, null, null, null, null, null),
         new RagIngestionJob.Progress(RagJobState.RUNNING, 1, null, null));
   }
 
@@ -357,7 +351,7 @@ class RagMaterialIndexerTest {
         new RagIngestionJob.Source(
             "cnt-1", SourceType.FILE, "https://storage/obj?sig=1", null, 1, null,
             "course-materials/cohorts/x/" + fileName, "a".repeat(64), mediaType, fileName, 10L,
-            null, null, null, null),
+            null, null, null, null, null, null, null),
         new RagIngestionJob.Progress(RagJobState.RUNNING, 1, null, null));
   }
 
@@ -410,7 +404,7 @@ class RagMaterialIndexerTest {
         new RagIngestionJob.Identity(UUID.randomUUID(), UUID.randomUUID()),
         new RagIngestionJob.Source(
             "cnt-1", SourceType.FILE, url, null, 1, null, "course-materials/cohorts/x/f.pdf",
-            "a".repeat(64), "application/pdf", fileName, 2048L, null, null, null, null),
+            "a".repeat(64), "application/pdf", fileName, 2048L, null, null, null, null, null, null, null),
         new RagIngestionJob.Progress(RagJobState.RUNNING, 1, null, null));
   }
 
@@ -448,7 +442,7 @@ class RagMaterialIndexerTest {
     RagIngestionJob job = job(SourceType.LINK, "http://example.com/material", 2);
     when(documents.activeVersion(job.courseCohortId(), job.contentId()))
         .thenReturn(Optional.empty(), Optional.of(1));
-    when(jobs.isRunning(job.id())).thenReturn(true);
+    when(jobs.lockClaim(job)).thenReturn(true);
     when(documents.saveMaterial(any(), any(), any())).thenThrow(ONE_ACTIVE_COLLISION).thenReturn(null);
 
     RagDocument result = indexer.ingestText(job, List.of(new ExtractedPage(1, "material v2")))
@@ -469,7 +463,7 @@ class RagMaterialIndexerTest {
         .thenReturn(Optional.empty(), Optional.of(2));
     when(documents.findActiveByContent(job.courseCohortId(), job.contentId()))
         .thenReturn(List.of(), List.of(winner));
-    when(jobs.isRunning(job.id())).thenReturn(true);
+    when(jobs.lockClaim(job)).thenReturn(true);
     when(documents.saveMaterial(any(), any(), any())).thenThrow(ONE_ACTIVE_COLLISION);
 
     RagDocument result = indexer.ingestText(job, List.of(new ExtractedPage(1, "material v1")))
@@ -484,55 +478,12 @@ class RagMaterialIndexerTest {
   void anotherDuplicateKeyIsNotTreatedAsAVersionRace() {
     RagIngestionJob job = job(SourceType.LINK, "http://example.com/material", 1);
     when(documents.activeVersion(job.courseCohortId(), job.contentId())).thenReturn(Optional.empty());
-    when(jobs.isRunning(job.id())).thenReturn(true);
+    when(jobs.lockClaim(job)).thenReturn(true);
     when(documents.saveMaterial(any(), any(), any()))
         .thenThrow(new DuplicateKeyException("duplicate key value violates \"rag_chunks_pkey\""));
 
     assertThatThrownBy(() -> indexer.ingestText(job, List.of(new ExtractedPage(1, "material"))))
         .isInstanceOf(DuplicateKeyException.class);
     verify(documents, times(1)).saveMaterial(any(), any(), any());
-  }
-  @Test
-  void aJobWithPlacementPassesItsPlacementToLinkMaterial() {
-    MaterialPlacement placement =
-        new MaterialPlacement(UUID.randomUUID(), UUID.randomUUID(), 2);
-    RagIngestionJob job =
-        new RagIngestionJob(
-            new RagIngestionJob.Identity(UUID.randomUUID(), UUID.randomUUID()),
-            new RagIngestionJob.Source(
-                "cnt-1",
-                SourceType.FILE,
-                "http://example.com/f.pdf",
-                null,
-                1,
-                null,
-                null,
-                null,
-                "application/pdf",
-                "apunte.pdf",
-                1024L,
-                "Unidad I",
-                "Tema A",
-                "es",
-                placement),
-            new RagIngestionJob.Progress(RagJobState.RUNNING, 1, null, null));
-    List<ExtractedPage> pages =
-        List.of(new ExtractedPage(1, "contenido suficientemente largo"));
-    stubFullIngestion(job, false);
-
-    indexer.ingestText(job, pages);
-
-    ArgumentCaptor<MaterialMetadata> metadataCaptor =
-        ArgumentCaptor.forClass(MaterialMetadata.class);
-    verify(documents, atLeastOnce())
-        .linkMaterial(
-            eq(job.courseCohortId()),
-            eq(job.contentId()),
-            any(),
-            eq(true),
-            metadataCaptor.capture());
-    assertThat(metadataCaptor.getAllValues())
-        .isNotEmpty()
-        .allMatch(meta -> placement.equals(meta.placement()));
   }
 }

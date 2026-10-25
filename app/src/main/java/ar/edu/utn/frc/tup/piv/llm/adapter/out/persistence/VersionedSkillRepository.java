@@ -596,9 +596,18 @@ public class VersionedSkillRepository
     }
   }
 
-  /** {@inheritDoc} */
+  /**
+   * Removes a favorite with its visibility history. The history FK is
+   * {@code ON DELETE RESTRICT} (V104), so it is deleted first, atomically.
+   */
   @Override
+  @Transactional
   public void removeFavorite(UUID userId, UUID skillVersionId) {
+    jdbc.update(
+        "delete from llm.evaluator_skill_favorite_visibility_history where favorite_id in"
+            + " (select favorite_id from llm.evaluator_skill_version_favorites"
+            + " where user_id = ? and skill_version_id = ?)",
+        userId, skillVersionId);
     jdbc.update(
         "delete from llm.evaluator_skill_version_favorites"
             + " where user_id = ? and skill_version_id = ?",

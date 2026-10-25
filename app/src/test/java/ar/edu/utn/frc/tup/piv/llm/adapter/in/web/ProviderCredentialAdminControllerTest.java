@@ -56,7 +56,9 @@ class ProviderCredentialAdminControllerTest {
   @Test
   void connectionTestsReturnLatencyAndModelsWithTheirKind() {
     var result = new ProviderCredentialAdminService.ConnectionResult(321,
-        List.of(new ProviderCredentialAdminService.DiscoveredModel("text-embedding-004", "Embedding", "embedding")));
+        List.of(new ProviderCredentialAdminService.DiscoveredModel("text-embedding-004", "Embedding", "embedding", List.of()),
+            new ProviderCredentialAdminService.DiscoveredModel("openai/gpt-oss-120b", "GPT-OSS", "chat",
+                List.of("tutor", "generator"))));
     when(service.testConnection("gemini", Map.of(), Map.of())).thenReturn(result);
     when(service.testConnection(null, ID)).thenReturn(result);
 
@@ -64,8 +66,25 @@ class ProviderCredentialAdminControllerTest {
     var stored = controller.testExisting(ID);
 
     assertThat(fresh.latencyMs()).isEqualTo(321);
-    assertThat(fresh.models()).extracting(ProviderCredentialAdminController.DiscoveredModel::kind).containsExactly("embedding");
+    assertThat(fresh.models()).extracting(ProviderCredentialAdminController.DiscoveredModel::kind)
+        .containsExactly("embedding", "chat");
+    assertThat(fresh.models()).extracting(ProviderCredentialAdminController.DiscoveredModel::recommendedFor)
+        .containsExactly(List.of(), List.of("tutor", "generator"));
     assertThat(stored).isEqualTo(fresh);
+  }
+
+  @Test
+  void recommendedForIsOnlySerializedWhenTheModelIsRecommended() throws Exception {
+    var json = new com.fasterxml.jackson.databind.ObjectMapper();
+
+    var plain = json.writeValueAsString(
+        new ProviderCredentialAdminController.DiscoveredModel("z-ai/glm-4.5", "GLM", "chat", List.of()));
+    var recommended = json.writeValueAsString(
+        new ProviderCredentialAdminController.DiscoveredModel("openai/gpt-oss-20b", "GPT-OSS", "chat",
+            List.of("moderator")));
+
+    assertThat(plain).doesNotContain("recommended_for");
+    assertThat(recommended).contains("\"recommended_for\":[\"moderator\"]");
   }
 
   @Test

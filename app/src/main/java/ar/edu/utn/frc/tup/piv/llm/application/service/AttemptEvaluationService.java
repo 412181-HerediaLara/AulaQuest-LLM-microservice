@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationExplanation;
 import ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationTrace;
 import ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationVersionData;
 import ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluation;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ApprovedEvaluatorPromptPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AttemptEvaluationPublicationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibratedRubricPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EffectiveRubricConfigurationPort;
@@ -17,6 +18,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.AttemptScore;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluationEngine;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -28,15 +30,17 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
 
 /** Evalúa un intento cerrado (`ATTEMPT_CLOSED`, Tema 05) con EVALUATOR y
  * publica `SCORE_CALCULATED`, `SCORE_DEFERRED` o `SCORE_NOT_EVALUATED`. La
  * rúbrica sale de config o, si hay {@link CalibratedRubricPort}, de la
- * calibración vigente; sin ella se difiere. Va dentro de la transacción del
+ * calibración vigente; sin ella, de config. No hereda una transacción del
  * consumidor (encola en el outbox).
  * @see AttemptEvidenceGate */
 @Service
@@ -91,6 +95,12 @@ public class AttemptEvaluationService {
   private final EvaluatorSkillDirectives skillDirectives;
   /** Rúbrica de la calibración vigente; null si no se configuró. */
   private final CalibratedRubricPort calibratedRubrics;
+  /** Rúbrica calibrada del desafío o del curso; si no hay, la configurada. */
+  private final EvaluationRubricChoice rubricChoice;
+  /** Prompt detallado aprobado por el docente; no lee nada con el flag apagado. */
+  private final EvaluatorTeacherPrompt teacherPrompts;
+  /** Claims durables; null solo en fixtures históricos. */
+  private final EvaluationExecution execution;
 
   /** Resultado de intentar evaluar un intento; el worker de reintentos lo usa
    * para contar el reintento. */
@@ -105,8 +115,10 @@ public class AttemptEvaluationService {
     CALIBRATION_PENDING,
     /** La bolsa del curso se gastó: espera estacionado, sin publicar nada. */
     BUDGET_PENDING,
-    /** El curso es sin IA: espera estacionado al motor de reglas, sin modelo. */
-    RULES_PENDING
+    /** Cursos no informó si el curso usa IA: espera estacionado, sin modelo. */
+    RULES_PENDING,
+    /** El curso es sin IA: no hay nota, evento ni cola; se confirma sin efectos. */
+    SKIPPED_NO_AI
   }
 
   /** Lo que necesitamos de `ATTEMPT_CLOSED`; la transcripción viaja sin truncar.
@@ -233,23 +245,34 @@ public class AttemptEvaluationService {
       boolean modularRubricsEnabled,
       int minLeakChars) { }
 
-  /** De dónde sale el prompt de sistema: la rúbrica configurada y las skills
-   * activas del curso del intento.
+  /** De dónde sale el prompt de sistema del evaluador.
    * @param rubrics repositorio de rúbricas
    * @param skills directivas de las skills activas del curso
-   * @param calibrated rúbrica de la calibración vigente; null evalúa con la
-   *     rúbrica configurada */
+   * @param calibrated rúbrica de la calibración vigente; null, la configurada
+   * @param teacherPrompts prompt detallado aprobado; null no lo agrega */
   public record PromptSources(
       EffectiveRubricConfigurationPort rubrics,
       EvaluatorSkillDirectives skills,
-      CalibratedRubricPort calibrated) {
+      CalibratedRubricPort calibrated,
+      ApprovedEvaluatorPromptPort teacherPrompts) {
+
+    /** Fuentes sin prompt detallado del docente.
+     * @param rubricsParam repositorio de rúbricas
+     * @param skillsParam directivas de las skills activas del curso
+     * @param calibratedParam rúbrica de la calibración vigente, o null */
+    public PromptSources(
+        EffectiveRubricConfigurationPort rubricsParam,
+        EvaluatorSkillDirectives skillsParam,
+        CalibratedRubricPort calibratedParam) {
+      this(rubricsParam, skillsParam, calibratedParam, null);
+    }
 
     /** Fuentes sin selección por calibración.
      * @param rubricsParam repositorio de rúbricas
      * @param skillsParam directivas de las skills activas del curso */
     public PromptSources(
         EffectiveRubricConfigurationPort rubricsParam, EvaluatorSkillDirectives skillsParam) {
-      this(rubricsParam, skillsParam, null);
+      this(rubricsParam, skillsParam, null, null);
     }
   }
 
@@ -266,9 +289,19 @@ public class AttemptEvaluationService {
       ObjectMapper mapperParam,
       EvaluationConfig config,
       EvaluationOutcomeRecorder outcomesParam) {
+    this(sources, modelsParam, publishedParam, mapperParam, config, outcomesParam, null);
+  }
+
+  @Autowired
+  AttemptEvaluationService(PromptSources sources, ModelInvocationService modelsParam,
+      AttemptEvaluationPublicationPort publishedParam, ObjectMapper mapperParam, EvaluationConfig config,
+      EvaluationOutcomeRecorder outcomesParam, EvaluationExecution executionParam) {
     this.rubrics = sources.rubrics();
     this.skillDirectives = sources.skills();
     this.calibratedRubrics = sources.calibrated();
+    this.rubricChoice = new EvaluationRubricChoice(sources.rubrics());
+    this.teacherPrompts = new EvaluatorTeacherPrompt(sources.teacherPrompts());
+    this.execution = executionParam;
     this.models = modelsParam;
     this.published = publishedParam;
     this.mapper = mapperParam;
@@ -282,13 +315,23 @@ public class AttemptEvaluationService {
   }
 
   /** Evalúa un intento cerrado y publica `SCORE_CALCULATED`, `SCORE_DEFERRED`
-   * o, sin evidencia, `SCORE_NOT_EVALUATED`. Va dentro de la transacción del
-   * consumidor o del worker de reintentos.
+   * o, sin evidencia, `SCORE_NOT_EVALUATED`. Reclama y finaliza en transacciones
+   * cortas con fencing; la invocación al proveedor no hereda una transacción.
    * @param attempt intento cerrado a evaluar
-   * @return {@code COMPLETED}, {@code DEFERRED} o {@code NOT_EVALUATED} */
+   * @return {@code COMPLETED}, {@code DEFERRED}, {@code NOT_EVALUATED} o, sin IA,
+   *     {@code SKIPPED_NO_AI} */
   public EvaluationOutcome evaluate(ClosedAttempt attempt) {
+    return execution == null ? evaluateClaimed(attempt)
+        : execution.initial(attempt, () -> evaluateClaimed(attempt),
+            () -> outcomes.recordUnexpectedFailure(attempt, Instant.now().plus(retryAfter)));
+  }
+
+  private EvaluationOutcome evaluateClaimed(ClosedAttempt attempt) {
     Instant start = Instant.now();
-    var admission = evidence.resolve(attempt);
+    // El motor se elige antes de la evidencia: un curso sin IA cierra ahí, sin
+    // SCORE_NOT_EVALUATED ni saneado (que guardaría la marca de revisión).
+    EvaluationEngine engine = outcomes.engineFor(attempt);
+    var admission = atomic(() -> evidence.resolve(attempt, engine));
     if (admission.closed()) {
       return admission.closedAs();
     }
@@ -296,58 +339,72 @@ public class AttemptEvaluationService {
     // modelo): los reintentos no la repiten, así que no puede depender de ellos.
     var screened = EvaluatorTranscriptScreen.screen(attempt.transcript());
     outcomes.recordTranscriptScreen(attempt.attemptId(), screened);
-    outcomes.recordReviewFlag(attempt, screened);
-    // Curso sin IA o bolsa gastada: no se invoca al modelo y no es una caída.
-    return outcomes.unlessCourseWaits(attempt, () -> score(attempt, admission.usable(), start));
+    write(() -> outcomes.recordReviewFlag(attempt, screened));
+    // Curso sin dato o bolsa gastada: no se invoca al modelo y no es una caída.
+    return outcomes.unlessCourseWaits(
+        attempt, engine, () -> score(attempt, admission.usable(), start), this::write);
   }
 
   /** Reintenta un intento diferido: {@link #evaluate} sin repetir la constancia
    * del saneado, y con la calibración del desafío revalidada una vez resuelto el
    * intento, ya con su candado tomado.
    * @param attempt intento diferido a reintentar
-   * @return {@code COMPLETED}, {@code DEFERRED}, {@code NOT_EVALUATED} o
-   *     {@code CALIBRATION_PENDING} */
+   * @return {@code COMPLETED}, {@code DEFERRED}, {@code NOT_EVALUATED},
+   *     {@code CALIBRATION_PENDING} o {@code SKIPPED_NO_AI} */
   public EvaluationOutcome retry(ClosedAttempt attempt) {
     Instant start = Instant.now();
-    var admission = evidence.resolve(attempt);
+    // Un curso que pasó a sin IA mientras el intento esperaba ya no responde.
+    EvaluationEngine engine = outcomes.engineFor(attempt);
+    var admission = atomic(() -> evidence.resolve(attempt, engine));
     if (admission.closed()) {
       return admission.closedAs();
     }
     // Sin la calibración vigente no se invoca al modelo. Va después del candado y
     // de la comprobación de "ya resuelto": no se encola lo que otro ya resolvió.
-    if (outcomes.deferToCalibration(attempt)) {
+    if (atomic(() -> outcomes.deferToCalibration(attempt))) {
       return EvaluationOutcome.CALIBRATION_PENDING;
     }
     // La marca de revisión se vuelve a guardar: si la primera pasada se deshizo
     // por un error inesperado, se había perdido.
-    outcomes.recordReviewFlag(attempt, EvaluatorTranscriptScreen.screen(attempt.transcript()));
-    // Curso sin IA o bolsa gastada: no se invoca al modelo y no es una caída.
-    return outcomes.unlessCourseWaits(attempt, () -> score(attempt, admission.usable(), start));
+    write(() -> outcomes.recordReviewFlag(attempt, EvaluatorTranscriptScreen.screen(attempt.transcript())));
+    // Curso sin dato o bolsa gastada: no se invoca al modelo y no es una caída.
+    return outcomes.unlessCourseWaits(
+        attempt, engine, () -> score(attempt, admission.usable(), start), this::write);
   }
 
   private EvaluationOutcome score(ClosedAttempt attempt, JsonNode usable, Instant start) {
     try {
-      UUID versionId = rubricVersionFor(attempt);
+      UUID versionId =
+          rubricChoice.versionFor(attempt, calibratedRubrics, rubricVersionId, modularRubricsEnabled);
       EffectiveRubric effectiveRubric;
+      String teacherPrompt;
       try {
         effectiveRubric = resolveEffectiveRubric(versionId);
+        teacherPrompt = teacherPrompts.of(versionId);
       } catch (RuntimeException e) {
         throw new Deferral(RUBRIC_UNAVAILABLE, "la rúbrica " + versionId + " no define dimensiones válidas: " + e.getMessage(), e);
       }
-      // Las skills activas del curso se suman al prompt de sistema; sin skills,
-      // o con el interruptor apagado, el prompt queda igual.
+      // El prompt aprobado por el docente va como en calibración, antes de las
+      // skills; sin él, o con el flag apagado, el prompt queda igual.
       var directives = skillDirectives.resolve(attempt.courseCohortId());
       var rubric =
-          ExplainedEvaluatorPrompt.render(effectiveRubric.dimensions(), directives.section());
+          ExplainedEvaluatorPrompt.render(
+              effectiveRubric.dimensions(),
+              ExplainedEvaluatorPrompt.teacherSection(teacherPrompt) + directives.section());
       var result = invokeModel(attempt, rubric, usable);
-      var evaluation = evaluationFrom(result, rubric, effectiveRubric, directives.instructions());
-      publishScore(attempt, evaluation, effectiveRubric, start);
+      var evaluation =
+          evaluationFrom(
+              result,
+              rubric,
+              effectiveRubric,
+              EvaluatorTeacherPrompt.sensitive(teacherPrompt, directives.instructions()));
+      write(() -> publishScore(attempt, evaluation, effectiveRubric, start));
       return EvaluationOutcome.COMPLETED;
     } catch (Deferral deferral) {
-      LOG.warn("Intento {} diferido [reason={}]", attempt.attemptId(), deferral.reason);
-      // El detalle puede traer datos internos del proveedor: solo a DEBUG.
-      LOG.debug("Detalle del diferimiento de {}: {}", attempt.attemptId(), deferral.getMessage());
-      outcomes.recordDeferred(attempt, deferral.reason, Instant.now().plus(retryAfter));
+      LOG.warn("Intento {} diferido [reason={}]{}", attempt.attemptId(), deferral.reason,
+          EvaluatorOutputGuard.safeDiagnostic(deferral.getCause()));
+      // El detalle crudo puede traer datos internos; solo se registra metadata segura.
+      write(() -> outcomes.recordDeferred(attempt, deferral.reason, Instant.now().plus(retryAfter)));
       return EvaluationOutcome.DEFERRED;
     }
   }
@@ -356,28 +413,18 @@ public class AttemptEvaluationService {
    * evaluarlo. No publica `SCORE_DEFERRED`: el contrato no prevé ese motivo.
    * @param attempt intento que no se pudo evaluar */
   public void deferAfterUnexpectedFailure(ClosedAttempt attempt) {
-    outcomes.recordUnexpectedFailure(attempt, Instant.now().plus(retryAfter));
+    write(() -> outcomes.recordUnexpectedFailure(attempt, Instant.now().plus(retryAfter)));
   }
 
-  /** Con el interruptor apagado, la rúbrica configurada; encendido, la de la
-   * calibración vigente, y sin ella no hay rúbrica por defecto: se difiere y el
-   * reintento automático lo retoma cuando exista.
-   * @param attempt intento a evaluar
-   * @return versión de rúbrica con la que evaluarlo */
-  private UUID rubricVersionFor(ClosedAttempt attempt) {
-    if (calibratedRubrics == null) {
-      return rubricVersionId;
-    }
-    return calibratedRubrics
-        .rubricVersionOf(attempt.challengeId(), attempt.courseCohortId())
-        .orElseThrow(
-            () ->
-                new Deferral(
-                    RUBRIC_UNAVAILABLE,
-                    "sin calibración vigente para el desafío "
-                        + attempt.challengeId()
-                        + " ni para el curso "
-                        + attempt.courseCohortId()));
+  private <T> T atomic(Supplier<T> work) {
+    return EvaluationExecution.atomicOrDirect(execution, work);
+  }
+
+  private void write(Runnable work) {
+    atomic(() -> {
+      work.run();
+      return null;
+    });
   }
 
   private EffectiveRubric resolveEffectiveRubric(UUID versionId) {
@@ -498,7 +545,7 @@ public class AttemptEvaluationService {
                 rubric.rubricKind(),
                 score.overall(),
                 dimensions,
-                justificationsInRubricOrder(evaluation, rubric),
+                EvaluationRubricChoice.orderedJustifications(evaluation.explained().justifications(), rubric),
                 new EvaluatorInfo(result.provider(), result.model()))),
         start);
     LOG.info(
@@ -507,15 +554,6 @@ public class AttemptEvaluationService {
         score.overall(),
         result.provider(),
         rubric.rubricKind());
-  }
-
-  private static Map<String, String> justificationsInRubricOrder(
-      ModelEvaluation evaluation, EffectiveRubric rubric) {
-    Map<String, String> ordered = new LinkedHashMap<>();
-    for (var dim : rubric.dimensions()) {
-      ordered.put(dim.key(), evaluation.explained().justifications().get(dim.key()));
-    }
-    return ordered;
   }
 
   private boolean persistPublishedEvaluation(
@@ -538,7 +576,8 @@ public class AttemptEvaluationService {
           null, dim.key().toLowerCase(Locale.ROOT), dim.label(), dim.weight(), displayOrder++, dimScore));
     }
 
-    String hash = EvaluatorTranscriptScreen.sha256(contentHashOf(attempt));
+    String hash = EvaluatorTranscriptScreen.sha256(
+        attempt.transcript() == null ? "" : attempt.transcript().toString());
     PublishedEvaluation row = new PublishedEvaluation(
         null,
         new EvaluationAttemptData(
@@ -557,7 +596,7 @@ public class AttemptEvaluationService {
         new EvaluationExplanation(
             evaluation.explained().confidence(),
             evaluation.systemPrompt(),
-            justificationsInRubricOrder(evaluation, rubric),
+            EvaluationRubricChoice.orderedJustifications(evaluation.explained().justifications(), rubric),
             attempt.transcript() == null ? null : attempt.transcript().toString(),
             new EvaluationTrace(
                 MDC.get(TraceContext.REQUEST_ID_MDC_KEY), MDC.get(TraceContext.TRACEPARENT_MDC_KEY)));
@@ -574,14 +613,6 @@ public class AttemptEvaluationService {
       ExplainedEvaluatorPrompt.ExplainedScores explained,
       AttemptScore score,
       String systemPrompt) { }
-
-  /** Se hashea la serialización compacta de Jackson, no los bytes originales:
-   * el mismo JSON con distinto espaciado da la misma huella.
-   * @param attempt intento evaluado
-   * @return la transcripción serializada, o vacío si no hay */
-  private String contentHashOf(ClosedAttempt attempt) {
-    return attempt.transcript() == null ? "" : attempt.transcript().toString();
-  }
 
   /** Motivo por el que el intento no se pudo evaluar ahora; se traduce en
    * `SCORE_DEFERRED`. */

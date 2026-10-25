@@ -36,6 +36,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
@@ -43,6 +44,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
@@ -134,7 +136,40 @@ class RagChatServiceBranchesTest {
     assertThat(r.estado()).isEqualTo("UNAVAILABLE");
     assertThat(r.mensajeValidacion()).isNull();
     verify(messages, never()).save(any());
-    verify(models, never()).invokeWithActor(any(), anyString(), anyString(), any(), nullable(CallerIdentity.class));
+    verify(models, never()).invokeTutorWithActor(anyString(), anyString(), any(), any(), nullable(CallerIdentity.class));
+  }
+
+  @Test
+  void providerFailureYieldsUnavailableInsteadOfAnError() {
+    UUID id = UUID.randomUUID();
+    activeDocs(doc(id, "a.pdf"));
+    when(embeddings.embed(anyString(), any()))
+        .thenThrow(
+            new ProviderException(
+                "PROVIDER_INVOCATION_FAILED",
+                "safe",
+                null,
+                ProviderFailure.of(ProviderFailureCategory.PROVIDER_FAILURE)));
+
+    var r = service.responder(req(List.of(id), UUID.randomUUID()), UUID.randomUUID(), actor());
+
+    assertThat(r.estado()).isEqualTo("UNAVAILABLE");
+    verify(messages, never()).save(any());
+    verify(models, never())
+        .invokeTutorWithActor(anyString(), anyString(), any(), any(), nullable(CallerIdentity.class));
+  }
+
+  @Test
+  void anOpenBreakerOnEmbeddingsYieldsUnavailableWithoutFallback() {
+    UUID id = UUID.randomUUID();
+    activeDocs(doc(id, "a.pdf"));
+    when(embeddings.embed(anyString(), any()))
+        .thenThrow(new ProviderUnavailableException("circuit breaker abierto"));
+
+    var r = service.responder(req(List.of(id), UUID.randomUUID()), UUID.randomUUID(), actor());
+
+    assertThat(r.estado()).isEqualTo("UNAVAILABLE");
+    verify(messages, never()).save(any());
   }
 
   @Test
@@ -152,7 +187,7 @@ class RagChatServiceBranchesTest {
     UUID id = UUID.randomUUID();
     activeDocs(doc(id, "a.pdf"));
     when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
-    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
+    when(models.invokeTutorWithActor(anyString(), anyString(), any(), any(), nullable(CallerIdentity.class)))
         .thenThrow(new ModelTimeoutException("t"));
     var r = service.responder(req(List.of(id), null), UUID.randomUUID(), actor());
     assertThat(r.estado()).isEqualTo("UNAVAILABLE");
@@ -171,7 +206,7 @@ class RagChatServiceBranchesTest {
     UUID id = UUID.randomUUID();
     activeDocs(doc(id, "a.pdf"));
     when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
-    when(models.invokeWithActor(any(), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
+    when(models.invokeTutorWithActor(anyString(), anyString(), any(), any(), nullable(CallerIdentity.class)))
         .thenThrow(new InvalidModelResponseException("x"));
     assertThat(service.responder(req(List.of(id), null), UUID.randomUUID(), actor()).estado())
         .isEqualTo("UNAVAILABLE");
@@ -182,7 +217,7 @@ class RagChatServiceBranchesTest {
     UUID id = UUID.randomUUID();
     activeDocs(doc(id, "a.pdf"));
     when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
-    when(models.invokeWithActor(any(), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
+    when(models.invokeTutorWithActor(anyString(), anyString(), any(), any(), nullable(CallerIdentity.class)))
         .thenThrow(new ProviderException("PROVIDER_INVOCATION_FAILED", "safe", null,
             ProviderFailure.http(503)));
 
@@ -195,7 +230,7 @@ class RagChatServiceBranchesTest {
     UUID id = UUID.randomUUID();
     activeDocs(doc(id, "a.pdf"));
     when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
-    when(models.invokeWithActor(any(), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
+    when(models.invokeTutorWithActor(anyString(), anyString(), any(), any(), nullable(CallerIdentity.class)))
         .thenThrow(new ProviderException("PROVIDER_INVOCATION_FAILED", "private-detail", null,
             ProviderFailure.http(503)));
     var logger = (Logger) LoggerFactory.getLogger(RagChatService.class);
@@ -220,7 +255,7 @@ class RagChatServiceBranchesTest {
     UUID id = UUID.randomUUID();
     activeDocs(doc(id, "a.pdf"));
     when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
-    when(models.invokeWithActor(any(), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
+    when(models.invokeTutorWithActor(anyString(), anyString(), any(), any(), nullable(CallerIdentity.class)))
         .thenThrow(new BudgetExceededException(ModelFunction.TUTOR, "safe"));
 
     assertThat(service.responder(req(List.of(id), null), UUID.randomUUID(), actor()).estado())
@@ -261,7 +296,7 @@ class RagChatServiceBranchesTest {
     UUID id = UUID.randomUUID();
     activeDocs(doc(id, "a.pdf"));
     when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
-    when(models.invokeWithActor(any(), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
+    when(models.invokeTutorWithActor(anyString(), anyString(), any(), any(), nullable(CallerIdentity.class)))
         .thenThrow(new UnsupportedOperationException("unexpected"));
 
     assertThatThrownBy(() -> service.responder(req(List.of(id), null), UUID.randomUUID(), actor()))
@@ -273,7 +308,7 @@ class RagChatServiceBranchesTest {
     UUID a = UUID.randomUUID(), b = UUID.randomUUID(), foreign = UUID.randomUUID();
     activeDocs(doc(a, "a.pdf"), doc(b, "b.pdf"));
     when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
-    when(models.invokeWithActor(any(), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
+    when(models.invokeTutorWithActor(anyString(), anyString(), any(), any(), nullable(CallerIdentity.class)))
         .thenReturn(new ModelInvocationResult("ok", "p", "m"));
 
     var r = service.responder(req(List.of(a, b, a, foreign), null), UUID.randomUUID(), actor());
@@ -293,7 +328,7 @@ class RagChatServiceBranchesTest {
     UUID a = UUID.randomUUID();
     activeDocs(doc(a, "docker.pdf"));
     when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
-    when(models.invokeWithActor(any(), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
+    when(models.invokeTutorWithActor(anyString(), anyString(), any(), any(), nullable(CallerIdentity.class)))
         .thenReturn(new ModelInvocationResult("ok", "p", "m"));
     service.responder(req(List.of(a), null), UUID.randomUUID(), actor());
     ArgumentCaptor<Conversation> conv = ArgumentCaptor.forClass(Conversation.class);
@@ -312,7 +347,7 @@ class RagChatServiceBranchesTest {
     activeDocs(d);
     when(documents.findById(a)).thenReturn(Optional.empty());
     when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
-    when(models.invokeWithActor(any(), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
+    when(models.invokeTutorWithActor(anyString(), anyString(), any(), any(), nullable(CallerIdentity.class)))
         .thenReturn(new ModelInvocationResult("ok", "p", "m"));
     service.responder(req(List.of(a), null), UUID.randomUUID(), actor());
     ArgumentCaptor<Conversation> conv = ArgumentCaptor.forClass(Conversation.class);
@@ -343,16 +378,16 @@ class RagChatServiceBranchesTest {
                     new DocumentChunk.Identity(java.util.UUID.randomUUID(), UUID.randomUUID(), a),
                     new DocumentChunk.Location(null, 3, 1),
                     new DocumentChunk.Content(longContent, 0.5))));
-    when(models.invokeWithActor(any(), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
+    when(models.invokeTutorWithActor(anyString(), anyString(), any(), any(), nullable(CallerIdentity.class)))
         .thenReturn(new ModelInvocationResult("resp", "p", "m"));
 
-    var r = service.responder(req(List.of(a), convId), UUID.randomUUID(), actor());
+    var ownRequest = new RagChatService.Request(cohort, existing.learnerId(), List.of(a), Q, convId);
+    var r = service.responder(ownRequest, UUID.randomUUID(), actor());
 
     assertThat(r.conversacionId()).isEqualTo(convId);
     verify(conversations, never()).save(any());
     ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
-    verify(models).invokeWithActor(eq(ModelFunction.TUTOR), anyString(), prompt.capture(), any(),
-        nullable(CallerIdentity.class));
+    verify(models).invokeTutorWithActor(anyString(), prompt.capture(), any(), any(), nullable(CallerIdentity.class));
     assertThat(prompt.getValue())
         .doesNotContain("mensaje-0")
         .doesNotContain("mensaje-1")
@@ -372,7 +407,7 @@ class RagChatServiceBranchesTest {
     UUID missing = UUID.randomUUID();
     when(conversations.findById(missing)).thenReturn(Optional.empty());
     when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
-    when(models.invokeWithActor(any(), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
+    when(models.invokeTutorWithActor(anyString(), anyString(), any(), any(), nullable(CallerIdentity.class)))
         .thenReturn(new ModelInvocationResult("ok", "p", "m"));
     var r = service.responder(req(List.of(a), missing), UUID.randomUUID(), actor());
     verify(conversations).save(any());
@@ -391,14 +426,13 @@ class RagChatServiceBranchesTest {
               new DocumentChunk.Location("a.pdf", i + 1, i),
               new DocumentChunk.Content("contenido" + i, 0.9 - i * 0.1)));
     when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(chunks);
-    when(models.invokeWithActor(any(), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
+    when(models.invokeTutorWithActor(anyString(), anyString(), any(), any(), nullable(CallerIdentity.class)))
         .thenReturn(new ModelInvocationResult("resp", "p", "m"));
     var r = service.responder(req(List.of(a), null), UUID.randomUUID(), actor());
     assertThat(r.fuentes()).hasSize(4);
     assertThat(r.tokensGastados()).isPositive();
     ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
-    verify(models).invokeWithActor(any(), anyString(), prompt.capture(), any(),
-        nullable(CallerIdentity.class));
+    verify(models).invokeTutorWithActor(anyString(), prompt.capture(), any(), any(), nullable(CallerIdentity.class));
     assertThat(prompt.getValue()).contains("contenido5");
   }
 
@@ -413,7 +447,7 @@ class RagChatServiceBranchesTest {
                     new DocumentChunk.Identity(java.util.UUID.randomUUID(), UUID.randomUUID(), a),
                     new DocumentChunk.Location("a.pdf", 1, 0),
                     new DocumentChunk.Content(null, 0.1))));
-    when(models.invokeWithActor(any(), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
+    when(models.invokeTutorWithActor(anyString(), anyString(), any(), any(), nullable(CallerIdentity.class)))
         .thenReturn(new ModelInvocationResult("resp", "p", "m"));
     var r = service.responder(req(List.of(a), null), UUID.randomUUID(), actor());
     assertThat(r.fuentes().get(0).textoExtracto()).isEmpty();
@@ -447,5 +481,59 @@ class RagChatServiceBranchesTest {
         ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk.nuevo(
                 UUID.randomUUID(), UUID.randomUUID(), "material.pdf", 1, 0, "contenido del material")
             .conSimilitud(0.9));
+  }
+
+  @Test
+  void aCachedAnswerKeepsEachStudentInTheirOwnConversation() {
+    UUID id = UUID.randomUUID();
+    activeDocs(doc(id, "a.pdf"));
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
+    when(models.invokeTutorWithActor(anyString(), anyString(), any(), any(), nullable(CallerIdentity.class)))
+        .thenReturn(new ModelInvocationResult("respuesta", "p", "m"));
+
+    // Mismo curso, mismas fuentes y misma pregunta; distinto alumno.
+    var primera = service.responder(req(List.of(id), null), UUID.randomUUID(), actor());
+    var segunda = service.responder(req(List.of(id), null), UUID.randomUUID(), actor());
+
+    assertThat(primera.cached()).isFalse();
+    // La segunda sí reutiliza el texto (0 tokens)…
+    assertThat(segunda.cached()).isTrue();
+    assertThat(segunda.tokensGastados()).isZero();
+    assertThat(segunda.respuesta()).isEqualTo(primera.respuesta());
+    // …pero nunca la conversación del primero.
+    assertThat(segunda.conversacionId()).isNotEqualTo(primera.conversacionId());
+    // Y el intercambio queda en la conversación del segundo (2 mensajes por consulta).
+    verify(messages, org.mockito.Mockito.times(4)).save(any(Message.class));
+  }
+
+  @Test
+  void aNullRequestIsRejectedWithAClearReason() {
+    assertThatThrownBy(() -> service.responder(null, UUID.randomUUID(), actor()))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("consulta");
+  }
+
+  @Test
+  void aCacheHitStillAnswersWhenTheHistoryCannotBePersisted() {
+    UUID id = UUID.randomUUID();
+    activeDocs(doc(id, "a.pdf"));
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
+    when(models.invokeTutorWithActor(anyString(), anyString(), any(), any(), nullable(CallerIdentity.class)))
+        .thenReturn(new ModelInvocationResult("respuesta", "p", "m"));
+    var primera = service.responder(req(List.of(id), null), UUID.randomUUID(), actor());
+
+    // La base se cae justo cuando llega el segundo alumno.
+    org.mockito.Mockito.doThrow(
+            new org.springframework.dao.DataAccessResourceFailureException("db caída"))
+        .when(messages).save(any(Message.class));
+
+    var segunda = service.responder(req(List.of(id), null), UUID.randomUUID(), actor());
+
+    // El hit no se convierte en 500: se responde el texto cacheado y no se
+    // inventa una conversación (queda sin id, que es lo que pidió el alumno).
+    assertThat(segunda.cached()).isTrue();
+    assertThat(segunda.estado()).isEqualTo("OK");
+    assertThat(segunda.respuesta()).isEqualTo(primera.respuesta());
+    assertThat(segunda.conversacionId()).isNull();
   }
 }

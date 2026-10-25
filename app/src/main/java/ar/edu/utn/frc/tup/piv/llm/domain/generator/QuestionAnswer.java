@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.generator;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 /**
@@ -63,6 +64,131 @@ public sealed interface QuestionAnswer {
     @Override
     public QuestionType type() {
       return QuestionType.OPEN_ANSWER;
+    }
+  }
+
+  /**
+   * Emparejar: los pares correctos, en el orden en que los propuso el modelo.
+   *
+   * @param pairs pares correctos; cada elemento izquierdo aparece una sola vez
+   */
+  record Matching(List<Pair> pairs) implements QuestionAnswer {
+
+    /** Copia defensiva de los pares. */
+    public Matching {
+      pairs = List.copyOf(pairs);
+    }
+
+    @Override
+    public QuestionType type() {
+      return QuestionType.MATCHING;
+    }
+  }
+
+  /**
+   * Un par correcto de emparejar.
+   *
+   * @param left elemento del lado izquierdo, por ejemplo un concepto
+   * @param right elemento del lado derecho, por ejemplo su definición
+   */
+  record Pair(String left, String right) { }
+
+  /**
+   * Ordenar: los elementos en el orden correcto. El orden en que se muestran
+   * lo decide quien presenta la pregunta.
+   *
+   * @param orderedItems elementos en el orden correcto, sin repetidos
+   */
+  record Ordering(List<String> orderedItems) implements QuestionAnswer {
+
+    /** Copia defensiva de los elementos. */
+    public Ordering {
+      orderedItems = List.copyOf(orderedItems);
+    }
+
+    @Override
+    public QuestionType type() {
+      return QuestionType.ORDERING;
+    }
+  }
+
+  /**
+   * Completar huecos: un texto con un marcador por hueco y las opciones de cada uno.
+   *
+   * @param text texto con un {@code ___} por hueco, en el orden de {@code gaps}
+   * @param gaps opciones y opción correcta de cada hueco
+   */
+  record MissingWord(String text, List<Gap> gaps) implements QuestionAnswer {
+
+    /** Copia defensiva de los huecos. */
+    public MissingWord {
+      gaps = List.copyOf(gaps);
+    }
+
+    @Override
+    public QuestionType type() {
+      return QuestionType.MISSING_WORD;
+    }
+  }
+
+  /**
+   * Un hueco de completar.
+   *
+   * @param options opciones del hueco, todas distintas
+   * @param correctIndex posición (desde 0) de la opción correcta
+   */
+  record Gap(List<String> options, int correctIndex) {
+
+    /** Copia defensiva de las opciones. */
+    public Gap {
+      options = List.copyOf(options);
+    }
+  }
+
+  /**
+   * Numérica: el valor esperado y el margen aceptado alrededor de él.
+   *
+   * @param expectedValue valor esperado
+   * @param tolerance margen aceptado; 0 si el valor es exacto
+   */
+  record Numeric(BigDecimal expectedValue, BigDecimal tolerance) implements QuestionAnswer {
+    @Override
+    public QuestionType type() {
+      return QuestionType.NUMERIC;
+    }
+  }
+
+  /**
+   * Cloze: un texto con un marcador por hueco; cada hueco tiene su tipo y puntaje.
+   *
+   * @param text texto con un {@code ___} por hueco, en el orden de {@code blanks}
+   * @param blanks huecos con su respuesta y su puntaje
+   */
+  record Cloze(String text, List<Blank> blanks) implements QuestionAnswer {
+
+    /** Copia defensiva de los huecos. */
+    public Cloze {
+      blanks = List.copyOf(blanks);
+    }
+
+    @Override
+    public QuestionType type() {
+      return QuestionType.CLOZE;
+    }
+  }
+
+  /**
+   * Un hueco de Cloze. Su tipo es el de su respuesta: opción múltiple, una
+   * palabra o numérica.
+   *
+   * @param points puntaje del hueco
+   * @param answer respuesta del hueco
+   */
+  record Blank(BigDecimal points, QuestionAnswer answer) {
+
+    /** @return tipo del hueco */
+    public QuestionType type() {
+      return answer.type();
     }
   }
 }

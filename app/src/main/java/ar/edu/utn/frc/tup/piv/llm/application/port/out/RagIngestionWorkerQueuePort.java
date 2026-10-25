@@ -8,7 +8,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 /** Queue operations used by the ingestion worker. */
-public interface RagIngestionWorkerQueuePort {
+public interface RagIngestionWorkerQueuePort extends RagIngestionClaimPort {
   /** @return the next queued job, when available */
   Optional<RagIngestionJob> claimNextQueued();
 
@@ -31,18 +31,27 @@ public interface RagIngestionWorkerQueuePort {
   boolean deferNoAi(UUID id);
 
   /** Cohortes con trabajos {@code DEFERRED_NO_AI}, por páginas en orden de id.
-   * No bloquea filas: reanudar es un {@code UPDATE} condicionado al estado.
+   * No filtra por antigüedad: el worker expira las copias vencidas y reanuda
+   * las vigentes en el mismo ciclo.
    * @param afterParam última cohorte revisada; {@code null} empieza
    * @param limitParam tamaño de la página
    * @return cohortes posteriores a {@code afterParam} */
   List<UUID> findCohortsWithDeferredAfter(UUID afterParam, int limitParam);
 
-  /** Reanuda todos los trabajos {@code DEFERRED_NO_AI} de una cohorte,
-   * pasándolos a {@code QUEUED} con {@code attempts=0} y
-   * {@code next_attempt_at=now()}.
+  /** Reanuda solo los trabajos {@code DEFERRED_NO_AI} cuya copia en staging
+   * todavía puede existir.
    * @param cohortId cohorte cuyos trabajos se reanudan
+   * @param maxAgeHours ventana de staging en horas, medida desde la creación
    * @return cantidad de trabajos reanudados */
-  int resumeDeferred(UUID cohortId);
+  int resumeDeferred(UUID cohortId, int maxAgeHours);
+
+  /** Marca {@code DEAD_LETTER} los trabajos diferidos fuera de la ventana de
+   * staging: su copia y su URL prefirmada ya vencieron. No publica evento, porque
+   * el {@code MATERIAL_INDEXED {chunk_count: 0}} ya se emitió al diferirlos.
+   * @param cohortId cohorte cuyos trabajos se expiran
+   * @param maxAgeHours ventana de staging en horas, medida desde la creación
+   * @return cantidad de trabajos expirados */
+  int expireDeferred(UUID cohortId, int maxAgeHours);
 
   /** Indica si el trabajo tiene la marca {@code no_ai_result_reported=true},
    * es decir, que ya se publicó {@code MATERIAL_INDEXED} con

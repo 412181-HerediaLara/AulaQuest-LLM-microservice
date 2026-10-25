@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GeneratorGatewayAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
@@ -17,7 +18,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionType;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewDraft;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewedQuestion;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.math.BigDecimal;
 import java.net.URI;
 import java.time.Instant;
 import java.util.List;
@@ -35,7 +38,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 
 /**
  * EP-11·H03: el docente consulta, edita, descarta, regenera y aprueba las
@@ -204,8 +206,8 @@ public class GenerationDraftController {
     CallerIdentity actor = authorization.require();
     try {
       courses.requireGenerationTeacher(courseCohortId, actor);
-    } catch (ResponseStatusException exception) {
-      if (exception.getStatusCode() == HttpStatus.FORBIDDEN) {
+    } catch (CodedException exception) {
+      if (LlmErrorCode.statusOf(exception) == HttpStatus.FORBIDDEN) {
         throw notFoundWithCause(exception);
       }
       throw exception;
@@ -227,11 +229,104 @@ public class GenerationDraftController {
       List<String> options,
       @JsonProperty("correct_option_index") Integer correctOptionIndex,
       @JsonProperty("correct_answer") Boolean correctAnswer,
-      @JsonProperty("expected_answer") String expectedAnswer) {
+      @JsonProperty("expected_answer") String expectedAnswer,
+      List<PairBody> pairs,
+      @JsonProperty("ordered_items") List<String> orderedItems,
+      String text,
+      List<GapBody> gaps,
+      @JsonProperty("expected_value") BigDecimal expectedValue,
+      BigDecimal tolerance,
+      List<BlankBody> blanks) {
 
     DraftReviewService.EditCommand toCommand() {
       return new DraftReviewService.EditCommand(
-          statement, options, correctOptionIndex, correctAnswer, expectedAnswer);
+          statement,
+          options,
+          correctOptionIndex,
+          correctAnswer,
+          expectedAnswer,
+          new DraftReviewService.StructuredEdit(
+              pairs == null ? null : pairs.stream().map(PairBody::toPair).toList(),
+              orderedItems,
+              text,
+              gaps == null ? null : gaps.stream().map(GapBody::toGap).toList(),
+              new DraftReviewService.NumericEdit(expectedValue, tolerance),
+              blanks == null ? null : blanks.stream().map(BlankBody::toEdit).toList()));
+    }
+  }
+
+  // Hueco de Cloze, en snake_case (ver DraftQuestionBlank).
+  // Solo viajan los campos de su tipo.
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public record BlankBody(
+      String type,
+      BigDecimal points,
+      List<String> options,
+      @JsonProperty("correct_option_index") Integer correctOptionIndex,
+      @JsonProperty("expected_answer") String expectedAnswer,
+      @JsonProperty("expected_value") BigDecimal expectedValue,
+      BigDecimal tolerance) {
+
+    // Un hueco nulo llega como null y la validación lo rechaza con 400.
+    static DraftReviewService.BlankEdit toEdit(BlankBody body) {
+      if (body == null) {
+        return null;
+      }
+      return new DraftReviewService.BlankEdit(
+          body.type,
+          body.points,
+          body.options,
+          body.correctOptionIndex,
+          body.expectedAnswer,
+          new DraftReviewService.NumericEdit(body.expectedValue, body.tolerance));
+    }
+
+    static BlankBody of(QuestionAnswer.Blank blank) {
+      String type = blank.type().name();
+      return switch (blank.answer()) {
+        case QuestionAnswer.Choice choice ->
+            new BlankBody(type, blank.points(), choice.options(), choice.correctIndex(), null, null, null);
+        case QuestionAnswer.SingleWord word ->
+            new BlankBody(type, blank.points(), null, null, word.key(), null, null);
+        case QuestionAnswer.Numeric numeric ->
+            new BlankBody(
+                type, blank.points(), null, null, null, numeric.expectedValue(), numeric.tolerance());
+        default -> new BlankBody(type, blank.points(), null, null, null, null, null);
+      };
+    }
+  }
+
+  // Par de emparejar, en snake_case (ver DraftQuestion.pairs).
+  public record PairBody(String left, String right) {
+
+    // Un par nulo llega vacío y la validación lo rechaza con 400.
+    static QuestionAnswer.Pair toPair(PairBody body) {
+      return body == null ? new QuestionAnswer.Pair("", "") : new QuestionAnswer.Pair(body.left, body.right);
+    }
+
+    static PairBody of(QuestionAnswer.Pair pair) {
+      return new PairBody(pair.left(), pair.right());
+    }
+  }
+
+  // Hueco de completar, en snake_case (ver DraftQuestion.gaps).
+  public record GapBody(
+      List<String> options, @JsonProperty("correct_index") Integer correctIndex) {
+
+    // Un hueco u opción nulos llegan vacíos y la validación los rechaza.
+    static QuestionAnswer.Gap toGap(GapBody body) {
+      if (body == null) {
+        return new QuestionAnswer.Gap(List.of(), -1);
+      }
+      List<String> options =
+          body.options == null
+              ? List.of()
+              : body.options.stream().map(option -> option == null ? "" : option).toList();
+      return new QuestionAnswer.Gap(options, body.correctIndex == null ? -1 : body.correctIndex);
+    }
+
+    static GapBody of(QuestionAnswer.Gap gap) {
+      return new GapBody(gap.options(), gap.correctIndex());
     }
   }
 
@@ -280,6 +375,13 @@ public class GenerationDraftController {
       @JsonProperty("correct_option_index") Integer correctOptionIndex,
       @JsonProperty("correct_answer") Boolean correctAnswer,
       @JsonProperty("expected_answer") String expectedAnswer,
+      List<PairBody> pairs,
+      @JsonProperty("ordered_items") List<String> orderedItems,
+      String text,
+      List<GapBody> gaps,
+      @JsonProperty("expected_value") BigDecimal expectedValue,
+      BigDecimal tolerance,
+      List<BlankBody> blanks,
       @JsonProperty("review_status") ReviewStatus reviewStatus,
       boolean edited,
       @JsonProperty("regenerations_used") int regenerationsUsed,
@@ -303,6 +405,7 @@ public class GenerationDraftController {
       } else if (question.answer() instanceof QuestionAnswer.Essay essay) {
         expectedAnswer = essay.expectedAnswer();
       }
+      StructuredView structured = StructuredView.of(question.answer());
       return new QuestionResponse(
           question.id(),
           question.position(),
@@ -313,6 +416,13 @@ public class GenerationDraftController {
           correctOptionIndex,
           correctAnswer,
           expectedAnswer,
+          structured.pairs(),
+          structured.orderedItems(),
+          structured.text(),
+          structured.gaps(),
+          structured.expectedValue(),
+          structured.tolerance(),
+          structured.blanks(),
           question.reviewStatus(),
           question.edited(),
           question.regenerationsUsed(),
@@ -320,6 +430,43 @@ public class GenerationDraftController {
           question.failed(),
           question.failureReasons(),
           SourceResponse.of(question));
+    }
+  }
+
+  // Campos de los tipos estructurados; los demás tipos los dejan nulos.
+  private record StructuredView(
+      List<PairBody> pairs,
+      List<String> orderedItems,
+      String text,
+      List<GapBody> gaps,
+      BigDecimal expectedValue,
+      BigDecimal tolerance,
+      List<BlankBody> blanks) {
+
+    /** Vista de los tipos sin campos estructurados. */
+    private static final StructuredView EMPTY =
+        new StructuredView(null, null, null, null, null, null, null);
+
+    static StructuredView of(QuestionAnswer answer) {
+      return switch (answer) {
+        case QuestionAnswer.Matching matching ->
+            new StructuredView(
+                matching.pairs().stream().map(PairBody::of).toList(), null, null, null, null, null, null);
+        case QuestionAnswer.Ordering ordering ->
+            new StructuredView(null, ordering.orderedItems(), null, null, null, null, null);
+        case QuestionAnswer.MissingWord missing ->
+            new StructuredView(
+                null, null, missing.text(), missing.gaps().stream().map(GapBody::of).toList(),
+                null, null, null);
+        case QuestionAnswer.Numeric numeric ->
+            new StructuredView(
+                null, null, null, null, numeric.expectedValue(), numeric.tolerance(), null);
+        case QuestionAnswer.Cloze cloze ->
+            new StructuredView(
+                null, null, cloze.text(), null, null, null,
+                cloze.blanks().stream().map(BlankBody::of).toList());
+        case null, default -> EMPTY;
+      };
     }
   }
 
