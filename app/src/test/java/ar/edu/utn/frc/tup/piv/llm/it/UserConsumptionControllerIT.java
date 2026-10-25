@@ -2,8 +2,11 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseRosterPort;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -15,7 +18,9 @@ import java.nio.file.Path;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -44,16 +49,21 @@ class UserConsumptionControllerIT extends AbstractIntegrationIT {
   private static final UUID RAG_ONLY = UUID.fromString("33333333-3333-4333-8333-333333333333");
 
   @MockitoBean
-  private CourseMembershipPort memberships;
+  private CourseRosterPort roster;
+
+  /** Roster que informa Cursos: RAG_ONLY no figura en ninguna cohorte. */
+  private static Map<UUID, String> rosterOfEveryCohort() {
+    Map<UUID, String> roles = new HashMap<>();
+    for (UUID student : List.of(S1, S2, S3, S4, S5, TUTOR_ONLY)) {
+      roles.put(student, "STUDENT");
+    }
+    roles.put(PROFESSOR, "PROFESSOR");
+    return roles;
+  }
 
   @BeforeEach
   void seed() {
-    when(memberships.membership(any(), any(), any())).thenAnswer(invocation -> {
-      UUID user = invocation.getArgument(1);
-      String role = PROFESSOR.equals(user) ? "PROFESSOR"
-          : (RAG_ONLY.equals(user) ? null : "STUDENT");
-      return new CourseMembershipPort.Membership(role, "ACTIVE");
-    });
+    when(roster.rolesOf(any(), any())).thenReturn(rosterOfEveryCohort());
     jdbc.update("delete from llm.ai_call_log");
     // Las dos tablas son append-only (V91): el trigger rechaza DELETE, no TRUNCATE.
     jdbc.execute("truncate llm.gateway_economic_initializations, llm.student_ai_allocation, llm.course_ai_budget");
@@ -222,15 +232,33 @@ class UserConsumptionControllerIT extends AbstractIntegrationIT {
 
   @Test
   void aStudentUsingRagIsIncludedAccordingToCoursesRatherThanDomain() throws Exception {
-    when(memberships.membership(any(), org.mockito.ArgumentMatchers.eq(RAG_ONLY), any()))
-        .thenReturn(new CourseMembershipPort.Membership("STUDENT", "ACTIVE"));
+    Map<UUID, String> withRag = rosterOfEveryCohort();
+    withRag.put(RAG_ONLY, "STUDENT");
+    when(roster.rolesOf(any(), any())).thenReturn(withRag);
     assertThat(ids(query("role", "STUDENT"))).contains(id(RAG_ONLY));
     assertThat(ids(query("role", "PROFESSOR"))).doesNotContain(id(RAG_ONLY));
   }
 
   @Test
+  @DisplayName("Una cohorte inactiva en Cursos deja a sus usuarios afuera sin tirar la página")
+  void anInactiveCohortDoesNotBreakTheView() throws Exception {
+    when(roster.rolesOf(eq(C2), any())).thenReturn(Map.of());
+    assertThat(raw("role", "STUDENT", "include_non_ai", "true").getStatus()).isEqualTo(200);
+    assertThat(ids(query("role", "STUDENT", "include_non_ai", "true")))
+        .contains(id(S1)).doesNotContain(id(S4));
+  }
+
+  @Test
+  @DisplayName("Cursos se consulta una vez por cohorte, no una vez por usuario")
+  void coursesIsAskedOncePerCohort() throws Exception {
+    query("role", "STUDENT", "include_non_ai", "true");
+    verify(roster, times(1)).rolesOf(eq(C1), any());
+    verify(roster, times(1)).rolesOf(eq(C2), any());
+  }
+
+  @Test
   void coursesFailureIsAnExplicit503InsteadOfAnEmptyPage() throws Exception {
-    when(memberships.membership(any(), any(), any()))
+    when(roster.rolesOf(any(), any()))
         .thenThrow(ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes.unavailable(
             "Courses no disponible", "courses", null));
     assertThat(raw("role", "STUDENT").getStatus()).isEqualTo(503);

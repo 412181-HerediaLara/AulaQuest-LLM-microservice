@@ -1,0 +1,251 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.out.http;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseServiceTokenProvider;
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.IntFunction;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.client.RestClient;
+
+/**
+ * El cliente contra un servidor HTTP real con la forma que courses-service publica
+ * (`tpi-course` develop, operación getCourseCohortParticipants), en vez de mocks.
+ */
+class GatewayCoursesRosterClientHttpTest {
+
+  private static final UUID COHORT = UUID.randomUUID();
+  private static final String TRACEPARENT = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+  private static final CallerIdentity CALLER =
+      new CallerIdentity("backoffice-service", UUID.randomUUID(), "req-1", TRACEPARENT);
+
+  private HttpServer server;
+  private GatewayCoursesRosterClient client;
+  private final List<String> requests = new CopyOnWriteArrayList<>();
+  private final AtomicReference<String> authorization = new AtomicReference<>();
+  private final AtomicReference<String> requestId = new AtomicReference<>();
+  private final AtomicReference<String> traceparent = new AtomicReference<>();
+  private volatile int status = 200;
+  private volatile IntFunction<String> pages = page -> null;
+
+  @BeforeEach
+  void startServer() throws IOException {
+    server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext(
+        "/",
+        exchange -> {
+          String uri = exchange.getRequestURI().toString();
+          requests.add(uri);
+          authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
+          requestId.set(exchange.getRequestHeaders().getFirst("X-Request-Id"));
+          traceparent.set(exchange.getRequestHeaders().getFirst("traceparent"));
+          int page = Integer.parseInt(uri.replaceAll(".*[?&]page=(\\d+).*", "$1"));
+          String body = pages.apply(page);
+          byte[] payload = body == null ? new byte[0] : body.getBytes(StandardCharsets.UTF_8);
+          exchange.getResponseHeaders().add("Content-Type", "application/json");
+          exchange.sendResponseHeaders(status, payload.length == 0 ? -1 : payload.length);
+          if (payload.length > 0) {
+            exchange.getResponseBody().write(payload);
+          }
+          exchange.close();
+        });
+    server.start();
+    client = clientWith("service-token", null);
+  }
+
+  @AfterEach
+  void stopServer() {
+    server.stop(0);
+  }
+
+  private GatewayCoursesRosterClient clientWith(String token, FixedTokens provider) {
+    return new GatewayCoursesRosterClient(
+        RestClient.builder(),
+        "http://127.0.0.1:" + server.getAddress().getPort(),
+        token,
+        provider);
+  }
+
+  /** Emisor fijo, para el caso sin token estático. */
+  private static final class FixedTokens
+      implements CourseServiceTokenProvider {
+    @Override
+    public String getAccessToken() {
+      return "issued-token";
+    }
+  }
+
+  private static String participant(UUID user, String role) {
+    String userJson = user == null ? "null" : "\"" + user + "\"";
+    return "{\"id\":\"" + UUID.randomUUID() + "\",\"user_id\":" + userJson
+        + ",\"first_name\":\"Ana\",\"last_name\":\"Pérez\",\"email\":\"ana@example.com\","
+        + "\"role\":\"" + role + "\",\"status\":\"VALIDATED\"}";
+  }
+
+  private static String page(Integer totalPages, String... participants) {
+    return "{\"content\":[" + String.join(",", participants) + "],\"page\":0,\"size\":100"
+        + (totalPages == null ? "" : ",\"total_pages\":" + totalPages) + "}";
+  }
+
+  @Test
+  void readsTheRolesWithTheServiceTokenAndTraceAndNothingPersonal() {
+    UUID student = UUID.randomUUID();
+    UUID teacher = UUID.randomUUID();
+    pages = p -> page(1, participant(student, "STUDENT"), participant(teacher, "PROFESSOR_READ_ONLY"),
+        participant(null, "STUDENT"));
+
+    Map<UUID, String> roles = client.rolesOf(COHORT, CALLER);
+
+    assertThat(roles).containsOnly(Map.entry(student, "STUDENT"), Map.entry(teacher, "PROFESSOR_READ_ONLY"));
+    assertThat(requests)
+        .containsExactly("/api/course/course-cohorts/" + COHORT + "/participants?page=0&size=100");
+    assertThat(authorization.get()).isEqualTo("Bearer service-token");
+    assertThat(requestId.get()).isEqualTo("req-1");
+    assertThat(traceparent.get()).isEqualTo(TRACEPARENT);
+  }
+
+  @Test
+  void walksEveryPageOfTheCohortOnce() {
+    UUID first = UUID.randomUUID();
+    UUID last = UUID.randomUUID();
+    pages = p -> p == 0 ? page(3, participant(first, "STUDENT"))
+        : page(3, participant(p == 2 ? last : UUID.randomUUID(), "GESTOR"));
+
+    Map<UUID, String> roles = client.rolesOf(COHORT, CALLER);
+
+    assertThat(requests).hasSize(3);
+    assertThat(roles).hasSize(3).containsEntry(first, "STUDENT").containsEntry(last, "GESTOR");
+  }
+
+  @Test
+  void withoutTotalPagesAShortPageIsTheLast() {
+    pages = p -> page(null, participant(UUID.randomUUID(), "STUDENT"));
+
+    assertThat(client.rolesOf(COHORT, CALLER)).hasSize(1);
+    assertThat(requests).hasSize(1);
+  }
+
+  @Test
+  void aPaginationThatNeverEndsIsCut() {
+    pages = p -> page(Integer.MAX_VALUE, participant(UUID.randomUUID(), "STUDENT"));
+
+    assertThat(client.rolesOf(COHORT, CALLER)).hasSize(100);
+    assertThat(requests).hasSize(100);
+  }
+
+  @Test
+  void anEmptyBodyHasNoRoles() {
+    pages = p -> "{}";
+
+    assertThat(client.rolesOf(COHORT, CALLER)).isEmpty();
+  }
+
+  @Test
+  void aResponseWithoutBodyHasNoRoles() {
+    pages = p -> null;
+
+    assertThat(client.rolesOf(COHORT, CALLER)).isEmpty();
+  }
+
+  @Test
+  void aParticipantWithoutRoleIsSkipped() {
+    UUID student = UUID.randomUUID();
+    pages = p -> page(1, participant(student, "STUDENT"), participant(UUID.randomUUID(), " "),
+        "{\"user_id\":\"" + UUID.randomUUID() + "\"}");
+
+    assertThat(client.rolesOf(COHORT, CALLER)).containsOnlyKeys(student);
+  }
+
+  @Test
+  void aCallerWithoutRequestIdOrTraceGetsAGeneratedRequestIdOnly() {
+    pages = p -> page(1);
+
+    client.rolesOf(COHORT, new CallerIdentity("svc", UUID.randomUUID(), null, " "));
+
+    assertThat(requestId.get()).isNotBlank();
+    assertThat(traceparent.get()).isNull();
+  }
+
+  @Test
+  void aBlankStaticTokenWithoutIssuerSendsNoUsableToken() {
+    pages = p -> page(1);
+
+    clientWith(" ", null).rolesOf(COHORT, CALLER);
+
+    assertThat(authorization.get()).startsWith("Bearer").doesNotContain("issued-token");
+  }
+
+  @Test
+  void withoutAStaticTokenTheIssuedOneIsUsedAndARequestIdIsGenerated() {
+    pages = p -> page(1);
+
+    clientWith("", new FixedTokens()).rolesOf(COHORT, null);
+
+    assertThat(authorization.get()).isEqualTo("Bearer issued-token");
+    assertThat(requestId.get()).isNotBlank();
+    assertThat(traceparent.get()).isNull();
+  }
+
+  @Test
+  void anInactiveOrMissingCohortHasNoRoles() {
+    status = 404;
+
+    assertThat(client.rolesOf(COHORT, CALLER)).isEmpty();
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {401, 403})
+  void coursesRejectingTheServiceIsUnavailable(int rejected) {
+    status = rejected;
+
+    assertThatThrownBy(() -> client.rolesOf(COHORT, CALLER))
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            e -> {
+              assertThat(LlmErrorCode.statusOf(e)).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+              assertThat(e.code()).isEqualTo("BAD_GATEWAY");
+              assertThat(e.params()).containsEntry("dependency", "courses");
+            });
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {400, 429, 500, 503})
+  void anyOtherFailureIsUnavailableNotAnEmptyRoster(int failed) {
+    status = failed;
+
+    assertThatThrownBy(() -> client.rolesOf(COHORT, CALLER))
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            e -> {
+              assertThat(LlmErrorCode.statusOf(e)).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+              assertThat(e.code()).isEqualTo("SERVICE_UNAVAILABLE");
+            });
+  }
+
+  @Test
+  void anUnreachableCoursesIsUnavailable() {
+    server.stop(0);
+
+    assertThatThrownBy(() -> client.rolesOf(COHORT, CALLER))
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            e -> assertThat(LlmErrorCode.statusOf(e)).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
+  }
+}

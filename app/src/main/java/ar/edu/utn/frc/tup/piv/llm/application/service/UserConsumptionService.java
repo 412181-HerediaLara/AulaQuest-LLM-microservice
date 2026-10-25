@@ -6,7 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CoursePool;
 import ar.edu.utn.frc.tup.piv.llm.application.model.UserConsumptionPage;
 import ar.edu.utn.frc.tup.piv.llm.application.model.UserConsumption;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseRosterPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionRole;
 import ar.edu.utn.frc.tup.piv.llm.application.model.UserConsumptionResult;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiConsumptionQueryPort;
@@ -40,8 +40,8 @@ public class UserConsumptionService {
   private final UserConsumptionAuditPort auditLog;
   /** Arma el detalle JSON de la auditoria. */
   private final ObjectMapper mapper;
-  /** Rol real de usuario/cohorte, propiedad de Cursos. */
-  private final CourseMembershipPort memberships;
+  /** Rol real de cada participante de una cohorte, propiedad de Cursos. */
+  private final CourseRosterPort roster;
   /** Si la vista esta publicada; apagada hasta firmar la privacidad. */
   private final boolean enabled;
 
@@ -49,20 +49,20 @@ public class UserConsumptionService {
    * @param budgetsParam bolsa de cada curso
    * @param auditParam bitacora de auditoria
    * @param mapperParam serializador JSON
-   * @param membershipsParam fuente de rol real de Cursos
+   * @param rosterParam roles reales de cada cohorte, de Cursos
    * @param enabledParam si la vista por usuario esta publicada */
   public UserConsumptionService(
       AiConsumptionQueryPort queriesParam,
       CourseBudgetPort budgetsParam,
       UserConsumptionAuditPort auditParam,
       ObjectMapper mapperParam,
-      CourseMembershipPort membershipsParam,
+      CourseRosterPort rosterParam,
       @Value("${llm.consumption.user-view-enabled:false}") boolean enabledParam) {
     this.queries = queriesParam;
     this.budgets = budgetsParam;
     this.auditLog = auditParam;
     this.mapper = mapperParam;
-    this.memberships = membershipsParam;
+    this.roster = rosterParam;
     this.enabled = enabledParam;
   }
 
@@ -80,9 +80,13 @@ public class UserConsumptionService {
           "La vista de consumo por usuario no esta habilitada");
     }
     audit(query, actor);
-    Map<UserCourse, ConsumptionRole> roles = new HashMap<>();
+    // Una lectura del roster por cohorte, no una consulta por usuario: el rol
+    // se resuelve antes de contar y paginar porque define la pestaña.
+    Map<UUID, Map<UUID, String>> rosters = new HashMap<>();
     List<UserConsumption> matching = queries.userCandidates(query).stream()
-        .filter(item -> matches(item, query.role(), actor, roles))
+        .filter(item -> query.role() == roleOf(rosters
+            .computeIfAbsent(item.courseCohortId(), course -> roster.rolesOf(course, actor))
+            .get(item.userId())))
         .toList();
     List<UserConsumption> items = matching.stream().skip(query.offset()).limit(query.size()).toList();
     UserConsumptionPage page = new UserConsumptionPage(items, matching.size());
@@ -95,27 +99,13 @@ public class UserConsumptionService {
     return new UserConsumptionResult(page, pools);
   }
 
-  /** Identidad de una membresía, independiente del dominio del consumo.
-   * @param user usuario
-   * @param course cohorte */
-  private record UserCourse(UUID user, UUID course) { }
-
-  private boolean matches(UserConsumption item, ConsumptionRole expected, CallerIdentity actor,
-      Map<UserCourse, ConsumptionRole> roles) {
-    UserCourse key = new UserCourse(item.userId(), item.courseCohortId());
-    if (!roles.containsKey(key)) {
-      var membership = memberships.membership(key.course(), key.user(), actor);
-      roles.put(key, roleOf(membership));
-    }
-    return expected == roles.get(key);
-  }
-
-  private static ConsumptionRole roleOf(CourseMembershipPort.Membership membership) {
-    if (membership == null || membership.role() == null) {
+  private static ConsumptionRole roleOf(String role) {
+    if (role == null) {
+      // Fuera del roster (ex-miembro o cohorte inactiva): queda sin pestaña.
       return null;
     }
-    // Identidad, no permiso de acceso: también conserva el consumo histórico.
-    return switch (membership.role().trim().toUpperCase(Locale.ROOT)) {
+    // Identidad, no permiso de acceso: el estado de la membresía no la filtra.
+    return switch (role.trim().toUpperCase(Locale.ROOT)) {
       case "STUDENT", "ALUMNO" -> ConsumptionRole.STUDENT;
       case "TEACHER", "DOCENTE", "PROFESSOR", "GESTOR", "PROFESSOR_READ_ONLY" -> ConsumptionRole.PROFESSOR;
       default -> null;

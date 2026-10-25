@@ -43,13 +43,17 @@ de respuesta conservan su forma.
 ## Consumo por rol
 
 La base agrega consumo y última asignación por pareja usuario/cohorte, sin
-clasificar por dominio ni por dinero asignado. La aplicación consulta
-CourseMembershipPort una vez por pareja y por solicitud, filtra por rol real,
-calcula el total y finalmente pagina, manteniendo el orden por costo e ids.
+clasificar por dominio ni por dinero asignado. La aplicación lee el roster de
+cada cohorte candidata una vez por solicitud (CourseRosterPort, `GET
+/api/course/course-cohorts/{id}/participants` en páginas de 100), filtra por rol
+real, calcula el total y finalmente pagina, manteniendo el orden por costo e ids.
+Del roster solo se toman usuario y rol; nombres y emails se descartan.
 
 Se normalizan los alias existentes de alumno y docente. El rol histórico
 informado por Cursos se usa aunque su matrícula ya no esté activa; esto no
-otorga permisos de acceso. Un rol no reconocido no se asigna a una pestaña.
+otorga permisos de acceso. Un rol no reconocido no se asigna a una pestaña, y
+tampoco quien no figura en el roster (ex-miembro) ni los usuarios de una cohorte
+inactiva (Cursos responde 404): quedan fuera de ambas pestañas sin tirar la página.
 Una caída de Cursos conserva el error controlado de dependencia, no un listado
 vacío exitoso. No se alteran el flag de privacidad ni los importes.
 
@@ -78,8 +82,10 @@ El runner de compatibilidad completa el dominio ausente sin sobreescribir el cur
 el usuario ni un dominio que otro productor ya haya declarado.
 
 La vista de consumo conserva su flag de privacidad. Al habilitarla, la clasificación
-depende de Cursos y consulta cada pareja candidata antes de paginar. No se afirma
-ausencia de impacto de carga sin validación del entorno compartido con ese equipo.
+depende de Cursos y lee el roster de cada cohorte candidata antes de paginar: una
+cohorte de 300 alumnos son 3 llamadas, no 300. Sin filtro de curso son tantas
+lecturas como cohortes distintas con consumo. Falta verificar en el entorno
+compartido que el Gateway enrute la ruta de participantes para M2M.
 
 ## Validación
 

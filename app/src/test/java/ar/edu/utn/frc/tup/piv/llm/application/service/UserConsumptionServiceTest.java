@@ -9,6 +9,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -18,13 +19,15 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CoursePool;
 import ar.edu.utn.frc.tup.piv.llm.application.model.UserConsumption;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseRosterPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiConsumptionQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.UserConsumptionAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.UserQuery;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -44,12 +47,12 @@ class UserConsumptionServiceTest {
   private final AiConsumptionQueryPort queries = mock(AiConsumptionQueryPort.class);
   private final CourseBudgetPort budgets = mock(CourseBudgetPort.class);
   private final UserConsumptionAuditPort auditLog = mock(UserConsumptionAuditPort.class);
-  private final CourseMembershipPort memberships = mock(CourseMembershipPort.class);
+  private final CourseRosterPort roster = mock(CourseRosterPort.class);
   private UserConsumptionService service;
 
   @BeforeEach
   void setUp() {
-    service = new UserConsumptionService(queries, budgets, auditLog, new ObjectMapper(), memberships, true);
+    service = new UserConsumptionService(queries, budgets, auditLog, new ObjectMapper(), roster, true);
   }
 
   private static UserConsumption row(UUID course) {
@@ -58,7 +61,7 @@ class UserConsumptionServiceTest {
 
   @Test
   void whileTheViewIsNotEnabledItAnswers404WithoutAuditingOrReading() {
-    var disabled = new UserConsumptionService(queries, budgets, auditLog, new ObjectMapper(), memberships, false);
+    var disabled = new UserConsumptionService(queries, budgets, auditLog, new ObjectMapper(), roster, false);
     var query = UserQuery.parse("STUDENT", null, null, null, null);
 
     assertThatThrownBy(() -> disabled.users(query, ACTOR))
@@ -88,8 +91,7 @@ class UserConsumptionServiceTest {
     var query = UserQuery.parse("PROFESSOR", null, null, null, null);
     when(queries.userCandidates(query)).thenReturn(List.of(row(COURSE)));
     when(budgets.poolsOf(any())).thenReturn(Map.of());
-    when(memberships.membership(COURSE, USER, ACTOR))
-        .thenReturn(new CourseMembershipPort.Membership("PROFESSOR", "ACTIVE"));
+    when(roster.rolesOf(COURSE, ACTOR)).thenReturn(Map.of(USER, "PROFESSOR"));
 
     service.users(query, ACTOR);
 
@@ -122,8 +124,7 @@ class UserConsumptionServiceTest {
     var query = UserQuery.parse("STUDENT", null, null, null, null);
     when(queries.userCandidates(query))
         .thenReturn(List.of(row(COURSE), row(OTHER_COURSE), row(COURSE)));
-    when(memberships.membership(any(), eq(USER), eq(ACTOR)))
-        .thenReturn(new CourseMembershipPort.Membership("STUDENT", "ACTIVE"));
+    when(roster.rolesOf(any(), eq(ACTOR))).thenReturn(Map.of(USER, "STUDENT"));
     when(budgets.poolsOf(any()))
         .thenReturn(Map.of(COURSE, new CoursePool(new BigDecimal("10"), new BigDecimal("6.4"))));
 
@@ -144,6 +145,7 @@ class UserConsumptionServiceTest {
     assertThat(result.pools()).isEmpty();
     verifyNoInteractions(budgets);
   }
+
   @Test
   void resolvesRealRoleBeforeCountingAndPagingWithoutInferringItFromAllocation() {
     UUID teacher = UUID.randomUUID();
@@ -151,38 +153,61 @@ class UserConsumptionServiceTest {
     var allocatedTeacher = new UserConsumption(teacher, COURSE, new BigDecimal("9"), BigDecimal.ONE, 3, 10);
     var unclassified = new UserConsumption(unknown, COURSE, BigDecimal.TEN, BigDecimal.ONE, 2, 10);
     when(queries.userCandidates(any())).thenReturn(List.of(allocatedTeacher, unclassified, row(COURSE), row(OTHER_COURSE)));
-    when(memberships.membership(COURSE, teacher, ACTOR))
-        .thenReturn(new CourseMembershipPort.Membership("TEACHER", "ACTIVE"));
-    when(memberships.membership(COURSE, unknown, ACTOR))
-        .thenReturn(new CourseMembershipPort.Membership("OTHER", "ACTIVE"));
-    when(memberships.membership(COURSE, USER, ACTOR))
-        .thenReturn(new CourseMembershipPort.Membership("ALUMNO", "ACTIVE"));
-    when(memberships.membership(OTHER_COURSE, USER, ACTOR))
-        .thenReturn(new CourseMembershipPort.Membership("STUDENT", "ACTIVE"));
+    when(roster.rolesOf(COURSE, ACTOR))
+        .thenReturn(Map.of(teacher, "TEACHER", unknown, "OTHER", USER, "ALUMNO"));
+    when(roster.rolesOf(OTHER_COURSE, ACTOR)).thenReturn(Map.of(USER, "STUDENT"));
     when(budgets.poolsOf(any())).thenReturn(Map.of());
 
     var result = service.users(UserQuery.parse("STUDENT", null, null, "1", "1"), ACTOR);
 
     assertThat(result.page().totalItems()).isEqualTo(2);
     assertThat(result.page().items()).containsExactly(row(OTHER_COURSE));
-    verify(memberships).membership(COURSE, USER, ACTOR);
   }
 
   @Test
-  void missingMembershipIsNotClassifiedAndEachPairIsResolvedOnlyOnce() {
-    when(queries.userCandidates(any())).thenReturn(List.of(row(COURSE), row(COURSE)));
-    when(memberships.membership(COURSE, USER, ACTOR)).thenReturn(null);
+  void coursesIsAskedOncePerCohortNotOncePerUser() {
+    List<UserConsumption> rows = new ArrayList<>();
+    Map<UUID, String> students = new HashMap<>();
+    for (int i = 0; i < 300; i++) {
+      UUID student = UUID.randomUUID();
+      students.put(student, "STUDENT");
+      rows.add(new UserConsumption(student, COURSE, BigDecimal.ONE, BigDecimal.ONE, 1, 1));
+    }
+    rows.add(row(OTHER_COURSE));
+    when(queries.userCandidates(any())).thenReturn(rows);
+    when(roster.rolesOf(COURSE, ACTOR)).thenReturn(students);
+    when(roster.rolesOf(OTHER_COURSE, ACTOR)).thenReturn(Map.of(USER, "STUDENT"));
+    when(budgets.poolsOf(any())).thenReturn(Map.of());
 
-    var result = service.users(UserQuery.parse("STUDENT", null, null, null, null), ACTOR);
+    var result = service.users(UserQuery.parse("STUDENT", null, null, "1", "20"), ACTOR);
 
-    assertThat(result.page().items()).isEmpty();
-    verify(memberships).membership(COURSE, USER, ACTOR);
+    assertThat(result.page().totalItems()).isEqualTo(301);
+    assertThat(result.page().items()).hasSize(20);
+    verify(roster, times(1)).rolesOf(COURSE, ACTOR);
+    verify(roster, times(1)).rolesOf(OTHER_COURSE, ACTOR);
+  }
+
+  @Test
+  void aFormerMemberOrAnInactiveCohortIsLeftOutWithoutBreakingThePage() {
+    UUID former = UUID.randomUUID();
+    var formerRow = new UserConsumption(former, COURSE, BigDecimal.ZERO, new BigDecimal("3"), 5, 50);
+    when(queries.userCandidates(any())).thenReturn(List.of(formerRow, row(COURSE), row(OTHER_COURSE)));
+    when(roster.rolesOf(COURSE, ACTOR)).thenReturn(Map.of(USER, "STUDENT"));
+    when(roster.rolesOf(OTHER_COURSE, ACTOR)).thenReturn(Map.of());
+    when(budgets.poolsOf(any())).thenReturn(Map.of());
+
+    var students = service.users(UserQuery.parse("STUDENT", null, null, null, null), ACTOR);
+    var professors = service.users(UserQuery.parse("PROFESSOR", null, null, null, null), ACTOR);
+
+    assertThat(students.page().items()).containsExactly(row(COURSE));
+    assertThat(students.page().totalItems()).isEqualTo(1);
+    assertThat(professors.page().items()).isEmpty();
   }
 
   @Test
   void coursesFailureIsNotReportedAsAnEmptySuccessfulPage() {
     when(queries.userCandidates(any())).thenReturn(List.of(row(COURSE)));
-    when(memberships.membership(COURSE, USER, ACTOR))
+    when(roster.rolesOf(COURSE, ACTOR))
         .thenThrow(ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes.unavailable(
             "Courses no disponible", "courses", null));
     assertThatThrownBy(() -> service.users(UserQuery.parse("STUDENT", null, null, null, null), ACTOR))

@@ -319,11 +319,13 @@ no reconocido queda fuera de ambas pestañas y una caída de Cursos devuelve 503
 La forma de UsersResponse, sus filtros y permisos no cambia. El flag de privacidad
 conserva su valor; esta corrección no habilita la vista.
 
-La consulta resuelve una membresía por pareja usuario/cohorte del conjunto candidato,
-no solo por fila de la página; reutiliza el resultado dentro de la solicitud. Esa
-dependencia y su volumen deben verificarse con Cursos antes de habilitar la vista
-en un entorno compartido. No se implementa un padrón de usuarios ni se modifican
-contratos o tablas de otros servicios.
+Corrección del 25/10 (revisión del PR #317): el rol ya no se resuelve con una
+consulta de membresía por pareja usuario/cohorte, sino con una lectura del roster
+por cohorte candidata (`GET /api/course/course-cohorts/{id}/participants`, páginas
+de 100, mismo scope `course.enrollment.read`), reutilizada dentro de la solicitud.
+Quien no figura en el roster y los usuarios de una cohorte inactiva (404 de Cursos)
+quedan fuera de ambas pestañas con 200; cualquier otra falla de Cursos sigue en 503.
+No se modifican contratos ni tablas de otros servicios.
 
 ### 4.5.1 Uso del tutor por alumno — `GET /api/llm/courses/{course_cohort_id}/ai-consumption/students`
 
