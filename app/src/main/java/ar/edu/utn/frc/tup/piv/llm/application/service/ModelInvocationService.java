@@ -439,7 +439,7 @@ public class ModelInvocationService {
                 result -> new int[] {result.inputTokens() != null ? result.inputTokens() : estimatedIn,
                     result.outputTokens() != null ? result.outputTokens()
                         : GatewayUsageLog.estimateTokens(result.text())},
-                result -> schema.validate(function, result.text()))),
+                result -> validated(function, result, schema))),
         new GatewayExecutor.FailurePolicy("El adaptador de " + name(function) + " superó el timeout de "
             + timeout.toMillis() + "ms", "Fallo al invocar el modelo de " + name(function),
             ModelTimeoutException::new, retries(function)),

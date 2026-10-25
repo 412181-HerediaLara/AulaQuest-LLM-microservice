@@ -17,7 +17,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.TruncatedModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.AttemptScore;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -469,19 +468,16 @@ public class AttemptEvaluationService {
     var userPrompt = EvaluatorPrompt.userPrompt(mapper.createObjectNode(), screened.sanitized());
     var expectedKeys = rubric.keys().stream().toList();
     try {
-      // Un JSON cortado por el tope puede cerrar bien por casualidad: el motivo
-      // de fin del proveedor manda y el intento se difiere como inválido.
       return AiCallScope.with(
           new AiCallAttribution(
               AiCallDomain.EVALUATOR, attempt.courseCohortId(), attempt.learnerId()),
           () ->
-              TruncatedModelResponseException.rejectTruncatedEvaluator(ModelFunction.EVALUATOR,
-                  models.invoke(
-                      ModelFunction.EVALUATOR,
-                      rubric.systemPrompt(),
-                      userPrompt,
-                      timeout,
-                      expectedKeys)));
+              models.invoke(
+                  ModelFunction.EVALUATOR,
+                  rubric.systemPrompt(),
+                  userPrompt,
+                  timeout,
+                  expectedKeys));
     } catch (InvalidModelResponseException invalid) {
       throw new Deferral(INVALID_MODEL_RESPONSE, invalid.getMessage(), invalid);
     } catch (RuntimeException unavailable) {

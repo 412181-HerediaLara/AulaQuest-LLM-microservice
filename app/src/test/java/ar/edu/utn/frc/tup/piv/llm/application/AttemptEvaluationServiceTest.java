@@ -289,15 +289,13 @@ class AttemptEvaluationServiceTest {
     assertThat(deferred().reason()).isEqualTo("INVALID_MODEL_RESPONSE");
   }
 
+  // El gateway rechaza el JSON cortado por el tope (ModelInvocationServiceTruncationTest): acá
+  // se difiere como inválido y no se publica nada.
   @Test
-  void aResponseCutByTheOutputCapIsDeferredAsInvalidEvenIfItsJsonCloses() {
+  void aTruncatedResponseRejectedByTheGatewayIsDeferredAsInvalid() {
     when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
-    var complete = withExplanation(
-        "{\"autonomy\":80,\"clarity\":60,\"progression\":40,\"compliance\":100,\"efficiency\":20}");
     when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
-        .thenReturn(new ModelInvocationResult(complete, "gemini", "gemini-evaluator", 10, 2048)
-            .withCompletion(new ModelInvocationResult.Completion(
-                ar.edu.utn.frc.tup.piv.llm.domain.inference.ModelRun.FinishReason.LENGTH, 1500)));
+        .thenThrow(new ar.edu.utn.frc.tup.piv.llm.domain.ai.TruncatedModelResponseException());
 
     var outcome = service.evaluate(attempt);
 
@@ -305,17 +303,6 @@ class AttemptEvaluationServiceTest {
     assertThat(deferred().reason()).isEqualTo("INVALID_MODEL_RESPONSE");
     verify(published, never()).publish(any(ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluation.class),
         any(ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationExplanation.class));
-  }
-
-  @Test
-  void aTruncatedResponseRejectedByTheGatewayIsDeferredAsInvalid() {
-    when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
-    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
-        .thenThrow(new ar.edu.utn.frc.tup.piv.llm.domain.ai.TruncatedModelResponseException());
-
-    service.evaluate(attempt);
-
-    assertThat(deferred().reason()).isEqualTo("INVALID_MODEL_RESPONSE");
   }
 
   @Test

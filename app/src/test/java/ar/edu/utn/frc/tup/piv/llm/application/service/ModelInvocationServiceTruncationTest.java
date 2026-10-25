@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentReposit
 import ar.edu.utn.frc.tup.piv.llm.application.model.FunctionModelConfiguration;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
@@ -29,8 +30,12 @@ class ModelInvocationServiceTruncationTest {
       "{\"autonomy\":80,\"justification\":{\"autonomy\":\"Justificación de autonomy\"},\"confidence\":0.8}";
 
   private static ModelInvocationService service(ModelInvocationResult reply) {
+    return service(ModelFunction.EVALUATOR, reply);
+  }
+
+  private static ModelInvocationService service(ModelFunction function, ModelInvocationResult reply) {
     var configs = mock(FunctionModelConfigRepository.class);
-    when(configs.findConfiguration(ModelFunction.EVALUATOR))
+    when(configs.findConfiguration(function))
         .thenReturn(Optional.of(new FunctionModelConfiguration(UUID.randomUUID(), true)));
     var deployments = mock(ModelDeploymentRepository.class);
     when(deployments.byId(any())).thenReturn(Optional.of(
@@ -80,5 +85,22 @@ class ModelInvocationServiceTruncationTest {
     assertThat(done.text()).isEqualTo(VALID);
     assertThat(done.completion().finish()).isEqualTo(ModelRun.FinishReason.STOP);
     assertThat(done.completion().reasoningTokens()).isEqualTo(12);
+  }
+
+  // Gemini devuelve vacío con LENGTH cuando el razonamiento se gasta todo el tope. Fuera del
+  // evaluador no hay JSON que truncar: lo rechaza la validación de prosa como respuesta vacía.
+  @Test
+  void anEmptyCutReplyOutsideTheEvaluatorIsRejectedAsEmpty() {
+    var service = service(ModelFunction.TUTOR, reply("", ModelRun.FinishReason.LENGTH));
+
+    Throwable error = org.assertj.core.api.Assertions.catchThrowable(
+        () -> service.invoke(ModelFunction.TUTOR, "system", "user", Duration.ofSeconds(2)));
+
+    Throwable invalid = error;
+    while (invalid != null && !(invalid instanceof InvalidModelResponseException)) {
+      invalid = invalid.getCause();
+    }
+    assertThat(invalid).isNotNull().isNotInstanceOf(TruncatedModelResponseException.class)
+        .hasMessageContaining("vacía");
   }
 }
