@@ -122,7 +122,7 @@ public class RagVersionActivationService {
     // CA1: refuerzo. La garantía de no servir la versión anterior la da el
     // docKey del chat (cohorte + fuentes autorizadas); esta purga ocurre dentro
     // del @Transactional, antes del commit, así que por sí sola no la asegura.
-    guardrail.invalidateCohort(courseCohortId);
+    RagCommittedObservation.record(() -> guardrail.invalidateCohort(courseCohortId));
 
     LOG.info("Shadow Indexing activado [documento={}, cohorte={}]", documentId, courseCohortId);
     return activated;
@@ -148,7 +148,7 @@ public class RagVersionActivationService {
       UUID documentId, UUID courseCohortId, RagVersionAuditPort.Actor actor, String reason) {
     RagDocument retired = retireOne(documentId, courseCohortId, actor, reason);
     // Mismo refuerzo que en activate: la garantía la da el docKey del chat.
-    guardrail.invalidateCohort(courseCohortId);
+    RagCommittedObservation.record(() -> guardrail.invalidateCohort(courseCohortId));
     return retired;
   }
 
@@ -166,7 +166,7 @@ public class RagVersionActivationService {
       retireOne(version.id(), courseCohortId, actor, reason);
     }
     if (!versions.isEmpty()) {
-      guardrail.invalidateCohort(courseCohortId);
+      RagCommittedObservation.record(() -> guardrail.invalidateCohort(courseCohortId));
     }
     return versions.size();
   }

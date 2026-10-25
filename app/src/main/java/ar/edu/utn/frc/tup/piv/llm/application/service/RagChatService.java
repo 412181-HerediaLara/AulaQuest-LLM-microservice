@@ -318,7 +318,8 @@ public class RagChatService {
             + authorizedDocIds.stream()
                 .map(UUID::toString)
                 .sorted()
-                .collect(Collectors.joining(";"));
+                .collect(Collectors.joining(";"))
+            + "|" + guardrail.cacheGeneration();
 
     var validation = guardrail.validate(request.pregunta(), actor.delegatedUserId().toString());
     if (!validation.valid()) {
@@ -332,7 +333,7 @@ public class RagChatService {
     }
 
     Answering answering = new Answering(request, actor, authorizedDocIds, docKey);
-    var cached = invocation.enabled(request) ? Optional.<Response>empty()
+    var cached = request.conversacionId() != null || invocation.enabled(request) ? Optional.<Response>empty()
         : guardrail.getCachedResponse(docKey, request.pregunta());
     if (cached.isPresent()) {
       return fromCache(cached.get(), answering);
@@ -610,7 +611,7 @@ public class RagChatService {
             + "\",\"estado\":\""
             + estado
             + "\"}");
-    if (!ESTADOS_DESCARTADOS.contains(estado) && !degraded && !invocation.enabled(request)) {
+    if (!ESTADOS_DESCARTADOS.contains(estado) && !degraded && request.conversacionId() == null && !invocation.enabled(request)) {
       guardrail.cacheResponse(docKey, request.pregunta(), response);
     }
     return response;
@@ -657,7 +658,7 @@ public class RagChatService {
             + "\",\"estado\":\""
             + ESTADO_OK
             + "\",\"modality\":\"SIN_IA\"}");
-    if (!invocation.enabled(request)) {
+    if (request.conversacionId() == null && !invocation.enabled(request)) {
       guardrail.cacheResponse(answering.docKey(), request.pregunta(), response);
     }
     return response;

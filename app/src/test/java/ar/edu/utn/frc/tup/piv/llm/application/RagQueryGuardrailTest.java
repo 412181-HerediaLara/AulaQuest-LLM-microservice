@@ -12,6 +12,20 @@ class RagQueryGuardrailTest {
   private final RagQueryGuardrail guardrail = new RagQueryGuardrail();
 
   @Test
+  void retirementSeparatesEvenLateWritesFromTheCurrentCacheGeneration() {
+    UUID cohort = UUID.randomUUID();
+    long previous = guardrail.cacheGeneration();
+    String staleKey = cohort + "|documents|" + previous;
+    guardrail.invalidateCohort(cohort);
+    assertThat(guardrail.cacheGeneration()).isGreaterThan(previous);
+    var response = new RagChatService.Response(new RagChatService.Answer("old", "OK", null),
+        new RagChatService.Usage(0, false, "tutor"), new RagChatService.Sources(List.of(), null));
+    guardrail.cacheResponse(staleKey, "pregunta", response);
+    String currentKey = cohort + "|documents|" + guardrail.cacheGeneration();
+    assertThat(guardrail.getCachedResponse(currentKey, "pregunta")).isEmpty();
+  }
+
+  @Test
   void blanksAreBlockedAsEmpty() {
     assertThat(guardrail.validate("   ", "session-1").status()).isEqualTo("BLOCKED_EMPTY");
   }

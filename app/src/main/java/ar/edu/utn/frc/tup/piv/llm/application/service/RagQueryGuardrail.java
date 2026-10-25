@@ -41,6 +41,14 @@ public class RagQueryGuardrail {
 
   /** Detecta jailbreak/prompt injection; delegado, sin duplicar keywords. */
   private final InputGuard inputGuard;
+  /** Generación local de caché; un retiro invalida también las respuestas en vuelo. */
+  private final java.util.concurrent.atomic.AtomicLong cacheGeneration = new java.util.concurrent.atomic.AtomicLong();
+
+  /** @return generación para separar respuestas anteriores a una invalidación */
+  public long cacheGeneration() {
+    return cacheGeneration.get();
+  }
+
 
   /** Palabras consideradas profanidad, en español e inglés, ya en minúscula. */
   private static final List<String> PROFANITIES =
@@ -255,6 +263,7 @@ public class RagQueryGuardrail {
     if (courseCohortId == null) {
       return;
     }
+    cacheGeneration.incrementAndGet();
     String prefix = courseCohortId + "|";
     synchronized (queryCache) {
       queryCache.keySet().removeIf(key -> key.startsWith(prefix));
