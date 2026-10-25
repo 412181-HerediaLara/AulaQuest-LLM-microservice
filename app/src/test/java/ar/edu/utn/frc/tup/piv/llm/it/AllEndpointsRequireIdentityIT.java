@@ -90,12 +90,14 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // + 10 lecturas CREDITS_V1: 2 propias, 4 ADMIN y 4 de cohorte/docente.
   // + 5 rutas del saldo por key: recarga ADMIN y corrección/recarga en las keys de curso y personales.
   // + 9 rutas del golden set institucional del admin (/admin/golden-sets).
-  // 330: inventario de controladores de producción. El descubrimiento filtra
+  // + 2 rutas de la key personal en más funciones: POST /courses/{courseId}/personal-keys/{function}/probe
+  //   y GET /me/ai-consumption/credentials.
+  // 332: inventario de controladores de producción. El descubrimiento filtra
   // los @RestController de src/test (target/test-classes), que se colaban según
-  // qué contexto cacheado reutilizara la corrida y movían el conteo entre 330 y
-  // 332. Con el filtro, el número es estable y la tolerancia ±3 sigue detectando
-  // un alta de endpoints sin revisar.
-  private static final int INVENTARIO_ESPERADO = 330;
+  // qué contexto cacheado reutilizara la corrida y movían el conteo. Con el
+  // filtro, el número es estable y la tolerancia ±3 sigue detectando un alta de
+  // endpoints sin revisar.
+  private static final int INVENTARIO_ESPERADO = 332;
   private static final int TOLERANCIA_INVENTARIO = 3;
   /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
   private static final Set<String> CREDITOS = Set.of(
