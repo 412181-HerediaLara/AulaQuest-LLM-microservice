@@ -19,6 +19,7 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ResponseFormat;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.DeploymentVerificationPort;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -141,7 +142,18 @@ public class ProviderInvocationGateway {
    * @return provider response */
   public ProviderReply invoke(UUID deploymentId,
       ProviderCredentialPort.Credential credential, ProviderInvocation invocation) {
-    ProviderReply reply = invokeResolved(deploymentId, credential, invocation);
+    return invoke(deploymentId, credential, invocation, null);
+  }
+
+  /** Como el invoke del deployment, pero pide al modelo la salida estructurada.
+   * @param deploymentId persisted model deployment identity
+   * @param credential resolved provider credentials
+   * @param invocation neutral provider request
+   * @param format esquema que debe respetar la salida, o {@code null}
+   * @return provider response */
+  public ProviderReply invoke(UUID deploymentId, ProviderCredentialPort.Credential credential,
+      ProviderInvocation invocation, ResponseFormat format) {
+    ProviderReply reply = invokeResolved(deploymentId, credential, invocation, format);
     if (deploymentObservations != null && deploymentId != null) {
       deploymentObservations.recordObservation(deploymentId, reply.providerFingerprint());
     }
@@ -154,11 +166,11 @@ public class ProviderInvocationGateway {
   public ProviderReply invoke(
       ProviderCredentialPort.Credential credential,
       ProviderInvocation invocation) {
-    return invokeResolved(null, credential, invocation);
+    return invokeResolved(null, credential, invocation, null);
   }
 
   private ProviderReply invokeResolved(UUID deploymentId, ProviderCredentialPort.Credential credential,
-      ProviderInvocation invocation) {
+      ProviderInvocation invocation, ResponseFormat format) {
     preparing();
     var adapter = registry.required(credential.providerKey());
     var material = material(credential);
@@ -169,7 +181,8 @@ public class ProviderInvocationGateway {
       });
       return available(credential, () -> PhysicalProviderCall.chat(deploymentId, credential, invocation.modelId(), invocation.prompt(),
           invocation.settings() == null ? null : invocation.settings().maxOutputTokens(),
-          () -> measured(PROVIDER_STAGE, credential, () -> adapter.invoke(material, invocation))));
+          () -> measured(PROVIDER_STAGE, credential, () -> format == null
+              ? adapter.invoke(material, invocation) : adapter.invoke(material, invocation, format))));
     } catch (RuntimeException failure) {
       throw safeFailure(failure, material);
     }

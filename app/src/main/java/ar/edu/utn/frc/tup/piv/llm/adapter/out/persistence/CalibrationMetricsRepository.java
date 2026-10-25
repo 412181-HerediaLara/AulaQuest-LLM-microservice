@@ -1,10 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationMetricsPort;
-import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationMetric;
-import ar.edu.utn.frc.tup.piv.llm.domain.calibration.DimensionMetric;
-import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -62,7 +59,7 @@ public class CalibrationMetricsRepository implements CalibrationMetricsPort {
   /** @param runId calibration run
    * @return errors per dimension and case, in case order */
   @Override
-  public List<DimensionMetric> findDimensionsByRun(UUID runId) {
+  public List<CalibrationMetricsPort.DimensionError> findDimensionsByRun(UUID runId) {
     return jdbcTemplate.query(
         "select r.calibration_run_id,r.golden_set_case_id,e.key as dimension,"
             + "(g.reference_scores->>e.key)::numeric as human_score,"
@@ -73,14 +70,13 @@ public class CalibrationMetricsRepository implements CalibrationMetricsPort {
             + " where r.calibration_run_id=? and g.reference_scores->>e.key is not null"
             + " and r.model_scores->>e.key is not null order by g.case_order,e.key",
         (resultSet, rowNumber) ->
-            new DimensionMetric(
+            new CalibrationMetricsPort.DimensionError(
                 resultSet.getObject("calibration_run_id", UUID.class),
                 resultSet.getObject("golden_set_case_id", UUID.class),
                 resultSet.getString("dimension"),
                 resultSet.getBigDecimal("human_score"),
                 resultSet.getBigDecimal("model_score"),
-                resultSet.getBigDecimal("absolute_error"),
-                BigDecimal.valueOf(CalibrationMetrics.MAX_INDIVIDUAL_ERROR)),
+                resultSet.getBigDecimal("absolute_error")),
         runId);
   }
 

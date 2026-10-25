@@ -936,3 +936,6 @@ app:
 logging:
   pattern:
     level: "%5p [${spring.application.name},%X{traceId:-},%X{requestId:-}]"
+
+# Sin contexto persistido del desafío no se publica evidencia real ni se usan muestras.
+llm.golden-set.eligible-interactions-enabled: false
