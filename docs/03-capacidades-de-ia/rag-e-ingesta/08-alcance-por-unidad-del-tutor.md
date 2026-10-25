@@ -10,7 +10,7 @@
 - **Épica / Historia:** G03 — Tutor / HU 11990 (`hu-11990`).
 - **Contratos:**
   - OpenAPI: **4.26.0** (`docs/contracts/llm-service.openapi.yaml`).
-  - AsyncAPI de material: **1.7.0** (`docs/contracts/equipos/llm-service-courses-service-material-ingestion.asyncapi.yaml`).
+  - AsyncAPI de material: **1.8.0** (`docs/contracts/equipos/llm-service-courses-service-material-ingestion.asyncapi.yaml`).
 - **Migración de persistencia:** **V191** (`V191__rag_material_unit_scope.sql`).
 - **Estado:** implementado y documentado.
 - **Ficha de registro:** [`docs/registro/2026-10-21-tutor-rag-alcance-por-unidad.md`](../../registro/2026-10-21-tutor-rag-alcance-por-unidad.md).
@@ -91,7 +91,7 @@ El mecanismo está diseñado con retrocompatibilidad estricta y tolerancia a fal
 ### 6.1. Contratos actualizados
 - **OpenAPI 4.26.0** ([`llm-service.openapi.yaml`](../../contracts/llm-service.openapi.yaml)):
   Se adiciona el campo opcional `course_section_id` (formato UUID) en el esquema `TutorInteractionInput`. Un valor que no sea UUID es rechazado con código 400 ProblemDetail (RFC 7807) por la infraestructura estándar de validación.
-- **AsyncAPI de material 1.7.0** ([`llm-service-courses-service-material-ingestion.asyncapi.yaml`](../../contracts/equipos/llm-service-courses-service-material-ingestion.asyncapi.yaml)):
+- **AsyncAPI de material 1.8.0** ([`llm-service-courses-service-material-ingestion.asyncapi.yaml`](../../contracts/equipos/llm-service-courses-service-material-ingestion.asyncapi.yaml)):
   Se agregan los campos opcionales `course_section_id`, `unit_section_id` y `unit_order` en el payload de `CourseMaterialPublishedEvent`.
 
 ### 6.2. Persistencia (Migración Flyway V191)
@@ -132,7 +132,7 @@ Cursos y una pregunta al tutor con sección.
 | Equipos | Tema 04 + Tema 02 | Tema 04 + Tema 01 |
 | Reordenar unidades | Cursos republica el material afectado | Se toma solo |
 | Material ya publicado | Cursos lo republica una vez | Cubierto si ya tiene sección (V180) |
-| Costo en llm-service | Ninguno extra | Consulta a Cursos con caché; se sacan V191 y la AsyncAPI 1.7.0 |
+| Costo en llm-service | Ninguno extra | Consulta a Cursos con caché; se sacan V191 y la AsyncAPI 1.8.0 |
 
 Borradores de issues (**no abiertos**):
 

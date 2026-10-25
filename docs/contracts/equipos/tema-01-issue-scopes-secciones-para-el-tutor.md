@@ -33,5 +33,5 @@ responde 400 «Scope 'course.sections.read' is not allowed for this client», ig
 - `GatewayCourseSectionsClient` lee además `order_index`; la unidad sale del ancestro sin padre.
 - El orden se cachea por cohorte para no consultar a Cursos en cada pregunta.
 - Los reordenamientos se toman solos, sin republicar material.
-- V191 (`unit_section_id`, `unit_order`) y los campos de la AsyncAPI 1.7.0 dejan de hacer falta y se
+- V191 (`unit_section_id`, `unit_order`) y los campos de la AsyncAPI 1.8.0 dejan de hacer falta y se
   sacan antes de mergear o en un PR aparte.

@@ -21,7 +21,7 @@ dead-letter.
 ## Qué se pide
 
 1. Agregar dos campos opcionales al `payload` de `COURSE_MATERIAL_PUBLISHED` (contrato de ingesta de
-   material **v1.7.0**):
+   material **v1.8.0**):
 
 | Campo | Tipo | Valor |
 |---|---|---|
