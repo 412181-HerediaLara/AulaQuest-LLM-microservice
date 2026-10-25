@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.ai.economy;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.FundsAmount;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionAmountException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 
@@ -25,6 +27,23 @@ public final class CreditPresentationPolicy {
     }
     BigDecimal exact = usd.multiply(FACTOR).setScale(EXACT_SCALE, RoundingMode.UNNECESSARY);
     return new Amount(exact.setScale(0, rounding).toPlainString(), exact.toPlainString());
+  }
+
+  /** Convierte una escritura entera sin redondear el monto canónico de cuatro decimales. */
+  public static String usdForWholeCredits(String credits) {
+    if (credits == null || credits.length() > 13 || !credits.matches("[1-9][0-9]*")) {
+      throw new InvalidConsumptionAmountException("credits debe ser un entero positivo", null);
+    }
+    try {
+      BigDecimal usd = new BigDecimal(credits)
+          .divide(FACTOR, FundsAmount.MAX_DECIMALS, RoundingMode.UNNECESSARY);
+      return FundsAmount.parse(usd.toPlainString()).toPlainString();
+    } catch (ArithmeticException exception) {
+      throw new InvalidConsumptionAmountException(
+          "credits debe ser múltiplo de 10 para conservar precisión exacta", exception);
+    } catch (InvalidConsumptionAmountException exception) {
+      throw new InvalidConsumptionAmountException("credits supera el máximo admitido", exception);
+    }
   }
 
   /** @param usd delta monetario firmado

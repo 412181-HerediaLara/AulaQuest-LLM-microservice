@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.budget.BudgetCreditResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.budget.CreditTopUpResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.budget.EconomicBalanceResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayUserSupport;
@@ -9,6 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.TutorGatewayAuthorizat
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.HumanPrincipalSupport;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.IndividualBudgetService;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.CreditPresentationPolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionParameterException;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IndividualBudgetSettings;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -95,6 +97,20 @@ public final class IndividualBudgetController {
         GatewayUserSupport.callerIsAdmin()));
   }
 
+  /** Recarga aditiva en Créditos, delegada al comando transaccional e idempotente vigente. */
+  @PostMapping(STUDENT + "/top-ups/credits")
+  public CreditTopUpResponse topUpCredits(@PathVariable(COHORT_ID) String courseId,
+      @PathVariable(STUDENT_ID) String studentId, @RequestHeader("Idempotency-Key") String key,
+      @RequestBody CreditTopUpBody body) {
+    UUID course = uuid(COHORT_ID, courseId);
+    CallerIdentity actor = manager(course, true);
+    var input = new IndividualBudgetService.TopUpInput(
+        CreditPresentationPolicy.usdForWholeCredits(body == null ? null : body.credits()),
+        body == null ? null : body.reason(), uuid("Idempotency-Key", key));
+    return CreditTopUpResponse.from(service.topUp(course, uuid(STUDENT_ID, studentId), input, actor,
+        GatewayUserSupport.callerIsAdmin()));
+  }
+
   /** @param courseId cohorte
    * @param studentId alumno
    * @param cursor fila anterior, opcional
@@ -136,6 +152,10 @@ public final class IndividualBudgetController {
   /** @param amountUsd incremento positivo
    * @param reason motivo obligatorio */
   public record TopUpBody(@JsonProperty("amount_usd") String amountUsd, String reason) { }
+
+  /** @param credits incremento entero positivo, múltiplo de diez
+   * @param reason motivo obligatorio */
+  public record CreditTopUpBody(String credits, String reason) { }
 
   /** @param items página
    * @param nextCursor última fila si puede haber otra página */
