@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderEmbeddingRequest;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderEmbeddings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ResponseFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -52,6 +53,12 @@ final class LocalDemoOpenAiCompatibleAliasProviderAdapter implements AiProviderA
   public ProviderReply invoke(
       ProviderCredentialMaterial credential, ProviderInvocation invocation) {
     return delegate.invoke(credential, invocation);
+  }
+
+  @Override
+  public ProviderReply invoke(
+      ProviderCredentialMaterial credential, ProviderInvocation invocation, ResponseFormat format) {
+    return delegate.invoke(credential, invocation, format);
   }
 
   @Override

@@ -48,3 +48,17 @@ EVALUATOR y las demás funciones no mandan formato.
 Un modelo OpenAI-compatible que no soporte `response_format` va a contestar 400 y la inferencia
 queda `PROVIDER_ERROR`. Hoy el corrector usa Gemini. `qwen/qwen3.8-27b` por Groq no es alternativa:
 Groq rechaza los pedidos de unos 7.500 tokens.
+
+## Corrección posterior (2026-10-25): el formato no llegaba al proveedor
+
+Ya desplegado este cambio (imagen `develop-e16dfba`), la inferencia `d7f61f54` de las 19:35 UTC volvió
+a quedar `SCHEMA_INVALID` (`evaluations` en lugar de `criteria`). `ProviderRegistry` envuelve cada
+adapter en `EndpointGuardedProviderAdapter`, que no sobrescribía `invoke(credential, invocation, format)`:
+regía el método por defecto del SPI, que descarta el formato, y Gemini nunca recibía
+`responseJsonSchema`. Los tests anteriores probaban los adapters directo, sin pasar por el registro.
+
+- `EndpointGuardedProviderAdapter` y `LocalDemoOpenAiCompatibleAliasProviderAdapter` reenvían el
+  formato; el envoltorio aplica el mismo `guard.check(credential)` antes de conectar.
+- Tests: `GeminiRegistryResponseFormatTest` (registro → Gemini, con y sin esquema),
+  `EndpointGuardedProviderAdapterResponseFormatTest` (reenvío y rechazo de dirección interna) y
+  `LocalDemoAliasResponseFormatTest`.
