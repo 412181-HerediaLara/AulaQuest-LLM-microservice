@@ -32,7 +32,7 @@ También deja sin efecto el reintento automático (D1 del evaluador) para los in
 | Modo del curso | Motor | Qué pasa |
 |---|---|---|
 | `AI_ENABLED` | `MODEL` | Igual que antes: se evalúa con el modelo por el AI Gateway. |
-| `NO_AI` | `NONE` (nuevo) | `EvaluationOutcome.SKIPPED_NO_AI`. Sin `SCORE_*` (tampoco `SCORE_NOT_EVALUATED`), sin incidente, sin marca de revisión. Con el candado por intento tomado, se cierra la fila del claim inicial (`markCompleted`), que purga la transcripción (D3). Solo cuenta `llm.evaluator.engine{mode=no_ai, engine=none}` y deja un log INFO con el `attemptId`, sin contenido del alumno. |
+| `NO_AI` | `NONE` (nuevo) | `EvaluationOutcome.SKIPPED_NO_AI`. Sin `SCORE_*` (tampoco `SCORE_NOT_EVALUATED`), sin incidente, sin marca de revisión. Con el candado por intento tomado, y si el intento no estaba ya resuelto (con nota o sin ella), se cierra la fila del claim inicial (`markCompleted`), que purga la transcripción (D3). Un duplicado ya resuelto vuelve `COMPLETED` y no suma en la métrica. Solo cuenta `llm.evaluator.engine{mode=no_ai, engine=none}` y deja un log INFO con el `attemptId`, sin contenido del alumno. |
 | `UNKNOWN` | `RULES` | Igual que antes: estacionado en `RULES_ENGINE_PENDING`, sin evento ni reintentos consumidos. |
 
 - La decisión del motor va **antes** del chequeo de evidencia y del saneado, en `evaluate` y en `retry`.
@@ -40,19 +40,26 @@ También deja sin efecto el reintento automático (D1 del evaluador) para los in
   se cierra sin responder; si era el último de su incidente, el incidente se resuelve sin `EVALUATOR_RECOVERED`.
 - `resumeRulesParked`: con `AI_ENABLED` vuelve a la cola (como antes); con `UNKNOWN` sigue esperando; con `NO_AI`
   cierra las filas `RULES_ENGINE_PENDING` del curso (`DeferredEvaluationPort.completeParked`: `COMPLETED`,
-  transcripción en `null`) sin publicar nada, **solo si Cursos lo informa sin IA en dos pasadas seguidas** del
-  recorrido (cualquier otra respuesta en el medio corta la racha). La racha vive en memoria de cada réplica.
-  Se loguea el `attemptId` de cada fila cerrada. La consulta no suma en la métrica.
+  transcripción en `null`) sin publicar nada, **solo si Cursos lo sigue informando sin IA pasado un tiempo
+  mínimo desde la primera lectura sin IA** (`NoAiConfirmation`, `llm.evaluation.no-ai-confirmation-minutes`,
+  10 min por defecto; variable `LLM_EVALUATION_NO_AI_CONFIRMATION_MINUTES`). Cualquier otra respuesta en el
+  medio reinicia la cuenta. La cuenta vive en memoria: un reinicio o cada réplica vuelven a empezar, lo que solo
+  demora el cierre. Se loguea el `attemptId` de cada fila cerrada. La consulta no suma en la métrica.
 - **Decisión aceptada (review del PR #319):** purgar es irreversible. Si un curso confirmado sin IA vuelve a
   tener IA, sus intentos ya cerrados no se pueden evaluar. Esto incluye las filas estacionadas con la regla
-  anterior (D1 del 2026-10-20), que esperaban un motor de reglas que nunca se conectó. La confirmación en dos
-  pasadas evita que un dato mal cargado o un cambio pasajero de Cursos dispare la purga.
+  anterior (D1 del 2026-10-20), que esperaban un motor de reglas que nunca se conectó. El tiempo mínimo evita
+  que un dato mal cargado o un cambio pasajero de Cursos dispare la purga: con el worker cada 60 s, dos lecturas
+  seguidas solas daban una ventana real de un minuto.
 - **Métrica `llm.evaluator.engine`:** cuenta las pasadas que actúan con el motor (se omite, se estaciona o se
   evalúa), no la elección. Un duplicado ya resuelto, o un reintento que queda esperando calibración, no suma.
   La elección del motor sí consulta a Cursos en cada pasada, también en un duplicado (con la caché de 10 s).
 - Consumidores de `EvaluationOutcome`: el listener de `ATTEMPT_CLOSED` ignora el resultado y confirma el
   mensaje; el worker de reintentos solo actúa con `DEFERRED`. `SKIPPED_NO_AI` hace ack sin efectos en ambos.
 - Una reentrega de `ATTEMPT_CLOSED` de un intento ya omitido encuentra la fila `COMPLETED` y no hace nada.
+- Carrera con una pasada `MODEL` en curso: el candado por intento dura solo la fase corta, pero la llamada al
+  modelo la protege el lease del claim. Una reentrega no llega a la rama `NONE` (`claimInitial` choca con la fila
+  existente), y si un reintento cierra la fila por `NONE`, la fila queda `COMPLETED` sin lease y la escritura de
+  la pasada `MODEL` falla con `LostClaim`: no publica.
 - `RulesEvaluator` sigue sin conectar. Los endpoints HTTP siguen respondiendo `409 ai_disabled`
   (`CourseAiDisabledException`); no cambian.
 - El nombre `RULES_ENGINE_PENDING` queda por compatibilidad (métrica `llm.evaluator.deferred{reason=…}` y filas
@@ -83,9 +90,11 @@ por eso es versión minor y no patch. **Pendiente:** el OK del equipo de Motor e
 - `AttemptEvaluationCourseEngineTest`: sin IA no hay modelo, evento, cola, incidente ni marca de revisión, y se
   cierra la fila; sin IA y sin evidencia tampoco sale `SCORE_NOT_EVALUATED`; reintento sin IA; `UNKNOWN`
   estaciona; `resumeRulesParked` reencola, cierra o deja esperando según el modo.
-- `AttemptEvidenceGateTest`: con `NONE` toma el candado por intento y cierra sin mirar la evidencia.
+- `AttemptEvidenceGateTest`: con `NONE` toma el candado por intento, descarta duplicados ya resueltos y cierra
+  sin mirar la evidencia.
+- `NoAiConfirmationTest`: el curso se confirma sin IA solo pasado el tiempo mínimo; otra respuesta reinicia.
 - `CourseWithoutAiEvaluationIT`: contra Postgres real, sin IA no hay outbox y la fila queda purgada; la
-  reentrega no publica; sin dato espera, y se cierra tras dos pasadas que confirman el curso sin IA.
+  reentrega no publica; sin dato espera, y se cierra solo si sigue sin IA pasados los 10 min (reloj adelantado).
 - `EvaluationEngineTest`, `EvaluationEngineSelectorTest` (`NO_AI` → `NONE`, métrica `none`),
   `DeferredEvaluationRetryWorkerTest` (`SKIPPED_NO_AI` sin efectos), `DeferredEvaluationRulesParkingTest` y
   `RulesEngineParkingIT` (`completeParked` contra Postgres real).

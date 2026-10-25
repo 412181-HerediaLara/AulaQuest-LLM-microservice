@@ -19,9 +19,7 @@ import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import java.util.function.Consumer;
@@ -70,9 +68,6 @@ public class EvaluationOutcomeRecorder {
    * vuelve a empezar. Vive en memoria: con varias réplicas cada una recorre
    * por su cuenta (repite trabajo, no se equivoca: despertar es idempotente). */
   private final AtomicReference<UUID> rulesCursor = new AtomicReference<>();
-  /** Cursos que Cursos informó sin IA en la última pasada: purgar no tiene
-   * vuelta atrás, así que se cierra solo si la pasada siguiente lo confirma. */
-  private final Set<UUID> noAiSeenOnce = ConcurrentHashMap.newKeySet();
 
   /** @param eventsParam outbox transaccional de eventos
    * @param deferredParam cola de intentos diferidos
@@ -279,7 +274,7 @@ public class EvaluationOutcomeRecorder {
   }
 
   /** Resuelve lo estacionado sin dato de Cursos: con IA vuelve a la cola; sin
-   * IA en dos pasadas seguidas se cierra y purga (D3) sin publicar; sin dato
+   * IA sostenida el tiempo mínimo se cierra y purga (D3) sin publicar; sin dato
    * sigue esperando. Cada pasada sigue desde el último curso revisado.
    * @param limit máximo de cursos a revisar en esta pasada
    * @return intentos que volvieron a la cola de reintentos */
@@ -290,27 +285,18 @@ public class EvaluationOutcomeRecorder {
     int resumed = 0;
     for (UUID course : page) {
       CourseAiMode mode = availability.parkedCourseMode(course);
-      if (mode == CourseAiMode.NO_AI) {
-        closeWhenConfirmedWithoutAi(course);
-        continue;
-      }
-      // Cualquier otra respuesta corta la racha: hay que volver a verlo dos veces.
-      noAiSeenOnce.remove(course);
-      if (mode == CourseAiMode.AI_ENABLED) {
+      // Una lectura sin IA (un dato mal cargado, un cambio pasajero) no alcanza
+      // para purgar: tiene que sostenerse el tiempo mínimo configurado.
+      if (availability.confirmedWithoutAi(course, mode)) {
+        closeWithoutAi(course);
+      } else if (mode == CourseAiMode.AI_ENABLED) {
         resumed += deferred.wakeParked(course, RULES_ENGINE_PENDING);
       }
     }
     return resumed;
   }
 
-  // Una sola lectura de NO_AI (un dato mal cargado, un cambio pasajero) no
-  // alcanza para purgar transcripciones: se cierra en la segunda seguida.
-  private void closeWhenConfirmedWithoutAi(UUID course) {
-    if (noAiSeenOnce.add(course)) {
-      LOG.info("Curso {} informado sin IA: sus intentos en espera se cierran si se confirma", course);
-      return;
-    }
-    noAiSeenOnce.remove(course);
+  private void closeWithoutAi(UUID course) {
     List<UUID> closed = deferred.completeParked(course, RULES_ENGINE_PENDING);
     LOG.info(
         "Curso {} confirmado sin IA: {} intentos en espera cerrados sin evaluar {}",

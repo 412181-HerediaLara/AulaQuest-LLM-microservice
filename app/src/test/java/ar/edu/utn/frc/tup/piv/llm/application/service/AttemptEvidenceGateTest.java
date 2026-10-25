@@ -78,12 +78,35 @@ class AttemptEvidenceGateTest {
     var admission = gate.resolve(attempt, EvaluationEngine.NONE);
 
     assertThat(admission.closedAs()).isEqualTo(EvaluationOutcome.SKIPPED_NO_AI);
-    // El candado va antes del cierre, como en cualquier otra resolución del intento.
+    // El candado va primero y después se descartan los duplicados, como siempre.
     var order = inOrder(published, outcomes);
     order.verify(published).lockAttempt(attempt.attemptId());
+    order.verify(published).alreadyEvaluated(attempt.attemptId());
+    order.verify(outcomes).notEvaluatedAlreadyPublished(attempt.attemptId());
     order.verify(outcomes).skipWithoutAi(any(), any());
-    verify(published, never()).alreadyEvaluated(any());
     verify(outcomes, never()).recordNotEvaluated(any(), any());
+  }
+
+  @Test
+  void anAttemptAlreadyScoredIsNotSkippedAgainWhenItsCourseTurnsWithoutAi() {
+    when(published.alreadyEvaluated(attempt.attemptId())).thenReturn(true);
+
+    var admission = gate.resolve(attempt, EvaluationEngine.NONE);
+
+    assertThat(admission.closedAs()).isEqualTo(EvaluationOutcome.COMPLETED);
+    verify(outcomes).recordAlreadyScored(attempt.attemptId());
+    verify(outcomes, never()).skipWithoutAi(any(), any());
+  }
+
+  @Test
+  void anAttemptAlreadyClosedWithoutScoreIsNotSkippedAgainEither() {
+    when(outcomes.notEvaluatedAlreadyPublished(attempt.attemptId())).thenReturn(true);
+
+    var admission = gate.resolve(attempt, EvaluationEngine.NONE);
+
+    assertThat(admission.closedAs()).isEqualTo(EvaluationOutcome.COMPLETED);
+    verify(outcomes).recordAlreadyNotEvaluated(attempt.attemptId());
+    verify(outcomes, never()).skipWithoutAi(any(), any());
   }
 
   @Test

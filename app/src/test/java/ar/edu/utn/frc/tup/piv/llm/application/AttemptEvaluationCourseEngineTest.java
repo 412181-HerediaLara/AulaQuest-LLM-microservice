@@ -33,6 +33,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationMetrics;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationOutcomeRecorder;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluatorSkillDirectives;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.NoAiConfirmation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.DimensionCustomInput;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
@@ -44,6 +45,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -89,7 +91,9 @@ class AttemptEvaluationCourseEngineTest {
           mock(CalibrationWorkflowStore.class),
           false,
           CourseBudgetGate.disabled(),
-          new EvaluationEngineSelector(modes));
+          new EvaluationEngineSelector(modes),
+          // Sin tiempo mínimo: alcanza con dos lecturas sin IA seguidas para cerrar.
+          new NoAiConfirmation(Duration.ZERO, Clock.systemUTC()));
   private final EvaluationOutcomeRecorder recorder =
       new EvaluationOutcomeRecorder(events, queue, incidents, metrics, reviewFlags, availability);
   private final AttemptEvaluationService service =
@@ -243,7 +247,7 @@ class AttemptEvaluationCourseEngineTest {
   }
 
   @Test
-  void aCourseConfirmedWithoutAiInTwoPassesClosesItsParkedAttemptsWithoutPublishing() {
+  void aCourseStillWithoutAiOnTheNextPassClosesItsParkedAttemptsWithoutPublishing() {
     UUID noAi = UUID.randomUUID();
     when(modes.modeOf(noAi)).thenReturn(CourseAiMode.NO_AI);
     when(queue.parkedCohortsAfter(RULES_PENDING, null, 10)).thenReturn(List.of(noAi));

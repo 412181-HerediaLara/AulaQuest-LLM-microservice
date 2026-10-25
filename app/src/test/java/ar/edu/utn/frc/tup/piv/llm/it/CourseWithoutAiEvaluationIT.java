@@ -8,13 +8,18 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationOutcome;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationOutcomeRecorder;
+import ar.edu.utn.frc.tup.piv.llm.application.service.NoAiConfirmation;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Clock;
+import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.util.ReflectionTestUtils;
 
 /** Un curso sin IA no recibe respuesta del evaluador, contra la base real: ni
  * evento en el outbox ni evaluación, y la fila del claim queda cerrada con la
@@ -22,9 +27,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 class CourseWithoutAiEvaluationIT extends AbstractIntegrationIT {
   @Autowired private AttemptEvaluationService evaluation;
   @Autowired private EvaluationOutcomeRecorder recorder;
+  @Autowired private NoAiConfirmation noAiConfirmation;
 
   private final ObjectMapper mapper = new ObjectMapper();
   private final UUID course = UUID.randomUUID();
+
+  @AfterEach
+  void restoreTheRealClock() {
+    ReflectionTestUtils.setField(noAiConfirmation, "clock", Clock.systemUTC());
+  }
 
   private ClosedAttempt attempt(JsonNode transcript) {
     return new ClosedAttempt(UUID.randomUUID(), course, UUID.randomUUID(), UUID.randomUUID(), transcript);
@@ -85,7 +96,7 @@ class CourseWithoutAiEvaluationIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void withoutDataTheAttemptWaitsAndIsClosedOnlyAfterTwoReadingsWithoutAi() {
+  void withoutDataTheAttemptWaitsAndIsClosedOnlyIfItStaysWithoutAiTheMinimumTime() {
     // El resto de los cursos estacionados sigue sin dato: esta pasada no los toca.
     when(modes.modeOf(any())).thenReturn(CourseAiMode.UNKNOWN);
     ClosedAttempt closed = attempt(chat());
@@ -98,8 +109,11 @@ class CourseWithoutAiEvaluationIT extends AbstractIntegrationIT {
 
     when(modes.modeOf(course)).thenReturn(CourseAiMode.NO_AI);
     recorder.resumeRulesParked(10_000);
-    // Una sola lectura sin IA no purga: hace falta que la pasada siguiente lo confirme.
+    // Ni la primera lectura sin IA ni otra enseguida purgan: tiene que sostenerse 10 min.
+    recorder.resumeRulesParked(10_000);
     assertThat(queueRowOf(closed.attemptId())).containsEntry("purged", false);
+    ReflectionTestUtils.setField(
+        noAiConfirmation, "clock", Clock.offset(Clock.systemUTC(), Duration.ofMinutes(11)));
     recorder.resumeRulesParked(10_000);
 
     assertThat(queueRowOf(closed.attemptId()))

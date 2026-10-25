@@ -24,20 +24,39 @@ public class EvaluationAvailabilityService {
   /** Motor de evaluación según el modo de IA del curso. */
   private final EvaluationEngineSelector engines;
 
+  /** Confirma en el tiempo que un curso estacionado quedó sin IA. */
+  private final NoAiConfirmation noAiConfirmation;
+
   /** @param s persistencia del estado de calibración y de la cola
    * @param gateEnabledParam activa la compuerta; {@code false} por defecto
    * @param budgetParam compuerta de la bolsa del curso
-   * @param enginesParam motor de evaluación según el modo del curso */
+   * @param enginesParam motor de evaluación según el modo del curso
+   * @param noAiParam confirmación en el tiempo de un curso sin IA */
   @Autowired
   public EvaluationAvailabilityService(
       CalibrationWorkflowService.CalibrationWorkflowStore s,
       @Value("${llm.evaluations.calibration-gate-enabled:false}") boolean gateEnabledParam,
       CourseBudgetGate budgetParam,
-      EvaluationEngineSelector enginesParam) {
+      EvaluationEngineSelector enginesParam,
+      NoAiConfirmation noAiParam) {
     store = s;
     gateEnabled = gateEnabledParam;
     budget = budgetParam;
     engines = enginesParam;
+    noAiConfirmation = noAiParam;
+  }
+
+  /** Con el tiempo mínimo por defecto para confirmar un curso sin IA.
+   * @param s persistencia del estado de calibración y de la cola
+   * @param gateEnabledParam activa la compuerta; {@code false} por defecto
+   * @param budgetParam compuerta de la bolsa del curso
+   * @param enginesParam motor de evaluación según el modo del curso */
+  public EvaluationAvailabilityService(
+      CalibrationWorkflowService.CalibrationWorkflowStore s,
+      boolean gateEnabledParam,
+      CourseBudgetGate budgetParam,
+      EvaluationEngineSelector enginesParam) {
+    this(s, gateEnabledParam, budgetParam, enginesParam, NoAiConfirmation.defaults());
   }
 
   /** Sin compuerta de bolsa: solo la de calibración.
@@ -58,6 +77,13 @@ public class EvaluationAvailabilityService {
    * @return modo que informa Cursos, sin contarlo en la métrica */
   public CourseAiMode parkedCourseMode(UUID courseCohortId) {
     return engines.courseMode(courseCohortId);
+  }
+
+  /** @param courseCohortId curso/cohorte con intentos estacionados sin motor
+   * @param mode modo que informó Cursos en esta pasada
+   * @return {@code true} si lleva sin IA al menos el tiempo mínimo configurado */
+  public boolean confirmedWithoutAi(UUID courseCohortId, CourseAiMode mode) {
+    return noAiConfirmation.confirms(courseCohortId, mode);
   }
 
   /** @param courseCohortId curso/cohorte del intento

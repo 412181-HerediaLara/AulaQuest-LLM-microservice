@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.C
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationOutcome;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluationEngine;
 import com.fasterxml.jackson.databind.JsonNode;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -39,23 +40,27 @@ final class AttemptEvidenceGate {
     }
   }
 
-  /** Como {@link #resolve(ClosedAttempt)}, salvo que el curso sea sin IA: ahí
-   * cierra el intento sin publicar nada ni mirar su evidencia, con el mismo
-   * candado por intento, para no resolverlo a la vez que otra pasada.
+  /** Como {@link #resolve(ClosedAttempt)}, salvo que el curso sea sin IA: con
+   * el mismo candado, y si no estaba resuelto, lo cierra sin publicar nada ni
+   * mirar su evidencia.
    * @param attempt intento cerrado que se quiere evaluar
    * @param engine motor elegido en esta pasada
    * @return los turnos a evaluar, o con qué resultado ya quedó cerrado */
   Admission resolve(ClosedAttempt attempt, EvaluationEngine engine) {
-    if (engine == EvaluationEngine.NONE) {
-      published.lockAttempt(attempt.attemptId());
-      return new Admission(null, outcomes.skipWithoutAi(attempt, Runnable::run));
+    if (engine != EvaluationEngine.NONE) {
+      return resolve(attempt);
     }
-    return resolve(attempt);
+    published.lockAttempt(attempt.attemptId());
+    Admission duplicate = duplicateOf(attempt.attemptId());
+    return duplicate != null
+        ? duplicate
+        : new Admission(null, outcomes.skipWithoutAi(attempt, Runnable::run));
   }
 
   /** Resuelve el intento y deja asentado el resultado: escribe, porque publica
-   * el evento sin nota o cierra la fila diferida de un duplicado. Antes toma un
-   * candado por intento, que dura hasta el commit, llamada al modelo incluida.
+   * el evento sin nota o cierra la fila diferida de un duplicado. El candado
+   * por intento dura hasta el commit de esta fase corta: la llamada al modelo
+   * va después, fuera de ella, y la protege el lease del claim.
    * @param attempt intento cerrado que se quiere evaluar
    * @return los turnos a evaluar, o con qué resultado ya quedó cerrado */
   Admission resolve(ClosedAttempt attempt) {
@@ -63,6 +68,22 @@ final class AttemptEvidenceGate {
     // Sin el candado, el listener (cierre reenviado) y el worker (fila diferida)
     // podrían resolver el mismo intento a la vez y publicar dos resultados.
     published.lockAttempt(attemptId);
+    Admission duplicate = duplicateOf(attemptId);
+    if (duplicate != null) {
+      return duplicate;
+    }
+    var selection = EvaluableTranscript.select(attempt.transcript());
+    if (selection.evaluable()) {
+      return new Admission(selection.usable(), null);
+    }
+    LOG.info("Intento {} sin evidencia evaluable [reason={}]", attemptId, selection.reason());
+    outcomes.recordNotEvaluated(attempt, selection.reason());
+    return new Admission(null, EvaluationOutcome.NOT_EVALUATED);
+  }
+
+  // Un intento ya resuelto, con nota o sin ella, no se vuelve a resolver: se
+  // cierra su fila diferida y no cuenta como una pasada nueva. Exige el candado.
+  private Admission duplicateOf(UUID attemptId) {
     if (published.alreadyEvaluated(attemptId)) {
       LOG.warn("Intento {} ya está puntuado, suprimiendo evento duplicado", attemptId);
       outcomes.recordAlreadyScored(attemptId);
@@ -73,12 +94,6 @@ final class AttemptEvidenceGate {
       outcomes.recordAlreadyNotEvaluated(attemptId);
       return new Admission(null, EvaluationOutcome.COMPLETED);
     }
-    var selection = EvaluableTranscript.select(attempt.transcript());
-    if (selection.evaluable()) {
-      return new Admission(selection.usable(), null);
-    }
-    LOG.info("Intento {} sin evidencia evaluable [reason={}]", attemptId, selection.reason());
-    outcomes.recordNotEvaluated(attempt, selection.reason());
-    return new Admission(null, EvaluationOutcome.NOT_EVALUATED);
+    return null;
   }
 }
