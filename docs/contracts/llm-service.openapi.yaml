@@ -1,10 +1,54 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.22.1
+  version: 4.27.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.27.0 (aditivo)
+
+    `POST /api/llm/v1/tutor/interactions` acepta el campo opcional `course_section_id` (uuid) en `TutorInteractionInput`: la sección de Cursos donde está el desafío (unidad o sub-unidad). Con el campo, el tutor usa el material de esa unidad y de las anteriores, más el material sin unidad. Sin el campo, si llm-service no conoce la sección o si falla la resolución, usa todo el material del curso, como en la 4.3.0. Un valor que no es uuid responde 400 `application/problem+json`. No cambian rutas, respuestas ni estados. La misma `Idempotency-Key` con otra `course_section_id` es un pedido distinto: 422 por Idempotency-Key reusada con otro payload, como cualquier cambio del cuerpo.
+    El servicio aplica el filtro solo con `llm.rag.unit-scope.enabled=true` (apagado por defecto): hasta entonces acepta y valida el campo, pero el tutor busca en todo el curso como siempre.
+
+    ## Cambios de la 4.26.0 (aditivo)
+
+    Nuevo tipo de modelo `decision` para Jev (`typesafe/jev-1.13`, modelo de decisiones tipadas de TypeSafe servido por OpenRouter en `POST /api/alpha/decisions`; no responde chat). El enum `kind` de `ProviderCredentialModel`, `DiscoveredProviderModel`, `ProviderModelRegistration`, `CourseModelDeployment` y `CourseAiSetupInput` suma `decision`. "Probar conexión" de una key de OpenRouter (global, del curso o de "Mis keys") ofrece Jev con `kind: decision` y sin `recommended_for`, lo publique o no OpenRouter en `/models`; registrarlo sin `kind` lo infiere del nombre, y pedir `decision` para otro modelo, o `chat`/`moderation` para Jev, responde 400 `validation_error` con `field: model_id`. Ocupa uno de los 3 modelos por proveedor.
+
+    Jev se asigna solo al clasificador del tutor (`moderator`: global, por curso y con la key personal del docente) y a la moderación social del chat (`social_moderation`, principal o respaldo, como un clasificador distinto del safeguard y de omni). En cualquier otra función, global o del curso, y en cualquier otro uso de la key personal, responde 422 `LLM_DEPLOYMENT_KIND_MISMATCH`. Con Jev asignado, el clasificador del tutor decide entre las mismas cinco categorías y guarda `prompt_version` `intent-jev-v1`; si Jev falla, el mensaje sigue al tutor como hasta ahora. Sin asignarlo, nada cambia.
+
+    `POST /admin/provider-credentials/{credentialId}/test-model` con Jev responde 422 `LLM_DEPLOYMENT_KIND_MISMATCH` sin llamar al proveedor (manda un chat). `POST /courses/{courseId}/personal-keys/{function}/probe` con Jev manda una decisión de prueba en vez de un chat. Sin campos nuevos, sin migración.
+
+    ## Cambios de la 4.25.1 (solo texto)
+
+    `threshold` de `CalibrationMetricsResponse` documenta qué es: el límite de PAR-14 vigente para el error de una dimensión. No se persiste por corrida, así que se muestra el que rige al consultar; una corrida anterior a un cambio de PAR-14 puede traer un límite distinto del que la decidió. Sin cambios de esquema ni de comportamiento.
+
+    ## Cambios de la 4.25.0 (aditivo)
+
+    La key personal del docente sirve en más funciones (ADR-029). `PUT`/`DELETE /courses/{courseId}/personal-keys/{function}` y el campo `function` de las activaciones suman los usos `moderator` (clasificador del tutor), `authoring` (generador de prácticos), `practical_grader`, `open_answer_grader`, `agent` (el @agente, con su key aparte de la del tutor) y `evaluator` (evaluadores con el mismo modelo ya calibrado). Todos son uno por curso salvo `generator`, que sigue siendo uno por docente. Un valor fuera de la lista responde 422 con `allowed`.
+    Cambio de comportamiento: solo se activan los modelos recomendados para la función ("Probar conexión" ya los publica como `recommended_for`); donde no hay recomendado se acepta cualquier modelo de chat. Un modelo que no lo es responde 422 `LLM_DEPLOYMENT_KIND_MISMATCH` con `params.recommended`. Para `evaluator` solo se acepta el mismo modelo que el evaluador activo del curso y `params.recommended` lleva ese modelo activo, no la lista de recomendados de la función.
+    `PersonalKeyActivation.status` suma `SUSPENDED` y la activación suma `suspended_reason` (`PROVIDER_ECONOMIC_QUOTA` o `REPEATED_FAILURES`), `suspended_at` y `suspended_until` (solo para su dueño; la del saldo agotado no tiene `suspended_until`). Nuevo `POST /courses/{courseId}/personal-keys/{function}/probe`: una inferencia real con mi key que, si anda, la reabre; sin una activación propia de esa función responde 422 y una falla del proveedor también (la key queda como estaba). Nuevo `GET /me/ai-consumption/credentials`: mis keys personales con su saldo y lo que gastaron en el período; lo ve solo su dueño.
+    El tope por alumno con key personal aplica a lo que el alumno ve y se identifica por alumno: tutor (con el clasificador), @agente y evaluador. La corrección de prácticos y de abiertas no lleva `student_id` en su contrato, así que no se topea.
+    Migraciones V187 (usos nuevos y un índice único por curso para cada uno) y V188 (`REPEATED_FAILURES`, `suspended_until`, `consecutive_failures` y `backoff_minutes` en `credential_economic_availability`).
+
+    ## Cambios de la 4.24.0 (aditivo)
+
+    Consumo de IA. `GET /admin/consumption/summary` suma `balance.undeclared_providers`: cuántos
+    proveedores con costo en el período nunca declararon fondos (`0` = todos declararon, aunque
+    fuera 0 USD); respeta `include_non_ai` y `/admin/consumption/providers` no cambia. Nuevo
+    `GET /courses/{course_cohort_id}/ai-consumption/students`: uso del tutor por alumno de la
+    cohorte (solo UUID, solo keys de la plataforma), paginado con `has_more`, para el docente
+    activo o ADMIN. Sin cambios en rutas ni cuerpos existentes.
+
+    ## Cambios de la 4.23.0 (aditivo)
+
+    La gestión de material RAG (`/rag/documents/**`, `/rag/jobs/**` y
+    `/rag/materials/{content_id}/versions`) acepta también al docente con su propia sesión del
+    Gateway (`gatewayUser`), además del servicio confiable con scope. Antes el docente recibía
+    `401` aunque fuera docente del curso. La pertenencia a la cohorte se sigue validando contra
+    Cursos: un docente de otra cohorte recibe `403` (o `404` en las rutas por id). `POST /rag/chat`
+    no cambia: sigue siendo solo de servicio. Sin cambios de rutas, cuerpos ni errores para los
+    consumidores M2M actuales.
 
     ## Cambios de la 4.22.1 (integración aditiva)
 
@@ -229,7 +273,7 @@ info:
     Inferencia para Desafíos Prácticos (Tema 05), acordada en el borrador 0.2.0: `POST /v1/courses/{course_cohort_id}/inferences`, `GET .../inferences/{inference_id}` y `POST .../inferences/{inference_id}/cancellation`. Solo el servicio `practical-challenge-service` con el scope `llm.inference.invoke` y `purpose: PRACTICAL_GRADER`. La operación se guarda antes de despachar (202, o 200 si el cuerpo es idéntico; otro cuerpo con el mismo `inference_id` da 422 `idempotency_key_reused`). `llm-service` no interpreta la salida: devuelve el texto exacto en `output.raw_text`, también con `schema_valid: false` y con `OUTPUT_TRUNCATED`; la única excepción es un solo bloque markdown con JSON válido, que va sin la envoltura (4.17.2). Todo está apagado salvo `llm.inference.practical.enabled=true` (apagado responde 404). Migraciones V176 (operaciones) y V177 (reservas de la bolsa propia y dominio `practical_grader` en `ai_call_log`).
 
     Key personal del docente ("Mis keys", alcance USER): se usa solo para lo que genera él y para el tutor de los alumnos, y se activa por curso.
-    Nuevo `GET /courses/{courseId}/personal-keys` y `PUT`/`DELETE /courses/{courseId}/personal-keys/{function}` (`generator` o `tutor`). El tutor es uno solo por curso: la última activación reemplaza a la anterior.
+    Nuevo `GET /courses/{courseId}/personal-keys` y `PUT`/`DELETE /courses/{courseId}/personal-keys/{function}` (`generator` o `tutor`; desde la 4.25.0 también los demás usos). El tutor es uno solo por curso: la última activación reemplaza a la anterior.
     Las funciones del curso (tutor, moderador, evaluador, embeddings) y las asignaciones globales responden 422 con un modelo de key personal. `GET /courses/{courseId}/model-deployments` deja de listar modelos de keys personales; `mine` queda deprecado y siempre en false.
     No es compatible hacia atrás en permisos: `PUT`/`DELETE /courses/{courseId}/model-assignments/{function}` y las escrituras de `/courses/{courseId}/provider-credentials/**` y `DELETE /courses/{courseId}/model-deployments/{id}` pasan a ser solo de un usuario ADMIN (el docente recibe 403; un servicio conserva su regla). Las lecturas no cambian.
     `POST /courses/{courseId}/ai-setup` queda deprecado: responde 422 sin hacer nada.
@@ -1063,28 +1107,36 @@ paths:
       responses: {'401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/personal-keys:
     get:
-      summary: '"Tu key en este curso": the caller''s generator activation and the course tutor activation'
-      description: 'Active human teacher of the course. The owner sees the model, the key name and the last failure of the key in the course (24 h); another teacher only sees whose tutor it is (owner_user_id), never key data.'
+      summary: '"Tu key en este curso": the caller''s generator activation and the activations of the course'
+      description: 'Active human teacher of the course. The owner sees the model, the key name and the last failure of the key in the course (24 h); another teacher only sees whose key it is (owner_user_id) and its status, never key data. status SUSPENDED means the platform cut the key (balance exhausted, or repeated failures until suspended_until); the system key is used meanwhile.'
       operationId: listCoursePersonalKeys
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       responses: {'200': {description: Activations visible to the caller, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyActivationPage'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/personal-keys/{function}:
     put:
-      summary: 'Activate a model of one of my personal keys for my generator or for the course tutor'
-      description: 'Only a human teacher, with a chat model of one of their own active keys. generator: only the requests of that teacher use it, and if the key fails the request fails with PERSONAL_KEY_FAILED (no fallback). tutor: the students of the course use it; one per course and the last activation replaces the previous one; needs write permission in the course; if the key fails the tutor goes on with the platform key. Neither counts against the course budget nor the platform caps; the tutor keeps a per-student cap equal to the student allocation.'
+      summary: 'Activate a model of one of my personal keys for my generator or for a function of the course'
+      description: 'Only a human teacher, with a chat model of one of their own active keys that is recommended for the function (any chat model where none is recommended; evaluator: only the same model as the active evaluator of the course). moderator, authoring, practical_grader, open_answer_grader, agent and evaluator work like the tutor: one per course, the last activation replaces the previous one, needs write permission in the course, and if the key fails without generating, or is suspended, the call goes on with the platform key (evaluator: with the same model on the platform credential; a timeout, which may have generated, is reported as an unknown outcome and never repeated with the platform key). The student cap applies to the calls that carry the student: tutor (with the classifier), @agente and evaluator; not to authoring or the correctors, whose contracts do not carry student_id. generator: only the requests of that teacher use it, and if the key fails the request fails with PERSONAL_KEY_FAILED (no fallback). tutor: the students of the course use it; one per course and the last activation replaces the previous one; needs write permission in the course; if the key fails the tutor goes on with the platform key. Neither counts against the course budget nor the platform caps; the tutor keeps a per-student cap equal to the student allocation.'
       operationId: activateCoursePersonalKey
       security: [{gatewayUser: []}]
-      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [generator, tutor]}}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [generator, tutor, moderator, authoring, practical_grader, open_answer_grader, agent, evaluator]}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyActivationInput'}}}}
-      responses: {'200': {description: The activation as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyActivation'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {description: 'Another function, a model that does not exist, is not of one of my keys, is not enabled or is not a chat model', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '503': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: The activation as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyActivation'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {description: 'Another function, a model that does not exist, is not of one of my keys, is not enabled, is not a chat model or is not a recommended one (LLM_DEPLOYMENT_KIND_MISMATCH with params.recommended), or a decision model (Jev) for a function other than moderator (LLM_DEPLOYMENT_KIND_MISMATCH)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '503': {$ref: '#/components/responses/Problem'}}
     delete:
       summary: 'Stop using a personal key: my generator, or the course tutor whoever activated it'
       description: 'Human teacher only. generator: removes the caller''s activation. tutor: any teacher with write permission in the course can remove it and the tutor goes back to the platform key.'
       operationId: deactivateCoursePersonalKey
       security: [{gatewayUser: []}]
-      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [generator, tutor]}}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [generator, tutor, moderator, authoring, practical_grader, open_answer_grader, agent, evaluator]}}]
       responses: {'204': {description: No activation left}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/personal-keys/{function}/probe:
+    post:
+      summary: 'Probar: a real inference with my personal key, which reopens it if it was suspended'
+      description: 'Only the teacher who activated the key, with write permission in the course for the shared functions. Sends a fixed message with the activated model (with a decision model such as Jev, a fixed test decision). If it answers, the suspension (balance exhausted or repeated failures) is lifted, the failure count restarts and the reopening is audited. If the provider fails, its error is returned and the key stays as it was.'
+      operationId: probeCoursePersonalKey
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [generator, tutor, moderator, authoring, practical_grader, open_answer_grader, agent, evaluator]}}]
+      responses: {'200': {description: The activation as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyActivation'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/agent:
     get:
       summary: 'Whether the @agente answers the mentions of the course channel and the forums'
@@ -1109,7 +1161,7 @@ paths:
       operationId: listAiCredentialFunds
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/ConsumptionFrom'}, {$ref: '#/components/parameters/ConsumptionTo'}, {name: include_non_ai, in: query, required: false, schema: {type: string, enum: ['true', 'false']}}]
-      responses: {'200': {description: One item per global and course key, content: {application/json: {schema: {$ref: '#/components/schemas/CredentialFundsPage'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: One item per global and course key, content: {application/json: {schema: {$ref: '#/components/schemas/CredentialSpendPage'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /admin/consumption/credentials/{credential_id}/funds:
     put:
       tags: [AI consumption]
@@ -1587,7 +1639,7 @@ paths:
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ModelSelection'}}}}
-      responses: {'200': {description: Resultado de prueba del modelo, content: {application/json: {schema: {$ref: '#/components/schemas/ChatResponse'}}}}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Resultado de prueba del modelo, content: {application/json: {schema: {$ref: '#/components/schemas/ChatResponse'}}}}, '403': {$ref: '#/components/responses/Problem'}, '422': {description: 'The model does not answer chat (a decision model such as Jev): LLM_DEPLOYMENT_KIND_MISMATCH; nothing is sent to the provider', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '503': {$ref: '#/components/responses/Problem'}}
   /admin/provider-credentials/{credentialId}/deployments:
     post:
       summary: Create an evaluator model candidate from a credential
@@ -1708,7 +1760,7 @@ paths:
       responses: {'200': {description: Candidate chain, content: {application/json: {schema: {$ref: '#/components/schemas/ModelCandidateChain'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
     put:
       summary: Replace the ordered TUTOR or SOCIAL_MODERATION deployment candidate chain
-      description: '`function` is `tutor` or `social_moderation`. `social_moderation` takes at most one backup and only moderation classifiers (the Groq safeguard and OpenAI omni-moderation), principal and backup of different kinds; otherwise 422. It is global: courses cannot override it.'
+      description: '`function` is `tutor` or `social_moderation`. `social_moderation` takes at most one backup and only moderation classifiers (the Groq safeguard, OpenAI omni-moderation and Jev on OpenRouter, `kind: decision`), principal and backup of different kinds; otherwise 422. `moderator` also takes Jev; the other functions answer 422 LLM_DEPLOYMENT_KIND_MISMATCH with it. It is global: courses cannot override it.'
       operationId: putTutorModelCandidates
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: function, in: path, required: true, schema: {type: string}}, {$ref: '#/components/parameters/ModelAssignmentIdempotencyKey'}]
@@ -1735,7 +1787,7 @@ paths:
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/TutorInteractionInput'}}}}
       responses:
         '200': { description: Respuesta del tutor, content: { application/json: { schema: { $ref: '#/components/schemas/TutorInteractionResponse' } } } }
-        '400': { description: Falta el header Idempotency-Key o el cuerpo no es JSON válido, content: { application/problem+json: { schema: { type: object } } } }
+        '400': { description: Falta el header Idempotency-Key, el cuerpo no es JSON válido o course_section_id no es un uuid, content: { application/problem+json: { schema: { type: object } } } }
         '401': { description: Servicio o scope incorrecto, content: { application/problem+json: { schema: { type: object } } } }
         '403': { description: X-Delegated-User presente pero inválido o distinto de learner_id, content: { application/problem+json: { schema: { type: object } } } }
         '404': { description: Conversación especificada en conversacion_id inexistente o ajena al alumno, content: { application/problem+json: { schema: { type: object } } } }
@@ -2687,9 +2739,9 @@ paths:
   /rag/documents:
     get:
       summary: Lista los documentos RAG indexados de una cohorte
-      description: Requiere scope de RAG e identidad delegada con rol docente sobre `course_cohort_id`. Devuelve las versiones activas e inactivas (pendientes de activación por Shadow Indexing) no retiradas; antes solo devolvía las activas.
+      description: Requiere el docente con su propia sesión del Gateway o el servicio con scope de RAG e identidad delegada, en ambos casos con rol docente sobre `course_cohort_id`. Devuelve las versiones activas e inactivas (pendientes de activación por Shadow Indexing) no retiradas; antes solo devolvía las activas.
       operationId: listRagDocuments
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       parameters:
         - {name: course_cohort_id, in: query, required: true, schema: {type: string, format: uuid}}
       responses:
@@ -2698,18 +2750,19 @@ paths:
           content:
             application/json:
               schema: {type: array, items: {$ref: '#/components/schemas/RagDocumentView'}}
-        '403': {description: Identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
+        '403': {description: Docente o identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
     post:
       summary: Sube un documento y lo indexa (texto, chunking, clasificación por página, embeddings)
       description: |
-        Requiere scope de RAG e identidad delegada con rol docente sobre `course_cohort_id`. El archivo
+        Requiere el docente con su propia sesión del Gateway o el servicio con scope de RAG e
+        identidad delegada, en ambos casos con rol docente sobre `course_cohort_id`. El archivo
         se procesa de forma síncrona: extracción, chunking, clasificación de páginas, OCR/tablas/diagramas
         y embeddings. Si el material no supera el umbral de calidad (`llm.rag.quality.enforce=true`),
         responde 409 con `quality_report`. Con embeddings en proceso (`onnx-local`) indexa también en una
         cohorte confirmada sin IA; con embeddings externos responde 409 `AI_DISABLED`.
         Idempotencia por `Idempotency-Key`.
       operationId: uploadRagDocument
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       parameters:
         - {name: course_cohort_id, in: query, required: true, schema: {type: string, format: uuid}}
         - {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 1, maxLength: 255}}
@@ -2725,8 +2778,8 @@ paths:
       responses:
         '201': {description: Documento registrado e indexado, content: {application/json: {schema: {$ref: '#/components/schemas/RagDocumentView'}}}}
         '400': {description: Falta el archivo o el header Idempotency-Key, content: {application/problem+json: {schema: {type: object}}}}
-        '401': {description: Servicio o scope incorrecto, content: {application/problem+json: {schema: {type: object}}}}
-        '403': {description: Identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
+        '401': {description: Sin sesión de docente ni servicio con scope válido, content: {application/problem+json: {schema: {type: object}}}}
+        '403': {description: Docente o identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
         '409':
           description: "El material no supera el umbral de calidad de la ingesta o el curso no usa IA con embeddings de un proveedor externo (AI_DISABLED)."
           content:
@@ -2739,9 +2792,9 @@ paths:
   /rag/documents/{id}/quality-report:
     get:
       summary: Último reporte de calidad de ingesta de una fuente documental
-      description: Devuelve el reporte de calidad de la ingesta vigente del documento. Requiere scope de RAG e identidad delegada con rol docente sobre la cohorte propietaria.
+      description: Devuelve el reporte de calidad de la ingesta vigente del documento. Requiere el docente con su propia sesión del Gateway o el servicio con scope de RAG e identidad delegada, con rol docente sobre la cohorte propietaria.
       operationId: getRagQualityReport
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}]
       responses:
         '200': {description: Reporte de calidad vigente, content: {application/json: {schema: {$ref: '#/components/schemas/QualityReport'}}}}
@@ -2751,7 +2804,7 @@ paths:
       summary: Activa una versión del material para la cohorte (Shadow Indexing)
       description: Marca como activa la versión del material para que participe en las búsquedas de la cohorte. Requiere rol docente sobre la cohorte propietaria.
       operationId: activateRagDocument
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}]
       responses:
         '200': {description: Documento activado, content: {application/json: {schema: {$ref: '#/components/schemas/RagDocumentView'}}}}
@@ -2764,10 +2817,10 @@ paths:
         Devuelve todas las versiones del material, de la más nueva a la más vieja, con su estado
         según la máquina de estados de versión (`queued`, `running`, `failed`, `ready`, `active`,
         `retired`) y marcando la activa. Las versiones que todavía están en ingesta no tienen
-        `document_id` ni hash. Requiere scope de RAG e identidad delegada con rol docente sobre
-        `course_cohort_id`. Un material sin versiones en la cohorte devuelve una lista vacía.
+        `document_id` ni hash. Requiere el docente con su propia sesión del Gateway o el servicio
+        con scope de RAG e identidad delegada, con rol docente sobre `course_cohort_id`. Un material sin versiones en la cohorte devuelve una lista vacía.
       operationId: listRagMaterialVersions
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       parameters:
         - {name: content_id, in: path, required: true, schema: {type: string, maxLength: 255}}
         - {name: course_cohort_id, in: query, required: true, schema: {type: string, format: uuid}}
@@ -2778,13 +2831,13 @@ paths:
             application/json:
               schema: {type: array, items: {$ref: '#/components/schemas/RagMaterialVersion'}}
         '400': {description: Falta course_cohort_id o no es un UUID, content: {application/problem+json: {schema: {type: object}}}}
-        '403': {description: Identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
+        '403': {description: Docente o identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
   /rag/jobs:
     get:
       summary: Lista los trabajos de ingesta asíncrona de una cohorte
       description: Requiere rol docente sobre la cohorte consultada.
       operationId: listRagIngestionJobs
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       parameters:
         - {name: course_cohort_id, in: query, required: true, schema: {type: string, format: uuid}}
       responses:
@@ -2793,13 +2846,13 @@ paths:
           content:
             application/json:
               schema: {type: array, items: {$ref: '#/components/schemas/RagIngestionJob'}}
-        '403': {description: Identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
+        '403': {description: Docente o identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
   /rag/jobs/{id}/retry:
     post:
       summary: Reintenta un trabajo de ingesta fallido o interrumpido
       description: Reencola un trabajo marcado FAILED (error recuperable) o en DEAD_LETTER cuya causa sea WORKER_INTERRUPTED (fallo de plataforma) y lo devuelve a QUEUED. Requiere rol docente sobre la cohorte del trabajo.
       operationId: retryRagIngestionJob
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}]
       responses:
         '200': {description: Trabajo reencolado, content: {application/json: {schema: {$ref: '#/components/schemas/RagIngestionJob'}}}}
@@ -3520,6 +3573,15 @@ paths:
           "$ref": "#/components/responses/ConsumptionProblem"
         "503":
           "$ref": "#/components/responses/ConsumptionProblem"
+  /me/ai-consumption/credentials:
+    get:
+      tags: [AI consumption]
+      summary: My personal keys with their balance and what each one spent in the period
+      description: 'Human teacher only; each teacher sees only their own keys. Same items as GET /admin/consumption/credentials (balance does not depend on the period; period_spent_usd is what the key spent between from and to, in any course and function where it was activated).'
+      operationId: listMyAiCredentialFunds
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/ConsumptionFrom'}, {$ref: '#/components/parameters/ConsumptionTo'}, {name: include_non_ai, in: query, required: false, schema: {type: string, enum: ['true', 'false']}}]
+      responses: {'200': {description: One item per personal key of the caller, content: {application/json: {schema: {$ref: '#/components/schemas/CredentialSpendPage'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /me/ai-consumption:
     get:
       tags: ["AI consumption"]
@@ -3769,10 +3831,11 @@ paths:
       tags: [AI consumption]
       summary: Consumption and money per professor or per student (ADMIN only)
       description: |-
-        Una fila por usuario y curso, de mayor a menor consumo. El rol se deduce por curso: con dinero asignado es
-        alumno; con llamadas del generador, profesor; con llamadas del tutor, agente, evaluador, desafío personalizado o
-        corrector de abiertas, alumno. Un usuario con solo llamadas de RAG, moderación, plataforma o sin atribuir no
-        aparece en ninguna pestaña. Los profesores traen asignado y restante en 0.0000. Cada consulta queda auditada
+        Una fila por usuario y curso, de mayor a menor consumo. El rol proviene de la membresía real informada por
+        Cursos a través del Gateway; no se infiere por dominio de consumo ni por dinero asignado. Solo se muestran
+        membresías con rol de alumno o docente reconocido. El filtro de rol se aplica antes del conteo y la paginación.
+        Si Cursos no está disponible se devuelve 503, nunca una página vacía que simule éxito.
+        Los profesores traen asignado y restante en 0.0000. Cada consulta queda auditada
         (quién, cuándo y con qué filtros, nunca el resultado) y, si no se puede auditar, no se devuelven datos. Nunca
         devuelve nombres, contenido ni el dominio de cada llamada.
       operationId: listAiConsumptionUsers
@@ -5006,7 +5069,7 @@ paths:
       summary: Upload a sample document for an authorized course cohort
       description: Creates a sample document without a client-provided PDF. Requires Idempotency-Key.
       operationId: uploadSampleRagDocument
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       parameters:
         - {name: course_cohort_id, in: query, required: true, schema: {type: string, format: uuid}}
         - {$ref: '#/components/parameters/IdempotencyKey'}
@@ -5021,7 +5084,7 @@ paths:
       summary: Retire a RAG document
       description: Returns 404 for a missing document or a document outside the caller's course access.
       operationId: retireRagDocument
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       parameters:
         - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
       responses:
@@ -5032,11 +5095,11 @@ paths:
       tags: [RAG]
       summary: List indexed chunks of a document
       operationId: listRagDocumentChunks
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       parameters:
         - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
       responses:
-        '200': {description: Indexed document chunks, content: {application/json: {schema: {type: array, items: {type: object, required: [id, course_cohort_id, document_id, document_name, page_number, chunk_index, content, similarity_score], properties: {id: {type: string, format: uuid}, course_cohort_id: {type: string, format: uuid}, document_id: {type: string, format: uuid}, document_name: {type: string}, page_number: {type: integer}, chunk_index: {type: integer}, content: {type: string}, similarity_score: {type: number}}}}}}}
+        '200': {description: Indexed document chunks, content: {application/json: {schema: {type: array, items: {type: object, required: [id, course_cohort_id, document_id, document_name, page_number, chunk_index, content, similarity_score], properties: {id: {type: string, format: uuid}, course_cohort_id: {type: string, format: uuid}, document_id: {type: string, format: uuid}, document_name: {type: string}, page_number: {type: integer}, chunk_index: {type: integer}, content: {type: string}, similarity_score: {type: number}, section_title: {type: string, nullable: true}, source_path: {type: string, nullable: true, description: 'Ruta del archivo dentro del repositorio'}, source_revision: {type: string, nullable: true, description: 'Commit SHA indexado'}}}}}}}
         '403': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
   /rag/documents/{id}/images:
@@ -5044,7 +5107,7 @@ paths:
       tags: [RAG]
       summary: Detect candidate diagrams in a document
       operationId: detectRagDocumentImages
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       parameters:
         - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
       responses:
@@ -5056,7 +5119,7 @@ paths:
       tags: [RAG]
       summary: Decode a detected image as a diagram
       operationId: decodeRagDocumentImage
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       parameters:
         - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
         - {name: imageIndex, in: path, required: true, schema: {type: integer, minimum: 0}}
@@ -5070,7 +5133,7 @@ paths:
       tags: [RAG]
       summary: Index a decoded diagram as searchable document content
       operationId: indexRagDocumentDiagram
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       parameters:
         - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
       requestBody:
@@ -6633,6 +6696,8 @@ components:
         texto_extracto: {type: string, maxLength: 183}
         page_type: {type: string, enum: [TEXT, SCANNED_TEXT, TABLE, FIGURE, DIAGRAM], description: 'Tipo de página de origen del fragmento (HU #3989); ausente en citas textuales previas'}
         image_ref: {type: string, description: 'Referencia al objeto de la imagen de la figura (HU #3989/3994); ausente si el fragmento no vino de una imagen'}
+        source_path: {type: string, nullable: true, description: 'Ruta del archivo dentro del repositorio; ausente en FILE/LINK/VIDEO'}
+        source_revision: {type: string, nullable: true, description: 'Commit SHA indexado; ausente en FILE/LINK/VIDEO'}
     RagDocument:
       type: object
       required: [id, course_cohort_id, uploaded_at, file_name, file_size_bytes, page_count, chunk_count, active]
@@ -6653,7 +6718,7 @@ components:
         id: {type: string, format: uuid}
         course_cohort_id: {type: string, format: uuid}
         filename: {type: string}
-        source_type: {type: string, enum: [FILE, LINK, VIDEO], description: 'Tipo de origen del material'}
+        source_type: {type: string, enum: [FILE, LINK, VIDEO, REPOSITORY], description: 'Tipo de origen del material'}
         active: {type: boolean}
         version: {type: integer}
         page_count: {type: integer}
@@ -6684,7 +6749,7 @@ components:
         id: {type: string, format: uuid}
         course_cohort_id: {type: string, format: uuid}
         content_id: {type: string}
-        source_type: {type: string, enum: [FILE, LINK, VIDEO]}
+        source_type: {type: string, enum: [FILE, LINK, VIDEO, REPOSITORY]}
         version: {type: integer}
         state: {type: string, enum: [QUEUED, RUNNING, SUCCEEDED, FAILED, DEAD_LETTER, DEFERRED_NO_AI]}
         attempts: {type: integer, minimum: 0}
@@ -7230,7 +7295,7 @@ components:
     ProviderCredentialModel:
       type: object
       required: [id, model_id, kind]
-      properties: {id: {type: string, format: uuid}, model_id: {type: string}, kind: {type: string, enum: [chat, embedding, moderation]}}
+      properties: {id: {type: string, format: uuid}, model_id: {type: string}, kind: {type: string, enum: [chat, embedding, moderation, decision]}}
     ProviderCredentialUsage:
       type: object
       required: [function, role, deployment_id, model_id]
@@ -7268,7 +7333,7 @@ components:
       properties:
         model_id: {type: string}
         display_name: {type: string}
-        kind: {type: string, enum: [chat, embedding, moderation]}
+        kind: {type: string, enum: [chat, embedding, moderation, decision]}
         recommended_for:
           type: array
           description: Funciones para las que es el modelo recomendado. Se omite si no lo es para ninguna.
@@ -7278,7 +7343,7 @@ components:
       required: [model_id]
       properties:
         model_id: {type: string, minLength: 1}
-        kind: {type: string, enum: [chat, embedding, moderation], description: 'Optional; inferred from the name when absent (contains "embed": embedding; a moderation classifier: moderation). moderation for a model that is not a classifier answers 400 validation_error'}
+        kind: {type: string, enum: [chat, embedding, moderation, decision], description: 'Optional; inferred from the name when absent (contains "embed": embedding; a moderation classifier: moderation; typesafe/jev-*: decision). moderation for a model that is not a classifier, decision for a model that is not Jev, or chat/moderation for Jev answers 400 validation_error'}
     ProviderProblem:
       type: object
       description: 'RFC 7807 of the providers screen (ADR-027). The text in detail is for the user.'
@@ -7328,7 +7393,7 @@ components:
         model_id: {type: string}
         model_version: {type: string, nullable: true}
         state: {type: string, enum: [ENABLED, DISABLED]}
-        kind: {type: string, enum: [chat, embedding, moderation], description: 'Embeddings only offers embedding models; the other functions, chat models'}
+        kind: {type: string, enum: [chat, embedding, moderation, decision], description: 'Embeddings only offers embedding models; moderator, chat or decision models; the other functions, chat models'}
         credential_id: {type: string, format: uuid}
         credential_name: {type: string}
         credential_scope: {type: string, enum: [GLOBAL, COURSE, USER], description: 'GLOBAL: platform key (admin). COURSE: legacy course key. USER: one of my keys'}
@@ -7346,7 +7411,7 @@ components:
         credential_id: {type: string, format: uuid, nullable: true}
         new_credential: {allOf: [{$ref: '#/components/schemas/ProviderCredentialInput'}], nullable: true}
         model_id: {type: string, minLength: 1}
-        kind: {type: string, enum: [chat, embedding, moderation], nullable: true, description: 'Inferred from the model name when absent'}
+        kind: {type: string, enum: [chat, embedding, moderation, decision], nullable: true, description: 'Inferred from the model name when absent'}
         functions: {type: array, minItems: 1, items: {type: string, enum: [tutor, moderator, evaluator, embedding, practical_grader, authoring]}}
     CourseAiSetupResult:
       type: object
@@ -7395,6 +7460,17 @@ components:
       type: object
       required: [period, items]
       properties: {period: {$ref: '#/components/schemas/ConsumptionPeriod'}, items: {type: array, items: {$ref: '#/components/schemas/CredentialFundsItem'}}}
+    CredentialSpendPage:
+      type: object
+      required: [period, items]
+      properties: {period: {$ref: '#/components/schemas/ConsumptionPeriod'}, items: {type: array, items: {$ref: '#/components/schemas/CredentialSpendItem'}}}
+    CredentialSpendItem:
+      allOf:
+        - $ref: '#/components/schemas/CredentialFundsItem'
+        - type: object
+          required: [period_spent_usd]
+          properties:
+            period_spent_usd: {type: string, description: 'What the key spent between the period from and to, in any course and function'}
     CourseModelAssignmentPage:
       type: object
       required: [items]
@@ -7434,6 +7510,7 @@ components:
         risk_level: {type: string, enum: [high, medium, low]}
         conversacion_id: {type: string, format: uuid, description: Opcional. Agrupa turnos de una misma conversación; si se omite el servicio crea una y la devuelve en la respuesta.}
         expected_solution: {type: string, writeOnly: true, description: Opcional. Only practice-service may send this field over M2M. Se usa solo en memoria para el guardarraíl anti-fuga; nunca se persiste, audita ni devuelve.}
+        course_section_id: {type: string, format: uuid, description: "Opcional (desde la 4.27.0). Sección de Cursos donde está el desafío (unidad o sub-unidad). Con ella, el tutor usa el material de esa unidad y de las anteriores, más el material sin unidad; sin ella, o si la sección es desconocida, todo el material del curso. Un valor que no es uuid responde 400."}
     TutorInteractionResponse:
       type: object
       required: [message, state, conversacion_id]
@@ -8287,10 +8364,13 @@ components:
       type: object
       required: [function, owner_user_id, mine, status, updated_at]
       properties:
-        function: {type: string, enum: [generator, tutor]}
+        function: {type: string, enum: [generator, tutor, moderator, authoring, practical_grader, open_answer_grader, agent, evaluator]}
         owner_user_id: {type: string, format: uuid, description: Teacher who activated it}
         mine: {type: boolean}
-        status: {type: string, enum: [ACTIVE, UNAVAILABLE], description: 'UNAVAILABLE when the key or the model was disabled or removed; then the platform key is used'}
+        status: {type: string, enum: [ACTIVE, UNAVAILABLE, SUSPENDED], description: 'UNAVAILABLE when the key or the model was disabled or removed; SUSPENDED when the platform cut the key (see suspended_reason); then the platform key is used'}
+        suspended_reason: {type: string, nullable: true, enum: [PROVIDER_ECONOMIC_QUOTA, REPEATED_FAILURES], description: 'Why the key is suspended; only for its owner. PROVIDER_ECONOMIC_QUOTA is lifted by rotating the key or with Probar; REPEATED_FAILURES ends by itself at suspended_until or with Probar'}
+        suspended_at: {type: string, format: date-time, nullable: true, description: 'Only for its owner'}
+        suspended_until: {type: string, format: date-time, nullable: true, description: 'Only for REPEATED_FAILURES: 3 failures in a row cut the key 10 minutes, doubling up to 60; a success restarts the count'}
         model:
           type: object
           description: Only for its owner
@@ -9093,7 +9173,7 @@ components:
               human_score: {type: number}
               model_score: {type: number}
               absolute_error: {type: number}
-              threshold: {type: number}
+              threshold: {type: number, description: "Límite de PAR-14 vigente para el error de una dimensión. No se guarda por corrida: se muestra el que rige al consultar, así que una corrida anterior a un cambio de PAR-14 puede traer un límite distinto del que la decidió."}
     CalibrationVerificationPolicyResponse:
       type: object
       required: [course_cohort_id, enabled, interval_seconds, updated_at]

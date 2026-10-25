@@ -123,10 +123,9 @@ public class AuthoringChangeSetProducer {
             AI_DISABLED, "This course does not use AI.", false, disabled);
       }
     }
-    if (budget.exhausted(request.courseCohortId())) {
-      throw new AuthoringFailureException(
-          BUDGET_EXHAUSTED, "The course AI budget is exhausted", false);
-    }
+    // La bolsa del curso es de las keys de la plataforma: con ella agotada solo
+    // sirve la key personal del docente, sin caer a la del sistema.
+    boolean exhausted = budget.exhausted(request.courseCohortId());
     ModelInvocationResult result;
     try {
       result =
@@ -134,13 +133,21 @@ public class AuthoringChangeSetProducer {
               new AiCallAttribution(
                   AiCallDomain.AUTHORING, request.courseCohortId(), request.requestedBy()),
               () ->
-                  models.invoke(
-                      ModelFunction.AUTHORING,
-                      SYSTEM_PROMPT,
-                      userPrompt(request),
-                      timeout));
+                  exhausted
+                      ? models.invokeWithPersonalKeyOnly(
+                              ModelFunction.AUTHORING, SYSTEM_PROMPT, userPrompt(request), timeout)
+                          .orElse(null)
+                      : models.invoke(
+                          ModelFunction.AUTHORING,
+                          SYSTEM_PROMPT,
+                          userPrompt(request),
+                          timeout));
     } catch (RuntimeException failure) {
       throw classify(failure);
+    }
+    if (result == null) {
+      throw new AuthoringFailureException(
+          BUDGET_EXHAUSTED, "The course AI budget is exhausted", false);
     }
     AuthoringChangeSet changeSet;
     try {

@@ -99,6 +99,8 @@ services:
       # como practical-challenge-service (su tpi-integration.yml), y es el X-Service-Id que manda el Gateway:
       # con otro valor el tutor responde 401 a todas sus llamadas.
       LLM_TUTOR_TRUSTEDSERVICE: "${LLM_TUTOR_TRUSTEDSERVICE:-practical-challenge-service}"
+      # HU 11990: alcance del tutor por unidad; apagado hasta que Cursos y Desafío práctico envíen los datos.
+      LLM_RAG_UNITSCOPE_ENABLED: "${LLM_RAG_UNITSCOPE_ENABLED:-false}"
       # US #4423/#4424: X-Service-Id que pueden leer y apelar notas (llm.evaluation.read|appeal.trusted-service).
       # Desafíos se registra como practical-challenge-service; el default del servicio es practice-service y con él
       # el Gateway no pasa: las dos rutas responden 401/403. Los scopes llm.evaluation.read y llm.evaluation.appeal
@@ -178,6 +180,8 @@ services:
       LLM_CALIBRATION_STATUS_TRUSTED_SERVICE: "${LLM_CALIBRATION_STATUS_TRUSTED_SERVICE:-course-service}"
       LLM_CALIBRATION_STATUS_REQUIRED_SCOPE: "${LLM_CALIBRATION_STATUS_REQUIRED_SCOPE:-llm.calibration.read}"
       LLM_REQUIRED_RESOURCES_TRUSTED_SERVICE: "${LLM_REQUIRED_RESOURCES_TRUSTED_SERVICE:-course-service}"
+      # Demora máxima para ver un cambio de ai_enabled en Cursos (no hay evento de cambio).
+      LLM_COURSES_AI_ENABLED_CACHE_TTL_SECONDS: "${LLM_COURSES_AI_ENABLED_CACHE_TTL_SECONDS:-10}"
       # Ventana corta para ver el pedido de IA recién registrado por Cursos.
       LLM_COURSES_CALIBRATION_PERMISSION_CACHE_TTL_SECONDS: "${LLM_COURSES_CALIBRATION_PERMISSION_CACHE_TTL_SECONDS:-3}"
       # course-service vía Gateway. El token estático es opcional: vacío, el servicio pide uno renovable

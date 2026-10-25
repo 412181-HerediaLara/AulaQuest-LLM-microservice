@@ -1,0 +1,65 @@
+package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
+
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialPlacement;
+import com.fasterxml.jackson.databind.JsonNode;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Lector de ubicación de material desde payloads JSON.
+ */
+final class MaterialPlacementReader {
+
+  /** Logger de esta clase. */
+  private static final Logger LOG =
+      LoggerFactory.getLogger(MaterialPlacementReader.class);
+
+  private MaterialPlacementReader() { }
+
+  /**
+   * Lee la ubicación de unidad desde un payload.
+   * @param payload nodo JSON raiz
+   * @return ubicación de material resuelta
+   */
+  static MaterialPlacement read(JsonNode payload) {
+    return MaterialPlacement.ofNullable(
+        uuidOrNull(payload, "course_section_id"),
+        uuidOrNull(payload, "unit_section_id"),
+        unitOrderOrNull(payload));
+  }
+
+  private static UUID uuidOrNull(JsonNode payload, String field) {
+    if (payload == null) {
+      return null;
+    }
+    JsonNode node = payload.get(field);
+    if (node == null || node.isNull()) {
+      return null;
+    }
+    try {
+      return UUID.fromString(node.asText());
+    } catch (IllegalArgumentException notUuid) {
+      LOG.debug("Campo {} no es un UUID válido", field);
+      return null;
+    }
+  }
+
+  private static Integer unitOrderOrNull(JsonNode payload) {
+    if (payload == null) {
+      return null;
+    }
+    JsonNode node = payload.get("unit_order");
+    if (node == null || node.isNull()) {
+      return null;
+    }
+    if (node.isIntegralNumber() && node.canConvertToInt()) {
+      int value = node.intValue();
+      if (value >= 0) {
+        return value;
+      }
+    }
+    LOG.debug("Campo unit_order no es un entero >= 0 válido");
+    return null;
+  }
+}

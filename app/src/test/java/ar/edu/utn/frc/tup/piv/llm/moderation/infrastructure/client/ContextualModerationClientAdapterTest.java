@@ -62,6 +62,16 @@ class ContextualModerationClientAdapterTest {
     }
   }
 
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(strings = {
+      "{}", "{\"results\":[]}", "{\"results\":[null]}", "{\"results\":[{}]}",
+      "{\"results\":[{\"flagged\":false,\"category_scores\":{\"hate\":-1}}]}"})
+  void invalidProviderEvidenceNeverApproves(String response) {
+    wireMockServer.stubFor(post(urlEqualTo("/v1/moderations"))
+        .willReturn(aResponse().withHeader("Content-Type", "application/json").withBody(response)));
+    assertThatThrownBy(() -> adapter.classify("candidate")).isInstanceOf(IllegalStateException.class);
+  }
+
   @Test
   void classifyCleanTextReturnsAllowWithin200Ms() {
     String jsonResponse =

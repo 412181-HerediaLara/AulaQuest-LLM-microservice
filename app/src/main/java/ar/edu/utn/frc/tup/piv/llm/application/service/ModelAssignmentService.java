@@ -159,7 +159,7 @@ public class ModelAssignmentService {
    * @param ids principal y respaldos, en orden */
   private void checkClassifiers(ModelFunction function, List<UUID> ids) {
     if (function != ModelFunction.SOCIAL_MODERATION) {
-      if (ids.stream().anyMatch(id -> classifierKind(id).isPresent())) {
+      if (ids.stream().anyMatch(id -> classifierKind(id).filter(k -> k != ModerationClassifierKind.JEV).isPresent())) {
         throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_KIND_MISMATCH,
             "Un clasificador de moderación solo sirve para la moderación social",
             Map.of(FUNCTION, function.name(), EXPECTED_KIND, "chat"));
@@ -236,9 +236,13 @@ public class ModelAssignmentService {
   }
 
   // Misma regla que la asignación por curso (DeploymentKindRule).
-  private static void checkKinds(ModelFunction function,
+  private void checkKinds(ModelFunction function,
       List<ModelAssignmentCandidatePort.AdminDeployment> deployments) {
-    deployments.forEach(deployment -> DeploymentKindRule.check(function, deployment.kind()));
+    for (var deployment : deployments) {
+      var live = chains.readLive(deployment.id());
+      String modelId = live == null ? null : live.modelId();
+      DeploymentKindRule.check(function, deployment.kind(), modelId);
+    }
   }
 
   // ADR-027: la key de un curso no puede terminar usándose en toda la plataforma.

@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver.EffectiveDimension;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.JustificationLeakGuard;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.TruncatedModelResponseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -49,6 +50,9 @@ final class EvaluatorOutputGuard {
     if (cause instanceof JustificationLeak leak) {
       return " [dimension='" + leak.dimension() + "', overlap=" + leak.overlap()
           + " caracteres seguidos]";
+    }
+    if (cause instanceof TruncatedModelResponseException) {
+      return " [respuesta truncada por el tope de salida]";
     }
     return "";
   }

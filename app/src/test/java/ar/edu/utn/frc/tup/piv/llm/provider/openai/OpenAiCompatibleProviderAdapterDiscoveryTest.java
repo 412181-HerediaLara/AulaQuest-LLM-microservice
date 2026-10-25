@@ -105,7 +105,7 @@ class OpenAiCompatibleProviderAdapterDiscoveryTest {
 
     assertThat(adapter.discoverModels(credentialFor("https://openrouter.ai/api/v1")))
         .extracting(ModelDescriptor::modelId)
-        .containsExactly("openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b");
+        .containsExactly("openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b", "typesafe/jev-1.13");
   }
 
   @ParameterizedTest
@@ -144,6 +144,7 @@ class OpenAiCompatibleProviderAdapterDiscoveryTest {
         data.addObject().put("id", "openai/gpt-oss-120b").put("context_length", 32_768));
 
     assertThat(adapter.discoverModels(credentialFor("https://openrouter.ai/api/v1")))
+        .filteredOn(model -> "openai/gpt-oss-120b".equals(model.modelId()))
         .singleElement()
         .satisfies(model -> assertThat(model.metadata())
             .containsEntry("context_window_tokens", 32_768L));
@@ -179,7 +180,9 @@ class OpenAiCompatibleProviderAdapterDiscoveryTest {
   void aFixedListThatMatchesNothingIsLogged(CapturedOutput output) {
     var adapter = catalog("openai/gpt-oss-120b-renamed", "z-ai/glm-4.5");
 
-    assertThat(adapter.discoverModels(credentialFor("https://openrouter.ai/api/v1"))).isEmpty();
+    assertThat(adapter.discoverModels(credentialFor("https://openrouter.ai/api/v1")))
+        .extracting(ModelDescriptor::modelId)
+        .containsExactly("typesafe/jev-1.13");
     assertThat(output).contains("Descubrimiento sin modelos en openrouter.ai: publica 2 de chat");
     assertThat(output).doesNotContain("synthetic-key");
   }

@@ -11,7 +11,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.StudentBudgetRejected;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationRepository;
 import java.time.Duration;
 import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -99,12 +98,7 @@ final class RagChatInvocation {
         CatalogCodes.LLM_CONVERSATION_NOT_FOUND,
         "Conversación no encontrada",
         Map.of("conversationId", request.conversacionId().toString())));
-    if (!request.courseCohortId().equals(conversation.courseCohortId())
-        || !Objects.equals(request.learnerId(), conversation.learnerId())) {
-      throw new CodedException(
-          CatalogCodes.LLM_CONVERSATION_COURSE_MISMATCH,
-          "La conversación no pertenece al alumno y cohorte",
-          Map.of("courseId", request.courseCohortId().toString()));
-    }
+    // Una sola regla de propiedad para el chat, compartida con la resolución.
+    RagChatConversations.requireOwnership(conversation, request);
   }
 }

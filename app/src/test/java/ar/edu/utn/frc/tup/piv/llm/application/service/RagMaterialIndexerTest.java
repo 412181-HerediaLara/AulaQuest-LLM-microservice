@@ -61,6 +61,21 @@ class RagMaterialIndexerTest {
           transactionManager,
           8000L);
 
+  @org.junit.jupiter.api.BeforeEach
+  void ownsClaimByDefault() {
+    when(jobs.lockClaim(any())).thenReturn(true);
+  }
+
+  @Test
+  void staleClaimCannotReuseAnActiveVersion() {
+    var job = job(SourceType.LINK, "https://example.com", 1);
+    when(jobs.lockClaim(job)).thenReturn(false);
+    assertThatThrownBy(() -> indexer.ingestText(job, List.of(new ExtractedPage(1, "texto"))))
+        .isInstanceOf(RagMaterialIndexer.MaterialRemovedException.class);
+    verify(documents, never()).linkMaterial(any(), any(), any(), org.mockito.ArgumentMatchers.anyBoolean(), any());
+    verify(embeddings, never()).embedBatch(anyList(), any());
+  }
+
   private RagIngestionJob job(SourceType sourceType, String url, int version) {
     return new RagIngestionJob(
         new RagIngestionJob.Identity(UUID.randomUUID(), UUID.randomUUID()),
@@ -121,10 +136,8 @@ class RagMaterialIndexerTest {
   }
 
   @Test
-  void reusingIdenticalContentUpdatesTheMaterialsUnitAndTopic() {
-    // Híbrido A+C: el hash evita re-vectorizar, pero la unidad/tema de la nueva
-    // subida quedan en el enlace del material, no en el archivo canónico si está
-    // compartido.
+  void reusingIdenticalContentDoesNotWriteUnitOrTopic() {
+    // Contrato 1.6.0: unit y topic quedaron deprecated y no se aplican al RAG.
     RagIngestionJob job = jobWithMetadata("Pradera.pdf", "Unidad I", "Pradera");
     byte[] bytes = "%PDF-1.7 mismo contenido".getBytes(StandardCharsets.UTF_8);
     String hash = sha256(bytes);
@@ -141,7 +154,7 @@ class RagMaterialIndexerTest {
             job.courseCohortId(),
             job.contentId(),
             alreadyIndexed.id(),
-            new MaterialMetadata("Pradera.pdf", "Unidad I", "Pradera"));
+            new MaterialMetadata("Pradera.pdf", null, null));
     verify(embeddings, never()).embedBatch(anyList(), any());
   }
 
@@ -162,7 +175,7 @@ class RagMaterialIndexerTest {
             null,
             unit,
             topic,
-            null),
+            null, null, null, null, null),
         new RagIngestionJob.Progress(RagJobState.RUNNING, 1, null, null));
   }
 
@@ -311,7 +324,7 @@ class RagMaterialIndexerTest {
         new RagIngestionJob.Identity(UUID.randomUUID(), UUID.randomUUID()),
         new RagIngestionJob.Source(
             "cnt-img", SourceType.FILE, "http://example.com/f.png", null, 1, null,
-            null, null, "image/png", "f.png", 4L, null, null, null),
+            null, null, "image/png", "f.png", 4L, null, null, null, null, null, null, null),
         new RagIngestionJob.Progress(RagJobState.RUNNING, 1, null, null));
   }
 
@@ -353,7 +366,7 @@ class RagMaterialIndexerTest {
         new RagIngestionJob.Source(
             "cnt-1", SourceType.FILE, "https://storage/obj?sig=1", null, 1, null,
             "course-materials/cohorts/x/" + fileName, "a".repeat(64), mediaType, fileName, 10L,
-            null, null, null),
+            null, null, null, null, null, null, null),
         new RagIngestionJob.Progress(RagJobState.RUNNING, 1, null, null));
   }
 
@@ -406,7 +419,7 @@ class RagMaterialIndexerTest {
         new RagIngestionJob.Identity(UUID.randomUUID(), UUID.randomUUID()),
         new RagIngestionJob.Source(
             "cnt-1", SourceType.FILE, url, null, 1, null, "course-materials/cohorts/x/f.pdf",
-            "a".repeat(64), "application/pdf", fileName, 2048L, null, null, null),
+            "a".repeat(64), "application/pdf", fileName, 2048L, null, null, null, null, null, null, null),
         new RagIngestionJob.Progress(RagJobState.RUNNING, 1, null, null));
   }
 

@@ -1,15 +1,13 @@
 package ar.edu.utn.frc.tup.piv.llm.infrastructure.rag;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlExtractionException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlNestingTooDeepException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.OutboundUrlGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.UrlExtractionPort;
 import java.io.IOException;
-import java.util.List;
-import java.util.stream.Collectors;
 import org.jsoup.Connection;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
-import org.jsoup.nodes.Element;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -29,13 +27,6 @@ public class HtmlExtractionAdapter implements UrlExtractionPort {
 
   /** Header con la location del siguiente salto. */
   private static final String LOCATION_HEADER = "Location";
-
-  /** Selectores de ruido que se eliminan antes de extraer texto (CA1). */
-  private static final String NOISE_SELECTOR =
-      "nav, footer, aside, header, script, style, noscript, form, .ads, .advertisement, .menu";
-
-  /** Etiquetas semánticas de las que se toma el texto principal. */
-  private static final String CONTENT_SELECTOR = "h1, h2, h3, p, li";
 
   /** User-Agent usado en la petición externa. */
   private static final String USER_AGENT = "llm-service-rag/1.0";
@@ -78,10 +69,12 @@ public class HtmlExtractionAdapter implements UrlExtractionPort {
   @Override
   public String extractMainText(String url) {
     Document document = fetch(url);
-    document.select(NOISE_SELECTOR).remove();
-
-    Element container = selectContainer(document);
-    String text = extractText(container);
+    String text;
+    try {
+      text = HtmlTextExtractor.mainText(document);
+    } catch (HtmlNestingTooDeepException tooDeep) {
+      throw new HtmlExtractionException(url, HTTP_BAD_REQUEST, tooDeep);
+    }
     if (text.isBlank()) {
       throw new HtmlExtractionException(url, HTTP_OK, new IllegalStateException("Sin texto"));
     }
@@ -167,50 +160,4 @@ public class HtmlExtractionAdapter implements UrlExtractionPort {
     }
   }
 
-  /** Prefiere el contenedor semántico más específico disponible (CA1).
-   * @param document DOM ya limpio de ruido
-   * @return el contenedor del que extraer texto */
-  private Element selectContainer(Document document) {
-    Element article = document.selectFirst("article");
-    if (article != null) {
-      return article;
-    }
-    Element main = document.selectFirst("main");
-    if (main != null) {
-      return main;
-    }
-    return document.body();
-  }
-
-  /** Extrae el texto de las etiquetas semánticas del contenedor, o el texto
-   * completo si no hay ninguna.
-   * @param container contenedor del que extraer
-   * @return texto limpio, una línea por etiqueta */
-  private String extractText(Element container) {
-    if (container == null) {
-      return "";
-    }
-    List<Element> blocks = container.select(CONTENT_SELECTOR);
-    String raw =
-        blocks.isEmpty()
-            ? container.text()
-            : blocks.stream().map(Element::text).collect(Collectors.joining("\n\n"));
-    return cleanText(raw);
-  }
-
-  /** Normaliza el texto extraído para el chunker.
-   * @param text texto crudo
-   * @return texto sin espacios repetidos ni líneas vacías de más */
-  private String cleanText(String text) {
-    if (text == null) {
-      return "";
-    }
-    return text.replace("\r\n", "\n")
-        .replace("\r", "\n")
-        .replaceAll("[\\t\\x0B\\f]+", " ")
-        .replaceAll(" +", " ")
-        .replaceAll("\n{3,}", "\n\n")
-        .replaceAll(" *\\n *", "\n")
-        .trim();
-  }
 }

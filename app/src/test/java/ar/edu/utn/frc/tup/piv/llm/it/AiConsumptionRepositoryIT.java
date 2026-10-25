@@ -108,11 +108,11 @@ class AiConsumptionRepositoryIT extends AbstractIntegrationIT {
           + " values (?,?,?,?,'ADMIN_POOL',?,?,?)", UUID.fromString(allocation[0]), course, student,
           new BigDecimal(allocation[1]), UUID.randomUUID(), student, at);
     }
-    var report = consumption.users(new ar.edu.utn.frc.tup.piv.llm.domain.consumption.UserQuery(
+    var report = consumption.userCandidates(new ar.edu.utn.frc.tup.piv.llm.domain.consumption.UserQuery(
         ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionRole.STUDENT, course, true, 0, 100));
-    assertThat(report.items()).hasSize(1);
-    assertThat(report.items().getFirst().allocatedUsd()).isEqualByComparingTo("9");
-    assertThat(report.items().getFirst().calls()).isZero();
+    assertThat(report).hasSize(1);
+    assertThat(report.getFirst().allocatedUsd()).isEqualByComparingTo("9");
+    assertThat(report.getFirst().calls()).isZero();
   }
 
   @Test
@@ -124,9 +124,9 @@ class AiConsumptionRepositoryIT extends AbstractIntegrationIT {
           + " values (clock_timestamp(),'TUTOR','synthetic','model','tutor',?,?,7,null,null,1,'UNKNOWN',1)",
           COURSE_AI, student);
     }
-    var result = consumption.users(new ar.edu.utn.frc.tup.piv.llm.domain.consumption.UserQuery(
+    var result = consumption.userCandidates(new ar.edu.utn.frc.tup.piv.llm.domain.consumption.UserQuery(
         ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionRole.STUDENT, COURSE_AI, true, 0, 100));
-    var user = result.items().stream().filter(item -> item.userId().equals(student)).findFirst().orElseThrow();
+    var user = result.stream().filter(item -> item.userId().equals(student)).findFirst().orElseThrow();
     assertThat(user.tokens()).isEqualTo(14);
     assertThat(user.calls()).isEqualTo(2);
     assertThat(user.consumedUsd()).isZero();

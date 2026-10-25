@@ -67,6 +67,17 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void retirementWithoutMaterialIsPersistentAndIdempotentWithoutBlockingRepublication() {
+    String material = UUID.randomUUID().toString();
+    repository.recordRetirement(cohort, material, 1);
+    repository.recordRetirement(cohort, material, 1);
+    assertThat(jdbc.queryForObject("select count(*) from llm.rag_material_retirements"
+        + " where course_cohort_id = ? and content_id = ?", Integer.class, cohort, material)).isEqualTo(1);
+    assertThat(enqueued(cohort, material, 1)).isPresent();
+    jdbc.update("delete from llm.rag_material_retirements where course_cohort_id = ?", cohort);
+  }
+
+  @Test
   void reclaimedGenerationFencesOldIndexingHeartbeatAndFinalization() {
     RagIngestionJob queued = enqueued();
     RagIngestionJob old = repository.claimNextQueued().orElseThrow();
@@ -331,7 +342,7 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
                 2048L,
                 unit,
                 topic,
-                null))
+                null, null, null, null, null))
         .orElseThrow();
   }
 
@@ -357,7 +368,7 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
                     2048L,
                     null,
                     null,
-                    null))
+                    null, null, null, null, null))
             .orElseThrow();
 
     assertThat(repository.findById(job.id()).orElseThrow().source().mediaType())

@@ -3,15 +3,21 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CredentialEconomicAvailabilityPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort.Activation;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAvailabilityPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.CredentialEconomicAvailability;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.DecisionModels;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.RecommendedModels;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
@@ -21,6 +27,8 @@ import org.springframework.stereotype.Service;
  * key: a los otros docentes solo se les dice de quién es el tutor. */
 @Service
 public class PersonalKeyActivationService {
+  /** Param con la función de la key. */
+  private static final String FUNCTION = "function";
   /** Param con el modelo que originó la falla. */
   private static final String DEPLOYMENT_ID = "deploymentId";
   /** Tipo de modelo que no responde texto. */
@@ -38,6 +46,10 @@ public class PersonalKeyActivationService {
   private final ProviderAvailabilityPort providers;
   /** Reloj de la ventana de fallas. */
   private final Clock clock;
+  /** Suspensión de las keys por saldo agotado o fallas seguidas, o {@code null}. */
+  private CredentialEconomicAvailability availability;
+  /** Mismo modelo que el evaluador activo del curso, o {@code null}. */
+  private EvaluatorModelEquivalence equivalence;
 
   /** @param activationsParam activaciones por curso
    * @param modelsParam modelos con su key
@@ -51,17 +63,44 @@ public class PersonalKeyActivationService {
     this.clock = clockParam;
   }
 
-  /** @param course curso
-   * @param viewer docente que mira
-   * @return su activación del generador y la del tutor del curso */
-  public List<Entry> view(UUID course, UUID viewer) {
-    var generator = viewer == null ? java.util.Optional.<Activation>empty() : activations.generator(course, viewer);
-    return java.util.stream.Stream.of(generator, activations.tutor(course))
-        .flatMap(java.util.Optional::stream).map(activation -> entry(activation, viewer)).toList();
+  /** @param equivalenceParam regla de "mismo modelo" de los evaluadores */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setEquivalence(EvaluatorModelEquivalence equivalenceParam) {
+    this.equivalence = equivalenceParam;
+  }
+
+  /** @param availabilityParam suspensión de las keys personales */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setAvailability(CredentialEconomicAvailability availabilityParam) {
+    this.availability = availabilityParam;
   }
 
   /** @param course curso
-   * @param use generador o tutor
+   * @param viewer docente que mira
+   * @return su activación del generador y las de los demás usos del curso, en
+   *     el orden de {@link PersonalKeyUse} */
+  public List<Entry> view(UUID course, UUID viewer) {
+    var visible = activations.findAll(course).stream()
+        .filter(activation -> activation.use().sharedByCourse()
+            || viewer != null && viewer.equals(activation.owner()))
+        .sorted(Comparator.comparingInt(activation -> activation.use().ordinal()))
+        .toList();
+    Instant since = clock.instant().minus(FAILURE_WINDOW);
+    var failures = lastFailures(course, viewer, visible, since);
+    return visible.stream().map(activation -> entry(activation, viewer, failures.get(
+        activation.model().credentialId()))).toList();
+  }
+
+  // Una sola consulta para las fallas de lo que ve el docente, en vez de una
+  // por activación.
+  private Map<UUID, Instant> lastFailures(UUID course, UUID viewer, List<Activation> visible, Instant since) {
+    List<UUID> mine = visible.stream().filter(activation -> activation.owner().equals(viewer))
+        .map(activation -> activation.model().credentialId()).distinct().toList();
+    return mine.isEmpty() ? Map.of() : activations.lastFailures(course, mine, since);
+  }
+
+  /** @param course curso
+   * @param use función de la key personal
    * @param deploymentId modelo de una de las keys personales del docente
    * @param actor docente
    * @return la activación como queda; 422 si el modelo no es de chat de una
@@ -78,19 +117,34 @@ public class PersonalKeyActivationService {
       throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_DISABLED, "El modelo no está habilitado",
           Map.of(DEPLOYMENT_ID, deploymentId));
     }
-    if (EMBEDDING.equals(candidate.kind()) || MODERATION.equals(candidate.kind())) {
-      throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_KIND_MISMATCH,
-          "Esta función necesita un modelo de chat", Map.of("function", use.name(), "expectedKind", "chat"));
+    if (DecisionModels.isDecision(candidate.modelId())) {
+      if (use != PersonalKeyUse.MODERATOR) {
+        throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_KIND_MISMATCH,
+            "La key personal solo admite Jev en el clasificador del tutor",
+            Map.of(FUNCTION, use.name(), "expectedKind", "chat"));
+      }
+    } else {
+      if (EMBEDDING.equals(candidate.kind()) || MODERATION.equals(candidate.kind())
+          || DecisionModels.KIND.equals(candidate.kind())) {
+        throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_KIND_MISMATCH,
+            "Esta función necesita un modelo de chat", Map.of(FUNCTION, use.name(), "expectedKind", "chat"));
+      }
+      if (use == PersonalKeyUse.EVALUATOR) {
+        requireCalibratedModel(course, deploymentId, use);
+      } else if (!RecommendedModels.admits(candidate.modelId(), use.function())) {
+        throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_KIND_MISMATCH,
+            "Para esta función la key personal solo admite los modelos recomendados",
+            Map.of(FUNCTION, use.name(), "recommended", RecommendedModels.recommendedFor(use.function())));
+      }
     }
     activations.put(actor, course, use, deploymentId);
-    var saved = use == PersonalKeyUse.GENERATOR ? activations.generator(course, actor) : activations.tutor(course);
-    return saved.map(activation -> entry(activation, actor))
+    return activations.find(course, use, actor).map(activation -> entry(activation, actor))
         .orElseThrow(() -> new IllegalStateException("La activación no quedó guardada"));
   }
 
   /** @param course curso
-   * @param use generador o tutor; el tutor lo saca cualquier docente con
-   *     escritura en el curso
+   * @param use función de la key personal; un uso por curso (el tutor...)
+   *     lo saca cualquier docente con escritura en el curso
    * @param actor docente
    * @return si había una activación */
   public boolean deactivate(UUID course, PersonalKeyUse use, UUID actor) {
@@ -99,20 +153,67 @@ public class PersonalKeyActivationService {
 
   private Entry entry(Activation activation, UUID viewer) {
     boolean mine = activation.owner().equals(viewer);
-    var model = activation.model();
-    Instant lastFailure = mine ? activations.lastFailure(activation.course(), model.credentialId(),
-        clock.instant().minus(FAILURE_WINDOW)).orElse(null) : null;
-    return new Entry(activation.use(), activation.owner(), mine, activation.usable() ? "ACTIVE" : "UNAVAILABLE",
-        mine ? new KeyModel(model.deployment().id(), model.deployment().modelId(), model.credentialId(),
-            model.credentialName()) : null,
-        lastFailure, activation.updatedAt());
+    Instant lastFailure = mine ? activations.lastFailure(activation.course(),
+        activation.model().credentialId(), clock.instant().minus(FAILURE_WINDOW)).orElse(null) : null;
+    return entry(activation, viewer, lastFailure);
   }
 
+  private Entry entry(Activation activation, UUID viewer, Instant lastFailure) {
+    boolean mine = activation.owner().equals(viewer);
+    var model = activation.model();
+    var suspension = activation.usable() && availability != null
+        ? availability.suspensionOf(model.credentialId()).orElse(null) : null;
+    String status = !activation.usable() ? "UNAVAILABLE" : suspension != null ? "SUSPENDED" : "ACTIVE";
+    return new Entry(activation.use(), activation.owner(), mine, status,
+        mine ? new KeyModel(model.deployment().id(), model.deployment().modelId(), model.credentialId(),
+            model.credentialName()) : null,
+        mine ? lastFailure : null, activation.updatedAt(), mine && suspension != null ? suspension : null);
+  }
+
+  /** La key y el modelo con los que "Probar" reabre una key. Solo el dueño.
+   * @param course curso
+   * @param use función de la key personal
+   * @param actor docente
+   * @return la key y el modelo de su activación
+   * @throws CodedException si no tiene esa key activada en el curso */
+  public ProbeTarget probeTarget(UUID course, PersonalKeyUse use, UUID actor) {
+    var activation = activations.find(course, use, actor).filter(Activation::usable)
+        .filter(found -> actor.equals(found.owner()))
+        .orElseThrow(() -> new CodedException(CatalogCodes.LLM_DEPLOYMENT_NOT_FOUND,
+            "No tenés una key tuya activada para esta función en el curso", Map.of("function", use.name())));
+    return new ProbeTarget(activation.model().credentialId(), activation.model().deployment().modelId());
+  }
+
+  // Los evaluadores solo admiten el modelo que ya calibró la administración.
+  private void requireCalibratedModel(UUID course, UUID deploymentId, PersonalKeyUse use) {
+    if (equivalence == null || !equivalence.sameAsActive(course, deploymentId)) {
+      throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_KIND_MISMATCH,
+          "El evaluador solo admite el mismo modelo que ya calibró la administración para el curso",
+          Map.of(FUNCTION, use.name(), "recommended",
+              equivalence == null ? List.of() : equivalence.activeModelId(course).stream().toList()));
+    }
+  }
+
+  /** @param course curso
+   * @param use función de la key personal
+   * @param actor docente
+   * @return su activación como queda, con el estado actual; vacío si dejó de
+   *     existir mientras se la probaba */
+  public Optional<Entry> entryOf(UUID course, PersonalKeyUse use, UUID actor) {
+    return activations.find(course, use, actor).map(found -> entry(found, actor));
+  }
+
+  /** @param credentialId key personal
+   * @param modelId modelo con el que se la prueba */
+  public record ProbeTarget(UUID credentialId, String modelId) { }
+
   // Una activación vista por un docente: status UNAVAILABLE si su key o su
-  // modelo ya no se pueden usar; el modelo y la última falla (24 h), solo para
-  // su dueño.
+  // modelo ya no se pueden usar, SUSPENDED si la plataforma la cortó (saldo
+  // agotado o fallas seguidas); el modelo, la última falla (24 h) y el motivo
+  // de la suspensión, solo para su dueño.
   public record Entry(PersonalKeyUse use, UUID owner, boolean mine, String status, KeyModel model,
-      Instant lastFailureAt, Instant updatedAt) { }
+      Instant lastFailureAt, Instant updatedAt,
+      CredentialEconomicAvailabilityPort.Suspension suspension) { }
 
   /** @param deploymentId modelo
    * @param modelId id del modelo en el proveedor

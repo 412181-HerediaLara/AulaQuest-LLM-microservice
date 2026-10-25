@@ -90,14 +90,16 @@ public class PgVectorStoreAdapter implements VectorStorePort {
             modelKey(embedding),
             pageTypeOrNull(chunk.pageType()),
             chunk.imageRef(),
-            chunk.sectionTitle()
+            chunk.sectionTitle(),
+            chunk.sourcePath(),
+            chunk.sourceRevision()
           });
     }
     jdbc.batchUpdate(
         "insert into llm.rag_chunks (id, document_id, document_name, page_number, chunk_index,"
             + " content, embedding, instruction_suspect, embedding_model, page_type, image_ref,"
-            + " section_title)"
-            + " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            + " section_title, source_path, source_revision)"
+            + " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         batchArgs);
   }
 
@@ -108,8 +110,9 @@ public class PgVectorStoreAdapter implements VectorStorePort {
   public void addChunk(DocumentChunk chunk, EmbeddingResult embedding) {
     jdbc.update(
         "insert into llm.rag_chunks (id, document_id, document_name, page_number, chunk_index,"
-            + " content, embedding, embedding_model, page_type, image_ref, section_title) values"
-            + " (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            + " content, embedding, embedding_model, page_type, image_ref, section_title,"
+            + " source_path, source_revision) values"
+            + " (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         chunk.id(),
         chunk.documentId(),
         chunk.documentName(),
@@ -120,7 +123,9 @@ public class PgVectorStoreAdapter implements VectorStorePort {
         modelKey(embedding),
         pageTypeOrNull(chunk.pageType()),
         chunk.imageRef(),
-        chunk.sectionTitle());
+        chunk.sectionTitle(),
+        chunk.sourcePath(),
+        chunk.sourceRevision());
   }
 
   /** Normaliza el tipo de página del fragmento: una cadena vacía se persiste
@@ -140,7 +145,7 @@ public class PgVectorStoreAdapter implements VectorStorePort {
   @Override
   public List<DocumentChunk> searchTopK(
       UUID courseCohortId, List<UUID> documentIds, float[] queryVector, int topK) {
-    return search(courseCohortId, documentIds, queryVector, topK, false);
+    return search(courseCohortId, documentIds, queryVector, topK, false, null);
   }
 
   /** Excluye los marcados (#3960) en la consulta, antes del LIMIT.
@@ -152,7 +157,25 @@ public class PgVectorStoreAdapter implements VectorStorePort {
   @Override
   public List<DocumentChunk> searchTopKExcludingSuspects(
       UUID courseCohortId, List<UUID> documentIds, float[] queryVector, int topK) {
-    return search(courseCohortId, documentIds, queryVector, topK, true);
+    return search(courseCohortId, documentIds, queryVector, topK, true, null);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public List<DocumentChunk> searchTopKUpToUnit(
+      UUID courseCohortId,
+      List<UUID> documentIds,
+      float[] queryVector,
+      int topK,
+      boolean excludeInstructionSuspect,
+      int maxUnitOrder) {
+    return search(
+        courseCohortId,
+        documentIds,
+        queryVector,
+        topK,
+        excludeInstructionSuspect,
+        maxUnitOrder);
   }
 
   private List<DocumentChunk> search(
@@ -160,11 +183,13 @@ public class PgVectorStoreAdapter implements VectorStorePort {
       List<UUID> documentIds,
       float[] queryVector,
       int topK,
-      boolean excludeInstructionSuspect) {
+      boolean excludeInstructionSuspect,
+      Integer maxUnitOrder) {
     if (courseCohortId == null
         || documentIds == null
         || documentIds.isEmpty()
-        || queryVector == null) {
+        || queryVector == null
+        || topK <= 0) {
       return Collections.emptyList();
     }
 
@@ -173,8 +198,11 @@ public class PgVectorStoreAdapter implements VectorStorePort {
     // El operador <=> queda en el esquema `llm` (la extensión se crea allí),
     // fuera del search_path por defecto.
     // El CTE MATERIALIZED acota primero el universo autorizado (cohorte,
-    // documentos pedidos, activos, modelo de embeddings y sospechosos) y recién
-    // después ordena por distancia. Sin MATERIALIZED, el planner puede reescribir
+    // documentos pedidos, activos, modelo de embeddings y sospechosos) y
+    // recién después ordena por distancia. Con maxUnitOrder acota además
+    // por unidad (HU 11990), con una subconsulta sin correlación: los
+    // documentos de unidades posteriores se calculan una vez, no por fragmento.
+    // Sin MATERIALIZED, el planner puede reescribir
     // la consulta y volver a resolver el ORDER BY/LIMIT con el índice HNSW,
     // post-filtrando vecinos globales: con poco material en la cohorte, el top-K
     // podía quedar vacío o incompleto aunque existieran fragmentos válidos. La
@@ -182,22 +210,35 @@ public class PgVectorStoreAdapter implements VectorStorePort {
     String sql =
         "with scoped as materialized (select c.id, d.course_cohort_id, c.document_id,"
             + " c.document_name, c.page_number, c.chunk_index, c.content, c.section_title,"
-            + " c.page_type, c.image_ref, c.embedding from llm.rag_chunks c join"
+            + " c.page_type, c.image_ref, c.source_path, c.source_revision, c.embedding from llm.rag_chunks c join"
             + " llm.rag_documents d on d.id = c.document_id and d.active = true and"
             + " d.course_cohort_id = ? where c.document_id in ("
             + inSql
             + ") and c.embedding is not null "
             + (excludeInstructionSuspect ? "and c.instruction_suspect = false " : "")
+            + (maxUnitOrder != null
+                ? "and c.document_id not in (select m.document_id from llm.rag_material_documents m"
+                    + " left join llm.rag_material_sections s on s.course_cohort_id = m.course_cohort_id"
+                    + " and s.content_id = m.content_id"
+                    + " where m.course_cohort_id = ? and m.active"
+                    + " group by m.document_id"
+                    + " having bool_and(s.unit_order is not null) and min(s.unit_order) > ?) "
+                : "")
             + "and (" + ACTIVE_EMBEDDING_MODEL + " is null or c.embedding_model = "
             + ACTIVE_EMBEDDING_MODEL + ")) "
             + "select id, course_cohort_id, document_id, document_name, page_number,"
-            + " chunk_index, content, section_title, page_type, image_ref, (1 -"
+            + " chunk_index, content, section_title, page_type, image_ref, source_path,"
+            + " source_revision, (1 -"
             + " (embedding OPERATOR(llm.<=>) ?)) as similarity from scoped"
             + " order by embedding OPERATOR(llm.<=>) ? limit ?";
 
     List<Object> params = new ArrayList<>();
     params.add(courseCohortId);
     params.addAll(documentIds);
+    if (maxUnitOrder != null) {
+      params.add(courseCohortId);
+      params.add(maxUnitOrder);
+    }
     params.add(pgQueryVector);
     params.add(pgQueryVector);
     params.add(topK);
@@ -212,7 +253,9 @@ public class PgVectorStoreAdapter implements VectorStorePort {
                     rs.getString("document_name"),
                     rs.getInt("page_number"),
                     rs.getInt("chunk_index"),
-                    rs.getString("section_title")),
+                    rs.getString("section_title"),
+                    rs.getString("source_path"),
+                    rs.getString("source_revision")),
                 new DocumentChunk.Content(
                     rs.getString("content"),
                     rs.getDouble("similarity"),
@@ -232,7 +275,8 @@ public class PgVectorStoreAdapter implements VectorStorePort {
   public List<DocumentChunk> getChunks(UUID documentId) {
     return jdbc.query(
         "select c.id, d.course_cohort_id, c.document_id, c.document_name, c.page_number,"
-            + " c.chunk_index, c.content, c.section_title, c.page_type, c.image_ref from"
+            + " c.chunk_index, c.content, c.section_title, c.page_type, c.image_ref,"
+            + " c.source_path, c.source_revision from"
             + " llm.rag_chunks c join llm.rag_documents d on d.id = c.document_id where c.document_id = ? order by c.chunk_index asc",
         (rs, row) ->
             DocumentChunk.of(
@@ -242,7 +286,9 @@ public class PgVectorStoreAdapter implements VectorStorePort {
                     rs.getString("document_name"),
                     rs.getInt("page_number"),
                     rs.getInt("chunk_index"),
-                    rs.getString("section_title")),
+                    rs.getString("section_title"),
+                    rs.getString("source_path"),
+                    rs.getString("source_revision")),
                 new DocumentChunk.Content(
                     rs.getString("content"),
                     0.0,

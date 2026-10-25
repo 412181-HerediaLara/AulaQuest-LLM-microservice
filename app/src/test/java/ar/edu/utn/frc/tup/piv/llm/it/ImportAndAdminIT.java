@@ -178,21 +178,14 @@ class ImportAndAdminIT extends AbstractIntegrationIT {
 
     mvc.perform(asTeacher(get("/api/llm/courses/" + c + "/eligible-interactions"), c))
         .andExpect(status().isOk());
-    var preview =
-        mvc.perform(
+    mvc.perform(
                 asTeacher(
                     post(
                         "/api/llm/courses/"
                             + c
                             + "/eligible-interactions/e1111111-1111-1111-1111-111111111111/anonymize-preview"),
                     c))
-            .andExpect(status().isOk())
-            .andReturn()
-            .getResponse()
-            .getContentAsString();
-    assertThat(preview)
-        .contains("[REDACTED_EMAIL]")
-        .doesNotContain("l.gomez@alumno.frc.utn.edu.ar");
+            .andExpect(status().isNotFound());
     mvc.perform(
             asTeacher(
                 post(

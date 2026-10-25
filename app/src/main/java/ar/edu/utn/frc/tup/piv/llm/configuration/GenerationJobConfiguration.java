@@ -15,12 +15,14 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.generator.GeneratorPropert
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.ModelBackedProducer;
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.QuestionGenerationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.QuestionJsonReader;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.CoverageFragmentSelector;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DailyQuota;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationRequestValidator;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.RetryPolicy;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.security.SecureRandom;
 import java.util.random.RandomGenerator;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -110,12 +112,17 @@ public class GenerationJobConfiguration {
 
   /** @param material puerto de lectura del material
    * @param validator validador del pedido
-   * @return selección de un fragmento por lugar, con el productor real o demo */
+   * @param coverFilterEnabled si se filtra bajo contenido
+   * @param minInformativeWords mínimo de palabras de contenido
+   * @return selección de un fragmento por lugar */
   @Bean
   @ModelBackedProducer
   FragmentSelectionService fragmentSelectionService(
-      GeneratorMaterialPort material, GenerationRequestValidator validator) {
-    return new FragmentSelectionService(material, validator);
+      GeneratorMaterialPort material, GenerationRequestValidator validator,
+      @Value("${llm.generator.material.cover-filter-enabled:true}") boolean coverFilterEnabled,
+      @Value("${llm.generator.material.min-informative-words:"
+          + CoverageFragmentSelector.DEFAULT_MIN_INFORMATIVE_WORDS + "}") int minInformativeWords) {
+    return new FragmentSelectionService(material, validator, coverFilterEnabled, minInformativeWords);
   }
 
   /** @param selection elección de fragmentos

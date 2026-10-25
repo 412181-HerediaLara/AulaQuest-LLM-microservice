@@ -215,6 +215,21 @@ class ModelAssignmentServiceTest {
             HttpStatus.UNPROCESSABLE_ENTITY, Map.of("deploymentId", personal)));
   }
 
+  // B16: la promoción de la calibración reasigna EVALUATOR con replaceSingle; una key personal no llega.
+  @Test
+  void aTeachersPersonalKeyCannotBecomeTheGlobalEvaluator() {
+    var fixture = fixture();
+    UUID personal = UUID.randomUUID();
+    when(fixture.candidates().lockDeployments(List.of(personal))).thenReturn(List.of(
+        new ModelAssignmentCandidatePort.AdminDeployment(personal, "ENABLED", UUID.randomUUID(), "fake", "ACTIVE",
+            "fake", null, UUID.randomUUID(), "chat")));
+
+    assertThatThrownBy(() -> fixture.service().replaceSingle(ModelFunction.EVALUATOR, personal, actor()))
+        .satisfies(error -> assertCoded(error, "LLM_DEPLOYMENT_FOREIGN_SCOPE",
+            HttpStatus.UNPROCESSABLE_ENTITY, Map.of("deploymentId", personal)));
+    verify(fixture.configs(), times(0)).upsert(ModelFunction.EVALUATOR, personal, actor());
+  }
+
   @Test
   void candidateReplacementRejectsRepeatedDeploymentsBeforeLocking() {
     var fixture = fixture();

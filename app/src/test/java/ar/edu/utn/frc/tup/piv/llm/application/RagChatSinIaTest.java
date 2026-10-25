@@ -15,6 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagChatService;
@@ -29,6 +30,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicyPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.MessageRepository;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -72,6 +76,13 @@ class RagChatSinIaTest {
                     new RagDocument.Identity(documentId, cohort, OffsetDateTime.now()),
                     new RagDocument.Metadata("apunte.pdf", 10, 1, 1, "p"),
                     new RagDocument.Lifecycle(true))));
+    service = serviceFor(RagModality.SIN_IA);
+  }
+
+  /** Construye el servicio con la modalidad forzada indicada y el curso actual.
+   * @param modality modalidad que devuelve el selector
+   * @return el servicio listo para responder */
+  private RagChatService serviceFor(RagModality modality) {
     SupportPolicyPort supportPolicies =
         new SupportPolicyPort() {
           @Override
@@ -79,20 +90,19 @@ class RagChatSinIaTest {
             return policy.get();
           }
         };
-    service =
-        new RagChatService(
-            models,
-            new RagChatService.RagRetrieval(
-                embeddings,
-                vectorStore,
-                documents,
-                supportPolicies,
-                lexicalSearch,
-                () -> RagModality.SIN_IA),
-            new TutorInteractionService.ConversationStore(conversations, messages),
-            new RagQueryGuardrail(),
-            new RagChatService.Bookkeeping(audit, idempotency, new ObjectMapper()),
-            new RagChatService.Timeouts(1000, 1000));
+    return new RagChatService(
+        models,
+        new RagChatService.RagRetrieval(
+            embeddings,
+            vectorStore,
+            documents,
+            supportPolicies,
+            lexicalSearch,
+            () -> modality),
+        new TutorInteractionService.ConversationStore(conversations, messages),
+        new RagQueryGuardrail(),
+        new RagChatService.Bookkeeping(audit, idempotency, new ObjectMapper()),
+        new RagChatService.Timeouts(1000, 1000));
   }
 
   private DocumentChunk chunk(String content, double score) {
@@ -124,9 +134,39 @@ class RagChatSinIaTest {
         .extracting(RagChatService.SourceCitation::textoExtracto)
         .containsExactly("El árbol AVL se balancea con rotaciones.", "Una rotación doble corrige el desbalance.");
     verify(embeddings, never()).embed(anyString(), any());
-    verify(models, never()).invokeWithActor(any(), anyString(), anyString(), any(), any());
+    verify(models, never()).invokeTutorWithActor(anyString(), anyString(), any(), any(), any());
     verify(lexicalSearch).searchTopK(eq(cohort), eq(List.of(documentId)), anyString(), eq(5));
     verify(vectorStore, never()).searchTopK(any(), anyList(), any(), anyInt());
+  }
+
+  @Test
+  void anInProcessEmbeddingFailureDegradesToLexicalInsteadOfFailing() {
+    // Cohorte IN_PROCESS con el camino vectorial habilitado: si onnx cae, la
+    // respuesta sigue siendo 200 con recuperación léxica.
+    service = serviceFor(RagModality.CON_IA);
+    CourseAiGuard guard = mock(CourseAiGuard.class);
+    when(guard.ragAccess(cohort)).thenReturn(CourseAiGuard.RagAccess.IN_PROCESS);
+    service.setCourseAiGuard(guard);
+    when(embeddings.embed(anyString(), any()))
+        .thenThrow(
+            new ProviderException(
+                "PROVIDER_INVOCATION_FAILED",
+                "safe",
+                null,
+                ProviderFailure.of(ProviderFailureCategory.PROVIDER_FAILURE)));
+    when(lexicalSearch.searchTopK(any(), anyList(), anyString(), anyInt()))
+        .thenReturn(
+            List.of(
+                chunk("El árbol AVL se balancea con rotaciones.", 0.80),
+                chunk("Una rotación doble corrige el desbalance.", 0.60)));
+
+    var response = ask("¿cómo se balancea un árbol AVL?");
+
+    assertThat(response.estado()).isEqualTo("OK");
+    assertThat(response.tokensGastados()).isZero();
+    assertThat(response.respuesta()).contains("El árbol AVL se balancea con rotaciones.");
+    verify(embeddings).embed(anyString(), any());
+    verify(models, never()).invokeWithActor(any(), anyString(), anyString(), any(), any());
   }
 
   @Test
@@ -140,6 +180,6 @@ class RagChatSinIaTest {
     assertThat(response.tokensGastados()).isZero();
     assertThat(response.fuentes()).isEmpty();
     verify(embeddings, never()).embed(anyString(), any());
-    verify(models, never()).invokeWithActor(any(), anyString(), anyString(), any(), any());
+    verify(models, never()).invokeTutorWithActor(anyString(), anyString(), any(), any(), any());
   }
 }

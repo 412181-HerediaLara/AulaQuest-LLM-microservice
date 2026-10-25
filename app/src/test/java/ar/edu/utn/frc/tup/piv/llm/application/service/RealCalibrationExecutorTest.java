@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.Par14Thresholds;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -146,7 +147,7 @@ class RealCalibrationExecutorTest {
     CalibrationRunExecutionPort port = runPort(runs);
     return new RealCalibrationExecutor(port, credentialPort(usage), gateway,
         new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(2048),
-            mock(CalibrationEvaluatorSkillsPort.class), budgetFor(UUID.randomUUID())),
+            mock(CalibrationEvaluatorSkillsPort.class), budgetFor(UUID.randomUUID()), new Par14Thresholds()),
         new CalibrationResultPublisher(port, events, new CorrelationFactory()), promotion, guard);
   }
 
@@ -174,7 +175,7 @@ class RealCalibrationExecutorTest {
       GatewayBudgetPort budget) {
     CalibrationRunExecutionPort port = runPort(runs);
     return new RealCalibrationExecutor(port, credentialPort(usage), gateway,
-        new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(2048), skills, budget),
+        new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(2048), skills, budget, new Par14Thresholds()),
         new CalibrationResultPublisher(port, events, new CorrelationFactory()), promotion);
   }
 
@@ -320,13 +321,13 @@ class RealCalibrationExecutorTest {
 
     assertThatThrownBy(() -> new RealCalibrationExecutor(port, credentialPort(usage), null,
         new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(2048),
-            mock(CalibrationEvaluatorSkillsPort.class), mock(GatewayBudgetPort.class)), publisher,
+            mock(CalibrationEvaluatorSkillsPort.class), mock(GatewayBudgetPort.class), new Par14Thresholds()), publisher,
         promotion))
         .isInstanceOf(NullPointerException.class)
         .hasMessage("provider es obligatorio");
     assertThatThrownBy(() -> new RealCalibrationExecutor(port, credentialPort(usage), gateway,
         new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(2048),
-            mock(CalibrationEvaluatorSkillsPort.class), null), publisher, promotion))
+            mock(CalibrationEvaluatorSkillsPort.class), null, new Par14Thresholds()), publisher, promotion))
         .isInstanceOf(NullPointerException.class)
         .hasMessage("budget es obligatorio");
   }
@@ -339,7 +340,7 @@ class RealCalibrationExecutorTest {
     assertThatThrownBy(() -> new RealCalibrationExecutor(port,
         credentialPort(mock(ProviderCredentialRepository.class)), provider(),
         new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(2048),
-            mock(CalibrationEvaluatorSkillsPort.class), mock(GatewayBudgetPort.class)), publisher, null))
+            mock(CalibrationEvaluatorSkillsPort.class), mock(GatewayBudgetPort.class), new Par14Thresholds()), publisher, null))
         .isInstanceOf(NullPointerException.class)
         .hasMessage("promotion es obligatorio");
   }

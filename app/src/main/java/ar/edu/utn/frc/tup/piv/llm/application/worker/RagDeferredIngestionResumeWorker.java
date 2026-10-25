@@ -42,6 +42,9 @@ public class RagDeferredIngestionResumeWorker {
    * su URL prefirmada ya vencieron. */
   private final int maxAgeHours;
 
+  /** Tamaño mínimo de lote que mantiene el avance del cursor. */
+  private static final int MIN_BATCH_SIZE = 1;
+
   /** Última cohorte revisada; {@code null} vuelve a empezar desde la primera.
    * Vive en memoria: con varias réplicas cada una recorre por su cuenta, y
    * reanudar es idempotente. */
@@ -80,7 +83,14 @@ public class RagDeferredIngestionResumeWorker {
       @Value("${llm.rag.staging.max-age-hours:24}") int maxAgeHoursParam) {
     this.jobs = jobsParam;
     this.guard = guardParam;
-    this.batchSize = batchSizeParam;
+    // Un lote de 0 (o negativo) dejaría la página siempre vacía y el avance del
+    // cursor no tiene última cohorte que recordar. El mínimo útil es 1.
+    this.batchSize = Math.max(MIN_BATCH_SIZE, batchSizeParam);
+    if (batchSizeParam < MIN_BATCH_SIZE) {
+      LOG.warn(
+          "Ingesta RAG: llm.rag.deferred-resume.batch-size={} no es válido; se usa 1",
+          batchSizeParam);
+    }
     this.maxAgeHours = maxAgeHoursParam;
   }
 
@@ -91,7 +101,10 @@ public class RagDeferredIngestionResumeWorker {
   @Scheduled(fixedDelayString = "${llm.rag.deferred-resume-delay-ms:60000}")
   public int resumeDeferred() {
     List<UUID> cohorts = jobs.findCohortsWithDeferredAfter(cursor.get(), batchSize);
-    cursor.set(cohorts.size() < batchSize ? null : cohorts.get(cohorts.size() - 1));
+    cursor.set(
+        cohorts.isEmpty() || cohorts.size() < batchSize
+            ? null
+            : cohorts.get(cohorts.size() - 1));
     int totalResumed = 0;
     for (UUID cohortId : cohorts) {
       int expired = jobs.expireDeferred(cohortId, maxAgeHours);

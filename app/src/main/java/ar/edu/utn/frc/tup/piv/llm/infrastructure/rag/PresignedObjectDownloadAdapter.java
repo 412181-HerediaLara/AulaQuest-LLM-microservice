@@ -19,6 +19,10 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -52,6 +56,10 @@ public class PresignedObjectDownloadAdapter implements ObjectDownloadPort {
 
   /** Tamaño del bloque de lectura del cuerpo descargado. */
   private static final int READ_CHUNK_BYTES = 8192;
+
+  /** Planificador compartido de los cortes por tiempo: al cancelar una tarea
+   * la quita de la cola, así una descarga exitosa no deja nada pendiente. */
+  private static final ScheduledThreadPoolExecutor DEADLINES = newDeadlineScheduler();
 
   /** Cliente HTTP hacia el almacenamiento; no sigue redirects. */
   private final HttpClient http;
@@ -121,6 +129,8 @@ public class PresignedObjectDownloadAdapter implements ObjectDownloadPort {
       throw new ObjectDownloadException(
           "No se pudo contactar el almacenamiento", 0, networkFailure);
     }
+    AtomicBoolean timedOut = new AtomicBoolean();
+    ScheduledFuture<?> deadline = armDeadline(response, timedOut);
     try (InputStream body = response.body()) {
       if (response.statusCode() < HTTP_OK_MIN || response.statusCode() >= HTTP_OK_MAX) {
         throw new ObjectDownloadException(
@@ -136,9 +146,44 @@ public class PresignedObjectDownloadAdapter implements ObjectDownloadPort {
       }
       return new DownloadedObject(bytes, HexFormat.of().formatHex(sha256.digest()));
     } catch (IOException readFailure) {
+      if (timedOut.get()) {
+        throw new ObjectDownloadException(
+            "La descarga del objeto excedió el tiempo máximo", 0, readFailure);
+      }
       throw new ObjectDownloadException(
           "No se pudo leer el objeto descargado", 0, readFailure);
+    } finally {
+      deadline.cancel(false);
     }
+  }
+
+  /** Programa el cierre del cuerpo si la lectura no termina a tiempo.
+   * @param response respuesta cuyo cuerpo se cierra al vencer el plazo
+   * @param timedOut marca que se activa cuando el plazo venció
+   * @return la tarea programada, para cancelarla al terminar */
+  private ScheduledFuture<?> armDeadline(
+      HttpResponse<InputStream> response, AtomicBoolean timedOut) {
+    return DEADLINES.schedule(() -> {
+      timedOut.set(true);
+      try {
+        response.body().close();
+      } catch (IOException closeFailure) {
+        LOG.debug("No se pudo cerrar la descarga vencida [{}]",
+            closeFailure.getClass().getSimpleName());
+      }
+    }, timeout.toMillis(), TimeUnit.MILLISECONDS);
+  }
+
+  /** @return el planificador de cortes por tiempo, con hilo demonio */
+  private static ScheduledThreadPoolExecutor newDeadlineScheduler() {
+    ScheduledThreadPoolExecutor scheduler =
+        new ScheduledThreadPoolExecutor(1, task -> {
+          Thread thread = new Thread(task, "rag-download-deadline");
+          thread.setDaemon(true);
+          return thread;
+        });
+    scheduler.setRemoveOnCancelPolicy(true);
+    return scheduler;
   }
 
   /** @return un digest SHA-256 nuevo */

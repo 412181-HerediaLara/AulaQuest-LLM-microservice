@@ -13,11 +13,13 @@ public enum ModerationClassifierKind {
   /** Safeguard de Groq ({@code openai/gpt-oss-safeguard-20b}): decide primero. */
   SAFEGUARD("llama-guard", "safeguard"),
   /** omni-moderation de OpenAI: el respaldo. */
-  OPENAI_MODERATION("omni-moderation", "omni-moderation");
+  OPENAI_MODERATION("omni-moderation", "omni-moderation"),
+  /** Jev de TypeSafe vía OpenRouter ({@code typesafe/jev-*}): decisión tipada. */
+  JEV("jev", null);
 
   /** Id de proveedor de moderación. */
   private final String provider;
-  /** Fragmento del id de modelo que reconoce el tipo. */
+  /** Fragmento del id de modelo que reconoce el tipo; {@code null} para JEV. */
   private final String marker;
 
   ModerationClassifierKind(String providerIdParam, String markerParam) {
@@ -30,10 +32,18 @@ public enum ModerationClassifierKind {
     return provider;
   }
 
-  /** @param modelId id del modelo tal como lo publica el proveedor
+  /** Devuelve el tipo de clasificador que sabe llamar al modelo indicado.
+   * JEV se reconoce antes que los markers usando
+   * {@link DecisionModels#isDecision}; un marker {@code null} no coincide.
+   * @param modelId id del modelo publicado por el proveedor
    * @return el tipo de clasificador que lo sabe llamar, o vacío si ninguno */
   public static Optional<ModerationClassifierKind> of(String modelId) {
+    if (DecisionModels.isDecision(modelId)) {
+      return Optional.of(JEV);
+    }
     String id = modelId == null ? "" : modelId.trim().toLowerCase(Locale.ROOT);
-    return Arrays.stream(values()).filter(kind -> id.contains(kind.marker)).findFirst();
+    return Arrays.stream(values())
+        .filter(kind -> kind.marker != null && id.contains(kind.marker))
+        .findFirst();
   }
 }

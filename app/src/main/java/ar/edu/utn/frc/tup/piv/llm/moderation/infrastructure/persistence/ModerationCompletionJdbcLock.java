@@ -43,8 +43,13 @@ public class ModerationCompletionJdbcLock implements ModerationCompletionLockPor
     String key = KEY_PREFIX + provider;
     try {
       Connection connection = dataSource.getConnection();
-      if (ask(connection, TRY_LOCK, key)) {
-        return Optional.of(new Taken(connection, key));
+      try {
+        if (ask(connection, TRY_LOCK, key)) {
+          return Optional.of(new Taken(connection, key));
+        }
+      } catch (SQLException failure) {
+        connection.close();
+        throw failure;
       }
       connection.close();
       return Optional.empty();
@@ -87,7 +92,12 @@ public class ModerationCompletionJdbcLock implements ModerationCompletionLockPor
     @Override
     public void close() {
       try (Connection session = connection) {
-        ask(session, UNLOCK, key);
+        try {
+          ask(session, UNLOCK, key);
+        } catch (SQLException failure) {
+          session.abort(Runnable::run);
+          throw failure;
+        }
       } catch (SQLException e) {
         LOG.warn("No se pudo soltar el candado de la corrida; el servidor lo suelta con la conexión");
       }

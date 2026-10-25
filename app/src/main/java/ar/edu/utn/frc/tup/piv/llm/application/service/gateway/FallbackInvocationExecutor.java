@@ -4,12 +4,14 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionFallbackPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelDeploymentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.DecisionQuestion;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelResponseSchema;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.TruncatedModelResponseException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
@@ -39,19 +41,36 @@ public class FallbackInvocationExecutor {
    */
   public record EvaluatorValidation(String profileHash, boolean requireExplanation) { }
 
-  /** @param function función solicitada
-   * @param primaryDeployment despliegue principal
-   * @param systemPrompt instrucciones del sistema
-   * @param timeout tiempo de espera
-   * @param userPrompt prompt de usuario
-   * @param expectedScoreKeys claves esperadas */
+  // `//` y no Javadoc: Checkstyle exige @param por componente y PMD
+  // CommentSize topa el Javadoc en 6 líneas. Componentes: función, despliegue
+  // principal, prompts, plazo, claves de puntaje esperadas y pregunta de
+  // decisión tipada (null salvo Jev en MODERATOR).
   public record InvocationInput(
       ModelFunction function,
       ModelDeploymentSummary primaryDeployment,
       String systemPrompt,
       Duration timeout,
       String userPrompt,
-      List<String> expectedScoreKeys) { }
+      List<String> expectedScoreKeys,
+      DecisionQuestion decision) {
+
+    /** @param functionParam función solicitada
+     * @param primaryDeploymentParam despliegue principal
+     * @param systemPromptParam instrucciones del sistema
+     * @param timeoutParam tiempo de espera
+     * @param userPromptParam prompt de usuario
+     * @param expectedScoreKeysParam claves esperadas; sin pregunta de decisión */
+    public InvocationInput(
+        ModelFunction functionParam,
+        ModelDeploymentSummary primaryDeploymentParam,
+        String systemPromptParam,
+        Duration timeoutParam,
+        String userPromptParam,
+        List<String> expectedScoreKeysParam) {
+      this(functionParam, primaryDeploymentParam, systemPromptParam, timeoutParam,
+          userPromptParam, expectedScoreKeysParam, null);
+    }
+  }
 
   /**
    * Crea el ejecutor de fallbacks.
@@ -106,8 +125,7 @@ public class FallbackInvocationExecutor {
     long start = System.nanoTime();
     try {
       return withDeployment(function,
-          executeDeployment(function, primaryDeployment, input.systemPrompt(), input.userPrompt(),
-              input.timeout(), input.expectedScoreKeys(), validation),
+          executeDeployment(input, primaryDeployment, input.timeout(), validation),
           primaryDeployment.id(), expectedProfileHash);
     } catch (RuntimeException primaryFailure) {
       requireNonEconomic(primaryFailure);
@@ -133,8 +151,7 @@ public class FallbackInvocationExecutor {
       }
       try {
         ModelInvocationResult result =
-            executeDeployment(function, fallbackDeployment, input.systemPrompt(),
-                input.userPrompt(), timeout, input.expectedScoreKeys(), validation);
+            executeDeployment(input, fallbackDeployment, timeout, validation);
         fallbacks.recordSwitch(
             function,
             "FALLBACK",
@@ -175,16 +192,18 @@ public class FallbackInvocationExecutor {
   }
 
   private ModelInvocationResult executeDeployment(
-      ModelFunction function,
+      InvocationInput input,
       ModelDeploymentSummary deployment,
-      String systemPrompt,
-      String userPrompt,
       Duration timeout,
-      List<String> expectedScoreKeys,
       EvaluatorValidation validation) {
+    ModelFunction function = input.function();
+    String systemPrompt = input.systemPrompt();
+    String userPrompt = input.userPrompt();
+    List<String> expectedScoreKeys = input.expectedScoreKeys();
     String expectedProfileHash = validation.profileHash();
     String providerKey = deployment.provider() != null ? deployment.provider().toLowerCase(Locale.ROOT) : "";
-    var request = new ModelInvocationRequest(function, systemPrompt, userPrompt, timeout, deployment.modelId());
+    var request = new ModelInvocationRequest(function, systemPrompt, userPrompt, timeout, deployment.modelId())
+        .withDecision(input.decision());
     var invocation = new ResolvedModelInvocation(request, deployment);
     int estimatedIn =
         GatewayUsageLog.estimateTokens(systemPrompt) + GatewayUsageLog.estimateTokens(userPrompt);
@@ -208,7 +227,10 @@ public class FallbackInvocationExecutor {
                               ? result.outputTokens()
                               : GatewayUsageLog.estimateTokens(result.text())
                         },
-                    result -> callSchema.validate(function, result.text()))),
+                    result -> {
+                      TruncatedModelResponseException.rejectTruncatedEvaluator(function, result);
+                      callSchema.validate(function, result.text());
+                    })),
             new GatewayExecutor.FailurePolicy(
                 "El adaptador de "
                     + function.name().toLowerCase(Locale.ROOT)
@@ -232,6 +254,7 @@ public class FallbackInvocationExecutor {
         ? result
         : new ModelInvocationResult(text, result.provider(), result.model(), result.inputTokens(),
             result.outputTokens(), result.deploymentId(), result.profileHash(),
-            result.profileSnapshotId(), result.systemPrompt(), result.userPrompt(), result.invocationId());
+            result.profileSnapshotId(), result.systemPrompt(), result.userPrompt(), result.invocationId(),
+            result.completion());
   }
 }

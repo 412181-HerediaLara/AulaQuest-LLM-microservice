@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ResponseFormat;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.URI;
@@ -35,8 +36,6 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
   private static final String API_KEY_FIELD = "apiKey";
   /** Nombre del campo de credencial que guarda la URL base. */
   private static final String BASE_URL_FIELD = "baseUrl";
-  /** Nombre de host del loopback IPv4/IPv6 local. */
-  private static final String LOCALHOST = "localhost";
   /** Capacidades soportadas por este adapter (chat, streaming, tools, etc.). */
   private static final ProviderCapabilities CAPABILITIES =
       new ProviderCapabilities(true, true, true, true, true, true, false, true);
@@ -90,44 +89,12 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
   @Override
   public void validate(ProviderCredentialMaterial credential) {
     String baseUrl = credential.configuration(BASE_URL_FIELD);
-    if (baseUrl == null || baseUrl.isBlank() || !esUrlSegura(baseUrl)) {
-      throw invalidBaseUrl(null);
+    if (baseUrl == null || baseUrl.isBlank() || !OpenAiBaseUrlPolicy.isSafe(baseUrl)) {
+      throw OpenAiBaseUrlPolicy.invalid(null);
     }
     if (credential.secret(API_KEY_FIELD) == null || credential.secret(API_KEY_FIELD).isBlank()) {
       throw new ProviderException("INVALID_CREDENTIAL", "apiKey es obligatoria", null,
           ProviderFailure.of(ProviderFailureCategory.INVALID_CONFIGURATION));
-    }
-  }
-
-  /** HTTPS siempre; HTTP se admite solo contra loopback (servidores locales).
-   * @param baseUrl URL base a validar
-   * @return {@code true} si la URL es HTTPS, o HTTP apuntando a loopback */
-  private boolean esUrlSegura(String baseUrl) {
-    URI uri;
-    try {
-      uri = URI.create(baseUrl);
-    } catch (IllegalArgumentException exception) {
-      throw invalidBaseUrl(exception);
-    }
-    String scheme =
-        uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(java.util.Locale.ROOT);
-    boolean https = "https".equals(scheme);
-    return https || ("http".equals(scheme) && esLoopback(uri.getHost()));
-  }
-
-  private boolean esLoopback(String host) {
-    if (host == null) {
-      return false;
-    }
-    boolean isLocalhost = LOCALHOST.equalsIgnoreCase(host);
-    if (isLocalhost) {
-      return true;
-    }
-    try {
-      return java.util.Arrays.stream(java.net.InetAddress.getAllByName(host))
-          .anyMatch(java.net.InetAddress::isLoopbackAddress);
-    } catch (java.net.UnknownHostException exception) {
-      return false;
     }
   }
 
@@ -177,9 +144,20 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
   @Override
   public ProviderReply invoke(
       ProviderCredentialMaterial credential, ProviderInvocation invocation) {
+    return invoke(credential, invocation, null);
+  }
+
+  @Override
+  public ProviderReply invoke(
+      ProviderCredentialMaterial credential, ProviderInvocation invocation, ResponseFormat format) {
     validate(credential);
     try {
-      HttpRequest request = requests.create(baseUrl(credential), credential.secret(API_KEY_FIELD), invocation);
+      if (invocation.decision() != null) {
+        return new OpenAiDecisionClient(json, responseTransport)
+            .invoke(baseUrl(credential), credential.secret(API_KEY_FIELD), invocation);
+      }
+      HttpRequest request = requests.create(
+          baseUrl(credential), credential.secret(API_KEY_FIELD), invocation, format);
       return responses.parse(responseTransport.apply(request));
     } catch (Exception exception) {
       throw OpenAiCompatibleFailureMapper.normalize(exception);
@@ -200,11 +178,6 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
     return embeddings.embed(baseUrl(credential), credential.secret(API_KEY_FIELD), request);
   }
 
-
-  private static ProviderException invalidBaseUrl(Throwable cause) {
-    return new ProviderException("INVALID_CONFIGURATION", "baseUrl debe ser una URL HTTPS válida", cause,
-        ProviderFailure.of(ProviderFailureCategory.INVALID_CONFIGURATION));
-  }
 
   private String baseUrl(ProviderCredentialMaterial credential) {
     String value = credential.configuration(BASE_URL_FIELD).replaceFirst("/+$", "");

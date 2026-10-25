@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.provider.openai;
 
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ResponseFormat;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.URI;
@@ -24,6 +25,17 @@ final class OpenAiCompatibleRequestFactory {
    * @throws JsonProcessingException si el payload no se puede serializar */
   HttpRequest create(String baseUrl, String apiKey, ProviderInvocation invocation)
       throws JsonProcessingException {
+    return create(baseUrl, apiKey, invocation, null);
+  }
+
+  /** @param baseUrl URL base normalizada del proveedor
+   * @param apiKey secreto de la autorización
+   * @param invocation parámetros y contenido de la invocación
+   * @param format esquema de la salida, o {@code null}
+   * @return solicitud de chat, con json_schema si hay formato
+   * @throws JsonProcessingException si el payload no se serializa */
+  HttpRequest create(String baseUrl, String apiKey, ProviderInvocation invocation, ResponseFormat format)
+      throws JsonProcessingException {
     InferenceSettings settings = invocation.settings();
     var payload = json.createObjectNode();
     payload.put("model", invocation.modelId());
@@ -37,6 +49,15 @@ final class OpenAiCompatibleRequestFactory {
     }
     if (settings.seed() != null) {
       payload.put("seed", settings.seed());
+    }
+    if (format != null) {
+      // strict=false: el modo estricto exige todo en required y
+      // additionalProperties=false, y el esquema del llamador no lo cumple.
+      var jsonSchema = payload.putObject("response_format").put("type", "json_schema")
+          .putObject("json_schema");
+      jsonSchema.put("name", format.name());
+      jsonSchema.set("schema", json.readTree(format.jsonSchema()));
+      jsonSchema.put("strict", false);
     }
     return HttpRequest.newBuilder(URI.create(baseUrl + "/chat/completions"))
         .timeout(invocation.effectiveTimeout())

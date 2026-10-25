@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportedMediaTypes;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -30,7 +31,10 @@ class CourseMaterialIngestionAsyncApiContractTest {
             "media_type",
             "file_name",
             "course_cohort_id",
-            "published_at")
+            "published_at",
+            "course_section_id",
+            "unit_section_id",
+            "unit_order")
         .doesNotContain(
             "materialId",
             "contentHash",
@@ -38,13 +42,27 @@ class CourseMaterialIngestionAsyncApiContractTest {
             "mediaType",
             "fileName",
             "courseCohortId",
-            "publishedAt");
+            "publishedAt",
+            "courseSectionId",
+            "unitSectionId",
+            "unitOrder");
     assertThat(propertyNames(payloadProperties(document, "CourseMaterialRetiredEvent")))
         .contains("material_id", "course_cohort_id", "retired_by", "retired_at")
         .doesNotContain("materialId", "courseCohortId", "retiredBy", "retiredAt");
     assertThat(propertyNames(schemaProperties(document, "Ownership")))
         .containsExactlyInAnyOrder("uploaded_by", "owner_service")
         .doesNotContain("uploadedBy", "ownerService");
+  }
+
+  @Test
+  void primaryAsyncApiMediaTypeEnumMatchesTheSupportedMediaTypes() throws IOException {
+    Map<?, ?> document = readContract(PRIMARY_CONTRACT);
+    Map<?, ?> mediaType =
+        map(payloadProperties(document, "CourseMaterialPublishedEvent").get("media_type"));
+    List<?> values = (List<?>) mediaType.get("enum");
+
+    assertThat(values.stream().map(String::valueOf).toList())
+        .containsExactlyInAnyOrderElementsOf(SupportedMediaTypes.ALL);
   }
 
   @Test

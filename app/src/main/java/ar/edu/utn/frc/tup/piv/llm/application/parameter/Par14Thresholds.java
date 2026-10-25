@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ParameterSourcePort;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Thresholds;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -71,7 +72,8 @@ public class Par14Thresholds {
   public boolean update(JsonNode value, long version) {
     Thresholds parsed = parse(value);
     if (parsed == null) {
-      LOG.warn("PAR-14 inválido: se ignora");
+      LOG.warn("PAR-14 inválido en la versión {}: se ignora y rige {}", version,
+          state.get() == null ? "el valor de siempre" : "el último válido");
       return false;
     }
     var fresh = new Versioned(parsed, version);
@@ -135,8 +137,9 @@ public class Par14Thresholds {
       }
       var average = node.get("average").decimalValue();
       int dimension = node.get("dimension").asInt();
-      boolean valid = average.signum() >= 0 && dimension >= 0
-          && dimension <= MAX_POINTS && average.intValue() <= MAX_POINTS;
+      boolean valid = average.signum() >= 0
+          && average.compareTo(BigDecimal.valueOf(MAX_POINTS)) <= 0
+          && dimension >= 0 && dimension <= MAX_POINTS;
       return valid ? new Thresholds(average, dimension) : null;
     } catch (Exception unreadable) {
       return null;

@@ -10,6 +10,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.CaseScores;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationRun;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseDetail;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -24,7 +27,6 @@ import java.util.Map;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -78,29 +80,12 @@ public class CalibrationEvaluationRunner {
       EffectiveRubricConfigurationPort rubrics,
       GoldenSetCasesPort goldenSets) { }
 
-  /** @param repositories repositorios de corrida, resultados, rúbricas y
-   *     golden set
-   * @param modelsParam invocación al modelo evaluador
-   * @param workflowParam servicio de flujo de calibración
-   * @param mapperParam mapper Jackson para la respuesta del evaluador
-   * @param timeoutMs timeout de invocación al modelo, en milisegundos */
-  public CalibrationEvaluationRunner(
-      Repositories repositories,
-      ModelInvocationService modelsParam,
-      CalibrationWorkflowService workflowParam,
-      ObjectMapper mapperParam,
-      long timeoutMs) {
-    this(repositories, modelsParam, workflowParam, mapperParam, timeoutMs,
-        new Par14Thresholds());
-  }
-
   /** @param repositories repositorios que necesita el runner
    * @param modelsParam invocación al modelo evaluador
    * @param workflowParam servicio de flujo de calibración
    * @param mapperParam mapper Jackson de la respuesta del evaluador
    * @param timeoutMs timeout de invocación al modelo, en milisegundos
    * @param limitsParam umbrales de PAR-14 */
-  @Autowired
   public CalibrationEvaluationRunner(
       Repositories repositories,
       ModelInvocationService modelsParam,
@@ -131,7 +116,13 @@ public class CalibrationEvaluationRunner {
       return;
     }
     try {
-      evaluate(runId, run);
+      AiCallAttribution current = AiCallScope.current();
+      AiCallAttribution attribution = current.domain() == AiCallDomain.UNATTRIBUTED
+          ? new AiCallAttribution(AiCallDomain.PLATFORM, current.courseCohortId(), current.userId()) : current;
+      AiCallScope.with(attribution, () -> {
+        evaluate(runId, run);
+        return null;
+      });
     } catch (Exception exception) {
       LOG.warn(
           "Calibration run {} failed while evaluating cases [type={}]", runId, exception.getClass().getSimpleName());

@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.application;
 
-import ar.edu.utn.frc.tup.piv.llm.application.exception.IdempotencyKeyReusedException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
@@ -10,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.application.dto.ModerationDecisionC
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.port.ModerationCandidateDecisionUseCase;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ContentHash;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.FallbackVerdict;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationCategory;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecision;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionEnum;
@@ -199,14 +199,14 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
     boolean replaceLegacy = false;
     if (existing.isPresent()) {
       ModerationDecision previous = existing.get();
-      if (isLegacyBlock(previous)) {
+      ModerationDecisionPersistence.validate(repository, previous, command);
+      if (ModerationLegacyRules.isBlock(previous)) {
         // Un BLOCK anterior a la severidad nunca se afloja sin una persona: se devuelve
         // bloqueado, con la severidad mínima que bloquea. No se reclasifica ni se guarda.
         LOG.info("BLOCK v1.1 conservado para idempotency_key='{}': MEDIA.", loggedKey);
         return previous.withSeverity(ModerationSeverity.MEDIA.name());
       }
-      if (!isLegacyAllow(previous)) {
-        rejectDifferentCandidate(previous, command);
+      if (!ModerationLegacyRules.isAllow(previous)) {
         LOG.debug("Decisión idempotente recuperada para idempotency_key='{}'", loggedKey);
         return previous;
       }
@@ -214,6 +214,12 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
     }
 
     CourseAiMode courseMode = NoAiModeration.courseMode(guard, command.courseId());
+    if (courseMode == CourseAiMode.UNKNOWN) {
+      int priority = fallback.evaluate(command.candidate()) == FallbackVerdict.SELF_HARM
+          ? SELF_HARM_PRIORITY : 0;
+      return degradeToPendingAndEnqueue(command, 0L, replaceLegacy,
+          new Pending(priority, null, "COURSE_AI_MODE_UNKNOWN"));
+    }
     if (!courseMode.allowsAiSpend()) {
       // NO_AI y UNKNOWN deciden determinista (fail-safe), pero cada uno deja
       // su propio motivo de degradación para poder auditarlos por separado.
@@ -230,7 +236,7 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
             loggedKey);
         return decideWithoutAi(command, latency, replaceLegacy, true, null);
       }
-      return decideWithoutProvider(command, latency, replaceLegacy);
+      return decideWithoutProvider(command, latency, replaceLegacy, routing.diagnosticCode());
     }
 
     String provider = verdict.provider();
@@ -260,14 +266,14 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
     try {
       task =
           classifications.submit(
-              () ->
+              ModerationExecutionContext.capture(() ->
                   AiCallScope.with(
                       AiCallAttribution.lenient(
                           AiCallDomain.MODERATION, command.courseId(), command.senderId()),
-                      () -> router.route(toClassificationRequest(command))));
+                      () -> router.route(toClassificationRequest(command))))::get);
     } catch (RejectedExecutionException e) {
       LOG.warn("Clasificador no disponible para idempotency_key='{}': PENDING.", loggedKey);
-      return Routing.UNANSWERED;
+      return new Routing(null, false, "TECHNICAL_FAILURE");
     }
     try {
       Routing result = task.get(timeoutMs, TimeUnit.MILLISECONDS);
@@ -280,86 +286,43 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
       LOG.warn(
           "Timeout de {} ms para idempotency_key='{}': PENDING (nunca ALLOW).",
           timeoutMs, loggedKey);
+      return new Routing(null, false, "TIMEOUT");
     } catch (InterruptedException e) {
       task.cancel(true);
       Thread.currentThread().interrupt();
       LOG.warn("Clasificación interrumpida para idempotency_key='{}': PENDING.", loggedKey);
     } catch (ExecutionException e) {
       LOG.warn(
-          "Falló el clasificador para idempotency_key='{}': PENDING (nunca ALLOW).",
-          loggedKey, e.getCause());
+          "Falló el clasificador para idempotency_key='{}': PENDING (nunca ALLOW): {}.",
+          loggedKey, e.getCause().getClass().getSimpleName());
     }
-    return Routing.UNANSWERED;
+    return new Routing(null, false, "TECHNICAL_FAILURE");
   }
 
-  /** Persiste de forma idempotente, sin el texto (E-7). Si otro pedido ganó la
-   * carrera con otro candidato, 422.
-   * @param decision decisión a guardar
-   * @param command comando con curso y rol
-   * @param replaceLegacy true si reemplaza un ALLOW v1.1 sin severidad
-   * @return la decisión vigente de la clave */
   private ModerationDecision persist(
       ModerationDecision decision, ModerationDecisionCommand command, boolean replaceLegacy) {
-    ModerationDecision stored =
-        replaceLegacy
-            ? repository.replaceLatest(decision, command.courseId(), command.senderRole(), null)
-            : repository.insertIfAbsent(decision, command.courseId(), command.senderRole(), null);
-    rejectDifferentCandidate(stored, command);
-    return stored;
-  }
-
-  /** Un ALLOW v1.1 (sin severidad) no cumple el contrato 1.2.x, que la exige:
-   * se vuelve a clasificar.
-   * @param previous decisión vigente de la clave
-   * @return true si es un ALLOW v1.1 */
-  private static boolean isLegacyAllow(ModerationDecision previous) {
-    return previous.getSeverity() == null
-        && previous.getDecision() == ModerationDecisionEnum.ALLOW;
-  }
-
-  /** Un BLOCK v1.1 (sin severidad) nunca se reclasifica: reclasificar podría
-   * aflojarlo a ALLOW sin que intervenga una persona.
-   * @param previous decisión vigente de la clave
-   * @return true si es un BLOCK v1.1 */
-  private static boolean isLegacyBlock(ModerationDecision previous) {
-    return previous.getSeverity() == null
-        && previous.getDecision() == ModerationDecisionEnum.BLOCK;
-  }
-
-  /** Misma clave con otro candidato: no hereda el veredicto anterior. Sin
-   * SHA-256 guardado (v1.1) no hay con qué comparar.
-   * @param previous decisión vigente de la clave
-   * @param command pedido actual */
-  private static void rejectDifferentCandidate(
-      ModerationDecision previous, ModerationDecisionCommand command) {
-    String stored = previous.getContentHash();
-    if (ContentHash.isSha256(stored) && !stored.equals(ContentHash.sha256(command.candidate()))) {
-      throw new IdempotencyKeyReusedException();
-    }
+    return ModerationDecisionPersistence.persist(repository, metrics, decision, command, replaceLegacy);
   }
 
   /** MOD-H14: sin proveedor, el respaldo bloquea lo claro; nunca ALLOW (H-1).
    * @param command candidato, contexto y clave de idempotencia
    * @param latency latencia hasta la degradación, en ms
    * @param replaceLegacy true si reemplaza un ALLOW v1.1 sin severidad
+   * @param diagnostic safe technical cause
    * @return el BLOCK del respaldo o el PENDING vigente */
   private ModerationDecision decideWithoutProvider(
-      ModerationDecisionCommand command, long latency, boolean replaceLegacy) {
-    return switch (fallback.evaluate(command.candidate())) {
-      case THREAT -> persist(
-          NoAiModeration.block(command, latency, ModerationSeverity.ALTA,
-              ModerationCategory.THREAT, null),
-          command, replaceLegacy);
-      case INSULT -> persist(
-          NoAiModeration.block(command, latency, ModerationSeverity.MEDIA,
-              ModerationCategory.OFFENSIVE, null),
-          command, replaceLegacy);
+      ModerationDecisionCommand command, long latency, boolean replaceLegacy, String diagnostic) {
+    FallbackVerdict verdict = fallback.evaluate(command.candidate());
+    Optional<ModerationDecision> blocked =
+        NoAiModeration.blockFor(command, latency, verdict, null);
+    return switch (verdict) {
+      case THREAT, HATE, INSULT -> persist(blocked.orElseThrow(), command, replaceLegacy);
       case SELF_HARM -> degradeToPendingAndEnqueue(
           command, latency, replaceLegacy,
           new Pending(SELF_HARM_PRIORITY,
-              fallback.alertsSelfHarm() ? ModerationCategory.SELF_HARM.name() : null));
+              fallback.alertsSelfHarm() ? ModerationCategory.SELF_HARM.name() : null, diagnostic));
       case NONE -> degradeToPendingAndEnqueue(
-          command, latency, replaceLegacy, new Pending(0, null));
+          command, latency, replaceLegacy, new Pending(0, null, diagnostic));
     };
   }
 
@@ -373,18 +336,14 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
       ModerationDecisionCommand command, long latency, boolean replaceLegacy, boolean outage,
       CourseAiMode mode) {
     String reason = NoAiModeration.degradationReason(mode);
-    return switch (fallback.evaluate(command.candidate())) {
-      case THREAT -> persist(
-          NoAiModeration.block(command, latency, ModerationSeverity.ALTA,
-              ModerationCategory.THREAT, reason),
-          command, replaceLegacy);
-      case INSULT -> persist(
-          NoAiModeration.block(command, latency, ModerationSeverity.MEDIA,
-              ModerationCategory.OFFENSIVE, reason),
-          command, replaceLegacy);
+    FallbackVerdict verdict = fallback.evaluate(command.candidate());
+    Optional<ModerationDecision> blocked =
+        NoAiModeration.blockFor(command, latency, verdict, reason);
+    return switch (verdict) {
+      case THREAT, HATE, INSULT -> persist(blocked.orElseThrow(), command, replaceLegacy);
       case SELF_HARM -> pendingForTeacher(command, replaceLegacy, reason);
       case NONE -> persist(
-          NoAiModeration.allow(command, metrics, outage, reason), command, replaceLegacy);
+          NoAiModeration.allow(command, outage, reason), command, replaceLegacy);
     };
   }
 
@@ -411,8 +370,9 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
 
   /** Prioridad en la cola y categoría que lleva el PENDING.
    * @param priority 0 normal; 1 posible autolesión
-   * @param category categoría del PENDING, o {@code null} */
-  private record Pending(int priority, String category) { }
+   * @param category categoría del PENDING, o {@code null}
+   * @param diagnostic diagnóstico técnico opcional */
+  private record Pending(int priority, String category, String diagnostic) { }
 
   /** H06-03: guarda el PENDING y lo encola si sigue PENDING (tx corta).
    * @param command candidato, contexto y clave de idempotencia
@@ -432,7 +392,7 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
             new ModerationDecision.ClassifierRun(
                 ModerationReasonCode.ENGINE_UNAVAILABLE, "none", latency),
             ContentHash.sha256(command.candidate()),
-            ModerationReasonCode.CONTEXTUAL_UNAVAILABLE);
+            how.diagnostic() == null ? ModerationReasonCode.CONTEXTUAL_UNAVAILABLE : how.diagnostic());
     ModerationDecision pending = how.category() == null ? base : base.withCategory(how.category());
     return transaction.execute(
         txStatus -> {

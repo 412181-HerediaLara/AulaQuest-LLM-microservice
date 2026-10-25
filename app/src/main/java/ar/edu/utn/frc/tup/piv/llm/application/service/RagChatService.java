@@ -1,7 +1,5 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
-import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagChatAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagChatDocumentQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
@@ -13,7 +11,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidEmbeddingException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
@@ -28,7 +25,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicyPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
-import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.MessageRepository;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
@@ -37,13 +33,13 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 
 /** `POST /api/llm/rag/chat` (`RagChatRequest`/`Response` del contrato v1).
@@ -84,8 +80,10 @@ public class RagChatService {
   private static final int CITATION_SNIPPET_LENGTH = 180;
   /** Caracteres estimados por token, para el cálculo de tokens gastados. */
   private static final int ESTIMATED_CHARS_PER_TOKEN = 4;
-  /** Cantidad de mensajes recientes incluidos como historial en el prompt. */
-  private static final int HISTORY_WINDOW = 4;
+  /** Tope de salida por defecto del chat RAG. */
+  static final int DEFAULT_MAX_OUTPUT_TOKENS = 2048;
+  /** Tope mínimo admitido para el override del chat RAG. */
+  private static final int MIN_OUTPUT_TOKENS = 1;
 
   /** Invocación al modelo tutor, vía AI Gateway. */
   private final ModelInvocationService models;
@@ -96,8 +94,6 @@ public class RagChatService {
   private final RagChatDocumentQueryPort documents;
   /** Política de respaldo vigente (editable por ADMIN, #3955). */
   private final SupportPolicyPort supportPolicies;
-  /** Repositorio de conversaciones. */
-  private final ConversationRepository conversations;
   /** Repositorio de mensajes de una conversación. */
   private final MessageRepository messages;
   /** Guardarraíles de la consulta y caché de respuestas en memoria. */
@@ -114,6 +110,8 @@ public class RagChatService {
   private final RagAnswerReview review;
   /** Timeout aplicado a la invocación del modelo tutor. */
   private final Duration modelTimeout;
+  /** Tope de salida propio del chat RAG; el tutor conserva el suyo. */
+  private final int maxOutputTokens;
   /** Timeout aplicado a la generación del embedding de la pregunta. */
   private final Duration embeddingTimeout;
   /** Plantilla del prompt de sistema, leída de
@@ -126,6 +124,8 @@ public class RagChatService {
   private CourseAiGuard guard;
   /** Identidad, replay y admisión opt-in. */
   private final RagChatInvocation invocation;
+  /** Resolución de la conversación del alumno y su historial. */
+  private final RagChatConversations conversationRegistry;
 
   /** @param embeddings vectorización de la pregunta del alumno
    * @param vectorStore almacén vectorial de búsqueda por similitud
@@ -196,8 +196,22 @@ public class RagChatService {
   /** Timeouts de invocación al modelo y al servicio de embeddings, tunables por
    * configuración.
    * @param modelTimeoutMs timeout de invocación al modelo tutor
-   * @param embeddingTimeoutMs timeout de generación del embedding */
-  public record Timeouts(long modelTimeoutMs, long embeddingTimeoutMs) { }
+   * @param embeddingTimeoutMs timeout de generación del embedding
+   * @param maxOutputTokens tope de salida propio del chat RAG */
+  public record Timeouts(long modelTimeoutMs, long embeddingTimeoutMs, int maxOutputTokens) {
+    /** @param modelTimeoutMsParam timeout del modelo
+     * @param embeddingTimeoutMsParam timeout del embedding */
+    public Timeouts(long modelTimeoutMsParam, long embeddingTimeoutMsParam) {
+      this(modelTimeoutMsParam, embeddingTimeoutMsParam, DEFAULT_MAX_OUTPUT_TOKENS);
+    }
+
+    /** @throws IllegalArgumentException si el tope no es positivo */
+    public Timeouts {
+      if (maxOutputTokens < MIN_OUTPUT_TOKENS) {
+        throw new IllegalArgumentException("llm.rag.chat.max-output-tokens debe ser positivo");
+      }
+    }
+  }
 
   /** @param modelsParam invocación al modelo tutor
    * @param retrieval embeddings, vector store y documentos para RAG
@@ -217,12 +231,11 @@ public class RagChatService {
     this.embeddings = retrieval.embeddings();
     this.documents = retrieval.documents();
     this.supportPolicies = retrieval.supportPolicies();
-    this.conversations = conversationStore.conversations();
     this.messages = conversationStore.messages();
     this.guardrail = guardrailParam;
     this.audit = bookkeeping.audit();
     this.metrics = bookkeeping.metrics();
-    this.invocation = new RagChatInvocation(bookkeeping, conversations);
+    this.invocation = new RagChatInvocation(bookkeeping, conversationStore.conversations());
     this.retrievalService =
         new RagRetrievalService(
             retrieval.vectorStore(),
@@ -231,8 +244,12 @@ public class RagChatService {
             this.metrics);
     this.modalitySelector = retrieval.modalitySelector();
     this.review = new RagAnswerReview(bookkeeping.metrics());
+    this.conversationRegistry =
+        new RagChatConversations(
+            conversationStore.conversations(), this.messages, this.documents);
     this.modelTimeout = Duration.ofMillis(timeouts.modelTimeoutMs());
     this.embeddingTimeout = Duration.ofMillis(timeouts.embeddingTimeoutMs());
+    this.maxOutputTokens = timeouts.maxOutputTokens();
     this.systemPromptTemplate = RagChatSupport.readPrompt("system-v2.txt");
     this.userPrompts = new RagPromptBuilder(RagChatSupport.readPrompt("user-v2.txt"));
   }
@@ -251,9 +268,14 @@ public class RagChatService {
    * @param actor identidad del alumno que consulta
    * @return la respuesta generada (o de abstención/error controlado) */
   public Response responder(Request request, UUID idempotencyKey, CallerIdentity actor) {
+    if (request == null) {
+      // Fallar acá con un motivo claro: más abajo el pedido se desreferencia
+      // (cohorte, fuentes, pregunta) y un NPE no explica qué falta.
+      throw new IllegalArgumentException("La consulta es obligatoria");
+    }
     // Curso sin IA con embeddings locales: el RAG igual responde, sin modelo.
     // El modo se resuelve una sola vez para no mezclar dos lecturas distintas.
-    CourseAiGuard.RagAccess access = guard == null || request == null
+    CourseAiGuard.RagAccess access = guard == null
         ? CourseAiGuard.RagAccess.AI_ENABLED
         : guard.ragAccess(request.courseCohortId());
     if (access == CourseAiGuard.RagAccess.BLOCKED) {
@@ -275,6 +297,9 @@ public class RagChatService {
       return sinFuente(request, actor);
     }
 
+    // La generación se lee ANTES de cargar las fuentes activas: una invalidación
+    // que se confirme en el medio deja esta respuesta bajo la generación vieja.
+    long cacheGeneration = guardrail.cacheGeneration(request.courseCohortId());
     Set<UUID> activeIds =
         documents.findActiveByCourse(request.courseCohortId()).stream()
             .map(RagDocument::id)
@@ -296,7 +321,8 @@ public class RagChatService {
             + authorizedDocIds.stream()
                 .map(UUID::toString)
                 .sorted()
-                .collect(Collectors.joining(";"));
+                .collect(Collectors.joining(";"))
+            + "|" + cacheGeneration;
 
     var validation = guardrail.validate(request.pregunta(), actor.delegatedUserId().toString());
     if (!validation.valid()) {
@@ -309,21 +335,14 @@ public class RagChatService {
           new Sources(List.of(), request.conversacionId()));
     }
 
-    var cached = invocation.enabled(request) ? Optional.<Response>empty()
+    Answering answering = new Answering(request, actor, authorizedDocIds, docKey);
+    var cached = request.conversacionId() != null || invocation.enabled(request) ? Optional.<Response>empty()
         : guardrail.getCachedResponse(docKey, request.pregunta());
     if (cached.isPresent()) {
-      Response hit = cached.get();
-      return new Response(
-          new Answer(
-              hit.respuesta(),
-              hit.estado(),
-              "Respuesta servida desde caché en memoria (0 tokens gastados)."),
-          new Usage(0, true, hit.rolTutor()),
-          new Sources(hit.fuentes(), hit.conversacionId()));
+      return fromCache(cached.get(), answering);
     }
 
     SupportPolicy policy = supportPolicies.current();
-    Answering answering = new Answering(request, actor, authorizedDocIds, docKey);
 
     // Curso sin IA: búsqueda con el embedding local y síntesis extractiva (0 tokens).
     if (!courseHasAi) {
@@ -348,6 +367,48 @@ public class RagChatService {
         () -> respondWithAi(answering, policy));
   }
 
+  /** Hit de caché (#679): texto y citas, con la conversación del alumno.
+   * @param hit respuesta cacheada
+   * @param answering consulta autorizada del alumno
+   * @return la respuesta con la conversación del consultante */
+  private Response fromCache(Response hit, Answering answering) {
+    UUID conversationId = recordCachedExchange(answering, hit);
+    return new Response(
+        new Answer(
+            hit.respuesta(),
+            hit.estado(),
+            "Respuesta servida desde caché en memoria (0 tokens gastados)."),
+        new Usage(0, true, hit.rolTutor()),
+        new Sources(hit.fuentes(), conversationId));
+  }
+
+  /** Registra el intercambio cacheado en la conversación del alumno. Un fallo
+   * de persistencia no rompe el hit: se responde igual, con la conversación
+   * propia del pedido (o ninguna), nunca con la de otro alumno.
+   * @param answering consulta autorizada del alumno
+   * @param hit respuesta cacheada
+   * @return la conversación del alumno, o la pedida si no se pudo registrar */
+  private UUID recordCachedExchange(Answering answering, Response hit) {
+    var request = answering.request();
+    try {
+      Conversation conversation =
+          conversationRegistry.resolve(request, answering.authorizedDocIds());
+      messages.save(Message.de(conversation.id(), Message.ROL_ALUMNO, request.pregunta()));
+      messages.save(Message.de(conversation.id(), Message.ROL_TUTOR, hit.respuesta()));
+      return conversation.id();
+    } catch (DataAccessException failure) {
+      // Solo la persistencia es best-effort: un CodedException (conversación de
+      // otro curso) es un rechazo del pedido y se propaga.
+      LOG.warn(
+          "Chat RAG: no se pudo registrar el intercambio servido desde caché"
+              + " [courseCohortId={}, requestId={}, motivo={}]",
+          request.courseCohortId(),
+          answering.actor().requestId(),
+          failure.getClass().getSimpleName());
+      return request.conversacionId();
+    }
+  }
+
   private Response respondWithAi(Answering answering, SupportPolicy policy) {
     var request = answering.request();
     var actor = answering.actor();
@@ -358,9 +419,15 @@ public class RagChatService {
       queryEmbedding = AiCallScope.with(
           RagChatInvocation.attribution(request.courseCohortId()),
           () -> embeddings.embed(request.pregunta(), embeddingTimeout));
-    } catch (EmbeddingTimeoutException | InvalidEmbeddingException exception) {
+    } catch (EmbeddingTimeoutException
+        | InvalidEmbeddingException
+        | ProviderUnavailableException
+        | ProviderException exception) {
       // LLM-EP09-H10 (T12): ante un fallo del proveedor de embeddings se reintenta
       // por el camino léxico si el fallback está habilitado (mismo contrato).
+      // ProviderException y ProviderUnavailableException incluidos: una caída del
+      // proveedor (breaker abierto, onnx-local caído) degrada a léxico; nunca se
+      // responde 503 por los embeddings.
       if (modalitySelector.fallbackEnabled()) {
         LOG.warn(
             "Chat RAG degradado a recuperación léxica (embeddings no disponibles)"
@@ -406,6 +473,7 @@ public class RagChatService {
     } catch (EmbeddingTimeoutException
         | InvalidEmbeddingException
         | ProviderUnavailableException
+        | ProviderException
         | BudgetExceededException
         | CourseAiDisabledException
         | IllegalStateException exception) {
@@ -477,8 +545,8 @@ public class RagChatService {
     List<SourceCitation> fuentes =
         RagCitationFactory.build(citationChunks, CITATION_SNIPPET_LENGTH);
 
-    Conversation conversation = resolveConversation(request, authorizedDocIds);
-    List<Message> historicoReciente = recentHistory(conversation.id());
+    Conversation conversation = conversationRegistry.resolve(request, authorizedDocIds);
+    List<Message> historicoReciente = conversationRegistry.recentHistory(conversation.id());
     messages.save(Message.de(conversation.id(), Message.ROL_ALUMNO, request.pregunta()));
 
     String systemPrompt =
@@ -546,7 +614,7 @@ public class RagChatService {
             + "\",\"estado\":\""
             + estado
             + "\"}");
-    if (!ESTADOS_DESCARTADOS.contains(estado) && !degraded && !invocation.enabled(request)) {
+    if (!ESTADOS_DESCARTADOS.contains(estado) && !degraded && request.conversacionId() == null && !invocation.enabled(request)) {
       guardrail.cacheResponse(docKey, request.pregunta(), response);
     }
     return response;
@@ -566,7 +634,7 @@ public class RagChatService {
     List<SourceCitation> fuentes =
         RagCitationFactory.build(citationChunks, CITATION_SNIPPET_LENGTH);
 
-    Conversation conversation = resolveConversation(request, authorizedDocIds);
+    Conversation conversation = conversationRegistry.resolve(request, authorizedDocIds);
     messages.save(Message.de(conversation.id(), Message.ROL_ALUMNO, request.pregunta()));
 
     String respuestaTexto = ExtractiveAnswerSynthesizer.synthesize(evidence);
@@ -593,7 +661,7 @@ public class RagChatService {
             + "\",\"estado\":\""
             + ESTADO_OK
             + "\",\"modality\":\"SIN_IA\"}");
-    if (!invocation.enabled(request)) {
+    if (request.conversacionId() == null && !invocation.enabled(request)) {
       guardrail.cacheResponse(answering.docKey(), request.pregunta(), response);
     }
     return response;
@@ -611,7 +679,8 @@ public class RagChatService {
       // igual que al vectorizar la pregunta.
       return Optional.of(AiCallScope.with(
           RagChatInvocation.attribution(courseCohortId),
-          () -> models.invokeWithActor(ModelFunction.TUTOR, systemPrompt, userPrompt, modelTimeout, actor)));
+          () -> models.invokeTutorWithActor(systemPrompt, userPrompt, modelTimeout,
+              maxOutputTokens, actor)));
     } catch (ModelTimeoutException
         | InvalidModelResponseException
         | ProviderUnavailableException
@@ -656,41 +725,6 @@ public class RagChatService {
                 insufficient.supportingChunks(), insufficient.requiredChunks())),
         new Usage(0, false, DEFAULT_TUTOR_ROLE),
         new Sources(List.of(), request.conversacionId()));
-  }
-
-  private Conversation resolveConversation(Request request, List<UUID> docIds) {
-    if (request.conversacionId() != null) {
-      Optional<Conversation> existing = conversations.findById(request.conversacionId());
-      if (existing.isPresent()) {
-        Conversation conversation = existing.get();
-        // Aislamiento entre cohortes: reutilizar una conversación de otro curso filtraria
-        // historial de otra cohorte al prompt del tutor.
-        if (!request.courseCohortId().equals(conversation.courseCohortId())) {
-          throw new CodedException(
-              CatalogCodes.LLM_CONVERSATION_COURSE_MISMATCH,
-              "La conversación no pertenece a este curso",
-              Map.of("courseId", String.valueOf(request.courseCohortId())));
-        }
-        return conversation;
-      }
-    }
-    return conversations.save(nuevaConversacion(request, docIds));
-  }
-
-  private Conversation nuevaConversacion(Request request, List<UUID> docIds) {
-    String titulo =
-        docIds.size() == 1
-            ? documents
-                .findById(docIds.get(0))
-                .map(d -> "Tutoría: " + d.fileName())
-                .orElse("Tutoría RAG")
-            : "Tutoría Multi-Fuente (" + docIds.size() + " fuentes)";
-    return Conversation.nueva(request.courseCohortId(), request.learnerId(), null, titulo);
-  }
-
-  private List<Message> recentHistory(UUID conversationId) {
-    List<Message> all = messages.findByConversationId(conversationId);
-    return all.subList(Math.max(0, all.size() - HISTORY_WINDOW), all.size());
   }
 
   /** Espejo de `RagChatRequest` del contrato v1.
@@ -775,7 +809,9 @@ public class RagChatService {
       double score,
       String textoExtracto,
       String pageType,
-      String imageRef) {
+      String imageRef,
+      String sourcePath,
+      String sourceRevision) {
 
     /** @param documentIdParam id del documento fuente
      * @param documentNameParam nombre del documento fuente
@@ -797,6 +833,8 @@ public class RagChatService {
           chunkIndexParam,
           scoreParam,
           textoExtractoParam,
+          null,
+          null,
           null,
           null);
     }

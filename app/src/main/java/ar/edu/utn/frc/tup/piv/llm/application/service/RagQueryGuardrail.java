@@ -41,6 +41,9 @@ public class RagQueryGuardrail {
 
   /** Detecta jailbreak/prompt injection; delegado, sin duplicar keywords. */
   private final InputGuard inputGuard;
+  /** Generación de caché por cohorte; un retiro invalida también las
+   * respuestas en vuelo de esa cohorte y no las de las demás. */
+  private final Map<UUID, Long> cacheGenerations = new ConcurrentHashMap<>();
 
   /** Palabras consideradas profanidad, en español e inglés, ya en minúscula. */
   private static final List<String> PROFANITIES =
@@ -117,6 +120,14 @@ public class RagQueryGuardrail {
    * sentido). */
   private static final Pattern REPETITIVE_CHARS_PATTERN = Pattern.compile("(.)\\1{5,}");
 
+
+  /** @param courseCohortId cohorte consultada
+   * @return generación para separar respuestas anteriores a una invalidación */
+  public long cacheGeneration(UUID courseCohortId) {
+    return cacheGenerations.getOrDefault(courseCohortId, 0L);
+  }
+
+
   /** Crea los guardarraíles con caché, cooldown y detector predeterminados. */
   public RagQueryGuardrail() {
     this.lastRequestTimes = new ConcurrentHashMap<>();
@@ -186,6 +197,7 @@ public class RagQueryGuardrail {
 
     String key = sessionKey != null ? sessionKey : "default_user";
     Instant now = Instant.now();
+    pruneSessions(now);
     Instant lastTime = lastRequestTimes.get(key);
     if (lastTime != null && now.toEpochMilli() - lastTime.toEpochMilli() < COOLDOWN_MS) {
       return ValidationResult.blocked(
@@ -193,7 +205,6 @@ public class RagQueryGuardrail {
           "Estás enviando consultas demasiado rápido. Espera un segundo antes de formular otra"
               + " pregunta.");
     }
-    lastRequestTimes.put(key, now);
 
     String normalized = normalizeForProfanity(trimmed);
     if (containsProfanity(normalized)) {
@@ -212,7 +223,20 @@ public class RagQueryGuardrail {
               + " ayudarte?");
     }
 
+    // El cooldown se registra recién cuando la consulta es aceptable: un intento
+    // bloqueado (profanidad, inyección) no consume la ventana ni le impide al
+    // alumno formular enseguida una pregunta válida.
+    lastRequestTimes.put(key, now);
+
     return ValidationResult.ok();
+  }
+
+  /** Descarta las marcas de sesión que ya salieron de la ventana de cooldown.
+   * Sin esta poda el mapa acumularía una entrada por alumno para siempre; con
+   * ella queda acotado a las sesiones activas en la ventana.
+   * @param now instante de la consulta en curso */
+  void pruneSessions(Instant now) {
+    lastRequestTimes.values().removeIf(last -> now.toEpochMilli() - last.toEpochMilli() >= COOLDOWN_MS);
   }
 
   /** @param cacheKey clave de fuentes autorizadas (curso + documentos)
@@ -235,13 +259,14 @@ public class RagQueryGuardrail {
 
   /** Invalida la caché de consultas de una cohorte (Tarea #4664). Es refuerzo,
    * no garantía: la clave del chat incluye las fuentes autorizadas, así que el
-   * cambio de versión ya evita el hit obsoleto. Se invoca dentro de la
-   * transacción, antes del commit.
+   * cambio de versión ya evita el hit obsoleto. Se invoca una vez confirmada la
+   * transacción.
    * @param courseCohortId cohorte a purgar; {@code null} no hace nada */
   public void invalidateCohort(UUID courseCohortId) {
     if (courseCohortId == null) {
       return;
     }
+    cacheGenerations.merge(courseCohortId, 1L, Long::sum);
     String prefix = courseCohortId + "|";
     synchronized (queryCache) {
       queryCache.keySet().removeIf(key -> key.startsWith(prefix));

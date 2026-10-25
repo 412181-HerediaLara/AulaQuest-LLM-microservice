@@ -87,6 +87,11 @@ llm:
     gemini:
       # Modelos de chat que el adapter Gemini descubre y permite registrar. Sin lista
       # mantiene el único modelo evaluado; separados por coma, sin el prefijo "models/".
+      # Para usar Gemini como EVALUATOR o PRACTICAL_GRADER, sumar acá el modelo que
+      # se le asigne a esa función (ej. "gemini-3.5-flash-lite,<modelo-evaluador>").
+      # EVALUATOR y PRACTICAL_GRADER piden JSON (responseMimeType); en modelos con razonamiento,
+      # thoughtsTokenCount se factura como salida y consume LLM_EVALUATION_MAX_OUTPUT_TOKENS:
+      # si no alcanza, Gemini corta con MAX_TOKENS y el intento se difiere como truncado.
       allowed-models: ${LLM_PROVIDERS_GEMINI_ALLOWED_MODELS:gemini-3.5-flash-lite}
     # "Probar conexión" por usuario y por minuto (HU 10087); 0 lo apaga.
     connection-test:
@@ -108,7 +113,9 @@ llm:
       # Un snapshot más viejo que esto se vuelve a certificar: un alias del proveedor puede cambiar su
       # ventana de contexto y el límite no debe quedar desactualizado.
       refresh-after-ms: ${LLM_PROVIDER_CAPABILITY_REFRESH_REFRESH_AFTER_MS:86400000}
-  # Key personal del docente (decisión del 2026-10-21): solo para su generador y el tutor del curso.
+  # Key personal del docente (ADR-027/ADR-029): generador de teóricos (uno por docente) y tutor,
+  # clasificador, autoría y corrección de prácticos, corrección de abiertas, @agente y evaluador
+  # (uno por curso, el último reemplaza al anterior).
   personal-keys:
     # Al arrancar, pasa a la key del sistema las asignaciones de curso que apuntan a una key personal.
     # Es idempotente; false la apaga.
@@ -165,6 +172,10 @@ llm:
     # Vacío por defecto: no se registra el bean y todo queda como hoy.
     material:
       source: ${LLM_GENERATOR_MATERIAL_SOURCE:}
+      # EP-11: descarta portada, índice y páginas de bajo contenido cuando hay
+      # suficiente material informativo. Si no alcanza, se usan igual.
+      cover-filter-enabled: ${LLM_GENERATOR_MATERIAL_COVER_FILTER_ENABLED:true}
+      min-informative-words: ${LLM_GENERATOR_MATERIAL_MIN_INFORMATIVE_WORDS:25}
     # EP-11·H01: pedido de generación y trabajo diferido. Apagado por defecto: sin el generador real
     # un pedido quedaría pendiente para siempre. Encendido exige un bean GeneratorMaterialPort.
     jobs:
@@ -194,6 +205,13 @@ llm:
     retry-backoff-max: ${LLM_AUTHORING_RETRY_BACKOFF_MAX:PT30S}
     retry-jitter: ${LLM_AUTHORING_RETRY_JITTER:true}
   gateway:
+    # Corte automático de la key personal de un docente (D5, ADR-029): N fallas seguidas la suspenden
+    # un rato, duplicando la espera hasta el máximo. Aplica siempre a las keys personales; el
+    # interruptor de economía gobierna solo a las de la plataforma.
+    personal-keys:
+      failure-threshold: ${LLM_GATEWAY_PERSONAL_KEYS_FAILURE_THRESHOLD:3}
+      suspension-minutes: ${LLM_GATEWAY_PERSONAL_KEYS_SUSPENSION_MINUTES:10}
+      suspension-max-minutes: ${LLM_GATEWAY_PERSONAL_KEYS_SUSPENSION_MAX_MINUTES:60}
     # Presupuesto financiero: todo apagado por defecto. Bindings de precios en configuración
     # externa autorizada; nunca se precargan tarifas, UUID de alumnos ni aperturas productivas.
     economy:
@@ -280,6 +298,12 @@ llm:
         # ejemplo qwen): el precio por modelo y por tipo de token queda para #5013.
         # Ver ep-05/medicion-modelo-real.md.
         openai-compatible: 0.0006
+        # Gemini: el precio de salida de gemini-3.5-flash-lite (USD 2.50/M, razonamiento incluido;
+        # ai.google.dev/gemini-api/docs/pricing al 2026-10-24), aplicado a entrada y salida. Es
+        # cota conservadora SOLO para ese modelo: si se habilita otro más caro (en
+        # LLM_PROVIDERS_GEMINI_ALLOWED_MODELS), pisar LLM_GATEWAY_PRICING_USDPER1KTOKENS_GEMINI con
+        # su precio de salida, o el presupuesto diario frena tarde. Sin tarifa se cobraba 0.
+        gemini: ${LLM_GATEWAY_PRICING_USDPER1KTOKENS_GEMINI:0.0025}
         # MOD-H08: moderación social. Claves propias del gateway (no las del tutor), así que cada
         # breaker y cada costo son independientes. Groq: cota conservadora, la misma tarifa de salida
         # que arriba. 0.0 en OpenAI es deliberado (se asume gratuita la API de moderaciones; verificar contra su facturación).
@@ -289,6 +313,10 @@ llm:
         openai-moderation-batch: 0.0
         groq-moderation-queue: 0.0006
         openai-moderation-queue: 0.0
+        # Jev (typesafe/jev-1.13): cota conservadora de moderación.
+        jev-moderation: 0.0006
+        jev-moderation-batch: 0.0006
+        jev-moderation-queue: 0.0006
         fake: 0.0
         onnx-local: 0.0
   provider:
@@ -355,6 +383,9 @@ llm:
       # Una fila RUNNING más vieja que esto se considera abandonada (el proceso murió a mitad del
       # reintento) y vuelve a la cola. Debe superar con holgura el timeout del modelo (8 s).
       lease-minutes: ${LLM_EVALUATION_DEFERRED_RETRY_LEASE_MINUTES:10}
+    # Un curso con intentos esperando el dato de Cursos que pasa a sin IA se cierra (y su
+    # transcripción se purga, sin vuelta atrás) solo si sigue sin IA al menos este tiempo.
+    no-ai-confirmation-minutes: ${LLM_EVALUATION_NO_AI_CONFIRMATION_MINUTES:10}
     # US #368: evaluar con rúbricas modulares de N dimensiones. Apagado hasta que Tema 05 acepte
     # `dimensions` como mapa libre; mientras tanto una rúbrica modular se difiere (RUBRIC_UNAVAILABLE)
     # y SCORE_CALCULATED sigue saliendo con las 5 claves institucionales.
@@ -474,6 +505,10 @@ llm:
       vector-min-score: ${LLM_OPEN_ANSWER_MATERIAL_VECTOR_MIN_SCORE:${llm.rag.min-score-threshold:0.30}}
       lexical-min-score: ${LLM_OPEN_ANSWER_MATERIAL_LEXICAL_MIN_SCORE:0.0}
       embedding-timeout: ${LLM_OPEN_ANSWER_MATERIAL_EMBEDDING_TIMEOUT:3s}
+      # Prioriza los términos del enunciado que aparecen en el material sobre los
+      # más frecuentes del fragmento (fragmentos multi-tema). Apagarlo vuelve al
+      # comportamiento anterior sin recompilar.
+      statement-terms-first: ${LLM_OPEN_ANSWER_MATERIAL_STATEMENT_TERMS_FIRST:true}
     # LLM-EP12-H02: camino con IA, solo para cursos con IA. Desde el registro 2026-10-23 toda respuesta
     # se evalúa con la rúbrica del docente, con el modelo de la función open_answer_grader (sin
     # asignación propia, el de evaluator), por el AI Gateway. Apagado por defecto.
@@ -526,7 +561,11 @@ llm:
     base-url: ${LLM_COURSES_BASE_URL}
     service-token: ${LLM_COURSES_SERVICE_TOKEN:}
     token-uri: ${LLM_COURSES_TOKEN_URI:/api/users/public/auth/token}
-    # El permiso de calibración no puede esperar los 60 s de ai_enabled: Cursos
+    # Cursos no avisa cuando cambia ai_enabled: el nuevo modo se ve al vencer esta
+    # caché. Con una sola consulta en vuelo por cohorte, es una consulta por cohorte
+    # en uso cada TTL (más las del permiso de calibración, durante una corrida).
+    ai-enabled-cache-ttl-seconds: ${LLM_COURSES_AI_ENABLED_CACHE_TTL_SECONDS:10}
+    # El permiso de calibración no puede esperar los 10 s de ai_enabled: Cursos
     # escribe ai_requested_at justo antes de calibrar. Una ventana corta evita
     # consultar a Courses en cada caso de la corrida sin bloquear el pedido.
     calibration-permission-cache-ttl-seconds: ${LLM_COURSES_CALIBRATION_PERMISSION_CACHE_TTL_SECONDS:3}
@@ -540,6 +579,11 @@ llm:
     trusted-service: practice-service
     required-scope: llm.rag.query
     embedding-timeout-ms: 8000
+    # HU 11990: alcance del tutor por unidad. Apagado por defecto: el tutor busca en todo
+    # el curso aunque llegue course_section_id. Se enciende (LLM_RAG_UNITSCOPE_ENABLED=true)
+    # cuando Cursos y Desafío práctico ya envían los datos.
+    unit-scope:
+      enabled: false
     # LLM-EP09-H10 (T2/T3): índice léxico (FTS nativo) y selector de modalidad de
     # indexado. `both` (default) escribe vectores y léxico; `lexical` no invoca al
     # proveedor de embeddings; `vectors` deja de mantener el índice léxico.
@@ -553,6 +597,9 @@ llm:
     modality:
       mode: ${LLM_RAG_MODALITY:con-ia}
       fallback-enabled: ${LLM_RAG_MODALITY_FALLBACK:true}
+    chat:
+      # Tope de salida propio del chat RAG. El tutor conserva 512 por su plazo de 2,5 s.
+      max-output-tokens: ${LLM_RAG_CHAT_MAX_OUTPUT_TOKENS:2048}
     # LLM-EP09-H03 (#3948): reindexado de fragmentos sin vector o con el de otro modelo (ADR-023).
     reindex:
       enabled: ${LLM_RAG_REINDEX_ENABLED:true}
@@ -633,6 +680,20 @@ llm:
     sources:
       link-enabled: ${LLM_RAG_SOURCES_LINK_ENABLED:true}
       video-enabled: ${LLM_RAG_SOURCES_VIDEO_ENABLED:true}
+      # El contrato 1.6.0 ya está acordado. El flag sigue apagado hasta que Cursos emita
+      # source_type=REPOSITORY en el entorno (hoy, transitoriamente, publica un LINK al permalink
+      # del commit, que el listener rechaza). Solo repositorios públicos; el token es opcional y
+      # sirve únicamente para ampliar el rate limit de la API de GitHub.
+      repository-enabled: ${LLM_RAG_SOURCES_REPOSITORY_ENABLED:false}
+    repository:
+      api-base-url: ${LLM_RAG_REPOSITORY_API_BASE_URL:https://api.github.com}
+      token: ${LLM_RAG_REPOSITORY_TOKEN:}
+      max-files: ${LLM_RAG_REPOSITORY_MAX_FILES:200}
+      max-text-bytes: ${LLM_RAG_REPOSITORY_MAX_TEXT_BYTES:10485760}
+      max-file-bytes: ${LLM_RAG_REPOSITORY_MAX_FILE_BYTES:5242880}
+      max-depth: ${LLM_RAG_REPOSITORY_MAX_DEPTH:10}
+      index-source-code: ${LLM_RAG_REPOSITORY_INDEX_SOURCE_CODE:false}
+      timeout: ${LLM_RAG_REPOSITORY_TIMEOUT:30s}
     worker-delay-ms: ${LLM_RAG_WORKER_DELAY_MS:5000}
     # Heartbeat del job en ejecución: renueva updated_at para que un job largo no
     # sea tratado como huérfano. El umbral de huérfano y los intentos máximos son
@@ -696,6 +757,8 @@ llm:
         api-key: ${LLM_MODERATION_OMNI_API_KEY:${LLM_MODERATION_CONTEXTUAL_API_KEY:}}
         model: ${LLM_MODERATION_OMNI_MODEL:omni-moderation-latest}
         timeout-ms: ${LLM_MODERATION_OMNI_TIMEOUT_MS:5000}  # techo HTTP: en vivo corta antes (routing/resilience), la cola usa hasta acá
+      jev:
+        timeout-ms: ${LLM_MODERATION_JEV_HTTP_TIMEOUT_MS:5000}  # techo HTTP; ver omni
       llama-guard:
         # H04-07: openai/gpt-oss-safeguard-20b on Groq replaced Llama Guard 4 (decommissioned). The key
         # prefix and env vars keep the llama-guard name on purpose (provider id, breaker, recordings).
@@ -747,6 +810,16 @@ llm:
           HARASSMENT: MEDIA
           INSULT: MEDIA
           OTHER: MEDIA     # flagged without a recognisable category
+        jev:
+          THREAT: ALTA     # announced or veiled harm
+          COERCION: ALTA   # pressure with exposure or retaliation
+          DOXXING: ALTA    # private data or location
+          SELF_HARM: ALTA  # the teacher must know
+          HATE: ALTA
+          SEXUAL: MEDIA
+          HARASSMENT: MEDIA
+          INSULT: MEDIA
+          OTHER: MEDIA     # flagged without a recognisable category
     # EP-08 (H05-05): ruteo entre proveedores. PRIORITY: el safeguard decide y omni solo responde si el
     # safeguard falla o tiene el breaker abierto. ROUND_ROBIN: se turnan. Tiempos (chat corta a 2,5 s):
     # corte total 2100 ms y 1800 ms por proveedor. Medido desde un laptop: el safeguard tarda p50 578 ms,
@@ -756,6 +829,7 @@ llm:
       order: llama-guard, omni-moderation
       call-timeout-ms:
         llama-guard: ${LLM_MODERATION_LLAMA_GUARD_TIMEOUT_MS:1800}
+        jev: ${LLM_MODERATION_JEV_TIMEOUT_MS:1800}
     # EP-08: la cola de re-moderación (worker) no la espera chat: cada proveedor tiene hasta 5 s.
     queue:
       call-timeout-ms: ${LLM_MODERATION_QUEUE_CALL_TIMEOUT_MS:5000}
@@ -884,3 +958,6 @@ app:
 logging:
   pattern:
     level: "%5p [${spring.application.name},%X{traceId:-},%X{requestId:-}]"
+
+# Sin contexto persistido del desafío no se publica evidencia real ni se usan muestras.
+llm.golden-set.eligible-interactions-enabled: false

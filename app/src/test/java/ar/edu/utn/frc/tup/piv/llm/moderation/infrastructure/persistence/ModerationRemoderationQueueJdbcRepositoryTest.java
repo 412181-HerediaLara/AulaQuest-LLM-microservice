@@ -42,7 +42,8 @@ class ModerationRemoderationQueueJdbcRepositoryTest {
         repository.enqueue(item);
 
         ArgumentCaptor<Object> captor = ArgumentCaptor.forClass(Object.class);
-        verify(jdbc).update(anyString(), captor.capture(), captor.capture(), captor.capture(), captor.capture(), captor.capture(), captor.capture());
+        verify(jdbc).update(anyString(), captor.capture(), captor.capture(), captor.capture(), captor.capture(), captor.capture(), captor.capture(),
+            captor.capture(), captor.capture());
         var values = captor.getAllValues();
         assertThat(values.get(0)).isEqualTo("msg-1");
         assertThat(values.get(1)).isEqualTo("curso-42");
@@ -60,7 +61,8 @@ class ModerationRemoderationQueueJdbcRepositoryTest {
         repository.enqueue(item, 1);
 
         ArgumentCaptor<Object> captor = ArgumentCaptor.forClass(Object.class);
-        verify(jdbc).update(anyString(), captor.capture(), captor.capture(), captor.capture(), captor.capture(), captor.capture(), captor.capture());
+        verify(jdbc).update(anyString(), captor.capture(), captor.capture(), captor.capture(), captor.capture(), captor.capture(), captor.capture(),
+            captor.capture(), captor.capture());
         assertThat(captor.getAllValues().get(5)).isEqualTo(1);
     }
 

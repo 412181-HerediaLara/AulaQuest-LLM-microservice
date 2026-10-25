@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Thresholds;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
@@ -13,7 +14,7 @@ class CalibrationVerdictTest {
 
   @Test
   void theMessageQuotesTheThresholdsThatDecidedTheRun() {
-    var limits = new ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Thresholds(new BigDecimal("2.5"), 7);
+    var limits = new Thresholds(new BigDecimal("2.5"), 7);
 
     String detail = CalibrationVerdict.explain("m", new BigDecimal("3"), 8, null, limits);
 

@@ -137,7 +137,7 @@ Todos los paths llevan prefijo `/api/llm`. Esto acredita código, no despliegue 
 | PUT /admin/consumption/providers/{provider_key}/funds | Fondo declarado por proveedor; append-only, misma guarda | FE ADMIN; no sumar fondos por key a esta bolsa |
 | GET /admin/consumption/credentials | Consumo/fondos por credencial GLOBAL; misma guarda | FE previsto; COURSE/USER no son fondos GLOBAL |
 | PUT /admin/consumption/credentials/{credential_id}/funds | Credencial GLOBAL activa; ADMIN | Mantener monto, motivo e idempotencia; no es saldo autorizante |
-| GET /admin/consumption/users | ADMIN, flag privacidad OFF, auditoría previa, página máx. 100 | FE; rol inferido, sin nombres/contenido; no habilitar flag sin aprobación |
+| GET /admin/consumption/users | ADMIN, flag privacidad OFF, auditoría previa, página máx. 100 | FE; rol de membresía de Cursos, sin nombres/contenido; no habilitar flag sin aprobación |
 | PUT /admin/courses/{courseCohortId}/ai-budget | Bolsa versionada, ADMIN humano desde #215 o M2M histórico | FE; atomicidad y mínimos, sin cargo comercial |
 | GET /admin/gateway/usage, calls | Buffer/contadores JVM, no SQL; require() M2M con scope/delegado | FE previsto, sesión humana sola incompatible; S1 pendiente |
 | GET/PUT /admin/gateway/budget-policies | Autoridad operativa existente #177, ADMIN humano | No sustituye bolsa/ledger ni generaliza permisos |
@@ -312,6 +312,21 @@ Parámetros: `role=PROFESSOR|STUDENT` (obligatorio), `course_cohort_id` (opciona
 
 Cada consulta queda en la auditoría (quién, cuándo, con qué filtros; no el resultado).
 
+Corrección del 24/10: la clasificación usa CourseMembershipPort, con el contrato M2M
+existente de Cursos por Gateway (course.enrollment.read). El dinero asignado y los
+dominios consumidos no deciden el rol. Se filtra antes de contar y paginar; un rol
+no reconocido queda fuera de ambas pestañas y una caída de Cursos devuelve 503.
+La forma de UsersResponse, sus filtros y permisos no cambia. El flag de privacidad
+conserva su valor; esta corrección no habilita la vista.
+
+Corrección del 25/10 (revisión del PR #317): el rol ya no se resuelve con una
+consulta de membresía por pareja usuario/cohorte, sino con una lectura del roster
+por cohorte candidata (`GET /api/course/course-cohorts/{id}/participants`, páginas
+de 100, mismo scope `course.enrollment.read`), reutilizada dentro de la solicitud.
+Quien no figura en el roster y los usuarios de una cohorte inactiva (404 de Cursos)
+quedan fuera de ambas pestañas con 200; cualquier otra falla de Cursos sigue en 503.
+No se modifican contratos ni tablas de otros servicios.
+
 ### 4.5.1 Uso del tutor por alumno — `GET /api/llm/courses/{course_cohort_id}/ai-consumption/students`
 
 - Solo docente activo de la cohorte o ADMIN; un alumno recibe 403.
@@ -435,7 +450,7 @@ Identidades:
 | GET /api/llm/admin/consumption/domains | A o MA | from, to, include_non_ai | DomainsResponse | SQL por dominio, orden costo desc; calls = intentos físicos (también fallidos) | Ninguno | 200; 422 fecha/filtro | Datos/rango UTC |
 | GET /api/llm/admin/consumption/domains/{domain} | A o MA | from, to, include_non_ai | DomainDetailResponse | SQL por modelo/proveedor, percentiles, errores y subtotales | Ninguno | 200 vacío válido; dominio inexistente 404 | Dominio del contrato |
 | GET /api/llm/admin/consumption/timeseries | A o MA | granularity=day/week/month obligatorio; domain, from, to, include_non_ai | TimeseriesResponse | SQL persistido; huecos temporales se completan sin inventar hechos | Ninguno | 200; 422 granularidad/rango >12 meses; 404 dominio | Fechas UTC |
-| GET /api/llm/admin/consumption/users | A o MA | role=PROFESSOR/STUDENT obligatorio; course_cohort_id; page=0, size=20 (1..100); include_non_ai | UsersResponse | SQL: UUID, asignaciones vigentes y consumo físico; rol inferido, no padrón de Identidad | user-view-enabled=false → 404 | 404 esperado OFF; 200 paginado/auditado ON; 422 filtro; 403 no ADMIN | Demo sintética acordada por LLM 2026-10-19; activación operativa §10.7; datos reales requieren aprobación específica |
+| GET /api/llm/admin/consumption/users | A o MA | role=PROFESSOR/STUDENT obligatorio; course_cohort_id; page=0, size=20 (1..100); include_non_ai | UsersResponse | SQL: UUID, asignaciones vigentes y consumo físico; rol de membresía de Cursos por Gateway | user-view-enabled=false → 404 | 404 esperado OFF; 200 paginado/auditado ON; 422 filtro; 403 no ADMIN | Demo sintética acordada por LLM 2026-10-19; activación operativa §10.7; datos reales requieren aprobación específica |
 | GET /api/llm/admin/consumption/credentials | A o MA | include_non_ai | CredentialsResponse / CredentialItem | GLOBAL ACTIVE; costo por credential_id, fondos declarados por key; no lista COURSE/USER | Ninguno | 200, dos keys mismo proveedor separadas; 422 filtro | Configuración Picco, sin secretos |
 | PUT /api/llm/admin/consumption/credentials/{credential_id}/funds | A o MA | amount_usd, reason; Idempotency-Key UUID | CredentialItem | Mismo libro de fondos con credential_id: no sumar esta bolsa a la del proveedor | Ninguno | 200/replay; 409 cambio; 404 key no GLOBAL/activa; 422 monto/clave | Key GLOBAL de prueba |
 | PUT /api/llm/admin/courses/{course_cohort_id}/ai-budget | A o MA | total_usd, reason; sin Idempotency-Key | CourseBudgetResponse | course_ai_budget versionado; repetir total no crea versión; mínimo asignado/comprometido, no cargo | Protección compromisos opt-in OFF; no cambia permiso | 200; 422 UUID/total inválido/inferior al mínimo | Usar cohorte dedicada real: este PUT no consulta su existencia en Courses |
@@ -759,7 +774,7 @@ método aprobado que lea exclusivamente esta variable, nunca un volcado completo
 | Caso | Esperado |
 |---|---|
 | Flag ON, ADMIN, `GET /api/llm/admin/consumption/users?role=STUDENT&page=0&size=1&course_cohort_id=<UUID de prueba>` | 200; items/course_pools/page, dinero string; puede estar vacío si no hay hechos atribuibles |
-| Misma consulta `role=PROFESSOR` | 200; profesores deducidos de datos sintéticos del curso |
+| Misma consulta `role=PROFESSOR` | 200; docentes según la membresía que devuelve Cursos para los usuarios del fixture |
 | Page 0 y 1 con suficiente fixture; filtros de curso/include_non_ai | Páginas coherentes, sin mezcla de cohortes; size máximo 100 |
 | STUDENT o PROFESSOR no ADMIN, con flag ON | 403, sin datos ni nueva auditoría de consulta autorizada |
 | Sin identidad confiable | Rechazo 401; el Gateway valida JWT/sanitiza headers, no lo acredita un fixture local |
