@@ -15,15 +15,19 @@ import org.springframework.stereotype.Component;
 @Component
 public final class HtmlDocumentExtractionAdapter implements HtmlDocumentExtractionPort {
 
-  /** Crea el adaptador; el parser se usa de forma estática y sin estado. */
+  /** Separador entre los niveles de la pila de encabezados. */
+  private final String headingSeparator;
+
+  /** Crea el adaptador con el separador de títulos de cita. */
   public HtmlDocumentExtractionAdapter() {
+    this.headingSeparator = " > ";
   }
 
   @Override
   public List<ExtractedPage> extract(byte[] content) {
-    Document document = HtmlTextExtractor.parse(content);
-    HtmlTextExtractor.stripNoise(document);
-    Element container = HtmlTextExtractor.mainContainer(document);
+    Document document = HtmlTextCleaner.parse(content);
+    HtmlTextCleaner.stripNoise(document);
+    Element container = HtmlTextCleaner.mainContainer(document);
     List<Section> sections = split(HtmlTextExtractor.blocks(container));
 
     List<ExtractedPage> pages = new ArrayList<>(sections.size());
@@ -40,7 +44,7 @@ public final class HtmlDocumentExtractionAdapter implements HtmlDocumentExtracti
 
   /** @param blocks bloques en orden de documento
    * @return secciones cerradas por cada encabezado */
-  private static List<Section> split(List<HtmlTextExtractor.Block> blocks) {
+  private List<Section> split(List<HtmlTextExtractor.Block> blocks) {
     List<Section> sections = new ArrayList<>();
     List<String> headings = new ArrayList<>();
     StringBuilder body = new StringBuilder();
@@ -56,10 +60,10 @@ public final class HtmlDocumentExtractionAdapter implements HtmlDocumentExtracti
     return sections;
   }
 
-  private static void flush(List<Section> sections, List<String> headings, StringBuilder body) {
+  private void flush(List<Section> sections, List<String> headings, StringBuilder body) {
     String text = body.toString();
     if (!text.isBlank()) {
-      sections.add(new Section(String.join(" > ", headings), text));
+      sections.add(new Section(String.join(headingSeparator, headings), text));
     }
     body.setLength(0);
   }

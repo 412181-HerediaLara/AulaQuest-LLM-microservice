@@ -169,6 +169,38 @@ class HtmlDocumentExtractionAdapterTest {
   }
 
   @Test
+  void extractsBlocksInsideCustomElements() {
+    List<ExtractedPage> pages = adapter.extract(utf8(
+        "<html><body><app-root><div>"
+            + "<h1>Signals</h1><p>Un signal es un valor reactivo.</p>"
+            + "</div></app-root></body></html>"));
+
+    assertThat(pages).hasSize(1);
+    assertThat(pages.get(0).text())
+        .contains("Signals", "Un signal es un valor reactivo.");
+  }
+
+  @Test
+  void extractsBlocksInsideLinks() {
+    List<ExtractedPage> pages = adapter.extract(utf8(
+        "<html><body><a href=\"/x\"><div>"
+            + "<h2>Tema</h2><p>Contenido de la card</p>"
+            + "</div></a></body></html>"));
+
+    assertThat(pages).hasSize(1);
+    assertThat(pages.get(0).text()).contains("Tema", "Contenido de la card");
+  }
+
+  @Test
+  void extractsParagraphsNestedInsideInlineElements() {
+    List<ExtractedPage> pages = adapter.extract(utf8(
+        "<html><body><span><p>Texto dentro de span</p></span></body></html>"));
+
+    assertThat(pages).hasSize(1);
+    assertThat(pages.get(0).text()).contains("Texto dentro de span");
+  }
+
+  @Test
   void decodesAUtf8ByteOrderMark() {
     byte[] bom = {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF};
     byte[] body = utf8("<html><body><p>año</p></body></html>");

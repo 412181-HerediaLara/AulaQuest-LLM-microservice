@@ -4,7 +4,8 @@
 > **Contratos afectados:**
 > [`llm-service-courses-service-material-ingestion.asyncapi.yaml`](../contracts/equipos/llm-service-courses-service-material-ingestion.asyncapi.yaml)
 > (bilateral, v1.6.0 → **v1.7.0**) y
-> [`llm-service.asyncapi.yaml`](../contracts/llm-service.asyncapi.yaml) (principal, v9.14.0 → **v9.15.0**).
+> [`llm-service.asyncapi.yaml`](../contracts/llm-service.asyncapi.yaml) (principal, v9.15.0 → **v9.16.0**;
+> 9.15.0 quedó ocupado por el cambio del evaluador sin IA al integrar `develop`).
 > **Issue:** [#230](https://github.com/2026-P4-BE/tpi-course/issues/230) (Cursos ya clasifica un
 > `.html`/`.htm` como `text/html`; falta agregarlo a `INDEXABLE_TYPES`).
 

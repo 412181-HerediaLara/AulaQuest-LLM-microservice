@@ -12,13 +12,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentUploadValidator;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.DownloadedObject;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlDocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MarkdownExtractionPort;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialIndexingFailureReason;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialRejectionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryLimits;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialStagingPort;
@@ -28,12 +24,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportedMediaTypes;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TranscriptTextNormalizer;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.UrlExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VideoTranscriptPort;
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.OffsetDateTime;
@@ -145,26 +138,11 @@ public class RagIngestionJobWorker {
   /** Extrae la transcripción de subtítulos de un video (VIDEO). */
   private final VideoTranscriptPort videoTranscript;
 
-  /** Extrae texto y páginas de un documento ofimático (FILE). */
-  private final DocumentExtractionPort documentExtraction;
-
-  /** Extrae secciones de Markdown editable (FILE con `text/markdown`). */
-  private final MarkdownExtractionPort markdownExtraction;
-
-  /** Extrae secciones de un archivo HTML (FILE con `text/html`). */
-  private final HtmlDocumentExtractionPort htmlExtraction;
+  /** Extrae, valida y descarga los materiales FILE. */
+  private final FileMaterialExtractor fileExtractor;
 
   /** Resuelve, valida y extrae repositorios de GitHub (REPOSITORY). */
   private final RepositoryMaterialExtractor repositoryExtractor;
-
-  /** Detecta y decodifica diagramas del PDF (FILE, #3989). */
-  private final DiagramSignalEnricher diagramEnricher;
-
-  /** OCR de una imagen publicada como material (FILE, contrato v1.4.0). */
-  private final ImageTextExtractor imageText;
-
-  /** Valida tamaño y firma de un documento descargado (FILE). */
-  private final DocumentUploadValidator uploadValidator;
 
   /** Clasifica los fallos del trabajo y resuelve su código estable. */
   private final RagJobFailureClassifier failureClassifier = new RagJobFailureClassifier();
@@ -208,19 +186,17 @@ public class RagIngestionJobWorker {
             dependencies.extractors().downloads().objectDownload(),
             dependencies.extractors().downloads().staging());
     this.videoTranscript = dependencies.extractors().videoTranscript();
-    this.documentExtraction = dependencies.extractors().documents().extraction();
-    this.markdownExtraction = dependencies.extractors().documents().markdown();
-    this.htmlExtraction = dependencies.extractors().documents().html();
+    this.fileExtractor =
+        new FileMaterialExtractor(
+            dependencies.extractors().documents(),
+            this.courseContent,
+            this.materials,
+            options.maxUploadBytes(),
+            options.imageOcrBudget());
     Extractors.Repository repository = dependencies.extractors().repository();
     this.repositoryExtractor = repository == null
         ? new RepositoryMaterialExtractor(null, RepositoryLimits.DEFAULTS)
         : new RepositoryMaterialExtractor(repository.extraction(), repository.limits());
-    this.diagramEnricher =
-        new DiagramSignalEnricher(dependencies.extractors().documents().diagramDetector());
-    this.imageText =
-        new ImageTextExtractor(
-            dependencies.extractors().documents().ocr(), options.imageOcrBudget());
-    this.uploadValidator = new DocumentUploadValidator(options.maxUploadBytes());
     this.failures = dependencies.failures();
     this.metrics = dependencies.metrics();
     this.videoEnabled = options.videoEnabled();
@@ -491,16 +467,11 @@ public class RagIngestionJobWorker {
     }
   }
 
-  /** Resultado de extraer un material.
-   * @param pages páginas extraídas, en orden
-   * @param bytes contenido crudo del PDF, o {@code null} para LINK/VIDEO */
-  private record Extraction(List<ExtractedPage> pages, byte[] bytes) { }
-
   /** @param job trabajo a extraer
    * @return las páginas extraídas y el binario, si lo hubo */
   private Extraction extract(RagIngestionJob job) {
     return switch (job.sourceType()) {
-      case FILE -> extractFile(job);
+      case FILE -> fileExtractor.extract(job);
       case LINK ->
           new Extraction(
               List.of(new ExtractedPage(1, urlExtraction.extractMainText(job.url()))), null);
@@ -515,88 +486,6 @@ public class RagIngestionJobWorker {
    * @return las páginas extraídas del repositorio */
   private Extraction extractRepository(RagIngestionJob job) {
     return new Extraction(repositoryExtractor.extract(job), null);
-  }
-
-  /** Descarga por URL prefirmada, valida tipo, tamaño, SHA-256 (#7606) y
-   * firma, y extrae. Los jobs sin {@code mediaType}, previos al contrato,
-   * siguen por el Gateway para no morir al desplegar (T17).
-   * @param job trabajo FILE
-   * @return las páginas extraídas y el binario descargado */
-  private Extraction extractFile(RagIngestionJob job) {
-    if (job.source().mediaType() == null) {
-      return extractLegacyFile(job);
-    }
-    String mediaType = job.source().mediaType();
-    // Rechazo temprano por metadatos declarados, antes de descargar (T19).
-    uploadValidator.validateMediaType(mediaType);
-    uploadValidator.validateDeclaredMaterialSize(job.source().sizeBytes());
-    if (SupportedMediaTypes.isImage(mediaType)) {
-      imageText.ensureAvailable();
-    }
-    DownloadedObject downloaded = materials.fetch(job);
-    // Antes de extraer: con la huella distinta no se indexa nada.
-    uploadValidator.validateContentHash(job.source().contentHash(), downloaded.sha256());
-    uploadValidator.validateDocumentSignature(downloaded.bytes(), mediaType);
-    if (SupportedMediaTypes.isMarkdown(mediaType)) {
-      return new Extraction(
-          markdownExtraction.extract(
-              new String(downloaded.bytes(), java.nio.charset.StandardCharsets.UTF_8), null, null),
-          downloaded.bytes());
-    }
-    if (SupportedMediaTypes.isHtml(mediaType)) {
-      if (htmlExtraction == null) {
-        throw new MaterialRejectionException(
-            MaterialIndexingFailureReason.INVALID_FILE.name(),
-            "No hay extractor HTML configurado");
-      }
-      List<ExtractedPage> pages = htmlExtraction.extract(downloaded.bytes());
-      if (pages.isEmpty()) {
-        throw new MaterialRejectionException(
-            QUALITY_CHECK_FAILED, "El HTML no tiene texto indexable");
-      }
-      return new Extraction(pages, downloaded.bytes());
-    }
-    if (SupportedMediaTypes.isImage(mediaType)) {
-      return new Extraction(imageText.extract(job, downloaded.bytes()), downloaded.bytes());
-    }
-    return extractDocument(downloaded.bytes(), mediaType);
-  }
-
-  /** Extrae un documento o texto del contrato. Las señales de diagramas se
-   * calculan solo sobre un PDF: PDFBox no abre un ofimático ni un CSV.
-   * @param bytes contenido descargado y ya validado
-   * @param mediaType tipo declarado
-   * @return las páginas extraídas y el binario */
-  private Extraction extractDocument(byte[] bytes, String mediaType) {
-    if (SupportedMediaTypes.isPdf(mediaType)) {
-      return extractPdf(bytes);
-    }
-    uploadValidator.validateDetectedOfficeType(
-        mediaType, documentExtraction.detectMediaType(bytes));
-    try {
-      return new Extraction(documentExtraction.extractTextWithPages(bytes).pages(), bytes);
-    } catch (IOException readFailure) {
-      throw new UncheckedIOException(readFailure);
-    }
-  }
-
-  /** Job FILE previo al contrato: ruta relativa del Gateway y validación
-   * multi-formato como antes del deploy.
-   * @param job trabajo FILE legacy
-   * @return las páginas extraídas y el binario descargado */
-  private Extraction extractLegacyFile(RagIngestionJob job) {
-    byte[] bytes = courseContent.downloadDocument(job.url(), job.traceparent(), job.requestId());
-    uploadValidator.validateContent(bytes, job.contentId());
-    return extractPdf(bytes);
-  }
-
-  private Extraction extractPdf(byte[] bytes) {
-    try {
-      List<ExtractedPage> pages = documentExtraction.extractTextWithPages(bytes).pages();
-      return new Extraction(diagramEnricher.enrich(pages, bytes), bytes);
-    } catch (IOException readFailure) {
-      throw new UncheckedIOException(readFailure);
-    }
   }
 
   /** Obtiene la transcripción del video: la de Cursos si está disponible, o la

@@ -87,6 +87,27 @@ class HtmlExtractionAdapterTest {
   }
 
   @Test
+  void extractsBlocksNestedInsideLinksAndCustomElements() {
+    wireMock.stubFor(
+        get(urlEqualTo("/anidado"))
+            .willReturn(
+                aResponse()
+                    .withStatus(200)
+                    .withHeader("Content-Type", "text/html; charset=UTF-8")
+                    .withBody(
+                        "<html><body>"
+                            + "<app-root><div>"
+                            + "<h2>Signals</h2><p>Valor reactivo</p>"
+                            + "</div></app-root>"
+                            + "<a href=\"/x\"><div><p>Contenido de la card</p></div></a>"
+                            + "</body></html>")));
+
+    String text = adapter.extractMainText(wireMock.baseUrl() + "/anidado");
+
+    assertThat(text).contains("Signals", "Valor reactivo", "Contenido de la card");
+  }
+
+  @Test
   void a404IsPermanent() {
     wireMock.stubFor(get(urlEqualTo("/missing")).willReturn(aResponse().withStatus(404)));
 
