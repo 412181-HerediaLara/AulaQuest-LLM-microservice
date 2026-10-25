@@ -177,39 +177,28 @@ public class RagMaterialIndexer {
     // unit y topic se aceptan en el contrato por compatibilidad, pero no se
     // aplican al RAG: no participan de filtros ni de la cita.
     MaterialMetadata metadata = new MaterialMetadata(fileName, null, null);
-    Optional<Integer> activeVersion = documents.activeVersion(courseCohortId, contentId);
-    if (activeVersion.filter(indexed -> indexed >= version).isPresent()) {
-      // Evento fuera de orden o reentrega: la versión activa ya es igual o más
-      // nueva, así que el job quedó superado. Se reporta la versión activa (la
-      // que sí está indexada), no la del job.
-      RagDocument active = documents.findActiveByContent(courseCohortId, contentId).get(0);
-      documents.linkMaterial(courseCohortId, contentId, active.id(), true, metadata);
-      return new Indexed(active, active.version());
-    }
-
-    // CA2 (#4605) ampliado por la dedup de contenido: la huella se busca por
-    // cohorte, sin importar el content_id, así un material_id nuevo con el mismo
-    // contenido no se vuelve a vectorizar. El hash cubre archivos (bytes) y
-    // materiales web/video (texto extraído).
     String contentHash = contentHash(bytes, pages);
-    Optional<RagDocument> alreadyIndexed =
-        contentHash == null
-            ? Optional.empty()
-            : documents.findNotRetiredByCourseAndHash(courseCohortId, contentHash);
-    if (alreadyIndexed.isPresent()) {
-      LOG.info(
-          "Material idéntico ya indexado; se omite el reprocesamiento [cohorte={}, contentId={},"
-              + " hash={}]",
-          courseCohortId,
-          contentId,
-          contentHash);
-      // Conmuta el material al documento canónico (desactiva su versión anterior,
-      // liberando las compartidas) bajo el candado del contenido, para no correr
-      // contra un retiro (C3).
+    Indexed reused = transactionTemplate.execute(status -> {
+      if (!ingestionJobs.lockClaim(job)) {
+        throw new MaterialRemovedException(contentId);
+      }
       documents.lockContent(courseCohortId, contentHash);
-      documents.switchActiveDocument(
-          courseCohortId, contentId, alreadyIndexed.get().id(), metadata);
-      return new Indexed(alreadyIndexed.get(), version);
+      Optional<Integer> activeVersion = documents.activeVersion(courseCohortId, contentId);
+      if (activeVersion.filter(indexed -> indexed >= version).isPresent()) {
+        RagDocument active = documents.findActiveByContent(courseCohortId, contentId).get(0);
+        documents.linkMaterial(courseCohortId, contentId, active.id(), true, metadata);
+        return new Indexed(active, active.version());
+      }
+      Optional<RagDocument> existing = contentHash == null ? Optional.empty()
+          : documents.findNotRetiredByCourseAndHash(courseCohortId, contentHash);
+      if (existing.isPresent()) {
+        documents.switchActiveDocument(courseCohortId, contentId, existing.get().id(), metadata);
+        return new Indexed(existing.get(), version);
+      }
+      return null;
+    });
+    if (reused != null) {
+      return reused;
     }
 
     UUID documentId = UUID.randomUUID();
@@ -287,15 +276,17 @@ public class RagMaterialIndexer {
           auditIndexed(toWrite, contentId, version);
           return toWrite;
         });
-    return writeOrYield(write, document, metadata);
+    return writeOrYield(job, write, document, metadata);
   }
 
   /** Escribe la versión o la rehace si otra entró activa (V75).
+   * @param job claim del trabajo
    * @param write escritura transaccional de la versión
    * @param document versión a escribir
    * @param metadata metadata propia del material
    * @return la versión escrita con la versión a reportar */
   private Indexed writeOrYield(
+      RagIngestionJob job,
       Function<RagDocument, RagDocument> write,
       RagDocument document,
       MaterialMetadata metadata) {
@@ -307,8 +298,7 @@ public class RagMaterialIndexer {
       // contenido del job queda indexado y se reporta su versión.
       RagDocument written =
           MaterialAlreadyIndexedException.orExisting(() -> write.apply(document));
-      documents.linkMaterial(
-          courseCohortId, contentId, written.id(), written.active(), metadata);
+      linkOwned(job, written, metadata);
       return new Indexed(written, version);
     } catch (DuplicateKeyException collision) {
       if (!RagActiveVersionCollision.causedByActiveVersion(collision)) {
@@ -326,7 +316,7 @@ public class RagMaterialIndexer {
           .filter(active -> active >= version)
           .isPresent()) {
         RagDocument active = documents.findActiveByContent(courseCohortId, contentId).get(0);
-        documents.linkMaterial(courseCohortId, contentId, active.id(), true, metadata);
+        linkOwned(job, active, metadata);
         return new Indexed(active, active.version());
       }
       RagDocument passive =
@@ -334,12 +324,23 @@ public class RagMaterialIndexer {
               document.identity(), document.metadata(), new RagDocument.Lifecycle(false));
       RagDocument replayed =
           MaterialAlreadyIndexedException.orExisting(() -> write.apply(passive));
-      documents.linkMaterial(
-          courseCohortId, contentId, replayed.id(), replayed.active(), metadata);
+      linkOwned(job, replayed, metadata);
       return new Indexed(replayed, version);
     }
   }
 
+
+  /** @param job claim vigente
+   * @param document documento que se enlaza
+   * @param metadata metadata del material */
+  private void linkOwned(RagIngestionJob job, RagDocument document, MaterialMetadata metadata) {
+    transactionTemplate.executeWithoutResult(status -> {
+      if (!ingestionJobs.lockClaim(job)) {
+        throw new MaterialRemovedException(job.contentId());
+      }
+      documents.linkMaterial(job.courseCohortId(), job.contentId(), document.id(), document.active(), metadata);
+    });
+  }
 
   /** Registra que la versión quedó lista y, si es la primera del material,
    * que entró activa (#3986). Corre en la transacción de la indexación.
