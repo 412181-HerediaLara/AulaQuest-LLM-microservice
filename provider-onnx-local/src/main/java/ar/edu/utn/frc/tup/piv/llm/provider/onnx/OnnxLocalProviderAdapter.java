@@ -9,6 +9,8 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderDescriptor;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderEmbeddingRequest;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderEmbeddings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderKeys;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
@@ -96,8 +98,14 @@ final class OnnxLocalProviderAdapter implements AiProviderAdapter {
     try {
       result = embedder.embedAll(prepared);
     } catch (RuntimeException exception) {
+      // Un fallo del motor en proceso es saturación recuperable, no un material
+      // inválido: sin la categoría, ProviderException cae en UNKNOWN y la
+      // ingesta lo manda a DLQ en el primer intento (EP-09).
       throw new ProviderException(
-          "PROVIDER_INVOCATION_FAILED", "El modelo ONNX local no pudo vectorizar", exception);
+          "PROVIDER_INVOCATION_FAILED",
+          "El modelo ONNX local no pudo vectorizar",
+          exception,
+          ProviderFailure.of(ProviderFailureCategory.PROVIDER_FAILURE));
     }
     return new ProviderEmbeddings(result.vectors(), result.inputTokens());
   }

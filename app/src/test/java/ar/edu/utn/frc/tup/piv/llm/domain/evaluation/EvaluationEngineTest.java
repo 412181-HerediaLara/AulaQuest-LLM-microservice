@@ -5,7 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import org.junit.jupiter.api.Test;
 
-/** D1: el modo que informa Cursos elige el motor; sin dato se evalúa con reglas. */
+/** El modo que informa Cursos elige el motor: sin IA no se evalúa y sin dato
+ * el intento espera estacionado. */
 class EvaluationEngineTest {
 
   @Test
@@ -15,14 +16,21 @@ class EvaluationEngineTest {
   }
 
   @Test
-  void aCourseWithoutAiIsEvaluatedByTheRules() {
-    assertThat(EvaluationEngine.forCourse(CourseAiMode.NO_AI)).isEqualTo(EvaluationEngine.RULES);
+  void aCourseWithoutAiIsNotEvaluatedByAnyEngine() {
+    assertThat(EvaluationEngine.forCourse(CourseAiMode.NO_AI)).isEqualTo(EvaluationEngine.NONE);
   }
 
   @Test
-  void anUnknownCourseUsesTheRulesUnderD1() {
+  void anUnknownCourseWaitsParkedInsteadOfBeingSkipped() {
     assertThat(EvaluationEngine.forCourse(CourseAiMode.UNKNOWN))
         .isEqualTo(EvaluationEngine.RULES);
     assertThat(EvaluationEngine.forCourse(null)).isEqualTo(EvaluationEngine.RULES);
+  }
+
+  @Test
+  void eachEngineMapsBackToTheCourseModeThatChoseIt() {
+    for (CourseAiMode mode : CourseAiMode.values()) {
+      assertThat(EvaluationEngine.forCourse(mode).courseMode()).isEqualTo(mode);
+    }
   }
 }

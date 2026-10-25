@@ -169,7 +169,8 @@ public class PgVectorStoreAdapter implements VectorStorePort {
     if (courseCohortId == null
         || documentIds == null
         || documentIds.isEmpty()
-        || queryVector == null) {
+        || queryVector == null
+        || topK <= 0) {
       return Collections.emptyList();
     }
 
