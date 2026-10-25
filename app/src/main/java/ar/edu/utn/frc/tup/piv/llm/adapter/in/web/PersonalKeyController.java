@@ -3,17 +3,13 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayUserSupport;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderInvocationGateway;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyActivationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyProbeService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
-import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
-import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
@@ -38,21 +34,11 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}/personal-keys")
 public class PersonalKeyController {
-  /** Mensaje fijo de "Probar". */
-  private static final String PROBE_PROMPT = "Respondé únicamente: conexión operativa.";
-  /** Espera máxima de "Probar". */
-  private static final int PROBE_TIMEOUT_SECONDS = 20;
-  /** Tope de salida de "Probar". */
-  private static final int PROBE_MAX_OUTPUT_TOKENS = 32;
-
   /** Activaciones por curso. */
   private final PersonalKeyActivationService service;
 
-  /** Keys de los docentes, para "Probar". */
-  private final ProviderCredentialPort credentials;
-
-  /** Inferencia real con la key, para "Probar". */
-  private final ProviderInvocationGateway gateway;
+  /** "Probar" la key del docente. */
+  private final PersonalKeyProbeService probes;
 
   /** Autorización base para servicios. */
   private final GoldenSetAuthorization authorization;
@@ -61,16 +47,13 @@ public class PersonalKeyController {
   private final CourseAuthorization courses;
 
   /** @param serviceParam activaciones por curso
+   * @param probesParam "Probar" la key del docente
    * @param authorizationParam autorización base
-   * @param coursesParam autorización de docente del curso
-   * @param credentialsParam keys de los docentes
-   * @param gatewayParam inferencia real con la key */
-  public PersonalKeyController(PersonalKeyActivationService serviceParam, GoldenSetAuthorization authorizationParam,
-      CourseAuthorization coursesParam, ProviderCredentialPort credentialsParam,
-      ProviderInvocationGateway gatewayParam) {
-    this.credentials = credentialsParam;
-    this.gateway = gatewayParam;
+   * @param coursesParam autorización de docente del curso */
+  public PersonalKeyController(PersonalKeyActivationService serviceParam, PersonalKeyProbeService probesParam,
+      GoldenSetAuthorization authorizationParam, CourseAuthorization coursesParam) {
     this.service = serviceParam;
+    this.probes = probesParam;
     this.authorization = authorizationParam;
     this.courses = coursesParam;
   }
@@ -106,19 +89,7 @@ public class PersonalKeyController {
     var use = use(function);
     var actor = GatewayUserSupport.requireHumanTeacherAccount();
     requireCanChange(courseId, use);
-    var target = service.probeTarget(courseId, use, actor.delegatedUserId());
-    var credential = credentials.get(target.credentialId()).filter(value -> "ACTIVE".equals(value.status().state()))
-        .orElseThrow(() -> LlmErrorCode.LLM_CREDENTIAL_NOT_ACTIVE.exception("La key no está activa",
-            Map.of("credentialId", target.credentialId())));
-    var material = gateway.material(credential);
-    try {
-      gateway.administrativeProbe(credential, new ProviderInvocation(target.modelId(), PROBE_PROMPT,
-          new InferenceSettings("personal-key-probe", null, null, null, null, false, PROBE_MAX_OUTPUT_TOKENS),
-          Duration.ofSeconds(PROBE_TIMEOUT_SECONDS)), actor);
-    } catch (RuntimeException failure) {
-      throw ProviderInvocationGateway.redacted(failure, material);
-    }
-    return view(service.entryOf(courseId, use, actor.delegatedUserId()));
+    return view(probes.probe(courseId, use, actor));
   }
 
   /** @param courseId curso

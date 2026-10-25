@@ -97,6 +97,14 @@ class EvaluatorModelEquivalenceTest {
   }
 
   @Test
+  void twoKeysWithoutAHostOrVersionAreComparedAsEmpty() {
+    active("openai-compatible", null, "m", null);
+    candidate("openai-compatible", null, "m", null);
+
+    assertThat(equivalence.sameAsActive(COURSE, CANDIDATE)).isTrue();
+  }
+
+  @Test
   void aModelWhoseKeyOrDeploymentIsGoneNeverMatches() {
     active("openai-compatible", "https://api.groq.com", "m", "v1");
     when(deployments.byId(CANDIDATE)).thenReturn(Optional.empty());

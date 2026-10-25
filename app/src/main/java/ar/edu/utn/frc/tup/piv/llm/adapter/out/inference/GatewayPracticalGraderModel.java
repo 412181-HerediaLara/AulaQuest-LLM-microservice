@@ -124,10 +124,18 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
   public Reply invoke(InferenceKey key, InferenceOperation.Payload payload) {
     var attribution = new AiCallAttribution(AiCallDomain.PRACTICAL_GRADER, key.courseCohortId(), null);
     // Decisión del 2026-10-24: si un docente activó su key para el evaluador de
-    // prácticos del curso, se prueba primero; ante cualquier falla sigue el
-    // modelo del curso, que es el que reservó el presupuesto.
-    var personal = AiCallScope.with(attribution, () -> personalKeys.attempt(PersonalKeyUse.PRACTICAL_GRADER,
-        candidate -> call(candidate.deployment(), candidate.credentialId(), payload, attribution)));
+    // prácticos del curso, se prueba primero; ante una falla que no generó sigue
+    // el modelo del curso, que es el que reservó el presupuesto. Un timeout sí
+    // generó (o pudo generar): se responde resultado incierto, nunca se repite
+    // con la key de la plataforma.
+    var personal = AiCallScope.with(attribution, () -> {
+      try {
+        return personalKeys.attempt(PersonalKeyUse.PRACTICAL_GRADER,
+            candidate -> call(candidate.deployment(), candidate.credentialId(), payload, attribution));
+      } catch (ModelTimeoutException e) {
+        throw new InferenceOutcomeUnknownException("provider timeout", e);
+      }
+    });
     if (personal.isPresent()) {
       return personal.get();
     }

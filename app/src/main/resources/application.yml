@@ -108,7 +108,9 @@ llm:
       # Un snapshot más viejo que esto se vuelve a certificar: un alias del proveedor puede cambiar su
       # ventana de contexto y el límite no debe quedar desactualizado.
       refresh-after-ms: ${LLM_PROVIDER_CAPABILITY_REFRESH_REFRESH_AFTER_MS:86400000}
-  # Key personal del docente (decisión del 2026-10-21): solo para su generador y el tutor del curso.
+  # Key personal del docente (ADR-027/ADR-029): generador de teóricos (uno por docente) y tutor,
+  # clasificador, autoría y corrección de prácticos, corrección de abiertas, @agente y evaluador
+  # (uno por curso, el último reemplaza al anterior).
   personal-keys:
     # Al arrancar, pasa a la key del sistema las asignaciones de curso que apuntan a una key personal.
     # Es idempotente; false la apaga.
@@ -194,6 +196,13 @@ llm:
     retry-backoff-max: ${LLM_AUTHORING_RETRY_BACKOFF_MAX:PT30S}
     retry-jitter: ${LLM_AUTHORING_RETRY_JITTER:true}
   gateway:
+    # Corte automático de la key personal de un docente (D5, ADR-029): N fallas seguidas la suspenden
+    # un rato, duplicando la espera hasta el máximo. Aplica siempre a las keys personales; el
+    # interruptor de economía gobierna solo a las de la plataforma.
+    personal-keys:
+      failure-threshold: ${LLM_GATEWAY_PERSONAL_KEYS_FAILURE_THRESHOLD:3}
+      suspension-minutes: ${LLM_GATEWAY_PERSONAL_KEYS_SUSPENSION_MINUTES:10}
+      suspension-max-minutes: ${LLM_GATEWAY_PERSONAL_KEYS_SUSPENSION_MAX_MINUTES:60}
     # Presupuesto financiero: todo apagado por defecto. Bindings de precios en configuración
     # externa autorizada; nunca se precargan tarifas, UUID de alumnos ni aperturas productivas.
     economy:

@@ -200,6 +200,33 @@ class GatewayOpenAnswerJudgeTest {
     assertThat(received).extracting(ResolvedModelInvocation::modelId).containsOnly("teacher/model");
   }
 
+  // Un timeout con la key del docente no se repite con el sistema: la corrección queda sin IA.
+  @Test
+  void aTeacherKeyTimeoutIsNotRetriedWithTheSystemAndTheCorrectionIsUnavailable() {
+    var configs = mock(FunctionModelConfigRepository.class);
+    when(configs.find(eq(ModelFunction.EVALUATOR), any())).thenReturn(enabled());
+    var deployments = mock(ModelDeploymentRepository.class);
+    when(deployments.byId(any())).thenReturn(Optional.of(DEPLOYMENT));
+    var routing = mock(PersonalKeyRouting.class);
+    var teacherModel = new ModelDeploymentSummary(UUID.randomUUID(), "OpenRouter", "teacher/model", "1", "enabled");
+    when(routing.resolve(eq(PersonalKeyUse.OPEN_ANSWER_GRADER), any()))
+        .thenReturn(Optional.of(new ModelCandidate(0, teacherModel, UUID.randomUUID())));
+    var judge = new GatewayOpenAnswerJudge(configs, deployments, port(invocation -> {
+      try {
+        Thread.sleep(Duration.ofSeconds(10));
+      } catch (InterruptedException interrupted) {
+        Thread.currentThread().interrupt();
+      }
+      return new ModelInvocationResult(VERDICT, "fake", "x-ai/grok");
+    }), GatewayExecutor.disabled(), new ObjectMapper(), Duration.ofSeconds(10));
+    judge.setPersonalKeys(routing);
+
+    assertThatThrownBy(() -> judge.evaluateWithPersonalKey("q", null, List.of(), "a", () -> Duration.ofMillis(100)))
+        .isInstanceOf(AiCorrectionUnavailableException.class)
+        .hasMessageContaining("ModelTimeoutException");
+    assertThat(received).extracting(ResolvedModelInvocation::modelId).containsExactly("teacher/model");
+  }
+
   @Test
   void withAGraderModelOfItsOwnTheEvaluatorKeyIsNeverTried() {
     var routing = mock(PersonalKeyRouting.class);

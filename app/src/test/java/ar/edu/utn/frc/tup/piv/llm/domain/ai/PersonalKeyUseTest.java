@@ -26,9 +26,19 @@ class PersonalKeyUseTest {
   @Test
   void theTutorClassifierSharesTheTutorDomainButHasItsOwnUse() {
     assertThat(PersonalKeyUse.of(AiCallDomain.TUTOR, ModelFunction.MODERATOR)).contains(PersonalKeyUse.MODERATOR);
-    assertThat(PersonalKeyUse.of(AiCallDomain.TUTOR, ModelFunction.EMBEDDING)).contains(PersonalKeyUse.TUTOR);
-    assertThat(PersonalKeyUse.of(AiCallDomain.TUTOR, null)).contains(PersonalKeyUse.TUTOR);
-    assertThat(PersonalKeyUse.of(AiCallDomain.GENERATOR, ModelFunction.MODERATOR)).contains(PersonalKeyUse.GENERATOR);
+    // Dominio y función juntos: un embedding no es una llamada con key personal.
+    assertThat(PersonalKeyUse.of(AiCallDomain.TUTOR, ModelFunction.EMBEDDING)).isEmpty();
+    assertThat(PersonalKeyUse.of(AiCallDomain.TUTOR, null)).isEmpty();
+    assertThat(PersonalKeyUse.of(AiCallDomain.GENERATOR, ModelFunction.MODERATOR)).isEmpty();
+  }
+
+  @Test
+  void theFunctionMustMatchTheUseSoAnEmbeddingNeverUsesAPersonalKey() {
+    assertThat(PersonalKeyUse.of(AiCallDomain.AGENT, ModelFunction.EMBEDDING)).isEmpty();
+    assertThat(PersonalKeyUse.of(null, ModelFunction.TUTOR)).isEmpty();
+    for (PersonalKeyUse use : PersonalKeyUse.values()) {
+      assertThat(PersonalKeyUse.of(use.domain(), use.function())).as(use.name()).contains(use);
+    }
   }
 
   @Test

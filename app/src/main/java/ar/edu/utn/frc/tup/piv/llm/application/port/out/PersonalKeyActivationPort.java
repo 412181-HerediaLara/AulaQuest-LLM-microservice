@@ -4,6 +4,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -17,6 +20,11 @@ public interface PersonalKeyActivationPort {
    *     tienen en cuenta (puede ser {@code null})
    * @return la activación de ese uso en ese curso */
   Optional<Activation> find(UUID course, PersonalKeyUse use, UUID owner);
+
+  /** @param course curso
+   * @return todas las activaciones habilitadas del curso, sin importar el uso
+   *     ni el dueño */
+  List<Activation> findAll(UUID course);
 
   /** Activa el modelo de una key propia. Un uso por curso reemplaza el del curso.
    * @param owner docente dueño de la key
@@ -44,7 +52,9 @@ public interface PersonalKeyActivationPort {
   /** @param course curso
    * @param student alumno
    * @return lo que el alumno gastó en el curso con las keys personales de los
-   *     docentes, en lo que ven los alumnos (tutor, clasificador, agente y correctores) */
+   *     docentes en lo que él ve y se identifica por alumno: tutor (con el
+   *     clasificador), @agente y evaluador. Los correctores no llevan alumno
+   *     en su contrato y no se cuentan */
   BigDecimal personalKeySpend(UUID course, UUID student);
 
   /** @param course curso
@@ -57,6 +67,12 @@ public interface PersonalKeyActivationPort {
    * @param since desde cuándo mirar
    * @return la última llamada fallida con esa key en el curso */
   Optional<Instant> lastFailure(UUID course, UUID credentialId, Instant since);
+
+  /** @param course curso
+   * @param credentialIds keys personales de las que se busca la última falla
+   * @param since desde cuándo
+   * @return la última falla de cada key, por id; las que no fallaron no aparecen */
+  Map<UUID, Instant> lastFailures(UUID course, Collection<UUID> credentialIds, Instant since);
 
   /** @param owner docente que la activó
    * @param course curso

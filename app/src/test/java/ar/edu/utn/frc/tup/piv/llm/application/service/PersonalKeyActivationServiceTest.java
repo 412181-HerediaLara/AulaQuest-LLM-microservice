@@ -25,6 +25,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -52,10 +53,9 @@ class PersonalKeyActivationServiceTest {
 
   @Test
   void theOwnerSeesTheirModelAndLastFailureAndOthersOnlyWhoseTutorItIs() {
-    when(activations.find(COURSE, PersonalKeyUse.GENERATOR, TEACHER)).thenReturn(Optional.of(activation(PersonalKeyUse.GENERATOR)));
-    when(activations.find(eq(COURSE), eq(PersonalKeyUse.TUTOR), any())).thenReturn(Optional.of(activation(PersonalKeyUse.TUTOR)));
+    givenActivations(activation(PersonalKeyUse.GENERATOR), activation(PersonalKeyUse.TUTOR));
     Instant failed = NOW.minusSeconds(60);
-    when(activations.lastFailure(COURSE, CREDENTIAL, NOW.minusSeconds(24 * 3600))).thenReturn(Optional.of(failed));
+    when(activations.lastFailures(eq(COURSE), any(), any())).thenReturn(Map.of(CREDENTIAL, failed));
 
     var mine = service.view(COURSE, TEACHER);
     var theirs = service.view(COURSE, OTHER);
@@ -86,8 +86,7 @@ class PersonalKeyActivationServiceTest {
     when(availability.suspensionOf(CREDENTIAL)).thenReturn(Optional.of(
         new CredentialEconomicAvailabilityPort.Suspension(UUID.randomUUID(), "REPEATED_FAILURES", NOW, until)));
     service.setAvailability(availability);
-    when(activations.find(eq(COURSE), eq(PersonalKeyUse.TUTOR), any()))
-        .thenReturn(Optional.of(activation(PersonalKeyUse.TUTOR)));
+    givenActivations(activation(PersonalKeyUse.TUTOR));
 
     var mine = service.view(COURSE, TEACHER).get(0);
     var theirs = service.view(COURSE, OTHER).get(0);
@@ -112,20 +111,14 @@ class PersonalKeyActivationServiceTest {
         .isInstanceOf(CodedException.class).hasMessageContaining("key tuya");
     assertThatThrownBy(() -> service.probeTarget(COURSE, PersonalKeyUse.AGENT, TEACHER))
         .isInstanceOf(CodedException.class);
-    assertThat(service.entryOf(COURSE, PersonalKeyUse.TUTOR, TEACHER).status()).isEqualTo("ACTIVE");
-    assertThatThrownBy(() -> service.entryOf(COURSE, PersonalKeyUse.AGENT, TEACHER))
-        .isInstanceOf(IllegalStateException.class);
+    assertThat(service.entryOf(COURSE, PersonalKeyUse.TUTOR, TEACHER).orElseThrow().status()).isEqualTo("ACTIVE");
+    assertThat(service.entryOf(COURSE, PersonalKeyUse.AGENT, TEACHER)).isEmpty();
   }
 
   @Test
   void theViewListsEveryUseTheCourseHasInTheOrderOfTheUses() {
-    for (PersonalKeyUse use : PersonalKeyUse.values()) {
-      if (use.sharedByCourse()) {
-        when(activations.find(eq(COURSE), eq(use), any())).thenReturn(Optional.of(activation(use)));
-      }
-    }
-    when(activations.find(COURSE, PersonalKeyUse.GENERATOR, TEACHER))
-        .thenReturn(Optional.of(activation(PersonalKeyUse.GENERATOR)));
+    givenActivations(java.util.Arrays.stream(PersonalKeyUse.values()).map(PersonalKeyActivationServiceTest::activation)
+        .toArray(Activation[]::new));
 
     assertThat(service.view(COURSE, TEACHER)).extracting(PersonalKeyActivationService.Entry::use)
         .containsExactly(PersonalKeyUse.values());
@@ -246,9 +239,14 @@ class PersonalKeyActivationServiceTest {
         new Model(new ModelDeploymentSummary(DEPLOYMENT, "fake", "m", "1", "ENABLED"), true, CREDENTIAL, "Mi Groq",
             "ACTIVE", TEACHER), NOW);
     when(activations.find(eq(COURSE), eq(PersonalKeyUse.TUTOR), any())).thenReturn(Optional.of(disabled));
+    givenActivations(disabled);
 
     assertThat(service.view(COURSE, OTHER)).singleElement()
         .satisfies(entry -> assertThat(entry.status()).isEqualTo("UNAVAILABLE"));
+  }
+
+  private void givenActivations(Activation... activations) {
+    when(this.activations.findAll(COURSE)).thenReturn(List.of(activations));
   }
 
   private void assertRejected(List<Candidate> found, String message) {

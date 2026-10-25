@@ -40,6 +40,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 /** El modelo PRACTICAL_GRADER: disponibilidad, estimación, salida cortada y
@@ -101,6 +102,23 @@ class GatewayPracticalGraderModelTest {
     assertThat(targets.get(2).credentialId()).isNull();
     assertThat(targets.get(2).model()).isEqualTo("m");
     assertThat(fallback.costUsd()).isEqualByComparingTo("0.01");
+  }
+
+  @Test
+  void aTeacherKeyTimeoutIsAnUnknownOutcomeAndNeverRetriesWithThePlatformKey() {
+    assigned();
+    var routing = mock(PersonalKeyRouting.class);
+    when(routing.resolve(eq(PersonalKeyUse.PRACTICAL_GRADER), any())).thenReturn(Optional.of(new ModelCandidate(0,
+        new ModelDeploymentSummary(UUID.randomUUID(), "FAKE", "teacher-m", "v2", "ENABLED"), UUID.randomUUID())));
+    model.setPersonalKeys(routing);
+    var invocations = new AtomicInteger();
+    when(executor.run(any())).thenAnswer(call -> {
+      invocations.incrementAndGet();
+      throw new ModelTimeoutException("timeout");
+    });
+
+    assertThatThrownBy(() -> model.invoke(KEY, PAYLOAD)).isInstanceOf(InferenceOutcomeUnknownException.class);
+    assertThat(invocations).hasValue(1);
   }
 
   @Test

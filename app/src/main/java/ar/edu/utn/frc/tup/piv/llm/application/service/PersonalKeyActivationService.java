@@ -13,8 +13,10 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.RecommendedModels;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
@@ -77,10 +79,23 @@ public class PersonalKeyActivationService {
    * @return su activación del generador y las de los demás usos del curso, en
    *     el orden de {@link PersonalKeyUse} */
   public List<Entry> view(UUID course, UUID viewer) {
-    return java.util.Arrays.stream(PersonalKeyUse.values())
-        .filter(use -> viewer != null || use.sharedByCourse())
-        .map(use -> activations.find(course, use, viewer)).flatMap(java.util.Optional::stream)
-        .map(activation -> entry(activation, viewer)).toList();
+    var visible = activations.findAll(course).stream()
+        .filter(activation -> activation.use().sharedByCourse()
+            || viewer != null && viewer.equals(activation.owner()))
+        .sorted(Comparator.comparingInt(activation -> activation.use().ordinal()))
+        .toList();
+    Instant since = clock.instant().minus(FAILURE_WINDOW);
+    var failures = lastFailures(course, viewer, visible, since);
+    return visible.stream().map(activation -> entry(activation, viewer, failures.get(
+        activation.model().credentialId()))).toList();
+  }
+
+  // Una sola consulta para las fallas de lo que ve el docente, en vez de una
+  // por activación.
+  private Map<UUID, Instant> lastFailures(UUID course, UUID viewer, List<Activation> visible, Instant since) {
+    List<UUID> mine = visible.stream().filter(activation -> activation.owner().equals(viewer))
+        .map(activation -> activation.model().credentialId()).distinct().toList();
+    return mine.isEmpty() ? Map.of() : activations.lastFailures(course, mine, since);
   }
 
   /** @param course curso
@@ -128,16 +143,21 @@ public class PersonalKeyActivationService {
 
   private Entry entry(Activation activation, UUID viewer) {
     boolean mine = activation.owner().equals(viewer);
+    Instant lastFailure = mine ? activations.lastFailure(activation.course(),
+        activation.model().credentialId(), clock.instant().minus(FAILURE_WINDOW)).orElse(null) : null;
+    return entry(activation, viewer, lastFailure);
+  }
+
+  private Entry entry(Activation activation, UUID viewer, Instant lastFailure) {
+    boolean mine = activation.owner().equals(viewer);
     var model = activation.model();
-    Instant lastFailure = mine ? activations.lastFailure(activation.course(), model.credentialId(),
-        clock.instant().minus(FAILURE_WINDOW)).orElse(null) : null;
     var suspension = activation.usable() && availability != null
         ? availability.suspensionOf(model.credentialId()).orElse(null) : null;
     String status = !activation.usable() ? "UNAVAILABLE" : suspension != null ? "SUSPENDED" : "ACTIVE";
     return new Entry(activation.use(), activation.owner(), mine, status,
         mine ? new KeyModel(model.deployment().id(), model.deployment().modelId(), model.credentialId(),
             model.credentialName()) : null,
-        lastFailure, activation.updatedAt(), mine && suspension != null ? suspension : null);
+        mine ? lastFailure : null, activation.updatedAt(), mine && suspension != null ? suspension : null);
   }
 
   /** La key y el modelo con los que "Probar" reabre una key. Solo el dueño.
@@ -167,10 +187,10 @@ public class PersonalKeyActivationService {
   /** @param course curso
    * @param use función de la key personal
    * @param actor docente
-   * @return su activación como queda, con el estado actual */
-  public Entry entryOf(UUID course, PersonalKeyUse use, UUID actor) {
-    return activations.find(course, use, actor).map(found -> entry(found, actor))
-        .orElseThrow(() -> new IllegalStateException("La activación ya no existe"));
+   * @return su activación como queda, con el estado actual; vacío si dejó de
+   *     existir mientras se la probaba */
+  public Optional<Entry> entryOf(UUID course, PersonalKeyUse use, UUID actor) {
+    return activations.find(course, use, actor).map(found -> entry(found, actor));
   }
 
   /** @param credentialId key personal

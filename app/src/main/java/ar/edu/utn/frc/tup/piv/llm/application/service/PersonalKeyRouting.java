@@ -97,11 +97,16 @@ public class PersonalKeyRouting {
       return false;
     }
     return activations.find(course, use.get(), attribution.userId())
-        .filter(a -> owner.equals(a.owner()) && credentialId.equals(a.model().credentialId())).isPresent();
+        .filter(a -> owner.equals(a.owner()) && credentialId.equals(a.model().credentialId()))
+        .filter(a -> sameModelWhenEvaluator(use.get(), course, a))
+        .isPresent();
   }
 
   // El evaluador usa la key solo si sigue siendo el modelo calibrado del curso
   // (la administración pudo recalibrar después de que el docente la activó).
+  // Se revalida también en el guardarraíl del despacho: entre resolver y salir
+  // al proveedor puede pasar una recalibración. La suspensión NO se mira acá:
+  // "Probar" despacha con la key suspendida justamente para reabrirla.
   private boolean sameModelWhenEvaluator(PersonalKeyUse use, UUID course, Activation activation) {
     return use != PersonalKeyUse.EVALUATOR
         || equivalence != null && equivalence.sameAsActive(course, activation.model().deployment().id());
@@ -112,9 +117,10 @@ public class PersonalKeyRouting {
     return availability == null || availability.permitsPersonal(activation.model().credentialId());
   }
 
-  // Tope por alumno: lo que gastó con las keys personales en lo que ven los
-  // alumnos no puede superar su asignación del curso. Sin asignación (o sin
-  // alumno, como en los correctores) no hay tope.
+  // Tope por alumno: lo que gastó con las keys personales en lo que ve se
+  // identifica por alumno (tutor con el clasificador, @agente y evaluador) no
+  // puede superar su asignación del curso. Sin asignación, sin alumno o en los
+  // correctores (su contrato no lleva student_id) no hay tope.
   private boolean capReached(UUID course, UUID student) {
     return student != null && activations.studentAllocation(course, student)
         .map(allocated -> activations.personalKeySpend(course, student).compareTo(allocated) >= 0)

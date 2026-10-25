@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.OperationDeadline;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyRouting;
+import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalOpenAnswerAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
@@ -18,7 +19,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.UntrustedText;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.AiCorrectionUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.PredefinedRubrics;
@@ -114,7 +114,7 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
   private final Duration timeout;
 
   /** Key personal que un docente activó para el corrector de abiertas del curso. */
-  private PersonalKeyAttempt personalKeys = PersonalKeyAttempt.NONE;
+  private PersonalOpenAnswerAttempt personalKeys = PersonalOpenAnswerAttempt.NONE;
 
   /** @param configsParam modelo asignado por función
    * @param deploymentsParam despliegues de modelo
@@ -140,7 +140,7 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
   /** @param personalKeysParam activaciones de la key personal por curso */
   @Autowired(required = false)
   void setPersonalKeys(PersonalKeyRouting personalKeysParam) {
-    this.personalKeys = new PersonalKeyAttempt(personalKeysParam);
+    this.personalKeys = new PersonalOpenAnswerAttempt(new PersonalKeyAttempt(personalKeysParam));
   }
 
   /** {@inheritDoc} */
@@ -159,24 +159,27 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
   @Override
   public Optional<RubricEvaluation> evaluateWithPersonalKey(String statement, String gradingInstructions,
       List<String> references, String studentAnswer, OperationDeadline deadline) {
-    return personalEvaluation(userPrompt(statement, gradingInstructions, references, studentAnswer), deadline);
+    try {
+      return personalEvaluation(userPrompt(statement, gradingInstructions, references, studentAnswer), deadline);
+    } catch (RuntimeException failure) {
+      throw new AiCorrectionUnavailableException(
+          "Evaluación con rúbrica no disponible (" + failure.getClass().getSimpleName() + ")", failure);
+    }
   }
 
   // Decisión del 2026-10-24: la key que un docente activó para el corrector se
-  // prueba primero; si falla, sigue el modelo del sistema.
+  // prueba primero; si la llamada no generó, sigue el modelo del sistema.
+  // (Un timeout no se reintenta: el Gateway pudo haber generado y cobrado.)
   private Optional<RubricEvaluation> personalEvaluation(String userPrompt, OperationDeadline deadline) {
-    var personal = personalKeys.attempt(PersonalKeyUse.OPEN_ANSWER_GRADER, candidate -> run(
-        ModelFunction.OPEN_ANSWER_GRADER, candidate.deployment(), candidate.credentialId(), userPrompt, deadline));
-    if (personal.isPresent()) {
-      return personal;
-    }
     // Sin modelo propio el corrector usa el del evaluador: su key sirve solo si
     // es el mismo modelo calibrado (D2), que el Gateway revalida.
-    if (configs.find(ModelFunction.OPEN_ANSWER_GRADER, AiCallScope.current().courseCohortId()).isEmpty()) {
-      return personalKeys.attempt(PersonalKeyUse.EVALUATOR, candidate -> run(
-          ModelFunction.EVALUATOR, candidate.deployment(), candidate.credentialId(), userPrompt, deadline));
-    }
-    return Optional.empty();
+    boolean ownGraderModel = configs.find(ModelFunction.OPEN_ANSWER_GRADER,
+        AiCallScope.current().courseCohortId()).isPresent();
+    return personalKeys.attempt(ownGraderModel,
+        candidate -> run(ModelFunction.OPEN_ANSWER_GRADER, candidate.deployment(), candidate.credentialId(),
+            userPrompt, deadline),
+        candidate -> run(ModelFunction.EVALUATOR, candidate.deployment(), candidate.credentialId(), userPrompt,
+            deadline));
   }
 
   private RubricEvaluation ask(String userPrompt, OperationDeadline deadline) {

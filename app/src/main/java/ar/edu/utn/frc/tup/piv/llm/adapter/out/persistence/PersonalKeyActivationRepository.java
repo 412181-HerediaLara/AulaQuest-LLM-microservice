@@ -8,6 +8,12 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -25,7 +31,7 @@ public class PersonalKeyActivationRepository implements PersonalKeyActivationPor
           + " from llm.personal_key_course_activation a"
           + " join llm.model_deployments d on d.id=a.model_deployment_id"
           + " join llm.provider_credentials c on c.id=d.credential_id"
-          + " where a.enabled and a.course_cohort_id=? and a.function=?";
+          + " where a.enabled and a.course_cohort_id=?";
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
@@ -39,10 +45,17 @@ public class PersonalKeyActivationRepository implements PersonalKeyActivationPor
   @Override
   public Optional<Activation> find(UUID course, PersonalKeyUse use, UUID owner) {
     if (use.sharedByCourse()) {
-      return jdbc.query(SELECT, (rs, row) -> activation(rs), course, use.wire()).stream().findFirst();
+      return jdbc.query(SELECT + " and a.function=?", (rs, row) -> activation(rs), course, use.wire())
+          .stream().findFirst();
     }
-    return jdbc.query(SELECT + " and a.owner_user_id=?", (rs, row) -> activation(rs), course, use.wire(), owner)
-        .stream().findFirst();
+    return jdbc.query(SELECT + " and a.function=? and a.owner_user_id=?", (rs, row) -> activation(rs), course,
+        use.wire(), owner).stream().findFirst();
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public List<Activation> findAll(UUID course) {
+    return jdbc.query(SELECT, (rs, row) -> activation(rs), course);
   }
 
   // Un uso por curso (el tutor, el agente...) es uno solo: el lock serializa
@@ -94,7 +107,7 @@ public class PersonalKeyActivationRepository implements PersonalKeyActivationPor
   public BigDecimal personalKeySpend(UUID course, UUID student) {
     BigDecimal spent = jdbc.queryForObject("select coalesce(sum(cost_usd),0) from llm.ai_call_log"
         + " where course_cohort_id=? and user_id=? and credential_scope='USER'"
-        + " and domain in ('tutor','agent','practical_grader','open_answer_grader','evaluator')",
+        + " and domain in ('tutor','agent','evaluator')",
         BigDecimal.class, course, student);
     return spent == null ? BigDecimal.ZERO : spent;
   }
@@ -114,6 +127,29 @@ public class PersonalKeyActivationRepository implements PersonalKeyActivationPor
         + " and credential_id=? and outcome not in ('OK','VALID') and occurred_at>=?",
         Timestamp.class, course, credentialId, Timestamp.from(since));
     return Optional.ofNullable(last).map(Timestamp::toInstant);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Map<UUID, Instant> lastFailures(UUID course, Collection<UUID> credentialIds, Instant since) {
+    if (credentialIds.isEmpty()) {
+      return Map.of();
+    }
+    var placeholders = String.join(",", Collections.nCopies(credentialIds.size(), "?"));
+    var args = new ArrayList<>(credentialIds.size() + 2);
+    args.add(course);
+    args.addAll(credentialIds);
+    args.add(Timestamp.from(since));
+    return jdbc.query("select credential_id, max(occurred_at) last_failure from llm.ai_call_log"
+        + " where course_cohort_id=? and credential_id in (" + placeholders + ")"
+        + " and outcome not in ('OK','VALID') and occurred_at>=? group by credential_id",
+        rs -> {
+          Map<UUID, Instant> failures = new HashMap<>();
+          while (rs.next()) {
+            failures.put(rs.getObject(1, UUID.class), rs.getTimestamp(2).toInstant());
+          }
+          return failures;
+        }, args.toArray());
   }
 
   private static Activation activation(ResultSet rs) throws SQLException {

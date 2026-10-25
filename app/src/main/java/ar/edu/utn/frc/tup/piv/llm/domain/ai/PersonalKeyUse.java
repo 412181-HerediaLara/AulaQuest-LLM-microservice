@@ -79,15 +79,22 @@ public enum PersonalKeyUse {
    * @return el uso que admite key personal en ese dominio y función, o vacío
    *     si esa llamada va siempre con la key del sistema */
   public static Optional<PersonalKeyUse> of(AiCallDomain domain, ModelFunction function) {
-    if (domain == AiCallDomain.TUTOR && function == ModelFunction.MODERATOR) {
-      return Optional.of(MODERATOR);
+    if (domain == null || function == null) {
+      return Optional.empty();
+    }
+    // El @agente puede heredar la función TUTOR (D7).
+    if (domain == AiCallDomain.AGENT
+        && (function == ModelFunction.AGENT || function == ModelFunction.TUTOR)) {
+      return Optional.of(AGENT);
     }
     // El corrector de abiertas sin modelo propio usa el del evaluador.
     if (domain == AiCallDomain.OPEN_ANSWER_GRADER && function == ModelFunction.EVALUATOR) {
       return Optional.of(EVALUATOR);
     }
+    // Dominio y función juntos: un embedding dentro del dominio del agente no
+    // es una llamada con key personal.
     for (PersonalKeyUse use : values()) {
-      if (use != MODERATOR && use.callDomain == domain) {
+      if (use.callDomain == domain && use.modelFunction == function) {
         return Optional.of(use);
       }
     }

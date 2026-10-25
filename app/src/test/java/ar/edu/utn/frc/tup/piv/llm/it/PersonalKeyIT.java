@@ -25,6 +25,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyNotAllowedException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.RecommendedModels;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.PersonalKeyFailureException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
@@ -90,12 +91,17 @@ class PersonalKeyIT extends AbstractIntegrationIT {
         .content(assignment), 422);
     call(teacher, "PROFESSOR", post("/api/llm/courses/" + course + "/ai-setup").content("{}"), 422);
 
-    // S2: por la API solo se activa el modelo recomendado; el fake no lo conoce, así que acá se lo rechaza
-    // y las activaciones para recorrer el Gateway se cargan directo en la base.
+    // S2: por la API solo se activa el modelo recomendado. Se prueba el rechazo y después el camino
+    // feliz por HTTP: el deployment se marca con el id recomendado para activar y se vuelve al id del
+    // fake, que es el que responde cuando el Gateway lo invoca.
     var rejected = call(teacher, "PROFESSOR", put(keys + "/tutor").content(model(tutorModel)), 422);
     assertThat(rejected.path("code").asText()).isEqualTo("LLM_DEPLOYMENT_KIND_MISMATCH");
-    activate(teacher, course, "tutor", tutorModel);
-    activate(teacher, course, "generator", generatorModel);
+    setModelId(tutorModel, recommendedModelId(ModelFunction.TUTOR));
+    setModelId(generatorModel, recommendedModelId(ModelFunction.GENERATOR));
+    call(teacher, "PROFESSOR", put(keys + "/tutor").content(model(tutorModel)), 200);
+    call(teacher, "PROFESSOR", put(keys + "/generator").content(model(generatorModel)), 200);
+    setModelId(tutorModel, PERSONAL_TUTOR);
+    setModelId(generatorModel, PERSONAL_GENERATOR);
     var activated = call(teacher, "PROFESSOR", get(keys), 200).path("items");
     assertThat(activated).hasSize(2);
     assertThat(activated.get(0).path("mine").asBoolean()).isTrue();
@@ -181,6 +187,18 @@ class PersonalKeyIT extends AbstractIntegrationIT {
         + "model_deployment_id) values (?,?,?,?::uuid)", teacher, course, function, deployment);
   }
 
+  // El id del modelo con el que se registra el deployment, para que la API acepte el recomendado y
+  // el fake lo pueda invocar después.
+  private void setModelId(String deployment, String modelId) {
+    jdbc.update("update llm.model_deployments set model_id=? where id=?::uuid", modelId, deployment);
+  }
+
+  // El recomendado sale de la regla del backend: si cambia, el test lo sigue y, si no hay
+  // recomendado para la función, falla en vez de quedar verde con un id viejo.
+  private static String recommendedModelId(ModelFunction function) {
+    return RecommendedModels.recommendedFor(function).stream().findFirst()
+        .orElseThrow(() -> new IllegalStateException("Sin modelo recomendado para " + function));
+  }
   private String tutor(UUID course, AiCallDomain domain) {
     return AiCallScope.with(new AiCallAttribution(domain, course, UUID.randomUUID()),
         () -> models.invoke(ModelFunction.TUTOR, "synthetic", "synthetic", Duration.ofSeconds(3))).model();

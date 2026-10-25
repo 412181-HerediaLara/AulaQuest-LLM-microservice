@@ -216,6 +216,8 @@ class PersonalKeyRoutingTest {
     assertThat(routing.resolve(PersonalKeyUse.AGENT, call)).isPresent();
     when(availability.permitsPersonal(CREDENTIAL)).thenReturn(false);
     assertThat(routing.resolve(PersonalKeyUse.AGENT, call)).isEmpty();
+    // El guardarraíl no mira la suspensión: "Probar" despacha con la key suspendida para reabrirla.
+    assertThat(routing.admits(call, ModelFunction.AGENT, CREDENTIAL, TEACHER)).isTrue();
   }
 
   @Test
@@ -240,6 +242,8 @@ class PersonalKeyRoutingTest {
     // La administración recalibró con otro modelo: la key del docente deja de usarse.
     when(equivalence.sameAsActive(COURSE, deployment)).thenReturn(false);
     assertThat(routing.resolve(PersonalKeyUse.EVALUATOR, attempt)).isEmpty();
+    // Y el guardarraíl del despacho lo vuelve a rechazar (D2).
+    assertThat(routing.admits(attempt, ModelFunction.EVALUATOR, CREDENTIAL, TEACHER)).isFalse();
   }
 
   @Test
