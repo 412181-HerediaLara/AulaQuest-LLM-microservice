@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.25.0
+  version: 4.25.1
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.25.1 (solo texto)
+
+    `threshold` de `CalibrationMetricsResponse` documenta qué es: el límite de PAR-14 vigente para el error de una dimensión. No se persiste por corrida, así que se muestra el que rige al consultar; una corrida anterior a un cambio de PAR-14 puede traer un límite distinto del que la decidió. Sin cambios de esquema ni de comportamiento.
 
     ## Cambios de la 4.25.0 (aditivo)
 
@@ -9155,7 +9159,7 @@ components:
               human_score: {type: number}
               model_score: {type: number}
               absolute_error: {type: number}
-              threshold: {type: number}
+              threshold: {type: number, description: "Límite de PAR-14 vigente para el error de una dimensión. No se guarda por corrida: se muestra el que rige al consultar, así que una corrida anterior a un cambio de PAR-14 puede traer un límite distinto del que la decidió."}
     CalibrationVerificationPolicyResponse:
       type: object
       required: [course_cohort_id, enabled, interval_seconds, updated_at]

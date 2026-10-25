@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.ParameterCache;
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.ParameterCatalog;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaExceededException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaRegistry;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationRepository;
@@ -20,17 +22,33 @@ public class TutorQuotaPolicy {
   /** Habilitación de la cuota diaria del tutor. */
   private final boolean quotaEnabled;
 
-  /** @param quotaRegistryParam registro de cuotas diarias
+  /** Valores publicados por Backoffice; mandan sobre el configurado. */
+  private final ParameterCache parameters;
+
+  /** Sin valores publicados por Backoffice.
+   * @param quotaRegistryParam registro de cuotas diarias
    * @param maxMessagesPerChallengeParam tope por desafío
    * @param quotaEnabledParam bandera de habilitación */
+  public TutorQuotaPolicy(QuotaRegistry quotaRegistryParam,
+      int maxMessagesPerChallengeParam, boolean quotaEnabledParam) {
+    this(quotaRegistryParam, maxMessagesPerChallengeParam, quotaEnabledParam,
+        new ParameterCache());
+  }
+
+  /** @param quotaRegistryParam registro de cuotas diarias
+   * @param maxMessagesPerChallengeParam tope por desafío
+   * @param quotaEnabledParam bandera de habilitación
+   * @param parametersParam valores publicados por Backoffice */
   @Autowired
   public TutorQuotaPolicy(
       @Autowired(required = false) QuotaRegistry quotaRegistryParam,
       @Value("${llm.tutor.max-messages-per-challenge:15}") int maxMessagesPerChallengeParam,
-      @Value("${llm.tutor.quota-enabled:true}") boolean quotaEnabledParam) {
+      @Value("${llm.tutor.quota-enabled:true}") boolean quotaEnabledParam,
+      ParameterCache parametersParam) {
     this.registry = quotaRegistryParam != null ? quotaRegistryParam : new QuotaRegistry();
     this.challengeLimit = maxMessagesPerChallengeParam;
     this.quotaEnabled = quotaEnabledParam;
+    this.parameters = parametersParam;
   }
 
   /** @param learnerId alumno solicitante
@@ -46,11 +64,12 @@ public class TutorQuotaPolicy {
       ConversationRepository conversations,
       MessageRepository messages,
       TutorMetrics metrics) {
-    if (challengeLimit > 0 && challengeId != null && learnerId != null) {
+    int limit = maxMessagesPerChallenge();
+    if (limit > 0 && challengeId != null && learnerId != null) {
       long challengeStudentMessages =
           messages.countValidStudentMessagesForChallenge(
               learnerId, courseCohortId, challengeId, conversations);
-      if (challengeStudentMessages >= challengeLimit) {
+      if (challengeStudentMessages >= limit) {
         if (metrics != null) {
           metrics.recordOutcome(TutorMetrics.Outcome.RATE_LIMITED);
         }
@@ -58,7 +77,7 @@ public class TutorQuotaPolicy {
             QuotaRegistry.FUNCTION_TUTOR,
             0,
             "Alcanzaste el tope de "
-                + challengeLimit
+                + limit
                 + " consultas al tutor para este desafío.");
       }
     }
@@ -82,7 +101,8 @@ public class TutorQuotaPolicy {
 
   /** @return tope máximo de mensajes de tutor por desafío */
   public int maxMessagesPerChallenge() {
-    return challengeLimit;
+    return parameters.published(ParameterCatalog.CHAT_MAX_MESSAGES_PER_EXERCISE)
+        .orElse(challengeLimit);
   }
 
   /** @return si la cuota diaria está habilitada */

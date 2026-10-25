@@ -27,6 +27,16 @@ public final class CalibrationMetrics {
    * @return MAE final ponderado, error individual máximo y si aprueba
    * @throws IllegalArgumentException si no hay casos */
   public static Result assess(List<CaseScores> cases, Map<Dimension, Integer> weights) {
+    return assess(cases, weights, Thresholds.DEFAULT);
+  }
+
+  /** @param cases casos con score humano y del modelo
+   * @param weights peso de cada dimensión fija, deben sumar 100
+   * @param limits umbrales con los que se decide si aprueba
+   * @return MAE final ponderado, error individual máximo y si aprueba
+   * @throws IllegalArgumentException si no hay casos */
+  public static Result assess(List<CaseScores> cases,
+      Map<Dimension, Integer> weights, Thresholds limits) {
     if (cases == null || cases.isEmpty()) {
       throw new IllegalArgumentException("A calibration needs at least one case");
     }
@@ -54,7 +64,7 @@ public final class CalibrationMetrics {
     return new Result(
         maeFinal,
         maxIndividualError,
-        maeFinal.compareTo(MAX_MAE) <= 0 && maxIndividualError <= MAX_INDIVIDUAL_ERROR);
+        maeFinal.compareTo(limits.average()) <= 0 && maxIndividualError <= limits.dimension());
   }
 
   private static void validateWeights(Map<Dimension, Integer> weights) {
@@ -125,6 +135,20 @@ public final class CalibrationMetrics {
       List<Map<String, Integer>> humanScoresList,
       List<Map<String, Integer>> modelScoresList,
       Map<String, BigDecimal> weights) {
+    return assessDynamic(humanScoresList, modelScoresList, weights, Thresholds.DEFAULT);
+  }
+
+  /** @param humanScoresList scores humanos por caso, por clave de dimensión
+   * @param modelScoresList scores del modelo por caso, por dimensión
+   * @param weights peso de cada dimensión, por clave
+   * @param limits umbrales con los que se decide si aprueba
+   * @return MAE final ponderado, error individual máximo y si aprueba
+   * @throws IllegalArgumentException si no hay casos */
+  public static Result assessDynamic(
+      List<Map<String, Integer>> humanScoresList,
+      List<Map<String, Integer>> modelScoresList,
+      Map<String, BigDecimal> weights,
+      Thresholds limits) {
     if (modelScoresList == null || modelScoresList.isEmpty()) {
       throw new IllegalArgumentException("A calibration needs at least one case");
     }
@@ -158,8 +182,16 @@ public final class CalibrationMetrics {
     return new Result(
         maeFinal,
         maxIndividualError,
-        maeFinal.compareTo(MAX_MAE) <= 0 && maxIndividualError <= MAX_INDIVIDUAL_ERROR);
+        maeFinal.compareTo(limits.average()) <= 0 && maxIndividualError <= limits.dimension());
   }
 
   public record Result(BigDecimal maeFinal, int maxIndividualError, boolean passed) { }
+
+  /** Umbrales de PAR-14: con qué error una calibración aprueba.
+   * @param average MAE máximo
+   * @param dimension mayor error individual permitido */
+  public record Thresholds(BigDecimal average, int dimension) {
+    /** Los de siempre, que rigen si PAR-14 no está disponible. */
+    public static final Thresholds DEFAULT = new Thresholds(MAX_MAE, MAX_INDIVIDUAL_ERROR);
+  }
 }
