@@ -1,7 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationMetric;
-import ar.edu.utn.frc.tup.piv.llm.domain.calibration.DimensionMetric;
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 
@@ -14,10 +14,11 @@ public interface CalibrationMetricsPort {
    */
   List<CalibrationMetric> findByRun(UUID runId);
   /** Errores por dimensión de una corrida con rúbrica global.
+   * El umbral no es un dato persistido: lo agrega el caso de uso con el vigente.
    * @param runId run identifier
    * @return un ítem por caso y dimensión; vacío si no los provee
    */
-  default List<DimensionMetric> findDimensionsByRun(UUID runId) {
+  default List<DimensionError> findDimensionsByRun(UUID runId) {
     return List.of();
   }
   /**
@@ -26,4 +27,18 @@ public interface CalibrationMetricsPort {
    * @return whether the run belongs to the course
    */
   boolean belongsToCourse(UUID courseId, UUID runId);
+
+  /** @param runId corrida de calibración
+   * @param caseId caso del golden set
+   * @param dimension clave de la dimensión
+   * @param humanScore score docente
+   * @param modelScore score del modelo
+   * @param absoluteError diferencia absoluta entre ambos */
+  record DimensionError(
+      UUID runId,
+      UUID caseId,
+      String dimension,
+      BigDecimal humanScore,
+      BigDecimal modelScore,
+      BigDecimal absoluteError) { }
 }

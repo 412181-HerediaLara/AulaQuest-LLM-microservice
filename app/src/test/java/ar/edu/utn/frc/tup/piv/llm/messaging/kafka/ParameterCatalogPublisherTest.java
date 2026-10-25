@@ -8,6 +8,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.ParameterCatalog;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -25,7 +26,7 @@ class ParameterCatalogPublisherTest {
     var payload = ArgumentCaptor.forClass(Object.class);
     verify(producer).enqueue(eq("llm.events"), eq("T07_LLM"), eq("PARAMETER_CATALOG_DECLARED"), payload.capture());
     JsonNode json = new ObjectMapper().valueToTree(payload.getValue());
-    assertThat(json.path("catalog_version").asInt()).isEqualTo(1);
+    assertThat(json.path("catalog_version").asInt()).isEqualTo(ParameterCatalog.CATALOG_VERSION);
     assertThat(json.has("organization_id")).isFalse();
     JsonNode first = json.path("parameters").get(0);
     assertThat(first.fieldNames()).toIterable().containsExactly("key", "parameter_type", "value_type",
