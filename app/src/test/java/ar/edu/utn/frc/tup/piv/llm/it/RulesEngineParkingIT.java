@@ -77,4 +77,27 @@ class RulesEngineParkingIT extends AbstractIntegrationIT {
     assertThat(deferred.wakeParked(course, REASON)).isEqualTo(2);
     assertThat(deferred.parkedCohortsAfter(REASON, null, 10)).isEmpty();
   }
+
+  @Test
+  void closingACourseWithoutAiCompletesItsParkedAttemptsAndPurgesTheirTranscripts() {
+    UUID course = UUID.randomUUID();
+    UUID other = UUID.randomUUID();
+    parkAttemptOf(course, REASON);
+    parkAttemptOf(course, REASON);
+    parkAttemptOf(course, "COURSE_BUDGET_EXHAUSTED");
+    parkAttemptOf(other, REASON);
+
+    assertThat(deferred.completeParked(course, REASON)).hasSize(2);
+
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT count(*) FROM llm.deferred_evaluations WHERE course_cohort_id = ?"
+                    + " AND state = 'COMPLETED' AND transcript IS NULL AND completed_at IS NOT NULL",
+                Integer.class,
+                course))
+        .isEqualTo(2);
+    assertThat(deferred.parkedCohortsAfter(REASON, null, 10)).containsExactly(other);
+    // Lo que espera por otro motivo no se toca.
+    assertThat(deferred.parkedCohortsAfter("COURSE_BUDGET_EXHAUSTED", null, 1000)).contains(course);
+  }
 }
