@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -211,6 +212,43 @@ class ProviderCredentialRepositoryTest {
     assertThatThrownBy(() -> repository.createCandidate(credentialId, model(), 1))
         .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value()).isEqualTo("LLM_CREDENTIAL_NOT_ACTIVE:409"))
         .hasMessageContaining("no está activa");
+  }
+
+  @Test
+  void aTeachersPersonalKeyCannotBeAnEvaluatorCandidate() {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new ProviderCredentialRepository(jdbc, new ObjectMapper());
+    UUID credentialId = UUID.randomUUID();
+    stubCredentialQuery(
+        jdbc,
+        r -> {
+          when(r.getString("public_configuration")).thenReturn("{}");
+          when(r.getString("state")).thenReturn("ACTIVE");
+          when(r.getObject("owner_user_id", UUID.class)).thenReturn(UUID.randomUUID());
+          when(r.getTimestamp("created_at")).thenReturn(Timestamp.from(Instant.now()));
+        });
+
+    assertThatThrownBy(() -> repository.createCandidate(credentialId, model(), 1))
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo("LLM_DEPLOYMENT_FOREIGN_SCOPE"))
+        .hasMessageContaining("key personal");
+    verify(jdbc, never()).update(contains("insert into llm.model_deployments"), any(), any(), any(), any(), any(),
+        any(), any(), any());
+  }
+
+  @Test
+  void calibrationNeverVerifiesAPersonalKeyDeployment() {
+    var jdbc = mock(JdbcTemplate.class);
+    UUID id = UUID.randomUUID();
+    when(jdbc.queryForObject(contains("owner_user_id is not null"), eq(Boolean.class), eq(id))).thenReturn(true);
+    var repository = new ProviderCredentialRepository(jdbc, new ObjectMapper());
+
+    assertThat(repository.isPersonalKeyDeployment(id)).isTrue();
+    assertThatThrownBy(() -> repository.markVerifiedByCalibration(id))
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo("LLM_DEPLOYMENT_FOREIGN_SCOPE"));
+    verify(jdbc, never()).update(contains("chat_verified_at"), eq(id));
+    assertThat(repository.isPersonalKeyDeployment(UUID.randomUUID())).isFalse();
   }
 
   @Test

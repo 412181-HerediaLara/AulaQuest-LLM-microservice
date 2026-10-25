@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort;
@@ -82,6 +83,16 @@ public class CalibratedEvaluatorPromotion {
    * @param deploymentId deployment que pasó la calibración
    * @param runId corrida institucional que lo aprobó */
   public void promote(UUID deploymentId, UUID runId) {
+    // La key personal de un docente nunca es el evaluador de la plataforma.
+    if (deployments.isPersonalKey(deploymentId)) {
+      var rejection = new CodedException(CatalogCodes.LLM_DEPLOYMENT_FOREIGN_SCOPE,
+          "La key personal de un docente no se promueve a evaluador", Map.of("deploymentId", deploymentId));
+      metrics.recordPromotionFailure();
+      auditFailure(deploymentId, runId, rejection);
+      LOG.error("El deployment {} de la corrida {} es de una key personal: no se activa ni se asigna", deploymentId,
+          runId);
+      return;
+    }
     try {
       transactions.executeWithoutResult(status -> {
         deployments.markVerifiedByCalibration(deploymentId);

@@ -23,6 +23,12 @@ public interface CalibrationCredentialPort {
    * @param deploymentId deployment identifier
    */
   void markVerifiedByCalibration(UUID deploymentId);
+  /** @param deploymentId deployment identifier
+   * @return whether it is a teacher's personal key, never calibrated
+   */
+  default boolean isPersonalKey(UUID deploymentId) {
+    return false;
+  }
   /** Activates a deployment credential.
    * @param deploymentId deployment identifier
    */
