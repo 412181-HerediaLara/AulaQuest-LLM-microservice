@@ -656,6 +656,7 @@ public class CourseMaterialListener {
     retirement.retireMaterial(
         UUID.fromString(courseCohortId),
         materialId,
+        version,
         new RagVersionAuditPort.Actor(
             UUID.fromString(retiredBy), correlation.requestId(), correlation.traceparent()),
         RETIRED_REASON);
