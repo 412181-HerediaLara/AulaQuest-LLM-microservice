@@ -134,9 +134,11 @@ channels:
       Backoffice fija (PARAMETER_DEFINITION_CREATED y GLOBAL_CONFIGURATION_CHANGED), con el grupo propio
       `tema-07-llm-service-parameter-group`. Filtra por event_type, ignora el resto y las claves que no declaró, y
       descarta con aviso un mensaje roto sin frenar la partición. También lee PAR-14 (`param_key: PAR-14`,
-      `value: {average, dimension}`): el MAE máximo y el mayor error individual con los que aprueba una
-      calibración; sin valor válido rigen 5 y 10 y queda un aviso en el log. Propuesto: cambio de modelo
-      (MODEL_CHANGED).
+      `new_value` = JSON `{average, dimension}`): el MAE máximo y el mayor error individual con los que aprueba
+      una calibración. Como el evento solo avisa de los cambios, llm-service además lo lee por HTTP
+      (`GET /api/backoffice/parameters/PAR-14`, scope `backoffice.parameters.read`) la primera vez y cada
+      10 minutos; sin valor válido rigen 5 y 10, queda un aviso en el log y reintenta al minuto. Propuesto:
+      cambio de modelo (MODEL_CHANGED).
     messages:
       modelChanged: { $ref: '#/components/messages/ModelChanged' }
       parameterDefinitionCreated: { $ref: '#/components/messages/ParameterValueEvent' }
@@ -869,8 +871,11 @@ components:
                       readiness: { type: string, enum: [READY, PLANNED] }
     ParameterValueChangedEvent:
       description: >
-        Valor que Backoffice fija para un parámetro. llm-service usa `value` y, si falta, `default_value`;
-        una `version` menor o igual a la guardada no reemplaza el valor. Una clave que no declaró se ignora.
+        Valor que Backoffice fija para un parámetro (contratos-kafka v8 §4.10). Backoffice publica `param_key`,
+        `old_value`, `new_value` (ambos como texto, el valor JSON serializado), `changed_by` y `changed_at`; no
+        manda `version`, así que llm-service ordena por `changed_at` (la Key es `param_key`, por lo que el orden
+        por clave está garantizado). `value`, `default_value` y `version` se aceptan solo por compatibilidad con
+        el contrato anterior. Una clave que llm-service no declaró se ignora.
       allOf:
         - $ref: '#/components/schemas/Envelope'
         - type: object
@@ -878,12 +883,16 @@ components:
             event_type: { enum: [PARAMETER_DEFINITION_CREATED, GLOBAL_CONFIGURATION_CHANGED] }
             payload:
               type: object
-              required: [param_key, version]
+              required: [param_key]
               properties:
                 param_key: { type: string }
-                value: {}
-                default_value: {}
-                version: { type: integer, minimum: 1 }
+                old_value: { type: [string, 'null'] }
+                new_value: { type: [string, 'null'] }
+                changed_by: { type: string }
+                changed_at: { type: string, format: date-time }
+                value: { description: "Compatibilidad con el contrato anterior." }
+                default_value: { description: "Compatibilidad con el contrato anterior." }
+                version: { type: integer, minimum: 1, description: "Compatibilidad con el contrato anterior." }
     LlmBudgetAlertEvent:
       description: >
         PROPUESTO: alerta de presupuesto de IA por período. Sin publicador todavía; la key del mensaje
@@ -1303,7 +1312,9 @@ components:
 #   toca eventos existentes ni el envelope. `MODEL_CHANGED` sigue propuesto. Además (#291) la calibración
 #   deja de usar 5 y 10 fijos: lee PAR-14 (`average`, `dimension`) del mismo evento
 #   `GLOBAL_CONFIGURATION_CHANGED` de `administration.events`; el `failure_code` sigue siendo
-#   `PAR14_NOT_MET`.
+#   `PAR14_NOT_MET`. PAR-14 se lee por HTTP (primera vez y cada 10 minutos) y se actualiza con el evento;
+#   se corrige el payload de `GLOBAL_CONFIGURATION_CHANGED` al que Backoffice publica de verdad
+#   (`param_key`, `old_value`, `new_value`, `changed_by`, `changed_at`).
 # - **v9.11.1 (2026-10-23):** corrección del contrato de la v9.11.0: se acotan `context_id` y
 #   `message_id` a 128 caracteres y `sender_role` a 32 (los anchos de `agent_mentions`), y
 #   `recent_messages` debe ser un array. Un payload fuera de tope va a `event_dead_letter` en vez
