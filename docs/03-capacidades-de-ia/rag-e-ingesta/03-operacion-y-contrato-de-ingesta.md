@@ -185,13 +185,20 @@ Todos requieren rol docente sobre la cohorte; un acceso a material de otra cohor
 
 ---
 
-## 6. Formatos, descarga al recibir y timeouts del server (contrato v1.6.0)
+## 6. Formatos, descarga al recibir y timeouts del server (contrato v1.7.0)
 
 **Formatos.** `COURSE_MATERIAL_PUBLISHED` admite PDF, Word, Excel y PowerPoint (legacy y OOXML), CSV,
-TXT, Markdown, PNG, JPG y WEBP, con un tope de 20 MB. La lista única vive en `SupportedMediaTypes` y el
-test de conformidad la compara con el contrato. Cada tipo se valida por la firma de sus bytes; CSV,
-TXT y Markdown no tienen firma y los protege el SHA-256. Las imágenes van por OCR; si no tienen texto,
-no se indexan.
+TXT, Markdown, HTML, PNG, JPG y WEBP, con un tope de 20 MB. La lista única vive en
+`SupportedMediaTypes` y el test de conformidad la compara con el contrato. Cada tipo se valida por la
+firma de sus bytes; CSV, TXT, Markdown y HTML no tienen firma y los protege el SHA-256. Las imágenes
+van por OCR; si no tienen texto, no se indexan. Un **HTML** se parsea con Jsoup sin ejecutar scripts ni
+resolver recursos: se descarta el ruido (`nav`, `footer`, `aside`, `header`, `form`), el contenido
+oculto (`hidden`, `aria-hidden=true`, `display:none`/`visibility:hidden` inline) y los fragmentos no
+textuales (`script`, `style`, `noscript`, `template`, `iframe`, `svg`, `canvas`). El filtro de estilos
+inline es best-effort: no evalúa hojas de estilo externas ni clases CSS. El texto principal sale de
+`article` → `main` → `body`, conserva `<pre>` y las tablas y se parte en secciones citables por
+`h1..h6`, igual que Markdown. Un HTML sin texto útil termina en `MATERIAL_INDEXING_FAILED` con
+`QUALITY_CHECK_FAILED` (permanente, sin reintentos).
 `source_type` LINK y VIDEO están implementados desde el contrato v1.5.0; REPOSITORY desde el v1.6.0.
 Los flags `LLM_RAG_SOURCES_LINK_ENABLED` y `LLM_RAG_SOURCES_VIDEO_ENABLED` están en `true` por defecto.
 `LLM_RAG_SOURCES_REPOSITORY_ENABLED` queda en `false` hasta que Cursos emita `source_type=REPOSITORY`;

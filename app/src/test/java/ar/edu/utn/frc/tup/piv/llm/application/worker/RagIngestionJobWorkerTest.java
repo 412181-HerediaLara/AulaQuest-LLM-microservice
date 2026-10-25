@@ -26,8 +26,10 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlDocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlExtractionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidDocumentSourceException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MarkdownExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialStagingPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DownloadedObject;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadException;
@@ -84,6 +86,8 @@ class RagIngestionJobWorkerTest {
   private ObjectDownloadPort objectDownload;
   private VideoTranscriptPort videoTranscript;
   private DocumentExtractionPort documentExtraction;
+  private MarkdownExtractionPort markdownExtraction;
+  private HtmlDocumentExtractionPort htmlExtraction;
   private RepositoryExtractionPort repositoryExtraction;
   private final DiagramDetectionPort diagramDetection = mock(DiagramDetectionPort.class);
   private final OcrPort ocr = mock(OcrPort.class);
@@ -102,6 +106,8 @@ class RagIngestionJobWorkerTest {
     objectDownload = mock(ObjectDownloadPort.class);
     videoTranscript = mock(VideoTranscriptPort.class);
     documentExtraction = mock(DocumentExtractionPort.class);
+    markdownExtraction = mock(MarkdownExtractionPort.class);
+    htmlExtraction = mock(HtmlDocumentExtractionPort.class);
     repositoryExtraction = mock(RepositoryExtractionPort.class);
     failures = mock(RagIngestionFailureReporter.class);
     org.mockito.Mockito.doAnswer(call -> {
@@ -132,12 +138,35 @@ class RagIngestionJobWorkerTest {
                     courseContent, objectDownload, staging),
                 videoTranscript,
                 new RagIngestionJobWorker.Extractors.Documents(
-                    documentExtraction, diagramDetection, ocr),
+                    documentExtraction, diagramDetection, ocr, markdownExtraction,
+                    htmlExtraction),
                 repositoryExtraction),
             failures,
             new RagMetrics()),
         new RagIngestionJobWorker.Options(
             videoEnabled, 25L * 1024 * 1024, clock, backoff, Duration.ofSeconds(30)),
+        Duration.ofMinutes(15),
+        4);
+  }
+
+  /** @return un worker sin extractor HTML, como el constructor de compatibilidad */
+  private RagIngestionJobWorker newWorkerWithoutHtml() {
+    return new RagIngestionJobWorker(
+        new RagIngestionJobWorker.Dependencies(
+            jobs,
+            ingestion,
+            new RagIngestionJobWorker.Extractors(
+                urlExtraction,
+                new RagIngestionJobWorker.Extractors.Downloads(
+                    courseContent, objectDownload, staging),
+                videoTranscript,
+                new RagIngestionJobWorker.Extractors.Documents(
+                    documentExtraction, diagramDetection, ocr),
+                repositoryExtraction),
+            failures,
+            new RagMetrics()),
+        new RagIngestionJobWorker.Options(
+            true, 25L * 1024 * 1024, clock, BACKOFF, Duration.ofSeconds(30)),
         Duration.ofMinutes(15),
         4);
   }
@@ -595,6 +624,76 @@ class RagIngestionJobWorkerTest {
 
     verify(ingestion).ingestText(csv, pages, bytes);
     verify(failures).completeAndReport(any(), any(), anyInt());
+  }
+
+  @Test
+  void processesAnHtmlFileEndToEnd() {
+    RagIngestionJob html = fileJob("https://storage/obj?sig=1", "text/html", "unidad.html");
+    onlyOneJob(html);
+    byte[] bytes = "<html><body><h2>Microservicios</h2><p>Texto.</p></body></html>"
+        .getBytes(StandardCharsets.UTF_8);
+    when(objectDownload.download("https://storage/obj?sig=1", "tp", "req")).thenReturn(stored(bytes));
+    List<ExtractedPage> pages = List.of(new ExtractedPage(1, "Microservicios\n\nTexto."));
+    when(htmlExtraction.extract(bytes)).thenReturn(pages);
+    when(ingestion.ingestText(any(), anyList(), any()))
+        .thenReturn(new RagMaterialIndexer.Indexed(document(), 1));
+
+    worker.processNext();
+
+    verify(htmlExtraction).extract(bytes);
+    verify(ingestion).ingestText(html, pages, bytes);
+    verify(failures).completeAndReport(any(), any(), anyInt());
+    verifyNoInteractions(documentExtraction, diagramDetection, ocr);
+  }
+
+  @Test
+  void htmlWithoutTextIsAPermanentQualityFailureWithoutRetries() {
+    RagIngestionJob html = fileJob("https://storage/obj?sig=1", "text/html", "vacio.html");
+    onlyOneJob(html);
+    byte[] bytes = "<html><body><script>alert('x')</script></body></html>"
+        .getBytes(StandardCharsets.UTF_8);
+    when(objectDownload.download("https://storage/obj?sig=1", "tp", "req")).thenReturn(stored(bytes));
+    when(htmlExtraction.extract(bytes)).thenReturn(List.of());
+
+    worker.processNext();
+
+    verify(ingestion, never()).ingestText(any(), anyList(), any());
+    verify(jobs, never()).requeue(any(), anyInt(), any(), any());
+    verify(failures)
+        .discardAndReport(eq(html), eq(1), any(), eq(RagIngestionJobWorker.QUALITY_CHECK_FAILED));
+    verify(failures, never()).requeueOwned(any(), anyInt(), any(), any());
+  }
+
+  @Test
+  void anHtmlJobWithoutAConfiguredExtractorIsReportedAsInvalidFile() {
+    RagIngestionJob html = fileJob("https://storage/obj?sig=1", "text/html", "unidad.html");
+    onlyOneJob(html);
+    byte[] bytes = "<html><body><p>texto</p></body></html>".getBytes(StandardCharsets.UTF_8);
+    when(objectDownload.download("https://storage/obj?sig=1", "tp", "req")).thenReturn(stored(bytes));
+
+    newWorkerWithoutHtml().processNext();
+
+    verify(ingestion, never()).ingestText(any(), anyList(), any());
+    verify(failures)
+        .discardAndReport(eq(html), eq(1), any(), eq("INVALID_FILE"));
+  }
+
+  @Test
+  void aMarkdownFileStillUsesTheMarkdownExtractor() {
+    RagIngestionJob markdown = fileJob("https://storage/obj?sig=1", "text/markdown", "guia.md");
+    onlyOneJob(markdown);
+    byte[] bytes = "# Guía\n\nTexto.".getBytes(StandardCharsets.UTF_8);
+    when(objectDownload.download("https://storage/obj?sig=1", "tp", "req")).thenReturn(stored(bytes));
+    List<ExtractedPage> pages = List.of(new ExtractedPage(1, "Guía\n\nTexto."));
+    when(markdownExtraction.extract("# Guía\n\nTexto.", null, null)).thenReturn(pages);
+    when(ingestion.ingestText(any(), anyList(), any()))
+        .thenReturn(new RagMaterialIndexer.Indexed(document(), 1));
+
+    worker.processNext();
+
+    verify(markdownExtraction).extract("# Guía\n\nTexto.", null, null);
+    verify(ingestion).ingestText(markdown, pages, bytes);
+    verifyNoInteractions(htmlExtraction, documentExtraction, diagramDetection, ocr);
   }
 
   @Test

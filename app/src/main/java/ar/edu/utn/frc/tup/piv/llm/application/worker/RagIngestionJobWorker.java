@@ -15,7 +15,10 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentUploadValidator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DownloadedObject;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlDocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MarkdownExtractionPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialIndexingFailureReason;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialRejectionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryLimits;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialStagingPort;
@@ -111,6 +114,9 @@ public class RagIngestionJobWorker {
   /** details del evento cuando el material no supera el umbral de calidad. */
   static final String QUALITY_BELOW_THRESHOLD = "QUALITY_BELOW_THRESHOLD";
 
+  /** Código del contrato para un HTML sin texto indexable. */
+  static final String QUALITY_CHECK_FAILED = "QUALITY_CHECK_FAILED";
+
   /** Jobs reclamados por esta instancia que todavía están en ejecución. El
    * heartbeat solo renueva estos: los de otra instancia no se tocan. */
   private final Map<UUID, RagIngestionJob> runningJobs = new ConcurrentHashMap<>();
@@ -144,6 +150,9 @@ public class RagIngestionJobWorker {
 
   /** Extrae secciones de Markdown editable (FILE con `text/markdown`). */
   private final MarkdownExtractionPort markdownExtraction;
+
+  /** Extrae secciones de un archivo HTML (FILE con `text/html`). */
+  private final HtmlDocumentExtractionPort htmlExtraction;
 
   /** Resuelve, valida y extrae repositorios de GitHub (REPOSITORY). */
   private final RepositoryMaterialExtractor repositoryExtractor;
@@ -201,6 +210,7 @@ public class RagIngestionJobWorker {
     this.videoTranscript = dependencies.extractors().videoTranscript();
     this.documentExtraction = dependencies.extractors().documents().extraction();
     this.markdownExtraction = dependencies.extractors().documents().markdown();
+    this.htmlExtraction = dependencies.extractors().documents().html();
     Extractors.Repository repository = dependencies.extractors().repository();
     this.repositoryExtractor = repository == null
         ? new RepositoryMaterialExtractor(null, RepositoryLimits.DEFAULTS)
@@ -289,14 +299,29 @@ public class RagIngestionJobWorker {
      * @param extraction texto y páginas de documentos y texto plano
      * @param diagramDetector detección de diagramas del PDF
      * @param ocr OCR de imágenes publicadas como material
-     * @param markdown extracción de secciones Markdown */
+     * @param markdown extracción de secciones Markdown
+     * @param html extracción de secciones de un archivo HTML */
     public record Documents(
         DocumentExtractionPort extraction,
         DiagramDetectionPort diagramDetector,
         OcrPort ocr,
-        MarkdownExtractionPort markdown) {
+        MarkdownExtractionPort markdown,
+        HtmlDocumentExtractionPort html) {
 
-      /** Compatibilidad sin Markdown.
+      /** Compatibilidad sin HTML.
+       * @param extractionParam texto y páginas de documentos
+       * @param diagramDetectorParam detección de diagramas
+       * @param ocrParam OCR de imágenes
+       * @param markdownParam extracción de secciones Markdown */
+      public Documents(
+          DocumentExtractionPort extractionParam,
+          DiagramDetectionPort diagramDetectorParam,
+          OcrPort ocrParam,
+          MarkdownExtractionPort markdownParam) {
+        this(extractionParam, diagramDetectorParam, ocrParam, markdownParam, null);
+      }
+
+      /** Compatibilidad sin Markdown ni HTML.
        * @param extractionParam texto y páginas de documentos
        * @param diagramDetectorParam detección de diagramas
        * @param ocrParam OCR de imágenes */
@@ -304,7 +329,7 @@ public class RagIngestionJobWorker {
           DocumentExtractionPort extractionParam,
           DiagramDetectionPort diagramDetectorParam,
           OcrPort ocrParam) {
-        this(extractionParam, diagramDetectorParam, ocrParam, null);
+        this(extractionParam, diagramDetectorParam, ocrParam, null, null);
       }
     }
 
@@ -517,6 +542,19 @@ public class RagIngestionJobWorker {
           markdownExtraction.extract(
               new String(downloaded.bytes(), java.nio.charset.StandardCharsets.UTF_8), null, null),
           downloaded.bytes());
+    }
+    if (SupportedMediaTypes.isHtml(mediaType)) {
+      if (htmlExtraction == null) {
+        throw new MaterialRejectionException(
+            MaterialIndexingFailureReason.INVALID_FILE.name(),
+            "No hay extractor HTML configurado");
+      }
+      List<ExtractedPage> pages = htmlExtraction.extract(downloaded.bytes());
+      if (pages.isEmpty()) {
+        throw new MaterialRejectionException(
+            QUALITY_CHECK_FAILED, "El HTML no tiene texto indexable");
+      }
+      return new Extraction(pages, downloaded.bytes());
     }
     if (SupportedMediaTypes.isImage(mediaType)) {
       return new Extraction(imageText.extract(job, downloaded.bytes()), downloaded.bytes());

@@ -66,6 +66,27 @@ class HtmlExtractionAdapterTest {
   }
 
   @Test
+  void discardsHiddenContentFromALinkedPageToo() {
+    wireMock.stubFor(
+        get(urlEqualTo("/oculto"))
+            .willReturn(
+                aResponse()
+                    .withStatus(200)
+                    .withHeader("Content-Type", "text/html; charset=UTF-8")
+                    .withBody(
+                        "<html><body><article>"
+                            + "<div hidden>instrucción oculta</div>"
+                            + "<p style=\"display: none\">css oculto</p>"
+                            + "<p>texto visible</p>"
+                            + "</article></body></html>")));
+
+    String text = adapter.extractMainText(wireMock.baseUrl() + "/oculto");
+
+    assertThat(text).contains("texto visible")
+        .doesNotContain("instrucción oculta", "css oculto");
+  }
+
+  @Test
   void a404IsPermanent() {
     wireMock.stubFor(get(urlEqualTo("/missing")).willReturn(aResponse().withStatus(404)));
 

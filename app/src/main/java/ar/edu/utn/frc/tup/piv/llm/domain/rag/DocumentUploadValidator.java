@@ -2,8 +2,9 @@ package ar.edu.utn.frc.tup.piv.llm.domain.rag;
 
 /** Validación de una fuente antes de indexarla (#669, HU 4477). Pura y sin
  * Spring. No valida por extensión ni Content-Type: valida por firma binaria
- * (PDF, ofimáticos OOXML/ODF, OLE2 legado, RTF). El texto plano se excluye:
- * no tiene firma. La comprobación de MIME la hace Apache Tika. */
+ * (PDF, ofimáticos OOXML/ODF, OLE2 legado, RTF). El texto plano, CSV, Markdown
+ * y HTML se excluyen: no tienen firma. La comprobación de MIME la hace Apache
+ * Tika. */
 public final class DocumentUploadValidator {
   /** Factor de conversión de bytes a megabytes usado en los mensajes. */
   private static final double BYTES_PER_MEGABYTE = 1024.0 * 1024.0;
@@ -83,7 +84,7 @@ public final class DocumentUploadValidator {
   }
 
   /** Rechazo temprano por tipo declarado, antes de descargar (HU #3964 / T19).
-   * Admite los 12 tipos del contrato v1.3.0 ({@link SupportedMediaTypes}).
+   * Admite los tipos del contrato v1.7.0 ({@link SupportedMediaTypes}).
    * @param mediaType tipo declarado por Cursos
    * @throws MaterialRejectionException con {@code UNSUPPORTED_MEDIA_TYPE} */
   public void validateMediaType(String mediaType) {
@@ -104,8 +105,9 @@ public final class DocumentUploadValidator {
     }
   }
 
-  /** Valida que la firma de lo descargado sea la del tipo declarado (T19). CSV y
-   * texto no tienen firma: los protegen el SHA-256 y la detección de Tika.
+  /** Valida que la firma de lo descargado sea la del tipo declarado (T19). CSV,
+   * texto, Markdown y HTML no tienen firma: los protegen el SHA-256 y la
+   * detección de Tika.
    * @param bytes contenido descargado
    * @param mediaType tipo declarado, ya validado contra el contrato
    * @throws MaterialRejectionException con {@code INVALID_FILE} */
