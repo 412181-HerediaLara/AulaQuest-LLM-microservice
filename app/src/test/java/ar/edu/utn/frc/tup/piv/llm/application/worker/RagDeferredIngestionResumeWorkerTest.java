@@ -161,4 +161,19 @@ class RagDeferredIngestionResumeWorkerTest {
     verify(jobs).expireDeferred(cohortId, 48);
     verify(jobs).resumeDeferred(cohortId, 48);
   }
+
+  @Test
+  void aZeroBatchSizeNeitherFailsNorRepeatsTheSameEmptyPage() {
+    RagDeferredIngestionResumeWorker zero =
+        new RagDeferredIngestionResumeWorker(jobs, guard, 0);
+    // El tamaño se normaliza a 1: un LIMIT 0 dejaría la página siempre vacía y
+    // antes hacía que el avance del cursor pidiera la última cohorte de una lista
+    // vacía.
+    when(jobs.findCohortsWithDeferredAfter(null, 1)).thenReturn(List.of());
+
+    assertThat(zero.resumeDeferred()).isZero();
+
+    verify(jobs).findCohortsWithDeferredAfter(null, 1);
+    verify(jobs, never()).expireDeferred(any(), anyInt());
+  }
 }

@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationReviewFlagPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ScoreDeferred;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ScoreNotEvaluated;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluationEngine;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
@@ -37,8 +38,8 @@ public class EvaluationOutcomeRecorder {
   public static final String UNEXPECTED_ERROR = "UNEXPECTED_ERROR";
   /** Motivo interno de espera por la bolsa del curso: nunca sale en un evento. */
   public static final String COURSE_BUDGET_EXHAUSTED = "COURSE_BUDGET_EXHAUSTED";
-  /** Motivo interno de espera de un curso sin IA hasta que el motor de reglas
-   * publique la nota: nunca sale en un evento. */
+  /** Motivo interno de espera de un intento cuyo curso Cursos no informó (el
+   * nombre es histórico): nunca sale en un evento. */
   public static final String RULES_ENGINE_PENDING = "RULES_ENGINE_PENDING";
   /** Tipo de evento publicado al abrirse un incidente de evaluador caído. */
   public static final String EVALUATOR_UNAVAILABLE = "EVALUATOR_UNAVAILABLE";
@@ -196,17 +197,28 @@ public class EvaluationOutcomeRecorder {
     return true;
   }
 
-  // Estaciona el intento si su curso es sin IA: no se llama a ningún modelo y
-  // espera al motor de reglas. Como la bolsa, no publica SCORE_DEFERRED, no
-  // abre incidente ni consume reintentos. Privado: exige availability, que
-  // unlessCourseWaits ya comprobó.
-  private boolean deferToRulesEngine(ClosedAttempt attempt, Consumer<Runnable> writes) {
-    if (availability.engineFor(attempt.courseCohortId()) != EvaluationEngine.RULES) {
-      return false;
-    }
-    LOG.info("Intento {} esperando el motor de reglas: el curso es sin IA", attempt.attemptId());
-    writes.accept(() -> park(attempt, RULES_ENGINE_PENDING));
-    return true;
+  /** Elige el motor de esta pasada sin contarlo: la métrica la suma quien
+   * actúa con él. Sin compuertas (sin {@code availability}) es el modelo.
+   * @param attempt intento a evaluar
+   * @return {@code MODEL}, {@code NONE} (sin IA) o {@code RULES} (sin dato) */
+  public EvaluationEngine engineFor(ClosedAttempt attempt) {
+    EvaluationEngine engine =
+        availability == null ? null : availability.engineFor(attempt.courseCohortId());
+    // Sin motor informado se evalúa con el modelo, como antes de elegirlo.
+    return engine == null ? EvaluationEngine.MODEL : engine;
+  }
+
+  /** Un curso sin IA no recibe respuesta del evaluador: no publica ningún
+   * evento ni abre incidente. Solo cierra la fila del claim y purga su
+   * transcripción (D3), para que nada la reintente.
+   * @param attempt intento de un curso sin IA
+   * @param writes frontera corta de persistencia
+   * @return {@code SKIPPED_NO_AI} */
+  EvaluationOutcome skipWithoutAi(ClosedAttempt attempt, Consumer<Runnable> writes) {
+    metrics.recordEngine(CourseAiMode.NO_AI, EvaluationEngine.NONE);
+    LOG.info("Intento {} sin evaluar: el curso es sin IA", attempt.attemptId());
+    writes.accept(() -> closeDeferredRow(attempt.attemptId(), false));
+    return EvaluationOutcome.SKIPPED_NO_AI;
   }
 
   private void park(ClosedAttempt attempt, String reason) {
@@ -222,28 +234,26 @@ public class EvaluationOutcomeRecorder {
         reason);
   }
 
-  /** Evalúa con modelo salvo que el curso sea sin IA (espera al motor de
-   * reglas, nunca cae al modelo) o se haya quedado sin bolsa. Sin compuertas
-   * (constructor sin {@code availability}) evalúa directo.
-   * @param attempt intento a evaluar
-   * @param evaluate evaluación con modelo
-   * @return {@code RULES_PENDING}, {@code BUDGET_PENDING} o lo que evalúe */
-  public EvaluationOutcome unlessCourseWaits(
-      ClosedAttempt attempt, Supplier<EvaluationOutcome> evaluate) {
-    return unlessCourseWaits(attempt, evaluate, Runnable::run);
-  }
-
-  /** Consulta el modo remoto antes de abrir una transacción de persistencia.
+  /** Evalúa con modelo salvo sin dato (espera) o sin bolsa; cuenta la pasada.
    * @param attempt intento
+   * @param engine {@code MODEL} o {@code RULES}; sin IA, la evidencia ya cerró
    * @param evaluate invocación sin transacción
    * @param writes frontera corta de persistencia
    * @return resultado o espera institucional */
   public EvaluationOutcome unlessCourseWaits(
-      ClosedAttempt attempt, Supplier<EvaluationOutcome> evaluate, Consumer<Runnable> writes) {
+      ClosedAttempt attempt,
+      EvaluationEngine engine,
+      Supplier<EvaluationOutcome> evaluate,
+      Consumer<Runnable> writes) {
     if (availability == null) {
       return evaluate.get();
     }
-    if (deferToRulesEngine(attempt, writes)) {
+    metrics.recordEngine(engine.courseMode(), engine);
+    if (engine == EvaluationEngine.RULES) {
+      // Sin dato de Cursos: espera como la bolsa, sin SCORE_DEFERRED, sin
+      // incidente ni reintentos consumidos, hasta que Cursos informe el modo.
+      LOG.info("Intento {} esperando: no se pudo saber si el curso usa IA", attempt.attemptId());
+      writes.accept(() -> park(attempt, RULES_ENGINE_PENDING));
       return EvaluationOutcome.RULES_PENDING;
     }
     return deferToBudget(attempt, writes) ? EvaluationOutcome.BUDGET_PENDING : evaluate.get();
@@ -263,9 +273,9 @@ public class EvaluationOutcomeRecorder {
     return resumed;
   }
 
-  /** Encola lo que esperaba al motor de reglas en cursos que Cursos ya informa
-   * con IA; sin IA o sin dato sigue esperando. Cada pasada sigue desde el
-   * último curso revisado, para no dejar ninguno afuera.
+  /** Resuelve lo estacionado sin dato de Cursos: con IA vuelve a la cola; sin
+   * IA sostenida el tiempo mínimo se cierra y purga (D3) sin publicar; sin dato
+   * sigue esperando. Cada pasada sigue desde el último curso revisado.
    * @param limit máximo de cursos a revisar en esta pasada
    * @return intentos que volvieron a la cola de reintentos */
   public int resumeRulesParked(int limit) {
@@ -274,11 +284,25 @@ public class EvaluationOutcomeRecorder {
     rulesCursor.set(page.size() < limit ? null : page.get(page.size() - 1));
     int resumed = 0;
     for (UUID course : page) {
-      if (availability.aiEnabledAgain(course)) {
+      CourseAiMode mode = availability.parkedCourseMode(course);
+      // Una lectura sin IA (un dato mal cargado, un cambio pasajero) no alcanza
+      // para purgar: tiene que sostenerse el tiempo mínimo configurado.
+      if (availability.confirmedWithoutAi(course, mode)) {
+        closeWithoutAi(course);
+      } else if (mode == CourseAiMode.AI_ENABLED) {
         resumed += deferred.wakeParked(course, RULES_ENGINE_PENDING);
       }
     }
     return resumed;
+  }
+
+  private void closeWithoutAi(UUID course) {
+    List<UUID> closed = deferred.completeParked(course, RULES_ENGINE_PENDING);
+    LOG.info(
+        "Curso {} confirmado sin IA: {} intentos en espera cerrados sin evaluar {}",
+        course,
+        closed.size(),
+        closed);
   }
 
   /** Cierra la fila diferida de un intento que ya cerró sin nota. No anuncia

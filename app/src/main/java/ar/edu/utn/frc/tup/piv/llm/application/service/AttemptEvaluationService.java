@@ -18,6 +18,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.AttemptScore;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluationEngine;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -114,8 +115,10 @@ public class AttemptEvaluationService {
     CALIBRATION_PENDING,
     /** La bolsa del curso se gastó: espera estacionado, sin publicar nada. */
     BUDGET_PENDING,
-    /** El curso es sin IA: espera estacionado al motor de reglas, sin modelo. */
-    RULES_PENDING
+    /** Cursos no informó si el curso usa IA: espera estacionado, sin modelo. */
+    RULES_PENDING,
+    /** El curso es sin IA: no hay nota, evento ni cola; se confirma sin efectos. */
+    SKIPPED_NO_AI
   }
 
   /** Lo que necesitamos de `ATTEMPT_CLOSED`; la transcripción viaja sin truncar.
@@ -315,7 +318,8 @@ public class AttemptEvaluationService {
    * o, sin evidencia, `SCORE_NOT_EVALUATED`. Reclama y finaliza en transacciones
    * cortas con fencing; la invocación al proveedor no hereda una transacción.
    * @param attempt intento cerrado a evaluar
-   * @return {@code COMPLETED}, {@code DEFERRED} o {@code NOT_EVALUATED} */
+   * @return {@code COMPLETED}, {@code DEFERRED}, {@code NOT_EVALUATED} o, sin IA,
+   *     {@code SKIPPED_NO_AI} */
   public EvaluationOutcome evaluate(ClosedAttempt attempt) {
     return execution == null ? evaluateClaimed(attempt)
         : execution.initial(attempt, () -> evaluateClaimed(attempt),
@@ -324,7 +328,10 @@ public class AttemptEvaluationService {
 
   private EvaluationOutcome evaluateClaimed(ClosedAttempt attempt) {
     Instant start = Instant.now();
-    var admission = atomic(() -> evidence.resolve(attempt));
+    // El motor se elige antes de la evidencia: un curso sin IA cierra ahí, sin
+    // SCORE_NOT_EVALUATED ni saneado (que guardaría la marca de revisión).
+    EvaluationEngine engine = outcomes.engineFor(attempt);
+    var admission = atomic(() -> evidence.resolve(attempt, engine));
     if (admission.closed()) {
       return admission.closedAs();
     }
@@ -333,19 +340,22 @@ public class AttemptEvaluationService {
     var screened = EvaluatorTranscriptScreen.screen(attempt.transcript());
     outcomes.recordTranscriptScreen(attempt.attemptId(), screened);
     write(() -> outcomes.recordReviewFlag(attempt, screened));
-    // Curso sin IA o bolsa gastada: no se invoca al modelo y no es una caída.
-    return outcomes.unlessCourseWaits(attempt, () -> score(attempt, admission.usable(), start), this::write);
+    // Curso sin dato o bolsa gastada: no se invoca al modelo y no es una caída.
+    return outcomes.unlessCourseWaits(
+        attempt, engine, () -> score(attempt, admission.usable(), start), this::write);
   }
 
   /** Reintenta un intento diferido: {@link #evaluate} sin repetir la constancia
    * del saneado, y con la calibración del desafío revalidada una vez resuelto el
    * intento, ya con su candado tomado.
    * @param attempt intento diferido a reintentar
-   * @return {@code COMPLETED}, {@code DEFERRED}, {@code NOT_EVALUATED} o
-   *     {@code CALIBRATION_PENDING} */
+   * @return {@code COMPLETED}, {@code DEFERRED}, {@code NOT_EVALUATED},
+   *     {@code CALIBRATION_PENDING} o {@code SKIPPED_NO_AI} */
   public EvaluationOutcome retry(ClosedAttempt attempt) {
     Instant start = Instant.now();
-    var admission = atomic(() -> evidence.resolve(attempt));
+    // Un curso que pasó a sin IA mientras el intento esperaba ya no responde.
+    EvaluationEngine engine = outcomes.engineFor(attempt);
+    var admission = atomic(() -> evidence.resolve(attempt, engine));
     if (admission.closed()) {
       return admission.closedAs();
     }
@@ -357,8 +367,9 @@ public class AttemptEvaluationService {
     // La marca de revisión se vuelve a guardar: si la primera pasada se deshizo
     // por un error inesperado, se había perdido.
     write(() -> outcomes.recordReviewFlag(attempt, EvaluatorTranscriptScreen.screen(attempt.transcript())));
-    // Curso sin IA o bolsa gastada: no se invoca al modelo y no es una caída.
-    return outcomes.unlessCourseWaits(attempt, () -> score(attempt, admission.usable(), start), this::write);
+    // Curso sin dato o bolsa gastada: no se invoca al modelo y no es una caída.
+    return outcomes.unlessCourseWaits(
+        attempt, engine, () -> score(attempt, admission.usable(), start), this::write);
   }
 
   private EvaluationOutcome score(ClosedAttempt attempt, JsonNode usable, Instant start) {

@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialAlreadyIndexedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialVersionState;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryMetadata;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialFileName;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
@@ -53,8 +54,6 @@ public class RagMaterialIndexer {
   private static final Logger LOG = LoggerFactory.getLogger(RagMaterialIndexer.class);
   /** Longitud del extracto de preview guardado con el documento. */
   private static final int PREVIEW_LENGTH = 250;
-  /** Largo máximo del nombre visible (columna VARCHAR(255)). */
-  private static final int FILE_NAME_MAX_LENGTH = 255;
 
   /** Almacén de indexación configurable (vectores y/o léxico). */
   private final MaterialIndexPort materialIndex;
@@ -484,19 +483,13 @@ public class RagMaterialIndexer {
    * @return nombre visible, acotado al largo de la columna */
   private String materialName(RagIngestionJob.Source source, String contentId) {
     if (source.fileName() != null && !source.fileName().isBlank()) {
-      return truncate(source.fileName());
+      return MaterialFileName.truncate(source.fileName());
     }
     String base =
         source.url() != null && !source.url().isBlank() ? source.url() : "Material " + contentId;
     if (source.sourceType() == SourceType.VIDEO) {
       base = "Video " + base;
     }
-    return truncate(base);
-  }
-
-  private static String truncate(String name) {
-    return name.length() > FILE_NAME_MAX_LENGTH
-        ? name.substring(0, FILE_NAME_MAX_LENGTH)
-        : name;
+    return MaterialFileName.truncate(base);
   }
 }

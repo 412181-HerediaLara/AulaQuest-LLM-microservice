@@ -486,6 +486,9 @@ components:
         `conversation_id`, `close_reason` y, en cada turno, `interaction_id`, `position` y `at`. Un turno con
         `outcome` `unavailable` no va al modelo ni se penaliza. Un `transcript` vacío, o con solo turnos
         `unavailable`, cierra el intento con SCORE_NOT_EVALUATED sin llamar al modelo.
+        Un intento de un curso sin IA (`ai_enabled = false` en Cursos) no produce ningún `SCORE_*`, tampoco
+        SCORE_NOT_EVALUATED: llm-service lo confirma sin publicar nada. Si Cursos no informa el modo, el intento
+        espera sin publicar y se evalúa cuando Cursos lo confirme con IA; si lo confirma sin IA, no hay respuesta.
         Límites del piloto acordados y no validados todavía: 200 turnos, 4000 puntos de código por turno, 512 KiB.
       allOf:
         - $ref: '#/components/schemas/EnvelopeEntrante'
@@ -1356,6 +1359,11 @@ components:
 
 # Historial de versiones
 
+# - **v9.15.0 (2026-10-24):** un intento de un curso sin IA (`ai_enabled = false`) ya no produce ningún
+#   `SCORE_*`. **Cambia lo que recibe Motor:** antes, un intento sin IA y sin chat publicaba
+#   `SCORE_NOT_EVALUATED NO_CHAT` y Motor lo cerraba enseguida; ahora no recibe ningún evento y lo cierra en
+#   neutro al vencer el plazo del práctico (24 h por defecto). Sin dato de Cursos, el intento espera sin
+#   publicar nada. No cambian canales, keys, envelope ni payloads.
 # - **v9.14.0 (2026-10-24):** catálogo de parámetros dinámicos (#275). llm-service publica
 #   `PARAMETER_CATALOG_DECLARED` en `llm.events` (key `T07_LLM`, producer `tema-07-llm-service`) en cada
 #   arranque, con `catalog_version` y la lista completa de claves `t07.*`; y consume
