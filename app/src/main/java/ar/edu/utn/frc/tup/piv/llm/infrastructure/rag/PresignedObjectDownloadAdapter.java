@@ -130,14 +130,7 @@ public class PresignedObjectDownloadAdapter implements ObjectDownloadPort {
           "No se pudo contactar el almacenamiento", 0, networkFailure);
     }
     AtomicBoolean timedOut = new AtomicBoolean();
-    ScheduledFuture<?> deadline = DEADLINES.schedule(() -> {
-      timedOut.set(true);
-      try {
-        response.body().close();
-      } catch (IOException closeFailure) {
-        LOG.debug("No se pudo cerrar la descarga vencida [{}]", closeFailure.getClass().getSimpleName());
-      }
-    }, timeout.toMillis(), TimeUnit.MILLISECONDS);
+    ScheduledFuture<?> deadline = armDeadline(response, timedOut);
     try (InputStream body = response.body()) {
       if (response.statusCode() < HTTP_OK_MIN || response.statusCode() >= HTTP_OK_MAX) {
         throw new ObjectDownloadException(
@@ -162,6 +155,23 @@ public class PresignedObjectDownloadAdapter implements ObjectDownloadPort {
     } finally {
       deadline.cancel(false);
     }
+  }
+
+  /** Programa el cierre del cuerpo si la lectura no termina a tiempo.
+   * @param response respuesta cuyo cuerpo se cierra al vencer el plazo
+   * @param timedOut marca que se activa cuando el plazo venció
+   * @return la tarea programada, para cancelarla al terminar */
+  private ScheduledFuture<?> armDeadline(
+      HttpResponse<InputStream> response, AtomicBoolean timedOut) {
+    return DEADLINES.schedule(() -> {
+      timedOut.set(true);
+      try {
+        response.body().close();
+      } catch (IOException closeFailure) {
+        LOG.debug("No se pudo cerrar la descarga vencida [{}]",
+            closeFailure.getClass().getSimpleName());
+      }
+    }, timeout.toMillis(), TimeUnit.MILLISECONDS);
   }
 
   /** @return el planificador de cortes por tiempo, con hilo demonio */
