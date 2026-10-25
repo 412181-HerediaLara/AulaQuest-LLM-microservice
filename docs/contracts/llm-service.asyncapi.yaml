@@ -852,22 +852,28 @@ components:
             payload:
               type: object
               additionalProperties: false
-              required: [catalog_version, parameters]
+              required: [owner_microservice, catalog_version, parameters]
               properties:
+                owner_microservice: { type: string, const: T07_LLM, description: "Igual a la Message Key." }
                 catalog_version: { type: integer, minimum: 1 }
                 parameters:
                   type: array
+                  maxItems: 100
                   items:
                     type: object
                     additionalProperties: false
-                    required: [key, parameter_type, value_type, default_value, readiness]
+                    required: [param_key, name, parameter_type, value_type, default_value, readiness]
                     properties:
-                      key: { type: string, pattern: '^t07\.' }
+                      param_key: { type: string, pattern: '^t07\.[a-zA-Z0-9_.-]+$', maxLength: 50 }
+                      name: { type: string, maxLength: 100, description: "En español; lo ve el ADMIN." }
+                      description: { type: string, maxLength: 500, description: "En español; lo ve el ADMIN." }
                       parameter_type: { type: string, enum: [SYSTEM, COURSE] }
                       value_type: { type: string, enum: [INTEGER, DECIMAL, BOOLEAN, STRING, OBJECT, ARRAY] }
                       default_value: {}
-                      min_value: { type: [integer, 'null'] }
-                      max_value: { type: [integer, 'null'] }
+                      validation_rules:
+                        type: object
+                        description: "Reglas declarativas de Backoffice; para INTEGER, `min` y `max`."
+                        properties: { min: { type: integer }, max: { type: integer } }
                       readiness: { type: string, enum: [READY, PLANNED] }
     ParameterValueChangedEvent:
       description: >
@@ -1314,7 +1320,11 @@ components:
 #   `GLOBAL_CONFIGURATION_CHANGED` de `administration.events`; el `failure_code` sigue siendo
 #   `PAR14_NOT_MET`. PAR-14 se lee por HTTP (primera vez y cada 10 minutos) y se actualiza con el evento;
 #   se corrige el payload de `GLOBAL_CONFIGURATION_CHANGED` al que Backoffice publica de verdad
-#   (`param_key`, `old_value`, `new_value`, `changed_by`, `changed_at`).
+#   (`param_key`, `old_value`, `new_value`, `changed_by`, `changed_at`; en la rama `develop` de Backoffice
+#   además `value`, `version` y `parameter_type`). `PARAMETER_CATALOG_DECLARED` se alinea con el contrato
+#   `CONTRATOS_PARAMETROS_DINAMICOS.md` de Backoffice: `owner_microservice` (`T07_LLM`), y por parámetro
+#   `param_key`, `name` y `description` en español, `validation_rules` y `readiness`; `catalog_version` sube
+#   a 3 y las dos claves iniciales quedan `READY`.
 # - **v9.11.1 (2026-10-23):** corrección del contrato de la v9.11.0: se acotan `context_id` y
 #   `message_id` a 128 caracteres y `sender_role` a 32 (los anchos de `agent_mentions`), y
 #   `recent_messages` debe ser un array. Un payload fuera de tope va a `event_dead_letter` en vez
