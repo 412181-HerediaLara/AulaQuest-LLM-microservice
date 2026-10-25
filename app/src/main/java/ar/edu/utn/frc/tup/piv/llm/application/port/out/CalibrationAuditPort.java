@@ -20,11 +20,6 @@ public interface CalibrationAuditPort {
    */
   AuditPage findByCourse(UUID courseId, AuditQuery query);
 
-  /** @param query paging and optional filters
-   * @return a page of all calibration audit events
-   */
-  AuditPage findAll(AuditQuery query);
-
   /** @param runId corrida institucional
    * @return el último rastro del evaluador (activado, reasignado o fallido) que dejó
    *     esa corrida, si la hubo */

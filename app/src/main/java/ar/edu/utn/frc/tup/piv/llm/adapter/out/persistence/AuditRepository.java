@@ -102,12 +102,6 @@ public class AuditRepository
     return find("resource_type = 'CALIBRATION' and course_id = ?", query, courseId);
   }
 
-  /** Reads one page across all calibration events. */
-  @Override
-  public CalibrationAuditPort.AuditPage findAll(CalibrationAuditPort.AuditQuery query) {
-    return find("resource_type = 'CALIBRATION'", query);
-  }
-
   private String json(Map<String, String> safeDetails) {
     try {
       return JSON_MAPPER.writeValueAsString(safeDetails);

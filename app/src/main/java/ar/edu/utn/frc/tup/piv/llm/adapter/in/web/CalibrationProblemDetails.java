@@ -5,9 +5,6 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
  */
 public final class CalibrationProblemDetails {
 
-  /** Código RFC 7807: disable sin motivo. */
-  public static final String CODE_VERIFICATION_DISABLE_REASON_REQUIRED =
-      "VERIFICATION_DISABLE_REASON_REQUIRED";
   /** Código RFC 7807: verificación manual sin motivo. */
   public static final String CODE_MANUAL_VERIFICATION_REASON_REQUIRED =
       "MANUAL_VERIFICATION_REASON_REQUIRED";
@@ -96,7 +93,7 @@ public final class CalibrationProblemDetails {
   public static org.springframework.http.HttpStatus status(String code,
       org.springframework.http.HttpStatus fallback) {
     return switch (code) {
-      case CODE_VERIFICATION_DISABLE_REASON_REQUIRED, CODE_MANUAL_VERIFICATION_REASON_REQUIRED ->
+      case CODE_MANUAL_VERIFICATION_REASON_REQUIRED ->
           org.springframework.http.HttpStatus.BAD_REQUEST;
       case CODE_VERIFICATION_NOT_FOUND -> org.springframework.http.HttpStatus.NOT_FOUND;
       case CODE_REACTIVATION_PRECONDITION_FAILED ->

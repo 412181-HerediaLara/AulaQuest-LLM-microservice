@@ -24,10 +24,7 @@ import { generateUuidV4 } from '../../../core/util/uuid';
 import { AdminCalibrationApiService } from '../data-access/admin-calibration-api.service';
 import { GatewayBudgetPolicyPanelComponent } from '../ui/gateway-budget-policy-panel.component';
 import type {
-  AdminAuditQuery,
   AdminDraftMetadata,
-  CalibrationAuditItem,
-  CalibrationVerificationPolicy,
   GatewayCallRecord,
   GatewayUsageReport,
   InstitutionalCalibrationRun,
@@ -35,12 +32,12 @@ import type {
   InstitutionalRunDetail
 } from '../models/admin-calibration.models';
 
-type AdminTab = 'institutional' | 'policy' | 'drafts' | 'audit' | 'gateway' | 'budget';
+type AdminTab = 'institutional' | 'drafts' | 'gateway' | 'budget';
 
 @Component({
   selector: 'wb-admin-calibration-page',
   standalone: true,
-  imports: [DatePipe, DecimalPipe, KeyValuePipe, GenericBadge, GenericButton, GenericCallout, GenericCard, GenericCheckbox, GenericInput, GenericTable, GenericTableCell, GatewayBudgetPolicyPanelComponent],
+  imports: [DatePipe, DecimalPipe, KeyValuePipe, GenericBadge, GenericButton, GenericCallout, GenericCard, GenericInput, GenericTable, GenericTableCell, GatewayBudgetPolicyPanelComponent],
   templateUrl: './admin-calibration-page.component.html',
   styleUrl: './admin-calibration-page.component.css',
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -67,15 +64,7 @@ export class AdminCalibrationPageComponent implements OnInit {
   readonly startingRun = signal(false);
   readonly configuringProfile = signal(false);
 
-  // Tab 2: Verification Policy
-  readonly policyCourseId = signal('');
-  readonly policy = signal<CalibrationVerificationPolicy | null>(null);
-  readonly policyEnabled = signal(true);
-  readonly policyInterval = signal(86400);
-  readonly policyReason = signal('');
-  readonly savingPolicy = signal(false);
-
-  // Tab 3: Admin Drafts
+  // Tab 2: Admin Drafts
   readonly draftReason = signal('');
   readonly drafts = signal<readonly AdminDraftMetadata[]>([]);
   readonly selectedDraft = signal<AdminDraftMetadata | null>(null);
@@ -83,14 +72,7 @@ export class AdminCalibrationPageComponent implements OnInit {
   readonly draftTotal = signal(0);
   readonly draftStateFilter = signal('ALL');
 
-  // Tab 4: Audit Events
-  readonly auditReason = signal('');
-  readonly auditAction = signal('');
-  readonly auditEvents = signal<readonly CalibrationAuditItem[]>([]);
-  readonly auditPage = signal(0);
-  readonly auditTotal = signal(0);
-
-  // Tab 5: Gateway Usage & Diagnostics
+  // Tab 3: Gateway Usage & Diagnostics
   readonly gatewayUsage = signal<GatewayUsageReport | null>(null);
   readonly gatewayCalls = signal<readonly GatewayCallRecord[]>([]);
   readonly loadingGateway = signal(false);
@@ -204,69 +186,6 @@ export class AdminCalibrationPageComponent implements OnInit {
     this.selectedRunDetail.set(null);
   }
 
-  // Verification policy methods
-  onLoadPolicy(): void {
-    const courseId = this.policyCourseId().trim();
-    if (!courseId) return;
-
-    this.loading.set(true);
-    this.errorMessage.set(null);
-
-    this.adminApi.getVerificationPolicy(courseId).subscribe({
-      next: (pol) => {
-        this.policy.set(pol);
-        this.policyEnabled.set(pol.enabled);
-        this.policyInterval.set(pol.intervalSeconds);
-        this.loading.set(false);
-      },
-      error: (err: unknown) => {
-        this.errorMessage.set(this.humanize(err, 'No se encontró política para el curso especificado.'));
-        this.policy.set(null);
-        this.loading.set(false);
-      }
-    });
-  }
-
-  onSavePolicy(): void {
-    const courseId = this.policyCourseId().trim();
-    if (!courseId || this.savingPolicy()) return;
-
-    const enabled = this.policyEnabled();
-    const reason = this.policyReason().trim();
-
-    if (!enabled && !reason) {
-      this.errorMessage.set('El motivo (reason) es obligatorio al deshabilitar la política.');
-      return;
-    }
-
-    this.savingPolicy.set(true);
-    this.errorMessage.set(null);
-    this.successMessage.set(null);
-
-    const idempotencyKey = generateUuidV4();
-    this.adminApi
-      .updateVerificationPolicy(
-        {
-          course_cohort_id: courseId,
-          enabled,
-          interval_seconds: this.policyInterval(),
-          ...(reason ? { reason } : {})
-        },
-        idempotencyKey
-      )
-      .subscribe({
-        next: (pol) => {
-          this.policy.set(pol);
-          this.successMessage.set('Política de verificación guardada.');
-          this.savingPolicy.set(false);
-        },
-        error: (err: unknown) => {
-          this.errorMessage.set(this.humanize(err, 'Error al guardar política de verificación.'));
-          this.savingPolicy.set(false);
-        }
-      });
-  }
-
   // Admin drafts methods
   onSearchDrafts(page = 0): void {
     const reason = this.draftReason().trim();
@@ -308,38 +227,6 @@ export class AdminCalibrationPageComponent implements OnInit {
 
   closeDraftDetail(): void {
     this.selectedDraft.set(null);
-  }
-
-  // Audit events methods
-  onSearchAudit(page = 0): void {
-    const reason = this.auditReason().trim();
-    if (!reason) {
-      this.errorMessage.set('El motivo de consulta (reason) es obligatorio para auditar eventos.');
-      return;
-    }
-
-    this.loading.set(true);
-    this.errorMessage.set(null);
-
-    const query: AdminAuditQuery = {
-      reason,
-      page,
-      size: 20,
-      ...(this.auditAction().trim() ? { action: this.auditAction().trim() } : {})
-    };
-
-    this.adminApi.listAuditEvents(query).subscribe({
-      next: (res) => {
-        this.auditEvents.set(res.items);
-        this.auditPage.set(res.page);
-        this.auditTotal.set(res.totalElements);
-        this.loading.set(false);
-      },
-      error: (err: unknown) => {
-        this.errorMessage.set(this.humanize(err, 'No se pudieron consultar los eventos de auditoría.'));
-        this.loading.set(false);
-      }
-    });
   }
 
   // Gateway usage methods
@@ -417,25 +304,6 @@ export class AdminCalibrationPageComponent implements OnInit {
   onDraftTableAction(event: { row: GenericTableRow }): void {
     this.onViewDraftMetadata(String(event.row['draftId']));
   }
-
-  readonly auditColumns: GenericTableColumn[] = [
-    { key: 'eventId', header: 'Evento ID' },
-    { key: 'action', header: 'Acción' },
-    { key: 'actorId', header: 'Actor' },
-    { key: 'actorRole', header: 'Rol' },
-    { key: 'requestId', header: 'Request ID' },
-    { key: 'occurredAt', header: 'Fecha' }
-  ];
-  readonly auditRows = computed<GenericTableRow[]>(() =>
-    this.auditEvents().map((ev) => ({
-      eventId: ev.eventId,
-      action: ev.action,
-      actorId: ev.actorId,
-      actorRole: ev.actorRole,
-      requestId: ev.requestId,
-      occurredAt: ev.occurredAt
-    }))
-  );
 
   readonly gatewayUsageColumns: GenericTableColumn[] = [
     { key: 'function', header: 'Función' },

@@ -11,8 +11,6 @@ import { LabSessionService } from '../../../core/lab-session/lab-session.service
 import { AdminCalibrationApiService } from '../data-access/admin-calibration-api.service';
 import type {
   AdminDraftMetadata,
-  CalibrationAuditItem,
-  CalibrationVerificationPolicy,
   GatewayCallRecord,
   GatewayUsageReport,
   InstitutionalCalibrationRun,
@@ -35,14 +33,6 @@ const DETAIL: InstitutionalRunDetail = {
   dimensionErrors: { claridad: 0.3, exactitud: 0.7 }
 };
 
-const POLICY: CalibrationVerificationPolicy = {
-  policyId: 'pol-1',
-  courseCohortId: 'course-1',
-  enabled: true,
-  intervalSeconds: 3600,
-  updatedAt: '2026-01-01T00:00:00Z'
-};
-
 const DRAFT: AdminDraftMetadata = {
   draftId: 'draft-1',
   courseId: 'course-1',
@@ -52,21 +42,6 @@ const DRAFT: AdminDraftMetadata = {
   state: 'DRAFT',
   createdAt: '2026-01-01T00:00:00Z',
   updatedAt: '2026-01-02T00:00:00Z'
-};
-
-const AUDIT: CalibrationAuditItem = {
-  eventId: 'evt-1',
-  courseId: 'course-1',
-  challengeId: null,
-  calibrationRunId: null,
-  actorId: 'user-1',
-  actorRole: 'ADMIN',
-  action: 'CALIBRATION_RUN_STARTED',
-  reasonCode: 'AUDIT',
-  requestId: 'req-1',
-  traceparent: null,
-  details: {},
-  occurredAt: '2026-01-01T00:00:00Z'
 };
 
 const USAGE: GatewayUsageReport = {
@@ -106,14 +81,11 @@ describe('AdminCalibrationPageComponent', () => {
     api = {
       listAdminDrafts: vi.fn().mockReturnValue(of({ items: [], page: 0, size: 20, totalElements: 0 })),
       getAdminDraft: vi.fn().mockReturnValue(of(DRAFT)),
-      listAuditEvents: vi.fn().mockReturnValue(of({ items: [], page: 0, size: 20, totalElements: 0 })),
       getInstitutionalProfile: vi.fn().mockReturnValue(of({ goldenSetVersionId: 'gs-1', rubricVersionId: 'rub-1' })),
       configureInstitutionalProfile: vi.fn().mockReturnValue(of(undefined)),
       listInstitutionalRuns: vi.fn().mockReturnValue(of([RUN])),
       createInstitutionalRun: vi.fn().mockReturnValue(of(RUN)),
       getInstitutionalRun: vi.fn().mockReturnValue(of(DETAIL)),
-      getVerificationPolicy: vi.fn().mockReturnValue(of(POLICY)),
-      updateVerificationPolicy: vi.fn().mockReturnValue(of(POLICY)),
       getGatewayUsage: vi.fn().mockReturnValue(of(USAGE)),
       getGatewayCalls: vi.fn().mockReturnValue(of([CALL])),
       listGatewayBudgetPolicies: vi.fn().mockReturnValue(of([])),
@@ -264,51 +236,6 @@ describe('AdminCalibrationPageComponent', () => {
     expect(component.errorMessage()).toContain('fallo 404');
   });
 
-  it('carga la política de verificación en éxito y error', () => {
-    const fixture = create();
-    const component = fixture.componentInstance;
-
-    component.onLoadPolicy();
-    expect(api.getVerificationPolicy).not.toHaveBeenCalled();
-
-    component.policyCourseId.set('course-1');
-    component.onLoadPolicy();
-    expect(component.policy()).toEqual(POLICY);
-    expect(component.policyEnabled()).toBe(true);
-    expect(component.policyInterval()).toBe(3600);
-
-    api.getVerificationPolicy.mockReturnValueOnce(throwError(() => error(404)));
-    component.onLoadPolicy();
-    expect(component.policy()).toBeNull();
-    expect(component.errorMessage()).toContain('fallo 404');
-  });
-
-  it('guarda la política exigiendo motivo al deshabilitarla y maneja el error', () => {
-    const fixture = create();
-    const component = fixture.componentInstance;
-    component.policyCourseId.set('course-1');
-
-    component.policyEnabled.set(false);
-    component.policyReason.set('');
-    component.onSavePolicy();
-    expect(component.errorMessage()).toContain('motivo');
-    expect(api.updateVerificationPolicy).not.toHaveBeenCalled();
-
-    component.policyReason.set('deshabilitada por auditoría');
-    component.onSavePolicy();
-    expect(api.updateVerificationPolicy).toHaveBeenCalledWith(
-      { course_cohort_id: 'course-1', enabled: false, interval_seconds: 86400, reason: 'deshabilitada por auditoría' },
-      expect.any(String)
-    );
-    expect(component.successMessage()).toContain('Política de verificación guardada');
-
-    api.updateVerificationPolicy.mockReturnValueOnce(throwError(() => error(422)));
-    component.policyEnabled.set(true);
-    component.onSavePolicy();
-    expect(component.errorMessage()).toContain('fallo 422');
-    expect(component.savingPolicy()).toBe(false);
-  });
-
   it('busca drafts exigiendo motivo y muestra los resultados', () => {
     const fixture = create();
     const component = fixture.componentInstance;
@@ -348,32 +275,6 @@ describe('AdminCalibrationPageComponent', () => {
     api.getAdminDraft.mockReturnValueOnce(throwError(() => error(403)));
     component.onViewDraftMetadata('draft-1');
     expect(component.errorMessage()).toContain('fallo 403');
-  });
-
-  it('busca eventos de auditoría con y sin filtro de acción', () => {
-    const fixture = create();
-    const component = fixture.componentInstance;
-
-    component.onSearchAudit();
-    expect(component.errorMessage()).toContain('motivo');
-    expect(api.listAuditEvents).not.toHaveBeenCalled();
-
-    api.listAuditEvents.mockReturnValueOnce(of({ items: [AUDIT], page: 0, size: 20, totalElements: 1 }));
-    component.auditReason.set('audit');
-    component.auditAction.set('CALIBRATION_RUN_STARTED');
-    component.onSearchAudit();
-    expect(api.listAuditEvents).toHaveBeenCalledWith(expect.objectContaining({ reason: 'audit', action: 'CALIBRATION_RUN_STARTED' }));
-    expect(component.auditRows()).toEqual([
-      {
-        eventId: 'evt-1', action: 'CALIBRATION_RUN_STARTED', actorId: 'user-1', actorRole: 'ADMIN',
-        requestId: 'req-1', occurredAt: '2026-01-01T00:00:00Z'
-      }
-    ]);
-
-    api.listAuditEvents.mockReturnValueOnce(throwError(() => error(500)));
-    component.auditAction.set('');
-    component.onSearchAudit();
-    expect(component.errorMessage()).toContain('fallo 500');
   });
 
   it('carga los datos del gateway y resume presupuestos', () => {
@@ -417,16 +318,7 @@ describe('AdminCalibrationPageComponent', () => {
     expect(api.getAdminDraft).toHaveBeenCalledWith('draft-1', 'auditoría');
   });
 
-  it('renderiza la pestaña de política con la política cargada', () => {
-    const fixture = create();
-    fixture.componentInstance.setTab('policy');
-    fixture.componentInstance.policyCourseId.set('course-1');
-    fixture.componentInstance.onLoadPolicy();
-    fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('generic-checkbox')).toBeTruthy();
-  });
-
-  it('renderiza las pestañas de drafts y auditoría con datos', () => {
+  it('renderiza la pestaña de drafts con datos', () => {
     const fixture = create();
     const component = fixture.componentInstance;
 
@@ -437,13 +329,6 @@ describe('AdminCalibrationPageComponent', () => {
     component.onViewDraftMetadata('draft-1');
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Metadata de Draft');
-
-    component.setTab('audit');
-    api.listAuditEvents.mockReturnValueOnce(of({ items: [AUDIT], page: 0, size: 20, totalElements: 1 }));
-    component.auditReason.set('audit');
-    component.onSearchAudit();
-    fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain('Total de eventos encontrados');
   });
 
   it('renderiza el detalle de corrida sin errores por dimensión', () => {
@@ -480,12 +365,8 @@ describe('AdminCalibrationPageComponent', () => {
       fixture.detectChanges();
     };
 
-    clickNav('Política de Verificación');
-    expect(fixture.componentInstance.activeTab()).toBe('policy');
     clickNav('Drafts Globales');
     expect(fixture.componentInstance.activeTab()).toBe('drafts');
-    clickNav('Auditoría de Eventos');
-    expect(fixture.componentInstance.activeTab()).toBe('audit');
     clickNav('Gateway Usage');
     expect(fixture.componentInstance.activeTab()).toBe('gateway');
     clickNav('Presupuesto del gateway');
@@ -522,44 +403,7 @@ describe('AdminCalibrationPageComponent', () => {
     expect(component.selectedRunDetail()).toEqual(DETAIL);
   });
 
-  it('interactúa con la pestaña de política desde la UI', () => {
-    const fixture = create();
-    const component = fixture.componentInstance;
-    component.setTab('policy');
-    fixture.detectChanges();
-
-    const courseInput = fixture.nativeElement.querySelector('generic-input input') as HTMLInputElement;
-    courseInput.value = 'course-ui';
-    courseInput.dispatchEvent(new Event('input'));
-    fixture.detectChanges();
-
-    const consultButton = (Array.from(fixture.nativeElement.querySelectorAll('generic-button')) as HTMLElement[]).find((b) => (b.textContent ?? '').includes('Consultar Política')) as HTMLElement;
-    (consultButton.querySelector('button')!).click();
-    fixture.detectChanges();
-    expect(component.policy()).toEqual(POLICY);
-
-    const checkbox = fixture.nativeElement.querySelector('generic-checkbox input') as HTMLInputElement;
-    checkbox.dispatchEvent(new Event('change'));
-    fixture.detectChanges();
-
-    const intervalInput = fixture.nativeElement.querySelector('generic-input input[type="number"]') as HTMLInputElement;
-    intervalInput.value = '7200';
-    intervalInput.dispatchEvent(new Event('input'));
-    fixture.detectChanges();
-    expect(component.policyInterval()).toBe(7200);
-
-    const reasonInput = fixture.nativeElement.querySelector('input[placeholder="Motivo documentado para auditoría"]') as HTMLInputElement;
-    reasonInput.value = 'motivo ui';
-    reasonInput.dispatchEvent(new Event('input'));
-    fixture.detectChanges();
-
-    const saveButton = (Array.from(fixture.nativeElement.querySelectorAll('generic-button')) as HTMLElement[]).find((b) => (b.textContent ?? '').includes('Actualizar Política')) as HTMLElement;
-    (saveButton.querySelector('button')!).click();
-    fixture.detectChanges();
-    expect(api.updateVerificationPolicy).toHaveBeenCalled();
-  });
-
-  it('interactúa con las pestañas de drafts y auditoría desde la UI', () => {
+  it('interactúa con la pestaña de drafts desde la UI', () => {
     const fixture = create();
     const component = fixture.componentInstance;
 
@@ -578,20 +422,6 @@ describe('AdminCalibrationPageComponent', () => {
     table.actionClick.emit({ row: { draftId: 'draft-1' }, action: { id: 'draft-info', label: 'Info' } });
     fixture.detectChanges();
     expect(component.selectedDraft()).toEqual(DRAFT);
-
-    component.setTab('audit');
-    api.listAuditEvents.mockReturnValue(of({ items: [AUDIT], page: 0, size: 20, totalElements: 1 }));
-    fixture.detectChanges();
-    const auditInputs = fixture.nativeElement.querySelectorAll('generic-input input') as NodeListOf<HTMLInputElement>;
-    auditInputs[0].value = 'audit ui';
-    auditInputs[0].dispatchEvent(new Event('input'));
-    auditInputs[1].value = 'ACTION';
-    auditInputs[1].dispatchEvent(new Event('input'));
-    fixture.detectChanges();
-    const searchAudit = (Array.from(fixture.nativeElement.querySelectorAll('generic-button')) as HTMLElement[]).find((b) => (b.textContent ?? '').includes('Consultar Auditoría')) as HTMLElement;
-    (searchAudit.querySelector('button')!).click();
-    fixture.detectChanges();
-    expect(api.listAuditEvents).toHaveBeenCalledWith(expect.objectContaining({ action: 'ACTION' }));
   });
 
   it('refresca el gateway desde la UI y muestra métricas con errores', () => {
@@ -617,13 +447,6 @@ describe('AdminCalibrationPageComponent', () => {
     const text = fixture.nativeElement.textContent as string;
     expect(text).toContain('Guardando...');
     expect(text).toContain('Iniciando Corrida...');
-    component.policyCourseId.set('course-1');
-    component.policy.set(POLICY);
-    component.savingPolicy.set(true);
-    component.setTab('policy');
-    fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain('Guardando...');
-
     component.setTab('gateway');
     component.loadingGateway.set(true);
     fixture.detectChanges();
@@ -642,32 +465,13 @@ describe('AdminCalibrationPageComponent', () => {
     expect(component.budgetRows()).toEqual([]);
   });
 
-  it('no arranca corridas ni guarda políticas mientras hay una operación en curso', () => {
+  it('no arranca corridas mientras hay una operación en curso', () => {
     const fixture = create();
     const component = fixture.componentInstance;
 
     component.startingRun.set(true);
     component.onStartInstitutionalRun();
     expect(api.createInstitutionalRun).not.toHaveBeenCalled();
-
-    component.savingPolicy.set(true);
-    component.policyCourseId.set('course-1');
-    component.onSavePolicy();
-    expect(api.updateVerificationPolicy).not.toHaveBeenCalled();
-
-    component.savingPolicy.set(false);
-    component.policyCourseId.set('');
-    component.onSavePolicy();
-    expect(api.updateVerificationPolicy).not.toHaveBeenCalled();
-
-    component.policyCourseId.set('course-1');
-    component.policyEnabled.set(true);
-    component.policyReason.set('');
-    component.onSavePolicy();
-    expect(api.updateVerificationPolicy).toHaveBeenCalledWith(
-      { course_cohort_id: 'course-1', enabled: true, interval_seconds: 86400 },
-      expect.any(String)
-    );
   });
 
   it('reporta el fallo de las llamadas recientes del gateway cuando el resumen funcionó', () => {

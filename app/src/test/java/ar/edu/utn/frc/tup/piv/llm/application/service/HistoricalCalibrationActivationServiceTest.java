@@ -3,12 +3,12 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.model.RequestContext;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
@@ -89,7 +89,7 @@ class HistoricalCalibrationActivationServiceTest {
 
     ActiveCalibration result = service.reactivateHistoricalCalibration(
         courseId, runId, "Reactivar calibración histórica para cohorte", teacherActor,
-        new VerificationPolicyService.RequestContext("req-42", "00-trace-42"));
+        new RequestContext("req-42", "00-trace-42"));
 
     assertThat(result).isNotNull();
     assertThat(result.calibrationRunId()).isEqualTo(runId);
@@ -300,8 +300,8 @@ class HistoricalCalibrationActivationServiceTest {
         deploymentId, fingerprint, "provider-a", "model-a", "v1");
   }
 
-  private VerificationPolicyService.RequestContext context() {
-    return new VerificationPolicyService.RequestContext("req-42", "00-trace-42");
+  private RequestContext context() {
+    return new RequestContext("req-42", "00-trace-42");
   }
 
 

@@ -117,15 +117,11 @@ class CalibrationVerificationWorkerTest {
     private Instant retryAt;
     private String errorCode;
     private VerificationRepository.VerificationResult result;
-    @Override public Optional<ar.edu.utn.frc.tup.piv.llm.domain.VerificationPolicy> findPolicy(UUID cohortId) { return Optional.empty(); }
-    @Override public ar.edu.utn.frc.tup.piv.llm.domain.VerificationPolicy savePolicy(ar.edu.utn.frc.tup.piv.llm.domain.VerificationPolicy policy) { return policy; }
-    @Override public ar.edu.utn.frc.tup.piv.llm.domain.VerificationPolicy savePolicy(ar.edu.utn.frc.tup.piv.llm.domain.VerificationPolicy policy, UUID actorId) { return policy; }
     @Override public Optional<CalibrationVerification> findWindow(UUID activationId, String windowKey) { return Optional.empty(); }
     @Override public Optional<CalibrationVerification> findVerification(UUID verificationId) { return Optional.empty(); }
     @Override public java.util.List<CalibrationVerification> findWindows(UUID cohortId) { return java.util.List.of(); }
     @Override public CalibrationVerification saveWindow(CalibrationVerification window) { return window; }
     @Override public Optional<CalibrationVerification> claimNext(String owner, Instant now, Duration lease) { return claim; }
-    @Override public int scheduleDuePolicies(Instant now) { return 0; }
     @Override public void complete(CalibrationVerification window, VerificationRepository.VerificationResult result, Instant finishedAt, Instant nextRetry, String safeErrorCode) { completed = window; this.result = result; completedAt = finishedAt; retryAt = nextRetry; errorCode = safeErrorCode; }
     @Override public void auditPolicy(VerificationRepository.PolicyAudit audit) { }
   }

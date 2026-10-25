@@ -42,7 +42,7 @@ class CalibrationAuditRepositoryIT extends AbstractIntegrationIT {
     UUID challenge = UUID.randomUUID();
     UUID run = UUID.randomUUID();
     // audit_events es compartida y append-only: las acciones llevan un sufijo propio de la corrida
-    // para que la consulta global devuelva exactamente los eventos de este test.
+    // para que la consulta por curso devuelva exactamente los eventos de este test.
     String suffix = "_IT_" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
     String created = "CALIBRATION_DRAFT_CREATED" + suffix;
     String queued = "CALIBRATION_RUN_QUEUED" + suffix;
@@ -79,14 +79,6 @@ class CalibrationAuditRepositoryIT extends AbstractIntegrationIT {
     AuditPage byAction = audit.findByCourse(course,
         new AuditQuery(base, null, queued, 0, 10));
     assertThat(byAction.events()).containsExactly(runEvent);
-
-    AuditPage global = audit.findAll(new AuditQuery(base, base.plusSeconds(121), queued, 0, 50));
-    assertThat(global.totalElements()).isEqualTo(2);
-    assertThat(global.events()).containsExactly(runEvent, otherCourseEvent);
-    assertThat(audit.findAll(new AuditQuery(base.plusSeconds(1), null, queued, 0, 50)).events())
-        .containsExactly(runEvent);
-    assertThat(audit.findAll(new AuditQuery(null, null, created, 0, 50)).events())
-        .containsExactly(courseEvent);
   }
 
   private UUID resourceOf(AuditEvent event) {

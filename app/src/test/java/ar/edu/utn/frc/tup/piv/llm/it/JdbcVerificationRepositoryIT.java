@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.JdbcDeploymentVerificationPort;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.JdbcVerificationRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationVerification;
-import ar.edu.utn.frc.tup.piv.llm.domain.VerificationPolicy;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
@@ -51,15 +50,13 @@ class JdbcVerificationRepositoryIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void persistsPolicyWindowClaimLeaseResultAndAuditInPostgres() {
+  void persistsWindowClaimLeaseResultAndAuditInPostgres() {
     UUID cohort = UUID.randomUUID();
     UUID actor = UUID.randomUUID();
     UUID activation = UUID.randomUUID();
     UUID verificationId = UUID.randomUUID();
     Instant now = Instant.parse("2026-01-01T00:00:00Z");
     try {
-      var policy = new VerificationPolicy(cohort, true, Duration.ofMinutes(5), now, null);
-      assertThat(repository.savePolicy(policy, actor)).isEqualTo(policy);
       var queued = new CalibrationVerification(new CalibrationVerification.Identity(verificationId,
           cohort, activation, UUID.randomUUID(), "window-it"),
           new CalibrationVerification.RequestOrigin(CalibrationVerification.Origin.SCHEDULED, null, null),
@@ -88,7 +85,6 @@ class JdbcVerificationRepositoryIT extends AbstractIntegrationIT {
       jdbc.update("delete from llm.calibration_verification_audit where course_cohort_id=?", cohort);
       jdbc.update("delete from llm.calibration_verification_results where course_cohort_id=?", cohort);
       jdbc.update("delete from llm.calibration_verification_windows where course_cohort_id=?", cohort);
-      jdbc.update("delete from llm.verification_policies where course_cohort_id=?", cohort);
     }
   }
 
@@ -165,19 +161,9 @@ class JdbcVerificationRepositoryIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void duePolicyIsAdvancedAndMissingDeploymentMetadataIsExplicitlyEmpty() {
+  void missingDeploymentMetadataIsExplicitlyEmpty() {
     UUID cohort = UUID.randomUUID();
-    UUID actor = UUID.randomUUID();
-    Instant now = Instant.parse("2026-01-01T00:00:00Z");
-    try {
-      repository.savePolicy(new VerificationPolicy(cohort, true, Duration.ofMinutes(5),
-          now.minusSeconds(1), null), actor);
-      assertThat(repository.scheduleDuePolicies(now)).isZero();
-      assertThat(repository.findPolicy(cohort).orElseThrow().nextDueAt()).isAfter(now);
-      assertThat(deployments.observe(UUID.randomUUID())).isEmpty();
-      assertThat(deployments.calibrationBaseline(cohort, UUID.randomUUID())).isEmpty();
-    } finally {
-      jdbc.update("delete from llm.verification_policies where course_cohort_id=?", cohort);
-    }
+    assertThat(deployments.observe(UUID.randomUUID())).isEmpty();
+    assertThat(deployments.calibrationBaseline(cohort, UUID.randomUUID())).isEmpty();
   }
 }

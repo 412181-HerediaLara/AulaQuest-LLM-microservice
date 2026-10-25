@@ -2,7 +2,6 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationVerification;
-import ar.edu.utn.frc.tup.piv.llm.domain.VerificationPolicy;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -15,7 +14,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Component;
 
-/** JDBC persistence for verification policies, windows, results and audit. */
+/** JDBC persistence for verification windows, results and audit. */
 @Component
 public final class JdbcVerificationRepository implements VerificationRepository {
   /** Expected row count for guarded state transitions. */
@@ -35,31 +34,6 @@ public final class JdbcVerificationRepository implements VerificationRepository 
    * @param jdbcParam JDBC client for the service database */
   public JdbcVerificationRepository(JdbcTemplate jdbcParam) {
     this.jdbc = jdbcParam;
-  }
-
-  /** {@inheritDoc} */
-  @Override
-  public Optional<VerificationPolicy> findPolicy(UUID courseCohortId) {
-    return jdbc.query("SELECT course_cohort_id, enabled, interval_seconds, next_due_at, last_run_at "
-        + "FROM llm.verification_policies WHERE course_cohort_id = ?", (rs, row) ->
-        new VerificationPolicy(rs.getObject("course_cohort_id", UUID.class),
-            rs.getBoolean("enabled"), Duration.ofSeconds(rs.getLong("interval_seconds")),
-            instant(rs, "next_due_at"), instant(rs, "last_run_at")), courseCohortId)
-        .stream().findFirst();
-  }
-
-  /** {@inheritDoc} */
-  @Override
-  public Optional<PolicyDetails> findPolicyDetails(UUID courseCohortId) {
-    return jdbc.query("SELECT policy_id, course_cohort_id, enabled, interval_seconds, next_due_at, "
-        + "last_run_at, updated_by_user_id, updated_at FROM llm.verification_policies "
-        + "WHERE course_cohort_id = ?", (rs, row) -> new PolicyDetails(
-            rs.getObject("policy_id", UUID.class),
-            new VerificationPolicy(rs.getObject("course_cohort_id", UUID.class),
-                rs.getBoolean("enabled"), Duration.ofSeconds(rs.getLong("interval_seconds")),
-                instant(rs, "next_due_at"), instant(rs, "last_run_at")),
-            rs.getObject("updated_by_user_id", UUID.class), instant(rs, "updated_at")),
-        courseCohortId).stream().findFirst();
   }
 
   /** {@inheritDoc} */
@@ -114,33 +88,6 @@ public final class JdbcVerificationRepository implements VerificationRepository 
 
   /** {@inheritDoc} */
   @Override
-  public VerificationPolicy savePolicy(VerificationPolicy policy) {
-    UUID actor = jdbc.query("SELECT updated_by_user_id FROM llm.verification_policies "
-        + "WHERE course_cohort_id=?", (rs, row) -> rs.getObject(1, UUID.class),
-        policy.courseCohortId()).stream().findFirst().orElseThrow(
-            () -> new IllegalArgumentException("updatedByUserId is required for a new policy"));
-    return savePolicy(policy, actor);
-  }
-
-  /** {@inheritDoc} */
-  @Override
-  public VerificationPolicy savePolicy(VerificationPolicy policy, UUID updatedByUserId) {
-    if (updatedByUserId == null) {
-      throw new IllegalArgumentException("updatedByUserId is required");
-    }
-    jdbc.update("INSERT INTO llm.verification_policies(course_cohort_id, enabled, interval_seconds, "
-        + "next_due_at, last_run_at, updated_by_user_id) VALUES (?, ?, ?, ?, ?, ?) "
-        + "ON CONFLICT(course_cohort_id) DO UPDATE SET enabled=EXCLUDED.enabled, "
-        + "interval_seconds=EXCLUDED.interval_seconds, next_due_at=EXCLUDED.next_due_at, "
-        + "last_run_at=EXCLUDED.last_run_at, updated_at=now()", policy.courseCohortId(),
-        policy.enabled(), policy.interval().toSeconds(), timestamp(policy.nextDueAt()),
-        timestamp(policy.lastRunAt()),
-        updatedByUserId);
-    return findPolicy(policy.courseCohortId()).orElseThrow();
-  }
-
-  /** {@inheritDoc} */
-  @Override
   public Optional<CalibrationVerification> findWindow(UUID activationId, String windowKey) {
     return jdbc.query("SELECT " + WINDOW_COLUMNS + " FROM llm.calibration_verification_windows "
         + "WHERE activation_id = ? AND window_key = ?", WINDOW_MAPPER, activationId, windowKey)
@@ -186,31 +133,6 @@ public final class JdbcVerificationRepository implements VerificationRepository 
         + "attempt_count=attempt_count+1 FROM candidate c WHERE w.verification_id=c.verification_id "
         + "RETURNING " + prefixedWindowColumns(), WINDOW_MAPPER, timestamp(now), timestamp(now), owner,
         timestamp(now.plus(lease)), timestamp(now)).stream().findFirst();
-  }
-
-  /** {@inheritDoc} */
-  @Override
-  public int scheduleDuePolicies(Instant now) {
-    Integer scheduled = jdbc.queryForObject("WITH due AS (SELECT course_cohort_id, interval_seconds, "
-        + "next_due_at FROM llm.verification_policies WHERE enabled=true AND next_due_at<=? "
-        + "FOR UPDATE SKIP LOCKED), active AS (SELECT d.course_cohort_id, a.calibration_run_id "
-        + "activation_id, r.model_deployment_id deployment_id, d.next_due_at FROM due d "
-        + "JOIN llm.active_calibrations a ON a.course_id=d.course_cohort_id "
-        + "JOIN llm.calibration_runs r ON r.id=a.calibration_run_id), inserted AS ("
-        + "INSERT INTO llm.calibration_verification_windows(course_cohort_id, activation_id, "
-        + "deployment_id, window_key, origin, state, requested_at) SELECT course_cohort_id, "
-        + "activation_id, deployment_id, to_char(next_due_at AT TIME ZONE 'UTC', 'YYYYMMDDHH24MISS'), "
-        + "'SCHEDULED', 'QUEUED', ? FROM active ON CONFLICT(activation_id, window_key) DO NOTHING "
-        + "RETURNING verification_id), advanced AS (UPDATE llm.verification_policies p "
-        + "SET next_due_at=GREATEST(p.next_due_at, ?) + "
-        + "(p.interval_seconds * interval '1 second'), last_run_at=?, updated_at=? FROM due d "
-        + "WHERE p.course_cohort_id=d.course_cohort_id RETURNING p.course_cohort_id) "
-        + "SELECT count(*) FROM inserted", Integer.class, timestamp(now), timestamp(now),
-        timestamp(now), timestamp(now), timestamp(now));
-    if (scheduled == null) {
-      throw new IllegalStateException("due policy scheduling returned no count");
-    }
-    return scheduled;
   }
 
   /** {@inheritDoc} */
