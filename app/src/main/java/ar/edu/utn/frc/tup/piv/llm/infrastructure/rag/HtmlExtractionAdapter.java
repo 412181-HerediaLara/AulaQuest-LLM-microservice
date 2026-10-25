@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.infrastructure.rag;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlExtractionException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlNestingTooDeepException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.OutboundUrlGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.UrlExtractionPort;
 import java.io.IOException;
@@ -68,7 +69,12 @@ public class HtmlExtractionAdapter implements UrlExtractionPort {
   @Override
   public String extractMainText(String url) {
     Document document = fetch(url);
-    String text = HtmlTextExtractor.mainText(document);
+    String text;
+    try {
+      text = HtmlTextExtractor.mainText(document);
+    } catch (HtmlNestingTooDeepException tooDeep) {
+      throw new HtmlExtractionException(url, HTTP_BAD_REQUEST, tooDeep);
+    }
     if (text.isBlank()) {
       throw new HtmlExtractionException(url, HTTP_OK, new IllegalStateException("Sin texto"));
     }

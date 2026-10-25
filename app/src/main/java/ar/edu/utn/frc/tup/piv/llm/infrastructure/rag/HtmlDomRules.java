@@ -1,7 +1,10 @@
 package ar.edu.utn.frc.tup.piv.llm.infrastructure.rag;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlNestingTooDeepException;
 import java.util.Set;
 import org.jsoup.nodes.Element;
+import org.jsoup.nodes.Node;
+import org.jsoup.select.NodeVisitor;
 
 /** Reglas estructurales del DOM HTML compartidas por el extractor de bloques.
  * No ejecuta scripts ni resuelve recursos. */
@@ -36,6 +39,10 @@ final class HtmlDomRules {
   /** Nivel usado por un bloque que no es encabezado. */
   static final int NOT_A_HEADING = 0;
 
+  /** Profundidad máxima de anidado: el recorrido de bloques es recursivo y un
+   * HTML más profundo desbordaría la pila. */
+  static final int MAX_DEPTH = 256;
+
   /** Constructor privado: la clase solo expone reglas estáticas. */
   private HtmlDomRules() {
   }
@@ -58,5 +65,20 @@ final class HtmlDomRules {
   static int headingLevel(String tag) {
     int level = tag.charAt(1) - '0';
     return Math.max(MIN_HEADING_LEVEL, Math.min(MAX_HEADING_LEVEL, level));
+  }
+
+  /** Rechaza un DOM más profundo que {@link #MAX_DEPTH}. Es iterativo y debe
+   * correr antes de cualquier otro recorrido del documento.
+   * @param root raíz del DOM
+   * @throws HtmlNestingTooDeepException si el anidado supera el máximo */
+  static void requireShallow(Element root) {
+    root.traverse(new NodeVisitor() {
+      @Override
+      public void head(Node node, int depth) {
+        if (depth > MAX_DEPTH) {
+          throw new HtmlNestingTooDeepException(MAX_DEPTH);
+        }
+      }
+    });
   }
 }

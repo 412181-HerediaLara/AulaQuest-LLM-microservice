@@ -16,8 +16,21 @@ final class HtmlTextCleaner {
 
   /** Contenedores y elementos no textuales que nunca llegan al índice. */
   private static final String NOISE_SELECTOR =
-      "head, nav, footer, aside, header, form, script, style, noscript, template, iframe, svg,"
-          + " canvas, .ads, .advertisement, .menu, [hidden]";
+      "head, nav, footer, aside, form, script, style, noscript, template, iframe, svg,"
+          + " canvas, .ads, .advertisement, .menu";
+
+  /** Elementos con el atributo {@code hidden}. */
+  private static final String HIDDEN_SELECTOR = "[hidden]";
+
+  /** Cabeceras: se descartan, pero antes se rescatan sus encabezados cuando
+   * acompañan al contenido principal. */
+  private static final String HEADER_SELECTOR = "header";
+
+  /** Contenedores semánticos cuyo encabezado pertenece al contenido principal. */
+  private static final String MAIN_CONTENT_SELECTOR = "article, main";
+
+  /** Encabezados h1..h6. */
+  private static final String HEADINGS_SELECTOR = "h1, h2, h3, h4, h5, h6";
 
   /** Atributo que marca contenido explícitamente oculto. */
   private static final String ARIA_HIDDEN_SELECTOR = "[aria-hidden]";
@@ -54,16 +67,36 @@ final class HtmlTextCleaner {
     }
   }
 
-  /** Elimina ruido, contenido explícitamente oculto y estilos invisibles.
-   * @param document DOM a limpiar, modificado en sitio */
+  /** Elimina ruido, contenido explícitamente oculto y estilos invisibles. Los
+   * encabezados de un {@code header} dentro del artículo o main elegido se
+   * conservan: son el título de la sección y sin ellos la cita pierde contexto.
+   * La profundidad se valida después de quitar el ruido (no cuenta lo que se
+   * descarta) y antes de cualquier recorrido que dependa de ella.
+   * @param document DOM a limpiar, modificado en sitio
+   * @throws ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlNestingTooDeepException
+   *     si el anidado restante supera el máximo */
   static void stripNoise(Document document) {
-    document.select(NOISE_SELECTOR).remove();
+    document.select(HIDDEN_SELECTOR).remove();
     document.select(ARIA_HIDDEN_SELECTOR).stream()
         .filter(HtmlTextCleaner::isAriaHidden)
         .forEach(Element::remove);
     document.select(STYLE_SELECTOR).stream()
         .filter(HtmlTextCleaner::isStyleHidden)
         .forEach(Element::remove);
+    document.select(NOISE_SELECTOR).remove();
+    HtmlDomRules.requireShallow(document);
+    Element container = mainContainer(document);
+    if (container.is(MAIN_CONTENT_SELECTOR)) {
+      container.select(HEADER_SELECTOR).forEach(HtmlTextCleaner::hoistHeadings);
+    }
+    document.select(HEADER_SELECTOR).remove();
+  }
+
+  /** Saca los encabezados de la cabecera para que sobrevivan a su eliminación.
+   * Los de menús, formularios y publicidad ya se quitaron con el ruido.
+   * @param header cabecera dentro del contenido principal */
+  private static void hoistHeadings(Element header) {
+    header.select(HEADINGS_SELECTOR).forEach(header::before);
   }
 
   /** Prefiere el contenedor semántico más específico disponible.

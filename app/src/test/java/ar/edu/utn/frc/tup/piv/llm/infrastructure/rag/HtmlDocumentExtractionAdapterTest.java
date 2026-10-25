@@ -1,8 +1,10 @@
 package ar.edu.utn.frc.tup.piv.llm.infrastructure.rag;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlNestingTooDeepException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -242,5 +244,111 @@ class HtmlDocumentExtractionAdapterTest {
     assertThat(adapter.extract(utf8("<html><body><nav>solo menú</nav></body></html>")))
         .isEmpty();
     assertThat(adapter.extract(new byte[0])).isEmpty();
+  }
+
+  @Test
+  void keepsTheHeadingsOfAHeaderInsideTheArticleAndDropsTheRest() {
+    List<ExtractedPage> pages = adapter.extract(utf8(
+        "<html><body><article>"
+            + "<header><h1>Unidad 3</h1><p>Por la cátedra</p>"
+            + "<nav><h2>Navegación</h2></nav></header>"
+            + "<p>Cuerpo del artículo.</p>"
+            + "</article></body></html>"));
+
+    assertThat(pages).hasSize(1);
+    assertThat(pages.get(0).text())
+        .startsWith("Unidad 3")
+        .contains("Cuerpo del artículo.")
+        .doesNotContain("Por la cátedra", "Navegación");
+  }
+
+  @Test
+  void headingsInsideNoiseContainersOfTheHeaderAreNotHoisted() {
+    List<ExtractedPage> pages = adapter.extract(utf8(
+        "<html><body><article>"
+            + "<header><div class=\"menu\"><h2>Menu principal</h2></div>"
+            + "<div class=\"ads\"><h3>Publicidad</h3></div><h1>Titulo</h1></header>"
+            + "<p>Cuerpo.</p></article></body></html>"));
+
+    assertThat(pages).hasSize(1);
+    assertThat(pages.get(0).text())
+        .startsWith("Titulo")
+        .doesNotContain("Menu principal", "Publicidad");
+  }
+
+  @Test
+  void aSiteHeaderOutsideTheArticleIsStillNoise() {
+    List<ExtractedPage> pages = adapter.extract(utf8(
+        "<html><body><header><h1>Mi sitio</h1></header>"
+            + "<article><p>Contenido.</p></article></body></html>"));
+
+    assertThat(pages).hasSize(1);
+    assertThat(pages.get(0).text()).isEqualTo("Contenido.");
+  }
+
+  @Test
+  void aHiddenHeaderInsideTheArticleDoesNotResurfaceItsHeadings() {
+    List<ExtractedPage> pages = adapter.extract(utf8(
+        "<html><body><article>"
+            + "<header><div hidden><h2>Oculto</h2></div><h2>Visible</h2></header>"
+            + "<p>Texto.</p></article></body></html>"));
+
+    assertThat(pages).hasSize(1);
+    assertThat(pages.get(0).text()).contains("Visible", "Texto.").doesNotContain("Oculto");
+  }
+
+  /** Con n spans, el nodo de texto más hondo queda en el nivel n + 4
+   * (document, html, body, n spans, p, texto). */
+  private static String nested(int spans) {
+    return "<html><body>" + "<span>".repeat(spans) + "<p>hondo</p></body></html>";
+  }
+
+  @Test
+  void extractsHtmlNestedExactlyUpToTheLimit() {
+    assertThat(adapter.extract(utf8(nested(HtmlDomRules.MAX_DEPTH - 4)))).hasSize(1);
+  }
+
+  @Test
+  void rejectsHtmlNestedOneLevelBeyondTheLimit() {
+    assertThatThrownBy(() -> adapter.extract(utf8(nested(HtmlDomRules.MAX_DEPTH - 3))))
+        .isInstanceOf(HtmlNestingTooDeepException.class);
+  }
+
+  @Test
+  void deepContentThatIsStrippedAsNoiseDoesNotCountTowardTheLimit() {
+    String html = "<html><body><nav>" + "<span>".repeat(1_000) + "x" + "</span>".repeat(1_000) + "</nav>"
+        + "<div hidden>" + "<span>".repeat(1_000) + "x" + "</span>".repeat(1_000) + "</div>"
+        + "<article><p>Contenido.</p></article></body></html>";
+
+    List<ExtractedPage> pages = adapter.extract(utf8(html));
+
+    assertThat(pages).hasSize(1);
+    assertThat(pages.get(0).text()).isEqualTo("Contenido.");
+  }
+
+  @Test
+  void aHeaderInsideMainIsKeptWhenMainIsTheChosenContainer() {
+    List<ExtractedPage> pages = adapter.extract(utf8(
+        "<html><body><main><header><h1>Titulo</h1></header><p>Cuerpo.</p></main></body></html>"));
+
+    assertThat(pages).hasSize(1);
+    assertThat(pages.get(0).text()).startsWith("Titulo").contains("Cuerpo.");
+  }
+
+  @Test
+  void rejectsHtmlNestedBeyondTheLimitInsteadOfOverflowingTheStack() {
+    String html = "<html><body>" + "<span>".repeat(50_000) + "<p>hondo</p></body></html>";
+
+    assertThatThrownBy(() -> adapter.extract(utf8(html)))
+        .isInstanceOf(HtmlNestingTooDeepException.class)
+        .hasMessageContaining(String.valueOf(HtmlDomRules.MAX_DEPTH));
+  }
+
+  @Test
+  void deeplyNestedTablesAreRejectedToo() {
+    String html = "<html><body>" + "<table><tr><td>".repeat(2_000) + "x</body></html>";
+
+    assertThatThrownBy(() -> adapter.extract(utf8(html)))
+        .isInstanceOf(HtmlNestingTooDeepException.class);
   }
 }

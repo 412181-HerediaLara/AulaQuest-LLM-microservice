@@ -32,6 +32,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlDocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlExtractionException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlNestingTooDeepException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidDocumentSourceException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MarkdownExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialStagingPort;
@@ -766,6 +767,23 @@ class RagIngestionJobWorkerTest {
     verify(failures)
         .discardAndReport(eq(html), eq(1), any(), eq(RagIngestionJobWorker.QUALITY_CHECK_FAILED));
     verify(failures, never()).requeueOwned(any(), anyInt(), any(), any());
+  }
+
+  @Test
+  void htmlNestedTooDeepIsAPermanentQualityFailureWithoutRetries() {
+    RagIngestionJob html = fileJob("https://storage/obj?sig=1", "text/html", "hondo.html");
+    onlyOneJob(html);
+    byte[] bytes = "<html><body><span><p>x</p></span></body></html>"
+        .getBytes(StandardCharsets.UTF_8);
+    when(objectDownload.download("https://storage/obj?sig=1", "tp", "req")).thenReturn(stored(bytes));
+    when(htmlExtraction.extract(bytes)).thenThrow(new HtmlNestingTooDeepException(256));
+
+    worker.processNext();
+
+    verify(ingestion, never()).ingestText(any(), anyList(), any());
+    verify(jobs, never()).requeue(any(), anyInt(), any(), any());
+    verify(failures)
+        .discardAndReport(eq(html), eq(1), any(), eq(RagIngestionJobWorker.QUALITY_CHECK_FAILED));
   }
 
   @Test

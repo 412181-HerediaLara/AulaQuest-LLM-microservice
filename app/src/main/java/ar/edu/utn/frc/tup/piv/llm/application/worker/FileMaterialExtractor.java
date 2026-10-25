@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentUploadValidator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DownloadedObject;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlDocumentExtractionPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlNestingTooDeepException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MarkdownExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialIndexingFailureReason;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialRejectionException;
@@ -103,7 +104,13 @@ final class FileMaterialExtractor {
           MaterialIndexingFailureReason.INVALID_FILE.name(),
           "No hay extractor HTML configurado");
     }
-    List<ExtractedPage> pages = html.extract(bytes);
+    List<ExtractedPage> pages;
+    try {
+      pages = html.extract(bytes);
+    } catch (HtmlNestingTooDeepException tooDeep) {
+      throw new MaterialRejectionException(
+          RagIngestionJobWorker.QUALITY_CHECK_FAILED, tooDeep.getMessage());
+    }
     if (pages.isEmpty()) {
       throw new MaterialRejectionException(
           RagIngestionJobWorker.QUALITY_CHECK_FAILED, "El HTML no tiene texto indexable");

@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlExtractionException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlNestingTooDeepException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.OutboundUrlGuard;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import org.junit.jupiter.api.AfterAll;
@@ -105,6 +106,21 @@ class HtmlExtractionAdapterTest {
     String text = adapter.extractMainText(wireMock.baseUrl() + "/anidado");
 
     assertThat(text).contains("Signals", "Valor reactivo", "Contenido de la card");
+  }
+
+  @Test
+  void htmlNestedBeyondTheLimitIsAPermanentExtractionFailure() {
+    wireMock.stubFor(
+        get(urlEqualTo("/hondo"))
+            .willReturn(
+                aResponse()
+                    .withStatus(200)
+                    .withHeader("Content-Type", "text/html; charset=UTF-8")
+                    .withBody("<html><body>" + "<span>".repeat(50_000) + "<p>x</p></body></html>")));
+
+    assertThatThrownBy(() -> adapter.extractMainText(wireMock.baseUrl() + "/hondo"))
+        .isInstanceOf(HtmlExtractionException.class)
+        .hasCauseInstanceOf(HtmlNestingTooDeepException.class);
   }
 
   @Test
