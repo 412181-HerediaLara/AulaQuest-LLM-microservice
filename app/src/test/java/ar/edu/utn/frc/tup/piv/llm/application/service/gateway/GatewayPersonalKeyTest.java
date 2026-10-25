@@ -43,7 +43,7 @@ class GatewayPersonalKeyTest {
   @Test
   void anActivatedPersonalKeyIsDispatchedAsAPersonalCallAndKeepsItsRevision() {
     when(credentials.get(CREDENTIAL)).thenReturn(Optional.of(credential(TEACHER)));
-    when(personalKeys.admits(TUTOR, CREDENTIAL, TEACHER)).thenReturn(true);
+    when(personalKeys.admits(TUTOR, ModelFunction.TUTOR, CREDENTIAL, TEACHER)).thenReturn(true);
     var revisions = new GatewayTargetRevision(credentials, Optional.of(personalKeys));
 
     String revision = revisions.dispatch(spec(TUTOR, null), resolved -> {
@@ -78,7 +78,7 @@ class GatewayPersonalKeyTest {
     assertThat(revisions.resolve(withRevision)).isSameAs(withRevision);
     assertThat(revisions.dispatch(spec(TUTOR, null), resolved -> String.valueOf(PersonalKeyCall.active())))
         .isEqualTo("false");
-    verify(personalKeys, never()).admits(any(), any(), any());
+    verify(personalKeys, never()).admits(any(), any(), any(), any());
   }
 
   @Test

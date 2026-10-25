@@ -193,7 +193,7 @@ public class ModerationDegradationService
             + " {}",
         command.messageId(),
         circuitBreaker.getState(),
-        throwable.getMessage());
+        throwable.getClass().getSimpleName());
 
     // B. Reaseguro determinista: si el detector determinista detecta spam o
     // insulto, se BLOQUEA

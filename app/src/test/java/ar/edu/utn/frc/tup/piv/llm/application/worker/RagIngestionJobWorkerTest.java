@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -15,8 +16,11 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIndexer;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingConfigurationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidEmbeddingException;
@@ -89,6 +93,7 @@ class RagIngestionJobWorkerTest {
   private final OcrPort ocr = mock(OcrPort.class);
   private final MaterialStagingPort staging = mock(MaterialStagingPort.class);
   private RagIngestionFailureReporter failures;
+  private RagMetrics metrics;
   private Clock clock;
   private RagIngestionJobWorker worker;
 
@@ -104,7 +109,8 @@ class RagIngestionJobWorkerTest {
     documentExtraction = mock(DocumentExtractionPort.class);
     repositoryExtraction = mock(RepositoryExtractionPort.class);
     failures = mock(RagIngestionFailureReporter.class);
-    org.mockito.Mockito.doAnswer(call -> {
+    metrics = new RagMetrics();
+    doAnswer(call -> {
       RagIngestionJob claimed = call.getArgument(0);
       if (jobs.isCurrentClaim(claimed)) {
         call.<Runnable>getArgument(1).run();
@@ -123,23 +129,41 @@ class RagIngestionJobWorkerTest {
 
   private RagIngestionJobWorker newWorker(boolean videoEnabled, List<Duration> backoff) {
     return new RagIngestionJobWorker(
-        new RagIngestionJobWorker.Dependencies(
-            jobs,
-            ingestion,
-            new RagIngestionJobWorker.Extractors(
-                urlExtraction,
-                new RagIngestionJobWorker.Extractors.Downloads(
-                    courseContent, objectDownload, staging),
-                videoTranscript,
-                new RagIngestionJobWorker.Extractors.Documents(
-                    documentExtraction, diagramDetection, ocr),
-                repositoryExtraction),
-            failures,
-            new RagMetrics()),
-        new RagIngestionJobWorker.Options(
-            videoEnabled, 25L * 1024 * 1024, clock, backoff, Duration.ofSeconds(30)),
+        dependencies(),
+        options(videoEnabled, backoff),
         Duration.ofMinutes(15),
         4);
+  }
+
+  /** @return el worker con la guarda de IA inyectada, para probar el diferimiento */
+  private RagIngestionJobWorker newWorkerWithGuard(CourseAiGuard guard) {
+    return new RagIngestionJobWorker(
+        dependencies(),
+        options(true, BACKOFF),
+        guard,
+        Duration.ofMinutes(15),
+        4);
+  }
+
+  private RagIngestionJobWorker.Dependencies dependencies() {
+    return new RagIngestionJobWorker.Dependencies(
+        jobs,
+        ingestion,
+        new RagIngestionJobWorker.Extractors(
+            urlExtraction,
+            new RagIngestionJobWorker.Extractors.Downloads(
+                courseContent, objectDownload, staging),
+            videoTranscript,
+            new RagIngestionJobWorker.Extractors.Documents(
+                documentExtraction, diagramDetection, ocr),
+            repositoryExtraction),
+        failures,
+        metrics);
+  }
+
+  private RagIngestionJobWorker.Options options(boolean videoEnabled, List<Duration> backoff) {
+    return new RagIngestionJobWorker.Options(
+        videoEnabled, 25L * 1024 * 1024, clock, backoff, Duration.ofSeconds(30));
   }
 
   @Test
@@ -267,6 +291,59 @@ class RagIngestionJobWorkerTest {
   }
 
   @Test
+  void aJobWithoutCorrelationIndexesWithoutTouchingTheMdc() {
+    RagIngestionJob job =
+        new RagIngestionJob(
+            new RagIngestionJob.Identity(UUID.randomUUID(), cohort),
+            new RagIngestionJob.Source(
+                "c1", SourceType.LINK, "https://x", null, 1,
+                new RagIngestionJob.Correlation(null, null)),
+            new RagIngestionJob.Progress(RagJobState.RUNNING, 0, null, null));
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x")).thenReturn("texto");
+    when(ingestion.ingestText(any(), anyList(), any()))
+        .thenReturn(new RagMaterialIndexer.Indexed(document(), 1));
+
+    worker.processNext();
+
+    verify(failures).completeAndReport(eq(job), any(), eq(1));
+  }
+
+  @Test
+  void aShadowIndexedVersionRaisesTheUnactivatedAlert() {
+    metrics = mock(RagMetrics.class);
+    worker = newWorker(true);
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x")).thenReturn("texto");
+    RagDocument inactive =
+        new RagDocument(
+            new RagDocument.Identity(UUID.randomUUID(), cohort, OffsetDateTime.now()),
+            new RagDocument.Metadata("f", 1, 1, 1, "p"),
+            new RagDocument.Lifecycle(false));
+    when(ingestion.ingestText(any(), anyList(), any()))
+        .thenReturn(new RagMaterialIndexer.Indexed(inactive, 1));
+
+    worker.processNext();
+
+    verify(metrics).recordUnactivatedIndexAlert();
+  }
+
+  @Test
+  void aVideoWithoutTranscriptUrlFallsBackToTheCaptionsProvider() {
+    RagIngestionJob job = job(SourceType.VIDEO, "https://youtu.be/x", "  ", 1);
+    onlyOneJob(job);
+    when(videoTranscript.extractTranscript("https://youtu.be/x", null)).thenReturn("minuta");
+    when(ingestion.ingestText(any(), anyList(), any()))
+        .thenReturn(new RagMaterialIndexer.Indexed(document(), 1));
+
+    worker.processNext();
+
+    verify(videoTranscript).extractTranscript("https://youtu.be/x", null);
+    verify(courseContent, never()).downloadTranscript(any(), any(), any());
+  }
+
+  @Test
   void aJobClosedWhileIndexingRecordsNoSuccess() {
     // Retirado mientras se indexaba: el reporter no cierra el trabajo ni publica.
     RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
@@ -279,6 +356,30 @@ class RagIngestionJobWorkerTest {
 
     verify(failures, never()).discardAndReport(any(), anyInt(), any(), any());
     verify(failures, never()).reportFailed(any(), anyInt(), any(), any());
+  }
+
+  @Test
+  void aCourseThatLosesAiMidJobIsDeferredInsteadOfDiscarded() {
+    // S05/S06: la cohorte cambió de modo mientras se indexaba. Es configuración,
+    // no un fallo del material: se difiere como un material recibido sin IA.
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    CourseAiGuard guard = mock(CourseAiGuard.class);
+    when(guard.allowsRag(cohort)).thenReturn(true);
+    worker = newWorkerWithGuard(guard);
+    when(urlExtraction.extractMainText("https://x")).thenReturn("texto");
+    when(ingestion.ingestText(any(), anyList(), any()))
+        .thenThrow(new CourseAiDisabledException(cohort, AiCallDomain.RAG));
+    when(failures.deferAndReport(job)).thenReturn(true);
+
+    worker.processNext();
+
+    verify(failures).deferAndReport(job);
+    verify(failures, never()).discardAndReport(any(), anyInt(), any(), any());
+    verify(failures, never()).reportFailed(any(), anyInt(), any(), any());
+    verify(jobs, never()).requeue(any(), anyInt(), any(), any());
+    // La copia del staging se conserva: el trabajo se reanuda.
+    verify(staging, never()).delete(any());
   }
 
   @Test

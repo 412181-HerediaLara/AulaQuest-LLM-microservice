@@ -113,6 +113,16 @@ class DeferredEvaluationRetryWorkerTest {
   }
 
   @Test
+  void aRetrySkippedBecauseTheCourseIsWithoutAiHasNoEffectsInTheWorker() {
+    when(evaluation.retry(any())).thenReturn(EvaluationOutcome.SKIPPED_NO_AI);
+
+    worker.retryDue();
+
+    verify(deferred, never()).recordRetryFailure(any(), any(), any());
+    verify(recorder, never()).recordRetryExhausted(any());
+  }
+
+  @Test
   void aRetryThatWaitsForTheCourseBudgetIsNeitherAFailureNorAnAnnouncement() {
     when(evaluation.retry(any())).thenReturn(EvaluationOutcome.BUDGET_PENDING);
 

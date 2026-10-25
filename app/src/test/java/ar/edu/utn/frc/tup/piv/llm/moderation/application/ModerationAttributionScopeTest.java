@@ -55,7 +55,7 @@ class ModerationAttributionScopeTest {
   void theLiveDecisionClassifiesInsideAModerationScopeOfTheCourseAndSender() {
     routerRecordsTheScope();
     when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
-    when(repository.insertIfAbsent(any(), any(), any(), any())).thenAnswer(call -> call.getArgument(0));
+    when(repository.insertCandidate(any(), any(), any())).thenAnswer(call -> call.getArgument(0));
     var service = new ModerationCandidateDecisionService(repository, queue, router, 2000);
 
     service.decideCandidate(new ModerationDecisionCommand(
@@ -72,7 +72,7 @@ class ModerationAttributionScopeTest {
   void aCourseThatIsNotAUuidLeavesTheAttributionEmptyInsteadOfFailingTheDecision() {
     routerRecordsTheScope();
     when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
-    when(repository.insertIfAbsent(any(), any(), any(), any())).thenAnswer(call -> call.getArgument(0));
+    when(repository.insertCandidate(any(), any(), any())).thenAnswer(call -> call.getArgument(0));
     var service = new ModerationCandidateDecisionService(repository, queue, router, 2000);
 
     var decision = service.decideCandidate(new ModerationDecisionCommand(
@@ -96,7 +96,7 @@ class ModerationAttributionScopeTest {
     var item = new RemoderationWorkItem(
         9, "msg-9", new RemoderationWorkItem.Origin(COURSE.toString(), USER.toString()),
         "hola profe", List.of(), 0);
-    when(queue.claimNext(10)).thenReturn(List.of(item));
+    when(queue.claimNext(1)).thenReturn(List.of(item)).thenReturn(List.of());
     var worker = new ModerationRemoderationWorker(
         new ModerationRemoderationWorker.Storage(queue, decisions, TransactionOperations.withoutTransaction()),
         events,

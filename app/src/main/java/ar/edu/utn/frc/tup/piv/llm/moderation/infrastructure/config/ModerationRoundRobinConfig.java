@@ -197,7 +197,8 @@ public class ModerationRoundRobinConfig {
         availability,
         severity,
         RoundRobinModerationRouter.DEFAULT_MAX_ATTEMPTS,
-        routing.getMode());
+        routing.getMode()).diagnosedBy(
+            ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.gateway.ModerationFailureDiagnosis::of);
   }
 
   /** @param registered clasificadores reales registrados

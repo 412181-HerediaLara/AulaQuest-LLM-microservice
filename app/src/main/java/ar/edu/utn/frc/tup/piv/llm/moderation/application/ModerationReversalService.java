@@ -36,6 +36,8 @@ public class ModerationReversalService {
     COUNTED,
     /** No existe una decisión con ese id: se descarta. */
     UNKNOWN_DECISION,
+    /** Decision belongs to another message. */
+    MESSAGE_MISMATCH,
     /** La decisión no es un BLOCK: no hay bloqueo que revertir. */
     NOT_A_BLOCK
   }
@@ -60,12 +62,22 @@ public class ModerationReversalService {
    * @param decisionId {@code decision_id} de la decisión final que chat revirtió
    * @return qué se hizo con la reversión */
   public Outcome record(UUID decisionId) {
+    return record(null, decisionId);
+  }
+
+  /** @param messageId message claimed by the producer
+   * @param decisionId persisted decision
+   * @return outcome without changing the decision */
+  public Outcome record(String messageId, UUID decisionId) {
     Optional<ModerationDecision> found = decisions.findByDecisionId(decisionId);
     if (found.isEmpty()) {
       LOG.warn("Reversión descartada: decisión desconocida [decision_id={}]", decisionId);
       return Outcome.UNKNOWN_DECISION;
     }
     ModerationDecision decision = found.get();
+    if (messageId != null && !messageId.equals(decision.getMessageId())) {
+      return Outcome.MESSAGE_MISMATCH;
+    }
     if (decision.getDecision() != ModerationDecisionEnum.BLOCK) {
       LOG.warn(
           "Reversión descartada: la decisión no es un BLOCK [decision_id={}, decision={}]",

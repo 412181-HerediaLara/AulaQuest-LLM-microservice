@@ -26,6 +26,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.domain.inference.ModelRun;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InvocationDeadlineExceededException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
@@ -307,11 +308,88 @@ class LangChain4jModelAdapterTest {
     assertThat(sentMaxOutputTokens(request, EVALUATOR_TOKENS + 1)).isEqualTo(EVALUATOR_TOKENS);
   }
 
+  @Test
+  void anExplicitOverrideIgnoresTheFunctionCap() {
+    var request = new ModelInvocationRequest(ModelFunction.TUTOR, "system", "user", TIMEOUT,
+        "gpt-4o-mini", false);
+
+    assertThat(sentMaxOutputTokens(request, null, 2048)).isEqualTo(2048);
+  }
+
+  @Test
+  void aNonPositiveOverrideIsRejected() {
+    var request = new ModelInvocationRequest(ModelFunction.TUTOR, "system", "user", TIMEOUT);
+
+    assertThatThrownBy(() -> new ResolvedModelInvocation(request,
+        new ModelDeploymentSummary(UUID.randomUUID(), "openai", "gpt-4o-mini", "1", "ENABLED"),
+        null, null, 0))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("outputCapOverride");
+  }
+
+  @Test
+  void onlyTheEvaluatorAndThePracticalGraderAskTheProviderForStructuredJson() {
+    for (ModelFunction function : new ModelFunction[] {ModelFunction.EVALUATOR, ModelFunction.PRACTICAL_GRADER}) {
+      assertThat(call(function, new ProviderReply("{}", 5, 7, "fp")).sent().settings().structuredJson())
+          .as(function.name()).isTrue();
+    }
+    for (ModelFunction function : new ModelFunction[] {
+        ModelFunction.TUTOR, ModelFunction.GENERATOR, ModelFunction.AUTHORING, ModelFunction.AGENT}) {
+      assertThat(call(function, new ProviderReply("{}", 5, 7, "fp")).sent().settings().structuredJson())
+          .as(function.name()).isFalse();
+    }
+  }
+
+  @Test
+  void theFinishReasonAndReasoningTokensReachTheResult() {
+    var usage = new ProviderReply.ReportedUsage(5, 47, 40);
+    var cut = call(ModelFunction.EVALUATOR,
+        new ProviderReply("{", 5, 47, "fp", usage, ProviderReply.FinishReason.LENGTH)).result();
+
+    assertThat(cut.completion().finish()).isEqualTo(ModelRun.FinishReason.LENGTH);
+    assertThat(cut.completion().reasoningTokens()).isEqualTo(40);
+    assertThat(cut.outputTokens()).isEqualTo(47);
+    assertThat(cut.truncated()).isTrue();
+    assertThat(finishOf(ProviderReply.FinishReason.STOP)).isEqualTo(ModelRun.FinishReason.STOP);
+    assertThat(finishOf(ProviderReply.FinishReason.BLOCKED)).isEqualTo(ModelRun.FinishReason.CONTENT_FILTER);
+    assertThat(finishOf(ProviderReply.FinishReason.UNKNOWN)).isNull();
+    assertThat(call(ModelFunction.EVALUATOR, new ProviderReply("{}", 5, 7, "fp")).result().completion())
+        .isEqualTo(ModelInvocationResult.Completion.UNKNOWN);
+  }
+
+  private static ModelRun.FinishReason finishOf(ProviderReply.FinishReason reason) {
+    var reply = new ProviderReply("{}", 5, 7, "fp", new ProviderReply.ReportedUsage(5, 7), reason);
+    return call(ModelFunction.EVALUATOR, reply).result().completion().finish();
+  }
+
+  private record Call(ProviderInvocation sent, ModelInvocationResult result) { }
+
+  private static Call call(ModelFunction function, ProviderReply reply) {
+    var deployments = mock(ProviderCredentialRepository.class);
+    var gateway = mock(ProviderInvocationGateway.class);
+    UUID deploymentId = UUID.randomUUID();
+    activeDeployment(deployments, deploymentId);
+    when(deployments.forId(deploymentId)).thenAnswer(invocation -> deployments.runtimeDeployment(deploymentId));
+    when(gateway.invoke(eq(deploymentId), any(Credential.class), any(ProviderInvocation.class))).thenReturn(reply);
+    var result = new LangChain4jModelAdapter(
+        deployments, gateway, EVALUATOR_TOKENS, GENERATOR_TOKENS, AUTHORING_TOKENS).invoke(
+        new ResolvedModelInvocation(new ModelInvocationRequest(function, "system", "user", TIMEOUT),
+            new ModelDeploymentSummary(deploymentId, "gemini", "gemini-3.5-flash-lite", "1", "ENABLED")));
+    var captured = ArgumentCaptor.forClass(ProviderInvocation.class);
+    verify(gateway).invoke(eq(deploymentId), any(Credential.class), captured.capture());
+    return new Call(captured.getValue(), result);
+  }
+
   private static int sentMaxOutputTokens(ModelFunction function) {
-    return sentMaxOutputTokens(new ModelInvocationRequest(function, "system", "user", TIMEOUT), null);
+    return sentMaxOutputTokens(new ModelInvocationRequest(function, "system", "user", TIMEOUT), null, null);
   }
 
   private static int sentMaxOutputTokens(ModelInvocationRequest request, Integer maxOutputTokens) {
+    return sentMaxOutputTokens(request, maxOutputTokens, null);
+  }
+
+  private static int sentMaxOutputTokens(
+      ModelInvocationRequest request, Integer maxOutputTokens, Integer outputCapOverride) {
     var deployments = mock(ProviderCredentialRepository.class);
     var gateway = mock(ProviderInvocationGateway.class);
     UUID deploymentId = UUID.randomUUID();
@@ -323,7 +401,7 @@ class LangChain4jModelAdapterTest {
         deployments, gateway, EVALUATOR_TOKENS, GENERATOR_TOKENS, AUTHORING_TOKENS).invoke(
         new ResolvedModelInvocation(request,
             new ModelDeploymentSummary(deploymentId, "openai", "gpt-4o-mini", "1", "ENABLED"),
-            null, maxOutputTokens));
+            null, maxOutputTokens, outputCapOverride));
     var captured = ArgumentCaptor.forClass(ProviderInvocation.class);
     verify(gateway).invoke(eq(deploymentId), any(Credential.class), captured.capture());
     return captured.getValue().settings().maxOutputTokens();

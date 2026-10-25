@@ -8,32 +8,62 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.Cr
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
+import java.time.Duration;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-/** Suspensión opt-in por revisión: no deriva saldo de fondos declarados. */
+/** Suspensión por revisión: no deriva saldo de fondos declarados. Es opt-in
+ * para las keys de la plataforma y está siempre activa para las personales de
+ * un docente, que además se cortan un rato tras fallas seguidas (decisión D5). */
 @Component
 public final class CredentialEconomicAvailability {
-  /** OFF preserva el recorrido previo sin consultas adicionales. */
+  /** Fallas seguidas que cortan una key personal, si no se configura otra cosa. */
+  private static final int DEFAULT_THRESHOLD = 3;
+  /** Primera espera de una key personal cortada, en minutos. */
+  private static final int DEFAULT_BASE_MINUTES = 10;
+  /** Espera máxima, en minutos. */
+  private static final int DEFAULT_MAX_MINUTES = 60;
+  /** OFF preserva el recorrido previo (salvo las keys personales). */
   private final boolean enabled;
   /** Estado compartido entre réplicas. */
   private final CredentialEconomicAvailabilityPort store;
   /** Revisión actual, sin secretos en claro. */
   private final ProviderCredentialPort credentials;
+  /** Cuántas fallas seguidas y cuánta espera cortan una key personal. */
+  private final CredentialEconomicAvailabilityPort.FailurePolicy failures;
   /** Permiso acotado al test administrativo explícito en el mismo hilo. */
   private final ThreadLocal<Key> probe = new ThreadLocal<>();
 
   /** @param enabledParam activación explícita
    * @param storeParam persistencia
    * @param credentialsParam revisiones */
+  public CredentialEconomicAvailability(boolean enabledParam, CredentialEconomicAvailabilityPort storeParam,
+      ProviderCredentialPort credentialsParam) {
+    this(enabledParam, storeParam, credentialsParam, DEFAULT_THRESHOLD, DEFAULT_BASE_MINUTES, DEFAULT_MAX_MINUTES);
+  }
+
+  /** @param enabledParam activación explícita
+   * @param storeParam persistencia
+   * @param credentialsParam revisiones
+   * @param threshold fallas seguidas que cortan una key personal
+   * @param baseMinutes primera espera, en minutos
+   * @param maxMinutes espera máxima, a la que se llega duplicando */
+  @Autowired
   public CredentialEconomicAvailability(
       @Value("${llm.gateway.economy.credential-availability-enabled:false}") boolean enabledParam,
-      CredentialEconomicAvailabilityPort storeParam, ProviderCredentialPort credentialsParam) {
+      CredentialEconomicAvailabilityPort storeParam, ProviderCredentialPort credentialsParam,
+      @Value("${llm.gateway.personal-keys.failure-threshold:3}") int threshold,
+      @Value("${llm.gateway.personal-keys.suspension-minutes:10}") int baseMinutes,
+      @Value("${llm.gateway.personal-keys.suspension-max-minutes:60}") int maxMinutes) {
     enabled = enabledParam;
     store = storeParam;
     credentials = credentialsParam;
+    failures = new CredentialEconomicAvailabilityPort.FailurePolicy(Math.max(1, threshold),
+        Duration.ofMinutes(Math.max(1, baseMinutes)), Duration.ofMinutes(Math.max(baseMinutes, maxMinutes)));
   }
 
   /** @param <T> respuesta
@@ -41,7 +71,8 @@ public final class CredentialEconomicAvailability {
    * @param call frontera física, no descubrimiento de modelos
    * @return respuesta sin reintentos ni reapertura automática */
   public <T> T execute(Credential credential, Supplier<T> call) {
-    if (!enabled) {
+    boolean personal = personal(credential);
+    if (!enabled && !personal) {
       return call.get();
     }
     Key key = key(credential);
@@ -50,12 +81,19 @@ public final class CredentialEconomicAvailability {
       throw suspended("Credencial sin disponibilidad económica");
     }
     try {
-      return call.get();
+      T result = call.get();
+      if (personal) {
+        store.recordSuccess(key);
+      }
+      return result;
     } catch (ProviderException failure) {
       if (failure.metadata().economicExhausted()) {
         store.suspend(key);
         throw new ProviderException(failure.code(), "El proveedor agotó su cuota económica", failure,
             new ProviderFailure(ProviderFailureCategory.CAPACITY_LIMITED, failure.metadata().httpStatus(), true));
+      }
+      if (personal) {
+        store.recordFailure(key, failures);
       }
       throw failure;
     }
@@ -68,7 +106,8 @@ public final class CredentialEconomicAvailability {
    * @param inference inferencia real, nunca listado ni resultado cacheado
    * @return resultado; la auditoría forma parte de la reapertura */
   public <T> T administrativeProbe(Credential credential, CallerIdentity actor, Supplier<T> inference) {
-    if (!enabled) {
+    boolean personal = personal(credential);
+    if (!enabled && !personal) {
       return inference.get();
     }
     if (actor == null) {
@@ -85,6 +124,9 @@ public final class CredentialEconomicAvailability {
       if (suspension != null && !store.reopen(key, suspension, actor)) {
         throw suspended("La suspensión cambió durante la prueba; la credencial sigue suspendida");
       }
+      if (personal) {
+        store.recordSuccess(key);
+      }
       return result;
     } finally {
       if (before == null) {
@@ -98,8 +140,28 @@ public final class CredentialEconomicAvailability {
   /** @param credentialId credencial de un candidato configurado
    * @return disponibilidad observada; la frontera física vuelve a comprobarla */
   public boolean permits(UUID credentialId) {
-    return !enabled || credentials.get(credentialId).filter(value -> "ACTIVE".equals(value.status().state()))
+    return !enabled || permitsPersonal(credentialId);
+  }
+
+  /** Igual que {@link #permits} pero sin depender del interruptor: la key
+   * personal de un docente siempre se cuida.
+   * @param credentialId key personal de un candidato
+   * @return disponibilidad observada; la frontera física vuelve a comprobarla */
+  public boolean permitsPersonal(UUID credentialId) {
+    return credentials.get(credentialId).filter(value -> "ACTIVE".equals(value.status().state()))
         .filter(value -> store.suspension(key(value)).isEmpty()).isPresent();
+  }
+
+  /** @param credentialId credencial de un candidato
+   * @return su suspensión vigente (saldo agotado o fallas seguidas), si la hay */
+  public Optional<CredentialEconomicAvailabilityPort.Suspension> suspensionOf(UUID credentialId) {
+    return credentials.get(credentialId)
+        .filter(value -> enabled || personal(value))
+        .flatMap(value -> store.current(key(value)));
+  }
+
+  private static boolean personal(Credential credential) {
+    return credential.ownerUserId() != null;
   }
 
   private void requireCurrent(Credential credential, Key expected) {

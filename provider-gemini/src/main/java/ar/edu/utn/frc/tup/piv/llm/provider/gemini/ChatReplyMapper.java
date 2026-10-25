@@ -4,7 +4,9 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply.FinishReason;
 import com.fasterxml.jackson.databind.JsonNode;
+import java.util.Locale;
 
 /** Mapea evidencia HTTP sin convertir tokens ausentes en consumo conocido. */
 final class ChatReplyMapper {
@@ -20,17 +22,42 @@ final class ChatReplyMapper {
     // respuesta.
     JsonNode candidate = response.path("candidates").path(0);
     String text = visibleText(candidate);
-    JsonNode usage = response.path("usageMetadata");
-    Integer input = reportedToken(usage, "promptTokenCount");
-    Integer output = reportedToken(usage, "candidatesTokenCount");
+    FinishReason finish = finishReason(candidate);
     // Un corte por SAFETY/RECITATION puede traer texto parcial: no se
-    // entrega truncado.
-    if (text.isBlank() || blockedCandidate(candidate)) {
+    // entrega truncado. Un MAX_TOKENS sin texto (todo fue razonamiento)
+    // sí sale, como LENGTH, para que se facture y se diagnostique.
+    if (blockedCandidate(candidate) || (text.isBlank() && finish != FinishReason.LENGTH)) {
       throw blockedOrEmpty(response, candidate);
     }
+    JsonNode usage = response.path("usageMetadata");
+    Integer input = reportedToken(usage, "promptTokenCount");
+    Integer reasoning = reportedToken(usage, "thoughtsTokenCount");
+    Integer output = billableOutput(reportedToken(usage, "candidatesTokenCount"), reasoning);
     String fingerprint = normalized(response.path("modelVersion").asText(null));
     return new ProviderReply(text, input == null ? 0 : input, output == null ? 0 : output,
-        fingerprint, new ProviderReply.ReportedUsage(input, output));
+        fingerprint, new ProviderReply.ReportedUsage(input, output, reasoning), finish);
+  }
+
+  // Gemini cobra el razonamiento como salida pero no lo cuenta en
+  // candidatesTokenCount: la salida facturable es la suma. Si falta
+  // candidatesTokenCount (p. ej. sin texto visible), queda el razonamiento.
+  private static Integer billableOutput(Integer candidates, Integer reasoning) {
+    if (reasoning == null) {
+      return candidates;
+    }
+    return candidates == null ? reasoning : candidates + reasoning;
+  }
+
+  private static FinishReason finishReason(JsonNode candidate) {
+    String reason = normalized(candidate.path("finishReason").asText(null));
+    if (reason == null) {
+      return FinishReason.UNKNOWN;
+    }
+    return switch (reason.toUpperCase(Locale.ROOT)) {
+      case "STOP" -> FinishReason.STOP;
+      case "MAX_TOKENS" -> FinishReason.LENGTH;
+      default -> FinishReason.UNKNOWN;
+    };
   }
 
   private static String visibleText(JsonNode candidate) {
@@ -48,7 +75,7 @@ final class ChatReplyMapper {
 
   private static boolean blockedCandidate(JsonNode candidate) {
     String finishReason = normalized(candidate.path("finishReason").asText(null));
-    return finishReason != null && BLOCKED_FINISH_REASONS.contains(finishReason.toUpperCase(java.util.Locale.ROOT));
+    return finishReason != null && BLOCKED_FINISH_REASONS.contains(finishReason.toUpperCase(Locale.ROOT));
   }
 
   private static ProviderException blockedOrEmpty(JsonNode response, JsonNode candidate) {

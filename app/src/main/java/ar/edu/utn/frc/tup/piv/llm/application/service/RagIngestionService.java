@@ -23,6 +23,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityEvaluator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.QualityReport;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialFileName;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagFailureReason;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker;
@@ -298,6 +299,11 @@ public class RagIngestionService {
 
     uploadValidator.validateContent(bytes, fileName);
 
+    // Se acota ANTES del hash y de la vectorización: la columna es VARCHAR(255),
+    // y persistir un nombre más largo fallaba con 500 después de pagar el
+    // proveedor. Mismo criterio que la ingesta asíncrona.
+    String materialName = MaterialFileName.truncate(fileName);
+
     UUID userId = actor != null ? actor.delegatedUserId() : null;
     AiCallAttribution attribution = new AiCallAttribution(AiCallDomain.RAG, courseCohortId, userId);
     AtomicReference<IOException> failure = new AtomicReference<>();
@@ -306,7 +312,7 @@ public class RagIngestionService {
             attribution,
             () -> {
               try {
-                return doUpload(courseCohortId, fileName, bytes, idempotencyKey, actor);
+                return doUpload(courseCohortId, materialName, bytes, idempotencyKey, actor);
               } catch (IOException e) {
                 failure.set(e);
                 return null;

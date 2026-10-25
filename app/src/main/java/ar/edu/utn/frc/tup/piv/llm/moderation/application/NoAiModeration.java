@@ -4,10 +4,12 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.dto.ModerationDecisionCommand;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ContentHash;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.FallbackVerdict;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationCategory;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecision;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationReasonCode;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationSeverity;
+import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -41,8 +43,30 @@ final class NoAiModeration {
         .withDegradationReason(degradationReason);
   }
 
-  /** Modo resuelto de la cohorte. Sin guarda, sin curso o con id inválido
-   * devuelve {@code AI_ENABLED} para no alterar el camino previo.
+  /** @param command candidato, contexto y clave de idempotencia
+   * @param latency latencia hasta decidir, en ms
+   * @param verdict resultado del respaldo
+   * @param degradationReason motivo, o {@code null}
+   * @return la decisión de bloqueo, o vacío si el veredicto no bloquea */
+  static Optional<ModerationDecision> blockFor(
+      ModerationDecisionCommand command, long latency, FallbackVerdict verdict,
+      String degradationReason) {
+    return switch (verdict) {
+      case THREAT -> Optional.of(block(
+          command, latency, ModerationSeverity.ALTA, ModerationCategory.THREAT,
+          degradationReason));
+      case HATE -> Optional.of(block(
+          command, latency, ModerationSeverity.ALTA, ModerationCategory.OFFENSIVE,
+          degradationReason));
+      case INSULT -> Optional.of(block(
+          command, latency, ModerationSeverity.MEDIA, ModerationCategory.OFFENSIVE,
+          degradationReason));
+      case SELF_HARM, NONE -> Optional.empty();
+    };
+  }
+
+  /** Modo resuelto de la cohorte. Sin guarda o curso mantiene el camino de staff.
+   * Una cohorte no resoluble nunca habilita gasto ni aprobación implícita.
    * @param guard guarda de curso; {@code null} si no se cableó
    * @param courseId identificador de la cohorte
    * @return el modo resuelto, nunca {@code null} */
@@ -51,9 +75,10 @@ final class NoAiModeration {
       return CourseAiMode.AI_ENABLED;
     }
     try {
-      return guard.modeOf(UUID.fromString(courseId.trim()));
+      CourseAiMode mode = guard.modeOf(UUID.fromString(courseId.trim()));
+      return mode == null ? CourseAiMode.UNKNOWN : mode;
     } catch (IllegalArgumentException e) {
-      return CourseAiMode.AI_ENABLED;
+      return CourseAiMode.UNKNOWN;
     }
   }
 
@@ -66,30 +91,24 @@ final class NoAiModeration {
 
   /** ALLOW deterministic (severidad BAJA) con log y métrica internos.
    * @param command candidato, contexto y clave de idempotencia
-   * @param metrics métricas de moderación; {@code null} si no se cableó
    * @param outage true si el curso tiene IA y faltó la cuota (métrica aparte)
    * @param degradationReason motivo de degradación, o {@code null}
    * @return la decisión, sin persistir */
   static ModerationDecision allow(
-      ModerationDecisionCommand command, ModerationMetricsService metrics, boolean outage,
+      ModerationDecisionCommand command, boolean outage,
       String degradationReason) {
     String key = command.messageId();
     LOG.info(
         "Moderación sin IA: ALLOW deterministic para idempotency_key='{}', course_cohort_id='{}',"
             + " unverified_no_ai=true, outage={}",
         LogSafe.value(key), LogSafe.value(command.courseId()), outage);
-    if (metrics != null && outage) {
-      metrics.recordUnverifiedOutage(command.courseId());
-    } else if (metrics != null) {
-      metrics.recordUnverifiedNoAi(command.courseId());
-    }
     return ModerationDecision.verdict(
         key,
         CLASSIFIER,
         0L,
         ContentHash.sha256(command.candidate()),
         new ModerationDecision.Outcome(ModerationSeverity.BAJA, null))
-        .withDegradationReason(degradationReason);
+        .withDegradationReason(outage ? "QUOTA_EXHAUSTED" : degradationReason);
   }
 
   /** PENDING que no se encola en re-moderación con modelo.

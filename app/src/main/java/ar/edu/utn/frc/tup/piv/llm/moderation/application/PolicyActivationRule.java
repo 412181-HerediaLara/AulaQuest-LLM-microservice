@@ -37,7 +37,8 @@ public class PolicyActivationRule {
   public void require(PolicyRecord record, String exceptionReason) {
     List<String> deciding = providers.deciding();
     List<ExamResult> exams = golden.exams(record.examHash(), record.corpus().goldenVersion());
-    List<ExamResult> latest = deciding.stream().map(id -> lastOf(exams, id))
+    List<ExamResult> compatible = exams.stream().filter(exam -> configurationMatches(exam)).toList();
+    List<ExamResult> latest = deciding.stream().map(id -> lastOf(compatible, id))
         .flatMap(Optional::stream).toList();
     if (deciding.isEmpty() || latest.size() < deciding.size()) {
       throw new PolicyRuleViolation(PolicyRuleViolation.Kind.INVALID, "exam_missing",
@@ -48,6 +49,14 @@ public class PolicyActivationRule {
       throw new PolicyRuleViolation(PolicyRuleViolation.Kind.INVALID, "exam_not_met",
           "El examen no llega al 90 % o tiene falsos positivos: pedí una excepción con motivo");
     }
+  }
+
+  private boolean configurationMatches(ExamResult exam) {
+    return providers.cacheable().stream().filter(classifier -> classifier.providerId().equals(exam.provider()))
+        .flatMap(classifier -> classifier.config().stream()).findFirst()
+        .map(config -> ModerationPolicyPreviewService.classifierFingerprint(config)
+            .equals(exam.pairing().classifierFingerprint()))
+        .orElse(false);
   }
 
   private static Optional<ExamResult> lastOf(List<ExamResult> exams, String provider) {

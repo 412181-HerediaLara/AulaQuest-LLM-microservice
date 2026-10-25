@@ -8,6 +8,8 @@ public enum FallbackVerdict {
   INSULT,
   /** Amenaza explícita: BLOCK ALTA THREAT. */
   THREAT,
+  /** Odio o discriminación contra un grupo: BLOCK ALTA OFFENSIVE. */
+  HATE,
   /** Posible autolesión: PENDING con prioridad, nunca BLOCK. */
   SELF_HARM
 }

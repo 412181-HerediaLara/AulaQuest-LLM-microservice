@@ -273,7 +273,8 @@ class RoundRobinModerationRouterTest {
 
     RoundRobinModerationRouter.Routing routing = router.route(REQ);
 
-    assertThat(routing).isEqualTo(RoundRobinModerationRouter.Routing.UNANSWERED);
+    assertThat(routing.outOfService()).isFalse();
+    assertThat(routing.verdict()).isNull();
     assertThat(omni.calls.get()).isZero();
   }
 
@@ -284,7 +285,7 @@ class RoundRobinModerationRouterTest {
             candidate("llama-guard", request -> { throw new ModerationQuotaExhaustedException(null); })),
         availableSet(Set.of("llama-guard")), POLICY);
 
-    assertThat(router.route(REQ)).isEqualTo(RoundRobinModerationRouter.Routing.OUT_OF_SERVICE);
+    assertThat(router.route(REQ).outOfService()).isFalse();
   }
 
   @Test

@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentMentionLogPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentMentionLogPort.Protection;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyRouting;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.LogicalInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.MultidomainBudgetGate;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.ProviderCostScope;
@@ -13,6 +14,7 @@ import ar.edu.utn.frc.tup.piv.llm.configuration.MultidomainBudgetSettings.Flow;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.StudentBudgetRejected;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -26,6 +28,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /** Claim funcional con fencing; la autorización monetaria sigue en el ledger. */
@@ -43,6 +46,8 @@ public final class ProtectedMentionExecutor {
   private final MentionReplay replay;
   /** Propietario del procesamiento síncrono, nunca heredado por workers. */
   private final ThreadLocal<Protection> owner = new ThreadLocal<>();
+  /** Key personal que un docente activó para el @agente del curso, o {@code null}. */
+  private PersonalKeyRouting personalKeys;
 
   /** @param logParam registro
    * @param gateParam admisión
@@ -66,6 +71,12 @@ public final class ProtectedMentionExecutor {
    * @return si exige identidad antes de excluir el saldo individual */
   public boolean controls(AgentMentionService.Request request) {
     return gate.enforces(Flow.AGENT_MENTION, request.cohortUuid());
+  }
+
+  /** @param personalKeysParam activaciones de la key personal por curso */
+  @Autowired(required = false)
+  void setPersonalKeys(PersonalKeyRouting personalKeysParam) {
+    this.personalKeys = personalKeysParam;
   }
 
   /** @param request mención
@@ -102,7 +113,7 @@ public final class ProtectedMentionExecutor {
     try {
       var attribution = new AiCallAttribution(AiCallDomain.AGENT, UUID.fromString(request.cohortId()), actor.delegatedUserId());
       return gate.invoke(Flow.AGENT_MENTION, LogicalInvocationRequest.agent(actor, attribution, request.messageId(), fingerprint),
-          new MultidomainBudgetGate.Plan(timeout, List.of(ModelFunction.EMBEDDING, ModelFunction.TUTOR)), body);
+          new MultidomainBudgetGate.Plan(timeout, stages(attribution)), body);
     } catch (StudentBudgetRejected failure) {
       if (failure.code() == StudentBudgetRejected.Code.DEPENDENCY_UNAVAILABLE
           || failure.code() == StudentBudgetRejected.Code.OPERATION_UNAVAILABLE) {
@@ -125,6 +136,16 @@ public final class ProtectedMentionExecutor {
         owner.set(before);
       }
     }
+  }
+
+  // La generación que saldrá primero con la key de un docente no se cotiza contra
+  // el saldo del alumno; M1 vuelve a validar la key antes del despacho y, si cae
+  // al modelo del sistema, obtiene la capacidad adicional como en el tutor.
+  private List<ModelFunction> stages(AiCallAttribution attribution) {
+    boolean personalGeneration = personalKeys != null
+        && personalKeys.resolve(PersonalKeyUse.AGENT, attribution).isPresent();
+    return personalGeneration ? List.of(ModelFunction.EMBEDDING)
+        : List.of(ModelFunction.EMBEDDING, ModelFunction.TUTOR);
   }
 
   /** @param entry resultado funcional

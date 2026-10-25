@@ -66,6 +66,18 @@ class ModerationResponseCompletionIT extends AbstractIntegrationIT {
 
   private Fake fake;
 
+  @Test
+  void aRejectedJobReleasesTheSessionLockWithoutCallingTheProvider() {
+    start(null);
+    int missing = status().missing().total();
+    service.shutdown();
+    org.assertj.core.api.Assertions.assertThatThrownBy(
+        () -> service.complete(PROVIDER, CompletionScope.ALL, missing))
+        .isInstanceOf(java.util.concurrent.RejectedExecutionException.class);
+    assertThat(lock.isHeld(PROVIDER)).isFalse();
+    assertThat(fake.calls.get()).isZero();
+  }
+
   private void start(Double callsPerMinute) {
     fake = new Fake();
     ModerationProvidersPort providers = new ModerationProvidersPort() {

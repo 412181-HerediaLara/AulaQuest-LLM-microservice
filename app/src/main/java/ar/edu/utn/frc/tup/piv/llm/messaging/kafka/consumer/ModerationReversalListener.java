@@ -78,10 +78,15 @@ public class ModerationReversalListener {
     } catch (Exception malformed) {
       // chat.events mezcla eventos de varios productores: un cuerpo ilegible no
       // se puede atribuir a nosotros, así que se ignora sin dead-letter.
-      LOG.warn("Mensaje ilegible en chat.events ignorado [key={}]", key);
+      LOG.warn("Mensaje ilegible en chat.events ignorado [key={}]",
+          ar.edu.utn.frc.tup.piv.llm.moderation.application.LogSafe.value(key));
       return;
     }
 
+    if (envelope == null || !envelope.isObject()) {
+      LOG.warn("Non-object message in chat.events ignored");
+      return;
+    }
     String eventType = envelope.path("event_type").asText(null);
     if (!REVERSED.equals(eventType)) {
       LOG.debug("Evento de chat.events ignorado [eventType={}]", eventType);
@@ -119,7 +124,11 @@ public class ModerationReversalListener {
       LOG.info("Evento duplicado ignorado [eventId={}, eventType={}]", eventId, eventType);
       return;
     }
-    ModerationReversalService.Outcome outcome = reversals.record(decisionId);
+    ModerationReversalService.Outcome outcome = reversals.record(payload.path("message_id").asText(), decisionId);
+    if (outcome == ModerationReversalService.Outcome.MESSAGE_MISMATCH) {
+      deadLetter(key, rawValue, "Decision does not belong to message");
+      return;
+    }
     LOG.info(
         "Reversión de chat procesada [eventId={}, requestId={}, decision_id={}, resultado={}]",
         eventId,
