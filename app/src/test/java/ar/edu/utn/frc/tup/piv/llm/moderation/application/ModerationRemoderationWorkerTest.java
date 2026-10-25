@@ -176,7 +176,7 @@ class ModerationRemoderationWorkerTest {
 
     /** 3A: out of retries, the deterministic detectors decide instead of sending everything to the teacher. */
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.CsvSource({"NONE, ALLOW, LOW", "INSULT, BLOCK, MEDIUM", "THREAT, BLOCK, HIGH"})
+    @org.junit.jupiter.params.provider.CsvSource({"NONE, ALLOW, LOW", "INSULT, BLOCK, MEDIUM", "THREAT, BLOCK, HIGH", "HATE, BLOCK, HIGH"})
     void exhaustedAttemptsAreDecidedByTheDeterministicDetectors(String detected, String decision, String wireSeverity) {
         var fallback = mock(ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.FallbackModerationPort.class);
         when(fallback.evaluate("sos un pelotudo"))
@@ -200,6 +200,9 @@ class ModerationRemoderationWorkerTest {
         verify(eventPublisher).publishDecisionResolved(resolved.capture());
         assertThat(resolved.getValue().decision()).isEqualTo(decision);
         assertThat(resolved.getValue().severity()).isEqualTo(wireSeverity);
+        if ("HATE".equals(detected)) {
+            assertThat(resolved.getValue().category()).isEqualTo("OFFENSIVE");
+        }
         verify(queue).markDone(1);
         verify(queue, never()).markFailed(1);
         verify(eventPublisher, never()).publishDecisionExpired(any());

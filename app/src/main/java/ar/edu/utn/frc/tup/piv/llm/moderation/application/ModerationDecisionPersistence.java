@@ -2,7 +2,6 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.application;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.IdempotencyKeyReusedException;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.dto.ModerationDecisionCommand;
-import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ContentHash;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecision;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionEnum;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationDecisionRepositoryPort;
@@ -43,24 +42,6 @@ final class ModerationDecisionPersistence {
     return stored;
   }
 
-  /** Un ALLOW v1.1 (sin severidad) no cumple el contrato 1.2.x, que la exige:
-   * se vuelve a clasificar.
-   * @param previous decisión vigente de la clave
-   * @return true si es un ALLOW v1.1 */
-  static boolean isLegacyAllow(ModerationDecision previous) {
-    return previous.getSeverity() == null
-        && previous.getDecision() == ModerationDecisionEnum.ALLOW;
-  }
-
-  /** Un BLOCK v1.1 (sin severidad) nunca se reclasifica: reclasificar podría
-   * aflojarlo a ALLOW sin que intervenga una persona.
-   * @param previous decisión vigente de la clave
-   * @return true si es un BLOCK v1.1 */
-  static boolean isLegacyBlock(ModerationDecision previous) {
-    return previous.getSeverity() == null
-        && previous.getDecision() == ModerationDecisionEnum.BLOCK;
-  }
-
   /** Misma clave con otro candidato: no hereda el veredicto anterior. Sin
    * SHA-256 guardado (v1.1) no hay con qué comparar.
    * @param repository durable decisions
@@ -71,10 +52,7 @@ final class ModerationDecisionPersistence {
     if (repository.originConflicts(command.messageId(), command.courseId(), command.senderId())) {
       throw new IdempotencyKeyReusedException();
     }
-    String stored = previous.getContentHash();
-    if (ContentHash.isSha256(stored) && !stored.equals(ContentHash.sha256(command.candidate()))) {
-      throw new IdempotencyKeyReusedException();
-    }
+    ModerationLegacyRules.rejectDifferentCandidate(previous, command);
   }
 
 }

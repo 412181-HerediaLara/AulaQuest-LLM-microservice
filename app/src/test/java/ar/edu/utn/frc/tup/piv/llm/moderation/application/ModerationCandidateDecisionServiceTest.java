@@ -645,4 +645,20 @@ class ModerationCandidateDecisionServiceTest {
         assertThat(decision.getDegradationReason()).isEqualTo("COURSE_AI_MODE_UNKNOWN");
         verify(router, never()).route(any());
     }
+
+    @Test
+    void aCourseWithoutAiBlocksHateWithoutCallingAModel() {
+        var service = courseInMode(CourseAiMode.NO_AI);
+        when(fallback.evaluate(any())).thenReturn(FallbackVerdict.HATE);
+
+        var decision = service.decideCandidate(
+                command(UUID.randomUUID(), "los negros son una plaga"));
+
+        assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.BLOCK);
+        assertThat(decision.getSeverity()).isEqualTo("ALTA");
+        assertThat(decision.getCategory()).isEqualTo("OFFENSIVE");
+        assertThat(decision.getClassifierUsed()).isEqualTo("deterministic");
+        assertThat(decision.getDegradationReason()).isEqualTo("NO_AI");
+        verify(router, never()).route(any());
+    }
 }

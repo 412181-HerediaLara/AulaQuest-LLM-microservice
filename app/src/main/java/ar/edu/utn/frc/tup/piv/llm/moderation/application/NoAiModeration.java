@@ -4,10 +4,12 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.dto.ModerationDecisionCommand;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ContentHash;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.FallbackVerdict;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationCategory;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecision;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationReasonCode;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationSeverity;
+import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -39,6 +41,28 @@ final class NoAiModeration {
         key, CLASSIFIER, latency, ContentHash.sha256(command.candidate()),
         new ModerationDecision.Outcome(severity, category))
         .withDegradationReason(degradationReason);
+  }
+
+  /** @param command candidato, contexto y clave de idempotencia
+   * @param latency latencia hasta decidir, en ms
+   * @param verdict resultado del respaldo
+   * @param degradationReason motivo, o {@code null}
+   * @return la decisión de bloqueo, o vacío si el veredicto no bloquea */
+  static Optional<ModerationDecision> blockFor(
+      ModerationDecisionCommand command, long latency, FallbackVerdict verdict,
+      String degradationReason) {
+    return switch (verdict) {
+      case THREAT -> Optional.of(block(
+          command, latency, ModerationSeverity.ALTA, ModerationCategory.THREAT,
+          degradationReason));
+      case HATE -> Optional.of(block(
+          command, latency, ModerationSeverity.ALTA, ModerationCategory.OFFENSIVE,
+          degradationReason));
+      case INSULT -> Optional.of(block(
+          command, latency, ModerationSeverity.MEDIA, ModerationCategory.OFFENSIVE,
+          degradationReason));
+      case SELF_HARM, NONE -> Optional.empty();
+    };
   }
 
   /** Modo resuelto de la cohorte. Sin guarda o curso mantiene el camino de staff.

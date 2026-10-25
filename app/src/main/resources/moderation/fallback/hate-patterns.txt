@@ -1,0 +1,15 @@
+# Respaldo sin IA (hallazgo #2): agravios contra un grupo -> BLOCK HIGH OFFENSIVE.
+# Una regex de Java por renglón, sobre el texto normalizado (sin tildes, minúsculas,
+# leet resuelto). Solo cuentan junto con un target de hate-targets.txt.
+de mierda
+son (una|un) (plaga|basura|escoria|enfermedad|parasitos|subhumanos|animales)
+son ((todos|todas) )?((unos|unas) )?(delincuentes|violadores|sucios|inferiores|parasitos|subhumanos|apestosos)
+hay que (matar|eliminar|exterminar|erradicar) a (todos )?(los|las)
+muerte a (los|las)
+no (deberian|deben) existir
+no merecen vivir
+vuelvan a su pais
+fuera (los|las) .* del pais
+raza inferior
+apestan
+hay que limpiar (el pais|la sociedad) de

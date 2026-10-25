@@ -101,6 +101,28 @@ class OpenAnswerSupportTest {
   }
 
   @Test
+  void statementTermsComeBeforeTheMostFrequentFragmentTerms() {
+    var terms = KeyTerms.of(
+        List.of("indice hash tabla arbol bloqueo mutex transaccion bloqueo transaccion bloqueo"),
+        null,
+        "¿Qué es el bloqueo?",
+        3);
+
+    assertThat(terms).startsWith("bloqueo");
+  }
+
+  @Test
+  void statementTermsRespectTheMaterialCap() {
+    var terms = KeyTerms.of(
+        List.of("indice hash tabla arbol bloqueo mutex transaccion concurrencia"),
+        null,
+        "Explicá el indice, el hash, la tabla, el arbol, el bloqueo y el mutex",
+        2);
+
+    assertThat(terms).hasSize(2).startsWith("indice", "hash");
+  }
+
+  @Test
   void keyTermsWithoutMaterialOrReferenceAreEmpty() {
     assertThat(KeyTerms.of(List.of(), null, 5)).isEmpty();
   }
