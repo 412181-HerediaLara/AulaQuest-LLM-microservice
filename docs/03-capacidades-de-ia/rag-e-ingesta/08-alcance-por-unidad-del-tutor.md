@@ -114,3 +114,31 @@ La migración `V191__rag_material_unit_scope.sql` es puramente aditiva y no real
    Al republicar un material, `course_section_id` se reemplaza (regla de V180: la última publicación manda; si el evento no trae el campo, no se toca nada), pero `unit_section_id` y `unit_order` conservan el valor anterior cuando el evento no los trae (`coalesce`, FR-003). Si Cursos mueve un material de una unidad a la raíz del curso y lo republica sin esos campos, el material conserva su `unit_order` viejo y sigue oculto para los alumnos de unidades anteriores. Para sacarlo de una unidad, Cursos debe republicarlo con `unit_order` explícito (el de la nueva ubicación). Reemplazar los tres campos en bloque queda para un PR aparte.
 5. **Seguridad y confidencialidad:**
    La consulta, el filtrado y el registro de advertencias se ejecutan sin almacenar ni exponer prompts de sistema, soluciones de desafíos ni credenciales de API.
+
+---
+
+## 8. Activación y pendientes con otros equipos
+
+La funcionalidad queda **apagada** (`llm.rag.unit-scope.enabled=false`, variable
+`LLM_RAG_UNITSCOPE_ENABLED` en `compose.yaml`, `compose.server.yaml` y `compose.mesh.yaml`). Se
+prende cuando los otros equipos manden los datos y pase una prueba de punta a punta con un evento de
+Cursos y una pregunta al tutor con sección.
+
+**Decisión pendiente (se revisa con la rama ya mergeada en `develop`): de dónde sale la unidad.**
+
+| | Opción A — evento de Cursos (implementada) | Opción B — árbol de `/sections` |
+|---|---|---|
+| Dato | `unit_section_id` y `unit_order` en `COURSE_MATERIAL_PUBLISHED` | `parent_section_id` y `order_index` leídos por el Gateway |
+| Equipos | Tema 04 + Tema 02 | Tema 04 + Tema 01 |
+| Reordenar unidades | Cursos republica el material afectado | Se toma solo |
+| Material ya publicado | Cursos lo republica una vez | Cubierto si ya tiene sección (V180) |
+| Costo en llm-service | Ninguno extra | Consulta a Cursos con caché; se sacan V191 y la AsyncAPI 1.7.0 |
+
+Borradores de issues (**no abiertos**):
+
+- [Tema 04 — sección del intento en las preguntas al tutor](../../contracts/equipos/tema-04-issue-seccion-del-intento-para-el-tutor.md) (hace falta en las dos opciones).
+- [Tema 02 — unidad y orden del material](../../contracts/equipos/tema-02-issue-unidad-y-orden-del-material.md) (opción A).
+- [Tema 01 — scopes de secciones para llm-service](../../contracts/equipos/tema-01-issue-scopes-secciones-para-el-tutor.md) (opción B).
+
+Estado en producción (server 2, 2026-10-25, solo lectura): V189; 27 materiales activos en 9
+cohortes, 16 sin sección conocida y ninguno con unidad.

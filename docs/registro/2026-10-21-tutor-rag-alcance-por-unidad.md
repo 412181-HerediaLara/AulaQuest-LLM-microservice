@@ -56,6 +56,7 @@ Pedagógicamente, adelantar conceptos, explicaciones o código de unidades poste
 - [`docs/03-capacidades-de-ia/rag-e-ingesta/08-alcance-por-unidad-del-tutor.md`](../03-capacidades-de-ia/rag-e-ingesta/08-alcance-por-unidad-del-tutor.md) (nota de capacidad creada).
 - [`docs/03-capacidades-de-ia/rag-e-ingesta/README.md`](../03-capacidades-de-ia/rag-e-ingesta/README.md) (índice actualizado con la nota).
 - Este registro y su correspondiente entrada en [`docs/registro/README.md`](README.md).
+- Borradores de issues no abiertos para Tema 04, Tema 02 y Tema 01 en [`docs/contracts/equipos/`](../contracts/equipos/) (ver §8 de la nota).
 
 Documentos históricos relacionados:
 - [`docs/03-capacidades-de-ia/rag-e-ingesta/01-almacenamiento-e-ingesta.md`](../03-capacidades-de-ia/rag-e-ingesta/01-almacenamiento-e-ingesta.md).
