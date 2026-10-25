@@ -9,7 +9,7 @@
 ## 1. Ciclo de vida del material
 
 El material de un curso no aparece indexado "mágicamente": recorre un flujo que nace en Tema 02
-(Cursos) y termina con una **activación manual** del docente (Shadow Indexing).
+(Cursos). La primera versión puede entrar activa; los reemplazos conservan la **activación manual** del docente (Shadow Indexing).
 
 ```text
 Tema 02 sube/actualiza material
@@ -26,7 +26,7 @@ Evalúa calidad y persiste rag_quality_reports
         ├─ pasa el umbral ──────────────► indexa chunks en pgvector
         │                                       │
         │                                       ▼
-        │                              nuevo documento con activo = false
+        │                              primera versión activa; reemplazo inactivo
         │                                       │
         └─ no pasa el umbral ► FAILED (reintentable por el docente)
                                                 │
@@ -39,8 +39,8 @@ Evalúa calidad y persiste rag_quality_reports
 
 **Puntos clave:**
 
-- La indexación vectorial crea una **versión nueva inactiva** (`active = false`) para no pisar el
-  material vigente. La cohorte sigue respondiendo con la versión anterior hasta que el docente la
+- Al reemplazar material, la indexación crea una **versión nueva inactiva** (`active = false`) para no pisar el
+  material vigente. La primera versión puede entrar activa. La cohorte sigue respondiendo con la versión anterior hasta que el docente la
   conmute.
 - **Shadow Indexing**: `POST /rag/documents/{id}/activate` activa la versión elegida y, si el
   material tiene `content_id`, desactiva la versión anterior en la misma transacción.
@@ -232,3 +232,5 @@ está caída, se reintenta sin tope.
 | `LLM_TUTOR_RETRIEVAL_TIMEOUT_MS` | 3 000 | Si la búsqueda tarda más (ingesta pesada), el tutor responde sin material |
 | `mem_limit` | 4 GiB | Servicio ~0,9 GiB + ONNX ~0,6 GiB (pico medido 1,2 GiB); el resto queda de margen para OCR de imágenes y Office grandes |
 | `JAVA_TOOL_OPTIONS` | `-XX:MaxRAMPercentage=50 -XX:G1PeriodicGCInterval=60000` | Heap de ~2 GiB (el resto queda para ONNX y Tesseract, que usan memoria nativa); tras 1 min sin actividad Java devuelve la memoria que no usa |
+
+La estabilización interna y sus límites están en [cierre técnico RAG](../../06-operacion-calidad-y-pruebas/rag-cierre-tecnico.md) y el [handoff compatible](../../contracts/equipos/rag-estabilizacion-handoff.md).
