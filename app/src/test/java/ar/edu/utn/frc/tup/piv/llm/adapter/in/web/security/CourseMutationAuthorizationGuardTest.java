@@ -55,7 +55,7 @@ class CourseMutationAuthorizationGuardTest {
 
   /** Autorización de docente sobre el curso (incluye la identidad, que también cuenta). */
   private static final Pattern COURSE_AUTHORIZATION =
-      Pattern.compile("\\b(requireTeacher|requireCourseTeacher|requireHumanTeacher|requireHumanTeacherOrService|requireCourseWrite|requireCourseResourceMutation)\\s*\\(");
+      Pattern.compile("\\b(requireTeacher|requireCourseTeacher|requireHumanTeacher|requireHumanTeacherOrService|requirePermittedUserOrService|requireCourseWrite|requireCourseResourceMutation)\\s*\\(");
 
   /** Autorización de escritura sobre el curso. */
   private static final Pattern WRITE_AUTHORIZATION =
