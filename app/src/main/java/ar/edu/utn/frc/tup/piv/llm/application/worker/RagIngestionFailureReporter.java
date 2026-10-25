@@ -99,12 +99,13 @@ public class RagIngestionFailureReporter {
         withJobCorrelation(
             job,
             () ->
-                eventProducer.enqueueResult(
+                eventProducer.enqueueResultForCourse(
                     KafkaTopics.LLM_EVENTS,
                     job.contentId(),
                     RagIngestionJobWorker.MATERIAL_INDEXED,
                     new MaterialIndexedPayload(
-                        job.contentId(), job.version(), job.courseCohortId(), 0)));
+                        job.contentId(), job.version(), job.courseCohortId(), 0),
+                    job.courseCohortId()));
     if (queued) {
       metrics.recordMaterialResult("indexed", null);
     }
@@ -160,13 +161,14 @@ public class RagIngestionFailureReporter {
         withJobCorrelation(
             job,
             () ->
-                eventProducer.enqueueResult(
+                eventProducer.enqueueResultForCourse(
                     KafkaTopics.LLM_EVENTS,
                     job.contentId(),
                     RagIngestionJobWorker.MATERIAL_INDEXED,
                     new MaterialIndexedPayload(
                         job.contentId(), reportedVersion, job.courseCohortId(),
-                        document.chunkCount())));
+                        document.chunkCount()),
+                    job.courseCohortId()));
     if (queued) {
       metrics.recordMaterialResult("indexed", null);
     }
@@ -235,7 +237,7 @@ public class RagIngestionFailureReporter {
         withJobCorrelation(
             job,
             () ->
-                eventProducer.enqueueResult(
+                eventProducer.enqueueResultForCourse(
                     KafkaTopics.LLM_EVENTS,
                     job.contentId(),
                     RagIngestionJobWorker.MATERIAL_INDEXING_FAILED,
@@ -243,7 +245,8 @@ public class RagIngestionFailureReporter {
                         job.contentId(),
                         job.version(),
                         job.courseCohortId(),
-                        failureReason)));
+                        failureReason),
+                    job.courseCohortId()));
     if (queued) {
       metrics.recordMaterialResult("failed", failureReason.name());
     }

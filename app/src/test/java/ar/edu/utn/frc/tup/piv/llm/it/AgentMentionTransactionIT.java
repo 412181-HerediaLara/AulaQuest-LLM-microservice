@@ -37,7 +37,7 @@ class AgentMentionTransactionIT extends AbstractIntegrationIT {
     when(mentions.resolve(any(), any())).thenReturn(new AgentMentionEventService.Resolution(
         AgentMentionEventService.Status.QUOTA_EXCEEDED, null, List.of(), null, "ai_balance_exhausted"));
     var failingProducer = mock(KafkaEventProducer.class);
-    when(failingProducer.enqueue(any(), any(), any(), any()))
+    when(failingProducer.enqueueForCourse(any(), any(), any(), any(), any()))
         .thenThrow(new org.springframework.dao.DataAccessResourceFailureException("synthetic outbox failure"));
     UUID request = UUID.randomUUID();
     UUID event = UUID.randomUUID();

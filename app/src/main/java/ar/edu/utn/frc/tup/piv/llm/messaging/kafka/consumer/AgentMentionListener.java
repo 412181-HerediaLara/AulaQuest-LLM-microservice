@@ -158,7 +158,8 @@ public class AgentMentionListener {
       consumedEvents.lockAgentResolution(request.messageId());
       if (consumedEvents.tryReserve(eventId, received.topic(), received.eventType(), CONSUMER_GROUP)
           && !events.alreadyEnqueued(RESOLVED, request.messageId())) {
-        events.enqueue(KafkaTopics.LLM_EVENTS, request.messageId(), RESOLVED, payload(request, received.source(), resolution));
+        events.enqueueForCourse(KafkaTopics.LLM_EVENTS, request.messageId(), RESOLVED,
+            payload(request, received.source(), resolution), request.cohortUuid());
       }
     });
     LOG.info("Mención resuelta [requestId={}, status={}]", request.messageId(), resolution.status());

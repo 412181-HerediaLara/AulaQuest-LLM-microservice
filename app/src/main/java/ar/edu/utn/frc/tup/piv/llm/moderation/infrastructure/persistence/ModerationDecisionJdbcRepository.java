@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecision;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionEnum;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationDecisionRepositoryPort;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.dao.EmptyResultDataAccessException;
@@ -295,6 +296,22 @@ public class ModerationDecisionJdbcRepository implements ModerationDecisionRepos
     } catch (EmptyResultDataAccessException e) {
       return Optional.empty();
     }
+  }
+
+  /** No pensado para extensión.
+   * @param messageId clave de idempotencia del mensaje
+   * @return el curso/cohorte de la decisión vigente, si tiene */
+  @Override
+  public Optional<String> findCourseIdByKey(String messageId) {
+    return jdbcTemplate
+        .query(
+            "select course_id from llm.moderation_decisions where message_id = ?"
+                + " order by created_at desc limit 1",
+            (rs, row) -> rs.getString("course_id"),
+            messageId)
+        .stream()
+        .filter(Objects::nonNull)
+        .findFirst();
   }
 
   /** No pensado para extensión.

@@ -3,6 +3,8 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.messaging;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionExpiredEvent;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionResolvedEvent;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationDecisionRepositoryPort;
+import java.util.Optional;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -24,8 +26,10 @@ class ModerationEventPublisherTest {
     private final ApplicationEventPublisher appPublisher = mock(ApplicationEventPublisher.class);
     private final KafkaEventProducer producer = mock(KafkaEventProducer.class);
 
+    private final ModerationDecisionRepositoryPort decisions = mock(ModerationDecisionRepositoryPort.class);
+
     private final ModerationEventPublisher publisher =
-            new ModerationEventPublisher(appPublisher, producer);
+            new ModerationEventPublisher(appPublisher, producer, decisions);
 
     @Test
     void publishDecisionResolvedEnqueuesEventWithSnakeCasePayload() {
@@ -34,16 +38,20 @@ class ModerationEventPublisherTest {
         ModerationDecisionResolvedEvent event =
                 new ModerationDecisionResolvedEvent("msg-77", "BLOCK", "MEDIUM", "OFFENSIVE", decisionId, resolvedAt);
 
-        when(producer.enqueue(any(), any(), any(), any())).thenReturn(UUID.randomUUID());
+        String courseId = UUID.randomUUID().toString();
+        when(decisions.findCourseIdByKey("msg-77")).thenReturn(Optional.of(courseId));
+        when(producer.enqueueForCourse(any(), any(), any(), any(), any())).thenReturn(UUID.randomUUID());
 
         publisher.publishDecisionResolved(event);
 
         ArgumentCaptor<java.util.Map> payload = ArgumentCaptor.forClass(java.util.Map.class);
-        verify(producer).enqueue(
+        // The organization of the event is the one of the decided message's course.
+        verify(producer).enqueueForCourse(
                 eq("llm.events"),
                 eq("msg-77"),
                 eq("MODERATION_DECISION_RESOLVED"),
-                payload.capture());
+                payload.capture(),
+                eq(courseId));
 
         // Project rule: whatever crosses between teams is snake_case (contract section 1).
         assertThat(payload.getValue())
@@ -65,7 +73,7 @@ class ModerationEventPublisherTest {
                 new ModerationDecisionResolvedEvent("msg-1", "ALLOW", "LOW", null, UUID.randomUUID(), null));
 
         ArgumentCaptor<java.util.Map> payload = ArgumentCaptor.forClass(java.util.Map.class);
-        verify(producer).enqueue(any(), any(), eq("MODERATION_DECISION_RESOLVED"), payload.capture());
+        verify(producer).enqueueForCourse(any(), any(), eq("MODERATION_DECISION_RESOLVED"), payload.capture(), any());
         assertThat(payload.getValue()).containsKey("category");
         assertThat(payload.getValue().get("category")).isNull();
     }
@@ -78,11 +86,13 @@ class ModerationEventPublisherTest {
         publisher.publishDecisionExpired(new ModerationDecisionExpiredEvent("msg-9", decisionId, expiredAt));
 
         ArgumentCaptor<java.util.Map> payload = ArgumentCaptor.forClass(java.util.Map.class);
-        verify(producer).enqueue(
+        // A decision without a course is published without organization.
+        verify(producer).enqueueForCourse(
                 eq("llm.events"),
                 eq("msg-9"),
                 eq("MODERATION_DECISION_EXPIRED"),
-                payload.capture());
+                payload.capture(),
+                eq(null));
         assertThat(payload.getValue()).containsOnlyKeys("message_id", "decision_id", "expired_at");
         assertThat(payload.getValue().get("message_id")).isEqualTo("msg-9");
         assertThat(payload.getValue().get("decision_id")).isEqualTo(decisionId);

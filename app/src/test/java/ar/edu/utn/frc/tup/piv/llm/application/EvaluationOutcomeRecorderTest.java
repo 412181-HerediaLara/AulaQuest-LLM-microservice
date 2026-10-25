@@ -78,7 +78,7 @@ class EvaluationOutcomeRecorderTest {
     assertThat(unavailable.courseCohortId()).isEqualTo(attempt.courseCohortId());
     assertThat(unavailable.affectedAttemptCount()).isEqualTo(1);
     verify(events)
-        .enqueue(eq(KafkaTopics.LLM_EVENTS), eq(attempt.attemptId().toString()), eq("SCORE_DEFERRED"), any());
+        .enqueueForCourse(eq(KafkaTopics.LLM_EVENTS), eq(attempt.attemptId().toString()), eq("SCORE_DEFERRED"), any(), any());
   }
 
   @Test
@@ -102,6 +102,7 @@ class EvaluationOutcomeRecorderTest {
 
     verify(deferred).markCompleted(attempt.attemptId());
     verify(events, never()).enqueue(any(), anyString(), anyString(), any());
+    verify(events, never()).enqueueForCourse(any(), anyString(), anyString(), any(), any());
   }
 
   @Test
@@ -116,6 +117,7 @@ class EvaluationOutcomeRecorderTest {
     verify(deferred).markCompleted(attempt.attemptId());
     verify(incidents).resolveIncident(incidentId);
     verify(events, never()).enqueue(any(), anyString(), anyString(), any());
+    verify(events, never()).enqueueForCourse(any(), anyString(), anyString(), any(), any());
   }
 
   @Test
@@ -161,6 +163,7 @@ class EvaluationOutcomeRecorderTest {
 
     verify(incidents, never()).resolveIncident(any());
     verify(events, never()).enqueue(any(), anyString(), anyString(), any());
+    verify(events, never()).enqueueForCourse(any(), anyString(), anyString(), any(), any());
   }
 
   @Test
@@ -173,6 +176,8 @@ class EvaluationOutcomeRecorderTest {
     recorder.recordAlreadyScored(attempt.attemptId());
 
     verify(events, never()).enqueue(any(), anyString(), anyString(), any());
+
+    verify(events, never()).enqueueForCourse(any(), anyString(), anyString(), any(), any());
   }
 
   @Test
@@ -186,11 +191,11 @@ class EvaluationOutcomeRecorderTest {
 
     var payload = ArgumentCaptor.forClass(Object.class);
     verify(events)
-        .enqueue(
+        .enqueueForCourse(
             eq(KafkaTopics.LLM_EVENTS),
             eq(attempt.attemptId().toString()),
             eq(EvaluationOutcomeRecorder.SCORE_DEFERRED_RETRY_EXHAUSTED),
-            payload.capture());
+            payload.capture(), any());
     var announced = (RetryExhausted) payload.getValue();
     assertThat(announced.attemptCount()).isEqualTo(5);
     assertThat(announced.courseCohortId()).isEqualTo(attempt.courseCohortId());
@@ -231,6 +236,7 @@ class EvaluationOutcomeRecorderTest {
     assertThat(queued.getValue().challengeId()).isEqualTo(attempt.challengeId());
     assertThat(queued.getValue().incidentId()).isNull();
     verify(events, never()).enqueue(any(), anyString(), anyString(), any());
+    verify(events, never()).enqueueForCourse(any(), anyString(), anyString(), any(), any());
     verify(incidents, never()).openIncidentIfNone(any(), any());
   }
 
@@ -259,6 +265,7 @@ class EvaluationOutcomeRecorderTest {
     // El evaluador no respondió: se cierra el incidente, pero no se anuncia una recuperación.
     verify(incidents).resolveIncident(incidentId);
     verify(events, never()).enqueue(any(), anyString(), anyString(), any());
+    verify(events, never()).enqueueForCourse(any(), anyString(), anyString(), any(), any());
   }
 
   @Test
@@ -271,6 +278,7 @@ class EvaluationOutcomeRecorderTest {
 
     verify(deferred, never()).markCompleted(any());
     verify(events, never()).enqueue(any(), anyString(), anyString(), any());
+    verify(events, never()).enqueueForCourse(any(), anyString(), anyString(), any(), any());
   }
 
   @Test

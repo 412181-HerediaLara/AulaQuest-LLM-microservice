@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.LogSafe;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionExpiredEvent;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionResolvedEvent;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationDecisionRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationEventPublisherPort;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -28,14 +29,25 @@ public class ModerationEventPublisher implements ModerationEventPublisherPort {
   /** Productor Kafka con outbox transaccional para la publicación asíncrona a la
    * plataforma. */
   private final KafkaEventProducer kafkaEventProducer;
+  /** Decisiones guardadas: dan el curso, y con él la organización, de cada evento. */
+  private final ModerationDecisionRepositoryPort decisions;
 
   /** @param applicationEventPublisherParam bus de eventos local de Spring
-   * @param kafkaEventProducerParam productor Kafka con outbox transaccional */
+   * @param kafkaEventProducerParam productor Kafka con outbox transaccional
+   * @param decisionsParam decisiones guardadas, para el curso de cada evento */
   public ModerationEventPublisher(
       ApplicationEventPublisher applicationEventPublisherParam,
-      KafkaEventProducer kafkaEventProducerParam) {
+      KafkaEventProducer kafkaEventProducerParam,
+      ModerationDecisionRepositoryPort decisionsParam) {
     this.applicationEventPublisher = applicationEventPublisherParam;
     this.kafkaEventProducer = kafkaEventProducerParam;
+    this.decisions = decisionsParam;
+  }
+
+  /** @param messageId clave del mensaje decidido
+   * @return su curso, o {@code null} si no tiene (evento sin organización) */
+  private String courseOf(String messageId) {
+    return decisions.findCourseIdByKey(messageId).orElse(null);
   }
 
   /** EP-08 (H01-05): veredicto diferido al outbox Kafka, sin el texto del
@@ -61,8 +73,9 @@ public class ModerationEventPublisher implements ModerationEventPublisherPort {
     payload.put("decision_id", event.decisionId());
     payload.put("resolved_at", event.resolvedAt().toString());
 
-    kafkaEventProducer.enqueue(
-        KafkaTopics.LLM_EVENTS, event.messageId(), "MODERATION_DECISION_RESOLVED", payload);
+    kafkaEventProducer.enqueueForCourse(
+        KafkaTopics.LLM_EVENTS, event.messageId(), "MODERATION_DECISION_RESOLVED", payload,
+        courseOf(event.messageId()));
   }
 
   /** Vencimiento de un candidato PENDING al outbox Kafka, sin texto.
@@ -80,7 +93,8 @@ public class ModerationEventPublisher implements ModerationEventPublisherPort {
     payload.put("decision_id", event.decisionId());
     payload.put("expired_at", event.expiredAt().toString());
 
-    kafkaEventProducer.enqueue(
-        KafkaTopics.LLM_EVENTS, event.messageId(), "MODERATION_DECISION_EXPIRED", payload);
+    kafkaEventProducer.enqueueForCourse(
+        KafkaTopics.LLM_EVENTS, event.messageId(), "MODERATION_DECISION_EXPIRED", payload,
+        courseOf(event.messageId()));
   }
 }

@@ -96,8 +96,8 @@ class AgentMentionListenerTest {
     assertThat(actor.getValue().delegatedUserId()).isEqualTo(SENDER);
 
     ArgumentCaptor<AgentMentionResolvedPayload> sent = ArgumentCaptor.forClass(AgentMentionResolvedPayload.class);
-    verify(events).enqueue(eq(KafkaTopics.LLM_EVENTS), eq(REQUEST.toString()), eq(AgentMentionListener.RESOLVED),
-        sent.capture());
+    verify(events).enqueueForCourse(eq(KafkaTopics.LLM_EVENTS), eq(REQUEST.toString()), eq(AgentMentionListener.RESOLVED),
+        sent.capture(), any());
     AgentMentionResolvedPayload resolved = sent.getValue();
     assertThat(resolved.source()).isEqualTo("CHAT");
     assertThat(resolved.status()).isEqualTo("ANSWERED");
@@ -119,7 +119,7 @@ class AgentMentionListenerTest {
         payload("FORUM_ANSWER")), REQUEST.toString(), KafkaTopics.COMMUNITY_EVENTS, headers());
 
     ArgumentCaptor<AgentMentionResolvedPayload> sent = ArgumentCaptor.forClass(AgentMentionResolvedPayload.class);
-    verify(events).enqueue(anyString(), anyString(), anyString(), sent.capture());
+    verify(events).enqueueForCourse(anyString(), anyString(), anyString(), sent.capture(), any());
     assertThat(sent.getValue().source()).isEqualTo("COMMUNITY");
     assertThat(sent.getValue().status()).isEqualTo("DISCARDED");
     assertThat(sent.getValue().citations()).isEmpty();
@@ -176,7 +176,7 @@ class AgentMentionListenerTest {
     listener.onMessage(envelope(AgentMentionListener.CHAT_MENTIONED, AgentMentionListener.CHAT_PRODUCER,
         payload("COURSE_CHANNEL")), "k", KafkaTopics.CHAT_EVENTS, headers());
 
-    verify(events, never()).enqueue(anyString(), anyString(), anyString(), any());
+    verify(events, never()).enqueueForCourse(anyString(), anyString(), anyString(), any(), any());
   }
 
   @Test
@@ -189,7 +189,7 @@ class AgentMentionListenerTest {
         payload("COURSE_CHANNEL")), REQUEST.toString(), KafkaTopics.CHAT_EVENTS, headers());
 
     ArgumentCaptor<AgentMentionResolvedPayload> sent = ArgumentCaptor.forClass(AgentMentionResolvedPayload.class);
-    verify(events).enqueue(anyString(), anyString(), anyString(), sent.capture());
+    verify(events).enqueueForCourse(anyString(), anyString(), anyString(), sent.capture(), any());
     assertThat(sent.getValue().replyText()).hasSize(AgentMentionListener.REPLY_TEXT_MAX_CHARS);
   }
 
@@ -197,7 +197,7 @@ class AgentMentionListenerTest {
   void aFailedEnqueuePropagatesSoTheTransactionRollsBack() {
     when(mentions.resolve(any(), any()))
         .thenReturn(new AgentMentionEventService.Resolution(AgentMentionEventService.Status.ANSWERED, "ok", null, null));
-    when(events.enqueue(anyString(), anyString(), anyString(), any()))
+    when(events.enqueueForCourse(anyString(), anyString(), anyString(), any(), any()))
         .thenThrow(new IllegalStateException("outbox caído"));
 
     assertThatThrownBy(() -> listener.onMessage(envelope(AgentMentionListener.CHAT_MENTIONED,

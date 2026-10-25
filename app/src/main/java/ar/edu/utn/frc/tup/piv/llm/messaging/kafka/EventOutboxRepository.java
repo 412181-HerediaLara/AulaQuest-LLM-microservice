@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.messaging.kafka;
 
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import java.sql.Timestamp;
@@ -27,6 +28,16 @@ public class EventOutboxRepository {
   public static final String MATERIAL_INDEXED = "MATERIAL_INDEXED";
   /** Fallo terminal de la ingesta por referencia (contrato con Tema 02). */
   public static final String MATERIAL_INDEXING_FAILED = "MATERIAL_INDEXING_FAILED";
+
+  /** Organización de un curso para las filas del outbox, con la misma regla que
+   * el trigger {@code llm.fill_organization_id} de V190 para las tablas por
+   * curso: el dueño registrado en {@code llm.course_organizations} o, si el
+   * curso nunca se registró, TUP. Recibe el id del curso como único parámetro
+   * y no debe usarse con un curso nulo (evento de plataforma). */
+  public static final String ORGANIZATION_OF_COURSE_SQL =
+      "coalesce((select o.organization_id from llm.course_organizations o"
+          + " where o.course_id::text = lower(?::text)), '"
+          + OrganizationScopeContext.TUP_ORGANIZATION_ID + "'::uuid)";
 
   /** Acceso JDBC a la tabla `llm.event_outbox`. */
   private final JdbcTemplate jdbc;
@@ -56,7 +67,7 @@ public class EventOutboxRepository {
    * @param traceparent traza W3C de la request que originó el evento
    * @return {@code true} si insertó; llamar dentro de la transacción del llamador */
   public boolean insert(
-      EventEnvelope<?> envelope,
+      EventEnvelope envelope,
       String topic,
       String messageKey,
       String requestId,
@@ -67,8 +78,8 @@ public class EventOutboxRepository {
         // se ignora. Un choque de la PK (event_id) ya no se traga: un
         // event_id repetido es un bug, no un duplicado legítimo.
         "insert into llm.event_outbox (event_id, topic, message_key, event_type, producer,"
-            + " occurred_at, payload, request_id, traceparent) values (?, ?, ?, ?, ?, ?, ?::jsonb,"
-            + " ?, ?) on conflict (event_type, message_key, (payload ->> 'version'))"
+            + " occurred_at, payload, request_id, traceparent, organization_id) values (?, ?, ?, ?,"
+            + " ?, ?, ?::jsonb, ?, ?, ?) on conflict (event_type, message_key, (payload ->> 'version'))"
             + " where event_type in ('MATERIAL_INDEXED', 'MATERIAL_INDEXING_FAILED') do nothing",
         envelope.eventId(),
         topic,
@@ -78,7 +89,20 @@ public class EventOutboxRepository {
         Timestamp.from(envelope.timestamp().toInstant()),
         toJson(envelope.payload()),
         requestId,
-        traceparent) > 0;
+        traceparent,
+        envelope.organizationId()) > 0;
+  }
+
+  /** @param courseId curso del agregado que reporta el evento, o {@code null}
+   *     si el evento es de plataforma
+   * @return la organización dueña del curso (TUP si nunca se registró), o
+   *     {@code null} para un evento de plataforma */
+  public UUID organizationOfCourse(Object courseId) {
+    if (courseId == null) {
+      return null;
+    }
+    return jdbc.queryForObject(
+        "select " + ORGANIZATION_OF_COURSE_SQL, UUID.class, courseId.toString());
   }
 
   /** @param limit cantidad máxima de filas a devolver
@@ -86,7 +110,7 @@ public class EventOutboxRepository {
   public List<OutboxRow> findUnpublished(int limit) {
     return jdbc.query(
         "select event_id, topic, message_key, event_type, producer, occurred_at, payload, "
-            + "request_id, traceparent, attempts "
+            + "request_id, traceparent, attempts, organization_id "
             + "from llm.event_outbox where published_at is null and attempts < ? "
             + "order by created_at asc limit ?",
         (rs, rowNum) ->
@@ -98,7 +122,8 @@ public class EventOutboxRepository {
                 new EventMetadata(
                     rs.getString("event_type"),
                     rs.getString("producer"),
-                    rs.getTimestamp("occurred_at").toInstant().atOffset(java.time.ZoneOffset.UTC)),
+                    rs.getTimestamp("occurred_at").toInstant().atOffset(java.time.ZoneOffset.UTC),
+                    rs.getObject("organization_id", UUID.class)),
                 new Delivery(
                     rs.getString("payload"),
                     new OutboxRow.Correlation(
@@ -211,8 +236,18 @@ public class EventOutboxRepository {
   /** Metadatos de publicación del evento.
    * @param eventType tipo de evento
    * @param producer productor del evento
-   * @param occurredAt instante de ocurrencia */
-  public record EventMetadata(String eventType, String producer, OffsetDateTime occurredAt) { }
+   * @param occurredAt instante de ocurrencia
+   * @param organizationId organización dueña; {@code null} si es de plataforma */
+  public record EventMetadata(
+      String eventType, String producer, OffsetDateTime occurredAt, UUID organizationId) {
+    /** Evento de plataforma, sin organización.
+     * @param typeParam tipo de evento
+     * @param producerParam productor del evento
+     * @param occurredParam instante de ocurrencia */
+    public EventMetadata(String typeParam, String producerParam, OffsetDateTime occurredParam) {
+      this(typeParam, producerParam, occurredParam, null);
+    }
+  }
 
   /** Datos de entrega y reintentos.
    * @param payloadJson carga serializada
@@ -248,6 +283,10 @@ public class EventOutboxRepository {
     /** @return instante de ocurrencia */
     public OffsetDateTime occurredAt() {
       return metadata.occurredAt();
+    }
+    /** @return organización dueña del evento, o {@code null} si es de plataforma */
+    public UUID organizationId() {
+      return metadata.organizationId();
     }
     /** @return carga serializada */
     public String payloadJson() {

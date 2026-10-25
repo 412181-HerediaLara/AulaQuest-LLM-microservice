@@ -124,7 +124,7 @@ public class EvaluationCorrectionService {
       return;
     }
     var target = saved.target();
-    events.enqueue(
+    events.enqueueForCourse(
         KafkaTopics.LLM_EVENTS,
         target.attemptId().toString(),
         SCORE_CORRECTED,
@@ -137,7 +137,8 @@ public class EvaluationCorrectionService {
                 saved.previous().score(),
                 saved.next().score(),
                 saved.next().dimensions(),
-                saved.decision().origin().name())));
+                saved.decision().origin().name())),
+        target.courseCohortId());
   }
 
   private UUID appealOf(CorrectionOrigin origin, PublishedEvaluationForCorrection evaluation) {

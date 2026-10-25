@@ -334,6 +334,11 @@ class ModerationResilienceIT {
         }
 
         @Override
+        public Optional<String> findCourseIdByKey(String messageId) {
+            return Optional.empty();
+        }
+
+        @Override
         public Optional<ModerationDecision> findByDecisionId(java.util.UUID decisionId) {
             return storage.values().stream()
                 .filter(d -> decisionId.equals(d.getIncidentId()))

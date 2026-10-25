@@ -153,7 +153,7 @@ class EvaluatorTranscriptSecurityTest {
 
     var types = ArgumentCaptor.forClass(String.class);
     var payloads = ArgumentCaptor.forClass(Object.class);
-    verify(events, times(2)).enqueue(anyString(), anyString(), types.capture(), payloads.capture());
+    verify(events, times(2)).enqueueForCourse(anyString(), anyString(), types.capture(), payloads.capture(), any());
     assertThat(types.getAllValues()).containsExactly("SCORE_CALCULATED", "SCORE_DEFERRED");
     var systemPrompts = ArgumentCaptor.forClass(String.class);
     var userPrompts = ArgumentCaptor.forClass(String.class);
@@ -188,7 +188,7 @@ class EvaluatorTranscriptSecurityTest {
     verify(published, never()).publish(any(), any());
     verify(deferredQueue).enqueue(any(), eq("INVALID_MODEL_RESPONSE"), any());
     var payload = ArgumentCaptor.forClass(Object.class);
-    verify(events).enqueue(anyString(), anyString(), eq("SCORE_DEFERRED"), payload.capture());
+    verify(events).enqueueForCourse(anyString(), anyString(), eq("SCORE_DEFERRED"), payload.capture(), any());
     assertThat(mapper.valueToTree(payload.getValue()).toString()).doesNotContain(privateCriterion);
   }
 

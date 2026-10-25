@@ -64,7 +64,7 @@ class RagIngestionFailureReporterNoAiTest {
 
     traceparentsSeen = new ArrayList<>();
     requestIdsSeen = new ArrayList<>();
-    when(eventProducer.enqueueResult(any(), any(), any(), any()))
+    when(eventProducer.enqueueResultForCourse(any(), any(), any(), any(), any()))
         .thenAnswer(
             call -> {
               traceparentsSeen.add(MDC.get(TraceContext.TRACEPARENT_MDC_KEY));
@@ -88,11 +88,11 @@ class RagIngestionFailureReporterNoAiTest {
     ArgumentCaptor<MaterialIndexedPayload> payloadCaptor =
         ArgumentCaptor.forClass(MaterialIndexedPayload.class);
     verify(eventProducer)
-        .enqueueResult(
+        .enqueueResultForCourse(
             eq(KafkaTopics.LLM_EVENTS),
             eq(job.contentId()),
             eq(RagIngestionJobWorker.MATERIAL_INDEXED),
-            payloadCaptor.capture());
+            payloadCaptor.capture(), any());
 
     MaterialIndexedPayload payload = payloadCaptor.getValue();
     assertThat(payload.materialId()).isEqualTo(job.contentId());
@@ -111,7 +111,7 @@ class RagIngestionFailureReporterNoAiTest {
 
     assertThat(reporter.deferAndReport(legacyJob)).isTrue();
     verify(queuePort).deferNoAi(legacyJob.id());
-    verify(eventProducer, never()).enqueueResult(any(), any(), any(), any());
+    verify(eventProducer, never()).enqueueResultForCourse(any(), any(), any(), any(), any());
   }
 
   @Test
@@ -120,7 +120,7 @@ class RagIngestionFailureReporterNoAiTest {
     when(queuePort.deferNoAi(job.id())).thenReturn(false);
 
     assertThat(reporter.deferAndReport(job)).isFalse();
-    verify(eventProducer, never()).enqueueResult(any(), any(), any(), any());
+    verify(eventProducer, never()).enqueueResultForCourse(any(), any(), any(), any(), any());
   }
 
   @Test
@@ -131,7 +131,7 @@ class RagIngestionFailureReporterNoAiTest {
 
     assertThat(reporter.completeAndReport(job, document, job.version())).isTrue();
     verify(failurePort).markSucceeded(job.id(), document.id());
-    verify(eventProducer, never()).enqueueResult(any(), any(), any(), any());
+    verify(eventProducer, never()).enqueueResultForCourse(any(), any(), any(), any(), any());
   }
 
   @Test
@@ -141,7 +141,7 @@ class RagIngestionFailureReporterNoAiTest {
 
     reporter.reportFailed(job, 1, "403 Forbidden", "OBJECT_ACCESS_DENIED");
     verify(failurePort).markFailed(job.id(), 1, "403 Forbidden");
-    verify(eventProducer, never()).enqueueResult(any(), any(), any(), any());
+    verify(eventProducer, never()).enqueueResultForCourse(any(), any(), any(), any(), any());
   }
 
   @Test
@@ -151,7 +151,7 @@ class RagIngestionFailureReporterNoAiTest {
 
     reporter.discardAndReport(job, 1, "permanent failure", "PROCESSING_ERROR");
     verify(failurePort).markDeadLetter(job.id(), 1, "permanent failure");
-    verify(eventProducer, never()).enqueueResult(any(), any(), any(), any());
+    verify(eventProducer, never()).enqueueResultForCourse(any(), any(), any(), any(), any());
   }
 
   @Test
@@ -165,7 +165,7 @@ class RagIngestionFailureReporterNoAiTest {
         reporter.recoverAndReport(OffsetDateTime.now(), 4, Duration.ofSeconds(30), "PROCESSING_ERROR");
 
     assertThat(recovered).containsExactly(job);
-    verify(eventProducer, never()).enqueueResult(any(), any(), any(), any());
+    verify(eventProducer, never()).enqueueResultForCourse(any(), any(), any(), any(), any());
   }
 
   private RagIngestionJob aReferenceJob() {

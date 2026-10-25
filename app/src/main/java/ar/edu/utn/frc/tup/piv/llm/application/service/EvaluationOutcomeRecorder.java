@@ -130,11 +130,12 @@ public class EvaluationOutcomeRecorder {
    * @param score evento con el puntaje calculado
    * @param start instante en que comenzó la evaluación del intento */
   public void recordScored(ScoreCalculated score, Instant start) {
-    events.enqueue(
+    events.enqueueForCourse(
         KafkaTopics.LLM_EVENTS,
         score.attemptId().toString(),
         AttemptEvaluationService.SCORE_CALCULATED,
-        score);
+        score,
+        score.courseCohortId());
     closeDeferredRow(score.attemptId(), true);
     metrics.recordScored(start);
   }
@@ -145,12 +146,13 @@ public class EvaluationOutcomeRecorder {
    * @param attempt intento sin evidencia evaluable
    * @param reason motivo, {@code NO_CHAT} o {@code NO_USABLE_TUTOR_RESPONSE} */
   public void recordNotEvaluated(ClosedAttempt attempt, String reason) {
-    events.enqueue(
+    events.enqueueForCourse(
         KafkaTopics.LLM_EVENTS,
         attempt.attemptId().toString(),
         AttemptEvaluationService.SCORE_NOT_EVALUATED,
         new ScoreNotEvaluated(
-            attempt.attemptId(), attempt.courseCohortId(), attempt.learnerId(), reason));
+            attempt.attemptId(), attempt.courseCohortId(), attempt.learnerId(), reason),
+        attempt.courseCohortId());
     closeDeferredRow(attempt.attemptId(), false);
     metrics.recordNotEvaluated(reason);
   }
@@ -356,7 +358,7 @@ public class EvaluationOutcomeRecorder {
    * @param entry fila diferida que acaba de agotarse */
   public void recordRetryExhausted(DeferredRetryEntry entry) {
     DeferredRetryAttempt attempt = entry.attempt();
-    events.enqueue(
+    events.enqueueForCourse(
         KafkaTopics.LLM_EVENTS,
         attempt.attemptId().toString(),
         SCORE_DEFERRED_RETRY_EXHAUSTED,
@@ -365,7 +367,8 @@ public class EvaluationOutcomeRecorder {
             attempt.courseCohortId(),
             attempt.learnerId(),
             entry.retryCount(),
-            Instant.now().toString()));
+            Instant.now().toString()),
+        attempt.courseCohortId());
     closeIncidentIfDrained(attempt.incidentId(), false);
   }
 
@@ -379,6 +382,8 @@ public class EvaluationOutcomeRecorder {
       return;
     }
     if (incidents.resolveIncident(incidentId) && recovered) {
+      // De plataforma, sin organización: un incidente del evaluador abarca a
+      // todas las cohortes, igual que EVALUATOR_UNAVAILABLE.
       events.enqueue(
           KafkaTopics.LLM_EVENTS,
           incidentId.toString(),
@@ -395,7 +400,7 @@ public class EvaluationOutcomeRecorder {
    * @param retryFrom momento desde el cual se puede reintentar */
   public void recordDeferred(ClosedAttempt attempt, String reason, Instant retryFrom) {
     metrics.recordDeferred(reason);
-    events.enqueue(
+    events.enqueueForCourse(
         KafkaTopics.LLM_EVENTS,
         attempt.attemptId().toString(),
         AttemptEvaluationService.SCORE_DEFERRED,
@@ -404,7 +409,8 @@ public class EvaluationOutcomeRecorder {
             attempt.courseCohortId(),
             attempt.learnerId(),
             reason,
-            retryFrom.toString()));
+            retryFrom.toString()),
+        attempt.courseCohortId());
     Optional<OpenEvaluatorIncident> opened = Optional.empty();
     UUID incidentId = null;
     if (AttemptEvaluationService.MODEL_UNAVAILABLE.equals(reason)) {
@@ -447,6 +453,8 @@ public class EvaluationOutcomeRecorder {
   }
 
   private void publishUnavailable(OpenEvaluatorIncident incident, UUID courseCohortId) {
+    // De plataforma, sin organización: la cohorte del payload solo es la que
+    // abrió el incidente, que afecta al evaluador compartido.
     events.enqueue(
         KafkaTopics.LLM_EVENTS,
         incident.id().toString(),

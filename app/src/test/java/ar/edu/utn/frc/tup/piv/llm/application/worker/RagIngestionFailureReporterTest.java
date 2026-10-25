@@ -70,7 +70,7 @@ class RagIngestionFailureReporterTest {
     // El productor real de 4 argumentos lee el MDC para la correlación: es lo que
     // se observa, en vez del traceparent que el reporter no pasa explícito.
     // enqueueResult devuelve si insertó; true = resultado nuevo.
-    when(eventProducer.enqueueResult(any(), any(), any(), any()))
+    when(eventProducer.enqueueResultForCourse(any(), any(), any(), any(), any()))
         .thenAnswer(
             call -> {
               traceparentsSeenByTheOutbox.add(MDC.get(TraceContext.TRACEPARENT_MDC_KEY));
@@ -94,11 +94,11 @@ class RagIngestionFailureReporterTest {
 
     ArgumentCaptor<Object> payload = ArgumentCaptor.forClass(Object.class);
     verify(eventProducer)
-        .enqueueResult(
+        .enqueueResultForCourse(
             eq(KafkaTopics.LLM_EVENTS),
             eq(job.contentId()),
             eq(RagIngestionJobWorker.MATERIAL_INDEXED),
-            payload.capture());
+            payload.capture(), any());
     assertThat(payload.getValue())
         .isEqualTo(
             new MaterialIndexedPayload(
@@ -116,7 +116,7 @@ class RagIngestionFailureReporterTest {
 
     assertThat(reporter.completeAndReport(job, document, document.version())).isFalse();
 
-    verify(eventProducer, never()).enqueueResult(any(), any(), any(), any());
+    verify(eventProducer, never()).enqueueResultForCourse(any(), any(), any(), any(), any());
   }
 
   private RagDocument indexed(RagIngestionJob job, int chunks) {
@@ -141,11 +141,11 @@ class RagIngestionFailureReporterTest {
 
     ArgumentCaptor<Object> payload = ArgumentCaptor.forClass(Object.class);
     verify(eventProducer)
-        .enqueueResult(
+        .enqueueResultForCourse(
             eq(KafkaTopics.LLM_EVENTS),
             eq(job.contentId()),
             eq(RagIngestionJobWorker.MATERIAL_INDEXED),
-            payload.capture());
+            payload.capture(), any());
     assertThat(payload.getValue())
         .isEqualTo(
             new MaterialIndexedPayload(
@@ -162,7 +162,7 @@ class RagIngestionFailureReporterTest {
 
     assertThat(reporter.completeAndReport(job, document, job.version())).isTrue();
 
-    verify(eventProducer, never()).enqueueResult(any(), any(), any(), any());
+    verify(eventProducer, never()).enqueueResultForCourse(any(), any(), any(), any(), any());
   }
 
   @Test
@@ -175,11 +175,11 @@ class RagIngestionFailureReporterTest {
     assertThat(reporter.completeAndReport(job, document, job.version())).isTrue();
 
     verify(eventProducer)
-        .enqueueResult(
+        .enqueueResultForCourse(
             eq(KafkaTopics.LLM_EVENTS),
             eq(job.contentId()),
             eq(RagIngestionJobWorker.MATERIAL_INDEXED),
-            any());
+            any(), any());
   }
 
   @Test
@@ -188,12 +188,37 @@ class RagIngestionFailureReporterTest {
 
     reporter.discardAndReport(job, 1, "sin captions", "TRANSCRIPT_UNAVAILABLE");
 
+    // The event is scoped to the course that owns the material.
     verify(eventProducer)
-        .enqueueResult(
+        .enqueueResultForCourse(
             eq(KafkaTopics.LLM_EVENTS),
             eq(job.contentId()),
             eq(RagIngestionJobWorker.MATERIAL_INDEXING_FAILED),
-            any());
+            any(), eq(cohort));
+  }
+
+  @Test
+  void theFailureOfAMaterialCarriesTheOrganizationOfTheMaterialsCourse() {
+    // Real producer over the outbox: the event, built from the job, resolves the owner of
+    // the job's course and the outbox row is written with it (PC2: NOT NULL organization_id).
+    var outbox = mock(ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventOutboxRepository.class);
+    UUID organization = UUID.randomUUID();
+    when(outbox.organizationOfCourse(cohort)).thenReturn(organization);
+    when(outbox.insert(any(), any(), any(), any(), any())).thenReturn(true);
+    var environment = mock(org.springframework.core.env.Environment.class);
+    when(environment.getProperty(eq("llm.kafka.producer"), any(String.class)))
+        .thenReturn("tema-07-llm-service");
+    var realReporter =
+        new RagIngestionFailureReporter(jobs, new KafkaEventProducer(outbox, environment), metrics);
+    RagIngestionJob job = aVideoJob();
+
+    realReporter.discardAndReport(job, 1, "sin captions", "TRANSCRIPT_UNAVAILABLE");
+
+    ArgumentCaptor<ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventEnvelope> envelope =
+        ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventEnvelope.class);
+    verify(outbox).insert(envelope.capture(), eq(KafkaTopics.LLM_EVENTS), eq(job.contentId()), any(), any());
+    assertThat(envelope.getValue().eventType()).isEqualTo(RagIngestionJobWorker.MATERIAL_INDEXING_FAILED);
+    assertThat(envelope.getValue().organizationId()).isEqualTo(organization);
   }
 
   @Test
@@ -205,11 +230,11 @@ class RagIngestionFailureReporterTest {
     assertThat(reporter.completeAndReport(job, document, job.version())).isTrue();
 
     verify(eventProducer)
-        .enqueueResult(
+        .enqueueResultForCourse(
             eq(KafkaTopics.LLM_EVENTS),
             eq(job.contentId()),
             eq(RagIngestionJobWorker.MATERIAL_INDEXED),
-            any());
+            any(), any());
   }
 
   @Test
@@ -224,7 +249,7 @@ class RagIngestionFailureReporterTest {
         .isEmpty();
 
     verify(metrics).recordJobStateTransition(any(), eq(RagJobState.QUEUED));
-    verify(eventProducer, never()).enqueueResult(any(), any(), any(), any());
+    verify(eventProducer, never()).enqueueResultForCourse(any(), any(), any(), any(), any());
   }
 
   @Test
@@ -232,7 +257,7 @@ class RagIngestionFailureReporterTest {
     // Un FILE sin media_type es un job legacy: ni el fallo ni la recuperación avisan.
     reporter.discardAndReport(aLegacyFileJob(), 1, "causa", "SOURCE_REJECTED");
 
-    verify(eventProducer, never()).enqueueResult(any(), any(), any(), any());
+    verify(eventProducer, never()).enqueueResultForCourse(any(), any(), any(), any(), any());
   }
 
   @Test
@@ -243,7 +268,7 @@ class RagIngestionFailureReporterTest {
     reporter.recoverAndReport(
         OffsetDateTime.now().minusMinutes(15), 4, RETRY_DELAY, "PROCESSING_ERROR");
 
-    verify(eventProducer, never()).enqueueResult(any(), any(), any(), any());
+    verify(eventProducer, never()).enqueueResultForCourse(any(), any(), any(), any(), any());
   }
   @Test
   void reprocessingAnIndexedVersionDoesNotRecordASecondMaterialIndexed() {
@@ -252,7 +277,7 @@ class RagIngestionFailureReporterTest {
     RagIngestionJob job = aReferenceJob();
     RagDocument document = indexed(job, 7);
     when(jobs.markSucceeded(job.id(), document.id())).thenReturn(true);
-    when(eventProducer.enqueueResult(any(), any(), any(), any())).thenReturn(false);
+    when(eventProducer.enqueueResultForCourse(any(), any(), any(), any(), any())).thenReturn(false);
 
     assertThat(reporter.completeAndReport(job, document, job.version())).isTrue();
 
@@ -263,7 +288,7 @@ class RagIngestionFailureReporterTest {
   void aFailureAlreadyReportedForThatVersionDoesNotRecordASecondFailedResult() {
     // #7611: un material y versión ya fallados no vuelven a registrar el fallo.
     RagIngestionJob job = aVideoJob();
-    when(eventProducer.enqueueResult(any(), any(), any(), any())).thenReturn(false);
+    when(eventProducer.enqueueResultForCourse(any(), any(), any(), any(), any())).thenReturn(false);
 
     reporter.discardAndReport(job, 1, "causa", "SOURCE_REJECTED");
 
@@ -279,11 +304,11 @@ class RagIngestionFailureReporterTest {
 
     verify(jobs).markDeadLetter(job.id(), 4, "el origen respondió 404");
     verify(eventProducer)
-        .enqueueResult(
+        .enqueueResultForCourse(
             eq(KafkaTopics.LLM_EVENTS),
             eq(job.contentId()),
             eq("MATERIAL_INDEXING_FAILED"),
-            any());
+            any(), any());
   }
 
   @Test
@@ -295,7 +320,7 @@ class RagIngestionFailureReporterTest {
     verify(jobs).markFailed(job.id(), 1, "QUALITY_BELOW_THRESHOLD");
     // MATERIAL_INDEXING_FAILED es exclusivo de los fallos permanentes; un FAILED
     // recuperable de un job legacy no rompe el contrato (B1 PR #81).
-    verify(eventProducer, never()).enqueueResult(any(), any(), any(), any());
+    verify(eventProducer, never()).enqueueResultForCourse(any(), any(), any(), any(), any());
   }
 
   @Test
@@ -308,11 +333,11 @@ class RagIngestionFailureReporterTest {
 
     verify(jobs).markFailed(job.id(), 1, "QUALITY_BELOW_THRESHOLD");
     verify(eventProducer)
-        .enqueueResult(
+        .enqueueResultForCourse(
             eq(KafkaTopics.LLM_EVENTS),
             eq(job.contentId()),
             eq(RagIngestionJobWorker.MATERIAL_INDEXING_FAILED),
-            any());
+            any(), any());
     assertThat(capturedPayload().failureReason())
         .isEqualTo(MaterialIndexingFailureReason.QUALITY_CHECK_FAILED);
   }
@@ -327,7 +352,7 @@ class RagIngestionFailureReporterTest {
     reporter.discardAndReport(job, 1, "OBJECT_ACCESS_DENIED", "OBJECT_ACCESS_DENIED");
     reporter.reportFailed(job, 1, "QUALITY_BELOW_THRESHOLD", "QUALITY_BELOW_THRESHOLD");
 
-    verify(eventProducer, never()).enqueueResult(any(), any(), any(), any());
+    verify(eventProducer, never()).enqueueResultForCourse(any(), any(), any(), any(), any());
   }
 
   @Test
@@ -338,7 +363,7 @@ class RagIngestionFailureReporterTest {
     reporter.discardAndReport(job, 1, "causa", "PROCESSING_ERROR");
 
     verify(eventProducer)
-        .enqueueResult(eq(KafkaTopics.LLM_EVENTS), eq(job.contentId()), any(), any());
+        .enqueueResultForCourse(eq(KafkaTopics.LLM_EVENTS), eq(job.contentId()), any(), any(), any());
   }
 
   @Test
@@ -446,11 +471,11 @@ class RagIngestionFailureReporterTest {
 
     assertThat(discarded).containsExactly(orphan, legacy);
     verify(eventProducer, times(2))
-        .enqueueResult(
+        .enqueueResultForCourse(
             eq(KafkaTopics.LLM_EVENTS),
             any(),
             eq(RagIngestionJobWorker.MATERIAL_INDEXING_FAILED),
-            any());
+            any(), any());
     assertThat(traceparentsSeenByTheOutbox).containsExactly(TRACEPARENT, null);
   }
 
@@ -463,7 +488,7 @@ class RagIngestionFailureReporterTest {
             reporter.recoverAndReport(
                 OffsetDateTime.now().minusMinutes(15), 4, RETRY_DELAY, "PROCESSING_ERROR"))
         .isEmpty();
-    verify(eventProducer, times(0)).enqueueResult(any(), any(), any(), any());
+    verify(eventProducer, times(0)).enqueueResultForCourse(any(), any(), any(), any(), any());
   }
 
   @Test
@@ -488,7 +513,7 @@ class RagIngestionFailureReporterTest {
     // lo que hace que la transacción revierta ambas escrituras.
     doThrow(new IllegalStateException("outbox caído"))
         .when(eventProducer)
-        .enqueueResult(any(), any(), any(), any());
+        .enqueueResultForCourse(any(), any(), any(), any(), any());
 
     assertThatThrownBy(() -> reporter.discardAndReport(aVideoJob(), 4, "causa", "SOURCE_REJECTED"))
         .isInstanceOf(IllegalStateException.class);
@@ -502,7 +527,7 @@ class RagIngestionFailureReporterTest {
         .thenReturn(new RecoveredJobs(List.of(orphan, legacy), List.of()));
     doThrow(new IllegalStateException("outbox caído"))
         .when(eventProducer)
-        .enqueueResult(any(), any(), any(), any());
+        .enqueueResultForCourse(any(), any(), any(), any(), any());
 
     assertThatThrownBy(
             () ->
@@ -514,12 +539,12 @@ class RagIngestionFailureReporterTest {
         .isInstanceOf(IllegalStateException.class);
 
     // La transacción ya salió entera: el outbox queda sin ninguno de los dos.
-    verify(eventProducer, times(1)).enqueueResult(any(), any(), any(), any());
+    verify(eventProducer, times(1)).enqueueResultForCourse(any(), any(), any(), any(), any());
   }
 
   private MaterialIndexingFailedPayload capturedPayload() {
     ArgumentCaptor<Object> captor = ArgumentCaptor.forClass(Object.class);
-    verify(eventProducer).enqueueResult(any(), any(), any(), captor.capture());
+    verify(eventProducer).enqueueResultForCourse(any(), any(), any(), captor.capture(), any());
     return (MaterialIndexingFailedPayload) captor.getValue();
   }
 

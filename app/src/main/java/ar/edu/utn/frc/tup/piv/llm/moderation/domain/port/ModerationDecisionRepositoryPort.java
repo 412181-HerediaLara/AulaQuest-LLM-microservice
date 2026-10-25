@@ -58,6 +58,11 @@ public interface ModerationDecisionRepositoryPort {
    * @return la decisión vigente, si existe */
   Optional<ModerationDecision> findLatestByKey(String idempotencyKey);
 
+  /** Curso del mensaje decidido, del que sale la organización de sus eventos.
+   * @param messageId clave de idempotencia del mensaje
+   * @return el curso/cohorte guardado con la decisión vigente, si tiene */
+  Optional<String> findCourseIdByKey(String messageId);
+
   /** Busca una decisión por su {@code decision_id} público (el que viaja en la
    * respuesta y en los eventos), por ejemplo el de una reversión de chat.
    * @param decisionId id público de la decisión

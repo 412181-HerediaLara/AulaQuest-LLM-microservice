@@ -97,7 +97,7 @@ class PracticeAttemptClosedListenerTest {
     assertThat(attempt.getValue().challengeId()).isEqualTo(challengeId);
     assertThat(attempt.getValue().transcript()).hasSize(1);
     verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
-    verify(events, never()).enqueue(anyString(), anyString(), eq(REJECTED), any());
+    verify(events, never()).enqueueForCourse(anyString(), anyString(), eq(REJECTED), any(), any());
   }
 
   @Test
@@ -137,8 +137,8 @@ class PracticeAttemptClosedListenerTest {
 
     var payloads = ArgumentCaptor.forClass(Object.class);
     verify(events, times(5))
-        .enqueue(
-            eq(KafkaTopics.LLM_EVENTS), eq(attemptId.toString()), eq(REJECTED), payloads.capture());
+        .enqueueForCourse(
+            eq(KafkaTopics.LLM_EVENTS), eq(attemptId.toString()), eq(REJECTED), payloads.capture(), any());
     assertThat(payloads.getAllValues())
         .extracting(payload -> ((AttemptClosedRejected) payload).reasonCode())
         .containsExactly(
@@ -179,7 +179,7 @@ class PracticeAttemptClosedListenerTest {
 
     receive(attemptClosed("ATTEMPT_CLOSED", validPayload()));
 
-    verify(events, never()).enqueue(anyString(), anyString(), anyString(), any());
+    verify(events, never()).enqueueForCourse(anyString(), anyString(), anyString(), any(), any());
     verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
   }
 
@@ -203,7 +203,7 @@ class PracticeAttemptClosedListenerTest {
   private AttemptClosedRejected announced(AttemptClosedRejection code, String expectedKey) {
     var key = ArgumentCaptor.forClass(String.class);
     var payload = ArgumentCaptor.forClass(Object.class);
-    verify(events).enqueue(eq(KafkaTopics.LLM_EVENTS), key.capture(), eq(REJECTED), payload.capture());
+    verify(events).enqueueForCourse(eq(KafkaTopics.LLM_EVENTS), key.capture(), eq(REJECTED), payload.capture(), any());
     if (expectedKey != null) {
       assertThat(key.getValue()).isEqualTo(expectedKey);
     } else {
@@ -260,7 +260,7 @@ class PracticeAttemptClosedListenerTest {
     verify(consumed, never()).tryReserve(any(), anyString(), anyString(), anyString());
     verify(evaluation, never()).evaluate(any());
     verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
-    verify(events, never()).enqueue(anyString(), anyString(), anyString(), any());
+    verify(events, never()).enqueueForCourse(anyString(), anyString(), anyString(), any(), any());
   }
 
   @Test
@@ -268,7 +268,7 @@ class PracticeAttemptClosedListenerTest {
     receive(attemptClosed(REJECTED, "{\"reason_code\":\"INVALID_PAYLOAD\"}"));
 
     verify(consumed, never()).tryReserve(any(), anyString(), anyString(), anyString());
-    verify(events, never()).enqueue(anyString(), anyString(), anyString(), any());
+    verify(events, never()).enqueueForCourse(anyString(), anyString(), anyString(), any(), any());
     verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
   }
 
