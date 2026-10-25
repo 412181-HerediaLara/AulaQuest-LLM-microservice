@@ -38,6 +38,17 @@ class RagPortDefaultMethodsTest {
       }
 
       @Override
+      public List<DocumentChunk> searchTopKUpToUnit(
+          UUID courseCohortId,
+          List<UUID> documentIds,
+          float[] queryVector,
+          int topK,
+          boolean excludeInstructionSuspect,
+          int maxUnitOrder) {
+        throw new UnsupportedOperationException("sin alcance por unidad");
+      }
+
+      @Override
       public List<DocumentChunk> getChunks(UUID documentId) {
         calls.add("get");
         return List.of();

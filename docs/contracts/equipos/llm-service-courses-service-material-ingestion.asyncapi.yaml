@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service and Courses Service — Material Ingestion
-  version: 1.7.0
+  version: 1.8.0
   description: >
     Contrato de ingesta de material del curso entre courses-service (Tema 02, dueño del material)
     y llm-service (Tema 07, dueño del índice RAG).
@@ -66,6 +66,18 @@ info:
     y COURSE_MATERIAL_RETIRED se consumen de `courses.events`; MATERIAL_INDEXED y MATERIAL_INDEXING_FAILED
     se publican por el outbox en `llm.events`, con resultado terminal, clasificación de errores y key
     `material_id`.
+
+    UBICACIÓN DEL MATERIAL (v1.8.0, opcional). `course_section_id`, `unit_section_id` y `unit_order`
+    dicen en qué sección y en qué unidad de primer nivel está el material, y el orden de esa unidad.
+    llm-service los guarda por material para que el tutor use solo el material de la unidad del
+    desafío y de las anteriores. Sin ellos, el material es visible para cualquier unidad (como hasta
+    la 1.7.0). Un valor inválido (no uuid, o un orden negativo o no entero) se toma como ausente, no
+    rechaza el material.
+
+    Un evento con `course_section_id` (aunque sea `null`) trae la ubicación completa: llm-service
+    reemplaza los tres campos juntos, y la unidad o el orden que no vienen se borran. Así, mover un
+    material a la raíz del curso (sin sección, sin unidad) lo vuelve visible para todas las
+    unidades. Un evento sin `course_section_id` no cambia la ubicación guardada.
 defaultContentType: application/json
 servers:
   eventBus:
@@ -403,6 +415,25 @@ components:
                   description: >
                     Aceptado por compatibilidad. No se aplica al RAG: no participa de filtros ni de
                     la cita.
+                course_section_id:
+                  type: string
+                  format: uuid
+                  description: >
+                    Opcional (v1.8.0). Sección de Cursos donde está el material (unidad o sub-unidad).
+                    Se omite si el material cuelga directo de la cohorte. Cursos ya lo envía.
+                unit_section_id:
+                  type: string
+                  format: uuid
+                  description: >
+                    Opcional (v1.8.0). Sección de primer nivel (unidad) del material: la propia, o la
+                    sección padre si el material está en una sub-unidad. Se omite sin sección.
+                unit_order:
+                  type: integer
+                  minimum: 0
+                  description: >
+                    Opcional (v1.8.0). `order_index` de la sección de primer nivel (`unit_section_id`).
+                    Si se reordena una unidad o cambia el padre de una sección, Cursos republica el
+                    material afectado. Se omite sin sección.
                 language: { type: string, pattern: '^[a-z]{2}$', default: es, description: "ISO 639-1; por defecto es." }
                 ownership: { $ref: '#/components/schemas/Ownership' }
                 published_at: { type: string, format: date-time, pattern: 'Z$' }
@@ -484,6 +515,13 @@ components:
 
 # Historial de versiones
 
+# - **v1.8.0 (2026-10-25):** campos opcionales de ubicación del material en
+#   `COURSE_MATERIAL_PUBLISHED`: `course_section_id` (uuid, ya enviado por Tema 02), `unit_section_id`
+#   (uuid de la unidad de primer nivel) y `unit_order` (entero ≥ 0, `order_index` de esa unidad).
+#   llm-service los persiste por material y el tutor los usa para no mostrar material de unidades
+#   posteriores a la del desafío (HU 11990). Aditivo: sin ellos todo sigue como en la v1.7.0, y un
+#   valor inválido se ignora sin dead-letter. Sin cambios en canales, keys, envelope ni eventos
+#   de resultado. La adopción por Tema 02 se pide por issue.
 # - **v1.7.0 (2026-10-25):** se agrega `text/html` al enum de `media_type` para un `.html`/`.htm`
 #   subido como FILE, acordado con Tema 02 (issue #230). HTML no tiene firma binaria: su integridad la
 #   da `content_hash`. llm-service extrae el texto principal sin ejecutar scripts ni resolver recursos,

@@ -22,17 +22,17 @@ import org.testcontainers.utility.DockerImageName;
 class GatewayEconomicUpgradeIT {
   @ParameterizedTest
   @CsvSource({
-      "152,153;154;156;157;158;159;160;161;163;164;165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190",
-      "154,156;157;158;159;160;161;163;164;165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190",
-      "156,157;158;159;160;161;163;164;165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190",
-      "161,163;164;165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190",
-      "163,164;165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190",
-      "164,165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190",
-      "165,166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190",
+      "152,153;154;156;157;158;159;160;161;163;164;165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190;191",
+      "154,156;157;158;159;160;161;163;164;165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190;191",
+      "156,157;158;159;160;161;163;164;165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190;191",
+      "161,163;164;165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190;191",
+      "163,164;165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190;191",
+      "164,165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190;191",
+      "165,166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190;191",
       // Base que aplicó V175 (PR #265) antes de que V176/V177 existieran: prod en el server 2.
-      "175,176;177;178;179;180;181;182;183;184;185;186;187;188;189;190",
-      "181,182;183;184;185;186;187;188;189;190",
-      "183,184;185;186;187;188;189;190"})
+      "175,176;177;178;179;180;181;182;183;184;185;186;187;188;189;190;191",
+      "181,182;183;184;185;186;187;188;189;190;191",
+      "183,184;185;186;187;188;189;190;191"})
   void upgradeFromIntegratedBaselinesPreservesHistoryAndAddsProviderCostMode(String baselineVersion, String expectedVersions) {
     try (var database = new PostgreSQLContainer<>(DockerImageName.parse("pgvector/pgvector:pg16")
         .asCompatibleSubstituteFor("postgres"))) {
@@ -59,7 +59,7 @@ class GatewayEconomicUpgradeIT {
       assertEquals(expected, Arrays.stream(combined.info().pending()).map(info -> info.getVersion().toString()).toList());
       assertEquals(expected.size(), combined.migrate().migrationsExecuted);
       combined.validate();
-      assertEquals("190", combined.info().current().getVersion().toString());
+      assertEquals("191", combined.info().current().getVersion().toString());
       assertEquals(2, jdbc.queryForObject("select count(*) from information_schema.columns where table_schema = 'llm'"
           + " and table_name = 'rag_chunks' and column_name in ('reindex_claim_token','reindex_claim_until')", Integer.class));
       assertEquals(expected, jdbc.queryForList("select version from llm.flyway_schema_history"
@@ -163,7 +163,7 @@ class GatewayEconomicUpgradeIT {
       // V188 (corte temporal de la key personal) y V189 (claims y trazabilidad de Moderación).
       List<String> expectedVersions = List.of("146", "147", "148", "149", "150", "151", "152", "153", "154",
           "156", "157", "158", "159", "160", "161", "163", "164", "165", "166", "167", "169", "170", "171", "172",
-          "175", "176", "177", "178", "179", "180", "181", "182", "183", "184", "185", "186", "187", "188", "189", "190");
+          "175", "176", "177", "178", "179", "180", "181", "182", "183", "184", "185", "186", "187", "188", "189", "190", "191");
       assertEquals(expectedVersions, Arrays.stream(combined.info().pending()).map(info -> info.getVersion().toString()).toList());
       assertEquals(expectedVersions.size(), combined.migrate().migrationsExecuted);
       combined.validate();
