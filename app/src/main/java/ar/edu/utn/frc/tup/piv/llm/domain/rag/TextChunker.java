@@ -159,7 +159,10 @@ public final class TextChunker {
       if (end < textLength) {
         int naturalBoundary = findNaturalBoundary(text, start, end);
         if (naturalBoundary > start + (targetSize / 2)) {
-          end = naturalBoundary;
+          // El límite natural no puede estirar el fragmento más allá de la
+          // ventana pedida: un separador que empieza justo en `end` devuelve
+          // end+1/end+2 y rompería el tope de `size`.
+          end = Math.min(naturalBoundary, end);
         }
       }
 
