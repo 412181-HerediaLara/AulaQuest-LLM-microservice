@@ -263,4 +263,28 @@ class RagVisualIndexerTest {
 
     assertThat(indexer.budgetExhausted(Long.MAX_VALUE)).isFalse();
   }
+
+  @Test
+  void anExhaustedBudgetIsReportedAsExpiredAndNeverAsUnlimited() {
+    RagVisualIndexer indexer = indexer(mock(OcrPort.class), 200, Duration.ofMillis(50));
+
+    // El OCR empezó hace 10 s: el presupuesto restante ya se agotó. Se informa
+    // ZERO (agotado) y nunca se omite el plazo: OcrBudget lee "sin tope" como
+    // otro estado distinto.
+    var agotado =
+        indexer.remainingOcrBudget(System.nanoTime() - Duration.ofSeconds(10).toNanos());
+    assertThat(agotado).isPresent();
+    assertThat(agotado.get()).isZero();
+
+    // Sin tope configurado el estado es "vacío", no ZERO.
+    var sinTope =
+        indexer(mock(OcrPort.class), 200, Duration.ZERO)
+            .remainingOcrBudget(System.nanoTime() - Duration.ofSeconds(10).toNanos());
+    assertThat(sinTope).isEmpty();
+
+    // Con presupuesto vivo, el plazo que queda es positivo.
+    var vivo = indexer.remainingOcrBudget(System.nanoTime());
+    assertThat(vivo).isPresent();
+    assertThat(vivo.get()).isPositive();
+  }
 }

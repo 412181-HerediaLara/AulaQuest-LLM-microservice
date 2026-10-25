@@ -237,6 +237,37 @@ class GitHubRepositoryExtractionAdapterTest {
         .contains("docs/02-roto.pdf:UNREADABLE_FILE");
   }
 
+  @Test
+  void aBinaryRejectedWithInvalidSourceDoesNotAbortTheSnapshot() throws IOException {
+    // El extractor de producción no lanza IOException ante un PDF cifrado o de
+    // tipo no permitido: lanza InvalidDocumentSourceException.
+    DocumentExtractionPort unreadable = mock(DocumentExtractionPort.class);
+    when(unreadable.extractTextWithPages(any()))
+        .thenThrow(new ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidDocumentSourceException(
+            "documento cifrado"));
+    RepositoryProperties properties = new RepositoryProperties();
+    properties.setApiBaseUrl(wireMock.baseUrl());
+    GitHubRepositoryExtractionAdapter withUnreadable = new GitHubRepositoryExtractionAdapter(
+        properties, new MarkdownExtractionAdapter(), unreadable, new ObjectMapper());
+    stubTree("""
+        {"sha":"%s","truncated":false,"tree":[
+          {"type":"blob","path":"docs/01-intro.md","sha":"b1","size":100},
+          {"type":"blob","path":"docs/02-roto.pdf","sha":"b2","size":100}
+        ]}
+        """.formatted(SHA));
+    stubContent("docs/01-intro.md", "# Intro\n\nTexto legible.");
+    stubContent("docs/02-roto.pdf", "%PDF-1.7 roto");
+
+    RepositorySnapshot snapshot = withUnreadable.extract(
+        "https://github.com/utn-frc/apuntes", "main", "", RepositoryLimits.DEFAULTS);
+
+    assertThat(snapshot.pages()).extracting(page -> page.sourcePath())
+        .containsOnly("docs/01-intro.md");
+    assertThat(snapshot.files())
+        .extracting(file -> file.path() + ":" + file.exclusionReason())
+        .contains("docs/02-roto.pdf:UNREADABLE_FILE");
+  }
+
   private static void stubRepo() {
     wireMock.stubFor(get(urlPathEqualTo("/repos/utn-frc/apuntes"))
         .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
