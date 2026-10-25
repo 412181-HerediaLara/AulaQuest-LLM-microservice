@@ -40,7 +40,7 @@ public class RagMaterialRetirementService {
     this.versions = versionsParam;
   }
 
-  /** Registra la versión recibida sin inferir orden entre eventos de igual versión.
+  /**
    * @param cohort cohorte propietaria
    * @param material material retirado
    * @param version versión declarada por Cursos

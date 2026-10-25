@@ -42,12 +42,8 @@ public class RagQueryGuardrail {
   /** Detecta jailbreak/prompt injection; delegado, sin duplicar keywords. */
   private final InputGuard inputGuard;
   /** Generación local de caché; un retiro invalida también las respuestas en vuelo. */
-  private final java.util.concurrent.atomic.AtomicLong cacheGeneration = new java.util.concurrent.atomic.AtomicLong();
+  private final java.util.concurrent.atomic.AtomicLong cacheEpoch = new java.util.concurrent.atomic.AtomicLong();
 
-  /** @return generación para separar respuestas anteriores a una invalidación */
-  public long cacheGeneration() {
-    return cacheGeneration.get();
-  }
 
 
   /** Palabras consideradas profanidad, en español e inglés, ya en minúscula. */
@@ -124,6 +120,13 @@ public class RagQueryGuardrail {
   /** Detecta un mismo carácter repetido 6 o más veces seguidas (spam/sin
    * sentido). */
   private static final Pattern REPETITIVE_CHARS_PATTERN = Pattern.compile("(.)\\1{5,}");
+
+
+  /** @return generación para separar respuestas anteriores a una invalidación */
+  public long cacheGeneration() {
+    return cacheEpoch.get();
+  }
+
 
   /** Crea los guardarraíles con caché, cooldown y detector predeterminados. */
   public RagQueryGuardrail() {
@@ -263,7 +266,7 @@ public class RagQueryGuardrail {
     if (courseCohortId == null) {
       return;
     }
-    cacheGeneration.incrementAndGet();
+    cacheEpoch.incrementAndGet();
     String prefix = courseCohortId + "|";
     synchronized (queryCache) {
       queryCache.keySet().removeIf(key -> key.startsWith(prefix));

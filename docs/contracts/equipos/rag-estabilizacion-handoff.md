@@ -7,10 +7,10 @@ configuración o despliegues de consumidores. La verificación desplegada queda 
 
 | Consumidor | Contrato actual | Comportamiento preservado | Evidencia | Cambios externos |
 |---|---|---|---|---|
-| Courses | courses.events / llm.events, envelope v1 | FILE/LINK/VIDEO/REPOSITORY y resultados de ingesta | Fixtures y tests de listener/resultados: pendientes de corrida final | NINGUNO |
-| Tutor | Puertos internos y /tutor/interactions | Retrieval, abstención y fallbacks | Suite Tutor/RAG: pendiente del gate | NINGUNO |
+| Courses | courses.events / llm.events, envelope v1 | FILE/LINK/VIDEO/REPOSITORY y resultados de ingesta | Fixtures de DTO, listener y resultados ejecutados; cierre del gate en reporte | NINGUNO |
+| Tutor | Puertos internos y /tutor/interactions | Retrieval, abstención y fallbacks | Suite Tutor/RAG ejecutada; cierre del gate en reporte | NINGUNO |
 | Chat/Comunidad/Agente | AGENT_MENTION_RESOLVED y citas | Evento, texto y formato de citas | Suite interna; E2E externa pendiente | NINGUNO |
-| API Gateway | Rutas /api/llm existentes | Métodos, identidad, scopes y delegación | Tests de autorización: pendientes del gate | NINGUNO |
+| API Gateway | Rutas /api/llm existentes | Métodos, identidad, scopes y delegación | Tests de autorización ejecutados; E2E Gateway pendiente | NINGUNO |
 | Back Office | APIs administrativas existentes | Gestión y lectura de estado | Inspección estática; E2E pendiente | NINGUNO |
 | Frontend de Cursos/laboratorios | DTO públicos actuales | Estados y errores existentes | No certificar navegador desplegado; E2E pendiente | NINGUNO |
 

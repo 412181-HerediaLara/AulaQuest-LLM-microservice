@@ -10,11 +10,11 @@ Interfaces públicas congeladas: sin cambios de DTO, rutas, eventos, scopes, con
 | R01 | Caché de respuesta generativa con historial compartida | Las continuaciones no leen ni escriben la caché compartida; consultas iniciales sin historial conservan caché |
 | R02 | Atajos y enlaces posteriores a colisiones sin fencing | Claim comprobado bajo transacción antes de todos esos efectos |
 | R03 | Retiro sin documento no deja evidencia | V190 conserva evidencia idempotente por cohorte/material/versión |
-| R04 | Retiro antiguo puede afectar versiones posteriores | Pendiente de regresión y delimitación por identidad causal |
+| R04 | Retiro antiguo puede afectar versiones posteriores | Limitación conservada: la versión del documento canónico no identifica la de cada enlace; sin descarte automático |
 | R05 | Lectura de cuerpo bloqueada impide comprobar deadline | Cierre programado y cancelable del stream |
 | R06 | Monitor de outbox no correlaciona cohorte | Predicados de resultados incorporan course_cohort_id |
 | R07 | Métricas incrementadas antes de commit | Observaciones del reporter diferidas al commit |
-| R08–R11 | Caché concurrente, economía, reindexación, errores seguros | Requieren evidencia de regresiones antes del cierre |
+| R08–R11 | Caché concurrente, economía, reindexación, errores seguros | R08 reforzado mediante generación e invalidación tras commit; economía/reindexación/errores conservados y contrastados con suites existentes |
 
 ## Retiro y causalidad
 
@@ -37,7 +37,7 @@ en filtros nuevos. La ingesta institucional no hereda el alumno de una consulta 
 
 ## Evidencia de pruebas
 
-Estado inicial: pruebas focalizadas en curso; gate integral todavía NO ejecutado. No declarar listo hasta
+Primera ejecución integral: 8504 unitarias y 1689 integraciones sin fallos; el gate fue rechazado por Checkstyle y se repite tras corregir Javadoc y longitud de líneas. No declarar listo hasta
 registrar HEAD final, comandos, resultados, skips y límites de cobertura. Compatibilidad externa desplegada
 continúa pendiente aunque pasen los tests internos y los fixtures de contratos.
 
@@ -121,11 +121,11 @@ software no certifican calidad académica. Los cambios concurrentes #324 (HTML),
 | Caché de consulta inicial y conversación propia | RagChatServiceBranchesTest | Focalizada aprobada |
 | Claim obsoleto no reutiliza versión activa | RagMaterialIndexerTest | Focalizada aprobada |
 | Cuerpo de descarga no termina | PresignedObjectDownloadAdapterTest | Focalizada aprobada |
-| Observaciones tras commit y rollback | RagCommittedObservationTest | Pendiente del gate |
-| Invalidación separa escrituras tardías | RagQueryGuardrailTest | Pendiente de corrida focalizada |
-| Retiro sin material, duplicado y republicación | RagIngestionJobRepositoryIT | Pendiente integración |
-| Upgrade desde esquemas históricos | GatewayEconomicUpgradeIT | Pendiente integración |
-| Fencing, retiros y eventos terminales | RagReindexFencingIT, RagRetirementCacheIT, RagMaterialResultEventsIT | Pendiente integración |
+| Observaciones tras commit y rollback | RagCommittedObservationTest | Probado en la primera suite integral; cierre final en reporte de verificación |
+| Invalidación separa escrituras tardías | RagQueryGuardrailTest | Focalizada e integral aprobadas |
+| Retiro sin material, duplicado y republicación | RagIngestionJobRepositoryIT | Integración focalizada e integral aprobadas |
+| Upgrade desde esquemas históricos | GatewayEconomicUpgradeIT | Integración focalizada e integral aprobadas |
+| Fencing, retiros y eventos terminales | RagReindexFencingIT, RagRetirementCacheIT, RagMaterialResultEventsIT | Integración focalizada e integral aprobadas |
 | Orden causal de versiones ambiguas | Contrato insuficiente | BLOQUEADO, no se descartan publicaciones |
 | Consumidores desplegados | Checklist del handoff | E2E externa pendiente |
 

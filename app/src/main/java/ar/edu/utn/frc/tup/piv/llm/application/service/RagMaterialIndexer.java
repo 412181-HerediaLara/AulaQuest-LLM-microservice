@@ -29,7 +29,6 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -59,6 +58,8 @@ public class RagMaterialIndexer {
   private final MaterialIndexPort materialIndex;
   /** Repositorio de documentos RAG. */
   private final RagMaterialDocumentPort documents;
+  /** Reutilización protegida de material ya indexado. */
+  private final RagMaterialReuse reuse;
   /** Clasifica y persiste las páginas del material (HU #3989). */
   private final PageClassificationService pageClassification;
   /** Evalúa y persiste la calidad de la ingesta (HU #3989). */
@@ -139,6 +140,7 @@ public class RagMaterialIndexer {
       @Value("${llm.rag.embedding-timeout-ms:8000}") long embeddingTimeoutMs) {
     this.materialIndex = stores.materialIndex();
     this.documents = stores.documents();
+    this.reuse = new RagMaterialReuse(stores.documents(), stores.ingestionJobs());
     this.ingestionJobs = stores.ingestionJobs();
     this.pageClassification = stores.writers().pageClassification();
     this.quality = stores.writers().quality();
@@ -178,25 +180,7 @@ public class RagMaterialIndexer {
     // aplican al RAG: no participan de filtros ni de la cita.
     MaterialMetadata metadata = new MaterialMetadata(fileName, null, null);
     String contentHash = contentHash(bytes, pages);
-    Indexed reused = transactionTemplate.execute(status -> {
-      if (!ingestionJobs.lockClaim(job)) {
-        throw new MaterialRemovedException(contentId);
-      }
-      documents.lockContent(courseCohortId, contentHash);
-      Optional<Integer> activeVersion = documents.activeVersion(courseCohortId, contentId);
-      if (activeVersion.filter(indexed -> indexed >= version).isPresent()) {
-        RagDocument active = documents.findActiveByContent(courseCohortId, contentId).get(0);
-        documents.linkMaterial(courseCohortId, contentId, active.id(), true, metadata);
-        return new Indexed(active, active.version());
-      }
-      Optional<RagDocument> existing = contentHash == null ? Optional.empty()
-          : documents.findNotRetiredByCourseAndHash(courseCohortId, contentHash);
-      if (existing.isPresent()) {
-        documents.switchActiveDocument(courseCohortId, contentId, existing.get().id(), metadata);
-        return new Indexed(existing.get(), version);
-      }
-      return null;
-    });
+    Indexed reused = transactionTemplate.execute(status -> reuse.find(job, contentHash, metadata));
     if (reused != null) {
       return reused;
     }

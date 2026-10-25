@@ -127,7 +127,8 @@ public class RagIngestionFailureReporter {
       return;
     }
     RagMaterialMetricContext context = RagMaterialMetricContext.from(job).orElse(null);
-    RagCommittedObservation.record(() -> metrics.recordIngestionFailure(context, job.sourceType().name(), RagFailureReason.fromDetails(details)));
+    RagCommittedObservation.record(() -> metrics.recordIngestionFailure(
+        context, job.sourceType().name(), RagFailureReason.fromDetails(details)));
     RagCommittedObservation.record(() -> metrics.recordJobStateTransition(context, RagJobState.DEAD_LETTER));
     publish(job, details);
   }
@@ -189,7 +190,8 @@ public class RagIngestionFailureReporter {
       return;
     }
     RagMaterialMetricContext context = RagMaterialMetricContext.from(job).orElse(null);
-    RagCommittedObservation.record(() -> metrics.recordIngestionFailure(context, job.sourceType().name(), RagFailureReason.fromDetails(details)));
+    RagCommittedObservation.record(() -> metrics.recordIngestionFailure(
+        context, job.sourceType().name(), RagFailureReason.fromDetails(details)));
     RagCommittedObservation.record(() -> metrics.recordJobStateTransition(context, RagJobState.FAILED));
     publish(job, details);
   }
@@ -210,7 +212,8 @@ public class RagIngestionFailureReporter {
     }
     for (RagIngestionJob job : recovered.discarded()) {
       RagMaterialMetricContext context = RagMaterialMetricContext.from(job).orElse(null);
-      RagCommittedObservation.record(() -> metrics.recordIngestionFailure(context, job.sourceType().name(), RagFailureReason.fromDetails(details)));
+      RagCommittedObservation.record(() -> metrics.recordIngestionFailure(
+        context, job.sourceType().name(), RagFailureReason.fromDetails(details)));
       RagCommittedObservation.record(() -> metrics.recordJobStateTransition(context, RagJobState.DEAD_LETTER));
       publish(job, details);
     }

@@ -536,12 +536,10 @@ public class RagIngestionJobRepository
    */
   private record ResultTotals(long results, long failures) { }
 
-  /** Descarta los trabajos abiertos de un material dado de baja (también
-   * los RUNNING: {@link #isRunning(UUID)} aborta su indexación).
-   * Incluye DEFERRED_NO_AI: un material retirado no debe reanudarse.
-   * @param courseCohortId cohorte propietaria
-   * @param contentId material retirado
-   * @return cantidad de trabajos descartados */
+  /** Conserva evidencia de retiro sin requerir un documento o job previo.
+   * @param cohort cohorte propietaria
+   * @param material identificador del material
+   * @param version versión declarada por el productor */
   @Override
   public void recordRetirement(UUID cohort, String material, int version) {
     jdbc.update("insert into llm.rag_material_retirements(course_cohort_id, content_id, version)"
@@ -549,6 +547,12 @@ public class RagIngestionJobRepository
         cohort, material, version);
   }
 
+  /** Descarta los trabajos abiertos de un material dado de baja (también
+   * los RUNNING: {@link #isRunning(UUID)} aborta su indexación).
+   * Incluye DEFERRED_NO_AI: un material retirado no debe reanudarse.
+   * @param courseCohortId cohorte propietaria
+   * @param contentId material retirado
+   * @return cantidad de trabajos descartados */
   @Override
   public int cancelOpenFor(UUID courseCohortId, String contentId) {
     return jdbc.update(
