@@ -119,6 +119,17 @@ class CoursePendingEvaluationCountIT extends AbstractIntegrationIT {
     mvc.perform(asTeacher(count(course), course)).andExpect(status().isUnauthorized());
   }
 
+  /** T11: el conteo es solo de servicio a servicio. El docente ve sus pendientes en
+   * {@code GET /pending-evaluations}; el panel no consulta este conteo. */
+  @Test
+  void aHumanTeacherOfTheCourseIsA401BecauseTheCountIsServiceOnly() throws Exception {
+    deferred(course, "DEFERRED", OffsetDateTime.now(ZoneOffset.UTC));
+
+    mvc.perform(asHumanTeacher(count(course), course)).andExpect(status().isUnauthorized());
+    mvc.perform(asHumanTeacher(get("/api/llm/courses/{c}/pending-evaluations", course), course))
+        .andExpect(status().isOk());
+  }
+
   private int pending(UUID courseId) throws Exception {
     return body(mvc.perform(asCourses(count(courseId))).andExpect(status().isOk()))
         .get("pending_count")

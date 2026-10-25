@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -15,8 +16,11 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIndexer;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingConfigurationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidEmbeddingException;
@@ -26,8 +30,11 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlDocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlExtractionException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlNestingTooDeepException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidDocumentSourceException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MarkdownExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialStagingPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DownloadedObject;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadException;
@@ -84,11 +91,14 @@ class RagIngestionJobWorkerTest {
   private ObjectDownloadPort objectDownload;
   private VideoTranscriptPort videoTranscript;
   private DocumentExtractionPort documentExtraction;
+  private MarkdownExtractionPort markdownExtraction;
+  private HtmlDocumentExtractionPort htmlExtraction;
   private RepositoryExtractionPort repositoryExtraction;
   private final DiagramDetectionPort diagramDetection = mock(DiagramDetectionPort.class);
   private final OcrPort ocr = mock(OcrPort.class);
   private final MaterialStagingPort staging = mock(MaterialStagingPort.class);
   private RagIngestionFailureReporter failures;
+  private RagMetrics metrics;
   private Clock clock;
   private RagIngestionJobWorker worker;
 
@@ -102,9 +112,12 @@ class RagIngestionJobWorkerTest {
     objectDownload = mock(ObjectDownloadPort.class);
     videoTranscript = mock(VideoTranscriptPort.class);
     documentExtraction = mock(DocumentExtractionPort.class);
+    markdownExtraction = mock(MarkdownExtractionPort.class);
+    htmlExtraction = mock(HtmlDocumentExtractionPort.class);
     repositoryExtraction = mock(RepositoryExtractionPort.class);
     failures = mock(RagIngestionFailureReporter.class);
-    org.mockito.Mockito.doAnswer(call -> {
+    metrics = new RagMetrics();
+    doAnswer(call -> {
       RagIngestionJob claimed = call.getArgument(0);
       if (jobs.isCurrentClaim(claimed)) {
         call.<Runnable>getArgument(1).run();
@@ -123,23 +136,67 @@ class RagIngestionJobWorkerTest {
 
   private RagIngestionJobWorker newWorker(boolean videoEnabled, List<Duration> backoff) {
     return new RagIngestionJobWorker(
-        new RagIngestionJobWorker.Dependencies(
-            jobs,
-            ingestion,
-            new RagIngestionJobWorker.Extractors(
-                urlExtraction,
-                new RagIngestionJobWorker.Extractors.Downloads(
-                    courseContent, objectDownload, staging),
-                videoTranscript,
-                new RagIngestionJobWorker.Extractors.Documents(
-                    documentExtraction, diagramDetection, ocr),
-                repositoryExtraction),
-            failures,
-            new RagMetrics()),
-        new RagIngestionJobWorker.Options(
-            videoEnabled, 25L * 1024 * 1024, clock, backoff, Duration.ofSeconds(30)),
+        dependencies(),
+        options(videoEnabled, backoff),
         Duration.ofMinutes(15),
         4);
+  }
+
+  /** @return el worker con la guarda de IA inyectada, para probar el diferimiento */
+  private RagIngestionJobWorker newWorkerWithGuard(CourseAiGuard guard) {
+    return new RagIngestionJobWorker(
+        dependencies(),
+        options(true, BACKOFF),
+        guard,
+        Duration.ofMinutes(15),
+        4);
+  }
+
+  /** @return un worker sin extractor HTML, como el constructor de compatibilidad */
+  private RagIngestionJobWorker newWorkerWithoutHtml() {
+    return new RagIngestionJobWorker(
+        dependenciesWithoutHtml(),
+        options(true, BACKOFF),
+        Duration.ofMinutes(15),
+        4);
+  }
+
+  private RagIngestionJobWorker.Dependencies dependencies() {
+    return new RagIngestionJobWorker.Dependencies(
+        jobs,
+        ingestion,
+        new RagIngestionJobWorker.Extractors(
+            urlExtraction,
+            new RagIngestionJobWorker.Extractors.Downloads(
+                courseContent, objectDownload, staging),
+            videoTranscript,
+            new RagIngestionJobWorker.Extractors.Documents(
+                documentExtraction, diagramDetection, ocr, markdownExtraction,
+                htmlExtraction),
+            repositoryExtraction),
+        failures,
+        metrics);
+  }
+
+  private RagIngestionJobWorker.Dependencies dependenciesWithoutHtml() {
+    return new RagIngestionJobWorker.Dependencies(
+        jobs,
+        ingestion,
+        new RagIngestionJobWorker.Extractors(
+            urlExtraction,
+            new RagIngestionJobWorker.Extractors.Downloads(
+                courseContent, objectDownload, staging),
+            videoTranscript,
+            new RagIngestionJobWorker.Extractors.Documents(
+                documentExtraction, diagramDetection, ocr),
+            repositoryExtraction),
+        failures,
+        metrics);
+  }
+
+  private RagIngestionJobWorker.Options options(boolean videoEnabled, List<Duration> backoff) {
+    return new RagIngestionJobWorker.Options(
+        videoEnabled, 25L * 1024 * 1024, clock, backoff, Duration.ofSeconds(30));
   }
 
   @Test
@@ -267,6 +324,59 @@ class RagIngestionJobWorkerTest {
   }
 
   @Test
+  void aJobWithoutCorrelationIndexesWithoutTouchingTheMdc() {
+    RagIngestionJob job =
+        new RagIngestionJob(
+            new RagIngestionJob.Identity(UUID.randomUUID(), cohort),
+            new RagIngestionJob.Source(
+                "c1", SourceType.LINK, "https://x", null, 1,
+                new RagIngestionJob.Correlation(null, null)),
+            new RagIngestionJob.Progress(RagJobState.RUNNING, 0, null, null));
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x")).thenReturn("texto");
+    when(ingestion.ingestText(any(), anyList(), any()))
+        .thenReturn(new RagMaterialIndexer.Indexed(document(), 1));
+
+    worker.processNext();
+
+    verify(failures).completeAndReport(eq(job), any(), eq(1));
+  }
+
+  @Test
+  void aShadowIndexedVersionRaisesTheUnactivatedAlert() {
+    metrics = mock(RagMetrics.class);
+    worker = newWorker(true);
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x")).thenReturn("texto");
+    RagDocument inactive =
+        new RagDocument(
+            new RagDocument.Identity(UUID.randomUUID(), cohort, OffsetDateTime.now()),
+            new RagDocument.Metadata("f", 1, 1, 1, "p"),
+            new RagDocument.Lifecycle(false));
+    when(ingestion.ingestText(any(), anyList(), any()))
+        .thenReturn(new RagMaterialIndexer.Indexed(inactive, 1));
+
+    worker.processNext();
+
+    verify(metrics).recordUnactivatedIndexAlert();
+  }
+
+  @Test
+  void aVideoWithoutTranscriptUrlFallsBackToTheCaptionsProvider() {
+    RagIngestionJob job = job(SourceType.VIDEO, "https://youtu.be/x", "  ", 1);
+    onlyOneJob(job);
+    when(videoTranscript.extractTranscript("https://youtu.be/x", null)).thenReturn("minuta");
+    when(ingestion.ingestText(any(), anyList(), any()))
+        .thenReturn(new RagMaterialIndexer.Indexed(document(), 1));
+
+    worker.processNext();
+
+    verify(videoTranscript).extractTranscript("https://youtu.be/x", null);
+    verify(courseContent, never()).downloadTranscript(any(), any(), any());
+  }
+
+  @Test
   void aJobClosedWhileIndexingRecordsNoSuccess() {
     // Retirado mientras se indexaba: el reporter no cierra el trabajo ni publica.
     RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
@@ -279,6 +389,30 @@ class RagIngestionJobWorkerTest {
 
     verify(failures, never()).discardAndReport(any(), anyInt(), any(), any());
     verify(failures, never()).reportFailed(any(), anyInt(), any(), any());
+  }
+
+  @Test
+  void aCourseThatLosesAiMidJobIsDeferredInsteadOfDiscarded() {
+    // S05/S06: la cohorte cambió de modo mientras se indexaba. Es configuración,
+    // no un fallo del material: se difiere como un material recibido sin IA.
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    CourseAiGuard guard = mock(CourseAiGuard.class);
+    when(guard.allowsRag(cohort)).thenReturn(true);
+    worker = newWorkerWithGuard(guard);
+    when(urlExtraction.extractMainText("https://x")).thenReturn("texto");
+    when(ingestion.ingestText(any(), anyList(), any()))
+        .thenThrow(new CourseAiDisabledException(cohort, AiCallDomain.RAG));
+    when(failures.deferAndReport(job)).thenReturn(true);
+
+    worker.processNext();
+
+    verify(failures).deferAndReport(job);
+    verify(failures, never()).discardAndReport(any(), anyInt(), any(), any());
+    verify(failures, never()).reportFailed(any(), anyInt(), any(), any());
+    verify(jobs, never()).requeue(any(), anyInt(), any(), any());
+    // La copia del staging se conserva: el trabajo se reanuda.
+    verify(staging, never()).delete(any());
   }
 
   @Test
@@ -595,6 +729,93 @@ class RagIngestionJobWorkerTest {
 
     verify(ingestion).ingestText(csv, pages, bytes);
     verify(failures).completeAndReport(any(), any(), anyInt());
+  }
+
+  @Test
+  void processesAnHtmlFileEndToEnd() {
+    RagIngestionJob html = fileJob("https://storage/obj?sig=1", "text/html", "unidad.html");
+    onlyOneJob(html);
+    byte[] bytes = "<html><body><h2>Microservicios</h2><p>Texto.</p></body></html>"
+        .getBytes(StandardCharsets.UTF_8);
+    when(objectDownload.download("https://storage/obj?sig=1", "tp", "req")).thenReturn(stored(bytes));
+    List<ExtractedPage> pages = List.of(new ExtractedPage(1, "Microservicios\n\nTexto."));
+    when(htmlExtraction.extract(bytes)).thenReturn(pages);
+    when(ingestion.ingestText(any(), anyList(), any()))
+        .thenReturn(new RagMaterialIndexer.Indexed(document(), 1));
+
+    worker.processNext();
+
+    verify(htmlExtraction).extract(bytes);
+    verify(ingestion).ingestText(html, pages, bytes);
+    verify(failures).completeAndReport(any(), any(), anyInt());
+    verifyNoInteractions(documentExtraction, diagramDetection, ocr);
+  }
+
+  @Test
+  void htmlWithoutTextIsAPermanentQualityFailureWithoutRetries() {
+    RagIngestionJob html = fileJob("https://storage/obj?sig=1", "text/html", "vacio.html");
+    onlyOneJob(html);
+    byte[] bytes = "<html><body><script>alert('x')</script></body></html>"
+        .getBytes(StandardCharsets.UTF_8);
+    when(objectDownload.download("https://storage/obj?sig=1", "tp", "req")).thenReturn(stored(bytes));
+    when(htmlExtraction.extract(bytes)).thenReturn(List.of());
+
+    worker.processNext();
+
+    verify(ingestion, never()).ingestText(any(), anyList(), any());
+    verify(jobs, never()).requeue(any(), anyInt(), any(), any());
+    verify(failures)
+        .discardAndReport(eq(html), eq(1), any(), eq(RagIngestionJobWorker.QUALITY_CHECK_FAILED));
+    verify(failures, never()).requeueOwned(any(), anyInt(), any(), any());
+  }
+
+  @Test
+  void htmlNestedTooDeepIsAPermanentQualityFailureWithoutRetries() {
+    RagIngestionJob html = fileJob("https://storage/obj?sig=1", "text/html", "hondo.html");
+    onlyOneJob(html);
+    byte[] bytes = "<html><body><span><p>x</p></span></body></html>"
+        .getBytes(StandardCharsets.UTF_8);
+    when(objectDownload.download("https://storage/obj?sig=1", "tp", "req")).thenReturn(stored(bytes));
+    when(htmlExtraction.extract(bytes)).thenThrow(new HtmlNestingTooDeepException(256));
+
+    worker.processNext();
+
+    verify(ingestion, never()).ingestText(any(), anyList(), any());
+    verify(jobs, never()).requeue(any(), anyInt(), any(), any());
+    verify(failures)
+        .discardAndReport(eq(html), eq(1), any(), eq(RagIngestionJobWorker.QUALITY_CHECK_FAILED));
+  }
+
+  @Test
+  void anHtmlJobWithoutAConfiguredExtractorIsReportedAsInvalidFile() {
+    RagIngestionJob html = fileJob("https://storage/obj?sig=1", "text/html", "unidad.html");
+    onlyOneJob(html);
+    byte[] bytes = "<html><body><p>texto</p></body></html>".getBytes(StandardCharsets.UTF_8);
+    when(objectDownload.download("https://storage/obj?sig=1", "tp", "req")).thenReturn(stored(bytes));
+
+    newWorkerWithoutHtml().processNext();
+
+    verify(ingestion, never()).ingestText(any(), anyList(), any());
+    verify(failures)
+        .discardAndReport(eq(html), eq(1), any(), eq("INVALID_FILE"));
+  }
+
+  @Test
+  void aMarkdownFileStillUsesTheMarkdownExtractor() {
+    RagIngestionJob markdown = fileJob("https://storage/obj?sig=1", "text/markdown", "guia.md");
+    onlyOneJob(markdown);
+    byte[] bytes = "# Guía\n\nTexto.".getBytes(StandardCharsets.UTF_8);
+    when(objectDownload.download("https://storage/obj?sig=1", "tp", "req")).thenReturn(stored(bytes));
+    List<ExtractedPage> pages = List.of(new ExtractedPage(1, "Guía\n\nTexto."));
+    when(markdownExtraction.extract("# Guía\n\nTexto.", null, null)).thenReturn(pages);
+    when(ingestion.ingestText(any(), anyList(), any()))
+        .thenReturn(new RagMaterialIndexer.Indexed(document(), 1));
+
+    worker.processNext();
+
+    verify(markdownExtraction).extract("# Guía\n\nTexto.", null, null);
+    verify(ingestion).ingestText(markdown, pages, bytes);
+    verifyNoInteractions(htmlExtraction, documentExtraction, diagramDetection, ocr);
   }
 
   @Test

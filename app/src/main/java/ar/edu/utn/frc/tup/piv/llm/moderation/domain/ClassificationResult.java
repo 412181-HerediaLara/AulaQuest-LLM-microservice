@@ -1,7 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.domain;
 
 /** Resultado común de un clasificador (EP-08): cada adapter traduce la salida
- * de su proveedor a este formato. El score se acota a 0.0..1.0.
+ * de su proveedor a este formato. El score debe pertenecer a 0.0..1.0.
  * @param score score del proveedor, entre 0 y 1
  * @param flagged si el proveedor marcó el candidato
  * @param category categoría o código de riesgo del proveedor
@@ -9,9 +9,11 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.domain;
 public record ClassificationResult(
     double score, boolean flagged, String category, String provider) {
 
-  /** Acota el score y normaliza nulos. */
+  /** Valida el score y normaliza nulos. */
   public ClassificationResult {
-    score = Math.max(0.0, Math.min(1.0, score));
+    if (!Double.isFinite(score) || score < 0.0 || score > 1.0) {
+      throw new IllegalArgumentException("score must be finite and between zero and one");
+    }
     if (category == null) {
       category = ModerationReasonCode.CLEAN;
     }

@@ -86,7 +86,7 @@ public class ModerationRemoderationExpiryWorker {
               status -> {
                 boolean expired = queue.expire(messageId, ttl);
                 if (expired) {
-                  expiredNotifier.notifyExpired(messageId);
+                  expiredNotifier.notifyExpired(messageId, "TTL_EXPIRED");
                 }
                 return expired;
               }));

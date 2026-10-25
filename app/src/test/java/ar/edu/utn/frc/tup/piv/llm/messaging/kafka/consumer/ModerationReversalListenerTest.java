@@ -89,7 +89,7 @@ class ModerationReversalListenerTest {
             eq(KafkaTopics.CHAT_EVENTS),
             eq(ModerationReversalListener.REVERSED),
             eq(ModerationReversalListener.CONSUMER_GROUP));
-    verify(reversals).record(decisionId);
+    verify(reversals).record(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.eq(decisionId));
     verifyNoInteractions(deadLetterPublisher);
   }
 

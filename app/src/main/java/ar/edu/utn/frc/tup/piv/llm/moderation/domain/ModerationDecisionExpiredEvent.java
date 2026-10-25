@@ -7,9 +7,19 @@ import java.util.UUID;
  * Chat lo manda a revisión manual del docente. Nunca lleva texto.
  * @param messageId clave de idempotencia del mensaje
  * @param decisionId id de la decisión PENDING que quedó sin resolver
- * @param expiredAt momento del vencimiento (ahora si falta) */
+ * @param expiredAt momento del vencimiento (ahora si falta)
+ * @param diagnosticCode optional terminal diagnosis */
 public record ModerationDecisionExpiredEvent(
-    String messageId, UUID decisionId, OffsetDateTime expiredAt) {
+    String messageId, UUID decisionId, OffsetDateTime expiredAt, String diagnosticCode) {
+
+  /** Compatibility constructor.
+   * @param messageIdParam message
+   * @param decisionIdParam decision
+   * @param expiredAtParam timestamp */
+  public ModerationDecisionExpiredEvent(String messageIdParam, UUID decisionIdParam, OffsetDateTime expiredAtParam) {
+    this(messageIdParam, decisionIdParam, expiredAtParam, null);
+  }
+
 
   /** Exige mensaje e id; completa la fecha. */
   public ModerationDecisionExpiredEvent {

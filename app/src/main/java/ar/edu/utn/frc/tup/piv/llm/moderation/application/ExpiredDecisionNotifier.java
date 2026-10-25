@@ -28,6 +28,12 @@ public class ExpiredDecisionNotifier {
    * extensión.
    * @param messageId clave de idempotencia del mensaje */
   public void notifyExpired(String messageId) {
+    notifyExpired(messageId, null);
+  }
+
+  /** @param messageId message
+   * @param diagnosticCode safe terminal diagnosis */
+  public void notifyExpired(String messageId, String diagnosticCode) {
     // Una consulta por vencido: aceptable hoy; si una caída larga deja lotes
     // enormes, conviene leer las decisiones por lotes.
     decisions
@@ -37,6 +43,6 @@ public class ExpiredDecisionNotifier {
             pending ->
                 publisher.publishDecisionExpired(
                     new ModerationDecisionExpiredEvent(
-                        messageId, pending.getIncidentId(), null)));
+                        messageId, pending.getIncidentId(), null, diagnosticCode)));
   }
 }

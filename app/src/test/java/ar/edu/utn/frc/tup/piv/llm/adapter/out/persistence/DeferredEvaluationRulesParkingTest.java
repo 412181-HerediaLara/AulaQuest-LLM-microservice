@@ -44,6 +44,26 @@ class DeferredEvaluationRulesParkingTest {
   }
 
   @Test
+  void closingACourseWithoutAiCompletesOnlyItsParkedRowsAndPurgesTheTranscript() {
+    UUID course = UUID.randomUUID();
+    UUID closed = UUID.randomUUID();
+    when(jdbc.queryForList(anyString(), eq(UUID.class), eq(course), eq(REASON)))
+        .thenReturn(List.of(closed));
+
+    assertThat(repository.completeParked(course, REASON)).containsExactly(closed);
+
+    var sql = ArgumentCaptor.forClass(String.class);
+    verify(jdbc).queryForList(sql.capture(), eq(UUID.class), eq(course), eq(REASON));
+    assertThat(sql.getValue())
+        .contains("state = 'COMPLETED'")
+        .contains("transcript = null")
+        .contains("state = 'DEFERRED'")
+        .contains("next_retry_at is null")
+        .contains("last_reason = ?")
+        .contains("returning attempt_id");
+  }
+
+  @Test
   void withoutACursorTheFirstPageStartsFromTheBeginning() {
     UUID first = UUID.randomUUID();
     when(jdbc.queryForList(anyString(), eq(UUID.class), eq(REASON), isNull(), isNull(), eq(3)))
