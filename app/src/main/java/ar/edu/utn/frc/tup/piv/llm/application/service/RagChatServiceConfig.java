@@ -66,7 +66,8 @@ public class RagChatServiceConfig {
   public RagChatService.Timeouts ragChatTimeouts(
       @Value("${llm.tutor.invocation-timeout-ms:8000}") long modelTimeoutMs,
       @Value("${llm.rag.embedding-timeout-ms:8000}") long embeddingTimeoutMs,
-      @Value("${llm.rag.chat.max-output-tokens:2048}") int maxOutputTokens) {
+      @Value("${llm.rag.chat.max-output-tokens:" + RagChatService.DEFAULT_MAX_OUTPUT_TOKENS + "}")
+          int maxOutputTokens) {
     return new RagChatService.Timeouts(modelTimeoutMs, embeddingTimeoutMs, maxOutputTokens);
   }
 }

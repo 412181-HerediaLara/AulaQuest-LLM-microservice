@@ -27,8 +27,16 @@ import java.util.stream.Stream;
  */
 public final class CoverageFragmentSelector {
 
-  /** Largo mínimo de una palabra del foco para contar como pista. */
+  /** Largo mínimo de una palabra del foco. */
   private static final int MIN_FOCUS_TOKEN_CHARS = 3;
+  /** Largo mínimo de una palabra de contenido. */
+  private static final int MIN_CONTENT_WORD_CHARS = 3;
+  /** Tope por defecto de palabras de contenido. */
+  public static final int DEFAULT_MIN_INFORMATIVE_WORDS = 25;
+  /** Mínimo de palabras de contenido admitido. */
+  private static final int MIN_INFORMATIVE_WORDS = 1;
+  /** Número de la primera página. */
+  private static final int FIRST_PAGE = 1;
   /** Marcas diacríticas que se descartan al comparar. */
   private static final Pattern DIACRITICS = Pattern.compile("\\p{M}+");
   /** Separador de palabras. */
@@ -47,81 +55,121 @@ public final class CoverageFragmentSelector {
       "ese", "esta", "este", "la", "las", "lo", "los", "mas", "me", "mi", "no", "o", "para",
       "pero", "por", "que", "se", "si", "sin", "sobre", "son", "su", "sus", "te", "un", "una",
       "uno", "y", "ya");
+  /** En el relleno, el bajo contenido va antes que la portada. */
+  private static final Comparator<SourceFragment> LOW_FIRST =
+      Comparator.comparing(CoverageFragmentSelector::isCoverPage)
+          .thenComparingInt(SourceFragment::pageNumber)
+          .thenComparingInt(SourceFragment::chunkIndex);
 
   private CoverageFragmentSelector() { }
 
-  /** Elige un fragmento distinto para cada lugar del plan con el filtro de
-   * material de bajo contenido activo por defecto.
-   * @param documents candidatos por documento, ya filtrados
-   * @param focusTopic tema de foco opcional
-   * @param plan plan del parcial
-   * @param seed semilla del sorteo de qué fragmento ocupa cada lugar
-   * @return una asignación por lugar, en el orden del plan */
-  public static List<QuestionAssignment> select(
-      List<DocumentCandidates> documents, String focusTopic, ExamPlan plan, long seed) {
-    return select(documents, focusTopic, plan, seed, true, 25);
+  /** Filtro de material de bajo contenido.
+   * @param enabled si se descarta portada e índice
+   * @param minInformativeWords mínimo de palabras de contenido */
+  public record CoverFilter(boolean enabled, int minInformativeWords) {
+    /** @throws IllegalArgumentException si el mínimo no es positivo */
+    public CoverFilter {
+      if (minInformativeWords < MIN_INFORMATIVE_WORDS) {
+        throw new IllegalArgumentException("minInformativeWords debe ser positivo");
+      }
+    }
   }
 
-  /** Elige un fragmento distinto para cada lugar del plan.
-   * @param documents candidatos por documento, ya filtrados
+  /** @param documents candidatos por documento
    * @param focusTopic tema de foco opcional
    * @param plan plan del parcial
-   * @param seed semilla del sorteo de qué fragmento ocupa cada lugar
-   * @param coverFilterEnabled si se descartan portada e índice cuando alcanza el material
-   * @param minInformativeWords mínimo de palabras de contenido
-   * @return una asignación por lugar, en el orden del plan */
+   * @param seed semilla del sorteo
+   * @return una asignación por lugar */
+  public static List<QuestionAssignment> select(
+      List<DocumentCandidates> documents, String focusTopic, ExamPlan plan, long seed) {
+    return select(documents, focusTopic, plan, seed,
+        new CoverFilter(true, DEFAULT_MIN_INFORMATIVE_WORDS));
+  }
+
+  /** @param documents candidatos por documento
+   * @param focusTopic tema de foco opcional
+   * @param plan plan del parcial
+   * @param seed semilla del sorteo
+   * @param filter filtro de bajo contenido
+   * @return una asignación por lugar */
   public static List<QuestionAssignment> select(
       List<DocumentCandidates> documents, String focusTopic, ExamPlan plan, long seed,
-      boolean coverFilterEnabled, int minInformativeWords) {
+      CoverFilter filter) {
     Map<UUID, List<SourceFragment>> usable = usableByDocument(documents);
-    Map<UUID, List<SourceFragment>> selected =
-        choose(usable, plan, coverFilterEnabled, Math.max(1, minInformativeWords));
-    int available = selected.values().stream().mapToInt(List::size).sum();
+    int available = count(usable);
     if (available < plan.size()) {
       throw new InsufficientMaterialException(plan.size(), available);
     }
-    Map<UUID, Long> weights = new LinkedHashMap<>();
-    Map<UUID, Integer> caps = new LinkedHashMap<>();
-    selected.forEach(
-        (documentId, fragments) -> {
-          weights.put(documentId, contentWeight(fragments));
-          caps.put(documentId, fragments.size());
-        });
-    Map<UUID, Integer> quotas = Apportionment.largestRemainderCapped(plan.size(), weights, caps);
     Set<String> tokens = focusTokens(focusTopic);
-    List<SourceFragment> picks = new ArrayList<>();
-    quotas.forEach(
-        (documentId, quota) -> picks.addAll(spreadPicks(selected.get(documentId), quota, tokens)));
+    List<SourceFragment> picks = selectPicks(usable, plan.size(), filter, tokens);
     Collections.shuffle(picks, new Random(seed));
     return IntStream.range(0, plan.size())
         .mapToObj(index -> new QuestionAssignment(plan.slots().get(index), picks.get(index)))
         .toList();
   }
 
-  /** Usa solo material informativo si alcanza para el plan; si no, completa con
-   * todo el material para no fallar por un filtro demasiado agresivo.
-   * @param usable fragmentos por documento
-   * @param plan plan del parcial
-   * @param coverFilterEnabled interruptor del filtro
-   * @param minInformativeWords mínimo de palabras de contenido
-   * @return el material sobre el que se reparte el plan */
-  private static Map<UUID, List<SourceFragment>> choose(
-      Map<UUID, List<SourceFragment>> usable,
-      ExamPlan plan, boolean coverFilterEnabled, int minInformativeWords) {
-    if (!coverFilterEnabled) {
-      return usable;
+  private static List<SourceFragment> selectPicks(
+      Map<UUID, List<SourceFragment>> usable, int planned, CoverFilter filter,
+      Set<String> tokens) {
+    if (!filter.enabled()) {
+      return pick(usable, planned, tokens);
     }
-    Map<UUID, List<SourceFragment>> informative = new LinkedHashMap<>();
+    Map<UUID, List<SourceFragment>> informative = filter(usable, filter, false);
+    int informativeCount = count(informative);
+    List<SourceFragment> picks = new ArrayList<>(
+        pick(informative, Math.min(informativeCount, planned), tokens));
+    int missing = planned - picks.size();
+    if (missing > 0) {
+      Map<UUID, List<SourceFragment>> low = filter(usable, filter, true);
+      picks.addAll(pick(sortLow(low), missing, tokens));
+    }
+    return picks;
+  }
+
+  private static Map<UUID, List<SourceFragment>> sortLow(
+      Map<UUID, List<SourceFragment>> low) {
+    Map<UUID, List<SourceFragment>> result = new LinkedHashMap<>();
+    low.forEach((documentId, fragments) ->
+        result.put(documentId, fragments.stream().sorted(LOW_FIRST).toList()));
+    return result;
+  }
+
+  private static Map<UUID, List<SourceFragment>> filter(
+      Map<UUID, List<SourceFragment>> usable, CoverFilter filter, boolean low) {
+    Map<UUID, List<SourceFragment>> result = new LinkedHashMap<>();
     usable.forEach((documentId, fragments) -> {
       List<SourceFragment> kept = fragments.stream()
-          .filter(fragment -> !isLowInformation(fragment, minInformativeWords))
+          .filter(fragment -> isLowInformation(fragment, filter.minInformativeWords()) == low)
           .toList();
       if (!kept.isEmpty()) {
-        informative.put(documentId, kept);
+        result.put(documentId, kept);
       }
     });
-    int available = informative.values().stream().mapToInt(List::size).sum();
-    return available >= plan.size() ? informative : usable;
+    return result;
+  }
+
+  private static List<SourceFragment> pick(
+      Map<UUID, List<SourceFragment>> fragments, int count, Set<String> tokens) {
+    if (count <= 0 || fragments.isEmpty()) {
+      return List.of();
+    }
+    Map<UUID, Long> weights = new LinkedHashMap<>();
+    Map<UUID, Integer> caps = new LinkedHashMap<>();
+    fragments.forEach(
+        (documentId, list) -> {
+          weights.put(documentId, contentWeight(list));
+          caps.put(documentId, list.size());
+        });
+    Map<UUID, Integer> quotas = Apportionment.largestRemainderCapped(count, weights, caps);
+    List<SourceFragment> picks = new ArrayList<>();
+    quotas.forEach(
+        (documentId, quota) ->
+            picks.addAll(spreadPicks(fragments.get(documentId), quota, tokens)));
+    return picks;
+  }
+
+  private static int count(Map<UUID, List<SourceFragment>> fragments) {
+    return fragments.values().stream().mapToInt(List::size).sum();
   }
 
   /** Una página de portada, índice o con poco texto de contenido.
@@ -134,15 +182,19 @@ public final class CoverageFragmentSelector {
     }
     String normalized = normalize(fragment.text());
     long contentWords = Stream.of(NON_WORD.split(normalized))
-        .filter(word -> word.length() >= 3 && !STOPWORDS.contains(word))
+        .filter(word -> word.length() >= MIN_CONTENT_WORD_CHARS
+            && !STOPWORDS.contains(word))
         .count();
-    if (contentWords < Math.max(1, minInformativeWords)) {
-      return true;
+    return contentWords < minInformativeWords || isCoverPage(fragment);
+  }
+
+  private static boolean isCoverPage(SourceFragment fragment) {
+    if (fragment.pageNumber() != FIRST_PAGE) {
+      return false;
     }
-    boolean coverPage = fragment.pageNumber() == 1
-        && (COVER_MARKER.matcher(normalized).find() || YEAR.matcher(normalized).find())
+    String normalized = normalize(fragment.text());
+    return (COVER_MARKER.matcher(normalized).find() || YEAR.matcher(normalized).find())
         && !SENTENCE_END.matcher(normalized).find();
-    return coverPage;
   }
 
   private static long contentWeight(List<SourceFragment> fragments) {

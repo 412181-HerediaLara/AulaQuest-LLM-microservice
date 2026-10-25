@@ -4,13 +4,12 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import java.util.Locale;
 
-/** Invocación de modelo con la asignación persistida ya resuelta por aplicación.
- *
- * @param request pedido neutral de aplicación
- * @param deployment despliegue persistido seleccionado para esta invocación
- * @param operation contexto de operación TUTOR, si corresponde
- * @param maxOutputTokens tope de salida, o {@code null}
- * @param outputCapOverride tope explícito que ignora el de la función, o {@code null} */
+/** Invocación con la asignación persistida ya resuelta.
+ * @param request pedido neutral
+ * @param deployment despliegue seleccionado
+ * @param operation contexto TUTOR, si corresponde
+ * @param maxOutputTokens tope pedido, o {@code null}
+ * @param outputCapOverride tope explícito, o {@code null} */
 public record ResolvedModelInvocation(
     ModelInvocationRequest request,
     ModelDeploymentSummary deployment,

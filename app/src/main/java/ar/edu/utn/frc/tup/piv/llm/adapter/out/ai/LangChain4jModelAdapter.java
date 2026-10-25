@@ -129,10 +129,10 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
         reply.reportedUsage().inputTokens(), reply.reportedUsage().outputTokens());
   }
 
-  /** @param function función que invoca al modelo
-   * @param requested tope pedido por el llamador, o {@code null}
-   * @param override tope explícito de la operación, o {@code null}
-   * @return el override si existe; si no, el menor entre el tope pedido y el de la función */
+  /** @param function función
+   * @param requested tope pedido, o {@code null}
+   * @param override tope explícito, o {@code null}
+   * @return el override o el menor entre pedido y función */
   private int outputTokens(ModelFunction function, Integer requested, Integer override) {
     if (override != null) {
       return override;

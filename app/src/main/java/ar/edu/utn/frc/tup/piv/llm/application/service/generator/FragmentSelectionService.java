@@ -32,10 +32,8 @@ public final class FragmentSelectionService {
   private final GeneratorMaterialPort material;
   /** Validador del pedido. */
   private final GenerationRequestValidator validator;
-  /** Si se descartan portada e índice cuando alcanza el material. */
-  private final boolean coverFilterEnabled;
-  /** Mínimo de palabras de contenido para no ser de bajo contenido. */
-  private final int minInformativeWords;
+  /** Filtro de material de bajo contenido del generador. */
+  private final CoverageFragmentSelector.CoverFilter coverFilter;
 
   /**
    * Crea el servicio.
@@ -45,24 +43,21 @@ public final class FragmentSelectionService {
    */
   public FragmentSelectionService(
       GeneratorMaterialPort materialParam, GenerationRequestValidator validatorParam) {
-    this(materialParam, validatorParam, true, 25);
+    this(materialParam, validatorParam, true,
+        CoverageFragmentSelector.DEFAULT_MIN_INFORMATIVE_WORDS);
   }
 
-  /**
-   * Crea el servicio con el filtro de material de bajo contenido.
-   *
-   * @param materialParam puerto de lectura del material
+  /** @param materialParam puerto de lectura
    * @param validatorParam validador del pedido
-   * @param coverFilterEnabled si se descartan portada e índice cuando alcanza el material
-   * @param minInformativeWords mínimo de palabras de contenido
-   */
+   * @param coverFilterEnabledParam si se filtra bajo contenido
+   * @param minInformativeWordsParam mínimo de palabras */
   public FragmentSelectionService(
       GeneratorMaterialPort materialParam, GenerationRequestValidator validatorParam,
-      boolean coverFilterEnabled, int minInformativeWords) {
+      boolean coverFilterEnabledParam, int minInformativeWordsParam) {
     this.material = materialParam;
     this.validator = validatorParam;
-    this.coverFilterEnabled = coverFilterEnabled;
-    this.minInformativeWords = Math.max(1, minInformativeWords);
+    this.coverFilter = new CoverageFragmentSelector.CoverFilter(
+        coverFilterEnabledParam, minInformativeWordsParam);
   }
 
   /** Asigna un fragmento a cada lugar del plan.
@@ -85,7 +80,7 @@ public final class FragmentSelectionService {
             .map(range -> candidatesOf(courseCohortId, range, active.get(range.documentId()), used))
             .toList();
     return CoverageFragmentSelector.select(
-        candidates, scope.focusTopic(), plan, seed, coverFilterEnabled, minInformativeWords);
+        candidates, scope.focusTopic(), plan, seed, coverFilter);
   }
 
   private static void checkAvailability(MaterialScope scope, Map<UUID, MaterialDocument> active) {

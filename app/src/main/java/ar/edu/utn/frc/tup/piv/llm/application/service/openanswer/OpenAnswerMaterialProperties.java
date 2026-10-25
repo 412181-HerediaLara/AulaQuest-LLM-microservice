@@ -17,7 +17,7 @@ public record OpenAnswerMaterialProperties(
     double vectorMinScore,
     double lexicalMinScore,
     Duration embeddingTimeout,
-    boolean statementTermsFirst) {
+    Boolean statementTermsFirst) {
 
   /** Mínimo de fragmentos que tiene sentido pedir. */
   private static final int MIN_TOP_K = 1;

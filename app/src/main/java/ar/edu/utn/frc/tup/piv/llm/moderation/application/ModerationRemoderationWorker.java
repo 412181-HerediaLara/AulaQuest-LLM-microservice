@@ -43,6 +43,8 @@ public class ModerationRemoderationWorker {
 
   /** Logger de la clase. */
   private static final Logger LOG = LoggerFactory.getLogger(ModerationRemoderationWorker.class);
+  /** Valor de classifier_used para las decisiones deterministas. */
+  private static final String DETERMINISTIC = "deterministic";
 
   /** Cola de re-moderación. */
   private final ModerationRemoderationQueuePort queue;
@@ -265,19 +267,19 @@ public class ModerationRemoderationWorker {
     ModerationDecision finalDecision = switch (verdict) {
       case THREAT -> ModerationDecision.verdict(
           item.messageId(),
-          "deterministic",
+          DETERMINISTIC,
           1L,
           ContentHash.sha256(item.candidate()),
           new ModerationDecision.Outcome(ModerationSeverity.ALTA, ModerationCategory.THREAT));
       case HATE -> ModerationDecision.verdict(
           item.messageId(),
-          "deterministic",
+          DETERMINISTIC,
           1L,
           ContentHash.sha256(item.candidate()),
           new ModerationDecision.Outcome(ModerationSeverity.ALTA, ModerationCategory.OFFENSIVE));
       case INSULT -> ModerationDecision.verdict(
           item.messageId(),
-          "deterministic",
+          DETERMINISTIC,
           1L,
           ContentHash.sha256(item.candidate()),
           new ModerationDecision.Outcome(ModerationSeverity.MEDIA, ModerationCategory.OFFENSIVE));
@@ -291,7 +293,7 @@ public class ModerationRemoderationWorker {
         }
         yield ModerationDecision.verdict(
             item.messageId(),
-            "deterministic",
+            DETERMINISTIC,
             1L,
             ContentHash.sha256(item.candidate()),
             new ModerationDecision.Outcome(ModerationSeverity.BAJA, null));
@@ -300,7 +302,7 @@ public class ModerationRemoderationWorker {
 
     ModerationDecision saved = transactions.execute(status -> resolve(item, finalDecision));
     LOG.info(
-        "Re-moderado sin IA message_id='{}' -> {} {} (provider=deterministic)",
+        "Re-moderado sin IA message_id='{}' -> {} {} (provider=" + DETERMINISTIC + ")",
         LogSafe.value(item.messageId()), saved.getDecision(), saved.getSeverity());
   }
 

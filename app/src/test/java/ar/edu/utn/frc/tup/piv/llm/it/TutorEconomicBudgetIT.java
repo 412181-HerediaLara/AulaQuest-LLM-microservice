@@ -87,7 +87,7 @@ class TutorEconomicBudgetIT extends AbstractIntegrationIT {
         () -> ProviderCostQuotes.configurationFingerprint(configuration()));
     registry.add(prefix + "individual.prices[0].price-source", () -> "ai_model_price:" + PRICE);
     registry.add(prefix + "individual.prices[0].limits.max-input-tokens", () -> 20000);
-    registry.add(prefix + "individual.prices[0].limits.max-output-tokens", () -> 512);
+    registry.add(prefix + "individual.prices[0].limits.max-output-tokens", () -> 2048);
     registry.add(prefix + "individual.prices[0].limits.token-bound", () -> "BYTE_BPE");
     registry.add(prefix + "individual.prices[1].deployment-id", EMBEDDING::toString);
     registry.add(prefix + "individual.prices[1].credential-id", CREDENTIAL::toString);

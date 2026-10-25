@@ -38,6 +38,8 @@ public class FallbackRuleEngine implements FallbackModerationPort {
       Pattern.compile("(?<=\\p{L})[!¡?¿.,;:]+(?=\\s|$)");
   /** Separador de palabras del texto normalizado. */
   private static final Pattern NON_ALNUM = Pattern.compile("[^a-z0-9]+");
+  /** Límites de cláusula para no cruzar agravios entre oraciones. */
+  private static final Pattern CLAUSE_SEPARATOR = Pattern.compile("[.,;:!?¡¿\\n]+");
   /** Mención; se cambia por "vos" antes de normalizar (el normalizador
    * convierte '@' en 'a'), así cuenta como destinatario con la misma
    * ventana que los demás marcadores. */
@@ -62,10 +64,8 @@ public class FallbackRuleEngine implements FallbackModerationPort {
   private final List<Pattern> selfHarm;
   /** Insultos, como secuencias de palabras normalizadas. */
   private final List<List<String>> insults;
-  /** Patrones derogatorios del discurso de odio. */
-  private final List<Pattern> hatePatterns;
-  /** Marcadores de grupo contra los que se dirige el odio. */
-  private final List<List<String>> hateTargets;
+  /** Regla de odio: grupo y agravio en una ventana. */
+  private final HateSpeechRule hate;
   /** Marcadores de destinatario, como secuencias de palabras normalizadas. */
   private final List<List<String>> addressees;
   /** Señales de buena onda o autodirección. */
@@ -117,8 +117,9 @@ public class FallbackRuleEngine implements FallbackModerationPort {
     this.threats = patterns(resourceDir + "threat-patterns.txt");
     this.selfHarm = patterns(resourceDir + "self-harm-phrases.txt");
     this.insults = sequences(resourceDir + "insults.txt");
-    this.hatePatterns = patterns(resourceDir + "hate-patterns.txt");
-    this.hateTargets = sequences(resourceDir + "hate-targets.txt");
+    this.hate = new HateSpeechRule(
+        patterns(resourceDir + "hate-patterns.txt"),
+        sequences(resourceDir + "hate-targets.txt"));
     this.addressees = sequences(resourceDir + "addressee-markers.txt");
     this.friendly = phrases(resourceDir + "friendly-markers.txt");
     this.reported = phrases(resourceDir + "reported-speech-markers.txt");
@@ -173,7 +174,7 @@ public class FallbackRuleEngine implements FallbackModerationPort {
     if (anyFinds(threats, text)) {
       return FallbackVerdict.THREAT;
     }
-    if (isHate(tokens, text)) {
+    if (hate.matches(clauses(raw))) {
       return FallbackVerdict.HATE;
     }
     boolean friendlyTone = friendly.foundIn(text, raw) || LAUGHTER.matcher(text).find();
@@ -181,26 +182,6 @@ public class FallbackRuleEngine implements FallbackModerationPort {
       return FallbackVerdict.INSULT;
     }
     return FallbackVerdict.NONE;
-  }
-
-  /** Exige destinatario y agravio: una mención académica del grupo no alcanza.
-   * @param tokens palabras normalizadas del candidato
-   * @param text texto normalizado con espacios a los costados
-   * @return true si hay un patrón derogatorio dirigido a un grupo */
-  private boolean isHate(List<String> tokens, String text) {
-    if (hatePatterns.isEmpty() || hateTargets.isEmpty()) {
-      return false;
-    }
-    return anyFinds(hatePatterns, text) && hateTargets.stream().anyMatch(target -> contains(tokens, target));
-  }
-
-  private static boolean contains(List<String> tokens, List<String> sequence) {
-    for (int start = 0; start < tokens.size(); start++) {
-      if (matchesAt(tokens, sequence, start)) {
-        return true;
-      }
-    }
-    return false;
   }
 
   private boolean isDirectedInsult(List<String> tokens) {
@@ -242,6 +223,13 @@ public class FallbackRuleEngine implements FallbackModerationPort {
   private List<String> tokenize(String text) {
     return Arrays.stream(NON_ALNUM.split(normalizer.normalize(text)))
         .filter(token -> !token.isEmpty())
+        .toList();
+  }
+
+  private List<List<String>> clauses(String raw) {
+    return Arrays.stream(CLAUSE_SEPARATOR.split(raw))
+        .map(segment -> tokenize(MENTION.matcher(segment).replaceAll("vos")))
+        .filter(clause -> !clause.isEmpty())
         .toList();
   }
 

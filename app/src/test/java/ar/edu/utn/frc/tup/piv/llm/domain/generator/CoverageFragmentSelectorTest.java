@@ -59,7 +59,7 @@ class CoverageFragmentSelectorTest {
 
     var result = CoverageFragmentSelector.select(List.of(candidates), null, plan(5), SEED);
 
-    assertThat(pages(result)).containsExactlyInAnyOrder(1, 3, 5, 7, 9);
+    assertThat(pages(result)).containsExactlyInAnyOrder(2, 4, 6, 8, 10);
   }
 
   @Test
@@ -77,7 +77,7 @@ class CoverageFragmentSelectorTest {
         CoverageFragmentSelector.select(
             List.of(new DocumentCandidates(docA, all)), "indices", plan(5), SEED);
 
-    assertThat(pages(result)).containsExactlyInAnyOrder(2, 3, 5, 8, 9);
+    assertThat(pages(result)).containsExactlyInAnyOrder(2, 4, 6, 8, 10);
   }
 
   @Test
@@ -106,7 +106,7 @@ class CoverageFragmentSelectorTest {
         CoverageFragmentSelector.select(
             List.of(new DocumentCandidates(docA, all)), "de la", plan(2), SEED);
 
-    assertThat(pages(result)).containsExactlyInAnyOrder(1, 3);
+    assertThat(pages(result)).containsExactlyInAnyOrder(2, 4);
   }
 
   @Test
@@ -184,7 +184,7 @@ class CoverageFragmentSelectorTest {
     var result =
         CoverageFragmentSelector.select(
             List.of(new DocumentCandidates(docA, all)), null, plan(4), SEED,
-            true, 25);
+            new CoverageFragmentSelector.CoverFilter(true, 25));
 
     assertThat(pages(result)).doesNotContain(1);
   }
@@ -196,9 +196,24 @@ class CoverageFragmentSelectorTest {
     var result =
         CoverageFragmentSelector.select(
             List.of(new DocumentCandidates(docA, List.of(cover))), null, plan(1), SEED,
-            true, 25);
+            new CoverageFragmentSelector.CoverFilter(true, 25));
 
     assertThat(picked(result)).containsExactly(cover);
+  }
+
+  @Test
+  void whenInformativePagesDontCoverThePlanTheLowPagesOnlyFillTheRest() {
+    var cover = fragment(docA, "a.pdf", 1, 0, "Unidad 4 - Programación");
+    var low = fragment(docA, "a.pdf", 2, 0, "Índice");
+    var body = fragment(docA, "a.pdf", 3, 0, informativeText());
+
+    var result =
+        CoverageFragmentSelector.select(
+            List.of(new DocumentCandidates(docA, List.of(cover, low, body))), null,
+            plan(2), SEED, new CoverageFragmentSelector.CoverFilter(true, 25));
+
+    assertThat(pages(result)).doesNotContain(1)
+        .contains(3);
   }
 
   @Test

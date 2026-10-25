@@ -148,7 +148,7 @@ class RagChatServiceAiDisabledTest {
         });
 
     verify(embeddings, never()).embed(anyString(), any());
-    verify(models, never()).invokeWithActor(any(), any(), any(), any(), any(), any());
+    verify(models, never()).invokeTutorWithActor(any(), any(), any(), any(), any());
   }
 
   @Test
@@ -173,7 +173,7 @@ class RagChatServiceAiDisabledTest {
         });
 
     verify(embeddings, never()).embed(anyString(), any());
-    verify(models, never()).invokeWithActor(any(), any(), any(), any(), any(), any());
+    verify(models, never()).invokeTutorWithActor(any(), any(), any(), any(), any());
   }
 
   @Test
@@ -190,7 +190,7 @@ class RagChatServiceAiDisabledTest {
                     new DocumentChunk.Identity(UUID.randomUUID(), cohort, documentId),
                     new DocumentChunk.Location("apunte.pdf", 1, 0),
                     new DocumentChunk.Content("Docker es un contenedor", 0.95))));
-    when(models.invokeWithActor(any(), any(), any(), any(), any(), any()))
+    when(models.invokeTutorWithActor(any(), any(), any(), any(), any()))
         .thenReturn(new ModelInvocationResult("Respuesta explicativa", "fake-provider", "fake-model", 10, 20));
 
     RagChatService.Request request =
@@ -205,7 +205,7 @@ class RagChatServiceAiDisabledTest {
 
     assertThat(response).isNotNull();
     verify(embeddings).embed(anyString(), any());
-    verify(models).invokeWithActor(any(), any(), any(), any(), any(), any());
+    verify(models).invokeTutorWithActor(any(), any(), any(), any(), any());
   }
 
   private CourseAiGuard noAiWithLocalEmbeddings() {
@@ -238,7 +238,7 @@ class RagChatServiceAiDisabledTest {
     assertThat(response.respuesta()).contains("Docker es un contenedor");
     assertThat(response.fuentes()).isNotEmpty();
     verify(vectorStore).searchTopK(any(), any(), any(), anyInt());
-    verify(models, never()).invokeWithActor(any(), any(), any(), any(), any(), any());
+    verify(models, never()).invokeTutorWithActor(any(), any(), any(), any(), any());
   }
 
   @Test
@@ -251,7 +251,7 @@ class RagChatServiceAiDisabledTest {
 
     assertThat(response.respuesta()).contains("Docker es un contenedor");
     verify(vectorStore, never()).searchTopK(any(), any(), any(), anyInt());
-    verify(models, never()).invokeWithActor(any(), any(), any(), any(), any(), any());
+    verify(models, never()).invokeTutorWithActor(any(), any(), any(), any(), any());
   }
 
   @Test
@@ -265,7 +265,7 @@ class RagChatServiceAiDisabledTest {
 
     assertThat(response.respuesta()).contains("Docker es un contenedor");
     verify(vectorStore, never()).searchTopK(any(), any(), any(), anyInt());
-    verify(models, never()).invokeWithActor(any(), any(), any(), any(), any(), any());
+    verify(models, never()).invokeTutorWithActor(any(), any(), any(), any(), any());
   }
 
   @Test
@@ -292,7 +292,7 @@ class RagChatServiceAiDisabledTest {
     assertThat(response.respuesta()).contains("Docker es un contenedor");
     verify(embeddings, never()).embed(anyString(), any());
     verify(vectorStore, never()).searchTopK(any(), any(), any(), anyInt());
-    verify(models, never()).invokeWithActor(any(), any(), any(), any(), any(), any());
+    verify(models, never()).invokeTutorWithActor(any(), any(), any(), any(), any());
   }
 
   @Test
@@ -306,7 +306,7 @@ class RagChatServiceAiDisabledTest {
 
     assertThat(response.respuesta()).contains("Docker es un contenedor");
     verify(vectorStore, never()).searchTopK(any(), any(), any(), anyInt());
-    verify(models, never()).invokeWithActor(any(), any(), any(), any(), any(), any());
+    verify(models, never()).invokeTutorWithActor(any(), any(), any(), any(), any());
   }
 
   @Test
@@ -339,7 +339,7 @@ class RagChatServiceAiDisabledTest {
     RagChatService.Response response = service.responder(docker(), UUID.randomUUID(), actor);
 
     assertThat(response.respuesta()).contains("Docker es un contenedor");
-    verify(models, never()).invokeWithActor(any(), any(), any(), any(), any(), any());
+    verify(models, never()).invokeTutorWithActor(any(), any(), any(), any(), any());
   }
 
   @Test
@@ -353,6 +353,6 @@ class RagChatServiceAiDisabledTest {
         .isInstanceOf(CourseAiDisabledException.class);
 
     verify(embeddings, never()).embed(anyString(), any());
-    verify(models, never()).invokeWithActor(any(), any(), any(), any(), any(), any());
+    verify(models, never()).invokeTutorWithActor(any(), any(), any(), any(), any());
   }
 }

@@ -36,9 +36,7 @@ public final class KeyTerms {
     return of(fragments, referenceAnswer, null, maxFragmentTerms);
   }
 
-  /** Términos clave sin repetir: los de la respuesta modelo, después los del
-   * enunciado que aparecen en el material y al final los más repetidos del
-   * material, cada grupo con su tope.
+  /** Términos del enunciado y del material, con el tope del material.
    * @param fragments textos de los fragmentos de referencia
    * @param referenceAnswer respuesta modelo, posiblemente null
    * @param statement enunciado de la pregunta, posiblemente null
@@ -52,8 +50,9 @@ public final class KeyTerms {
     }
     List<String> reference = referenceAnswer == null ? List.of() : List.of(referenceAnswer);
     Set<String> terms = new LinkedHashSet<>(mostFrequent(reference, MAX_REFERENCE_TERMS));
-    terms.addAll(statementTerms(statement, fragments));
-    terms.addAll(mostFrequent(fragments, maxFragmentTerms));
+    Set<String> fromMaterial = new LinkedHashSet<>(statementTerms(statement, fragments));
+    fromMaterial.addAll(mostFrequent(fragments, maxFragmentTerms));
+    terms.addAll(fromMaterial.stream().limit(maxFragmentTerms).toList());
     return List.copyOf(terms);
   }
 

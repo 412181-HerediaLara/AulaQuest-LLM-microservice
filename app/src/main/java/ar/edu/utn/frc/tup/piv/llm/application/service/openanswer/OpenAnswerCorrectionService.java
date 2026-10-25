@@ -107,7 +107,8 @@ public class OpenAnswerCorrectionService {
    * @param materialProperties configuración del material del corrector */
   @org.springframework.beans.factory.annotation.Autowired(required = false)
   void setMaterialProperties(OpenAnswerMaterialProperties materialProperties) {
-    this.statementTermsFirst = materialProperties == null || materialProperties.statementTermsFirst();
+    this.statementTermsFirst = materialProperties == null
+        || !Boolean.FALSE.equals(materialProperties.statementTermsFirst());
   }
 
   /** Sugiere la corrección de una respuesta abierta.
