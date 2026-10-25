@@ -135,6 +135,25 @@ class ModelInvocationPersonalFunctionTest {
     verify(adapter).invoke(callFor(SYSTEM_MODEL));
   }
 
+  // Un JSON del evaluador cortado por el tope no se acepta tampoco con la key del docente: sigue el sistema.
+  @Test
+  void aTruncatedReplyWithTheTeacherKeyFallsBackToTheSystemModel() {
+    var evaluatorModel = new ModelDeploymentSummary(UUID.randomUUID(), "openai-compatible", SYSTEM_MODEL, "1", "ENABLED");
+    when(configs.findConfiguration(ModelFunction.EVALUATOR))
+        .thenReturn(Optional.of(new FunctionModelConfiguration(evaluatorModel.id(), true)));
+    when(deployments.byId(evaluatorModel.id())).thenReturn(Optional.of(evaluatorModel));
+    when(personalKeys.resolve(eq(PersonalKeyUse.EVALUATOR), any())).thenReturn(Optional.of(personal));
+    String scores = "{\"clarity\":80,\"justification\":{\"clarity\":\"bien\"},\"confidence\":0.9}";
+    when(adapter.invoke(callFor(PERSONAL_MODEL))).thenReturn(new ModelInvocationResult(scores, "fake", "m")
+        .withCompletion(new ModelInvocationResult.Completion(
+            ar.edu.utn.frc.tup.piv.llm.domain.inference.ModelRun.FinishReason.LENGTH, null)));
+    when(adapter.invoke(callFor(SYSTEM_MODEL))).thenReturn(new ModelInvocationResult(scores, "fake", "m"));
+
+    assertThat(evaluate().truncated()).isFalse();
+    verify(adapter).invoke(callFor(PERSONAL_MODEL));
+    verify(adapter).invoke(callFor(SYSTEM_MODEL));
+  }
+
   // B16: la calibración y el shadow corren bajo PLATFORM y por invokeEvaluator: nunca consultan la key personal.
   @Test
   void calibrationAndShadowNeverConsultThePersonalKey() {

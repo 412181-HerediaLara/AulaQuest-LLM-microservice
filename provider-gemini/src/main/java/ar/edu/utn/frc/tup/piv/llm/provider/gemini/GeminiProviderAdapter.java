@@ -55,10 +55,10 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
   private static final String API_KEY_HEADER = "x-goog-api-key";
   /** URL base de la API REST de Gemini, incluida la versión beta de previews. */
   private static final String API_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
-  /** Capacidades reales: descubre modelos, no implementa streaming real ni
-   * JSON estructurado por configuración, y acepta los parámetros de muestreo. */
+  /** Capacidades reales: descubre modelos, no implementa streaming real, pide
+   * JSON con responseMimeType y acepta los parámetros de muestreo. */
   private static final ProviderCapabilities CAPABILITIES =
-      new ProviderCapabilities(true, false, false, true, true, true, true, true);
+      new ProviderCapabilities(true, false, true, true, true, true, true, true);
   /** Dimensiones con las que se piden los embeddings: 768 (producto @768 de
    * ADR-023) para encajar con la columna `vector(768)` sin migrar.
    * `gemini-embedding-001` es 3072 nativo y admite este truncado. */
@@ -182,6 +182,9 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
       }
       if (settings.seed() != null) {
         generation.put("seed", settings.seed());
+      }
+      if (settings.structuredJson()) {
+        generation.put("responseMimeType", "application/json");
       }
       String model = URLEncoder.encode(invocation.modelId(), StandardCharsets.UTF_8);
       HttpRequest request = HttpRequest.newBuilder(

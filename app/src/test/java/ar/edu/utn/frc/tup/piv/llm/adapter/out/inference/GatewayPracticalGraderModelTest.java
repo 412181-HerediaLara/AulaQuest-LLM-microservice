@@ -170,6 +170,39 @@ class GatewayPracticalGraderModelTest {
   }
 
   @Test
+  void theFinishReasonReportedByTheProviderWinsOverTheTokenCapHeuristic() {
+    assigned();
+    when(executor.run(any())).thenReturn(new ModelInvocationResult("{}", "fake", "m", 3, 10)
+        .withCompletion(new ModelInvocationResult.Completion(ModelRun.FinishReason.STOP, null)));
+
+    var atCapButDone = model.invoke(KEY, PAYLOAD);
+
+    assertThat(atCapButDone.truncated()).isFalse();
+    assertThat(atCapButDone.run().finish()).isEqualTo(ModelRun.FinishReason.STOP);
+
+    when(executor.run(any())).thenReturn(new ModelInvocationResult("{\"a\":", "fake", "m", 3, 4)
+        .withCompletion(new ModelInvocationResult.Completion(ModelRun.FinishReason.LENGTH, null)));
+    var belowCapButCut = model.invoke(KEY, PAYLOAD);
+
+    assertThat(belowCapButCut.truncated()).isTrue();
+    assertThat(belowCapButCut.run().finish()).isEqualTo(ModelRun.FinishReason.LENGTH);
+  }
+
+  @Test
+  void theReasoningTheProviderBillsAsOutputIsCharged() {
+    assigned();
+    when(usage.costOf("fake", "m", 3, 9)).thenReturn(new BigDecimal("0.05"));
+    when(executor.run(any())).thenReturn(new ModelInvocationResult("{}", "fake", "m", 3, 9)
+        .withCompletion(new ModelInvocationResult.Completion(ModelRun.FinishReason.STOP, 7)));
+
+    var reply = model.invoke(KEY, PAYLOAD);
+
+    assertThat(reply.run().usage().outputTokens()).isEqualTo(9);
+    assertThat(reply.costUsd()).isEqualByComparingTo("0.05");
+    assertThat(reply.truncated()).isFalse();
+  }
+
+  @Test
   void aTimeoutIsUncertainAndAnyOtherFailureIsARejection() {
     assigned();
     doThrow(new ModelTimeoutException("t")).when(executor).run(any());
