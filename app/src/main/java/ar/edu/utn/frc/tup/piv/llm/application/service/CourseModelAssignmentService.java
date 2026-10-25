@@ -205,7 +205,7 @@ public class CourseModelAssignmentService {
     if (candidate.courseCohortId() != null && !candidate.courseCohortId().equals(course)) {
       throw foreignScope("El modelo es de otro curso", candidate);
     }
-    DeploymentKindRule.check(function, candidate.kind());
+    DeploymentKindRule.check(function, candidate.kind(), candidate.modelId());
   }
 
   // Decisión del 2026-10-21: las funciones del curso (tutor, moderador,

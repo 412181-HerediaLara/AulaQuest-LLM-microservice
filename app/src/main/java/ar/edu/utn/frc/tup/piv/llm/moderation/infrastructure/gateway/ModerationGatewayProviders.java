@@ -5,18 +5,18 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-/** Traduce el id de proveedor de moderación a la clave con la que el AI Gateway
- * lleva su circuit breaker, su costo y su registro de uso. La clave es propia
- * de moderación, así que un proveedor de moderación caído no abre el breaker
- * del tutor (que usa la clave del proveedor de su deployment), ni al revés.
- * Los ids de proveedor de moderación no cambian: severidad, grabaciones y
- * eventos siguen usando {@code llama-guard} y {@code omni-moderation}. */
+/** Traduce el id de proveedor de moderación a la clave del AI Gateway
+ * para breaker, costo y uso. Una caída de moderación no abre el breaker
+ * del tutor, ni al revés. Severidad, grabaciones y eventos siguen usando
+ * {@code llama-guard}, {@code omni-moderation} y {@code jev}. */
 public final class ModerationGatewayProviders {
 
   /** Clave del safeguard de Groq en el gateway. */
   public static final String GROQ_KEY = "groq-moderation";
   /** Clave de omni-moderation de OpenAI en el gateway. */
   public static final String OPENAI_KEY = "openai-moderation";
+  /** Clave de Jev en el gateway. */
+  public static final String JEV_KEY = "jev-moderation";
   /** Sufijo de la clave de los lotes. */
   private static final String BATCH_SUFFIX = "-batch";
   /** Sufijo de la clave de la cola de re-moderación. */
@@ -25,7 +25,7 @@ public final class ModerationGatewayProviders {
   private static final String FALLBACK_SUFFIX = "-moderation";
   /** Id de proveedor de moderación → clave del gateway. */
   private static final Map<String, String> KEYS =
-      Map.of("llama-guard", GROQ_KEY, "omni-moderation", OPENAI_KEY);
+      Map.of("llama-guard", GROQ_KEY, "omni-moderation", OPENAI_KEY, "jev", JEV_KEY);
 
   private ModerationGatewayProviders() { }
 

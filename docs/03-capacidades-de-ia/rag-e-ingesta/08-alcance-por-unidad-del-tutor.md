@@ -9,7 +9,7 @@
 - **Servicio:** `llm-service` (Tema 07).
 - **Épica / Historia:** G03 — Tutor / HU 11990 (`hu-11990`).
 - **Contratos:**
-  - OpenAPI: **4.26.0** (`docs/contracts/llm-service.openapi.yaml`).
+  - OpenAPI: **4.27.0** (`docs/contracts/llm-service.openapi.yaml`).
   - AsyncAPI de material: **1.8.0** (`docs/contracts/equipos/llm-service-courses-service-material-ingestion.asyncapi.yaml`).
 - **Migración de persistencia:** **V191** (`V191__rag_material_unit_scope.sql`).
 - **Estado:** implementado y documentado.
@@ -89,7 +89,7 @@ El mecanismo está diseñado con retrocompatibilidad estricta y tolerancia a fal
 ## 6. Persistencia y contratos
 
 ### 6.1. Contratos actualizados
-- **OpenAPI 4.26.0** ([`llm-service.openapi.yaml`](../../contracts/llm-service.openapi.yaml)):
+- **OpenAPI 4.27.0** ([`llm-service.openapi.yaml`](../../contracts/llm-service.openapi.yaml)):
   Se adiciona el campo opcional `course_section_id` (formato UUID) en el esquema `TutorInteractionInput`. Un valor que no sea UUID es rechazado con código 400 ProblemDetail (RFC 7807) por la infraestructura estándar de validación.
 - **AsyncAPI de material 1.8.0** ([`llm-service-courses-service-material-ingestion.asyncapi.yaml`](../../contracts/equipos/llm-service-courses-service-material-ingestion.asyncapi.yaml)):
   Se agregan los campos opcionales `course_section_id`, `unit_section_id` y `unit_order` en el payload de `CourseMaterialPublishedEvent`.

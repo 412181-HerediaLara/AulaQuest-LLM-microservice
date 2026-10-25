@@ -152,6 +152,10 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
       ProviderCredentialMaterial credential, ProviderInvocation invocation, ResponseFormat format) {
     validate(credential);
     try {
+      if (invocation.decision() != null) {
+        return new OpenAiDecisionClient(json, responseTransport)
+            .invoke(baseUrl(credential), credential.secret(API_KEY_FIELD), invocation);
+      }
       HttpRequest request = requests.create(
           baseUrl(credential), credential.secret(API_KEY_FIELD), invocation, format);
       return responses.parse(responseTransport.apply(request));

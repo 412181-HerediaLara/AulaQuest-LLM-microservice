@@ -3,10 +3,12 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.ai;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.DecisionModels;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.ModelRun;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.DecisionRequest;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InvocationDeadlineExceededException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
@@ -131,6 +133,11 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
         outputTokens(request.function(), invocation.maxOutputTokens(), invocation.outputCapOverride()));
     ProviderInvocation providerInvocation = new ProviderInvocation(deployment.modelId(), prompt, settings, timeout,
         remaining, request.providerRetriesAllowed());
+    if (request.decision() != null && DecisionModels.isDecision(deployment.modelId())) {
+      var question = request.decision();
+      providerInvocation = providerInvocation.withDecision(new DecisionRequest(
+          question.state(), question.key(), question.instructions(), question.criteria()));
+    }
     var reply = invocation.responseSchema() == null
         ? gateway.invoke(deployment.id(), credential, providerInvocation)
         : gateway.invoke(deployment.id(), credential, providerInvocation,

@@ -40,7 +40,7 @@ buscando en todo el curso como hoy: nada se rompe si no se implementa.
 }
 ```
 
-- Contrato: OpenAPI de `llm-service` **4.26.0**, esquema `TutorInteractionInput`.
+- Contrato: OpenAPI de `llm-service` **4.27.0**, esquema `TutorInteractionInput`.
 - `course_section_id` es el **UUID de la sección de Cursos** (Tema 02) donde está el nodo del
   desafío. Puede ser una unidad o una sub-unidad.
 - Opcional: si no hay sección (intento lanzado fuera del roadmap), se omite.
