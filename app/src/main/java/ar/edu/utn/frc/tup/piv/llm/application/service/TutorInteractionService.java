@@ -405,7 +405,11 @@ public class TutorInteractionService {
     // Capa 3 en paralelo con la 4: las dos necesitan solo el mensaje, así que la
     // búsqueda no le suma tiempo al turno. Si la capa 4 corta, no se la espera.
     var lookup =
-        material.start(request.courseCohortId(), request.message(), AiCallScope.current());
+        material.start(
+            request.courseCohortId(),
+            request.courseSectionId(),
+            request.message(),
+            AiCallScope.current());
     var decision = intentGate.decide(request.message(), timeout, request.language());
     if (decision.blocked() != null) {
       return new TurnResult(
@@ -749,9 +753,28 @@ public class TutorInteractionService {
      * @param attemptId intento relacionado
      * @param challengeId desafío relacionado
      * @param courseCohortId cohorte propietaria
-     * @param learnerId alumno solicitante */
+     * @param learnerId alumno solicitante
+     * @param courseSectionId sección del curso donde está el desafío, o {@code null} */
     public record Identity(
-        UUID attemptId, UUID challengeId, UUID courseCohortId, UUID learnerId) { }
+        UUID attemptId,
+        UUID challengeId,
+        UUID courseCohortId,
+        UUID learnerId,
+        UUID courseSectionId) {
+
+      /** Constructor de compatibilidad sin sección.
+       * @param attemptIdParam intento relacionado
+       * @param challengeIdParam desafío relacionado
+       * @param courseCohortIdParam cohorte propietaria
+       * @param learnerIdParam alumno solicitante */
+      public Identity(
+          UUID attemptIdParam,
+          UUID challengeIdParam,
+          UUID courseCohortIdParam,
+          UUID learnerIdParam) {
+        this(attemptIdParam, challengeIdParam, courseCohortIdParam, learnerIdParam, null);
+      }
+    }
 
     /** Mensaje y conversación asociada.
      * @param message consulta del alumno
@@ -794,6 +817,11 @@ public class TutorInteractionService {
     /** @return alumno solicitante */
     public UUID learnerId() {
       return identity.learnerId();
+    }
+
+    /** @return identificador de sección del curso, o {@code null} */
+    public UUID courseSectionId() {
+      return identity.courseSectionId();
     }
 
     /** @return consulta del alumno */
@@ -839,6 +867,9 @@ public class TutorInteractionService {
                 + riskLevel()
                 + "|"
                 + conversacionId();
+        if (courseSectionId() != null) {
+          canonical = canonical + "|" + courseSectionId();
+        }
         return HexFormat.of().formatHex(digest.digest(canonical.getBytes(StandardCharsets.UTF_8)));
       } catch (NoSuchAlgorithmException exception) {
         throw new IllegalStateException(exception);

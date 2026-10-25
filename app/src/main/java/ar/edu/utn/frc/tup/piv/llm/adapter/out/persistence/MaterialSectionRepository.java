@@ -1,22 +1,46 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.MaterialSectionPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagUnitOrderQueryPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialPlacement;
 import java.util.HashSet;
 import java.util.List;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-/** Persistencia JDBC de {@code llm.rag_material_sections} (V180) y del filtro de
- * documentos citables en público. */
+/** Persistencia JDBC de {@code llm.rag_material_sections} (V180, V191), del filtro
+ * de documentos citables en público y del orden de unidad del tutor (HU 11990). */
 @Repository
-public class MaterialSectionRepository implements MaterialSectionPort {
+public class MaterialSectionRepository implements MaterialSectionPort, RagUnitOrderQueryPort {
   /** Alta o reemplazo de la sección de un material. */
   private static final String UPSERT =
       "insert into llm.rag_material_sections (course_cohort_id, content_id, course_section_id)"
           + " values (?, ?, ?) on conflict (course_cohort_id, content_id) do update set"
           + " course_section_id = excluded.course_section_id, updated_at = now()";
+
+  /** Alta o reemplazo de la ubicación completa: sección, unidad y orden juntos;
+   * los nulos borran los que había (HU 11990). */
+  private static final String UPSERT_PLACEMENT =
+      "insert into llm.rag_material_sections (course_cohort_id, content_id, course_section_id,"
+          + " unit_section_id, unit_order) values (?, ?, ?, ?, ?)"
+          + " on conflict (course_cohort_id, content_id) do update set"
+          + " course_section_id = excluded.course_section_id,"
+          + " unit_section_id = excluded.unit_section_id,"
+          + " unit_order = excluded.unit_order,"
+          + " updated_at = now()";
+
+  /** Mayor orden de unidad entre los materiales con enlace activo de la sección,
+   * por sección propia o por sección de unidad (sub-unidades). */
+  private static final String UNIT_ORDER =
+      "select max(s.unit_order) from llm.rag_material_sections s"
+          + " where s.course_cohort_id = ? and s.unit_order is not null"
+          + " and (s.course_section_id = ? or s.unit_section_id = ?)"
+          + " and exists (select 1 from llm.rag_material_documents l"
+          + " where l.course_cohort_id = s.course_cohort_id and l.content_id = s.content_id"
+          + " and l.active = true)";
 
   /** Documentos activos citables: subidos directo a llm (sin material ni
    * enlace) o con un enlace activo cuyo material tiene sección conocida y
@@ -56,6 +80,24 @@ public class MaterialSectionRepository implements MaterialSectionPort {
   @Override
   public void put(UUID courseCohortId, String contentId, UUID courseSectionId) {
     jdbc.update(UPSERT, courseCohortId, contentId, courseSectionId);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public void putPlacement(UUID courseCohortId, String contentId, MaterialPlacement placement) {
+    jdbc.update(UPSERT_PLACEMENT, courseCohortId, contentId, placement.courseSectionId(),
+        placement.unitSectionId(), placement.unitOrder());
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public OptionalInt findUnitOrder(UUID courseCohortId, UUID courseSectionId) {
+    if (courseCohortId == null || courseSectionId == null) {
+      return OptionalInt.empty();
+    }
+    Integer maxOrder = jdbc.queryForObject(
+        UNIT_ORDER, Integer.class, courseCohortId, courseSectionId, courseSectionId);
+    return maxOrder == null ? OptionalInt.empty() : OptionalInt.of(maxOrder);
   }
 
   /** {@inheritDoc} */

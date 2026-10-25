@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialPlacement;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -12,6 +13,13 @@ public interface MaterialSectionPort {
    * @param contentId material de Cursos
    * @param courseSectionId sección, o {@code null} si es de la cohorte */
   void put(UUID courseCohortId, String contentId, UUID courseSectionId);
+
+  /** Guarda la ubicación que informó Cursos (HU 11990): sección, unidad y orden
+   * se reemplazan juntos; una unidad u orden nulo borra el que había.
+   * @param courseCohortId cohorte del material
+   * @param contentId material de Cursos
+   * @param placement sección, unidad y orden de la unidad */
+  void putPlacement(UUID courseCohortId, String contentId, MaterialPlacement placement);
 
   /** Documentos activos de la cohorte que se pueden citar en público: los
    * subidos directo a llm y los de un material sin sección o con su sección

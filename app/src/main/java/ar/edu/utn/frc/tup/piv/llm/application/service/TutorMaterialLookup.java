@@ -79,12 +79,28 @@ public class TutorMaterialLookup {
    * @param attribution a quién se atribuye la llamada de IA de la búsqueda
    * @return la búsqueda en curso, para esperarla con {@link Pending#await} */
   public Pending start(UUID courseCohortId, String question, AiCallAttribution attribution) {
+    return start(courseCohortId, null, question, attribution);
+  }
+
+  /** Lanza la búsqueda con acotamiento opcional por sección de unidad (HU 11990).
+   * @param courseCohortId curso del pedido; sin curso no se busca
+   * @param courseSectionId sección del curso donde está el desafío, o {@code null}
+   * @param question mensaje del alumno
+   * @param attribution a quién se atribuye la llamada de IA de la búsqueda
+   * @return la búsqueda en curso, para esperarla con {@link Pending#await} */
+  public Pending start(
+      UUID courseCohortId,
+      UUID courseSectionId,
+      String question,
+      AiCallAttribution attribution) {
     if (!enabled || courseCohortId == null) {
       return NOTHING;
     }
     Map<String, String> logContext = MDC.getCopyOfContextMap();
     long deadline = System.nanoTime() + timeout.toNanos();
-    var work = AiCallScope.propagate(() -> search(courseCohortId, question, attribution, logContext));
+    var work =
+        AiCallScope.propagate(
+            () -> search(courseCohortId, courseSectionId, question, attribution, logContext));
     return new Pending(
         CompletableFuture.supplyAsync(
             work, executor),
@@ -101,6 +117,7 @@ public class TutorMaterialLookup {
   // Corre en otro hilo: la atribución y la correlación del log no se heredan.
   private Result search(
       UUID courseCohortId,
+      UUID courseSectionId,
       String question,
       AiCallAttribution attribution,
       Map<String, String> logContext) {
@@ -109,7 +126,12 @@ public class TutorMaterialLookup {
     }
     try {
       var context =
-          AiCallScope.with(attribution, () -> rag.contextFor(courseCohortId, question));
+          AiCallScope.with(
+              attribution,
+              () ->
+                  courseSectionId == null
+                      ? rag.contextFor(courseCohortId, question)
+                      : rag.contextFor(courseCohortId, courseSectionId, question));
       List<String> fragments =
           context.fragments().stream()
               .limit(MAX_FRAGMENTS)
