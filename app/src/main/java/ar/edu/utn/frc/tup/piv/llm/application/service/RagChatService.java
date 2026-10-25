@@ -297,6 +297,9 @@ public class RagChatService {
       return sinFuente(request, actor);
     }
 
+    // La generación se lee ANTES de cargar las fuentes activas: una invalidación
+    // que se confirme en el medio deja esta respuesta bajo la generación vieja.
+    long cacheGeneration = guardrail.cacheGeneration(request.courseCohortId());
     Set<UUID> activeIds =
         documents.findActiveByCourse(request.courseCohortId()).stream()
             .map(RagDocument::id)
@@ -319,7 +322,7 @@ public class RagChatService {
                 .map(UUID::toString)
                 .sorted()
                 .collect(Collectors.joining(";"))
-            + "|" + guardrail.cacheGeneration();
+            + "|" + cacheGeneration;
 
     var validation = guardrail.validate(request.pregunta(), actor.delegatedUserId().toString());
     if (!validation.valid()) {

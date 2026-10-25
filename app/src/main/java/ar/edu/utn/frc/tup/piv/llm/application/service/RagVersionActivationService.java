@@ -120,8 +120,8 @@ public class RagVersionActivationService {
           ACTIVATED_BY_TEACHER);
     }
     // CA1: refuerzo. La garantía de no servir la versión anterior la da el
-    // docKey del chat (cohorte + fuentes autorizadas); esta purga ocurre dentro
-    // del @Transactional, antes del commit, así que por sí sola no la asegura.
+    // docKey del chat (cohorte + fuentes autorizadas); esta purga corre después
+    // del commit (afterCommit) y por sí sola no la asegura.
     RagCommittedObservation.record(() -> guardrail.invalidateCohort(courseCohortId));
 
     LOG.info("Shadow Indexing activado [documento={}, cohorte={}]", documentId, courseCohortId);
