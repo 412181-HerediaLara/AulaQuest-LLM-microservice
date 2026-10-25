@@ -1,0 +1,43 @@
+# Respaldo sin IA (hallazgo #2): marcadores de grupo para el discurso de odio.
+# La regla HATE exige un target de esta lista Y un patrón de hate-patterns.txt:
+# una mención académica («el racismo es un problema social») no alcanza.
+negro
+negros
+negra
+negras
+judio
+judios
+judia
+judias
+musulman
+musulmanes
+arabe
+arabes
+gay
+gays
+lesbiana
+lesbianas
+travesti
+travestis
+maricon
+maricones
+inmigrante
+inmigrantes
+boliviano
+bolivianos
+paraguayo
+paraguayos
+peruano
+peruanos
+venezolano
+venezolanos
+indio
+indios
+discapacitado
+discapacitados
+minusvalido
+minusvalidos
+mongolico
+mongolicos
+mujer
+mujeres

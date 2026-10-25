@@ -194,6 +194,10 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
         get(credentialId)
             .filter(value -> "ACTIVE".equals(value.state()))
             .orElseThrow(() -> notActive(credentialId));
+    // La key personal de un docente nunca es candidata a evaluador de la plataforma.
+    if (credential.ownerUserId() != null) {
+      throw personalKeyNotCalibrable(credentialId);
+    }
     jdbc.update(
         "update llm.model_deployments set"
             + " candidate_archived_at=now(),candidate_slot=null,calibration_target=false where"
@@ -352,10 +356,26 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
    * marca la fecha solo si faltaba.
    * @param id modelo candidato que pasó la calibración. */
   public void markVerifiedByCalibration(UUID id) {
+    if (isPersonalKeyDeployment(id)) {
+      throw personalKeyNotCalibrable(id);
+    }
     jdbc.update(
         "update llm.model_deployments set chat_verified_at=coalesce(chat_verified_at,now())"
             + " where id=? and candidate_archived_at is null",
         id);
+  }
+
+  /** @param id modelo
+   * @return si es de la key personal de un docente ("Mis keys") */
+  public boolean isPersonalKeyDeployment(UUID id) {
+    return Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from llm.model_deployments d"
+        + " join llm.provider_credentials c on c.id=d.credential_id where d.id=? and c.owner_user_id is not null)",
+        Boolean.class, id));
+  }
+
+  private static CodedException personalKeyNotCalibrable(UUID id) {
+    return new CodedException(CatalogCodes.LLM_DEPLOYMENT_FOREIGN_SCOPE,
+        "La key personal de un docente no se calibra ni es evaluador de la plataforma", Map.of("id", id));
   }
 
   /** Archiva un modelo candidato, liberando su slot y desactivándolo si estaba

@@ -8,6 +8,7 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
@@ -44,6 +45,22 @@ class CalibratedEvaluatorPromotionTest {
     assertThat(actor.getValue().delegatedUserId()).isNull();
     assertThat(actor.getValue().requestId()).isEqualTo("institutional-calibration-" + run);
     assertThat(auditedAction(audit)).isEqualTo("EVALUATOR_PROMOTED");
+  }
+
+  // La calibración no se toca, pero la key personal de un docente nunca llega a ser el evaluador global.
+  @Test
+  void aTeachersPersonalKeyIsNeverVerifiedActivatedNorAssignedAsTheEvaluator() {
+    UUID deployment = UUID.randomUUID();
+    when(deployments.isPersonalKey(deployment)).thenReturn(true);
+
+    promotion.promote(deployment, UUID.randomUUID());
+
+    verify(deployments, never()).markVerifiedByCalibration(any());
+    verify(deployments, never()).activate(any());
+    verify(assignments, never()).replaceSingle(any(), any(), any());
+    verify(metrics).recordPromotionFailure();
+    assertThat(auditedAction(audit)).isEqualTo("EVALUATOR_PROMOTION_FAILED");
+    assertThat(auditedReason(audit)).isEqualTo("LLM_DEPLOYMENT_FOREIGN_SCOPE");
   }
 
   // Un candidato que no se puede activar (sin tarjeta, archivado) dejaba la

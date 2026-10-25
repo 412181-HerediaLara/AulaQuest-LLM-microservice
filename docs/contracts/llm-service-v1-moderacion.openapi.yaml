@@ -1,8 +1,13 @@
 openapi: 3.0.3
 info:
   title: llm-service — Moderación de chat (EP-08)
-  version: 4.1.0
+  version: 4.2.0
   description: |
+    Adenda 4.2.0: diagnostic_code opcional, sin modificar campos, enums, rutas ni permisos existentes.
+    NO_AI y cuota interna conservan el respaldo determinista. UNKNOWN y agotamiento técnico
+    sin evidencia no autorizan contenido: usan PENDING y el evento EXPIRED existente.
+    Esta corrección sustituye las referencias históricas al ALLOW por agotamiento técnico.
+
     Contrato del API de moderación implementado en `llm-service` (EP-08). Reemplaza al borrador
     `llm-service-v1-moderacion-borrador.yaml` (que describía `/ai/moderador`, ya inexistente).
 
@@ -97,10 +102,11 @@ paths:
         veredicto final llega después por evento `MODERATION_DECISION_RESOLVED`, o `MODERATION_DECISION_EXPIRED` si nadie
         pudo resolverlo.
 
-        **Excepción a H-1 (contrato §3.3, pendiente de conformidad de G02).** Solo en dos casos decide el respaldo
+        **Excepción a H-1 (contrato §3.3, política explícita).** Solo en dos casos decide el respaldo
         determinista (`classifier_used: deterministic`) y lo que no marca puede salir `ALLOW`/`LOW`: (1) la
-        moderación se quedó **sin cuota del día** (respuesta inmediata), y (2) un `PENDING` que agotó los 5
-        reintentos de la cola (llega como `MODERATION_DECISION_RESOLVED`). Amenaza ⇒ `BLOCK`/`HIGH`, insulto ⇒
+        moderación se quedó **sin cuota interna del día**, y (2) el curso confirmó `NO_AI`.
+        Agotar reintentos técnicos sin evidencia no autoriza contenido: conserva `PENDING` y emite
+        `MODERATION_DECISION_EXPIRED`. Amenaza ⇒ `BLOCK`/`HIGH`, insulto ⇒
         `BLOCK`/`MEDIUM`. Una posible autolesión nunca se publica: queda `PENDING` y sale `MODERATION_DECISION_EXPIRED`.
         Con los detectores apagados nunca se publica sin IA. Un curso sin IA usa siempre ese respaldo.
       parameters:
@@ -243,6 +249,11 @@ components:
         decision_id: { type: string, format: uuid, description: 'Id of the stored decision (append-only). It is the public id of the decision (not the internal id of the row), a generated UUID also for ALLOW. It does not point to an incident: no incident is opened for a BLOCK while the human loop is chat-owned (addendum section 7). It can change between PENDING and the final verdict: correlate by idempotency_key.' }
         classifier_used: { type: string, nullable: true, example: omni-moderation, description: 'Provider that answered (the only provider detail exposed). null when PENDING.' }
         latency_ms: { type: integer, format: int64 }
+        diagnostic_code:
+          type: string
+          nullable: true
+          description: Diagnóstico opcional seguro. Ignorarlo conserva la integración anterior; no reemplaza decision.
+          example: PROVIDER_UNAVAILABLE
     Problem:
       type: object
       properties:

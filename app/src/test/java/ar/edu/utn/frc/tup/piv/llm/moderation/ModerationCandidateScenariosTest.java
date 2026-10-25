@@ -85,7 +85,7 @@ class ModerationCandidateScenariosTest {
         repository = mock(ModerationDecisionRepositoryPort.class);
         queue = mock(ModerationRemoderationQueuePort.class);
         when(repository.findLatestByKey(anyString())).thenReturn(Optional.empty());
-        when(repository.insertIfAbsent(any(), any(), any(), any())).thenAnswer(inv -> inv.getArgument(0));
+        when(repository.insertCandidate(any(), any(), any())).thenAnswer(inv -> inv.getArgument(0));
 
         // Same provisional values as application.yml (H03-02 / H03-03).
         SeverityClassifier severity = new SeverityClassifier(

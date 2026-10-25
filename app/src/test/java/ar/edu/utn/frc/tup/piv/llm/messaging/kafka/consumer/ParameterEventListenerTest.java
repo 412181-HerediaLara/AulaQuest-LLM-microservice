@@ -2,12 +2,18 @@ package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.Par14Thresholds;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.ParameterCache;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.ParameterCatalog;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.Map;
+import java.util.Set;
+import org.apache.kafka.common.TopicPartition;
 import org.junit.jupiter.api.Test;
+import org.springframework.kafka.listener.ConsumerSeekAware.ConsumerSeekCallback;
 
 class ParameterEventListenerTest {
   private static final String KEY = ParameterCatalog.CHAT_MAX_MESSAGES_PER_EXERCISE;
@@ -34,6 +40,16 @@ class ParameterEventListenerTest {
         "{\"param_key\":\"PAR-14\",\"value\":{\"promedio\":4},\"version\":3}"));
 
     assertThat(par14.current().dimension()).isEqualTo(10);
+  }
+
+  @Test
+  void assignedPartitionsAreReplayedFromTheBeginningToRebuildTheCache() {
+    var callback = mock(ConsumerSeekCallback.class);
+    var partition = new TopicPartition("administration.events", 0);
+
+    listener.onPartitionsAssigned(Map.of(partition, 42L), callback);
+
+    verify(callback).seekToBeginning(Set.of(partition));
   }
 
   @Test

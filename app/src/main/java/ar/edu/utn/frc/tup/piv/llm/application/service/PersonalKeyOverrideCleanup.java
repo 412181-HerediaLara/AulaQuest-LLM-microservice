@@ -101,7 +101,7 @@ public class PersonalKeyOverrideCleanup {
   // eligió: si era el principal del tutor, en el tutor; si no, en su generador.
   private void keepForTeacher(PersonalOverride found) {
     if (TUTOR.equals(found.function())) {
-      if (activations.tutor(found.course()).isEmpty()) {
+      if (activations.find(found.course(), PersonalKeyUse.TUTOR, null).isEmpty()) {
         activations.put(found.owner(), found.course(), PersonalKeyUse.TUTOR, found.deploymentId());
       }
       return;
@@ -111,7 +111,7 @@ public class PersonalKeyOverrideCleanup {
 
   // Un respaldo no se promueve a tutor principal: queda solo para el generador.
   private void keepGenerator(PersonalOverride found) {
-    if (!EMBEDDING.equals(found.kind()) && activations.generator(found.course(), found.owner()).isEmpty()) {
+    if (!EMBEDDING.equals(found.kind()) && activations.find(found.course(), PersonalKeyUse.GENERATOR, found.owner()).isEmpty()) {
       activations.put(found.owner(), found.course(), PersonalKeyUse.GENERATOR, found.deploymentId());
     }
   }

@@ -29,7 +29,7 @@ Courses: cohorte.ai_enabled
         │  GET /api/course/course-cohorts/{id}  (Bearer M2M)
         ▼
 GatewayCourseAiEnabledClient          adapter/out/http
-  · caché por cohorte, 60 s (llm.courses.ai-enabled-cache-ttl-seconds)
+  · caché por cohorte, 10 s (llm.courses.ai-enabled-cache-ttl-seconds)
   · permiso de calibración, 3 s (llm.courses.calibration-permission-cache-ttl-seconds)
   · timeout 1,5 s; tras una falla espera 10 s antes de reintentar
   · una sola consulta en vuelo por cohorte
@@ -51,7 +51,7 @@ cada dominio decide su camino (§4)
 
 | Respuesta de Courses | Resultado |
 |---|---|
-| `200` con `ai_enabled` | Se usa y se cachea 60 s. |
+| `200` con `ai_enabled` | Se usa y se cachea 10 s. |
 | `200` sin el campo, o cuerpo vacío | Sin dato; se reintenta tras 10 s. |
 | `404` (cohorte inexistente o dada de baja) | Sin dato y se descarta lo cacheado: nunca se asume «con IA». En calibración se informa `NOT_FOUND` (HTTP 404). |
 | `401` / `403` / `5xx` / timeout | Se usa el último valor cacheado para `ai_enabled`; si no hay, sin dato. En calibración se informa `UNAVAILABLE` (HTTP 503) y no se reutiliza un permiso viejo. Primer fallo en `WARN`, los siguientes en `DEBUG`. |
@@ -86,7 +86,7 @@ membresía, que comparte el emisor.
 
 **Presupuesto de tiempo.** Una llamada de IA puede esperar hasta 1,5 s por el token y 1,5 s por
 `ai_enabled`: 3 s, el corte del Gateway. Pasa solo cuando el token vence justo en una consulta sin
-caché (una vez cada vigencia del token, que se renueva 30 s antes de vencer, y con la caché de 60 s
+caché (una vez cada vigencia del token, que se renueva 30 s antes de vencer, y con la caché de 10 s
 de la cohorte vencida). Con Users caído pasa una vez cada 10 s, no en cada llamada.
 
 > **Incidente 2026-10-17:** en el server 2 `LLM_COURSES_SERVICE_TOKEN` tenía el marcador
@@ -133,7 +133,7 @@ bien el cliente de Vault que llm-service ya tiene para las credenciales de prove
 | Dominio (`AiCallDomain`) | Debería, sin IA | Hoy | Hueco |
 |---|---|---|---|
 | Corrector de abiertas (`open_answer_grader`, EP-12) | Solo el camino sin IA, siempre con `needs_review: true` | ✅ `AiCorrectionRefiner` llama al juez y a embeddings solo con `AI_ENABLED`. La búsqueda del material por enunciado (preguntas sin `origin`, `ReferenceMaterialService`) vectoriza el enunciado solo con `AI_ENABLED` y el camino con IA encendido; con `NO_AI` o `UNKNOWN` es léxica, sin modelo ([registro](../registro/2026-10-23-g03-busqueda-por-enunciado.md)) | — |
-| Evaluador (`evaluator`) | Motor de reglas sin modelo, nota provisoria (o cierre neutro por plazo) | ✅ `EvaluationEngine.forCourse` asigna `RULES` tanto con `NO_AI` como con `UNKNOWN` (D1, fail-closed). El intento queda `RULES_ENGINE_PENDING` sin evento. Desafíos avisa a Motor (`ANNOUNCEMENT`) sin nota; Motor cierra en neutro (ajuste 0 %, XP base) al vencer el plazo del práctico (24 h por defecto). Si el curso no tuvo chat con IA (el tutor sin IA no guarda turnos), el chequeo de evidencia publica `SCORE_NOT_EVALUATED NO_CHAT` y Motor cierra en neutro enseguida. Caso raro: chat con IA y la IA se apaga antes del cierre → espera hasta que vuelva la IA o el neutro por plazo. Tableros y alertas de diferidos deben excluir `RULES_ENGINE_PENDING` y `COURSE_BUDGET_EXHAUSTED` (no son caídas) | P1 |
+| Evaluador (`evaluator`) | Motor de reglas sin modelo, nota provisoria (o cierre neutro por plazo) | ✅ Con `NO_AI` el evaluador no responde (`EvaluationEngine.NONE`, registro 2026-10-24 `evaluador-sin-ia-no-responde`): ni nota, ni `SCORE_*` (tampoco `SCORE_NOT_EVALUATED`), ni cola; solo cuenta `llm.evaluator.engine{engine=none}`. Con `UNKNOWN` (Cursos no respondió) el intento espera `RULES_ENGINE_PENDING` sin evento: si Cursos lo confirma con IA se evalúa con modelo; si lo confirma sin IA, se cierra sin publicar. Desafíos avisa a Motor (`ANNOUNCEMENT`) sin nota; Motor cierra en neutro (ajuste 0 %, XP base) al vencer el plazo del práctico (24 h por defecto). Tableros y alertas de diferidos deben excluir `RULES_ENGINE_PENDING` y `COURSE_BUDGET_EXHAUSTED` (no son caídas) | P1 |
 | Tutor (`tutor`) | Búsqueda léxica en el material, sin modelo (LLM-EP05-H06) y selector con caída al camino sin IA (H07) | ✅ Responde 200 con `state: unavailable`, `origin: unavailable`, `incident_reason: ai_disabled` y mensaje fijo «El tutor con IA no está habilitado para este curso.», sin descontar cuota, sin `ai_call_log` y sin guardar turnos con IA (FR-010) | P2 |
 | RAG (`rag`) | Con embeddings **en proceso** (`onnx-local`): índice y búsqueda vectorial, síntesis extractiva sin modelo. Con embeddings **externos**: índice y búsqueda léxicos, síntesis extractiva ([ADR-025](../00-gobierno-y-evolucion/adr/ADR-025-arquitectura-doble-implementacion-rag.md)) | ✅ Con `NO_AI` **confirmado** o `UNKNOWN` y `embedding = onnx-local`: ingesta, worker, reindexado y reanudación indexan sin OCR ni modelos; `POST /rag/chat` vectoriza en proceso y responde extractivo (si el embedding falla, búsqueda léxica) y el benchmark mide con el modelo del curso. Con embeddings externos se conserva 409 `AI_DISABLED`, ingesta `DEFERRED_NO_AI` (sin descarga, OCR ni embeddings) y `MATERIAL_INDEXED {chunk_count: 0}`; al encenderse la IA se indexa solo sin segundo evento si ocurre dentro de las 24 h de la copia en staging (después, la URL prefirmada venció y hace falta una versión nueva del material) (FR-020 a FR-025). `UNKNOWN` con embeddings externos sigue fail-closed con 409 | P3 |
 | Generador (`generator`) | Sin generación; ofrecer solo el banco existente | ✅ Creación y regeneración responden 409 `AI_DISABLED` (`code: AI_DISABLED`, `error: ai_disabled`); jobs encolados de cursos que perdieron la IA terminan `FAILED` con motivo `ai_disabled` sin llamar al modelo (FR-040, FR-041) | — |
@@ -146,10 +146,9 @@ bien el cliente de Vault que llm-service ya tiene para las credenciales de prove
 
 Ninguno se implementa en este documento. Cada uno se carga y prioriza por separado.
 
-- **P1 · Evaluador sin IA.** La elección del motor según `CourseAiModePort` asigna `RULES`
-  tanto con `NO_AI` como con `UNKNOWN` (D1). Los intentos esperan `RULES_ENGINE_PENDING` sin evento.
-  Aguas abajo, Motor cierra en neutro por plazo (24 h por defecto) o enseguida por `NO_CHAT` si no hubo
-  turnos de tutor. Publicar la nota por reglas antes del plazo (C6) queda como mejora opcional.
+- **P1 · Evaluador sin IA.** Con `NO_AI` el evaluador no responde y no publica nada; con `UNKNOWN` el
+  intento espera `RULES_ENGINE_PENDING` sin evento hasta que Cursos confirme el modo. Aguas abajo, Motor
+  cierra en neutro por plazo (24 h por defecto). El motor de reglas (`RulesEvaluator`) queda sin conectar.
 - **P2 · Tutor sin IA.** Cerrado para corte de consumo: el tutor responde «no habilitado» (`incident_reason: ai_disabled`,
   mensaje fijo) sin usar modelo ni descontar cuota. Búsqueda léxica en el material (LLM-EP05-H06/H07) sigue abierta para cuando se priorice.
 - **P3 · RAG por cohorte.** Cerrado para corte de gasto: con embeddings externos, consultas con contexto vacío,
@@ -176,6 +175,22 @@ Ninguno se implementa en este documento. Cada uno se carga y prioriza por separa
 - **P8 · `APP_CLIENT_SECRET` desde Vault.** Reemplazar la copia en el `.env` del server (§3, «De dónde
   sale `APP_CLIENT_SECRET`») por una lectura de `secret/tpi/g03/env` al arrancar, para que una
   rotación de Identity no corte la consulta a Courses.
+- **P9 · Demora al cambiar el modo.** Un cambio de `ai_enabled` en Courses se ve recién al vencer la
+  caché (§2), porque no hay evento de cambio.
+  1. **Hecho (2026-10-24): TTL de 60 s a 10 s**
+     ([registro](../registro/2026-10-24-ttl-cache-ai-enabled.md)). `application.yml` y
+     `compose.server.yaml` pasan `LLM_COURSES_AI_ENABLED_CACHE_TTL_SECONDS` (default 10). No hay
+     sondeo: solo se consulta cuando llega un pedido de IA con la caché vencida y, con una sola
+     consulta en vuelo por cohorte, el tope es de 6 por minuto por cohorte en uso. Costo real: con
+     Courses caído, cada 10 s un pedido espera hasta 1,5 s el timeout antes de usar el último valor.
+  2. **Pendiente: invalidar por evento (requiere a Tema 02).** Que Courses publique en
+     `courses.events` un evento al cambiar `ai_enabled` (p. ej. `COURSE_COHORT_AI_TOGGLED` con
+     `course_cohort_id` y `ai_enabled`, después del commit, clave `course_cohort_id`). Del lado de
+     llm-service es chico: ya consumimos `courses.events` (`CourseMaterialListener`), basta un
+     `event_type` más que borre la entrada de la cohorte en `GatewayCourseAiEnabledClient`; el TTL
+     queda como respaldo. Cambia el contrato AsyncAPI, así que se acuerda antes. La caché es en
+     memoria por instancia: con varias réplicas en el mismo consumer group el evento llega a una
+     sola, y cada instancia necesitaría su propio group.
 
 ## 6. Cómo verificarlo
 

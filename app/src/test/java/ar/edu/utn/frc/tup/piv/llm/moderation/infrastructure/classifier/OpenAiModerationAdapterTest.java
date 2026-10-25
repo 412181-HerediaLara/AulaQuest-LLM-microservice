@@ -172,11 +172,8 @@ class OpenAiModerationAdapterTest {
       { "results": [ { "flagged": true, "categories": { "violence": false, "self-harm": true, "hate": true } } ] }
     """);
 
-    ClassificationResult result = adapter.classify(INSULT);
-
-    assertThat(result.flagged()).isTrue();
-    assertThat(result.category()).isEqualTo("HATE");
-    assertThat(result.score()).isZero();
+    assertThatThrownBy(() -> adapter.classify(INSULT))
+        .isInstanceOf(IllegalStateException.class);
   }
 
   @Test
@@ -185,6 +182,17 @@ class OpenAiModerationAdapterTest {
       { "results": [ { "flagged": true } ] }
     """);
 
+    assertThatThrownBy(() -> adapter.classify(INSULT)).isInstanceOf(IllegalStateException.class);
+  }
+
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(strings = {
+      "{\"results\":[{}]}", "{\"results\":[null]}",
+      "{\"results\":[{\"flagged\":null}]}",
+      "{\"results\":[{\"flagged\":true,\"category_scores\":{\"hate\":-1}}]}",
+      "{\"results\":[{\"flagged\":true,\"category_scores\":{\"hate\":2}}]}"})
+  void malformedEvidenceNeverBecomesAnAllow(String body) {
+    respond(body);
     assertThatThrownBy(() -> adapter.classify(INSULT)).isInstanceOf(IllegalStateException.class);
   }
 

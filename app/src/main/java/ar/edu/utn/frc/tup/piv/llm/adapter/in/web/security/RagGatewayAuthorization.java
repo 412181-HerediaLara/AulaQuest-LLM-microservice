@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 
 /** Validación de identidad gateway→servicio para RAG (`/api/llm/rag/**`). Mismo
@@ -40,6 +41,16 @@ public class RagGatewayAuthorization {
   public CallerIdentity requireHuman() {
     return HumanPrincipalSupport.requireUserWithRole(
         "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE", "ADMIN");
+  }
+
+  /** Gestión de material RAG: docente con su sesión o servicio con scope (el chat
+   * sigue solo M2M). Workbench no trae roles: sigue por {@link #require()}.
+   * @return actor humano docente o identidad delegada por el servicio.
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403 */
+  public CallerIdentity requireMaterialManager() {
+    boolean workbench = GatewayIdentitySupport.isWorkbenchTrusted(
+        SecurityContextHolder.getContext().getAuthentication());
+    return HumanPrincipalSupport.isHumanCaller() && !workbench ? requireHuman() : require();
   }
 
   /** Chat RAG del alumno (clase C): servicio confiable con el alumno del cuerpo

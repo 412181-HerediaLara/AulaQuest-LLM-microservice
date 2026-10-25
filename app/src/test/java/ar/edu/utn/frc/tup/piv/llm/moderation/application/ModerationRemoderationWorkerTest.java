@@ -60,10 +60,10 @@ class ModerationRemoderationWorkerTest {
 
     @Test
     void reModeratesInsertsSupersedingAndEmitsEvent() {
-        when(queue.claimNext(10)).thenReturn(List.of(item(1, 0)));
+        when(queue.claimNext(1)).thenReturn(List.of(item(1, 0))).thenReturn(List.of());
         when(decisionRepository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
-        when(router.classify(any(ClassificationRequest.class)))
-                .thenReturn(Optional.of(severity.assess(ClassificationResult.block("OFFENSIVE", 0.9, "omni"))));
+        when(router.route(any(ClassificationRequest.class)))
+                .thenReturn(new RoundRobinModerationRouter.Routing(severity.assess(ClassificationResult.block("OFFENSIVE", 0.9, "omni")), false));
         when(decisionRepository.insertSuperseding(any(), any(), any(), any(), any()))
                 .thenAnswer(inv -> inv.getArgument(1));
 
@@ -77,7 +77,7 @@ class ModerationRemoderationWorkerTest {
 
     @Test
     void doesNotReModerateWhenFinalDecisionExists() {
-        when(queue.claimNext(10)).thenReturn(List.of(item(1, 0)));
+        when(queue.claimNext(1)).thenReturn(List.of(item(1, 0))).thenReturn(List.of());
         when(decisionRepository.findLatestByKey("msg-1"))
                 .thenReturn(Optional.of(ModerationDecision.allow("msg-1", new ModerationDecision.ClassifierRun("CLEAN", "omni", 10), "h", "BAJA")));
 
@@ -90,9 +90,9 @@ class ModerationRemoderationWorkerTest {
 
     @Test
     void schedulesRetryWhenNoProviderResolves() {
-        when(queue.claimNext(10)).thenReturn(List.of(item(1, 0)));
+        when(queue.claimNext(1)).thenReturn(List.of(item(1, 0))).thenReturn(List.of());
         when(decisionRepository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
-        when(router.classify(any(ClassificationRequest.class))).thenReturn(Optional.empty());
+        when(router.route(any(ClassificationRequest.class))).thenReturn(RoundRobinModerationRouter.Routing.UNANSWERED);
 
         worker.processQueue();
 
@@ -102,9 +102,9 @@ class ModerationRemoderationWorkerTest {
 
     @Test
     void marksFailedWhenAttemptsExhausted() {
-        when(queue.claimNext(10)).thenReturn(List.of(item(1, 4)));
+        when(queue.claimNext(1)).thenReturn(List.of(item(1, 4))).thenReturn(List.of());
         when(decisionRepository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
-        when(router.classify(any(ClassificationRequest.class))).thenReturn(Optional.empty());
+        when(router.route(any(ClassificationRequest.class))).thenReturn(RoundRobinModerationRouter.Routing.UNANSWERED);
 
         worker.processQueue();
 
@@ -114,7 +114,7 @@ class ModerationRemoderationWorkerTest {
 
     @Test
     void doesNothingWhenQueueEmpty() {
-        when(queue.claimNext(10)).thenReturn(List.of());
+        when(queue.claimNext(1)).thenReturn(List.of()).thenReturn(List.of());
 
         worker.processQueue();
 
@@ -124,10 +124,10 @@ class ModerationRemoderationWorkerTest {
 
     @Test
     void emitsEventWithFinalDecisionFields() {
-        when(queue.claimNext(10)).thenReturn(List.of(item(1, 0)));
+        when(queue.claimNext(1)).thenReturn(List.of(item(1, 0))).thenReturn(List.of());
         when(decisionRepository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
-        when(router.classify(any(ClassificationRequest.class)))
-                .thenReturn(Optional.of(severity.assess(ClassificationResult.block("OFFENSIVE", 0.9, "omni"))));
+        when(router.route(any(ClassificationRequest.class)))
+                .thenReturn(new RoundRobinModerationRouter.Routing(severity.assess(ClassificationResult.block("OFFENSIVE", 0.9, "omni")), false));
         when(decisionRepository.insertSuperseding(any(), any(), any(), any(), any()))
                 .thenAnswer(inv -> inv.getArgument(1));
 
@@ -144,10 +144,10 @@ class ModerationRemoderationWorkerTest {
     /** The category the provider reported is mapped to the public one and stored with the final decision. */
     @Test
     void theFinalDecisionIsStoredWithItsPublicCategory() {
-        when(queue.claimNext(10)).thenReturn(List.of(item(1, 0)));
+        when(queue.claimNext(1)).thenReturn(List.of(item(1, 0))).thenReturn(List.of());
         when(decisionRepository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
-        when(router.classify(any(ClassificationRequest.class)))
-                .thenReturn(Optional.of(severity.assess(ClassificationResult.block("harassment/threatening", 0.9, "omni"))));
+        when(router.route(any(ClassificationRequest.class)))
+                .thenReturn(new RoundRobinModerationRouter.Routing(severity.assess(ClassificationResult.block("harassment/threatening", 0.9, "omni")), false));
         var stored = org.mockito.ArgumentCaptor.forClass(ModerationDecision.class);
         when(decisionRepository.insertSuperseding(any(), stored.capture(), any(), any(), any()))
                 .thenAnswer(inv -> inv.getArgument(1));
@@ -161,9 +161,9 @@ class ModerationRemoderationWorkerTest {
     @Test
     void exhaustedAttemptsTellChatTheMessageExpired() {
         ModerationDecision pending = ModerationDecision.pending("msg-1", "ENGINE_UNAVAILABLE", "none", 5L, "h");
-        when(queue.claimNext(10)).thenReturn(List.of(item(1, 4)));
+        when(queue.claimNext(1)).thenReturn(List.of(item(1, 4))).thenReturn(List.of());
         when(decisionRepository.findLatestByKey("msg-1")).thenReturn(Optional.of(pending));
-        when(router.classify(any(ClassificationRequest.class))).thenReturn(Optional.empty());
+        when(router.route(any(ClassificationRequest.class))).thenReturn(RoundRobinModerationRouter.Routing.UNANSWERED);
 
         worker.processQueue();
 
@@ -176,25 +176,33 @@ class ModerationRemoderationWorkerTest {
 
     /** 3A: out of retries, the deterministic detectors decide instead of sending everything to the teacher. */
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.CsvSource({"NONE, ALLOW, LOW", "INSULT, BLOCK, MEDIUM", "THREAT, BLOCK, HIGH"})
+    @org.junit.jupiter.params.provider.CsvSource({"NONE, ALLOW, LOW", "INSULT, BLOCK, MEDIUM", "THREAT, BLOCK, HIGH", "HATE, BLOCK, HIGH"})
     void exhaustedAttemptsAreDecidedByTheDeterministicDetectors(String detected, String decision, String wireSeverity) {
         var fallback = mock(ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.FallbackModerationPort.class);
         when(fallback.evaluate("sos un pelotudo"))
                 .thenReturn(ar.edu.utn.frc.tup.piv.llm.moderation.domain.FallbackVerdict.valueOf(detected));
         when(fallback.active()).thenReturn(true);
         worker.setNoAiSupport(null, fallback);
-        when(queue.claimNext(10)).thenReturn(List.of(item(1, 4)));
+        when(queue.claimNext(1)).thenReturn(List.of(item(1, 4))).thenReturn(List.of());
         when(decisionRepository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
-        when(router.classify(any(ClassificationRequest.class))).thenReturn(Optional.empty());
+        when(router.route(any(ClassificationRequest.class))).thenReturn(RoundRobinModerationRouter.Routing.UNANSWERED);
         when(decisionRepository.insertSuperseding(any(), any(), any(), any(), any()))
                 .thenAnswer(inv -> inv.getArgument(1));
 
         worker.processQueue();
 
+        if ("NONE".equals(detected)) {
+            verify(queue).markFailed(1);
+            verify(eventPublisher, never()).publishDecisionResolved(any());
+            return;
+        }
         var resolved = org.mockito.ArgumentCaptor.forClass(ModerationDecisionResolvedEvent.class);
         verify(eventPublisher).publishDecisionResolved(resolved.capture());
         assertThat(resolved.getValue().decision()).isEqualTo(decision);
         assertThat(resolved.getValue().severity()).isEqualTo(wireSeverity);
+        if ("HATE".equals(detected)) {
+            assertThat(resolved.getValue().category()).isEqualTo("OFFENSIVE");
+        }
         verify(queue).markDone(1);
         verify(queue, never()).markFailed(1);
         verify(eventPublisher, never()).publishDecisionExpired(any());
@@ -213,10 +221,10 @@ class ModerationRemoderationWorkerTest {
         when(fallback.evaluate(any())).thenReturn(ar.edu.utn.frc.tup.piv.llm.moderation.domain.FallbackVerdict.SELF_HARM);
         when(fallback.active()).thenReturn(true);
         worker.setNoAiSupport(null, fallback);
-        when(queue.claimNext(10)).thenReturn(List.of(item(1, 4)));
+        when(queue.claimNext(1)).thenReturn(List.of(item(1, 4))).thenReturn(List.of());
         when(decisionRepository.findLatestByKey("msg-1")).thenReturn(Optional.of(
                 ModerationDecision.pending("msg-1", "ENGINE_UNAVAILABLE", "none", 5L, "h")));
-        when(router.classify(any(ClassificationRequest.class))).thenReturn(Optional.empty());
+        when(router.route(any(ClassificationRequest.class))).thenReturn(RoundRobinModerationRouter.Routing.UNANSWERED);
 
         worker.processQueue();
 
@@ -232,9 +240,9 @@ class ModerationRemoderationWorkerTest {
         when(fallback.evaluate(any())).thenReturn(ar.edu.utn.frc.tup.piv.llm.moderation.domain.FallbackVerdict.NONE);
         when(fallback.active()).thenReturn(false);
         worker.setNoAiSupport(null, fallback);
-        when(queue.claimNext(10)).thenReturn(List.of(item(1, 4)));
+        when(queue.claimNext(1)).thenReturn(List.of(item(1, 4))).thenReturn(List.of());
         when(decisionRepository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
-        when(router.classify(any(ClassificationRequest.class))).thenReturn(Optional.empty());
+        when(router.route(any(ClassificationRequest.class))).thenReturn(RoundRobinModerationRouter.Routing.UNANSWERED);
 
         worker.processQueue();
 
@@ -245,10 +253,10 @@ class ModerationRemoderationWorkerTest {
     /** A retry that is not the last one is not an expiry. */
     @Test
     void aRetryThatIsNotTheLastOneDoesNotExpireAnything() {
-        when(queue.claimNext(10)).thenReturn(List.of(item(1, 0)));
+        when(queue.claimNext(1)).thenReturn(List.of(item(1, 0))).thenReturn(List.of());
         when(decisionRepository.findLatestByKey("msg-1")).thenReturn(Optional.of(
                 ModerationDecision.pending("msg-1", "ENGINE_UNAVAILABLE", "none", 5L, "h")));
-        when(router.classify(any(ClassificationRequest.class))).thenReturn(Optional.empty());
+        when(router.route(any(ClassificationRequest.class))).thenReturn(RoundRobinModerationRouter.Routing.UNANSWERED);
 
         worker.processQueue();
 
@@ -258,9 +266,9 @@ class ModerationRemoderationWorkerTest {
     /** The deferred verdict of an ALLOW points to the stored row, not to an invented id. */
     @Test
     void allowEventCarriesTheStoredDecisionId() {
-        when(queue.claimNext(10)).thenReturn(List.of(item(1, 0)));
+        when(queue.claimNext(1)).thenReturn(List.of(item(1, 0))).thenReturn(List.of());
         when(decisionRepository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
-        when(router.classify(any(ClassificationRequest.class))).thenReturn(Optional.of(severity.assess(ClassificationResult.allow("omni"))));
+        when(router.route(any(ClassificationRequest.class))).thenReturn(new RoundRobinModerationRouter.Routing(severity.assess(ClassificationResult.allow("omni")), false));
         var stored = org.mockito.ArgumentCaptor.forClass(ModerationDecision.class);
         when(decisionRepository.insertSuperseding(any(), stored.capture(), any(), any(), any()))
                 .thenAnswer(inv -> inv.getArgument(1));
@@ -276,10 +284,10 @@ class ModerationRemoderationWorkerTest {
     /** BAJA means "chat publishes": a flagged result under the MEDIA threshold resolves to ALLOW. */
     @Test
     void flaggedBelowMediaThresholdResolvesToAllowBaja() {
-        when(queue.claimNext(10)).thenReturn(List.of(item(1, 0)));
+        when(queue.claimNext(1)).thenReturn(List.of(item(1, 0))).thenReturn(List.of());
         when(decisionRepository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
-        when(router.classify(any(ClassificationRequest.class)))
-                .thenReturn(Optional.of(severity.assess(ClassificationResult.block("harassment", 0.3, "omni"))));
+        when(router.route(any(ClassificationRequest.class)))
+                .thenReturn(new RoundRobinModerationRouter.Routing(severity.assess(ClassificationResult.block("harassment", 0.3, "omni")), false));
         when(decisionRepository.insertSuperseding(any(), any(), any(), any(), any()))
                 .thenAnswer(inv -> inv.getArgument(1));
 
@@ -312,12 +320,13 @@ class ModerationRemoderationWorkerTest {
                 new ModerationRemoderationWorker.Storage(queue, decisionRepository, tx), eventPublisher,
                 new ModerationRemoderationWorker.Classifiers(router),
                 new ModerationRemoderationWorker.QueueSettings(10, 5, 5000, 60000), new SimpleMeterRegistry());
-        when(queue.claimNext(10)).thenReturn(List.of(item(1, 0)));
+        when(queue.claimNext(1)).thenReturn(List.of(item(1, 0))).thenReturn(List.of());
         when(decisionRepository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
-        when(router.classify(any(ClassificationRequest.class)))
+        when(router.route(any(ClassificationRequest.class)))
                 .thenAnswer(inv -> {
                     assertThat(inTx).as("the provider call stays outside the transaction").isFalse();
-                    return Optional.of(severity.assess(ClassificationResult.block("OFFENSIVE", 0.9, "omni")));
+                    return new RoundRobinModerationRouter.Routing(
+                        severity.assess(ClassificationResult.block("OFFENSIVE", 0.9, "omni")), false);
                 });
         when(decisionRepository.insertSuperseding(any(), any(), any(), any(), any())).thenAnswer(inv -> {
             if (inTx.get()) {
@@ -336,9 +345,9 @@ class ModerationRemoderationWorkerTest {
 
     @Test
     void retryDelayDoublesOnEveryAttempt() {
-        when(queue.claimNext(10)).thenReturn(List.of(item(1, 0), item(2, 1), item(3, 2)));
+        when(queue.claimNext(1)).thenReturn(List.of(item(1, 0), item(2, 1), item(3, 2))).thenReturn(List.of());
         when(decisionRepository.findLatestByKey(any())).thenReturn(Optional.empty());
-        when(router.classify(any(ClassificationRequest.class))).thenReturn(Optional.empty());
+        when(router.route(any(ClassificationRequest.class))).thenReturn(RoundRobinModerationRouter.Routing.UNANSWERED);
 
         worker.processQueue();
 
@@ -356,9 +365,9 @@ class ModerationRemoderationWorkerTest {
 
     @Test
     void failedJobsAreCounted() {
-        when(queue.claimNext(10)).thenReturn(List.of(item(1, 4), item(2, 4)));
+        when(queue.claimNext(1)).thenReturn(List.of(item(1, 4), item(2, 4))).thenReturn(List.of());
         when(decisionRepository.findLatestByKey(any())).thenReturn(Optional.empty());
-        when(router.classify(any(ClassificationRequest.class))).thenReturn(Optional.empty());
+        when(router.route(any(ClassificationRequest.class))).thenReturn(RoundRobinModerationRouter.Routing.UNANSWERED);
 
         worker.processQueue();
 
@@ -375,11 +384,11 @@ class ModerationRemoderationWorkerTest {
     /** An unexpected error in one job counts as an attempt and the rest of the batch still runs. */
     @Test
     void unexpectedErrorCountsAsAttemptAndDoesNotStopTheBatch() {
-        when(queue.claimNext(10)).thenReturn(List.of(item(1, 0), item(2, 0)));
+        when(queue.claimNext(1)).thenReturn(List.of(item(1, 0), item(2, 0))).thenReturn(List.of());
         when(decisionRepository.findLatestByKey("msg-1")).thenThrow(new IllegalStateException("db down"));
         when(decisionRepository.findLatestByKey("msg-2")).thenReturn(Optional.empty());
-        when(router.classify(any(ClassificationRequest.class)))
-                .thenReturn(Optional.of(severity.assess(ClassificationResult.allow("omni"))));
+        when(router.route(any(ClassificationRequest.class)))
+                .thenReturn(new RoundRobinModerationRouter.Routing(severity.assess(ClassificationResult.allow("omni")), false));
         when(decisionRepository.insertSuperseding(any(), any(), any(), any(), any()))
                 .thenAnswer(inv -> inv.getArgument(1));
 
@@ -392,10 +401,10 @@ class ModerationRemoderationWorkerTest {
     /** If another worker already stored the final row, ours returns theirs: no duplicate event. */
     @Test
     void doesNotEmitTheEventWhenAnotherWorkerStoredTheFinalRow() {
-        when(queue.claimNext(10)).thenReturn(List.of(item(1, 0)));
+        when(queue.claimNext(1)).thenReturn(List.of(item(1, 0))).thenReturn(List.of());
         when(decisionRepository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
-        when(router.classify(any(ClassificationRequest.class)))
-                .thenReturn(Optional.of(severity.assess(ClassificationResult.block("OFFENSIVE", 0.9, "omni"))));
+        when(router.route(any(ClassificationRequest.class)))
+                .thenReturn(new RoundRobinModerationRouter.Routing(severity.assess(ClassificationResult.block("OFFENSIVE", 0.9, "omni")), false));
         when(decisionRepository.insertSuperseding(any(), any(), any(), any(), any()))
                 .thenReturn(ModerationDecision.verdict("msg-1", "omni", 5, "h",
                         new ModerationDecision.Outcome(ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationSeverity.ALTA, null)));
@@ -420,9 +429,9 @@ class ModerationRemoderationWorkerTest {
     /** A database failure while recording the failure must not abort the rest of the batch. */
     @Test
     void aFailureWhileRecordingTheFailureDoesNotStopTheBatch() {
-        when(queue.claimNext(10)).thenReturn(List.of(item(1, 0), item(2, 0)));
+        when(queue.claimNext(1)).thenReturn(List.of(item(1, 0), item(2, 0))).thenReturn(List.of());
         when(decisionRepository.findLatestByKey(any())).thenReturn(Optional.empty());
-        when(router.classify(any(ClassificationRequest.class))).thenReturn(Optional.empty());
+        when(router.route(any(ClassificationRequest.class))).thenReturn(RoundRobinModerationRouter.Routing.UNANSWERED);
         org.mockito.Mockito.doThrow(new IllegalStateException("db down")).when(queue).scheduleRetry(1, 5000);
 
         worker.processQueue();
@@ -433,7 +442,7 @@ class ModerationRemoderationWorkerTest {
     /** Each failed job is recorded exactly once, even when the job itself threw. */
     @Test
     void aJobThatThrowsIsRecordedAsFailedOnlyOnce() {
-        when(queue.claimNext(10)).thenReturn(List.of(item(1, 0)));
+        when(queue.claimNext(1)).thenReturn(List.of(item(1, 0))).thenReturn(List.of());
         when(decisionRepository.findLatestByKey("msg-1")).thenThrow(new IllegalStateException("db down"));
 
         worker.processQueue();

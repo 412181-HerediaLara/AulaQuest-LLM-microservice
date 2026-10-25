@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
@@ -32,7 +33,7 @@ class PersonalKeyOverrideCleanupTest {
   @Test
   void aTutorOverrideGoesBackToTheSystemAndBecomesTheTeachersTutorActivation() {
     when(overrides.find()).thenReturn(List.of(found(Place.COURSE_PRINCIPAL, "tutor", "chat")));
-    when(activations.tutor(COURSE)).thenReturn(Optional.empty());
+    when(activations.find(eq(COURSE), eq(PersonalKeyUse.TUTOR), any())).thenReturn(Optional.empty());
 
     assertThat(cleanup.clean()).isOne();
 
@@ -44,7 +45,7 @@ class PersonalKeyOverrideCleanupTest {
   void anotherFunctionGoesBackToTheSystemAndKeepsTheKeyForTheTeachersGenerator() {
     when(overrides.find()).thenReturn(List.of(found(Place.COURSE_PRINCIPAL, "evaluator", "chat"),
         found(Place.COURSE_PRINCIPAL, "embedding", "embedding")));
-    when(activations.generator(COURSE, TEACHER)).thenReturn(Optional.empty());
+    when(activations.find(COURSE, PersonalKeyUse.GENERATOR, TEACHER)).thenReturn(Optional.empty());
 
     assertThat(cleanup.clean()).isEqualTo(2);
 
@@ -59,7 +60,7 @@ class PersonalKeyOverrideCleanupTest {
         found(Place.COURSE_PREVIOUS, "evaluator", "chat")));
     when(overrides.deleteBackup(COURSE, "tutor", MODEL)).thenReturn(true);
     when(overrides.clearPrevious(COURSE, "evaluator")).thenReturn(true);
-    when(activations.generator(COURSE, TEACHER)).thenReturn(Optional.empty());
+    when(activations.find(COURSE, PersonalKeyUse.GENERATOR, TEACHER)).thenReturn(Optional.empty());
 
     assertThat(cleanup.clean()).isEqualTo(2);
 
@@ -73,8 +74,8 @@ class PersonalKeyOverrideCleanupTest {
     when(overrides.find()).thenReturn(List.of(found(Place.COURSE_PRINCIPAL, "tutor", "chat"),
         found(Place.COURSE_PRINCIPAL, "moderator", "chat"),
         new PersonalOverride(Place.GLOBAL, null, "tutor", MODEL, TEACHER, "chat")));
-    when(activations.tutor(COURSE)).thenReturn(Optional.of(existing));
-    when(activations.generator(COURSE, TEACHER)).thenReturn(Optional.of(existing));
+    when(activations.find(eq(COURSE), eq(PersonalKeyUse.TUTOR), any())).thenReturn(Optional.of(existing));
+    when(activations.find(COURSE, PersonalKeyUse.GENERATOR, TEACHER)).thenReturn(Optional.of(existing));
 
     assertThat(cleanup.clean()).isEqualTo(2);
 
@@ -86,7 +87,7 @@ class PersonalKeyOverrideCleanupTest {
     when(overrides.find()).thenReturn(List.of(found(Place.COURSE_PRINCIPAL, "evaluator", "chat"),
         found(Place.COURSE_PRINCIPAL, "tutor", "chat")));
     doThrow(new IllegalStateException("base caída")).when(courses).reset(COURSE, ModelFunction.EVALUATOR);
-    when(activations.tutor(COURSE)).thenReturn(Optional.empty());
+    when(activations.find(eq(COURSE), eq(PersonalKeyUse.TUTOR), any())).thenReturn(Optional.empty());
 
     assertThat(cleanup.clean()).isOne();
 

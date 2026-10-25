@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service and Courses Service — Material Ingestion
-  version: 1.5.0
+  version: 1.6.0
   description: >
     Contrato de ingesta de material del curso entre courses-service (Tema 02, dueño del material)
     y llm-service (Tema 07, dueño del índice RAG).
@@ -15,7 +15,7 @@ info:
     como headers Kafka, nunca dentro del payload. Message key: `course_cohort_id` al publicar material
     y `material_id` al devolver el resultado.
 
-    ESTADO POR TIPO DE ORIGEN (v1.5.0). `source_type` es opcional y vale FILE por defecto:
+    ESTADO POR TIPO DE ORIGEN (v1.6.0). `source_type` es opcional y vale FILE por defecto:
 
     - FILE: IMPLEMENTADO de punta a punta. El archivo es de Tema 02 y se lee por URL prefirmada de
       solo lectura. llm-service lo descarga apenas recibe el evento, mientras la URL sigue vigente, y
@@ -27,6 +27,16 @@ info:
       contrato. Los flags `llm.rag.sources.link-enabled` y `llm.rag.sources.video-enabled` están en
       `true` por defecto; ponerlos en `false` manda LINK/VIDEO a dead-letter. Cambio de versión de
       contrato confirmado por Tema 02 el 2026-10-18.
+    - REPOSITORY: IMPLEMENTADO (v1.6.0, acordado con Tema 02 el 2026-10-24). Representa un repositorio
+      público de GitHub, opcionalmente un subdirectorio. `url` es la URL canónica de GitHub y
+      `repository` declara provider, owner, repo, ref y commit_sha. Cursos resuelve y congela el commit
+      al crear el material; llm-service usa `commit_sha` como revisión y no re-resuelve `ref`. No lleva
+      `object`, `content_hash`, `size_bytes`, `media_type` ni `file_name`. Solo se admiten repositorios
+      públicos: Cursos rechaza los privados en el alta. La estructura de carpetas no bloquea la
+      publicación: qué archivos se indexan es una política interna de llm-service (README de la raíz,
+      `docs/**` y luego el resto por ruta; hasta 200 archivos, 10 MB de texto y 5 MB por archivo). El
+      refresh de Cursos a un commit nuevo publica `version` n+1 sobre el mismo `material_id`; un
+      refresh al mismo commit no reindexa.
 
     FORMATOS FILE (v1.3.0). `media_type` admite PDF, Word, Excel y PowerPoint (formatos legacy y OOXML),
     CSV, TXT, PNG, JPG y WEBP, todos con el mismo tope de 20 MB. Las imágenes se indexan por OCR; una
@@ -194,6 +204,7 @@ components:
         FILE: implemented
         LINK: implemented
         VIDEO: implemented
+        REPOSITORY: implemented
       allOf:
         - $ref: '#/components/schemas/Envelope'
         - type: object
@@ -212,10 +223,16 @@ components:
                     properties: { source_type: { const: FILE } }
                   then:
                     required: [object, content_hash, size_bytes, media_type, file_name]
+                    not:
+                      anyOf:
+                        - required: [repository]
                 - if:
                     not: { required: [source_type] }
                   then:
                     required: [object, content_hash, size_bytes, media_type, file_name]
+                    not:
+                      anyOf:
+                        - required: [repository]
                 - if:
                     required: [source_type]
                     properties: { source_type: { enum: [LINK, VIDEO] } }
@@ -228,6 +245,7 @@ components:
                         - required: [size_bytes]
                         - required: [media_type]
                         - required: [file_name]
+                        - required: [repository]
                 # IMP-09: un VIDEO solo puede ser un link de YouTube; llm-service
                 # rechaza temprano cualquier otro host antes de intentar extraer
                 # la transcripción de los captions.
@@ -239,32 +257,64 @@ components:
                       url:
                         type: string
                         pattern: '^https?://([A-Za-z0-9-]+\.)*(youtube\.com|youtu\.be)([:/?#].*)?$'
+                - if:
+                    required: [source_type]
+                    properties: { source_type: { const: REPOSITORY } }
+                  then:
+                    required: [url, repository]
+                    properties:
+                      url:
+                        type: string
+                        pattern: '^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(/.*)?$'
+                    not:
+                      anyOf:
+                        - required: [object]
+                        - required: [content_hash]
+                        - required: [size_bytes]
+                        - required: [media_type]
+                        - required: [file_name]
               properties:
                 material_id: { type: string, format: uuid, description: "Id estable del contenido en Cursos." }
-                version: { type: integer, minimum: 1, description: "En esta etapa siempre 1." }
+                version:
+                  type: integer
+                  minimum: 1
+                  description: >
+                    Versión del material. Para FILE, LINK y VIDEO, en esta etapa siempre 1. Para
+                    REPOSITORY es monotónica: 1 en el alta y n+1 cuando Cursos refresca el material a
+                    un commit nuevo; un refresh al mismo commit no emite una versión nueva.
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  description: >
+                    Nombre legible del material para la cita. Opcional; Cursos lo envía siempre en el
+                    alta de un contenido. Si falta, llm-service deriva `owner/repo` o el nombre del
+                    archivo.
                 source_type:
                   type: string
-                  enum: [FILE, LINK, VIDEO]
+                  enum: [FILE, LINK, VIDEO, REPOSITORY]
                   default: FILE
                   description: >
-                    Tipo de fuente. Opcional; si falta, FILE. FILE, LINK (página web) y VIDEO
-                    (transcripción de un link de YouTube) están implementados. Los flags
-                    `llm.rag.sources.link-enabled` y `llm.rag.sources.video-enabled` están en `true`
-                    por defecto; ponerlos en `false` manda LINK/VIDEO a dead-letter.
+                    Tipo de fuente. Opcional; si falta, FILE. FILE, LINK (página web), VIDEO
+                    (transcripción de un link de YouTube) y REPOSITORY (repositorio público de GitHub)
+                    están implementados. Los flags `llm.rag.sources.link-enabled`,
+                    `llm.rag.sources.video-enabled` y `llm.rag.sources.repository-enabled` habilitan
+                    cada origen externo; ponerlos en `false` lo manda a dead-letter.
                 object: { $ref: '#/components/schemas/MaterialObject' }
                 content_hash: { $ref: '#/components/schemas/ContentHash' }
                 size_bytes:
                   type: integer
                   minimum: 1
                   maximum: 20971520
-                  description: "Solo FILE. Tope efectivo 20 MB; no aplica a LINK ni VIDEO."
+                  description: "Solo FILE. Tope efectivo 20 MB; no aplica a LINK, VIDEO ni REPOSITORY."
                 media_type:
                   type: string
                   description: >
                     Solo FILE. Tipo MIME declarado. Cursos lo envía en minúsculas, igual que en esta
                     lista (un validador estricto rechaza otra capitalización); llm-service además tolera
                     mayúsculas. CSV y TXT no tienen firma binaria: su integridad la da `content_hash`.
-                    LINK y VIDEO no declaran `media_type`: el tipo de extracción lo decide `source_type`.
+                    LINK, VIDEO y REPOSITORY no declaran `media_type`: el tipo de extracción lo decide
+                    `source_type`.
                   enum:
                     - application/pdf
                     - application/msword
@@ -275,20 +325,52 @@ components:
                     - application/vnd.openxmlformats-officedocument.presentationml.presentation
                     - text/csv
                     - text/plain
+                    - text/markdown
                     - image/png
                     - image/jpeg
                     - image/webp
+                repository:
+                  type: object
+                  description: >
+                    Solo REPOSITORY. Referencia estructurada al repositorio de GitHub; `url` sigue
+                    siendo la URL canónica para mostrar y citar. `url` y `repository` deben coincidir
+                    en owner, repo y path.
+                  required: [provider, owner, repo, ref, commit_sha]
+                  properties:
+                    provider: {type: string, enum: [GITHUB]}
+                    owner: {type: string, pattern: '^[A-Za-z0-9_.-]+$'}
+                    repo: {type: string, pattern: '^[A-Za-z0-9_.-]+$'}
+                    ref:
+                      type: string
+                      description: >
+                        Rama, tag o SHA solicitado al crear el material. Es informativa: la revisión
+                        que se indexa es `commit_sha`.
+                    commit_sha:
+                      type: string
+                      pattern: '^[0-9a-fA-F]{40}$'
+                      description: >
+                        Commit inmutable resuelto y congelado por Cursos. Obligatorio: llm-service lo
+                        usa como revisión y no re-resuelve `ref`. Si `url` trae un SHA, debe coincidir.
+                    path: {type: string, description: 'Subdirectorio; vacío o ausente = raíz.'}
+                    license:
+                      type: string
+                      description: >
+                        Licencia SPDX declarada, opcional. Si falta, llm-service usa la que informe la
+                        API de GitHub. La ausencia de licencia no bloquea la indexación.
                 url:
                   type: string
                   format: uri
                   pattern: '^https?://'
                   maxLength: 2048
                   description: >
-                    LINK: página web a extraer. VIDEO: página del video en YouTube. Debe ser
-                    absoluta, `http`/`https` y resolver a una dirección pública; un destino interno,
-                    loopback o reservado se rechaza y termina en MATERIAL_INDEXING_FAILED. Para VIDEO el
-                    host debe ser `youtube.com` (o subdominio) o `youtu.be`: llm-service rechaza cualquier
-                    otro antes de extraer la transcripción. No se registra en logs.
+                    LINK: página web a extraer. VIDEO: página del video en YouTube. REPOSITORY: URL
+                    canónica de GitHub, `https://github.com/{owner}/{repo}/tree/{commit_sha}`. Para
+                    LINK y VIDEO debe ser absoluta, `http`/`https` y resolver a una dirección pública;
+                    un destino interno, loopback o reservado se rechaza y termina en
+                    MATERIAL_INDEXING_FAILED. Para VIDEO el host debe ser `youtube.com` (o subdominio)
+                    o `youtu.be`: llm-service rechaza cualquier otro antes de extraer la transcripción.
+                    Un LINK cuyo host sea `github.com` se rechaza: un repositorio se publica como
+                    REPOSITORY. No se registra en logs.
                 transcript_url:
                   type: string
                   format: uri
@@ -304,8 +386,18 @@ components:
                   pattern: '^[^/\\]+$'
                   description: "Solo FILE. Nombre para mostrar; sin separadores de ruta."
                 course_cohort_id: { type: string, format: uuid, description: "Clave de partición y de auditoría." }
-                unit: { type: string, description: "Título de la sección; se omite si cuelga directo de la cohorte." }
-                topic: { type: string, description: "Título del contenido." }
+                unit:
+                  type: string
+                  deprecated: true
+                  description: >
+                    Aceptado por compatibilidad. No se aplica al RAG: no participa de filtros ni de
+                    la cita. La unidad pedagógica se resuelve en Cursos con su sección del curso.
+                topic:
+                  type: string
+                  deprecated: true
+                  description: >
+                    Aceptado por compatibilidad. No se aplica al RAG: no participa de filtros ni de
+                    la cita.
                 language: { type: string, pattern: '^[a-z]{2}$', default: es, description: "ISO 639-1; por defecto es." }
                 ownership: { $ref: '#/components/schemas/Ownership' }
                 published_at: { type: string, format: date-time, pattern: 'Z$' }
@@ -387,6 +479,15 @@ components:
 
 # Historial de versiones
 
+# - **v1.6.0 (2026-10-24):** se agrega el origen **REPOSITORY** para repositorios públicos de GitHub,
+#   acordado con Tema 02 (issue #220): `source_type` suma el valor, `url` pasa a ser obligatorio y
+#   acotado a `https://github.com/...`, y se agrega el objeto `repository` con provider, owner, repo,
+#   ref, `commit_sha` obligatorio, path y license opcional. Se agrega `title` opcional. `version` pasa
+#   a ser monotónica solo para REPOSITORY (n+1 al refrescar a un commit nuevo); FILE/LINK/VIDEO siguen
+#   en 1. `unit` y `topic` quedan marcados `deprecated`: se aceptan por compatibilidad y no se aplican
+#   al RAG. Se mantiene `text/markdown` en el enum, sin semántica de editor. Se descarta el editor de
+#   Markdown, la nomenclatura obligatoria, el preflight y el modo LEGACY (decisión de Tema 02). Sin
+#   cambios en canales, keys, envelope ni en el enum de `failure_reason`; compatible hacia atrás.
 # - **v1.5.0 (2026-10-18):** LINK y VIDEO pasan de PROPUESTOS a **IMPLEMENTADOS**. llm-service los
 #   ingesta de punta a punta y publica su resultado terminal (`MATERIAL_INDEXED`/`MATERIAL_INDEXING_FAILED`)
 #   igual que FILE. Los flags `llm.rag.sources.link-enabled`/`video-enabled` quedan en `true` por
