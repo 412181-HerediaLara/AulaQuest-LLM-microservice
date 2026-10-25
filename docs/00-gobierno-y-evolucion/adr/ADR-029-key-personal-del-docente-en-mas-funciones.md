@@ -5,8 +5,9 @@
 - **Origen:** rama `feature/personal-key-mas-funciones`, sobre la PR #308 (AI Gateway: agente, generador por curso).
 - **Relación con otros ADR:** amplía la decisión del 2026-10-21 de [ADR-027](ADR-027-api-keys-en-vault-y-configuracion-por-curso.md)
   ("Mis keys"). No toca la calibración institucional.
-- **Migraciones:** V186 (usos nuevos) y V187 (corte temporal). Sin dependencias nuevas.
-- **Numeración:** ID local de la carpeta `adr/`; se toma 029 porque 001–028 ya están usados.
+- **Migraciones:** V187 (usos nuevos) y V188 (corte temporal). Sin dependencias nuevas.
+- **Contrato:** OpenAPI 4.25.0 (aditivo).
+- **Numeración:** ID local de la carpeta `adr/`; se toma 029 por continuidad con ADR-027 y ADR-028.
 
 ## Contexto
 
@@ -29,12 +30,18 @@ de modelos ni abrir un camino por el que una key personal llegue a ser el evalua
    no hay recomendado (prácticos, abiertas, agente), cualquier modelo de chat. Cambia lo que un docente podía
    elegir en el tutor y el generador de teóricos (hoy solo `openai/gpt-oss-120b`) y en el clasificador
    (`openai/gpt-oss-20b`). Se rechaza con `LLM_DEPLOYMENT_KIND_MISMATCH` y `params.recommended`.
-4. **Intento con la key y caída al sistema.** Cada función prueba primero la key activada y, ante cualquier falla,
-   sigue con su configuración de siempre (`PersonalKeyAttempt`). El generador de teóricos conserva su regla:
+4. **Intento con la key y caída al sistema.** Cada función prueba primero la key activada y, si la llamada
+   **no generó** (falla del proveedor o respuesta inválida), sigue con su configuración de siempre
+   (`PersonalKeyAttempt`). Un timeout del camino personal no se reintenta con la key de la plataforma: el
+   proveedor pudo haber generado y cobrado, así que se devuelve resultado incierto, igual que en el camino
+   sin key personal. En el corrector de abiertas, un timeout con la key del docente deja la corrección
+   sin IA (`UNAVAILABLE`) en vez de repetir con la plataforma. El generador de teóricos conserva su regla:
    error explicado, sin caer a la plataforma.
 5. **Costo y topes.** Toda llamada con una key con dueño corre sin costo para la plataforma (`PersonalKeyCall`). El
-   tope por alumno es el mismo del tutor y cuenta lo que gastó con keys personales en lo que ven los alumnos
-   (tutor, clasificador, agente y correctores); no aplica al generador de prácticos (S5).
+   tope por alumno es el mismo del tutor y cuenta lo que gastó con keys personales en lo que ve **y se identifica
+   por alumno**: tutor (con el clasificador), @agente y evaluador. Los correctores (`practical_grader`,
+   `open_answer_grader`) no llevan `student_id` en su contrato, así que no se topean; tampoco aplica al generador
+   de prácticos (S5).
 6. **Corte automático (D5).** Tres fallas seguidas cortan la key 10 minutos, duplicando hasta 60; un éxito o el
    "Probar" del docente reinician la cuenta. El saldo agotado se reabre al rotar la key (otra revisión) o con
    "Probar". La cuenta vive en `credential_economic_availability` (compartida entre réplicas). Las keys personales
@@ -49,10 +56,16 @@ de modelos ni abrir un camino por el que una key personal llegue a ser el evalua
    plataforma). La calibración en sí no cambia.
 9. **Evaluadores con el mismo modelo (D1, D2).** Los evaluadores (tutor y abiertas) usan la key del docente solo si
    el modelo es **el mismo** que ya calibró la administración para el curso: igualdad de `providerKey`, host de
-   destino, `modelId` y `modelVersion`. **Excepción acotada (D1):** el backend prohíbe a propósito el fallback del
-   evaluador (`EVALUATOR_FALLBACK_FORBIDDEN`); si la key del docente falla, el evaluador cae al **mismo modelo con la
-   credencial de la plataforma**, nunca a otro modelo ni a otro proveedor, y antes de la corrección diferida. No se
-   generaliza a otras funciones.
+   destino, `modelId` y `modelVersion`. La igualdad se revalida al resolver y otra vez en el guardarraíl del
+   despacho (`PersonalKeyRouting.admits`): una recalibración entre esos dos momentos no deja la key del docente
+   sobre un modelo que ya no es el evaluador activo. Para `evaluator` el 422 devuelve el modelo activo en
+   `params.recommended` (no la lista de recomendados de la función). **Excepción acotada (D1):** el backend prohíbe
+   a propósito el fallback del evaluador (`EVALUATOR_FALLBACK_FORBIDDEN`); si la key del docente falla, el
+   evaluador cae al **mismo modelo con la credencial de la plataforma**, nunca a otro modelo ni a otro proveedor, y
+   antes de la corrección diferida. No se generaliza a otras funciones. **Alcance de la corrección de abiertas:**
+   usa la key `open_answer_grader`; la key `evaluator` solo entra si el curso **no** tiene un modelo propio de
+   `open_answer_grader` (en ese caso el corrector usa el modelo del evaluador y prueba su key después). Si el curso
+   sí tiene modelo propio del corrector, la key `evaluator` no se usa para abiertas.
 
 ## Fuera de alcance
 
@@ -63,4 +76,10 @@ referencia, D6) y la calibración de modelos nuevos de key personal.
 
 - Sin interruptores por función (S3): apagar una función exige un despliegue o un revert.
 - El aviso al suspender es solo el estado en el drawer de la card (S4).
-- La PR #308 ya está en `develop`: la rama se rebasó sobre ella y las migraciones pasaron a V186 y V187 porque V185 la ocupó el reindexado RAG.
+- La cuenta de fallas escribe la fila de disponibilidad en cada llamada personal exitosa
+  (`recordSuccess`) y en cada falla. Se acepta como costo conocido; antes de optimizarlo se mide el
+  p95 del Gateway con una key personal y, si aparece, se cachea por credencial y revisión (D-C).
+- La PR #308 ya está en `develop`: la rama se actualizó con `origin/develop` mediante **merge, sin rebase**, y las
+  migraciones quedaron en **V187 y V188** porque V186 ya estaba tomada por la ruta y revisión del repositorio RAG.
+  Commits intermedios de esta rama las numeraron V185/V186: una base que haya aplicado esa numeración necesita
+  `flyway repair` (o recrearse) antes de actualizar, porque el checksum de V185/V186 ya no coincide.
