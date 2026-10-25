@@ -140,7 +140,7 @@ class RagChatFallbackTest {
     assertThat(response.respuesta()).contains("evidencia léxica uno");
     assertThat(response.fuentes()).hasSize(2);
     verify(models, never())
-        .invokeWithActor(any(), anyString(), anyString(), any(), nullable(CallerIdentity.class));
+        .invokeTutorWithActor(anyString(), anyString(), any(), any(), nullable(CallerIdentity.class));
   }
 
   @Test
@@ -187,7 +187,7 @@ class RagChatFallbackTest {
         .thenReturn(new EmbeddingResult(new float[4], "fake", "m"));
     when(vectorStore.searchTopK(any(), anyList(), any(), anyInt()))
         .thenReturn(List.of(chunk("evidencia vectorial uno", 0.90), chunk("evidencia vectorial dos", 0.80)));
-    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), any()))
+    when(models.invokeTutorWithActor(anyString(), anyString(), any(), any(), any()))
         .thenThrow(new ModelTimeoutException("t"));
 
     var response = ask("¿cómo se rota un AVL?");

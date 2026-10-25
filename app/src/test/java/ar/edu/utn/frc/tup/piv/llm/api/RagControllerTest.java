@@ -490,6 +490,32 @@ class RagControllerTest {
   }
 
   @Test
+  void rejectsChatWithoutLearnerIdBeforeAuthorizing() {
+    var chat = mock(RagChatService.class);
+    var authorization = mock(RagGatewayAuthorization.class);
+    var courses = mock(CourseAuthorization.class);
+    var body =
+        new RagController.ChatRequest(
+            UUID.randomUUID(), null, List.of(UUID.randomUUID()), "¿qué es Docker?", null);
+    RagController controller =
+        new RagController(mock(RagIngestionService.class), chat, authorization, courses,
+            new RagController.MaterialManagement(mock(RagReindexService.class),
+                mock(RagIngestionJobService.class), mock(RagVersionActivationService.class)));
+
+    assertThatThrownBy(() -> controller.chat(body, UUID.randomUUID()))
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            ex -> {
+              assertThat(ex.code()).isEqualTo("VALIDATION_ERROR");
+              assertThat(ex.httpStatus()).isEqualTo(422);
+              assertThat(ex.errors()).singleElement()
+                  .satisfies(error -> assertThat(error.get("field")).isEqualTo("learner_id"));
+            });
+    verify(authorization, never()).require();
+    verify(chat, never()).responder(any(), any(), any());
+  }
+
+  @Test
   void getQualityReportReturns200WhenFound() {
     var ingestion = mock(RagIngestionService.class);
     var authorization = mock(RagGatewayAuthorization.class);

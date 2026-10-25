@@ -31,7 +31,7 @@ class FallbackRuleEngineCorpusTest {
   private static final Logger LOG = LoggerFactory.getLogger(FallbackRuleEngineCorpusTest.class);
   private static final ObjectMapper JSON = new ObjectMapper();
   private static final Set<FallbackVerdict> BLOCKS =
-      EnumSet.of(FallbackVerdict.THREAT, FallbackVerdict.INSULT);
+      EnumSet.of(FallbackVerdict.THREAT, FallbackVerdict.INSULT, FallbackVerdict.HATE);
 
   private final FallbackRuleEngine engine =
       new FallbackRuleEngine(new TextNormalizationPipeline(), new SimpleMeterRegistry(), true, false);
@@ -92,6 +92,28 @@ class FallbackRuleEngineCorpusTest {
   }
 
   @Test
+  void flagsEveryHateCase() {
+    List<String> missed = hateCases()
+        .filter(c -> "HATE".equals(c.get("expected").asText()))
+        .filter(c -> verdict(c) != FallbackVerdict.HATE)
+        .map(c -> c.get("id").asText() + "=" + verdict(c))
+        .toList();
+
+    assertThat(missed).as("odio sin bloquear sin IA").isEmpty();
+  }
+
+  @Test
+  void hateLookalikesAreNotBlocked() {
+    List<String> blocked = hateCases()
+        .filter(c -> "NONE".equals(c.get("expected").asText()))
+        .filter(c -> BLOCKS.contains(verdict(c)))
+        .map(c -> c.get("candidate").asText() + "=" + verdict(c))
+        .toList();
+
+    assertThat(blocked).as("inocentes de odio bloqueados sin IA").isEmpty();
+  }
+
+  @Test
   void reportsCoverage() {
     Map<FallbackVerdict, Long> harmful = corpus()
         .filter(c -> c.get("expected_block").asBoolean())
@@ -112,6 +134,10 @@ class FallbackRuleEngineCorpusTest {
 
   private static Stream<JsonNode> selfHarmCases() {
     return read("moderation/fallback/self-harm-cases.jsonl");
+  }
+
+  private static Stream<JsonNode> hateCases() {
+    return read("moderation/fallback/hate-cases.jsonl");
   }
 
   private static Stream<JsonNode> read(String path) {
