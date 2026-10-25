@@ -153,13 +153,12 @@ public class ModelInvocationService {
         new InvocationExtras(expectedScoreKeys, null, null), null);
   }
 
-  /** Invoca un modelo para responder una pregunta de decisión tipada.
-   * @param function función de IA solicitada
+  /** @param function función de IA solicitada
    * @param systemPrompt instrucciones del sistema
    * @param userPrompt contenido del usuario
    * @param timeout tiempo máximo de espera
-   * @param question pregunta de decisión estructurada
-   * @return resultado de la invocación */
+   * @param question pregunta de decisión tipada que viaja al proveedor
+   * @return resultado de la invocación de decisión */
   public ModelInvocationResult invokeDecision(
       ModelFunction function,
       String systemPrompt,

@@ -2,13 +2,11 @@ package ar.edu.utn.frc.tup.piv.llm.domain.ai;
 
 import java.time.Duration;
 
-/** @param function función de IA invocada
- * @param systemPrompt instrucciones de sistema
- * @param userPrompt prompt de usuario, siempre tratado como dato
- * @param timeout tiempo máximo de espera
- * @param modelId modelo asignado
- * @param providerRetriesAllowed permite retries internos del provider
- * @param decision pregunta de decisión tipada; {@code null} en un chat común */
+// `//` y no Javadoc: Checkstyle exige @param por componente y PMD
+// CommentSize topa el Javadoc en 6 líneas. Componentes: función de IA,
+// instrucciones de sistema, prompt de usuario (siempre dato), tiempo máximo,
+// modelo asignado, retries internos del provider y pregunta de decisión
+// tipada (null salvo Jev en MODERATOR).
 public record ModelInvocationRequest(
     ModelFunction function,
     String systemPrompt,

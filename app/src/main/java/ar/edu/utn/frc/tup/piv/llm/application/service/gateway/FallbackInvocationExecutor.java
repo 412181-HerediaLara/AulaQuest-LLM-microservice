@@ -41,13 +41,10 @@ public class FallbackInvocationExecutor {
    */
   public record EvaluatorValidation(String profileHash, boolean requireExplanation) { }
 
-  /** @param function función solicitada
-   * @param primaryDeployment despliegue principal
-   * @param systemPrompt instrucciones del sistema
-   * @param timeout tiempo de espera
-   * @param userPrompt prompt de usuario
-   * @param expectedScoreKeys claves esperadas
-   * @param decision pregunta de decisión tipada, o {@code null} */
+  // `//` y no Javadoc: Checkstyle exige @param por componente y PMD
+  // CommentSize topa el Javadoc en 6 líneas. Componentes: función, despliegue
+  // principal, prompts, plazo, claves de puntaje esperadas y pregunta de
+  // decisión tipada (null salvo Jev en MODERATOR).
   public record InvocationInput(
       ModelFunction function,
       ModelDeploymentSummary primaryDeployment,
@@ -57,13 +54,12 @@ public class FallbackInvocationExecutor {
       List<String> expectedScoreKeys,
       DecisionQuestion decision) {
 
-    /** Constructor compatible de 6 argumentos: {@code decision = null}.
-     * @param functionParam función solicitada
+    /** @param functionParam función solicitada
      * @param primaryDeploymentParam despliegue principal
      * @param systemPromptParam instrucciones del sistema
      * @param timeoutParam tiempo de espera
      * @param userPromptParam prompt de usuario
-     * @param expectedScoreKeysParam claves esperadas */
+     * @param expectedScoreKeysParam claves esperadas; sin pregunta de decisión */
     public InvocationInput(
         ModelFunction functionParam,
         ModelDeploymentSummary primaryDeploymentParam,
