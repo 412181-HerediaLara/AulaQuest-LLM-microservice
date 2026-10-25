@@ -553,6 +553,29 @@ class CourseMaterialListenerTest {
   }
 
   @Test
+  void anHtmlMaterialIsEnqueuedWithItsMediaType() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_PUBLISHED",
+            publishedPayload(cohort, UUID.randomUUID())
+                .replace("\"media_type\":\"application/pdf\"", "\"media_type\":\"text/html\"")
+                .replace("apunte.pdf", "unidad.html"));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(materialIngestion)
+        .enqueue(
+            eq(cohort),
+            argThat(
+                source ->
+                    "text/html".equals(source.mediaType())
+                        && "unidad.html".equals(source.fileName())
+                        && source.sourceType() == SourceType.FILE));
+    verifyNoInteractions(deadLetterPublisher);
+  }
+
+  @Test
   void anExplicitFileSourceTypeIsEnqueued() {
     UUID cohort = UUID.randomUUID();
     String body =
