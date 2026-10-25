@@ -80,11 +80,24 @@ public class ModerationMetricsService {
     if (registry == null) {
       return;
     }
-    Counter.builder(name)
+    org.slf4j.LoggerFactory.getLogger(ModerationMetricsService.class).debug(
+        "Moderation aggregate {} for cohort {}", name, LogSafe.value(courseCohortId));
+    Runnable increment = () -> Counter.builder(name)
         .description(description)
-        .tag(COURSE_COHORT_ID_TAG, courseCohortId != null ? courseCohortId : "none")
+        .tag(COURSE_COHORT_ID_TAG, "all")
         .register(registry)
         .increment();
+    if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+      org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+          new org.springframework.transaction.support.TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+              increment.run();
+            }
+          });
+    } else {
+      increment.run();
+    }
   }
 
   /** No pensado para extensión.

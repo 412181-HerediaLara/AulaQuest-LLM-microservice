@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationReasonCode;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ProviderConfig;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.client.ModerationApiRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.client.ModerationApiResponse;
+import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.client.ModerationResponseParser;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.client.ModerationResultItem;
 import java.util.List;
 import java.util.Locale;
@@ -65,7 +66,7 @@ public class OpenAiModerationAdapter implements MeteredClassifier {
    * @return score mayor de las categorías, si omni lo marcó y sin uso */
   @Override
   public Metered classifyMetered(ClassificationRequest request) {
-    ModerationApiResponse response =
+    String response =
         ClassifierHttp.call(
             PROVIDER, model,
             () ->
@@ -74,19 +75,19 @@ public class OpenAiModerationAdapter implements MeteredClassifier {
                     .uri("/v1/moderations")
                     .body(new ModerationApiRequest(ClassifierInput.render(request), model))
                     .retrieve()
-                    .body(ModerationApiResponse.class));
+                    .body(String.class));
     ClassifierHttp.usage(null, null);
-    return ClassifierHttp.parsed(() -> classifyResponse(response));
+    return ClassifierHttp.parsed(() -> classifyResponse(ModerationResponseParser.parse(response)));
   }
 
   private static Metered classifyResponse(ModerationApiResponse response) {
-    if (response == null || response.results() == null || response.results().isEmpty()) {
-      throw new IllegalStateException(PROVIDER + " returned no result");
-    }
-    ModerationResultItem item = response.results().get(0);
+    ModerationResultItem item = response.results().getFirst();
     Map<String, Double> scores = item.categoryScores() != null ? item.categoryScores() : Map.of();
 
     boolean flagged = Boolean.TRUE.equals(item.flagged());
+    if (!flagged && !markedCategories(item).isEmpty()) {
+      throw new IllegalStateException(PROVIDER + " returned contradictory evidence");
+    }
     Top top = highest(scores, SCORED_CATEGORIES);
     if (flagged) {
       // Una categoría marcada fuera de las calibradas (self-harm,
@@ -103,7 +104,7 @@ public class OpenAiModerationAdapter implements MeteredClassifier {
         if (marked.isEmpty()) {
           throw new IllegalStateException(PROVIDER + " flagged without a category");
         }
-        top = new Top(marked.get(0), 0.0);
+        throw new IllegalStateException(PROVIDER + " flagged without usable scores");
       }
     }
     String category =

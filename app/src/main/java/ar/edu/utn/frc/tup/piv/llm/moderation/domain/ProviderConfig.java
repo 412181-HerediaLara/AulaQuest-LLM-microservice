@@ -17,4 +17,9 @@ public record ProviderConfig(String provider, String model, String fingerprint) 
   private static boolean blank(String value) {
     return value == null || value.isBlank();
   }
+
+  /** @return huella de proveedor, modelo y configuración que acredita el examen */
+  public String identityFingerprint() {
+    return ContentHash.sha256(provider + "|" + model + "|" + fingerprint);
+  }
 }

@@ -149,7 +149,12 @@ public class AssignedModerationClassifiers {
       // Una key que ya no está en el Vault (o ilegible) inutiliza solo este deployment.
       String apiKey = secrets.resolve(credential.get().secretHandle()).get(API_KEY);
       String baseUrl = classifierBaseUrl(credential.get().configuration().get(BASE_URL));
-      return Optional.of(classifier(kind.get(), baseUrl, apiKey, deployment.modelId()));
+      var binding = new ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort.CredentialAttribution(
+          credential.get().id(), credential.get().scopeName());
+      var target = new ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort.Target(
+          deployment.provider(), deployment.modelId(), deployment.id(), binding);
+      return Optional.of(new AssignedClassifier(
+          classifier(kind.get(), baseUrl, apiKey, deployment.modelId()), target));
     } catch (IllegalStateException | IllegalArgumentException unusable) {
       LOG.warn("Moderación social: no se pudo preparar el deployment {} ({}): {}",
           deployment.id(), deployment.modelId(), unusable.getClass().getSimpleName());
@@ -157,7 +162,7 @@ public class AssignedModerationClassifiers {
     }
   }
 
-  private ModerationClassifierPort classifier(
+  private MeteredClassifier classifier(
       ModerationClassifierKind kind, String baseUrl, String apiKey, String model) {
     return switch (kind) {
       case SAFEGUARD -> new GroqSafeguardAdapter(baseUrl, apiKey, model, timeouts.safeguardMs());
