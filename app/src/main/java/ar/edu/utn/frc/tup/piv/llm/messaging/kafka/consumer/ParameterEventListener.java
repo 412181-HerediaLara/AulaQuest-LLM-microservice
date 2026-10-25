@@ -5,6 +5,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.parameter.ParameterCache;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -59,15 +61,14 @@ public class ParameterEventListener {
         return;
       }
       JsonNode payload = envelope.path("payload");
-      JsonNode value = payload.hasNonNull("value")
-          ? payload.get("value") : payload.get("default_value");
-      if (!payload.hasNonNull("param_key") || value == null
-          || value.isNull() || !payload.path("version").canConvertToLong()) {
+      JsonNode value = firstPresent(payload, "new_value", "value",
+          "default_value");
+      if (!payload.hasNonNull("param_key") || value == null) {
         LOG.warn("Evento de parámetro incompleto: descartado");
         return;
       }
       String key = payload.get("param_key").asText();
-      long version = payload.get("version").asLong();
+      long version = versionOf(payload);
       if (Par14Thresholds.KEY.equals(key)) {
         par14.update(value, version);
       } else if (!cache.update(key, value.asText(), version)) {
@@ -76,6 +77,33 @@ public class ParameterEventListener {
     } catch (Exception malformed) {
       LOG.warn("Mensaje de administration.events ilegible: descartado",
           malformed);
+    }
+  }
+
+  /** Backoffice publica {@code new_value}; los otros son del contrato viejo.
+   * @param payload payload del evento
+   * @param names campos a probar, en orden
+   * @return el primer campo con valor, o nulo */
+  private static JsonNode firstPresent(JsonNode payload, String... names) {
+    for (String name : names) {
+      if (payload.hasNonNull(name)) {
+        return payload.get(name);
+      }
+    }
+    return null;
+  }
+
+  /** Backoffice no manda versión: se ordena por {@code changed_at}.
+   * @param payload payload del evento
+   * @return la versión, o la hora de llegada si no hay ninguna */
+  private static long versionOf(JsonNode payload) {
+    if (payload.path("version").canConvertToLong()) {
+      return payload.get("version").asLong();
+    }
+    try {
+      return Instant.parse(payload.path("changed_at").asText("")).toEpochMilli();
+    } catch (DateTimeParseException missing) {
+      return System.currentTimeMillis();
     }
   }
 }

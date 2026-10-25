@@ -19,6 +19,47 @@ class ParameterEventListenerTest {
     return "{\"event_type\":\"" + type + "\",\"payload\":" + payload + "}";
   }
 
+  /** El payload tal como lo publica Backoffice (contratos-kafka v8 4.10). */
+  private static String real(String key, String newValue, String changedAt) {
+    return event("GLOBAL_CONFIGURATION_CHANGED", "{\"param_key\":\"" + key
+        + "\",\"old_value\":null,\"new_value\":" + newValue
+        + ",\"changed_by\":\"usr-1\",\"changed_at\":\"" + changedAt + "\"}");
+  }
+
+  @Test
+  void theRealBackofficePayloadUpdatesAnIntegerParameter() {
+    listener.onMessage(real(KEY, "\"25\"", "2026-10-25T10:00:00Z"));
+
+    assertThat(cache.integer(KEY)).isEqualTo(25);
+  }
+
+  @Test
+  void theRealBackofficePayloadUpdatesPar14FromItsJsonText() {
+    listener.onMessage(real("PAR-14", "\"{\\\"average\\\":4,\\\"dimension\\\":9}\"",
+        "2026-10-25T10:00:00Z"));
+
+    assertThat(par14.current().dimension()).isEqualTo(9);
+    assertThat(par14.current().average()).isEqualByComparingTo("4");
+  }
+
+  @Test
+  void anOlderChangedAtDoesNotOverwriteANewerOne() {
+    listener.onMessage(real(KEY, "\"30\"", "2026-10-25T10:00:00Z"));
+    listener.onMessage(real(KEY, "\"8\"", "2026-10-25T09:00:00Z"));
+
+    assertThat(cache.integer(KEY)).isEqualTo(30);
+  }
+
+  @Test
+  void aPayloadWithoutChangedAtStillAppliesAndNullNewValueIsDiscarded() {
+    listener.onMessage(event("GLOBAL_CONFIGURATION_CHANGED",
+        "{\"param_key\":\"" + KEY + "\",\"new_value\":\"12\"}"));
+    assertThat(cache.integer(KEY)).isEqualTo(12);
+
+    listener.onMessage(real(KEY, "null", "2026-10-25T10:00:00Z"));
+    assertThat(cache.integer(KEY)).isEqualTo(12);
+  }
+
   @Test
   void par14GoesToTheCalibrationThresholdsNotToTheCache() {
     listener.onMessage(event("GLOBAL_CONFIGURATION_CHANGED",
@@ -77,7 +118,6 @@ class ParameterEventListenerTest {
       listener.onMessage("");
       listener.onMessage(event("GLOBAL_CONFIGURATION_CHANGED", "{\"value\":1,\"version\":1}"));
       listener.onMessage(event("GLOBAL_CONFIGURATION_CHANGED", "{\"param_key\":\"" + KEY + "\",\"version\":1}"));
-      listener.onMessage(event("GLOBAL_CONFIGURATION_CHANGED", "{\"param_key\":\"" + KEY + "\",\"value\":1}"));
     }).doesNotThrowAnyException();
 
     assertThat(cache.integer(KEY)).isEqualTo(15);
