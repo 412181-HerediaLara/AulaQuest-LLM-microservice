@@ -59,16 +59,9 @@ public interface VectorStorePort {
     return searchTopK(courseCohortId, documentIds, queryVector, topK);
   }
 
-  /** Como {@link #searchTopK}, sin los documentos cuyas unidades activas son todas
-   * posteriores a {@code maxUnitOrder} (HU 11990). Sin default: un adaptador que
-   * no filtre adelantaría contenidos sin avisar.
-   * @param courseCohortId curso/cohorte al que pertenecen los documentos
-   * @param documentIds documentos sobre los que se restringe la búsqueda
-   * @param queryVector vector de la consulta
-   * @param topK cantidad máxima de fragmentos a devolver
-   * @param excludeInstructionSuspect si se excluyen los fragmentos marcados (#3960)
-   * @param maxUnitOrder mayor orden de unidad visible
-   * @return los fragmentos más similares al vector de consulta */
+  /** Como {@link #searchTopK}, sin los documentos de unidades posteriores a
+   * {@code maxUnitOrder} (HU 11990). Sin default: un adaptador que no filtre
+   * adelantaría contenidos sin avisar. {@inheritDoc} */
   List<DocumentChunk> searchTopKUpToUnit(
       UUID courseCohortId,
       List<UUID> documentIds,

@@ -104,7 +104,7 @@ public class TutorRagContextService implements TutorRagContextPort {
         ? resolveUnitOrder(courseCohortId, courseSectionId)
         : OptionalInt.empty();
     if (order.isEmpty()) {
-      // Mismo camino que sin sección: lo que cambie en la búsqueda de todo el curso vale acá.
+      // Mismo camino que sin sección, para que no se separen con el tiempo.
       return contextFor(courseCohortId, question);
     }
     SupportPolicy policy = supportPolicies.current();
