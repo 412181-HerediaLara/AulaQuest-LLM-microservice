@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.RagQualityService;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlDocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialIndexPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MarkdownExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialStagingPort;
@@ -73,15 +74,17 @@ public class RagIngestionJobWorkerConfig {
    * @param diagramDetector detección de diagramas del PDF (FILE)
    * @param ocr OCR de imágenes publicadas como material (FILE)
    * @param markdown extracción de secciones Markdown (FILE text/markdown)
+   * @param html extracción de secciones de un HTML (FILE text/html)
    * @return extractores de archivos */
   @Bean
   public RagIngestionJobWorker.Extractors.Documents ragIngestionDocumentExtractors(
       DocumentExtractionPort documentExtraction,
       DiagramDetectionPort diagramDetector,
       OcrPort ocr,
-      MarkdownExtractionPort markdown) {
+      MarkdownExtractionPort markdown,
+      HtmlDocumentExtractionPort html) {
     return new RagIngestionJobWorker.Extractors.Documents(
-        documentExtraction, diagramDetector, ocr, markdown);
+        documentExtraction, diagramDetector, ocr, markdown, html);
   }
 
   /** @param urlExtraction extractor de enlaces (LINK)

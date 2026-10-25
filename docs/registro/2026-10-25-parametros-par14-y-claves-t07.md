@@ -1,7 +1,7 @@
 # PAR-14 y las claves `t07.*` mueven el código (2026-10-25)
 
 Fecha: 2026-10-25. Rama: `feature/consumo-undeclared-providers` (desde `origin/develop` 66a26a2b2).
-Responsable: Julieta Disca (Tema 07). Sin migraciones. Contratos AsyncAPI 9.16.0 y OpenAPI 4.25.1
+Responsable: Julieta Disca (Tema 07). Sin migraciones. Contratos AsyncAPI 9.17.0 y OpenAPI 4.25.1
 (solo texto).
 
 ## 1. Decisión anterior
@@ -49,7 +49,7 @@ la OpenAPI lo documenta explícitamente.
 
 ## 5. Documentos corregidos
 
-- `docs/contracts/llm-service.asyncapi.yaml` 9.16.0: historial, descripción del canal
+- `docs/contracts/llm-service.asyncapi.yaml` 9.17.0: historial, descripción del canal
   `administration.events` y de `ParameterValueChangedEvent` (PAR-14 no está en el catálogo `t07.*`).
 - `docs/contracts/llm-service.openapi.yaml` 4.25.1 (solo texto): qué significa `threshold`.
 - `docs/00-gobierno-y-evolucion/03-glosario-y-metadata.md` y `04-matriz-trazabilidad.md`: PAR-14 ya no

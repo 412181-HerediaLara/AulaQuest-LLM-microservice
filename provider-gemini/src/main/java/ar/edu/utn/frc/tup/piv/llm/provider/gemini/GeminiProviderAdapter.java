@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureNormalizer;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ResponseFormat;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.data.embedding.Embedding;
@@ -163,6 +164,12 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
   @Override
   public ProviderReply invoke(
       ProviderCredentialMaterial credential, ProviderInvocation invocation) {
+    return invoke(credential, invocation, null);
+  }
+
+  @Override
+  public ProviderReply invoke(
+      ProviderCredentialMaterial credential, ProviderInvocation invocation, ResponseFormat format) {
     validate(credential);
     try {
       InferenceSettings settings = invocation.settings();
@@ -186,6 +193,12 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
       if (settings.structuredJson()) {
         generation.put("responseMimeType", "application/json");
       }
+      if (format != null) {
+        // responseJsonSchema y no responseSchema: ese es el subconjunto
+        // OpenAPI de Google y rechaza additionalProperties.
+        generation.put("responseMimeType", "application/json");
+        generation.set("responseJsonSchema", withoutSchemaKeyword(json.readTree(format.jsonSchema())));
+      }
       String model = URLEncoder.encode(invocation.modelId(), StandardCharsets.UTF_8);
       HttpRequest request = HttpRequest.newBuilder(
           URI.create(API_BASE_URL + "/models/" + model + ":" + GENERATE_CONTENT))
@@ -197,6 +210,15 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
     } catch (Exception exception) {
       throw translateFailure(exception);
     }
+  }
+
+  /** @param schema esquema parseado del llamador
+   * @return el mismo esquema sin la clave {@code $schema}, que Gemini no admite */
+  private static JsonNode withoutSchemaKeyword(JsonNode schema) {
+    if (schema instanceof com.fasterxml.jackson.databind.node.ObjectNode object) {
+      object.remove("$schema");
+    }
+    return schema;
   }
 
   /** Conserva la clasificación HTTP de send(); normaliza solo lo demás.

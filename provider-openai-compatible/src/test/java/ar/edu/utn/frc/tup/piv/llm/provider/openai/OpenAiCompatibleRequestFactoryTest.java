@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ResponseFormat;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.ByteArrayOutputStream;
 import java.net.http.HttpRequest;
@@ -30,6 +31,37 @@ class OpenAiCompatibleRequestFactoryTest {
     assertThat(body.get("max_tokens").asInt()).isEqualTo(2048);
     assertThat(body.get("model").asText()).isEqualTo("openai/gpt-oss-20b");
     assertThat(body.has("reasoning_effort")).isFalse();
+  }
+
+  @Test
+  void withoutAResponseFormatTheBodyHasNoResponseFormat() throws Exception {
+    var withNull = new OpenAiCompatibleRequestFactory(json)
+        .create("https://provider.invalid/v1", "synthetic-test-key", invocation(), null);
+    var legacy = new OpenAiCompatibleRequestFactory(json)
+        .create("https://provider.invalid/v1", "synthetic-test-key", invocation());
+
+    assertThat(body(withNull)).isEqualTo(body(legacy));
+    assertThat(json.readTree(body(withNull)).has("response_format")).isFalse();
+  }
+
+  @Test
+  void aResponseFormatIsSentAsANonStrictJsonSchema() throws Exception {
+    var schema = "{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\"}},"
+        + "\"additionalProperties\":false}";
+
+    var request = new OpenAiCompatibleRequestFactory(json).create("https://provider.invalid/v1",
+        "synthetic-test-key", invocation(), new ResponseFormat("response", schema));
+
+    var format = json.readTree(body(request)).get("response_format");
+    assertThat(format.get("type").asText()).isEqualTo("json_schema");
+    assertThat(format.get("json_schema").get("name").asText()).isEqualTo("response");
+    assertThat(format.get("json_schema").get("strict").asBoolean()).isFalse();
+    assertThat(format.get("json_schema").get("schema")).isEqualTo(json.readTree(schema));
+  }
+
+  private static ProviderInvocation invocation() {
+    var settings = new InferenceSettings("runtime-v2", null, null, null, null, true, 256);
+    return new ProviderInvocation("some-model", "prompt", settings, Duration.ofSeconds(1));
   }
 
   private static String body(HttpRequest request) {

@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InvocationDeadlineExceededException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ResponseFormat;
 import java.time.Duration;
 import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Value;
@@ -130,7 +131,10 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
         outputTokens(request.function(), invocation.maxOutputTokens(), invocation.outputCapOverride()));
     ProviderInvocation providerInvocation = new ProviderInvocation(deployment.modelId(), prompt, settings, timeout,
         remaining, request.providerRetriesAllowed());
-    var reply = gateway.invoke(deployment.id(), credential, providerInvocation);
+    var reply = invocation.responseSchema() == null
+        ? gateway.invoke(deployment.id(), credential, providerInvocation)
+        : gateway.invoke(deployment.id(), credential, providerInvocation,
+            new ResponseFormat("response", invocation.responseSchema()));
     return new ModelInvocationResult(reply.text(), deployment.providerKey(), deployment.modelId(),
         reply.reportedUsage().inputTokens(), reply.reportedUsage().outputTokens())
         .withCompletion(new ModelInvocationResult.Completion(
