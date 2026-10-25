@@ -6,13 +6,17 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort.ModelCandidate;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.OperationDeadline;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
+import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyRouting;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayBudget;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
@@ -23,6 +27,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.AiCorrectionUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.RubricEvaluation;
@@ -111,6 +116,132 @@ class GatewayOpenAnswerJudgeTest {
         enabled(),
         Optional.of(DEPLOYMENT),
         port(invocation -> new ModelInvocationResult(text, "fake", "x-ai/grok", 10, 5)));
+  }
+
+  @Test
+  void anActivatedTeacherKeyCorrectsFirstAndAFailureFallsBackToTheSystemModel() {
+    var routing = mock(PersonalKeyRouting.class);
+    var teacherModel = new ModelDeploymentSummary(UUID.randomUUID(), "OpenRouter", "teacher/model", "1", "enabled");
+    when(routing.resolve(eq(PersonalKeyUse.OPEN_ANSWER_GRADER), any()))
+        .thenReturn(Optional.of(new ModelCandidate(0, teacherModel, UUID.randomUUID())));
+    var judge = judge(enabled(), Optional.of(DEPLOYMENT), port(invocation -> {
+      if ("teacher/model".equals(invocation.modelId())) {
+        throw new IllegalStateException("la key falló");
+      }
+      return new ModelInvocationResult(VERDICT, "fake", "x-ai/grok", 10, 5);
+    }));
+    judge.setPersonalKeys(routing);
+
+    var evaluation = judge.evaluate("¿Qué es X?", null, List.of(), "es una cosa", DEADLINE);
+
+    assertThat(received).extracting(ResolvedModelInvocation::modelId).startsWith("teacher/model").contains("x-ai/grok");
+    assertThat(evaluation.model()).isEqualTo("x-ai/grok");
+  }
+
+  @Test
+  void aWorkingTeacherKeyIsTheOnlyCallAndItsModelIsReported() {
+    var routing = mock(PersonalKeyRouting.class);
+    var teacherModel = new ModelDeploymentSummary(UUID.randomUUID(), "OpenRouter", "teacher/model", "1", "enabled");
+    when(routing.resolve(eq(PersonalKeyUse.OPEN_ANSWER_GRADER), any()))
+        .thenReturn(Optional.of(new ModelCandidate(0, teacherModel, UUID.randomUUID())));
+    var judge = judge(enabled(), Optional.of(DEPLOYMENT),
+        port(invocation -> new ModelInvocationResult(VERDICT, "fake", invocation.modelId(), 10, 5)));
+    judge.setPersonalKeys(routing);
+
+    var evaluation = judge.evaluate("¿Qué es X?", null, List.of(), "es una cosa", DEADLINE);
+
+    assertThat(received).extracting(ResolvedModelInvocation::modelId).containsExactly("teacher/model");
+    assertThat(evaluation.model()).isEqualTo("teacher/model");
+  }
+
+  // B15: sin modelo propio el corrector usa el del evaluador, y con él la key del evaluador (mismo modelo calibrado).
+  @Test
+  void withoutAGraderModelTheEvaluatorKeyServesAndFallsBackToTheSameSystemModel() {
+    var routing = mock(PersonalKeyRouting.class);
+    var teacherModel = new ModelDeploymentSummary(UUID.randomUUID(), "OpenRouter", "x-ai/grok", "1", "enabled");
+    var credential = UUID.randomUUID();
+    when(routing.resolve(eq(PersonalKeyUse.EVALUATOR), any()))
+        .thenReturn(Optional.of(new ModelCandidate(0, teacherModel, credential)));
+    var calls = new ArrayList<UUID>();
+    var judge = judge(enabled(), Optional.of(DEPLOYMENT), port(invocation -> {
+      if (calls.isEmpty()) {
+        calls.add(credential);
+        throw new IllegalStateException("la key falló");
+      }
+      return new ModelInvocationResult(VERDICT, "fake", "x-ai/grok", 10, 5);
+    }));
+    judge.setPersonalKeys(routing);
+
+    var evaluation = judge.evaluate("¿Qué es X?", null, List.of(), "es una cosa", DEADLINE);
+
+    assertThat(received).hasSize(2);
+    assertThat(evaluation.correct()).isTrue();
+    verify(routing).resolve(eq(PersonalKeyUse.OPEN_ANSWER_GRADER), any());
+    verify(routing).resolve(eq(PersonalKeyUse.EVALUATOR), any());
+  }
+
+  // Con la bolsa del curso agotada solo sirve la key personal: sin ella o si falla, nunca el modelo del sistema.
+  @Test
+  void theTeacherKeyOnlyPathNeverFallsBackToTheSystemModel() {
+    var routing = mock(PersonalKeyRouting.class);
+    var teacherModel = new ModelDeploymentSummary(UUID.randomUUID(), "OpenRouter", "teacher/model", "1", "enabled");
+    var judge = judge(enabled(), Optional.of(DEPLOYMENT), port(invocation -> {
+      if ("teacher/model".equals(invocation.modelId())) {
+        throw new IllegalStateException("la key falló");
+      }
+      return new ModelInvocationResult(VERDICT, "fake", "x-ai/grok", 10, 5);
+    }));
+    judge.setPersonalKeys(routing);
+
+    assertThat(judge.evaluateWithPersonalKey("q", null, List.of(), "a", DEADLINE)).isEmpty();
+    when(routing.resolve(eq(PersonalKeyUse.OPEN_ANSWER_GRADER), any()))
+        .thenReturn(Optional.of(new ModelCandidate(0, teacherModel, UUID.randomUUID())));
+    assertThat(judge.evaluateWithPersonalKey("q", null, List.of(), "a", DEADLINE)).isEmpty();
+    assertThat(received).extracting(ResolvedModelInvocation::modelId).containsOnly("teacher/model");
+  }
+
+  // Un timeout con la key del docente no se repite con el sistema: la corrección queda sin IA.
+  @Test
+  void aTeacherKeyTimeoutIsNotRetriedWithTheSystemAndTheCorrectionIsUnavailable() {
+    var configs = mock(FunctionModelConfigRepository.class);
+    when(configs.find(eq(ModelFunction.EVALUATOR), any())).thenReturn(enabled());
+    var deployments = mock(ModelDeploymentRepository.class);
+    when(deployments.byId(any())).thenReturn(Optional.of(DEPLOYMENT));
+    var routing = mock(PersonalKeyRouting.class);
+    var teacherModel = new ModelDeploymentSummary(UUID.randomUUID(), "OpenRouter", "teacher/model", "1", "enabled");
+    when(routing.resolve(eq(PersonalKeyUse.OPEN_ANSWER_GRADER), any()))
+        .thenReturn(Optional.of(new ModelCandidate(0, teacherModel, UUID.randomUUID())));
+    var judge = new GatewayOpenAnswerJudge(configs, deployments, port(invocation -> {
+      try {
+        Thread.sleep(Duration.ofSeconds(10));
+      } catch (InterruptedException interrupted) {
+        Thread.currentThread().interrupt();
+      }
+      return new ModelInvocationResult(VERDICT, "fake", "x-ai/grok");
+    }), GatewayExecutor.disabled(), new ObjectMapper(), Duration.ofSeconds(10));
+    judge.setPersonalKeys(routing);
+
+    assertThatThrownBy(() -> judge.evaluateWithPersonalKey("q", null, List.of(), "a", () -> Duration.ofMillis(100)))
+        .isInstanceOf(AiCorrectionUnavailableException.class)
+        .hasMessageContaining("ModelTimeoutException");
+    assertThat(received).extracting(ResolvedModelInvocation::modelId).containsExactly("teacher/model");
+  }
+
+  @Test
+  void withAGraderModelOfItsOwnTheEvaluatorKeyIsNeverTried() {
+    var routing = mock(PersonalKeyRouting.class);
+    var configs = mock(FunctionModelConfigRepository.class);
+    when(configs.find(eq(ModelFunction.OPEN_ANSWER_GRADER), any())).thenReturn(enabled());
+    var deployments = mock(ModelDeploymentRepository.class);
+    when(deployments.byId(any())).thenReturn(Optional.of(DEPLOYMENT));
+    var judge = new GatewayOpenAnswerJudge(configs, deployments,
+        port(invocation -> new ModelInvocationResult(VERDICT, "fake", "x-ai/grok", 10, 5)),
+        GatewayExecutor.disabled(), new ObjectMapper(), Duration.ofSeconds(2));
+    judge.setPersonalKeys(routing);
+
+    judge.evaluate("¿Qué es X?", null, List.of(), "es una cosa", DEADLINE);
+
+    verify(routing, never()).resolve(eq(PersonalKeyUse.EVALUATOR), any());
   }
 
   // Tres capas: la base va como sistema; enunciado, rúbrica, material y respuesta, etiquetados.

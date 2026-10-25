@@ -4,31 +4,38 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Activaciones de la key personal de un docente por curso (V175) y lo que hace
- * falta leer para usarla: el gasto del alumno con el tutor personal y su tope. */
+/** Activaciones de la key personal de un docente por curso (V175, V187) y lo
+ * que hace falta leer para usarla: el gasto del alumno y su tope. */
 public interface PersonalKeyActivationPort {
   /** @param course curso
-   * @param owner docente
-   * @return la activación del generador de ese docente en ese curso */
-  Optional<Activation> generator(UUID course, UUID owner);
+   * @param use función de la key personal
+   * @param owner docente; solo cuenta si el uso es por docente (el
+   *     generador): los demás son uno por curso, sea de quien sea, y no lo
+   *     tienen en cuenta (puede ser {@code null})
+   * @return la activación de ese uso en ese curso */
+  Optional<Activation> find(UUID course, PersonalKeyUse use, UUID owner);
 
   /** @param course curso
-   * @return la activación del tutor del curso, sea del docente que sea */
-  Optional<Activation> tutor(UUID course);
+   * @return todas las activaciones habilitadas del curso, sin importar el uso
+   *     ni el dueño */
+  List<Activation> findAll(UUID course);
 
-  /** Activa el modelo de una key propia. El tutor reemplaza el del curso.
+  /** Activa el modelo de una key propia. Un uso por curso reemplaza el del curso.
    * @param owner docente dueño de la key
    * @param course curso
-   * @param use generador o tutor
+   * @param use función de la key personal
    * @param deploymentId modelo de la key */
   void put(UUID owner, UUID course, PersonalKeyUse use, UUID deploymentId);
 
   /** @param course curso
-   * @param use generador o tutor
-   * @param owner docente; para el tutor no se tiene en cuenta
+   * @param use función de la key personal
+   * @param owner docente; para un uso por curso no se tiene en cuenta
    * @return si había una activación */
   boolean delete(UUID course, PersonalKeyUse use, UUID owner);
 
@@ -44,8 +51,11 @@ public interface PersonalKeyActivationPort {
 
   /** @param course curso
    * @param student alumno
-   * @return lo que el alumno gastó en el curso con el tutor de una key personal */
-  BigDecimal personalTutorSpend(UUID course, UUID student);
+   * @return lo que el alumno gastó en el curso con las keys personales de los
+   *     docentes en lo que él ve y se identifica por alumno: tutor (con el
+   *     clasificador), @agente y evaluador. Los correctores no llevan alumno
+   *     en su contrato y no se cuentan */
+  BigDecimal personalKeySpend(UUID course, UUID student);
 
   /** @param course curso
    * @param student alumno
@@ -58,9 +68,15 @@ public interface PersonalKeyActivationPort {
    * @return la última llamada fallida con esa key en el curso */
   Optional<Instant> lastFailure(UUID course, UUID credentialId, Instant since);
 
+  /** @param course curso
+   * @param credentialIds keys personales de las que se busca la última falla
+   * @param since desde cuándo
+   * @return la última falla de cada key, por id; las que no fallaron no aparecen */
+  Map<UUID, Instant> lastFailures(UUID course, Collection<UUID> credentialIds, Instant since);
+
   /** @param owner docente que la activó
    * @param course curso
-   * @param use generador o tutor
+   * @param use función de la key personal
    * @param model el modelo y su key
    * @param updatedAt cuándo se activó */
   record Activation(UUID owner, UUID course, PersonalKeyUse use, Model model, Instant updatedAt) {

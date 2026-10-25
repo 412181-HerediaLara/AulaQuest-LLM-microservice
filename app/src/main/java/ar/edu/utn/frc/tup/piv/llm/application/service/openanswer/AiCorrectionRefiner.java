@@ -102,17 +102,26 @@ public class AiCorrectionRefiner {
       }
       // Sin dato del curso no se sabe si usa IA: es una falla, no una decisión.
       // La bolsa va última: solo se suma el consumo cuando de verdad se iba a gastar.
-      if (!mode.allowsAiSpend() || budget.exhausted(question.courseCohortId())) {
+      if (!mode.allowsAiSpend()) {
         return AiRefinement.unavailable();
       }
+      // La bolsa del curso es de las keys de la plataforma: agotada, solo sirve
+      // la key personal del docente, sin caer a la del sistema.
+      boolean exhausted = budget.exhausted(question.courseCohortId());
       if (deadline.remaining().compareTo(properties.judgeMinTime()) < 0) {
         // Un modelo que no llega a responder igual gasta: mejor no llamarlo.
         return AiRefinement.unavailable();
       }
       RubricEvaluation evaluation = AiCallScope.with(
           new AiCallAttribution(AiCallDomain.OPEN_ANSWER_GRADER, question.courseCohortId(), null),
-          () -> judge.getObject().evaluate(question.statement(), question.gradingInstructions(),
-              question.references(), question.studentAnswer(), deadline));
+          () -> exhausted
+              ? judge.getObject().evaluateWithPersonalKey(question.statement(), question.gradingInstructions(),
+                  question.references(), question.studentAnswer(), deadline).orElse(null)
+              : judge.getObject().evaluate(question.statement(), question.gradingInstructions(),
+                  question.references(), question.studentAnswer(), deadline));
+      if (evaluation == null) {
+        return AiRefinement.unavailable();
+      }
       return AiRefinement.applied(verdictOf(evaluation, base), evaluation);
     } catch (AiCorrectionUnavailableException unavailable) {
       LOG.warn("Corrección con IA no disponible, queda la sugerencia sin IA: {}",
