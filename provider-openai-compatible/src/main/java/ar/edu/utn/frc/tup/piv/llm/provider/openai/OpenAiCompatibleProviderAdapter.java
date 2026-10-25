@@ -23,6 +23,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -110,8 +111,7 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
     } catch (IllegalArgumentException exception) {
       throw invalidBaseUrl(exception);
     }
-    String scheme =
-        uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(java.util.Locale.ROOT);
+    String scheme = Objects.toString(uri.getScheme(), "").toLowerCase(java.util.Locale.ROOT);
     boolean https = "https".equals(scheme);
     return https || ("http".equals(scheme) && esLoopback(uri.getHost()));
   }
@@ -186,6 +186,10 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
       ProviderCredentialMaterial credential, ProviderInvocation invocation, ResponseFormat format) {
     validate(credential);
     try {
+      if (invocation.decision() != null) {
+        return new OpenAiDecisionClient(json, responseTransport)
+            .invoke(baseUrl(credential), credential.secret(API_KEY_FIELD), invocation);
+      }
       HttpRequest request = requests.create(
           baseUrl(credential), credential.secret(API_KEY_FIELD), invocation, format);
       return responses.parse(responseTransport.apply(request));
