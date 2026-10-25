@@ -10,7 +10,7 @@ Para la persona y su agente que implementen las pantallas. El equipo frontend de
 
 Las lecturas de Créditos para STUDENT, ADMIN y PROFESSOR son contratos anteriores. Esta rama `feature/s03/llm-s03-creditos-escritura` agrega comandos de asignación y recarga en Créditos; **no asumir merge, despliegue, flags activos ni E2E**. Consultar la evidencia de calidad del incremento antes de publicar.
 
-El [contrato canónico](creditos-estudiantes.md) y OpenAPI 4.26.0 son la referencia técnica. No modificar endpoints monetarios anteriores ni migrar cálculos al navegador.
+El [contrato canónico](creditos-estudiantes.md) y OpenAPI 4.28.0 son la referencia técnica. No modificar endpoints monetarios anteriores ni migrar cálculos al navegador.
 
 ## Administración de Créditos — Asignaciones y recargas
 
