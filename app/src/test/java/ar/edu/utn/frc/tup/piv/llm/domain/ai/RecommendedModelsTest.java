@@ -33,4 +33,26 @@ class RecommendedModelsTest {
   void aMissingIdIsNotRecommended() {
     assertThat(RecommendedModels.functionsFor(null)).isEmpty();
   }
+
+  @Test
+  void aPersonalKeyAdmitsOnlyTheRecommendedModelsOfAFunctionThatHasThem() {
+    assertThat(RecommendedModels.admits("openai/gpt-oss-120b", ModelFunction.TUTOR)).isTrue();
+    assertThat(RecommendedModels.admits(" OpenAI/GPT-OSS-120B ", ModelFunction.GENERATOR)).isTrue();
+    assertThat(RecommendedModels.admits("openai/gpt-oss-20b", ModelFunction.MODERATOR)).isTrue();
+    assertThat(RecommendedModels.admits("openai/gpt-oss-20b", ModelFunction.TUTOR)).isFalse();
+    assertThat(RecommendedModels.admits("openai/gpt-oss-120b", ModelFunction.MODERATOR)).isFalse();
+    assertThat(RecommendedModels.admits(null, ModelFunction.TUTOR)).isFalse();
+    assertThat(RecommendedModels.recommendedFor(ModelFunction.SOCIAL_MODERATION))
+        .containsExactly("omni-moderation-latest", "openai/gpt-oss-safeguard-20b");
+  }
+
+  @Test
+  void aPersonalKeyAdmitsAnyModelWhereTheFunctionHasNoRecommendation() {
+    for (ModelFunction function : new ModelFunction[] {ModelFunction.AUTHORING, ModelFunction.PRACTICAL_GRADER,
+        ModelFunction.OPEN_ANSWER_GRADER, ModelFunction.AGENT}) {
+      assertThat(RecommendedModels.recommendedFor(function)).as(function.name()).isEmpty();
+      assertThat(RecommendedModels.admits("z-ai/glm-4.5", function)).as(function.name()).isTrue();
+      assertThat(RecommendedModels.admits(null, function)).as(function.name()).isTrue();
+    }
+  }
 }

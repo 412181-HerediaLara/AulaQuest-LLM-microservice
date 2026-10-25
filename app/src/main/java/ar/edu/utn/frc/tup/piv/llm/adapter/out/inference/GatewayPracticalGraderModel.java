@@ -9,6 +9,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.inference.PracticalInferenceEnable
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InferenceModelPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
+import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyAttempt;
+import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyRouting;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
@@ -20,6 +22,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceKey;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation;
@@ -37,6 +40,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -61,6 +65,8 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
   private final GatewayUsageLog usage;
   /** Cotas de la llamada. */
   private final PracticalInferenceLimits limits;
+  /** Key personal que un docente activó para el evaluador de prácticos del curso. */
+  private PersonalKeyAttempt personalKeys = PersonalKeyAttempt.NONE;
 
   /** @param configsParam modelo asignado por función
    * @param deploymentsParam despliegues de modelo
@@ -77,6 +83,12 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
     this.executor = executorParam;
     this.usage = usageParam;
     this.limits = limitsParam;
+  }
+
+  /** @param personalKeysParam activaciones de la key personal por curso */
+  @Autowired(required = false)
+  void setPersonalKeys(PersonalKeyRouting personalKeysParam) {
+    this.personalKeys = new PersonalKeyAttempt(personalKeysParam);
   }
 
   /** {@inheritDoc} */
@@ -110,17 +122,47 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
   /** {@inheritDoc} */
   @Override
   public Reply invoke(InferenceKey key, InferenceOperation.Payload payload) {
+    var attribution = new AiCallAttribution(AiCallDomain.PRACTICAL_GRADER, key.courseCohortId(), null);
+    // Decisión del 2026-10-24: si un docente activó su key para el evaluador de
+    // prácticos del curso, se prueba primero; ante una falla que no generó sigue
+    // el modelo del curso, que es el que reservó el presupuesto. Un timeout sí
+    // generó (o pudo generar): se responde resultado incierto, nunca se repite
+    // con la key de la plataforma.
+    var personal = AiCallScope.with(attribution, () -> {
+      try {
+        return personalKeys.attempt(PersonalKeyUse.PRACTICAL_GRADER,
+            candidate -> call(candidate.deployment(), candidate.credentialId(), payload, attribution));
+      } catch (ModelTimeoutException e) {
+        throw new InferenceOutcomeUnknownException("provider timeout", e);
+      }
+    });
+    if (personal.isPresent()) {
+      return personal.get();
+    }
     var deployment = deployment(key.courseCohortId())
         .orElseThrow(() -> new InferenceProviderRejectedException("no model assigned"));
+    try {
+      return call(deployment, null, payload, attribution);
+    } catch (ModelTimeoutException e) {
+      throw new InferenceOutcomeUnknownException("provider timeout", e);
+    } catch (RuntimeException e) {
+      throw rejection(e);
+    }
+  }
+
+  // Con la key de un docente (credentialId) el costo no es de la plataforma: la
+  // reserva se libera entera.
+  private Reply call(ModelDeploymentSummary deployment, UUID credentialId, InferenceOperation.Payload payload,
+      AiCallAttribution attribution) {
     var timeout = limits.timeout(payload.timeoutMs());
     int outputCap = limits.outputTokens(payload.maxOutputTokens());
-    var attribution = new AiCallAttribution(AiCallDomain.PRACTICAL_GRADER, key.courseCohortId(), null);
     var request = new ModelInvocationRequest(ModelFunction.PRACTICAL_GRADER, join(payload, "system"),
         join(payload, "user"), timeout, deployment.modelId(), false);
     var invocation = new ResolvedModelInvocation(request, deployment, null, outputCap);
     int estimatedIn = inputTokens(payload.messages());
     var spec = new GatewayExecutor.Spec<>(
-        target(deployment),
+        new GatewayExecutor.Target(ModelFunction.PRACTICAL_GRADER, provider(deployment), deployment.modelId(),
+            credentialId),
         new GatewayExecutor.Execution<>(estimatedIn, timeout, new GatewayExecutor.Callbacks<>(
             () -> adapter.invoke(invocation),
             result -> new int[] {
@@ -132,15 +174,8 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
             "El evaluador de prácticos superó el timeout de " + timeout.toMillis() + "ms",
             "Fallo al invocar el evaluador de prácticos", ModelTimeoutException::new, false),
         attribution);
-    ModelInvocationResult result;
-    try {
-      result = AiCallScope.with(attribution, () -> executor.run(spec));
-    } catch (ModelTimeoutException e) {
-      throw new InferenceOutcomeUnknownException("provider timeout", e);
-    } catch (RuntimeException e) {
-      throw rejection(e);
-    }
-    return reply(result, deployment, estimatedIn, outputCap);
+    ModelInvocationResult result = AiCallScope.with(attribution, () -> executor.run(spec));
+    return reply(result, deployment, estimatedIn, outputCap, credentialId != null);
   }
 
   // Sin generar y reintentable (breaker propio, 429 sin cuota agotada, tope
@@ -179,7 +214,7 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
   }
 
   private Reply reply(ModelInvocationResult result, ModelDeploymentSummary deployment, int estimatedIn,
-      int outputCap) {
+      int outputCap, boolean personalKey) {
     boolean reported = result.inputTokens() != null && result.outputTokens() != null;
     int in = result.inputTokens() != null ? result.inputTokens() : estimatedIn;
     int out = result.outputTokens() != null ? result.outputTokens() : GatewayUsageLog.estimateTokens(result.text());
@@ -190,7 +225,7 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
     }
     var run = new ModelRun(new ModelRun.Model(provider(deployment), deployment.modelId(), deployment.modelVersion()),
         new ModelRun.Usage(in, out, reported), finish);
-    var cost = usage.costOf(provider(deployment), deployment.modelId(), in, out);
+    var cost = personalKey ? BigDecimal.ZERO : usage.costOf(provider(deployment), deployment.modelId(), in, out);
     return new Reply(result.text(), truncated, cost, reported, run);
   }
 
