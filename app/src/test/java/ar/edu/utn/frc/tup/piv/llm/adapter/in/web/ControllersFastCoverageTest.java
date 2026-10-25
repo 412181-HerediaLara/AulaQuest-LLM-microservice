@@ -42,6 +42,9 @@ class ControllersFastCoverageTest {
 
   @Autowired private MockMvc mockMvc;
 
+  @org.springframework.test.context.bean.override.mockito.MockitoBean
+  private ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditLoggingPort auditLogging;
+
   @MockBean private CourseGoldenSetService courseGoldenSetService;
   @MockBean private CalibrationRunService calibrationRunService;
   @MockBean
