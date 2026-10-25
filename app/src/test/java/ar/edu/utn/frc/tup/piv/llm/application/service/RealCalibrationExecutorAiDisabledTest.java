@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.Par14Thresholds;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -56,7 +57,7 @@ class RealCalibrationExecutorAiDisabledTest {
 
   private RealCalibrationExecutor createExecutor(CourseAiGuard guard) {
     var dependencies = new CalibrationExecutorDependencies(
-        json, new CalibrationInferencePolicy(2048), skills, budget);
+        json, new CalibrationInferencePolicy(2048), skills, budget, new Par14Thresholds());
     return new RealCalibrationExecutor(
         runs, usage, provider, dependencies, publisher, promotion, guard);
   }
@@ -205,7 +206,7 @@ class RealCalibrationExecutorAiDisabledTest {
     setupActiveProviderAndCredential(execution);
 
     var dependencies = new CalibrationExecutorDependencies(
-        json, new CalibrationInferencePolicy(2048), skills, budget);
+        json, new CalibrationInferencePolicy(2048), skills, budget, new Par14Thresholds());
     // Usa constructor de 6 argumentos
     var executor = new RealCalibrationExecutor(
         runs, usage, provider, dependencies, publisher, promotion);

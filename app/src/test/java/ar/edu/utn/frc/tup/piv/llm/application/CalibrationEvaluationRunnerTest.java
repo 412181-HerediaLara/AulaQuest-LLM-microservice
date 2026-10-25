@@ -170,7 +170,8 @@ class CalibrationEvaluationRunnerTest {
             mock(ModelInvocationService.class),
             workflow,
             mapper,
-            1000);
+            1000,
+            new Par14Thresholds());
 
     runner.run(runId);
 
@@ -295,7 +296,8 @@ class CalibrationEvaluationRunnerTest {
             models,
             workflow,
             mapper,
-            1000);
+            1000,
+            new Par14Thresholds());
 
     runner.run(runId);
 

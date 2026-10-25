@@ -10,7 +10,6 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /** Provides aggregate calibration evidence without exposing provider content. */
@@ -23,14 +22,8 @@ public final class CalibrationMetricsService {
    * cambiado después de la corrida. */
   private final Par14Thresholds limits;
 
-  /** @param metricsParam metrics persistence */
-  public CalibrationMetricsService(CalibrationMetricsPort metricsParam) {
-    this(metricsParam, new Par14Thresholds());
-  }
-
   /** @param metricsParam metrics persistence
    * @param limitsParam umbrales de PAR-14 */
-  @Autowired
   public CalibrationMetricsService(CalibrationMetricsPort metricsParam,
       Par14Thresholds limitsParam) {
     metrics = metricsParam;

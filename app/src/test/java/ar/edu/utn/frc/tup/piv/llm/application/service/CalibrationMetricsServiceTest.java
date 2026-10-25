@@ -19,7 +19,7 @@ import org.junit.jupiter.api.Test;
 
 class CalibrationMetricsServiceTest {
   private final CalibrationMetricsPort port = mock(CalibrationMetricsPort.class);
-  private final CalibrationMetricsService service = new CalibrationMetricsService(port);
+  private final CalibrationMetricsService service = new CalibrationMetricsService(port, new Par14Thresholds());
   private final UUID course = UUID.randomUUID();
   private final UUID run = UUID.randomUUID();
 

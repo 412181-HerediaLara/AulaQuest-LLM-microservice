@@ -39,7 +39,8 @@ public class Par14Thresholds {
   public boolean update(JsonNode value, long version) {
     Thresholds parsed = parse(value);
     if (parsed == null) {
-      LOG.warn("PAR-14 inválido: se ignora");
+      LOG.warn("PAR-14 inválido en la versión {}: se ignora y rige {}", version,
+          state.get() == null ? "el valor de siempre" : "el último válido");
       return false;
     }
     var fresh = new Versioned(parsed, version);

@@ -136,8 +136,8 @@ channels:
       descarta con aviso un mensaje roto sin frenar la partición. Al reasignarse una partición vuelve a leer el
       tópico desde el principio para reconstruir los valores (la caché vive en memoria). Además lee PAR-14, que
       no está en el catálogo `t07.*` (`param_key: PAR-14`, `value: {average, dimension}`): el MAE máximo y el
-      mayor error individual con los que aprueba una calibración; sin valor válido rigen 5 y 10 y queda un aviso
-      en el log. Propuesto: cambio de modelo (MODEL_CHANGED).
+      mayor error individual con los que aprueba una calibración; si nunca llegó un valor válido rigen 5 y 10 y
+      queda un aviso en el log; un valor inválido se descarta con aviso y se conserva el último válido. Propuesto: cambio de modelo (MODEL_CHANGED).
     messages:
       modelChanged: { $ref: '#/components/messages/ModelChanged' }
       parameterDefinitionCreated: { $ref: '#/components/messages/ParameterValueEvent' }

@@ -24,7 +24,6 @@ import java.util.Map;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -78,29 +77,12 @@ public class CalibrationEvaluationRunner {
       EffectiveRubricConfigurationPort rubrics,
       GoldenSetCasesPort goldenSets) { }
 
-  /** @param repositories repositorios de corrida, resultados, rúbricas y
-   *     golden set
-   * @param modelsParam invocación al modelo evaluador
-   * @param workflowParam servicio de flujo de calibración
-   * @param mapperParam mapper Jackson para la respuesta del evaluador
-   * @param timeoutMs timeout de invocación al modelo, en milisegundos */
-  public CalibrationEvaluationRunner(
-      Repositories repositories,
-      ModelInvocationService modelsParam,
-      CalibrationWorkflowService workflowParam,
-      ObjectMapper mapperParam,
-      long timeoutMs) {
-    this(repositories, modelsParam, workflowParam, mapperParam, timeoutMs,
-        new Par14Thresholds());
-  }
-
   /** @param repositories repositorios que necesita el runner
    * @param modelsParam invocación al modelo evaluador
    * @param workflowParam servicio de flujo de calibración
    * @param mapperParam mapper Jackson de la respuesta del evaluador
    * @param timeoutMs timeout de invocación al modelo, en milisegundos
    * @param limitsParam umbrales de PAR-14 */
-  @Autowired
   public CalibrationEvaluationRunner(
       Repositories repositories,
       ModelInvocationService modelsParam,
