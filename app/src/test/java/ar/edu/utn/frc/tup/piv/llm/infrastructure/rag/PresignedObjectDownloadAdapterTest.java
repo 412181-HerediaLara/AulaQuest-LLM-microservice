@@ -50,6 +50,17 @@ class PresignedObjectDownloadAdapterTest {
   }
 
   @Test
+  void stalledResponseBodyIsClosedAtTheDeadline() {
+    wireMock.stubFor(get(urlEqualTo("/stalled"))
+        .willReturn(aResponse().withStatus(200).withBody("body that never arrives in time")
+            .withChunkedDribbleDelay(2, 5000)));
+    long start = System.nanoTime();
+    assertThatThrownBy(() -> adapter(200, 1024).download(wireMock.baseUrl() + "/stalled", null, null))
+        .isInstanceOf(ObjectDownloadException.class);
+    assertThat(java.time.Duration.ofNanos(System.nanoTime() - start)).isLessThan(java.time.Duration.ofSeconds(3));
+  }
+
+  @Test
   void downloadsTheObjectFromThePresignedUrl() {
     byte[] pdf = "%PDF-1.7 contenido".getBytes();
     wireMock.stubFor(
