@@ -124,15 +124,22 @@ public class AiProviderFundsService {
   }
 
   /** @param includeNonAi si cuenta el consumo de cursos sin IA
-   * @return la suma del saldo y del consumo de las keys de los proveedores con uso */
+   * @return la suma del saldo y del consumo de las keys de los proveedores con uso,
+   *     y cuántos de ellos nunca declararon fondos */
   public FundsBalance balance(boolean includeNonAi) {
     BigDecimal funded = BigDecimal.ZERO;
     BigDecimal consumed = BigDecimal.ZERO;
+    int undeclared = 0;
     for (ProviderBalance provider : providers(includeNonAi)) {
       funded = funded.add(provider.fundedUsd());
       consumed = consumed.add(provider.consumedUsd());
+      // "Uso" = costo > 0; un proveedor con llamadas gratis no se cuenta.
+      if (provider.lastUpdate() == null
+          && provider.consumedUsd().add(provider.keys().withoutKeyUsd()).signum() > 0) {
+        undeclared++;
+      }
     }
-    return new FundsBalance(funded, consumed);
+    return new FundsBalance(funded, consumed, undeclared);
   }
 
   /** Declara el total aportado vigente de un proveedor. Repetir el pedido con
