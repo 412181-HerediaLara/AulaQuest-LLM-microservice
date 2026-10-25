@@ -21,12 +21,24 @@ class LocalProviderCallTest {
   }
 
   @Test
-  void externalOrDifferentlyCasedProvidersAreNotMarked() {
-    for (String provider : new String[] {"openai", "ONNX-LOCAL", null}) {
+  void externalProvidersAreNotMarked() {
+    for (String provider : new String[] {"openai", "onnx", "onnx-local-2", null}) {
       LocalProviderCall.with(provider, () -> {
         assertFalse(LocalProviderCall.active());
         return null;
       });
+    }
+  }
+
+  @Test
+  void theInProcessProviderIsMarkedWhateverItsCaseOrSpacing() {
+    for (String provider : new String[] {
+        "onnx-local", "ONNX-LOCAL", "Onnx-Local", " onnx-local "}) {
+      LocalProviderCall.with(provider, () -> {
+        assertTrue(LocalProviderCall.active(), "no se marcó " + provider);
+        return null;
+      });
+      assertFalse(LocalProviderCall.active());
     }
   }
 
