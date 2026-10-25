@@ -17,6 +17,8 @@ public final class CreditPresentationPolicy {
   public static final int EXACT_SCALE = 3;
   /** Máxima longitud del entero admisible por NUMERIC(12,4) tras convertir. */
   private static final int MAX_WRITE_CREDIT_DIGITS = 13;
+  /** Menor paso de créditos exactamente representable en un comando USD. */
+  private static final BigDecimal WRITE_QUANTUM = FACTOR.movePointLeft(FundsAmount.MAX_DECIMALS);
 
   private CreditPresentationPolicy() { }
 
@@ -48,6 +50,16 @@ public final class CreditPresentationPolicy {
     } catch (InvalidConsumptionAmountException exception) {
       throw new InvalidConsumptionAmountException("credits supera el máximo admitido", exception);
     }
+  }
+
+  /**
+   * @param minimumUsd límite monetario de una asignación absoluta
+   * @return primer importe admitido que cubre el límite
+   */
+  public static String minimumWriteCredits(BigDecimal minimumUsd) {
+    BigDecimal exact = minimumUsd.multiply(FACTOR);
+    return exact.divide(WRITE_QUANTUM, 0, RoundingMode.CEILING)
+        .multiply(WRITE_QUANTUM).toBigIntegerExact().toString();
   }
 
   /** @param usd delta monetario firmado

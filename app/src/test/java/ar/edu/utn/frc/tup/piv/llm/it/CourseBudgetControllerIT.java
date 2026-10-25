@@ -212,6 +212,22 @@ class CourseBudgetControllerIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void creditMinimumIsAnAcceptedWriteQuantumAfterEightDecimalConsumption() throws Exception {
+    fixTotal("1");
+    spend(S1, "0.00015000", true);
+    String path = BUDGET + "/students/" + S1 + "/credit-allocation";
+    var rejected = call(human(put(path), TEACHER, "PROFESSOR")
+        .header(KEY, UUID.randomUUID()).content("{\"credits\":\"10\"}"));
+    assertThat(rejected.getStatus()).isEqualTo(422);
+    String minimum = readBody(rejected).get("minimum_credits").asText();
+    assertThat(minimum).isEqualTo("20");
+    var retried = call(human(put(path), TEACHER, "PROFESSOR")
+        .header(KEY, UUID.randomUUID()).content("{\"credits\":\"" + minimum + "\"}"));
+    assertThat(retried.getStatus()).isEqualTo(200);
+    assertThat(readBody(retried).get("allocated").get("credits").asText()).isEqualTo("20");
+  }
+
+  @Test
   void creditTopUpIsIncrementalIdempotentAndMatchesCreditBalance() throws Exception {
     fixTotal("1");
     String path = BUDGET + "/students/" + S1;

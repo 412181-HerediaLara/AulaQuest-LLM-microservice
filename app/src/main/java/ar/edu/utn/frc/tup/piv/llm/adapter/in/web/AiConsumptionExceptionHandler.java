@@ -171,7 +171,7 @@ public final class AiConsumptionExceptionHandler {
       AmountBelowMinimumException exception, HttpServletRequest request) {
     boolean credits = creditWrite(request);
     String minimum = credits
-        ? CreditPresentationPolicy.convert(exception.minimumUsd(), RoundingMode.CEILING).credits()
+        ? CreditPresentationPolicy.minimumWriteCredits(exception.minimumUsd())
         : ConsumptionFormat.usd(exception.minimumUsd());
     ProblemDetail problem =
         problem(

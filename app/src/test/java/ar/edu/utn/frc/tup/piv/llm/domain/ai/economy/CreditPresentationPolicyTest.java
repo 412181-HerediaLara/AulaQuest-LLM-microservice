@@ -57,4 +57,11 @@ class CreditPresentationPolicyTest {
           .isInstanceOf(InvalidConsumptionAmountException.class);
     }
   }
+
+  @ParameterizedTest
+  @CsvSource({"0.00000001,10", "0.00010000,10", "0.00015000,20", "0.00020000,20"})
+  void writeMinimumRoundsUpToAnAcceptedQuantum(String minimumUsd, String credits) {
+    assertThat(CreditPresentationPolicy.minimumWriteCredits(new BigDecimal(minimumUsd))).isEqualTo(credits);
+    assertThat(CreditPresentationPolicy.usdForWholeCredits(credits)).isNotNull();
+  }
 }
