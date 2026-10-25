@@ -6,7 +6,33 @@ Contrato canónico del incremento CREDITS_V1, OpenAPI 4.14.0. Implementado en es
 
 Créditos es una representación económica, no tokens de modelos ni monedas de otros servicios. La decisión de Producto/Facu comunicada en esta sesión fija **1 USD = 100.000 créditos** sin margen. No consta acta institucional adicional y no se inventa una fecha de aprobación o firma.
 
-El ledger USD existente sigue siendo la única autoridad de asignaciones, reservas, cargos, ajustes, deuda y bloqueo. No hay nueva wallet, tabla, migración, tarifa ni comando económico. La conversión no se configura desde frontend ni cambia retroactivamente la contabilidad.
+El ledger USD existente sigue siendo la única autoridad de asignaciones, reservas, cargos, ajustes, deuda y bloqueo. No hay nueva wallet, tabla, migración, tarifa ni autoridad económica. La conversión no se configura desde frontend ni cambia retroactivamente la contabilidad.
+
+## Administración de Créditos — Asignaciones y recargas
+
+Estos contratos de escritura son aditivos a los USD. Solo ADMIN o PROFESSOR con permiso de escritura de Courses sobre la cohorte pueden usarlos; STUDENT no. El destinatario debe ser alumno activo. La identidad y el permiso no se infieren del body. Todos requieren `Idempotency-Key` UUID. La escritura y la auditoría usan los comandos transaccionales existentes, incluidos el límite de la bolsa, concurrencia y protección contra reintentos. Un mismo UUID usado en rutas USD y Créditos con igual alumno, importe canónico y motivo devuelve el resultado original; con datos diferentes responde `409 idempotency_conflict`.
+
+| Método y ruta (prefijo `/api/llm`) | Semántica | Body |
+|---|---|---|
+| `PUT /courses/{course_cohort_id}/ai-budget/students/{student_id}/credit-allocation` | Asignación **absoluta**; reemplaza el total anterior | `{"credits":"50000","reason":"Reparto autorizado"}` |
+| `POST /courses/{course_cohort_id}/ai-budget/students/bulk/credit-allocation` | La misma asignación absoluta para cada alumno, atómica, hasta 500 | `{"student_ids":["7b1d6c1e-4d7a-4f4e-9a55-0c2f1d3b8a10"],"credits":"50000","reason":"Reparto autorizado"}` |
+| `POST /courses/{course_cohort_id}/ai-budget/students/{student_id}/top-ups/credits` | Recarga **incremental**; suma al total actual | `{"credits":"25000","reason":"Ampliación autorizada"}` |
+
+`credits` es cadena de entero **positivo, múltiplo de 10**, sin signo, separadores, ceros iniciales ni fracciones. La política fija `1 USD = 100000 Créditos`; el dinero administrativo canónico admite cuatro decimales, por lo que 10 Créditos = USD 0.0001 es la menor escritura exacta. Un valor no representable, cero, negativo o superior a 9.999.999.999.990 Créditos se rechaza con `422 invalid_amount`; nunca se redondea. La proyección de lectura conserva ocho decimales USD internamente y tres decimales exactos en Créditos. Ninguna respuesta nueva de escritura contiene USD.
+
+Ejemplo de asignación individual confirmada (UUID sintéticos):
+
+```json
+{"course_cohort_id":"c0a80101-0000-4000-8000-000000000001","student_id":"7b1d6c1e-4d7a-4f4e-9a55-0c2f1d3b8a10","unit":"CREDITS","policy_version":"CREDITS_V1","allocated":{"credits":"50000","exact_credits":"50000.000"},"course_pool":{"total":{"credits":"100000","exact_credits":"100000.000"},"allocated":{"credits":"50000","exact_credits":"50000.000"},"available":{"credits":"50000","exact_credits":"50000.000"}}}
+```
+
+El bulk devuelve `items` con `student_id` y `allocated` por destinatario más la misma `course_pool`. La recarga devuelve `id`, `source`, `course_cohort_id`, `student_id`, `unit`, `policy_version`, `delta`, `allocated`, `reason` y `created_at`; `id` y fecha se conservan en replay. Por ejemplo:
+
+```json
+{"id":"22222222-2222-4222-8222-222222222222","source":"PROFESSOR_TOP_UP","course_cohort_id":"c0a80101-0000-4000-8000-000000000001","student_id":"7b1d6c1e-4d7a-4f4e-9a55-0c2f1d3b8a10","unit":"CREDITS","policy_version":"CREDITS_V1","delta":{"credits":"25000","exact_credits":"25000.000"},"allocated":{"credits":"75000","exact_credits":"75000.000"},"reason":"Ampliación autorizada","created_at":"2026-10-25T10:00:00Z"}
+```
+
+El resultado de asignación muestra la bolsa, **no** el saldo individual disponible después de consumos y reservas. Tras un `200`, refrescar el GET de Créditos de la vista correspondiente. `409 budget_exceeded` puede incluir `available_credits`; `422 invalid_amount` por mínimo incluye `minimum_credits`. Las rutas USD conservan sus campos `*_usd`. `401/403` indican identidad o autoridad insuficiente; `503` indica Courses o persistencia/auditoría indispensables indisponibles. Todos los errores siguen `ProblemDetail`. La ruta histórica `GET .../credits` continúa devolviendo historia USD y no debe utilizarse como comando CREDITS_V1.
 
 La nueva pantalla STUDENT consume exclusivamente estas proyecciones sin USD. Las rutas monetarias históricas continúan por compatibilidad; este incremento no constituye su retirada ni un cambio de permisos.
 
