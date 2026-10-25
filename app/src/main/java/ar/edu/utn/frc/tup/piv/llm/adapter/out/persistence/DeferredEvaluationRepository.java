@@ -207,9 +207,9 @@ public class DeferredEvaluationRepository {
    * IA y purga su transcripción (D3), como {@link #markCompleted}.
    * @param courseCohortId curso confirmado sin IA
    * @param reason motivo con el que esperaban
-   * @return intentos cerrados */
-  public int completeParked(UUID courseCohortId, String reason) {
-    return jdbc.update(
+   * @return ids de los intentos cerrados */
+  public List<UUID> completeParked(UUID courseCohortId, String reason) {
+    return jdbc.queryForList(
         """
         update llm.deferred_evaluations
         set state = 'COMPLETED', transcript = null, next_retry_at = null,
@@ -217,7 +217,9 @@ public class DeferredEvaluationRepository {
             completed_at = now(), updated_at = now()
         where course_cohort_id = ? and state = 'DEFERRED'
           and next_retry_at is null and next_attempt_at is null and last_reason = ?
+        returning attempt_id
         """,
+        UUID.class,
         courseCohortId,
         reason);
   }

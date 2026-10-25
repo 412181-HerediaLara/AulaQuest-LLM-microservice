@@ -40,12 +40,14 @@ final class AttemptEvidenceGate {
   }
 
   /** Como {@link #resolve(ClosedAttempt)}, salvo que el curso sea sin IA: ahí
-   * cierra el intento sin publicar nada ni mirar su evidencia.
+   * cierra el intento sin publicar nada ni mirar su evidencia, con el mismo
+   * candado por intento, para no resolverlo a la vez que otra pasada.
    * @param attempt intento cerrado que se quiere evaluar
    * @param engine motor elegido en esta pasada
    * @return los turnos a evaluar, o con qué resultado ya quedó cerrado */
   Admission resolve(ClosedAttempt attempt, EvaluationEngine engine) {
     if (engine == EvaluationEngine.NONE) {
+      published.lockAttempt(attempt.attemptId());
       return new Admission(null, outcomes.skipWithoutAi(attempt, Runnable::run));
     }
     return resolve(attempt);

@@ -87,7 +87,7 @@ class RulesEngineParkingIT extends AbstractIntegrationIT {
     parkAttemptOf(course, "COURSE_BUDGET_EXHAUSTED");
     parkAttemptOf(other, REASON);
 
-    assertThat(deferred.completeParked(course, REASON)).isEqualTo(2);
+    assertThat(deferred.completeParked(course, REASON)).hasSize(2);
 
     assertThat(
             jdbc.queryForObject(

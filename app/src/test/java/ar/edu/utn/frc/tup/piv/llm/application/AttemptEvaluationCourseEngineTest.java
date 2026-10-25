@@ -89,7 +89,7 @@ class AttemptEvaluationCourseEngineTest {
           mock(CalibrationWorkflowStore.class),
           false,
           CourseBudgetGate.disabled(),
-          new EvaluationEngineSelector(modes, metrics));
+          new EvaluationEngineSelector(modes));
   private final EvaluationOutcomeRecorder recorder =
       new EvaluationOutcomeRecorder(events, queue, incidents, metrics, reviewFlags, availability);
   private final AttemptEvaluationService service =
@@ -243,16 +243,44 @@ class AttemptEvaluationCourseEngineTest {
   }
 
   @Test
-  void aCourseConfirmedWithoutAiClosesItsParkedAttemptsWithoutPublishing() {
+  void aCourseConfirmedWithoutAiInTwoPassesClosesItsParkedAttemptsWithoutPublishing() {
     UUID noAi = UUID.randomUUID();
     when(modes.modeOf(noAi)).thenReturn(CourseAiMode.NO_AI);
     when(queue.parkedCohortsAfter(RULES_PENDING, null, 10)).thenReturn(List.of(noAi));
-    when(queue.completeParked(noAi, RULES_PENDING)).thenReturn(3);
+    when(queue.completeParked(noAi, RULES_PENDING))
+        .thenReturn(List.of(UUID.randomUUID(), UUID.randomUUID()));
+
+    // Una sola lectura sin IA no purga: purgar no tiene vuelta atrás.
+    assertThat(recorder.resumeRulesParked(10)).isZero();
+    verify(queue, never()).completeParked(any(), any());
 
     assertThat(recorder.resumeRulesParked(10)).isZero();
     verify(queue).completeParked(noAi, RULES_PENDING);
     verify(queue, never()).wakeParked(any(), any());
     verify(events, never()).enqueue(any(), anyString(), anyString(), any());
+    assertThat(registry.find(EvaluationMetrics.ENGINE_COUNTER).counters()).isEmpty();
+  }
+
+  @Test
+  void anyOtherAnswerBetweenTwoReadingsWithoutAiStartsTheConfirmationAgain() {
+    UUID flapping = UUID.randomUUID();
+    when(modes.modeOf(flapping))
+        .thenReturn(CourseAiMode.NO_AI, CourseAiMode.UNKNOWN, CourseAiMode.NO_AI);
+    when(queue.parkedCohortsAfter(RULES_PENDING, null, 10)).thenReturn(List.of(flapping));
+
+    recorder.resumeRulesParked(10);
+    recorder.resumeRulesParked(10);
+    recorder.resumeRulesParked(10);
+
+    verify(queue, never()).completeParked(any(), any());
+  }
+
+  @Test
+  void aDuplicateOfAnAttemptAlreadyScoredIsNotCountedInTheEngineMetric() {
+    when(modes.modeOf(attempt.courseCohortId())).thenReturn(CourseAiMode.AI_ENABLED);
+    when(published.alreadyEvaluated(attempt.attemptId())).thenReturn(true);
+
+    assertThat(service.evaluate(attempt)).isEqualTo(EvaluationOutcome.COMPLETED);
     assertThat(registry.find(EvaluationMetrics.ENGINE_COUNTER).counters()).isEmpty();
   }
 
@@ -294,19 +322,11 @@ class AttemptEvaluationCourseEngineTest {
         new EvaluationOutcomeRecorder(
             events, queue, incidents, metrics, mock(DeferredEvaluationScopeNotifier.class));
 
-    assertThat(recorder.unlessCourseWaits(attempt, () -> EvaluationOutcome.COMPLETED))
-        .isEqualTo(EvaluationOutcome.COMPLETED);
     assertThat(recorder.engineFor(attempt)).isEqualTo(EvaluationEngine.MODEL);
-    verify(queue, never()).park(any(), any());
-  }
-
-  @Test
-  void theShortFormDecidesTheEngineItselfAndSkipsACourseWithoutAi() {
-    when(modes.modeOf(attempt.courseCohortId())).thenReturn(CourseAiMode.NO_AI);
-
-    assertThat(recorder.unlessCourseWaits(attempt, () -> EvaluationOutcome.COMPLETED))
-        .isEqualTo(EvaluationOutcome.SKIPPED_NO_AI);
-    verify(queue).markCompleted(attempt.attemptId());
+    assertThat(
+            recorder.unlessCourseWaits(
+                attempt, EvaluationEngine.RULES, () -> EvaluationOutcome.COMPLETED, Runnable::run))
+        .isEqualTo(EvaluationOutcome.COMPLETED);
     verify(queue, never()).park(any(), any());
   }
 

@@ -23,4 +23,13 @@ public enum EvaluationEngine {
     }
     return mode == CourseAiMode.NO_AI ? NONE : RULES;
   }
+
+  /** @return el modo del curso que lleva a este motor; {@code RULES} es sin dato */
+  public CourseAiMode courseMode() {
+    return switch (this) {
+      case MODEL -> CourseAiMode.AI_ENABLED;
+      case NONE -> CourseAiMode.NO_AI;
+      case RULES -> CourseAiMode.UNKNOWN;
+    };
+  }
 }

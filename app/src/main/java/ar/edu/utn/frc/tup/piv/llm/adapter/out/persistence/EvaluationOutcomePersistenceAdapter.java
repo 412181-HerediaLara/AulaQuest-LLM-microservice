@@ -71,7 +71,7 @@ public final class EvaluationOutcomePersistenceAdapter
   }
 
   @Override
-  public int completeParked(UUID courseCohortId, String reason) {
+  public List<UUID> completeParked(UUID courseCohortId, String reason) {
     return deferred.completeParked(courseCohortId, reason);
   }
 

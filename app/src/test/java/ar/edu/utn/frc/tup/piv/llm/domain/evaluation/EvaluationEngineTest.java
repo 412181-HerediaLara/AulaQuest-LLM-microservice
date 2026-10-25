@@ -26,4 +26,11 @@ class EvaluationEngineTest {
         .isEqualTo(EvaluationEngine.RULES);
     assertThat(EvaluationEngine.forCourse(null)).isEqualTo(EvaluationEngine.RULES);
   }
+
+  @Test
+  void eachEngineMapsBackToTheCourseModeThatChoseIt() {
+    for (CourseAiMode mode : CourseAiMode.values()) {
+      assertThat(EvaluationEngine.forCourse(mode).courseMode()).isEqualTo(mode);
+    }
+  }
 }

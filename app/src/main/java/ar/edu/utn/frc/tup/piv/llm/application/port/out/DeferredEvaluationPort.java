@@ -47,9 +47,9 @@ public interface DeferredEvaluationPort {
    * transcripts.
    * @param courseCohortId course confirmed without AI
    * @param reason reason the attempts were parked with
-   * @return attempts closed
+   * @return ids of the attempts closed, for the audit log
    */
-  int completeParked(UUID courseCohortId, String reason);
+  List<UUID> completeParked(UUID courseCohortId, String reason);
 
   /** Marks the attempt row as completed.
    * @param attemptId attempt whose row closes

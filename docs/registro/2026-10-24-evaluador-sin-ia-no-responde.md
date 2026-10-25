@@ -1,8 +1,8 @@
 # G03 Evaluador: un curso sin IA no recibe respuesta (2026-10-24)
 
 Fecha: 2026-10-24. Rama: `feature/evaluador-sin-ia-no-hace-nada` (desde `origin/develop` 738f80b48).
-Responsable: Lucas Quevedo Jaime (G03 Evaluador). Sin migraciones. Contrato AsyncAPI 9.14.1: aclaración de
-solo texto (ver §5).
+Responsable: Lucas Quevedo Jaime (G03 Evaluador). Sin migraciones. Contrato AsyncAPI 9.15.0: cambia lo que
+recibe Motor, sin cambiar el schema (ver §5).
 
 ## 1. Decisión anterior
 
@@ -32,15 +32,24 @@ También deja sin efecto el reintento automático (D1 del evaluador) para los in
 | Modo del curso | Motor | Qué pasa |
 |---|---|---|
 | `AI_ENABLED` | `MODEL` | Igual que antes: se evalúa con el modelo por el AI Gateway. |
-| `NO_AI` | `NONE` (nuevo) | `EvaluationOutcome.SKIPPED_NO_AI`. Sin `SCORE_*` (tampoco `SCORE_NOT_EVALUATED`), sin incidente, sin marca de revisión. Se cierra la fila del claim inicial (`markCompleted`), que purga la transcripción (D3). Solo cuenta `llm.evaluator.engine{mode=no_ai, engine=none}` y deja un log INFO con el `attemptId`, sin contenido del alumno. |
+| `NO_AI` | `NONE` (nuevo) | `EvaluationOutcome.SKIPPED_NO_AI`. Sin `SCORE_*` (tampoco `SCORE_NOT_EVALUATED`), sin incidente, sin marca de revisión. Con el candado por intento tomado, se cierra la fila del claim inicial (`markCompleted`), que purga la transcripción (D3). Solo cuenta `llm.evaluator.engine{mode=no_ai, engine=none}` y deja un log INFO con el `attemptId`, sin contenido del alumno. |
 | `UNKNOWN` | `RULES` | Igual que antes: estacionado en `RULES_ENGINE_PENDING`, sin evento ni reintentos consumidos. |
 
 - La decisión del motor va **antes** del chequeo de evidencia y del saneado, en `evaluate` y en `retry`.
   Un reintento de un intento cuyo curso pasó a sin IA (por ejemplo, diferido por `MODEL_UNAVAILABLE`) también
   se cierra sin responder; si era el último de su incidente, el incidente se resuelve sin `EVALUATOR_RECOVERED`.
-- `resumeRulesParked`: con `AI_ENABLED` vuelve a la cola (como antes); con `NO_AI` confirmado cierra todas las
-  filas `RULES_ENGINE_PENDING` del curso (`DeferredEvaluationPort.completeParked`: `COMPLETED`, transcripción en
-  `null`) sin publicar nada; con `UNKNOWN` sigue esperando. La consulta no suma en la métrica.
+- `resumeRulesParked`: con `AI_ENABLED` vuelve a la cola (como antes); con `UNKNOWN` sigue esperando; con `NO_AI`
+  cierra las filas `RULES_ENGINE_PENDING` del curso (`DeferredEvaluationPort.completeParked`: `COMPLETED`,
+  transcripción en `null`) sin publicar nada, **solo si Cursos lo informa sin IA en dos pasadas seguidas** del
+  recorrido (cualquier otra respuesta en el medio corta la racha). La racha vive en memoria de cada réplica.
+  Se loguea el `attemptId` de cada fila cerrada. La consulta no suma en la métrica.
+- **Decisión aceptada (review del PR #319):** purgar es irreversible. Si un curso confirmado sin IA vuelve a
+  tener IA, sus intentos ya cerrados no se pueden evaluar. Esto incluye las filas estacionadas con la regla
+  anterior (D1 del 2026-10-20), que esperaban un motor de reglas que nunca se conectó. La confirmación en dos
+  pasadas evita que un dato mal cargado o un cambio pasajero de Cursos dispare la purga.
+- **Métrica `llm.evaluator.engine`:** cuenta las pasadas que actúan con el motor (se omite, se estaciona o se
+  evalúa), no la elección. Un duplicado ya resuelto, o un reintento que queda esperando calibración, no suma.
+  La elección del motor sí consulta a Cursos en cada pasada, también en un duplicado (con la caché de 10 s).
 - Consumidores de `EvaluationOutcome`: el listener de `ATTEMPT_CLOSED` ignora el resultado y confirma el
   mensaje; el worker de reintentos solo actúa con `DEFERRED`. `SKIPPED_NO_AI` hace ack sin efectos en ambos.
 - Una reentrega de `ATTEMPT_CLOSED` de un intento ya omitido encuentra la fila `COMPLETED` y no hace nada.
@@ -64,16 +73,19 @@ neutro al vencer el plazo del práctico (24 h por defecto) en vez de hacerlo ens
 
 ## 5. Contrato
 
-`docs/contracts/llm-service.asyncapi.yaml` sube a v9.14.1 (aprobado por Lucas): la descripción de
-`ATTEMPT_CLOSED` aclara que un curso sin IA no produce ningún `SCORE_*` (tampoco `SCORE_NOT_EVALUATED`) y que,
-sin dato de Cursos, el intento espera sin publicar. Solo texto: no cambian canales, keys, envelope ni payloads.
+`docs/contracts/llm-service.asyncapi.yaml` sube a **v9.15.0**: la descripción de `ATTEMPT_CLOSED` aclara que
+un curso sin IA no produce ningún `SCORE_*` (tampoco `SCORE_NOT_EVALUATED`) y que, sin dato de Cursos, el
+intento espera sin publicar. El schema no cambia, pero sí lo que recibe Motor (ver el efecto aguas abajo en §3):
+por eso es versión minor y no patch. **Pendiente:** el OK del equipo de Motor en el PR #319.
 
 ## 6. Evidencia de prueba
 
 - `AttemptEvaluationCourseEngineTest`: sin IA no hay modelo, evento, cola, incidente ni marca de revisión, y se
   cierra la fila; sin IA y sin evidencia tampoco sale `SCORE_NOT_EVALUATED`; reintento sin IA; `UNKNOWN`
   estaciona; `resumeRulesParked` reencola, cierra o deja esperando según el modo.
-- `AttemptEvidenceGateTest`: con `NONE` cierra sin tomar el candado ni mirar la evidencia.
+- `AttemptEvidenceGateTest`: con `NONE` toma el candado por intento y cierra sin mirar la evidencia.
+- `CourseWithoutAiEvaluationIT`: contra Postgres real, sin IA no hay outbox y la fila queda purgada; la
+  reentrega no publica; sin dato espera, y se cierra tras dos pasadas que confirman el curso sin IA.
 - `EvaluationEngineTest`, `EvaluationEngineSelectorTest` (`NO_AI` → `NONE`, métrica `none`),
   `DeferredEvaluationRetryWorkerTest` (`SKIPPED_NO_AI` sin efectos), `DeferredEvaluationRulesParkingTest` y
   `RulesEngineParkingIT` (`completeParked` contra Postgres real).

@@ -18,35 +18,26 @@ public class EvaluationEngineSelector {
 
   /** Modo de IA del curso, fuente de Cursos. */
   private final CourseAiModePort modes;
-  /** Métricas del evaluador, con el modo y el motor elegidos. */
-  private final EvaluationMetrics metrics;
 
-  /** @param modesParam modo de IA del curso
-   * @param metricsParam métricas del evaluador */
-  public EvaluationEngineSelector(CourseAiModePort modesParam, EvaluationMetrics metricsParam) {
+  /** @param modesParam modo de IA del curso */
+  public EvaluationEngineSelector(CourseAiModePort modesParam) {
     this.modes = modesParam;
-    this.metrics = metricsParam;
   }
 
   /** @return un selector para quien no consulta a Cursos: todo curso es con IA */
   public static EvaluationEngineSelector modelOnly() {
-    return new EvaluationEngineSelector(
-        courseCohortId -> CourseAiMode.AI_ENABLED, new EvaluationMetrics(null));
+    return new EvaluationEngineSelector(courseCohortId -> CourseAiMode.AI_ENABLED);
   }
 
-  /** Elige el motor de una pasada de evaluación y la cuenta en
-   * {@code llm.evaluator.engine}: cada evaluación y cada reintento suman uno.
+  /** Elige el motor de una pasada. No la cuenta en {@code llm.evaluator.engine}:
+   * la cuenta quien actúa con él, así un duplicado descartado no suma.
    * @param courseCohortId curso/cohorte del intento
    * @return {@code MODEL} con IA, {@code NONE} sin IA y {@code RULES} sin dato */
   public EvaluationEngine engineFor(UUID courseCohortId) {
-    CourseAiMode mode = modeOf(courseCohortId);
-    EvaluationEngine engine = EvaluationEngine.forCourse(mode);
-    metrics.recordEngine(mode, engine);
-    return engine;
+    return EvaluationEngine.forCourse(modeOf(courseCohortId));
   }
 
-  /** Modo que informa Cursos, sin contarlo en la métrica: revisar lo
-   * estacionado no es una pasada de evaluación.
+  /** Modo que informa Cursos, para revisar lo estacionado.
    * @param courseCohortId curso/cohorte con intentos estacionados
    * @return el modo, o {@code UNKNOWN} sin dato o con Cursos caído */
   public CourseAiMode courseMode(UUID courseCohortId) {

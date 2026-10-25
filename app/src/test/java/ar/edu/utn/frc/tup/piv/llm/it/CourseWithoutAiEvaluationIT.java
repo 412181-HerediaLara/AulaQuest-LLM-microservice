@@ -85,7 +85,7 @@ class CourseWithoutAiEvaluationIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void withoutDataTheAttemptWaitsAndIsClosedWhenCoursesConfirmsItWithoutAi() {
+  void withoutDataTheAttemptWaitsAndIsClosedOnlyAfterTwoReadingsWithoutAi() {
     // El resto de los cursos estacionados sigue sin dato: esta pasada no los toca.
     when(modes.modeOf(any())).thenReturn(CourseAiMode.UNKNOWN);
     ClosedAttempt closed = attempt(chat());
@@ -97,6 +97,9 @@ class CourseWithoutAiEvaluationIT extends AbstractIntegrationIT {
         .containsEntry("purged", false);
 
     when(modes.modeOf(course)).thenReturn(CourseAiMode.NO_AI);
+    recorder.resumeRulesParked(10_000);
+    // Una sola lectura sin IA no purga: hace falta que la pasada siguiente lo confirme.
+    assertThat(queueRowOf(closed.attemptId())).containsEntry("purged", false);
     recorder.resumeRulesParked(10_000);
 
     assertThat(queueRowOf(closed.attemptId()))

@@ -72,13 +72,17 @@ class AttemptEvidenceGateTest {
   }
 
   @Test
-  void aCourseWithoutAiIsClosedBeforeLookingAtAnything() {
+  void aCourseWithoutAiIsClosedUnderTheAttemptLockWithoutLookingAtItsEvidence() {
     when(outcomes.skipWithoutAi(any(), any())).thenReturn(EvaluationOutcome.SKIPPED_NO_AI);
 
     var admission = gate.resolve(attempt, EvaluationEngine.NONE);
 
     assertThat(admission.closedAs()).isEqualTo(EvaluationOutcome.SKIPPED_NO_AI);
-    verify(published, never()).lockAttempt(any());
+    // El candado va antes del cierre, como en cualquier otra resolución del intento.
+    var order = inOrder(published, outcomes);
+    order.verify(published).lockAttempt(attempt.attemptId());
+    order.verify(outcomes).skipWithoutAi(any(), any());
+    verify(published, never()).alreadyEvaluated(any());
     verify(outcomes, never()).recordNotEvaluated(any(), any());
   }
 
