@@ -1,14 +1,19 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.27.0
+  version: 4.28.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
 
-    ## Cambios de la 4.27.0 (aditivo)
+    ## Cambios de la 4.28.0 (aditivo)
 
     Escrituras CREDITS_V1 para asignación absoluta individual/masiva y recarga incremental. Los importes son cadenas de Créditos enteros positivos, múltiplos de 10 por la precisión USD de cuatro decimales; nunca se redondean. Se conservan íntegros los comandos USD anteriores.
+
+    ## Cambios de la 4.27.0 (aditivo)
+
+    `POST /api/llm/v1/tutor/interactions` acepta el campo opcional `course_section_id` (uuid) en `TutorInteractionInput`: la sección de Cursos donde está el desafío (unidad o sub-unidad). Con el campo, el tutor usa el material de esa unidad y de las anteriores, más el material sin unidad. Sin el campo, si llm-service no conoce la sección o si falla la resolución, usa todo el material del curso, como en la 4.3.0. Un valor que no es uuid responde 400 `application/problem+json`. No cambian rutas, respuestas ni estados. La misma `Idempotency-Key` con otra `course_section_id` es un pedido distinto: 422 por Idempotency-Key reusada con otro payload, como cualquier cambio del cuerpo.
+    El servicio aplica el filtro solo con `llm.rag.unit-scope.enabled=true` (apagado por defecto): hasta entonces acepta y valida el campo, pero el tutor busca en todo el curso como siempre.
 
     ## Cambios de la 4.26.0 (aditivo)
 
@@ -1786,7 +1791,7 @@ paths:
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/TutorInteractionInput'}}}}
       responses:
         '200': { description: Respuesta del tutor, content: { application/json: { schema: { $ref: '#/components/schemas/TutorInteractionResponse' } } } }
-        '400': { description: Falta el header Idempotency-Key o el cuerpo no es JSON válido, content: { application/problem+json: { schema: { type: object } } } }
+        '400': { description: Falta el header Idempotency-Key, el cuerpo no es JSON válido o course_section_id no es un uuid, content: { application/problem+json: { schema: { type: object } } } }
         '401': { description: Servicio o scope incorrecto, content: { application/problem+json: { schema: { type: object } } } }
         '403': { description: X-Delegated-User presente pero inválido o distinto de learner_id, content: { application/problem+json: { schema: { type: object } } } }
         '404': { description: Conversación especificada en conversacion_id inexistente o ajena al alumno, content: { application/problem+json: { schema: { type: object } } } }
@@ -7558,6 +7563,7 @@ components:
         risk_level: {type: string, enum: [high, medium, low]}
         conversacion_id: {type: string, format: uuid, description: Opcional. Agrupa turnos de una misma conversación; si se omite el servicio crea una y la devuelve en la respuesta.}
         expected_solution: {type: string, writeOnly: true, description: Opcional. Only practice-service may send this field over M2M. Se usa solo en memoria para el guardarraíl anti-fuga; nunca se persiste, audita ni devuelve.}
+        course_section_id: {type: string, format: uuid, description: "Opcional (desde la 4.27.0). Sección de Cursos donde está el desafío (unidad o sub-unidad). Con ella, el tutor usa el material de esa unidad y de las anteriores, más el material sin unidad; sin ella, o si la sección es desconocida, todo el material del curso. Un valor que no es uuid responde 400."}
     TutorInteractionResponse:
       type: object
       required: [message, state, conversacion_id]

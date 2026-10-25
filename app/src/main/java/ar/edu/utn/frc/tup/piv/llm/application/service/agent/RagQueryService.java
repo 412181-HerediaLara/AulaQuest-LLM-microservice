@@ -7,8 +7,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.StudentBudgetRejected;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.StudentBudgetRejected;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
@@ -133,7 +133,7 @@ public class RagQueryService {
    * @return por similitud; vacía si no hay material o falló el embedding */
   public List<DocumentChunk> retrieveCohortContext(
       UUID cohortId, String queryText, int topK, boolean excludeInstructionSuspect) {
-    return retrieveCohortContext(cohortId, queryText, topK, excludeInstructionSuspect, null);
+    return retrieve(cohortId, queryText, topK, excludeInstructionSuspect, null, null);
   }
 
   /** @param cohortId id de la cohorte a la que se restringe la búsqueda
@@ -145,6 +145,31 @@ public class RagQueryService {
   public List<DocumentChunk> retrieveCohortContext(
       UUID cohortId, String queryText, int topK, boolean excludeInstructionSuspect,
       Set<UUID> allowedDocuments) {
+    return retrieve(cohortId, queryText, topK, excludeInstructionSuspect, allowedDocuments, null);
+  }
+
+  /** @param cohortId id de la cohorte a la que se restringe la búsqueda
+   * @param queryText texto de la consulta, a vectorizar
+   * @param topK cantidad máxima a recuperar
+   * @param excludeInstructionSuspect si se excluyen sospechosos
+   * @param maxUnitOrder tope de orden de unidad, o {@code null} para no acotar
+   * @return fragmentos similares acotados por unidad */
+  public List<DocumentChunk> retrieveCohortContextUpToUnit(
+      UUID cohortId,
+      String queryText,
+      int topK,
+      boolean excludeInstructionSuspect,
+      Integer maxUnitOrder) {
+    return retrieve(cohortId, queryText, topK, excludeInstructionSuspect, null, maxUnitOrder);
+  }
+
+  private List<DocumentChunk> retrieve(
+      UUID cohortId,
+      String queryText,
+      int topK,
+      boolean excludeInstructionSuspect,
+      Set<UUID> allowedDocuments,
+      Integer maxUnitOrder) {
     // Mismo aislamiento por cohorte y documentos activos que queryCohortContext.
     if (cohortId == null || queryText == null || queryText.isBlank() || topK <= 0) {
       return List.of();
@@ -191,9 +216,24 @@ public class RagQueryService {
 
     // 3. Búsqueda vectorial multi-documento en el espacio de la cohorte
     List<DocumentChunk> chunks =
-        excludeInstructionSuspect
-            ? vectorStore.searchTopKExcludingSuspects(cohortId, authorizedDocIds, queryVector, topK)
-            : vectorStore.searchTopK(cohortId, authorizedDocIds, queryVector, topK);
+        search(cohortId, authorizedDocIds, queryVector, topK, excludeInstructionSuspect, maxUnitOrder);
     return chunks == null ? List.of() : chunks;
+  }
+
+  // Búsqueda vectorial, acotada por orden de unidad si se pidió (HU 11990).
+  private List<DocumentChunk> search(
+      UUID cohortId,
+      List<UUID> documentIds,
+      float[] queryVector,
+      int topK,
+      boolean excludeInstructionSuspect,
+      Integer maxUnitOrder) {
+    if (maxUnitOrder != null) {
+      return vectorStore.searchTopKUpToUnit(
+          cohortId, documentIds, queryVector, topK, excludeInstructionSuspect, maxUnitOrder);
+    }
+    return excludeInstructionSuspect
+        ? vectorStore.searchTopKExcludingSuspects(cohortId, documentIds, queryVector, topK)
+        : vectorStore.searchTopK(cohortId, documentIds, queryVector, topK);
   }
 }
