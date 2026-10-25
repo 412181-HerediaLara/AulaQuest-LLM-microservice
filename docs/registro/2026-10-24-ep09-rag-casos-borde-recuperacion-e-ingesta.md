@@ -117,6 +117,12 @@ producto, o una migración Flyway que esta tarea no autoriza:
 - **El reindexado descarta en silencio embeddings con modelo distinto del esperado** o resultados
   de menos elementos que textos; la fila se libera y se vuelve a reclamar. Hoy solo queda el log
   agregado; un diagnóstico por fragmento necesita métrica o tabla nuevas.
+- **Un material diferido y luego reanudado no vuelve a reportar su `chunk_count` real.** Al diferir
+  se publica `MATERIAL_INDEXED {chunk_count: 0}` y queda `no_ai_result_reported = true`; cuando la
+  cohorte recupera la IA y el job se reanuda, `completeAndReport` omite el segundo evento para no
+  duplicarlo, así que Tema 02 conserva `0`. Republicar el conteo real exige acordar con Tema 02 si
+  el mismo `(material, versión)` admite un segundo `MATERIAL_INDEXED`, o un código de evento nuevo.
+  El diferimiento por cambio de modo a mitad del job usa el mismo camino y hereda la limitación.
 
 ---
 
