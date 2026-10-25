@@ -26,7 +26,13 @@ Ejemplo de asignación individual confirmada (UUID sintéticos):
 {"course_cohort_id":"c0a80101-0000-4000-8000-000000000001","student_id":"7b1d6c1e-4d7a-4f4e-9a55-0c2f1d3b8a10","unit":"CREDITS","policy_version":"CREDITS_V1","allocated":{"credits":"50000","exact_credits":"50000.000"},"course_pool":{"total":{"credits":"100000","exact_credits":"100000.000"},"allocated":{"credits":"50000","exact_credits":"50000.000"},"available":{"credits":"50000","exact_credits":"50000.000"}}}
 ```
 
-El bulk devuelve `items` con `student_id` y `allocated` por destinatario más la misma `course_pool`. La recarga devuelve `id`, `source`, `course_cohort_id`, `student_id`, `unit`, `policy_version`, `delta`, `allocated`, `reason` y `created_at`; `id` y fecha se conservan en replay. Por ejemplo:
+El bulk devuelve `items` con `student_id` y `allocated` por destinatario más la misma `course_pool`. Ejemplo completo con una cohorte y un destinatario sintéticos:
+
+```json
+{"course_cohort_id":"c0a80101-0000-4000-8000-000000000001","unit":"CREDITS","policy_version":"CREDITS_V1","items":[{"student_id":"7b1d6c1e-4d7a-4f4e-9a55-0c2f1d3b8a10","allocated":{"credits":"50000","exact_credits":"50000.000"}}],"course_pool":{"total":{"credits":"100000","exact_credits":"100000.000"},"allocated":{"credits":"50000","exact_credits":"50000.000"},"available":{"credits":"50000","exact_credits":"50000.000"}}}
+```
+
+La recarga devuelve `id`, `source`, `course_cohort_id`, `student_id`, `unit`, `policy_version`, `delta`, `allocated`, `reason` y `created_at`; `id` y fecha se conservan en replay. Por ejemplo:
 
 ```json
 {"id":"22222222-2222-4222-8222-222222222222","source":"PROFESSOR_TOP_UP","course_cohort_id":"c0a80101-0000-4000-8000-000000000001","student_id":"7b1d6c1e-4d7a-4f4e-9a55-0c2f1d3b8a10","unit":"CREDITS","policy_version":"CREDITS_V1","delta":{"credits":"25000","exact_credits":"25000.000"},"allocated":{"credits":"75000","exact_credits":"75000.000"},"reason":"Ampliación autorizada","created_at":"2026-10-25T10:00:00Z"}

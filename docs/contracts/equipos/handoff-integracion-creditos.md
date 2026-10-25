@@ -22,7 +22,19 @@ Hay tres comandos nuevos de escritura, todos bajo `/api/llm`, para ADMIN o PROFE
 | Repartir a varios | `POST /courses/{course_cohort_id}/ai-budget/students/bulk/credit-allocation` | Mismo total para cada alumno; atómico |
 | Ampliar asignación | `POST /courses/{course_cohort_id}/ai-budget/students/{student_id}/top-ups/credits` | Suma al total vigente |
 
-Ejemplo de asignación: `{"credits":"50000","reason":"Reparto autorizado"}`. La respuesta incluye `course_cohort_id`, `student_id`, `unit:"CREDITS"`, `policy_version:"CREDITS_V1"`, `allocated:{"credits":"50000","exact_credits":"50000.000"}` y `course_pool` con `total`, `allocated` y `available` del mismo tipo. El bulk recibe `student_ids` (máximo 500) y devuelve `items` y `course_pool`. La bolsa no representa saldo individual de consumo.
+Ejemplo de asignación: `{"credits":"50000","reason":"Reparto autorizado"}`. La respuesta completa y la respuesta masiva están en el [contrato canónico](creditos-estudiantes.md#administración-de-créditos--asignaciones-y-recargas). Incluyen `course_cohort_id`, `unit:"CREDITS"`, `policy_version:"CREDITS_V1"`, `allocated:{"credits":"50000","exact_credits":"50000.000"}` y `course_pool` con `total`, `allocated` y `available` del mismo tipo. El bulk recibe `student_ids` (máximo 500) y devuelve `items` y `course_pool`. La bolsa no representa saldo individual de consumo.
+
+Respuesta individual completa:
+
+```json
+{"course_cohort_id":"c0a80101-0000-4000-8000-000000000001","student_id":"7b1d6c1e-4d7a-4f4e-9a55-0c2f1d3b8a10","unit":"CREDITS","policy_version":"CREDITS_V1","allocated":{"credits":"50000","exact_credits":"50000.000"},"course_pool":{"total":{"credits":"100000","exact_credits":"100000.000"},"allocated":{"credits":"50000","exact_credits":"50000.000"},"available":{"credits":"50000","exact_credits":"50000.000"}}}
+```
+
+Para el bulk, body `{"student_ids":["7b1d6c1e-4d7a-4f4e-9a55-0c2f1d3b8a10"],"credits":"50000","reason":"Reparto autorizado"}`. Respuesta:
+
+```json
+{"course_cohort_id":"c0a80101-0000-4000-8000-000000000001","unit":"CREDITS","policy_version":"CREDITS_V1","items":[{"student_id":"7b1d6c1e-4d7a-4f4e-9a55-0c2f1d3b8a10","allocated":{"credits":"50000","exact_credits":"50000.000"}}],"course_pool":{"total":{"credits":"100000","exact_credits":"100000.000"},"allocated":{"credits":"50000","exact_credits":"50000.000"},"available":{"credits":"50000","exact_credits":"50000.000"}}}
+```
 
 Ejemplo de recarga: `{"credits":"25000","reason":"Ampliación autorizada"}`. Respuesta sintética completa:
 
