@@ -7,6 +7,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.MultidomainBudgetGate;
 import ar.edu.utn.frc.tup.piv.llm.configuration.MultidomainBudgetSettings.Flow;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.StudentBudgetRejected;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -160,6 +162,32 @@ class ProtectedMentionExecutorTest {
     doThrow(new IllegalStateException("synthetic")).when(gate).invoke(any(), any(), any(), any());
     assertThrows(IllegalStateException.class, () -> executor.execute(entry(), request, actor, Duration.ofSeconds(2), Optional::empty));
     verify(log).releaseProtected(any(), any());
+  }
+
+  // D7: el @agente tiene su propia key; si la generación saldrá con ella no se cotiza contra el saldo del alumno.
+  @Test
+  void theGenerationStageIsQuotedOnlyWhenNoTeacherKeyServesTheAgent() {
+    when(log.claimProtected(any(), any())).thenReturn(true);
+    when(gate.invoke(any(), any(), any(), any())).thenReturn(Optional.empty());
+    var captured = org.mockito.ArgumentCaptor.forClass(MultidomainBudgetGate.Plan.class);
+    var personalKeys = mock(ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyRouting.class);
+
+    executor.execute(entry(), request, actor, Duration.ofSeconds(2), Optional::empty);
+    verify(gate).invoke(any(), any(), captured.capture(), any());
+    assertEquals(List.of(ModelFunction.EMBEDDING, ModelFunction.TUTOR), captured.getValue().stages());
+
+    executor.setPersonalKeys(personalKeys);
+    executor.execute(entry(), request, actor, Duration.ofSeconds(2), Optional::empty);
+    org.mockito.Mockito.verify(gate, org.mockito.Mockito.times(2)).invoke(any(), any(), captured.capture(), any());
+    assertEquals(List.of(ModelFunction.EMBEDDING, ModelFunction.TUTOR), captured.getValue().stages());
+
+    when(personalKeys.resolve(org.mockito.ArgumentMatchers.eq(PersonalKeyUse.AGENT), any())).thenReturn(Optional.of(
+        new ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort.ModelCandidate(0,
+            new ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary(UUID.randomUUID(), "fake", "m", "1",
+                "ENABLED"), UUID.randomUUID())));
+    executor.execute(entry(), request, actor, Duration.ofSeconds(2), Optional::empty);
+    org.mockito.Mockito.verify(gate, org.mockito.Mockito.times(3)).invoke(any(), any(), captured.capture(), any());
+    assertEquals(List.of(ModelFunction.EMBEDDING), captured.getValue().stages());
   }
 
   private AgentMentionService.Request request(String text) {

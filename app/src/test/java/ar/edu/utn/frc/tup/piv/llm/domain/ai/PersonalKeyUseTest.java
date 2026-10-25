@@ -8,20 +8,63 @@ import org.junit.jupiter.api.Test;
 class PersonalKeyUseTest {
 
   @Test
-  void onlyTheGeneratorAndTheStudentTutorAdmitAPersonalKey() {
-    assertThat(PersonalKeyUse.of(AiCallDomain.GENERATOR)).contains(PersonalKeyUse.GENERATOR);
-    assertThat(PersonalKeyUse.of(AiCallDomain.TUTOR)).contains(PersonalKeyUse.TUTOR);
-    for (AiCallDomain system : new AiCallDomain[] {AiCallDomain.AGENT, AiCallDomain.RAG, AiCallDomain.MODERATION,
-        AiCallDomain.EVALUATOR, AiCallDomain.OPEN_ANSWER_GRADER, AiCallDomain.PERSONALIZED_CHALLENGE,
-        AiCallDomain.PLATFORM, AiCallDomain.UNATTRIBUTED}) {
-      assertThat(PersonalKeyUse.of(system)).as(system.name()).isEmpty();
+  void onlyTheSupportedFunctionsAdmitAPersonalKey() {
+    assertThat(PersonalKeyUse.of(AiCallDomain.GENERATOR, ModelFunction.GENERATOR)).contains(PersonalKeyUse.GENERATOR);
+    assertThat(PersonalKeyUse.of(AiCallDomain.TUTOR, ModelFunction.TUTOR)).contains(PersonalKeyUse.TUTOR);
+    assertThat(PersonalKeyUse.of(AiCallDomain.AUTHORING, ModelFunction.AUTHORING)).contains(PersonalKeyUse.AUTHORING);
+    assertThat(PersonalKeyUse.of(AiCallDomain.PRACTICAL_GRADER, ModelFunction.PRACTICAL_GRADER))
+        .contains(PersonalKeyUse.PRACTICAL_GRADER);
+    assertThat(PersonalKeyUse.of(AiCallDomain.OPEN_ANSWER_GRADER, ModelFunction.OPEN_ANSWER_GRADER))
+        .contains(PersonalKeyUse.OPEN_ANSWER_GRADER);
+    assertThat(PersonalKeyUse.of(AiCallDomain.EVALUATOR, ModelFunction.EVALUATOR)).contains(PersonalKeyUse.EVALUATOR);
+    for (AiCallDomain system : new AiCallDomain[] {AiCallDomain.RAG, AiCallDomain.MODERATION,
+        AiCallDomain.PERSONALIZED_CHALLENGE, AiCallDomain.PLATFORM, AiCallDomain.UNATTRIBUTED}) {
+      assertThat(PersonalKeyUse.of(system, ModelFunction.TUTOR)).as(system.name()).isEmpty();
     }
   }
 
   @Test
-  void theTutorIsOnePerCourseAndTheGeneratorOnePerTeacher() {
+  void theTutorClassifierSharesTheTutorDomainButHasItsOwnUse() {
+    assertThat(PersonalKeyUse.of(AiCallDomain.TUTOR, ModelFunction.MODERATOR)).contains(PersonalKeyUse.MODERATOR);
+    // Dominio y función juntos: un embedding no es una llamada con key personal.
+    assertThat(PersonalKeyUse.of(AiCallDomain.TUTOR, ModelFunction.EMBEDDING)).isEmpty();
+    assertThat(PersonalKeyUse.of(AiCallDomain.TUTOR, null)).isEmpty();
+    assertThat(PersonalKeyUse.of(AiCallDomain.GENERATOR, ModelFunction.MODERATOR)).isEmpty();
+  }
+
+  @Test
+  void theFunctionMustMatchTheUseSoAnEmbeddingNeverUsesAPersonalKey() {
+    assertThat(PersonalKeyUse.of(AiCallDomain.AGENT, ModelFunction.EMBEDDING)).isEmpty();
+    assertThat(PersonalKeyUse.of(null, ModelFunction.TUTOR)).isEmpty();
+    for (PersonalKeyUse use : PersonalKeyUse.values()) {
+      assertThat(PersonalKeyUse.of(use.domain(), use.function())).as(use.name()).contains(use);
+    }
+  }
+
+  @Test
+  void theOpenAnswerGraderThatFallsBackToTheEvaluatorModelUsesTheEvaluatorKey() {
+    assertThat(PersonalKeyUse.of(AiCallDomain.OPEN_ANSWER_GRADER, ModelFunction.EVALUATOR))
+        .contains(PersonalKeyUse.EVALUATOR);
+    assertThat(PersonalKeyUse.of(AiCallDomain.OPEN_ANSWER_GRADER, ModelFunction.OPEN_ANSWER_GRADER))
+        .contains(PersonalKeyUse.OPEN_ANSWER_GRADER);
+    assertThat(PersonalKeyUse.of(AiCallDomain.PLATFORM, ModelFunction.EVALUATOR)).isEmpty();
+  }
+
+  @Test
+  void theAgentHasItsOwnUseWhateverFunctionTheCallCarries() {
+    assertThat(PersonalKeyUse.of(AiCallDomain.AGENT, ModelFunction.AGENT)).contains(PersonalKeyUse.AGENT);
+    assertThat(PersonalKeyUse.of(AiCallDomain.AGENT, ModelFunction.TUTOR)).contains(PersonalKeyUse.AGENT);
+  }
+
+  @Test
+  void everyUseIsOnePerCourseExceptTheGeneratorWhichIsOnePerTeacher() {
     assertThat(PersonalKeyUse.TUTOR.sharedByCourse()).isTrue();
     assertThat(PersonalKeyUse.GENERATOR.sharedByCourse()).isFalse();
+    for (PersonalKeyUse use : PersonalKeyUse.values()) {
+      assertThat(use.sharedByCourse()).as(use.name()).isEqualTo(use != PersonalKeyUse.GENERATOR);
+      assertThat(PersonalKeyUse.parse(use.wire())).isEqualTo(use);
+      assertThat(use.domain()).isNotNull();
+    }
     assertThat(PersonalKeyUse.TUTOR.function()).isEqualTo(ModelFunction.TUTOR);
     assertThat(PersonalKeyUse.GENERATOR.function()).isEqualTo(ModelFunction.GENERATOR);
   }
@@ -30,9 +73,9 @@ class PersonalKeyUseTest {
   void parsesTheRouteValueAndRejectsSystemFunctions() {
     assertThat(PersonalKeyUse.parse(" Tutor ")).isEqualTo(PersonalKeyUse.TUTOR);
     assertThat(PersonalKeyUse.parse("generator").wire()).isEqualTo("generator");
-    for (String system : new String[] {"evaluator", "moderator", "embedding", "", null}) {
+    for (String system : new String[] {"embedding", "social_moderation", "", null}) {
       assertThatThrownBy(() -> PersonalKeyUse.parse(system)).isInstanceOf(IllegalArgumentException.class)
-          .hasMessageContaining("generador y el tutor");
+          .hasMessageContaining("no se usa para esta función");
     }
   }
 
