@@ -67,11 +67,9 @@ final class HtmlTextCleaner {
     }
   }
 
-  /** Elimina ruido, contenido explícitamente oculto y estilos invisibles. Los
-   * encabezados de un {@code header} dentro del artículo o main elegido se
-   * conservan: son el título de la sección y sin ellos la cita pierde contexto.
-   * La profundidad se valida después de quitar el ruido (no cuenta lo que se
-   * descarta) y antes de cualquier recorrido que dependa de ella.
+  /** Elimina ruido, contenido oculto y estilos invisibles, y rescata los
+   * encabezados de un {@code header} dentro del artículo o main elegido. La
+   * profundidad se valida tras quitar el ruido.
    * @param document DOM a limpiar, modificado en sitio
    * @throws ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlNestingTooDeepException
    *     si el anidado restante supera el máximo */

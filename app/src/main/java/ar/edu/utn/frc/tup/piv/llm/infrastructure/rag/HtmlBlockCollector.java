@@ -8,7 +8,6 @@ import java.util.Set;
 import org.jsoup.nodes.Element;
 import org.jsoup.nodes.Node;
 import org.jsoup.nodes.TextNode;
-import org.jsoup.select.Elements;
 
 /** Recorre el DOM en orden y produce bloques de texto sin duplicar elementos
  * anidados. Conserva listas, tablas y bloques preformateados. Marca una sola
@@ -29,7 +28,7 @@ final class HtmlBlockCollector {
   private HtmlBlockCollector(Element container) {
     // Orden inverso de documento: cada elemento se visita después de sus
     // descendientes, así que al llegar a él ya se sabe si contiene un bloque.
-    Elements all = container.getAllElements();
+    List<Element> all = container.getAllElements();
     for (int i = all.size() - 1; i > 0; i--) {
       Element element = all.get(i);
       if (HtmlDomRules.isBlockElement(element) || withBlockDescendant.contains(element)) {

@@ -108,8 +108,10 @@ final class FileMaterialExtractor {
     try {
       pages = html.extract(bytes);
     } catch (HtmlNestingTooDeepException tooDeep) {
-      throw new MaterialRejectionException(
+      MaterialRejectionException rejection = new MaterialRejectionException(
           RagIngestionJobWorker.QUALITY_CHECK_FAILED, tooDeep.getMessage());
+      rejection.initCause(tooDeep);
+      throw rejection;
     }
     if (pages.isEmpty()) {
       throw new MaterialRejectionException(

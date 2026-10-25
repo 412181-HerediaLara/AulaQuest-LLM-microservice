@@ -16,7 +16,12 @@ import org.springframework.stereotype.Component;
 public final class HtmlDocumentExtractionAdapter implements HtmlDocumentExtractionPort {
 
   /** Separador entre los niveles de la pila de encabezados. */
-  private static final String HEADING_SEPARATOR = " > ";
+  private final String headingSeparator;
+
+  /** Crea el adaptador con el separador de títulos de cita. */
+  public HtmlDocumentExtractionAdapter() {
+    this.headingSeparator = " > ";
+  }
 
   @Override
   public List<ExtractedPage> extract(byte[] content) {
@@ -58,7 +63,7 @@ public final class HtmlDocumentExtractionAdapter implements HtmlDocumentExtracti
   private void flush(List<Section> sections, List<String> headings, StringBuilder body) {
     String text = body.toString();
     if (!text.isBlank()) {
-      sections.add(new Section(String.join(HEADING_SEPARATOR, headings), text));
+      sections.add(new Section(String.join(headingSeparator, headings), text));
     }
     body.setLength(0);
   }
