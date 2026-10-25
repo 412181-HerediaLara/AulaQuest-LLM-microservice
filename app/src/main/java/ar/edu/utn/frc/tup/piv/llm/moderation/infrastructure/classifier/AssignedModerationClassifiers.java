@@ -172,6 +172,8 @@ public class AssignedModerationClassifiers {
         }
         yield new OpenAiModerationAdapter(baseUrl, apiKey, model, timeouts.omniMs());
       }
+      // Adaptador provisorio: U07 lo reemplaza por JevModerationAdapter real
+      case JEV -> throw new IllegalStateException("sin adaptador de Jev");
     };
   }
 
