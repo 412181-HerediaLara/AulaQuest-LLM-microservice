@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort.Activation;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAvailabilityPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.CredentialEconomicAvailability;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.DecisionModels;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.RecommendedModels;
 import java.time.Clock;
@@ -116,16 +117,25 @@ public class PersonalKeyActivationService {
       throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_DISABLED, "El modelo no está habilitado",
           Map.of(DEPLOYMENT_ID, deploymentId));
     }
-    if (EMBEDDING.equals(candidate.kind()) || MODERATION.equals(candidate.kind())) {
-      throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_KIND_MISMATCH,
-          "Esta función necesita un modelo de chat", Map.of(FUNCTION, use.name(), "expectedKind", "chat"));
-    }
-    if (use == PersonalKeyUse.EVALUATOR) {
-      requireCalibratedModel(course, deploymentId, use);
-    } else if (!RecommendedModels.admits(candidate.modelId(), use.function())) {
-      throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_KIND_MISMATCH,
-          "Para esta función la key personal solo admite los modelos recomendados",
-          Map.of(FUNCTION, use.name(), "recommended", RecommendedModels.recommendedFor(use.function())));
+    if (DecisionModels.isDecision(candidate.modelId())) {
+      if (use != PersonalKeyUse.MODERATOR) {
+        throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_KIND_MISMATCH,
+            "La key personal solo admite Jev en el clasificador del tutor",
+            Map.of(FUNCTION, use.name(), "expectedKind", "chat"));
+      }
+    } else {
+      if (EMBEDDING.equals(candidate.kind()) || MODERATION.equals(candidate.kind())
+          || DecisionModels.KIND.equals(candidate.kind())) {
+        throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_KIND_MISMATCH,
+            "Esta función necesita un modelo de chat", Map.of(FUNCTION, use.name(), "expectedKind", "chat"));
+      }
+      if (use == PersonalKeyUse.EVALUATOR) {
+        requireCalibratedModel(course, deploymentId, use);
+      } else if (!RecommendedModels.admits(candidate.modelId(), use.function())) {
+        throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_KIND_MISMATCH,
+            "Para esta función la key personal solo admite los modelos recomendados",
+            Map.of(FUNCTION, use.name(), "recommended", RecommendedModels.recommendedFor(use.function())));
+      }
     }
     activations.put(actor, course, use, deploymentId);
     return activations.find(course, use, actor).map(activation -> entry(activation, actor))

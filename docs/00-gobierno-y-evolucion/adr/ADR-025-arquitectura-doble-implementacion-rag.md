@@ -233,6 +233,9 @@ Se adopta la **doble implementación** con el siguiente dictamen por caso:
    un clasificador local (`embedding-kNN`, Llama Prompt Guard 2) o a structured outputs. Bajo el modo
    CON IA filtra consultas sin sustento antes de gastar tokens; bajo el modo SIN IA elige la mejor
    plantilla/extracto. **No es requisito** para que el RAG funcione.
+   *Nota de estado (2026-10-25):* Jev se adopta solo como modelo `decision` elegible en el clasificador
+   del tutor y en la moderación del chat, a través del AI Gateway (no como `DecisionPort` aparte);
+   RAG/grounding siguen sin adoptar.
 
 4. **Contrato común y conmutación/fallback.** Ambos modos exponen el **mismo contrato de salida**
    (respuesta + citas + estado) detrás de puertos. La selección de modo es por **configuración
@@ -431,6 +434,9 @@ y la migración del índice. `section_title`/`idioma`/`visibility`/`instruction_
 - **Dos modos a mantener** y probar (paridad en CI), con más superficie de operación.
 - Adoptar BM25 real, JEV o un runtime de embeddings con dependencias nuevas exige **aprobación
   explícita** (`AGENTS.md` §3), fuera del alcance de este ADR.
+  *Nota de estado (2026-10-25):* Jev se adopta solo como modelo `decision` elegible en el clasificador
+  del tutor y en la moderación del chat, a través del AI Gateway (no como `DecisionPort` aparte);
+  RAG/grounding siguen sin adoptar.
 - Las cifras de latencia, costo y calidad siguen `(a medir)` hasta correr el set de recuperación con
   corpus real de cátedra.
 - **El embedding local (ONNX) consume RAM/CPU del pod**: la ingesta de un PDF grande compite con el

@@ -43,6 +43,10 @@ public final class OpenAiModelCatalog {
           "api.groq.com", Set.of("openai/gpt-oss-safeguard-20b"),
           OPENAI_HOST, Set.of("omni-moderation-latest"));
 
+  /** Modelos de decisión tipada que ofrece el descubrimiento de cada host. */
+  private static final Map<String, Set<String>> DECISION_BY_HOST =
+      Map.of("openrouter.ai", Set.of("typesafe/jev-1.13"));
+
   /** Hosts cuyas credenciales restringen el descubrimiento a una lista fija; el
    * resto de los endpoints compatibles (institucionales o locales) conserva el
    * descubrimiento genérico. La lista de OpenAI oficial está vacía a propósito. */
@@ -80,12 +84,31 @@ public final class OpenAiModelCatalog {
   }
 
   /** @param baseUrl URL base de la credencial
-   * @param modelId modelo de chat o de moderación a registrar
-   * @return {@code true} si se ofrece como chat o como clasificador de moderación;
-   *     un clasificador, solo en el host que lo ofrece aunque el resto no tenga
-   *     lista fija */
+   * @param modelId id tal como lo lista {@code /models}
+   * @return {@code true} si es un modelo de decisiones que se ofrece en ese
+   *     host */
+  public static boolean isOfferedDecision(String baseUrl, String modelId) {
+    return DECISION_BY_HOST.getOrDefault(host(baseUrl), Set.of()).contains(normalized(modelId));
+  }
+
+  /** @param baseUrl URL base de la credencial
+   * @return lista ordenada de modelos de decisión ofrecidos para ese host */
+  public static List<String> decisionModels(String baseUrl) {
+    return DECISION_BY_HOST.getOrDefault(host(baseUrl), Set.of())
+        .stream()
+        .sorted()
+        .toList();
+  }
+
+  /** @param baseUrl URL base de la credencial
+   * @param modelId modelo de chat, moderación o decisión a registrar
+   * @return {@code true} si se ofrece como chat, como moderación o como
+   *     decisión; un clasificador o modelo de decisión, solo en el host que
+   *     lo ofrece aunque el resto no tenga lista fija */
   public static boolean isRegistrable(String baseUrl, String modelId) {
-    return isOfferedModeration(baseUrl, modelId) || isChatModel(modelId) && isOffered(baseUrl, modelId);
+    return isOfferedModeration(baseUrl, modelId)
+        || isOfferedDecision(baseUrl, modelId)
+        || (isChatModel(modelId) && isOffered(baseUrl, modelId));
   }
 
   /** @param baseUrl URL base de la credencial
