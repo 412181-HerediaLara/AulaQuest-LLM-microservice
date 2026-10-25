@@ -22,17 +22,17 @@ import org.testcontainers.utility.DockerImageName;
 class GatewayEconomicUpgradeIT {
   @ParameterizedTest
   @CsvSource({
-      "152,153;154;156;157;158;159;160;161;163;164;165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190;191;192;193;194;195",
-      "154,156;157;158;159;160;161;163;164;165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190;191;192;193;194;195",
-      "156,157;158;159;160;161;163;164;165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190;191;192;193;194;195",
-      "161,163;164;165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190;191;192;193;194;195",
-      "163,164;165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190;191;192;193;194;195",
-      "164,165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190;191;192;193;194;195",
-      "165,166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190;191;192;193;194;195",
+      "152,153;154;156;157;158;159;160;161;163;164;165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190;191;192;193;194;195;196",
+      "154,156;157;158;159;160;161;163;164;165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190;191;192;193;194;195;196",
+      "156,157;158;159;160;161;163;164;165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190;191;192;193;194;195;196",
+      "161,163;164;165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190;191;192;193;194;195;196",
+      "163,164;165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190;191;192;193;194;195;196",
+      "164,165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190;191;192;193;194;195;196",
+      "165,166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190;191;192;193;194;195;196",
       // Base que aplicó V175 (PR #265) antes de que V176/V177 existieran: prod en el server 2.
-      "175,176;177;178;179;180;181;182;183;184;185;186;187;188;189;190;191;192;193;194;195",
-      "181,182;183;184;185;186;187;188;189;190;191;192;193;194;195",
-      "183,184;185;186;187;188;189;190;191;192;193;194;195"})
+      "175,176;177;178;179;180;181;182;183;184;185;186;187;188;189;190;191;192;193;194;195;196",
+      "181,182;183;184;185;186;187;188;189;190;191;192;193;194;195;196",
+      "183,184;185;186;187;188;189;190;191;192;193;194;195;196"})
   void upgradeFromIntegratedBaselinesPreservesHistoryAndAddsProviderCostMode(String baselineVersion, String expectedVersions) {
     try (var database = new PostgreSQLContainer<>(DockerImageName.parse("pgvector/pgvector:pg16")
         .asCompatibleSubstituteFor("postgres"))) {
@@ -59,7 +59,7 @@ class GatewayEconomicUpgradeIT {
       assertEquals(expected, Arrays.stream(combined.info().pending()).map(info -> info.getVersion().toString()).toList());
       assertEquals(expected.size(), combined.migrate().migrationsExecuted);
       combined.validate();
-      assertEquals("195", combined.info().current().getVersion().toString());
+      assertEquals("196", combined.info().current().getVersion().toString());
       assertEquals(2, jdbc.queryForObject("select count(*) from information_schema.columns where table_schema = 'llm'"
           + " and table_name = 'rag_chunks' and column_name in ('reindex_claim_token','reindex_claim_until')", Integer.class));
       assertEquals(expected, jdbc.queryForList("select version from llm.flyway_schema_history"
@@ -159,11 +159,12 @@ class GatewayEconomicUpgradeIT {
       // V179 (lugar de la mención del agente), V180 (sección del material),
       // V181 (modelo propio del corrector), V182 (saldo por key), V183 (orden de los movimientos),
       // V184 (funciones AGENT y GENERATOR por curso), V185 (claims de reindexado RAG),
-      // V186-V189 (repositorio, key personal y moderación) y V190-V195 (organización).
+      // V186-V189 (repositorio, key personal y moderación), V190 (evidencia de retiro RAG)
+      // y V191-V196 (alcance de organización).
       List<String> expectedVersions = List.of("146", "147", "148", "149", "150", "151", "152", "153", "154",
           "156", "157", "158", "159", "160", "161", "163", "164", "165", "166", "167", "169", "170", "171", "172",
           "175", "176", "177", "178", "179", "180", "181", "182", "183", "184", "185",
-          "186", "187", "188", "189", "190", "191", "192", "193", "194", "195");
+          "186", "187", "188", "189", "190", "191", "192", "193", "194", "195", "196");
       assertEquals(expectedVersions, Arrays.stream(combined.info().pending()).map(info -> info.getVersion().toString()).toList());
       assertEquals(expectedVersions.size(), combined.migrate().migrationsExecuted);
       combined.validate();

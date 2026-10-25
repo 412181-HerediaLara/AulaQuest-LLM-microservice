@@ -76,6 +76,8 @@ una parte de esos con alta confianza, el modelo principal recibe bastantes menos
 **Conviene probarlo como triage opcional, desactivado por defecto, nunca como juez.** Se activa solo si la calibración
 demuestra 0 amenazas aprobadas en el golden y un ahorro real de cuota. Si no, se deja apagado sin tocar nada más.
 
+*Nota de estado (2026-10-25):* Jev ya es elegible como principal o respaldo de la moderación social (`social_moderation`, `kind: decision`) a través del AI Gateway; el rol de triage sigue sin implementar. Se recomienda usarlo de respaldo hasta grabar corpus y examen (R3 de la spec).
+
 ## 5. Orden propuesto
 
 ### 5.1 Tu propuesta y el ajuste

@@ -15,6 +15,7 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -43,6 +44,8 @@ public class AssignedModerationClassifiers {
   private static final String BASE_URL = "baseUrl";
   /** Secreto con la API key. */
   private static final String API_KEY = "apiKey";
+  /** Timeout HTTP por defecto para clasificadores, en ms. */
+  private static final int DEFAULT_TIMEOUT_MS = 5000;
 
   /** Asignación de la función. */
   private final ModelCandidateChainPort chains;
@@ -56,7 +59,8 @@ public class AssignedModerationClassifiers {
   private final AtomicReference<Optional<List<ModerationClassifierPort>>> snapshot =
       new AtomicReference<>(Optional.empty());
 
-  /** @param chainsParam asignación de las funciones
+  /** Constructor compatible para pruebas sin timeout explícito de Jev.
+   * @param chainsParam asignación de las funciones
    * @param credentialsParam credenciales de proveedor
    * @param secretsParam almacén de las API keys
    * @param safeguardTimeoutMs techo HTTP del safeguard, en ms
@@ -65,12 +69,29 @@ public class AssignedModerationClassifiers {
       ModelCandidateChainPort chainsParam,
       ProviderCredentialPort credentialsParam,
       ProviderSecretStorePort secretsParam,
+      int safeguardTimeoutMs,
+      int omniTimeoutMs) {
+    this(chainsParam, credentialsParam, secretsParam, safeguardTimeoutMs, omniTimeoutMs, DEFAULT_TIMEOUT_MS);
+  }
+
+  /** @param chainsParam asignación de las funciones
+   * @param credentialsParam credenciales de proveedor
+   * @param secretsParam almacén de las API keys
+   * @param safeguardTimeoutMs techo HTTP del safeguard, en ms
+   * @param omniTimeoutMs techo HTTP de omni-moderation, en ms
+   * @param jevTimeoutMs techo HTTP de jev, en ms */
+  @Autowired
+  public AssignedModerationClassifiers(
+      ModelCandidateChainPort chainsParam,
+      ProviderCredentialPort credentialsParam,
+      ProviderSecretStorePort secretsParam,
       @Value("${llm.moderation.classifiers.llama-guard.timeout-ms:5000}") int safeguardTimeoutMs,
-      @Value("${llm.moderation.classifiers.omni.timeout-ms:5000}") int omniTimeoutMs) {
+      @Value("${llm.moderation.classifiers.omni.timeout-ms:5000}") int omniTimeoutMs,
+      @Value("${llm.moderation.classifiers.jev.timeout-ms:5000}") int jevTimeoutMs) {
     this.chains = chainsParam;
     this.credentials = credentialsParam;
     this.secrets = secretsParam;
-    this.timeouts = new Timeouts(safeguardTimeoutMs, omniTimeoutMs);
+    this.timeouts = new Timeouts(safeguardTimeoutMs, omniTimeoutMs, jevTimeoutMs);
   }
 
   /** No pensado para extensión.
@@ -172,6 +193,12 @@ public class AssignedModerationClassifiers {
         }
         yield new OpenAiModerationAdapter(baseUrl, apiKey, model, timeouts.omniMs());
       }
+      case JEV -> {
+        if (apiKey == null || apiKey.isBlank()) {
+          throw new IllegalStateException("sin API key");
+        }
+        yield new JevModerationAdapter(baseUrl, apiKey, model, timeouts.jevMs());
+      }
     };
   }
 
@@ -190,6 +217,7 @@ public class AssignedModerationClassifiers {
   }
 
   /** @param safeguardMs techo HTTP del safeguard, en ms
-   * @param omniMs techo HTTP de omni-moderation, en ms */
-  private record Timeouts(int safeguardMs, int omniMs) { }
+   * @param omniMs techo HTTP de omni-moderation, en ms
+   * @param jevMs techo HTTP de jev, en ms */
+  private record Timeouts(int safeguardMs, int omniMs, int jevMs) { }
 }

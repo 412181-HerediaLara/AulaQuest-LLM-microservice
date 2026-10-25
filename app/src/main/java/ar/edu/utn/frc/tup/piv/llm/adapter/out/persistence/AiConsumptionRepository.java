@@ -7,7 +7,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.ModelConsumption;
 import ar.edu.utn.frc.tup.piv.llm.application.model.PeriodConsumption;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ProviderUsage;
 import ar.edu.utn.frc.tup.piv.llm.application.model.UserConsumption;
-import ar.edu.utn.frc.tup.piv.llm.application.model.UserConsumptionPage;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiConsumptionQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
@@ -27,8 +26,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -43,17 +40,6 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
           + " coalesce(sum(cost_usd), 0) as cost_usd,"
           + " count(*) filter (where outcome not in ('OK','VALID')) as errors,"
           + " coalesce(avg(latency_ms), 0) as avg_latency";
-
-  /** Dominios de los que se deduce que el usuario es alumno. */
-  private static final String STUDENT_DOMAINS =
-      Stream.of(
-              AiCallDomain.TUTOR,
-              AiCallDomain.AGENT,
-              AiCallDomain.EVALUATOR,
-              AiCallDomain.PERSONALIZED_CHALLENGE,
-              AiCallDomain.OPEN_ANSWER_GRADER)
-          .map(domain -> "'" + domain.wire() + "'")
-          .collect(Collectors.joining(", "));
 
   /** Columna del costo exacto en las agregaciones. */
   private static final String COST_USD = "cost_usd";
@@ -301,36 +287,24 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
 
   /** {@inheritDoc} */
   @Override
-  public UserConsumptionPage users(UserQuery query) {
+  public List<UserConsumption> userCandidates(UserQuery query) {
     List<Object> args = new ArrayList<>();
     String cte = usersCte(query, args);
-    args.add(query.role().name());
-    Long total = jdbc.queryForObject(cte + " select count(*) from classified where role = ?", Long.class, args.toArray());
-    args.add(query.size());
-    args.add(query.offset());
-    List<UserConsumption> items =
-        jdbc.query(
-            cte + " select user_id, course_cohort_id, allocated_usd, cost_usd, calls, tokens"
-                + " from classified where role = ? order by cost_usd desc, user_id,"
-                + " course_cohort_id limit ? offset ?",
-            (rs, row) ->
-                new UserConsumption(
-                    rs.getObject("user_id", UUID.class),
-                    rs.getObject("course_cohort_id", UUID.class),
-                    rs.getBigDecimal("allocated_usd"),
-                    rs.getBigDecimal(COST_USD),
-                    rs.getLong("calls"),
-                    rs.getLong("tokens")),
-            args.toArray());
-    return new UserConsumptionPage(items, total == null ? 0 : total);
+    return jdbc.query(
+        cte + " select user_id, course_cohort_id, allocated_usd, cost_usd, calls, tokens"
+            + " from merged order by cost_usd desc, user_id, course_cohort_id",
+        (rs, row) -> new UserConsumption(
+            rs.getObject("user_id", UUID.class),
+            rs.getObject("course_cohort_id", UUID.class),
+            rs.getBigDecimal("allocated_usd"), rs.getBigDecimal(COST_USD),
+            rs.getLong("calls"), rs.getLong("tokens")),
+        args.toArray());
   }
 
-  // Une el uso de cada usuario en un curso con lo que se le asigno y deduce el
-  // rol: con dinero asignado es alumno; con llamadas del generador, profesor;
-  // con llamadas de alumno, alumno; si no, no tiene rol.
-  /** @param query rol, curso opcional y pagina
-   * @param args recibe los parametros del curso, en el orden del texto
-   * @return las expresiones comunes de tabla, hasta {@code classified} */
+  /** Une consumo y asignación sin inferir identidad por dominio ni dinero.
+   * @param query curso opcional y filtro de IA
+   * @param args parámetros JDBC
+   * @return CTE de candidatos agregados por usuario/cohorte */
   private static String usersCte(UserQuery query, List<Object> args) {
     String course = query.courseCohortId() == null ? "" : " and course_cohort_id = ?";
     if (query.courseCohortId() != null) {
@@ -342,9 +316,7 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
     }
     return "with usage as (select user_id, course_cohort_id, count(*) as calls,"
         + " coalesce(sum(coalesce(input_tokens, 0) + coalesce(output_tokens, 0)), 0) as tokens,"
-        + " coalesce(sum(cost_usd), 0) as cost_usd,"
-        + " count(*) filter (where domain = '" + AiCallDomain.GENERATOR.wire() + "') as professor_calls,"
-        + " count(*) filter (where domain in (" + STUDENT_DOMAINS + ")) as student_calls"
+        + " coalesce(sum(cost_usd), 0) as cost_usd"
         + " from llm.ai_call_log where user_id is not null and course_cohort_id is not null"
         + (query.includeNonAi() ? "" : ONLY_AI) + course
         + " group by user_id, course_cohort_id),"
@@ -353,14 +325,10 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
         + " order by course_cohort_id, student_id, created_at desc, id desc),"
         + " merged as (select coalesce(u.user_id, a.user_id) as user_id,"
         + " coalesce(u.course_cohort_id, a.course_cohort_id) as course_cohort_id,"
-        + " coalesce(a.allocated_usd, 0) as allocated_usd, (a.user_id is not null) as allocated,"
+        + " coalesce(a.allocated_usd, 0) as allocated_usd,"
         + " coalesce(u.calls, 0) as calls, coalesce(u.tokens, 0) as tokens,"
-        + " coalesce(u.cost_usd, 0) as cost_usd, coalesce(u.professor_calls, 0) as professor_calls,"
-        + " coalesce(u.student_calls, 0) as student_calls from usage u full outer join allocation a"
-        + " on a.user_id = u.user_id and a.course_cohort_id = u.course_cohort_id),"
-        + " classified as (select *, case when allocated or (student_calls > 0 and"
-        + " professor_calls = 0) then 'STUDENT' when professor_calls > 0 then 'PROFESSOR'"
-        + " end as role from merged)";
+        + " coalesce(u.cost_usd, 0) as cost_usd from usage u full outer join allocation a"
+        + " on a.user_id = u.user_id and a.course_cohort_id = u.course_cohort_id)";
   }
 
   private static String scope(ConsumptionFilter filter) {

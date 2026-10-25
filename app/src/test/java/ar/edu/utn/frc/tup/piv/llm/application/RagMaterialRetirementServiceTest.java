@@ -43,6 +43,14 @@ class RagMaterialRetirementServiceTest {
   }
 
   @Test
+  void retirementEvidenceSurvivesMissingMaterial() {
+    service.retireMaterial(COHORT, "missing", 1, ACTOR, "Baja");
+    InOrder order = inOrder(jobs);
+    order.verify(jobs).recordRetirement(COHORT, "missing", 1);
+    order.verify(jobs).cancelOpenFor(COHORT, "missing");
+  }
+
+  @Test
   @DisplayName("Descarta los trabajos del curso antes de retirar cada versión, con el motivo")
   void cancelsJobsBeforeRetiringEveryVersion() {
     UUID a = UUID.randomUUID();

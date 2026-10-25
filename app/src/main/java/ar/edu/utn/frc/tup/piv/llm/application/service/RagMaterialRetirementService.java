@@ -40,6 +40,20 @@ public class RagMaterialRetirementService {
     this.versions = versionsParam;
   }
 
+  /**
+   * @param cohort cohorte propietaria
+   * @param material material retirado
+   * @param version versión declarada por Cursos
+   * @param actor identidad y correlación
+   * @param reason motivo auditado
+   * @return versiones retiradas */
+  @Transactional
+  public int retireMaterial(UUID cohort, String material, int version,
+      RagVersionAuditPort.Actor actor, String reason) {
+    jobs.recordRetirement(cohort, material, version);
+    return retireMaterial(cohort, material, actor, reason);
+  }
+
   /** Descarta los trabajos abiertos (volverían a indexarlo) y retira todo.
    * @param courseCohortId cohorte propietaria
    * @param contentId material en Tema 02

@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.configuration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ar.edu.utn.frc.tup.piv.llm.application.DisabledChallengeEnablementAdapter;
 import ar.edu.utn.frc.tup.piv.llm.application.MockChallengeEnablementAdapter;
@@ -31,6 +32,63 @@ class ProductionProfileConfigurationTest {
               assertThat(context).hasFailed();
               assertThat(context).getFailure().rootCause().hasMessageContaining("DB_URL");
             });
+  }
+
+  @Test
+  void productionFailsWhenAnyRequiredEnvironmentVariableIsMissing() {
+    var required = requiredVariables();
+    // Una variable ya definida en esta máquina no sirve para probar su ausencia.
+    int declared = required.size();
+    required.values().removeIf(
+        name -> System.getenv(name) != null || System.getProperty(name) != null);
+    assertThat(declared).isGreaterThan(10);
+
+    new ApplicationContextRunner()
+        .withInitializer(new ConfigDataApplicationContextInitializer())
+        .withPropertyValues("spring.profiles.active=prod")
+        .run(
+            context ->
+                required.forEach(
+                    (key, name) ->
+                        assertThatThrownBy(() -> context.getEnvironment().getRequiredProperty(key))
+                            .as(key)
+                            .hasMessageContaining(name)));
+  }
+
+  @Test
+  void productionConfigurationHasNoLocalhostNorDefaultSecrets() {
+    var yaml = new YamlPropertiesFactoryBean();
+    yaml.setResources(new ClassPathResource("application-prod.yml"));
+    var properties = yaml.getObject();
+
+    assertThat(properties).isNotNull();
+    properties.forEach(
+        (key, value) -> {
+          String text = String.valueOf(value).toLowerCase(java.util.Locale.ROOT);
+          assertThat(text).as(String.valueOf(key)).doesNotContain("localhost", "127.0.0.1");
+          boolean secret = String.valueOf(key).matches(".*(password|secret|token|api-key).*");
+          if (secret) {
+            assertThat(text)
+                .as(String.valueOf(key))
+                .matches("|\\$\\{[a-z0-9_]+\\}");
+          }
+        });
+  }
+
+  private static java.util.Map<String, String> requiredVariables() {
+    var yaml = new YamlPropertiesFactoryBean();
+    yaml.setResources(new ClassPathResource("application-prod.yml"));
+    var required = new java.util.TreeMap<String, String>();
+    yaml.getObject()
+        .forEach(
+            (key, value) -> {
+              var matcher = java.util.regex.Pattern.compile("^\\$\\{([A-Z0-9_]+)}$")
+                  .matcher(String.valueOf(value));
+              if (matcher.matches()) {
+                required.put(String.valueOf(key), matcher.group(1));
+              }
+            });
+    return required;
   }
 
   @Test

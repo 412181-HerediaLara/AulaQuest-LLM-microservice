@@ -4,8 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import java.util.Locale;
 
-/** Invocación con la asignación persistida ya resuelta.
- * @param request pedido neutral
+/** @param request pedido neutral de la invocación ya resuelta
  * @param deployment despliegue seleccionado
  * @param operation contexto TUTOR, si corresponde
  * @param maxOutputTokens tope pedido, o {@code null}

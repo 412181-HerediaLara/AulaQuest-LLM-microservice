@@ -61,6 +61,21 @@ class RagMaterialIndexerTest {
           transactionManager,
           8000L);
 
+  @org.junit.jupiter.api.BeforeEach
+  void ownsClaimByDefault() {
+    when(jobs.lockClaim(any())).thenReturn(true);
+  }
+
+  @Test
+  void staleClaimCannotReuseAnActiveVersion() {
+    var job = job(SourceType.LINK, "https://example.com", 1);
+    when(jobs.lockClaim(job)).thenReturn(false);
+    assertThatThrownBy(() -> indexer.ingestText(job, List.of(new ExtractedPage(1, "texto"))))
+        .isInstanceOf(RagMaterialIndexer.MaterialRemovedException.class);
+    verify(documents, never()).linkMaterial(any(), any(), any(), org.mockito.ArgumentMatchers.anyBoolean(), any());
+    verify(embeddings, never()).embedBatch(anyList(), any());
+  }
+
   private RagIngestionJob job(SourceType sourceType, String url, int version) {
     return new RagIngestionJob(
         new RagIngestionJob.Identity(UUID.randomUUID(), UUID.randomUUID()),

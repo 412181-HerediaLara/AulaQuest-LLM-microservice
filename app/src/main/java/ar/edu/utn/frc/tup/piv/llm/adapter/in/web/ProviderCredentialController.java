@@ -12,6 +12,8 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderInvocationGateway;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRegistry;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
@@ -24,6 +26,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.DecisionModels;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
@@ -298,6 +301,12 @@ public class ProviderCredentialController {
       @Valid @RequestBody CreateDeployment request) {
     var actor = authorize();
     var credential = credential(id);
+    if (DecisionModels.isDecision(request.modelId())) {
+      throw new CodedException(
+          CatalogCodes.LLM_DEPLOYMENT_KIND_MISMATCH,
+          "Jev es un modelo de decisiones y no responde chat: probalo con «Probar conexión» o asignándolo al clasificador",
+          Map.of("modelId", request.modelId().trim(), "expectedKind", "chat"));
+    }
     String prueba = "Respondé únicamente: conexión operativa.";
     var material = gateway.material(credential);
     ProviderReply reply;

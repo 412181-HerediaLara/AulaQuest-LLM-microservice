@@ -5,6 +5,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyProbePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.DecisionModels;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.DecisionRequest;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import java.time.Duration;
@@ -46,9 +48,16 @@ public class PersonalKeyProbeAdapter implements PersonalKeyProbePort {
             "La key no está activa", Map.of("credentialId", credentialId)));
     var material = gateway.material(credential);
     try {
-      gateway.administrativeProbe(credential, new ProviderInvocation(modelId, PROMPT,
-          new InferenceSettings("personal-key-probe", null, null, null, null, false, MAX_OUTPUT_TOKENS), TIMEOUT),
-          actor);
+      var invocation = new ProviderInvocation(modelId, PROMPT,
+          new InferenceSettings("personal-key-probe", null, null, null, null, false, MAX_OUTPUT_TOKENS), TIMEOUT);
+      if (DecisionModels.isDecision(modelId)) {
+        invocation = invocation.withDecision(new DecisionRequest(
+            "Hola, ¿cómo resuelvo un bucle for?",
+            "probe",
+            "¿El mensaje es una consulta?",
+            Map.of("yes", "Es una consulta", "no", "No es una consulta")));
+      }
+      gateway.administrativeProbe(credential, invocation, actor);
     } catch (RuntimeException failure) {
       throw ProviderInvocationGateway.redacted(failure, material);
     }
