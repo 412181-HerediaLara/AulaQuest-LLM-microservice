@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service and Courses Service — Material Ingestion
-  version: 1.6.0
+  version: 1.7.0
   description: >
     Contrato de ingesta de material del curso entre courses-service (Tema 02, dueño del material)
     y llm-service (Tema 07, dueño del índice RAG).
@@ -15,7 +15,7 @@ info:
     como headers Kafka, nunca dentro del payload. Message key: `course_cohort_id` al publicar material
     y `material_id` al devolver el resultado.
 
-    ESTADO POR TIPO DE ORIGEN (v1.6.0). `source_type` es opcional y vale FILE por defecto:
+    ESTADO POR TIPO DE ORIGEN (v1.7.0). `source_type` es opcional y vale FILE por defecto:
 
     - FILE: IMPLEMENTADO de punta a punta. El archivo es de Tema 02 y se lee por URL prefirmada de
       solo lectura. llm-service lo descarga apenas recibe el evento, mientras la URL sigue vigente, y
@@ -38,9 +38,13 @@ info:
       refresh de Cursos a un commit nuevo publica `version` n+1 sobre el mismo `material_id`; un
       refresh al mismo commit no reindexa.
 
-    FORMATOS FILE (v1.3.0). `media_type` admite PDF, Word, Excel y PowerPoint (formatos legacy y OOXML),
-    CSV, TXT, PNG, JPG y WEBP, todos con el mismo tope de 20 MB. Las imágenes se indexan por OCR; una
-    imagen sin texto reconocible termina en MATERIAL_INDEXING_FAILED con QUALITY_CHECK_FAILED.
+    FORMATOS FILE (v1.7.0). `media_type` admite PDF, Word, Excel y PowerPoint (formatos legacy y OOXML),
+    CSV, TXT, Markdown, HTML, PNG, JPG y WEBP, todos con el mismo tope de 20 MB. Las imágenes se indexan
+    por OCR; una imagen sin texto reconocible termina en MATERIAL_INDEXING_FAILED con
+    QUALITY_CHECK_FAILED. Un HTML se indexa por su texto principal, sin ejecutar scripts ni resolver
+    recursos, partido en secciones citables por sus encabezados; si no queda texto útil termina en
+    MATERIAL_INDEXING_FAILED con QUALITY_CHECK_FAILED. El filtro de `display:none`/`visibility:hidden`
+    inline es best-effort: no evalúa hojas de estilo externas ni clases CSS.
 
     LINK. Representa una página web externa. llm-service descarga el HTML y extrae su texto;
     no aplica `object` (no hay objeto en el storage de Cursos), ni `content_hash`, `size_bytes`,
@@ -312,9 +316,9 @@ components:
                   description: >
                     Solo FILE. Tipo MIME declarado. Cursos lo envía en minúsculas, igual que en esta
                     lista (un validador estricto rechaza otra capitalización); llm-service además tolera
-                    mayúsculas. CSV y TXT no tienen firma binaria: su integridad la da `content_hash`.
-                    LINK, VIDEO y REPOSITORY no declaran `media_type`: el tipo de extracción lo decide
-                    `source_type`.
+                    mayúsculas. CSV, TXT, Markdown y HTML no tienen firma binaria: su integridad la da
+                    `content_hash`. LINK, VIDEO y REPOSITORY no declaran `media_type`: el tipo de
+                    extracción lo decide `source_type`.
                   enum:
                     - application/pdf
                     - application/msword
@@ -326,6 +330,7 @@ components:
                     - text/csv
                     - text/plain
                     - text/markdown
+                    - text/html
                     - image/png
                     - image/jpeg
                     - image/webp
@@ -479,6 +484,12 @@ components:
 
 # Historial de versiones
 
+# - **v1.7.0 (2026-10-25):** se agrega `text/html` al enum de `media_type` para un `.html`/`.htm`
+#   subido como FILE, acordado con Tema 02 (issue #230). HTML no tiene firma binaria: su integridad la
+#   da `content_hash`. llm-service extrae el texto principal sin ejecutar scripts ni resolver recursos,
+#   descarta el contenido oculto y parte el resultado en secciones citables por encabezados. Un HTML
+#   sin texto útil termina en MATERIAL_INDEXING_FAILED con QUALITY_CHECK_FAILED. Sin campos nuevos,
+#   sin cambios en canales, keys, envelope ni en el enum de `failure_reason`; compatible hacia atrás.
 # - **v1.6.0 (2026-10-24):** se agrega el origen **REPOSITORY** para repositorios públicos de GitHub,
 #   acordado con Tema 02 (issue #220): `source_type` suma el valor, `url` pasa a ser obligatorio y
 #   acotado a `https://github.com/...`, y se agrega el objeto `repository` con provider, owner, repo,

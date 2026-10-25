@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 9.15.0
+  version: 9.16.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -1133,7 +1133,7 @@ components:
     CourseMaterialPublishedEvent:
       description: >
         Material publicado por Courses (documentos, texto o imágenes). El envelope y el payload de RAG usan
-        snake_case sin aliases. Espeja el contrato bilateral v1.6.0: un FILE (o un evento sin `source_type`)
+        snake_case sin aliases. Espeja el contrato bilateral v1.7.0: un FILE (o un evento sin `source_type`)
         exige objeto, hash, tamaño, tipo y nombre; LINK y VIDEO (implementados) exigen `url` y no llevan
         campos de archivo; REPOSITORY (implementado) exige `url` y `repository` con `commit_sha`.
         En una cohorte sin IA el material no se indexa: se publica `chunk_count: 0` y no habrá otro
@@ -1236,7 +1236,8 @@ components:
                   type: string
                   description: >
                     Solo FILE. Tipo MIME declarado; LINK, VIDEO y REPOSITORY no lo declaran (el tipo de
-                    extracción lo decide `source_type`).
+                    extracción lo decide `source_type`). CSV, TXT, Markdown y HTML no tienen firma
+                    binaria: su integridad la da `content_hash`.
                   enum:
                     - application/pdf
                     - application/msword
@@ -1248,6 +1249,7 @@ components:
                     - text/csv
                     - text/plain
                     - text/markdown
+                    - text/html
                     - image/png
                     - image/jpeg
                     - image/webp
@@ -1359,6 +1361,11 @@ components:
 
 # Historial de versiones
 
+# - **v9.16.0 (2026-10-25):** se espeja el contrato bilateral v1.7.0. `CourseMaterialPublishedEvent`
+#   suma `text/html` al enum de MIME para un `.html`/`.htm` publicado como FILE, con el mismo tope de
+#   20 MB y sin firma binaria (la integridad la da `content_hash`). Sin campos nuevos ni cambios en
+#   canales, keys, envelope o en el enum de `failure_reason`. Aditivo y compatible hacia atrás.
+#   Se renumera a 9.16.0 porque 9.15.0 quedó ocupado por el cambio del evaluador sin IA.
 # - **v9.15.0 (2026-10-24):** un intento de un curso sin IA (`ai_enabled = false`) ya no produce ningún
 #   `SCORE_*`. **Cambia lo que recibe Motor:** antes, un intento sin IA y sin chat publicaba
 #   `SCORE_NOT_EVALUATED NO_CHAT` y Motor lo cerraba enseguida; ahora no recibe ningún evento y lo cierra en
