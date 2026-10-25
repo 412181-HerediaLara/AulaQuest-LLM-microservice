@@ -158,7 +158,8 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
     int outputCap = limits.outputTokens(payload.maxOutputTokens());
     var request = new ModelInvocationRequest(ModelFunction.PRACTICAL_GRADER, join(payload, "system"),
         join(payload, "user"), timeout, deployment.modelId(), false);
-    var invocation = new ResolvedModelInvocation(request, deployment, null, outputCap);
+    var invocation = new ResolvedModelInvocation(request, deployment, null, null, outputCap,
+        payload.outputSchema());
     int estimatedIn = inputTokens(payload.messages());
     var spec = new GatewayExecutor.Spec<>(
         new GatewayExecutor.Target(ModelFunction.PRACTICAL_GRADER, provider(deployment), deployment.modelId(),
