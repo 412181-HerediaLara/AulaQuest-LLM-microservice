@@ -55,6 +55,7 @@ class CalibrationPagesPermissionMatrixTest {
   private AdminGoldenSetController goldenSets;
   private ProviderCredentialController providers;
   private RubricTemplateCatalogController templateCatalog;
+  private RubricTemplateController adminTemplates;
 
   @BeforeEach
   void setUp() {
@@ -80,6 +81,7 @@ class CalibrationPagesPermissionMatrixTest {
     var templates = mock(RubricTemplateService.class);
     when(templates.list()).thenReturn(List.of());
     templateCatalog = proxy(new RubricTemplateCatalogController(templates, authorization), advisor);
+    adminTemplates = proxy(new RubricTemplateController(templates, authorization), advisor);
 
     var repository = mock(ProviderCredentialRepository.class);
     when(repository.calibrationTarget()).thenReturn(Optional.empty());
@@ -152,6 +154,43 @@ class CalibrationPagesPermissionMatrixTest {
     callAs(catalogReader);
     assertThatThrownBy(() -> providers.calibrationTarget())
         .isInstanceOf(PermissionDeniedException.class);
+  }
+
+  @Test
+  void calibrationReadHoldersListTheEvaluatorModelsAndReadTheActiveOne() {
+    callAs(professor);
+    assertThat(providers.deployments().items()).isEmpty();
+    assertThat(providers.active().getStatusCode()).isEqualTo(HttpStatus.OK);
+
+    callAs(manager);
+    assertThat(providers.deployments().items()).isEmpty();
+    assertThat(providers.active().getStatusCode()).isEqualTo(HttpStatus.OK);
+  }
+
+  @Test
+  void theEvaluatorModelListIsClosedToCallersWithoutTheCalibrationCode() {
+    callAs(student);
+    assertThatThrownBy(() -> providers.deployments()).isInstanceOf(PermissionDeniedException.class);
+    assertThatThrownBy(() -> providers.active()).isInstanceOf(PermissionDeniedException.class);
+
+    callAs(catalogReader);
+    assertThatThrownBy(() -> providers.deployments()).isInstanceOf(PermissionDeniedException.class);
+    assertThatThrownBy(() -> providers.active()).isInstanceOf(PermissionDeniedException.class);
+  }
+
+  @Test
+  void rubricReadHoldersReadTheAdminTemplatesWithoutTheLegacyAdminRole() {
+    callAs(professor);
+    assertThat(adminTemplates.list().items()).isEmpty();
+
+    callAs(manager);
+    assertThat(adminTemplates.list().items()).isEmpty();
+  }
+
+  @Test
+  void theAdminTemplatesAreClosedToCallersWithoutTheRubricCode() {
+    callAs(student);
+    assertThatThrownBy(() -> adminTemplates.list()).isInstanceOf(PermissionDeniedException.class);
   }
 
   @Test

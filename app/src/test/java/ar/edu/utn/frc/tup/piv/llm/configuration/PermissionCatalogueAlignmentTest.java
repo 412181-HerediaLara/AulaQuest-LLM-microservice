@@ -76,6 +76,9 @@ class PermissionCatalogueAlignmentTest {
 
   private static Map<String, String> catalogueScopes;
   private static final List<Endpoint> ENDPOINTS = new ArrayList<>();
+  /** Evaluator-model reads that the calibration pages call. */
+  private static final List<String> CALIBRATION_READ_PATHS = List.of(
+      "/evaluator-models", "/evaluator-models/active", "/evaluator-models/calibration-target");
 
   /** @param readOrWrite true when the endpoint accepts the group's read or write code
    * @param get true for GET handlers */
@@ -140,9 +143,10 @@ class PermissionCatalogueAlignmentTest {
         PRIVATE_PATH + "/admin/evaluator-models", PRIVATE_PATH + "/admin/model-adapters",
         PRIVATE_PATH + "/admin/secret-store", PRIVATE_PATH + "/admin/model-deployments");
     for (Endpoint e : ENDPOINTS) {
-      // The calibration pages read the calibration target with the calibration read code,
-      // so it follows the organizational rule despite living under /admin/evaluator-models.
-      boolean calibrationRead = e.path().endsWith("/evaluator-models/calibration-target");
+      // The calibration pages read the evaluator models (list, active, calibration target) with
+      // the calibration read code, so they follow the organizational rule despite living under
+      // /admin/evaluator-models.
+      boolean calibrationRead = e.get() && CALIBRATION_READ_PATHS.stream().anyMatch(e.path()::endsWith);
       boolean global = !calibrationRead
           && (globalPrefixes.stream().anyMatch(p -> e.path().startsWith(p))
               || e.path().contains("/admin/moderation/policy/")
@@ -160,6 +164,19 @@ class PermissionCatalogueAlignmentTest {
         assertThat(PLATFORM).as(where).doesNotContain(e.code());
         assertThat(GLOBAL_READS).as(where).doesNotContain(e.code());
       }
+    }
+  }
+
+  @Test
+  void theEvaluatorModelReadsOfTheCalibrationPagesUseTheCalibrationCode() {
+    for (String suffix : CALIBRATION_READ_PATHS) {
+      assertThat(ENDPOINTS)
+          .filteredOn(e -> e.get() && e.path().endsWith(suffix) && e.path().contains("/admin/evaluator-models"))
+          .singleElement()
+          .satisfies(e -> {
+            assertThat(e.code()).isEqualTo("llm.calibrations.read");
+            assertThat(e.readOrWrite()).isFalse();
+          });
     }
   }
 

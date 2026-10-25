@@ -44,7 +44,7 @@ public class RubricTemplateController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.rubric.read")
   @GetMapping
   public TemplatePage list() {
-    authorization.requireHumanAdminOrTemplateManager();
+    authorization.requirePermittedUserOrTemplateManager();
     return new TemplatePage(
         templates.list().stream().map(RubricVersionResponse::from).toList());
   }
@@ -56,7 +56,7 @@ public class RubricTemplateController {
   @GetMapping("/{id}")
   public RubricVersionResponse get(
       @PathVariable UUID id) {
-    authorization.requireHumanAdminOrTemplateManager();
+    authorization.requirePermittedUserOrTemplateManager();
     return RubricVersionResponse.from(templates.get(id));
   }
 

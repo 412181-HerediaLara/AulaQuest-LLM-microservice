@@ -155,6 +155,14 @@ public class GoldenSetAuthorization {
     return isHumanCaller() ? requireHumanAdmin() : requireTemplateManager();
   }
 
+  /** Reads of the global rubric templates: a person is decided by the permission
+   * code alone, services keep the template-manager scope rule.
+   * @return the human actor or the delegated template-manager service identity.
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403 */
+  public CallerIdentity requirePermittedUserOrTemplateManager() {
+    return isHumanCaller() ? HumanPrincipalSupport.requireUser() : requireTemplateManager();
+  }
+
   /** Resuelve un administrador humano o servicio habilitado para calibración.
    * @return actor administrador humano o delegado */
   public CallerIdentity requireHumanAdminOrInstitutionalManager() {

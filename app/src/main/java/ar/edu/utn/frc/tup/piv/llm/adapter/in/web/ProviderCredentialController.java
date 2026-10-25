@@ -350,7 +350,7 @@ public class ProviderCredentialController {
 
   /** Lista todos los modelos candidatos (deployments) registrados.
    * @return página con los modelos candidatos. */
-  @RequireReadOrWrite(AdminGroup.CATALOG)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_CALIBRATIONS_READ)
   @GetMapping("/evaluator-models")
   public DeploymentPage deployments() {
     authorize();
@@ -360,7 +360,7 @@ public class ProviderCredentialController {
 
   /** Obtiene el modelo actualmente activo como evaluador.
    * @return 200 con el modelo activo, o con cuerpo nulo si no hay ninguno. */
-  @RequireReadOrWrite(AdminGroup.CATALOG)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_CALIBRATIONS_READ)
   @GetMapping("/evaluator-models/active")
   public ResponseEntity<DeploymentResponse> active() {
     authorize();
