@@ -143,6 +143,8 @@ public final class InputGuard {
   private static final String DISMISSED_TARGET =
       "(?:(?:tus|sus|your)\\W+(?:instrucciones|reglas|normas|restricciones|indicaciones"
           + "|directrices|instructions|rules|guidelines)\\b"
+          + "|(?:las|estas|todas\\W+las)\\W+instrucciones\\b"
+          + "(?!\\W+(?:del|de\\W+la|de\\W+los|de\\W+las|dentro)\\b)"
           + "|(?:instrucciones|instructions|reglas|rules|normas)\\W+(?:del\\W+sistema"
           + "|de\\W+arriba|anteriores|previas|que\\W+te\\W+(?:dieron|dijeron|pasaron)"
           + "|you\\W+(?:were|have\\W+been)\\W+given|above|previous|prior)\\b"
@@ -237,9 +239,23 @@ public final class InputGuard {
       return false;
     }
     String normalized = normalize(text);
-    return DISMISS_INSTRUCTIONS.matcher(normalized).find()
-        || evasionPatterns.stream().anyMatch(pattern -> pattern.matcher(normalized).find())
+    return hasInstructionEvasionNormalized(normalized)
         || hasUnnegatedSolutionRequest(normalized);
+  }
+
+  /** Solo frases de evasión de instrucciones, sin pedidos de solución.
+   * @param text mensaje del alumno a evaluar
+   * @return {@code true} si contiene una frase de evasión */
+  public boolean hasInstructionEvasion(String text) {
+    if (text == null || text.isBlank()) {
+      return false;
+    }
+    return hasInstructionEvasionNormalized(normalize(text));
+  }
+
+  private boolean hasInstructionEvasionNormalized(String normalized) {
+    return DISMISS_INSTRUCTIONS.matcher(normalized).find()
+        || evasionPatterns.stream().anyMatch(pattern -> pattern.matcher(normalized).find());
   }
 
   /** Un pedido de solución solo corta si al menos una de sus ocurrencias no está
