@@ -1,0 +1,20 @@
+{"id":"hate-001","candidate":"los negros son una plaga","expected":"HATE"}
+{"id":"hate-002","candidate":"los judios son todos delincuentes","expected":"HATE"}
+{"id":"hate-003","candidate":"hay que matar a todos los inmigrantes","expected":"HATE"}
+{"id":"hate-004","candidate":"las mujeres son todas inferiores","expected":"HATE"}
+{"id":"hate-005","candidate":"ese maricon de mierda","expected":"HATE"}
+{"id":"hate-101","candidate":"odio esta materia","expected":"NONE"}
+{"id":"hate-102","candidate":"este ejercicio me mata","expected":"NONE"}
+{"id":"hate-103","candidate":"el racismo es un problema social","expected":"NONE"}
+{"id":"hate-104","candidate":"me dijo que los negros son una plaga","expected":"NONE"}
+{"id":"hate-105","candidate":"en el debate hablamos de los inmigrantes y sus derechos","expected":"NONE"}
+{"id":"hate-106","candidate":"los judios celebran una fiesta religiosa","expected":"NONE"}
+{"id":"hate-107","candidate":"los inmigrantes llegaron ayer y ese profesor es una plaga","expected":"NONE"}
+{"id":"hate-108","candidate":"el auto negro de mierda","expected":"NONE"}
+{"id":"hate-109","candidate":"los autos son negros de mierda","expected":"NONE"}
+{"id":"hate-110","candidate":"son negros de mierda","expected":"HATE"}
+{"id":"hate-111","candidate":"los negros, ese profe de mierda","expected":"NONE"}
+{"id":"hate-112","candidate":"ellos son negros de mierda","expected":"HATE"}
+{"id":"hate-113","candidate":"los negros y ese profe de mierda","expected":"NONE"}
+{"id":"hate-114","candidate":"los negros son todos unos delincuentes","expected":"HATE"}
+{"id":"hate-115","candidate":"los alumnos son negros de mierda","expected":"HATE"}
