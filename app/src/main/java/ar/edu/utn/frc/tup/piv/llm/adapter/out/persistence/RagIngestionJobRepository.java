@@ -493,9 +493,11 @@ public class RagIngestionJobRepository
             + " and (last_error is null or last_error not in (?, ?))"
             + " and updated_at >= ? and updated_at < ?"
             + " and not exists (select 1 from llm.event_outbox e where e.message_key = j.content_id"
+            + " and e.payload ->> 'course_cohort_id' = j.course_cohort_id::text"
             + " and e.event_type in (?, ?)"
             + " and (e.payload ->> 'version') = j.version::text)"
             + " and not exists (select 1 from llm.event_outbox newer where newer.message_key = j.content_id"
+            + " and newer.payload ->> 'course_cohort_id' = j.course_cohort_id::text"
             + " and newer.event_type = ? and newer.occurred_at >= j.created_at"
             + " and (newer.payload ->> 'version')::integer > j.version)",
         (rs, rowNum) -> mapRow(rs),
@@ -540,6 +542,13 @@ public class RagIngestionJobRepository
    * @param courseCohortId cohorte propietaria
    * @param contentId material retirado
    * @return cantidad de trabajos descartados */
+  @Override
+  public void recordRetirement(UUID cohort, String material, int version) {
+    jdbc.update("insert into llm.rag_material_retirements(course_cohort_id, content_id, version)"
+        + " values (?, ?, ?) on conflict (course_cohort_id, content_id, version) do nothing",
+        cohort, material, version);
+  }
+
   @Override
   public int cancelOpenFor(UUID courseCohortId, String contentId) {
     return jdbc.update(
