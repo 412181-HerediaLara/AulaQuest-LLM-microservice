@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.Par14Thresholds;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -291,7 +292,8 @@ class Us232RealProviderGatewayIT extends AbstractIntegrationIT {
             models,
             workflow,
             mapper,
-            2000);
+            2000,
+            new Par14Thresholds());
 
     runner.run(runId);
 

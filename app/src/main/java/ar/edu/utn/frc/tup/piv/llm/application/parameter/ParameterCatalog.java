@@ -15,7 +15,7 @@ import java.util.Optional;
 public final class ParameterCatalog {
 
   /** Entero creciente: sube cada vez que cambia la lista declarada. */
-  public static final int CATALOG_VERSION = 1;
+  public static final int CATALOG_VERSION = 2;
   /** Tope de mensajes por desafío (llm.tutor.max-messages-per-challenge). */
   public static final String CHAT_MAX_MESSAGES_PER_EXERCISE =
       "t07.chat.max_messages_per_exercise";
@@ -23,13 +23,12 @@ public final class ParameterCatalog {
   public static final String CHAT_DAILY_QUERIES_PER_STUDENT =
       "t07.chat.daily_queries_per_student";
 
-  // PLANNED mientras nadie lea la caché; pasan a READY al leerla.
   /** Snapshot completo que se declara. */
   private static final List<DeclaredParameter> DECLARED = List.of(
       new DeclaredParameter(CHAT_MAX_MESSAGES_PER_EXERCISE, Type.SYSTEM,
-          ValueType.INTEGER, 15, new Range(0L, 1000L), Readiness.PLANNED),
+          ValueType.INTEGER, 15, new Range(0L, 1000L), Readiness.READY),
       new DeclaredParameter(CHAT_DAILY_QUERIES_PER_STUDENT, Type.SYSTEM,
-          ValueType.INTEGER, 60, new Range(1L, 10000L), Readiness.PLANNED));
+          ValueType.INTEGER, 60, new Range(1L, 10000L), Readiness.READY));
 
   private ParameterCatalog() { }
 

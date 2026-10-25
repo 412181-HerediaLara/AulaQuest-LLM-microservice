@@ -22,26 +22,41 @@ final class OpenAiCompatibleModelCatalog {
 
   private OpenAiCompatibleModelCatalog() { }
 
-  /** Resolves the offered chat and moderation models of one catalog page.
+  /** Resolves the offered models of one catalog page.
    * @param data {@code data} array of the catalog response
    * @param baseUrl base URL of the credential, which may fix the offered list
    * @param capabilitiesFor resolves the inference capabilities of one model id
-   * @return offered descriptors plus the raw chat and moderation counts */
+   * @return offered descriptors plus the chat and non-chat classifier counts */
   static CatalogPage offeredModels(
       JsonNode data, String baseUrl, Function<String, ProviderCapabilities> capabilitiesFor) {
-    List<JsonNode> chat = children(data)
-        .filter(node -> OpenAiModelCatalog.isChatModel(idOf(node)))
+    List<JsonNode> published = children(data).toList();
+    List<JsonNode> chat = published.stream()
+        .filter(node -> OpenAiModelCatalog.isChatModel(idOf(node))
+            && !OpenAiModelCatalog.isOfferedDecision(baseUrl, idOf(node)))
         .toList();
-    List<JsonNode> moderation = children(data)
+    List<JsonNode> moderation = published.stream()
         .filter(node -> OpenAiModelCatalog.isOfferedModeration(baseUrl, idOf(node)))
         .toList();
+    List<String> decisionIds = OpenAiModelCatalog.decisionModels(baseUrl);
+    List<ModelDescriptor> decisions = decisionIds.stream()
+        .map(id -> published.stream()
+            .filter(node -> id.equalsIgnoreCase(idOf(node)))
+            .findFirst()
+            .map(node -> descriptor(node, capabilitiesFor))
+            .orElseGet(() -> new ModelDescriptor(id, id, null, capabilitiesFor.apply(id), Map.of())))
+        .toList();
+
     List<ModelDescriptor> offered = Stream.concat(
-            chat.stream().filter(node -> OpenAiModelCatalog.isOffered(baseUrl, idOf(node))),
-            moderation.stream())
-        .map(node -> descriptor(node, capabilitiesFor))
+            Stream.concat(
+                chat.stream().filter(node -> OpenAiModelCatalog.isOffered(baseUrl, idOf(node))),
+                moderation.stream())
+                .map(node -> descriptor(node, capabilitiesFor)),
+            decisions.stream())
         .sorted(Comparator.comparing(ModelDescriptor::modelId))
         .toList();
-    return new CatalogPage(offered, chat.size(), moderation.size());
+
+    int nonChatClassifiers = moderation.size() + decisions.size();
+    return new CatalogPage(offered, chat.size(), nonChatClassifiers);
   }
 
   private static ModelDescriptor descriptor(
@@ -51,6 +66,9 @@ final class OpenAiCompatibleModelCatalog {
   }
 
   private static Stream<JsonNode> children(JsonNode data) {
+    if (data == null) {
+      return Stream.empty();
+    }
     return StreamSupport.stream(data.spliterator(), false);
   }
 
@@ -73,11 +91,10 @@ final class OpenAiCompatibleModelCatalog {
     return 0;
   }
 
-  /** Offered models and the raw counts needed to warn about a stale fixed list.
+  /** Offered models and counts to warn about a stale fixed list.
    * @param offered models the discovery exposes
    * @param chatCount chat models published by the provider
-   * @param moderationCount moderation classifiers published by the provider
-   */
+   * @param moderationCount non-chat classifiers (moderation and decision) */
   record CatalogPage(List<ModelDescriptor> offered, int chatCount, int moderationCount) {
   }
 }

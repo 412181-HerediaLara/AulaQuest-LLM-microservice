@@ -51,12 +51,16 @@ final class TutorIntentGate {
       return new Decision(null, null, remaining);
     }
     var intent = classification.intent();
+    String promptVersion =
+        classification.promptVersion() != null
+            ? classification.promptVersion()
+            : classifier.promptVersion();
     var blocked =
         new Blocked(
             intent.notice(language),
             intent.incident(),
             classification.model(),
-            classifier.promptVersion(),
+            promptVersion,
             classification.latencyMs());
     return new Decision(blocked, Guardrail.forIntent(intent), remaining);
   }

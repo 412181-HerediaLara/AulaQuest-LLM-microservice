@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationCaseResultData;
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.Par14Thresholds;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationCaseResultPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunProgressPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EffectiveRubricConfigurationPort;
@@ -9,6 +10,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.CaseScores;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationRun;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseDetail;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -61,6 +65,8 @@ public class CalibrationEvaluationRunner {
   private final CalibrationEvaluationPrompts prompts;
   /** Timeout aplicado a cada invocación del modelo evaluador. */
   private final Duration timeout;
+  /** Umbrales de PAR-14 con los que se decide si la calibración aprueba. */
+  private final Par14Thresholds limits;
 
   /** Repositorios de solo lectura/escritura que este runner necesita, ya
    * agrupados para no superar el máximo de parámetros del constructor.
@@ -74,18 +80,20 @@ public class CalibrationEvaluationRunner {
       EffectiveRubricConfigurationPort rubrics,
       GoldenSetCasesPort goldenSets) { }
 
-  /** @param repositories repositorios de corrida, resultados, rúbricas y
-   *     golden set
+  /** @param repositories repositorios que necesita el runner
    * @param modelsParam invocación al modelo evaluador
    * @param workflowParam servicio de flujo de calibración
-   * @param mapperParam mapper Jackson para la respuesta del evaluador
-   * @param timeoutMs timeout de invocación al modelo, en milisegundos */
+   * @param mapperParam mapper Jackson de la respuesta del evaluador
+   * @param timeoutMs timeout de invocación al modelo, en milisegundos
+   * @param limitsParam umbrales de PAR-14 */
   public CalibrationEvaluationRunner(
       Repositories repositories,
       ModelInvocationService modelsParam,
       CalibrationWorkflowService workflowParam,
       ObjectMapper mapperParam,
-      @Value("${llm.calibrations.evaluation-timeout-ms:8000}") long timeoutMs) {
+      @Value("${llm.calibrations.evaluation-timeout-ms:8000}") long timeoutMs,
+      Par14Thresholds limitsParam) {
+    this.limits = limitsParam;
     this.runs = repositories.runs();
     this.rubrics = repositories.rubrics();
     this.goldenSets = repositories.goldenSets();
@@ -108,7 +116,13 @@ public class CalibrationEvaluationRunner {
       return;
     }
     try {
-      evaluate(runId, run);
+      AiCallAttribution current = AiCallScope.current();
+      AiCallAttribution attribution = current.domain() == AiCallDomain.UNATTRIBUTED
+          ? new AiCallAttribution(AiCallDomain.PLATFORM, current.courseCohortId(), current.userId()) : current;
+      AiCallScope.with(attribution, () -> {
+        evaluate(runId, run);
+        return null;
+      });
     } catch (Exception exception) {
       LOG.warn(
           "Calibration run {} failed while evaluating cases [type={}]", runId, exception.getClass().getSimpleName());
@@ -133,7 +147,7 @@ public class CalibrationEvaluationRunner {
       caseScores.add(evaluateCase(runId, testCase, systemPrompt, weights));
     }
 
-    CalibrationMetrics.Result result = CalibrationMetrics.assess(caseScores, weights);
+    CalibrationMetrics.Result result = CalibrationMetrics.assess(caseScores, weights, limits.forRun());
     runs.recordProgress(
         runId, PROGRESS_COMPLETE, result.maeFinal().doubleValue(), result.maxIndividualError());
     workflow.finish(runId, result.passed());
@@ -179,7 +193,7 @@ public class CalibrationEvaluationRunner {
       human.add(expected);
       model.add(actual);
     }
-    CalibrationMetrics.Result result = CalibrationMetrics.assessDynamic(human, model, weights);
+    CalibrationMetrics.Result result = CalibrationMetrics.assessDynamic(human, model, weights, limits.forRun());
     runs.recordProgress(runId, PROGRESS_COMPLETE, result.maeFinal().doubleValue(),
         result.maxIndividualError());
     workflow.finish(runId, result.passed());

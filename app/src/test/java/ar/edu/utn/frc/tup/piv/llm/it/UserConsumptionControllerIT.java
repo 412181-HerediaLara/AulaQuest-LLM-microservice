@@ -1,6 +1,13 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseRosterPort;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
@@ -11,7 +18,9 @@ import java.nio.file.Path;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -39,8 +48,22 @@ class UserConsumptionControllerIT extends AbstractIntegrationIT {
   private static final UUID TUTOR_ONLY = UUID.fromString("22222222-2222-4222-8222-222222222222");
   private static final UUID RAG_ONLY = UUID.fromString("33333333-3333-4333-8333-333333333333");
 
+  @MockitoBean
+  private CourseRosterPort roster;
+
+  /** Roster que informa Cursos: RAG_ONLY no figura en ninguna cohorte. */
+  private static Map<UUID, String> rosterOfEveryCohort() {
+    Map<UUID, String> roles = new HashMap<>();
+    for (UUID student : List.of(S1, S2, S3, S4, S5, TUTOR_ONLY)) {
+      roles.put(student, "STUDENT");
+    }
+    roles.put(PROFESSOR, "PROFESSOR");
+    return roles;
+  }
+
   @BeforeEach
   void seed() {
+    when(roster.rolesOf(any(), any())).thenReturn(rosterOfEveryCohort());
     jdbc.update("delete from llm.ai_call_log");
     // Las dos tablas son append-only (V91): el trigger rechaza DELETE, no TRUNCATE.
     jdbc.execute("truncate llm.gateway_economic_initializations, llm.student_ai_allocation, llm.course_ai_budget");
@@ -173,7 +196,7 @@ class UserConsumptionControllerIT extends AbstractIntegrationIT {
   }
 
   @Test
-  @DisplayName("CA2: la pestana de profesores trae al que usa el generador, sin dinero asignado")
+  @DisplayName("CA2: la pestaña de profesores usa la membresía real, sin dinero asignado")
   void professorsHaveNoAllocation() throws Exception {
     var body = query("role", "PROFESSOR");
 
@@ -186,12 +209,59 @@ class UserConsumptionControllerIT extends AbstractIntegrationIT {
   }
 
   @Test
-  @DisplayName("Un usuario con solo llamadas de RAG no aparece en ninguna pestana")
-  void aUserWithOnlyRagCallsHasNoRole() throws Exception {
+  void aProfessorWithHistoricalStudentAllocationKeepsTheExistingMoneyContract() throws Exception {
+    allocation(C1, PROFESSOR, "1.0000");
+    var body = query("role", "PROFESSOR");
+    var item = body.get("items").get(0);
+    assertThat(item.get("allocated_usd").asText()).isEqualTo("0.0000");
+    assertThat(item.get("remaining_usd").asText()).isEqualTo("0.0000");
+    assertThat(item.get("consumed_usd").asText()).isEqualTo("0.1000");
+    assertThat(jdbc.queryForObject("select allocated_usd from llm.student_ai_allocation"
+        + " where course_cohort_id = ? and student_id = ?", BigDecimal.class, C1, PROFESSOR))
+        .isEqualByComparingTo("1.0000");
+  }
+
+  @Test
+  @DisplayName("Un usuario sin membresía reconocida no aparece en ninguna pestaña")
+  void aUserWithoutRecognizedMembershipHasNoRole() throws Exception {
     var all = ids(query("role", "STUDENT"));
     all.addAll(ids(query("role", "PROFESSOR")));
 
     assertThat(all).doesNotContain(id(RAG_ONLY));
+  }
+
+  @Test
+  void aStudentUsingRagIsIncludedAccordingToCoursesRatherThanDomain() throws Exception {
+    Map<UUID, String> withRag = rosterOfEveryCohort();
+    withRag.put(RAG_ONLY, "STUDENT");
+    when(roster.rolesOf(any(), any())).thenReturn(withRag);
+    assertThat(ids(query("role", "STUDENT"))).contains(id(RAG_ONLY));
+    assertThat(ids(query("role", "PROFESSOR"))).doesNotContain(id(RAG_ONLY));
+  }
+
+  @Test
+  @DisplayName("Una cohorte inactiva en Cursos deja a sus usuarios afuera sin tirar la página")
+  void anInactiveCohortDoesNotBreakTheView() throws Exception {
+    when(roster.rolesOf(eq(C2), any())).thenReturn(Map.of());
+    assertThat(raw("role", "STUDENT", "include_non_ai", "true").getStatus()).isEqualTo(200);
+    assertThat(ids(query("role", "STUDENT", "include_non_ai", "true")))
+        .contains(id(S1)).doesNotContain(id(S4));
+  }
+
+  @Test
+  @DisplayName("Cursos se consulta una vez por cohorte, no una vez por usuario")
+  void coursesIsAskedOncePerCohort() throws Exception {
+    query("role", "STUDENT", "include_non_ai", "true");
+    verify(roster, times(1)).rolesOf(eq(C1), any());
+    verify(roster, times(1)).rolesOf(eq(C2), any());
+  }
+
+  @Test
+  void coursesFailureIsAnExplicit503InsteadOfAnEmptyPage() throws Exception {
+    when(roster.rolesOf(any(), any()))
+        .thenThrow(ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes.unavailable(
+            "Courses no disponible", "courses", null));
+    assertThat(raw("role", "STUDENT").getStatus()).isEqualTo(503);
   }
 
   @Test

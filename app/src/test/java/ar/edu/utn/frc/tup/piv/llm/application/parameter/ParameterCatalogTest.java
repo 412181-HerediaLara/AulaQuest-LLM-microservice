@@ -14,12 +14,12 @@ import org.junit.jupiter.api.Test;
 class ParameterCatalogTest {
 
   /** Si esta lista cambia, hay que subir {@link ParameterCatalog#CATALOG_VERSION} y actualizar ambos. */
-  private static final int SNAPSHOT_VERSION = 1;
+  private static final int SNAPSHOT_VERSION = 2;
   private static final String SNAPSHOT = "["
       + "DeclaredParameter[key=t07.chat.max_messages_per_exercise, type=SYSTEM, valueType=INTEGER, "
-      + "defaultValue=15, range=Range[min=0, max=1000], readiness=PLANNED], "
+      + "defaultValue=15, range=Range[min=0, max=1000], readiness=READY], "
       + "DeclaredParameter[key=t07.chat.daily_queries_per_student, type=SYSTEM, valueType=INTEGER, "
-      + "defaultValue=60, range=Range[min=1, max=10000], readiness=PLANNED]]";
+      + "defaultValue=60, range=Range[min=1, max=10000], readiness=READY]]";
 
   @Test
   void changingTheDeclaredListRequiresBumpingTheCatalogVersion() {

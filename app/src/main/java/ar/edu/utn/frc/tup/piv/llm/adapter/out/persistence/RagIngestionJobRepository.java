@@ -493,9 +493,11 @@ public class RagIngestionJobRepository
             + " and (last_error is null or last_error not in (?, ?))"
             + " and updated_at >= ? and updated_at < ?"
             + " and not exists (select 1 from llm.event_outbox e where e.message_key = j.content_id"
+            + " and e.payload ->> 'course_cohort_id' = j.course_cohort_id::text"
             + " and e.event_type in (?, ?)"
             + " and (e.payload ->> 'version') = j.version::text)"
             + " and not exists (select 1 from llm.event_outbox newer where newer.message_key = j.content_id"
+            + " and newer.payload ->> 'course_cohort_id' = j.course_cohort_id::text"
             + " and newer.event_type = ? and newer.occurred_at >= j.created_at"
             + " and (newer.payload ->> 'version')::integer > j.version)",
         (rs, rowNum) -> mapRow(rs),
@@ -533,6 +535,17 @@ public class RagIngestionJobRepository
    * @param failures trabajos terminales fallidos
    */
   private record ResultTotals(long results, long failures) { }
+
+  /** Conserva evidencia de retiro sin requerir un documento o job previo.
+   * @param cohort cohorte propietaria
+   * @param material identificador del material
+   * @param version versión declarada por el productor */
+  @Override
+  public void recordRetirement(UUID cohort, String material, int version) {
+    jdbc.update("insert into llm.rag_material_retirements(course_cohort_id, content_id, version)"
+        + " values (?, ?, ?) on conflict (course_cohort_id, content_id, version) do nothing",
+        cohort, material, version);
+  }
 
   /** Descarta los trabajos abiertos de un material dado de baja (también
    * los RUNNING: {@link #isRunning(UUID)} aborta su indexación).
