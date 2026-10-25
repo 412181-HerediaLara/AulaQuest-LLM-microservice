@@ -50,6 +50,11 @@ También deja sin efecto el reintento automático (D1 del evaluador) para los in
   anterior (D1 del 2026-10-20), que esperaban un motor de reglas que nunca se conectó. El tiempo mínimo evita
   que un dato mal cargado o un cambio pasajero de Cursos dispare la purga: con el worker cada 60 s, dos lecturas
   seguidas solas daban una ventana real de un minuto.
+- **Una sola lectura en la rama directa (decisión aceptada):** la ventana de `NoAiConfirmation` protege solo a
+  las filas estacionadas. Un intento nuevo, o un reintento que encuentra el curso `NO_AI`, se cierra y purga con
+  esa única lectura: Cursos es la fuente de verdad, y estacionar cada intento de un curso sin IA devolvería la
+  espera infinita con la transcripción guardada. El riesgo es que un dato mal cargado justo en ese instante
+  pierda la transcripción de ese intento; no arrastra a los demás intentos del curso.
 - **Métrica `llm.evaluator.engine`:** cuenta las pasadas que actúan con el motor (se omite, se estaciona o se
   evalúa), no la elección. Un duplicado ya resuelto, o un reintento que queda esperando calibración, no suma.
   La elección del motor sí consulta a Cursos en cada pasada, también en un duplicado (con la caché de 10 s).
