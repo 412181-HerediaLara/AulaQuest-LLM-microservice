@@ -15,6 +15,8 @@ public final class CreditPresentationPolicy {
   public static final BigDecimal FACTOR = new BigDecimal("100000");
   /** Ocho decimales monetarios producen tres decimales de créditos. */
   public static final int EXACT_SCALE = 3;
+  /** Máxima longitud del entero admisible por NUMERIC(12,4) tras convertir. */
+  private static final int MAX_WRITE_CREDIT_DIGITS = 13;
 
   private CreditPresentationPolicy() { }
 
@@ -29,9 +31,11 @@ public final class CreditPresentationPolicy {
     return new Amount(exact.setScale(0, rounding).toPlainString(), exact.toPlainString());
   }
 
-  /** Convierte una escritura entera sin redondear el monto canónico de cuatro decimales. */
+  /** Convierte créditos enteros sin redondear.
+   * @param credits importe entero solicitado
+   * @return importe canónico en USD para el comando existente */
   public static String usdForWholeCredits(String credits) {
-    if (credits == null || credits.length() > 13 || !credits.matches("[1-9][0-9]*")) {
+    if (credits == null || credits.length() > MAX_WRITE_CREDIT_DIGITS || !credits.matches("[1-9][0-9]*")) {
       throw new InvalidConsumptionAmountException("credits debe ser un entero positivo", null);
     }
     try {

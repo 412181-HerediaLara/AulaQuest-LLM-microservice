@@ -228,6 +228,9 @@ class CourseBudgetControllerIT extends AbstractIntegrationIT {
     assertThat(first.getStatus()).isEqualTo(200);
     assertThat(readBody(replay)).isEqualTo(readBody(first));
     assertThat(readBody(usdReplay).get("id").asText()).isEqualTo(readBody(first).get("id").asText());
+    assertThat(readBody(first).get("course_cohort_id").asText()).isEqualTo(COURSE.toString());
+    assertThat(readBody(first).get("student_id").asText()).isEqualTo(S1.toString());
+    assertThat(readBody(first).get("policy_version").asText()).isEqualTo("CREDITS_V1");
     assertThat(readBody(first).get("allocated").get("credits").asText()).isEqualTo("60000");
     assertThat(first.getContentAsString()).doesNotContain("usd");
     var balance = call(human(get(path + "/balance"), TEACHER, "PROFESSOR"));

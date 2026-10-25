@@ -36,6 +36,8 @@ public final class IndividualBudgetController {
   private static final String COHORT_ID = "course_cohort_id";
   /** Clave pública de alumno. */
   private static final String STUDENT_ID = "student_id";
+  /** Header compartido por los dos contratos de recarga. */
+  private static final String IDEMPOTENCY_KEY = "Idempotency-Key";
   /** Servicio de aplicación. */
   private final IndividualBudgetService service;
   /** Identidad de Gateway. */
@@ -88,25 +90,30 @@ public final class IndividualBudgetController {
    * @return crédito original en replay */
   @PostMapping(STUDENT + "/top-ups")
   public BudgetCreditResponse topUp(@PathVariable(COHORT_ID) String courseId,
-      @PathVariable(STUDENT_ID) String studentId, @RequestHeader("Idempotency-Key") String key,
+      @PathVariable(STUDENT_ID) String studentId, @RequestHeader(IDEMPOTENCY_KEY) String key,
       @RequestBody TopUpBody body) {
     UUID course = uuid(COHORT_ID, courseId);
     CallerIdentity actor = manager(course, true);
-    var input = new IndividualBudgetService.TopUpInput(body.amountUsd(), body.reason(), uuid("Idempotency-Key", key));
+    var input = new IndividualBudgetService.TopUpInput(body.amountUsd(), body.reason(), uuid(IDEMPOTENCY_KEY, key));
     return BudgetCreditResponse.from(service.topUp(course, uuid(STUDENT_ID, studentId), input, actor,
         GatewayUserSupport.callerIsAdmin()));
   }
 
-  /** Recarga aditiva en Créditos, delegada al comando transaccional e idempotente vigente. */
+  /** Recarga aditiva en Créditos.
+   * @param courseId cohorte autorizada
+   * @param studentId alumno destinatario
+   * @param key clave de operación
+   * @param body incremento positivo en Créditos
+   * @return crédito confirmado sin USD */
   @PostMapping(STUDENT + "/top-ups/credits")
   public CreditTopUpResponse topUpCredits(@PathVariable(COHORT_ID) String courseId,
-      @PathVariable(STUDENT_ID) String studentId, @RequestHeader("Idempotency-Key") String key,
+      @PathVariable(STUDENT_ID) String studentId, @RequestHeader(IDEMPOTENCY_KEY) String key,
       @RequestBody CreditTopUpBody body) {
     UUID course = uuid(COHORT_ID, courseId);
     CallerIdentity actor = manager(course, true);
     var input = new IndividualBudgetService.TopUpInput(
         CreditPresentationPolicy.usdForWholeCredits(body == null ? null : body.credits()),
-        body == null ? null : body.reason(), uuid("Idempotency-Key", key));
+        body == null ? null : body.reason(), uuid(IDEMPOTENCY_KEY, key));
     return CreditTopUpResponse.from(service.topUp(course, uuid(STUDENT_ID, studentId), input, actor,
         GatewayUserSupport.callerIsAdmin()));
   }

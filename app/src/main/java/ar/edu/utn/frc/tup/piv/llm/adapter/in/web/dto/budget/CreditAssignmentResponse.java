@@ -8,7 +8,12 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.UUID;
 
-/** Resultado del comando absoluto, expresado exclusivamente en Créditos. */
+/** @param courseCohortId cohorte
+ * @param studentId alumno
+ * @param unit unidad visible
+ * @param policyVersion versión de conversión
+ * @param allocated asignación absoluta resultante
+ * @param coursePool bolsa resultante */
 public record CreditAssignmentResponse(
     @JsonProperty("course_cohort_id") UUID courseCohortId,
     @JsonProperty("student_id") UUID studentId,
@@ -30,7 +35,10 @@ public record CreditAssignmentResponse(
     return new CreditResponses.StudentAmount(converted.credits(), converted.exactCredits());
   }
 
-  /** Bolsa de cohorte después de la operación, no saldo individual. */
+  /** Bolsa de cohorte después de la operación, no saldo individual.
+   * @param total total del curso
+   * @param allocated total repartido
+   * @param available capacidad aún repartible */
   public record Pool(CreditResponses.StudentAmount total, CreditResponses.StudentAmount allocated,
       CreditResponses.StudentAmount available) { }
 }

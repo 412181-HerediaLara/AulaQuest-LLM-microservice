@@ -46,6 +46,8 @@ public class CourseBudgetController {
   private static final String INCLUDE_NON_AI = "include_non_ai";
   /** Header de idempotencia del pedido. */
   private static final String IDEMPOTENCY_KEY = "Idempotency-Key";
+  /** Nombre del alumno en la ruta y en errores de validación. */
+  private static final String STUDENT_ID = "student_id";
 
   /** Bolsa y reparto. */
   private final CourseBudgetService service;
@@ -120,7 +122,7 @@ public class CourseBudgetController {
   @PutMapping(BUDGET_PATH + "/students/{student_id}")
   public AssignmentResponse assign(
       @PathVariable(COURSE) String courseId,
-      @PathVariable("student_id") String studentId,
+      @PathVariable(STUDENT_ID) String studentId,
       @RequestHeader(name = IDEMPOTENCY_KEY, required = false) String idempotencyKey,
       @RequestBody AllocationRequest body) {
     UUID course = uuid(COURSE, courseId);
@@ -129,7 +131,7 @@ public class CourseBudgetController {
     var command =
         new AssignAllocation(
             course,
-            List.of(uuid("student_id", studentId)),
+            List.of(uuid(STUDENT_ID, studentId)),
             body.allocatedUsd(),
             body.reason(),
             uuid(IDEMPOTENCY_KEY, idempotencyKey),
@@ -137,17 +139,22 @@ public class CourseBudgetController {
     return AssignmentResponse.from(service.assign(command));
   }
 
-  /** Escritura aditiva en Créditos; comparte autorización y comando canónico USD. */
+  /** Escritura aditiva en Créditos; comparte autorización y comando canónico USD.
+   * @param courseId cohorte autorizada
+   * @param studentId alumno destinatario
+   * @param idempotencyKey clave de operación
+   * @param body asignación absoluta en Créditos
+   * @return resultado confirmado sin USD */
   @PutMapping(BUDGET_PATH + "/students/{student_id}/credit-allocation")
   public CreditAssignmentResponse assignCredits(
       @PathVariable(COURSE) String courseId,
-      @PathVariable("student_id") String studentId,
+      @PathVariable(STUDENT_ID) String studentId,
       @RequestHeader(name = IDEMPOTENCY_KEY, required = false) String idempotencyKey,
       @RequestBody CreditAllocationBody body) {
     UUID course = uuid(COURSE, courseId);
     CallerIdentity actor = authorization.requireHumanTeacherOrService();
     courses.requireCourseMutation(course, actor);
-    var command = new AssignAllocation(course, List.of(uuid("student_id", studentId)),
+    var command = new AssignAllocation(course, List.of(uuid(STUDENT_ID, studentId)),
         CreditPresentationPolicy.usdForWholeCredits(body == null ? null : body.credits()),
         body == null ? null : body.reason(),
         uuid(IDEMPOTENCY_KEY, idempotencyKey), actor);
@@ -178,7 +185,11 @@ public class CourseBudgetController {
     return BulkAssignmentResponse.from(service.assign(command));
   }
 
-  /** Reparto atómico en Créditos, con las mismas restricciones del bulk USD. */
+  /** Reparto atómico en Créditos, con las mismas restricciones del bulk USD.
+   * @param courseId cohorte autorizada
+   * @param idempotencyKey clave de operación
+   * @param body alumnos e importe absoluto en Créditos
+   * @return resultado confirmado sin USD */
   @PostMapping(BUDGET_PATH + "/students/bulk/credit-allocation")
   public CreditBulkAssignmentResponse assignBulkCredits(
       @PathVariable(COURSE) String courseId,

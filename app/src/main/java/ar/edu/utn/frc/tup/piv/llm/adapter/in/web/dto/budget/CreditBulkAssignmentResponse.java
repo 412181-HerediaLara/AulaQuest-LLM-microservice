@@ -8,7 +8,12 @@ import java.math.RoundingMode;
 import java.util.List;
 import java.util.UUID;
 
-/** Resultado atómico del reparto a varios alumnos, sin importes USD. */
+/** Resultado atómico del reparto a varios alumnos, sin importes USD.
+ * @param courseCohortId cohorte
+ * @param unit unidad visible
+ * @param policyVersion versión de conversión
+ * @param items asignaciones por alumno
+ * @param coursePool bolsa resultante */
 public record CreditBulkAssignmentResponse(@JsonProperty("course_cohort_id") UUID courseCohortId,
     String unit, @JsonProperty("policy_version") String policyVersion,
     List<Item> items, @JsonProperty("course_pool") CreditAssignmentResponse.Pool coursePool) {
