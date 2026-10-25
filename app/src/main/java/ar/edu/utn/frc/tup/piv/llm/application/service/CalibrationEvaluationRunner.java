@@ -10,6 +10,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.CaseScores;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationRun;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseDetail;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -113,7 +116,13 @@ public class CalibrationEvaluationRunner {
       return;
     }
     try {
-      evaluate(runId, run);
+      AiCallAttribution current = AiCallScope.current();
+      AiCallAttribution attribution = current.domain() == AiCallDomain.UNATTRIBUTED
+          ? new AiCallAttribution(AiCallDomain.PLATFORM, current.courseCohortId(), current.userId()) : current;
+      AiCallScope.with(attribution, () -> {
+        evaluate(runId, run);
+        return null;
+      });
     } catch (Exception exception) {
       LOG.warn(
           "Calibration run {} failed while evaluating cases [type={}]", runId, exception.getClass().getSimpleName());

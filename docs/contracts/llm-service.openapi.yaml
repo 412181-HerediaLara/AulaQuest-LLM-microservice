@@ -3818,10 +3818,11 @@ paths:
       tags: [AI consumption]
       summary: Consumption and money per professor or per student (ADMIN only)
       description: |-
-        Una fila por usuario y curso, de mayor a menor consumo. El rol se deduce por curso: con dinero asignado es
-        alumno; con llamadas del generador, profesor; con llamadas del tutor, agente, evaluador, desafío personalizado o
-        corrector de abiertas, alumno. Un usuario con solo llamadas de RAG, moderación, plataforma o sin atribuir no
-        aparece en ninguna pestaña. Los profesores traen asignado y restante en 0.0000. Cada consulta queda auditada
+        Una fila por usuario y curso, de mayor a menor consumo. El rol proviene de la membresía real informada por
+        Cursos a través del Gateway; no se infiere por dominio de consumo ni por dinero asignado. Solo se muestran
+        membresías con rol de alumno o docente reconocido. El filtro de rol se aplica antes del conteo y la paginación.
+        Si Cursos no está disponible se devuelve 503, nunca una página vacía que simule éxito.
+        Los profesores traen asignado y restante en 0.0000. Cada consulta queda auditada
         (quién, cuándo y con qué filtros, nunca el resultado) y, si no se puede auditar, no se devuelven datos. Nunca
         devuelve nombres, contenido ni el dominio de cada llamada.
       operationId: listAiConsumptionUsers

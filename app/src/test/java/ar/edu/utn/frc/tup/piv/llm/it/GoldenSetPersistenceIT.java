@@ -76,6 +76,29 @@ class GoldenSetPersistenceIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void namedDemoAndE2eBasesAreHiddenWithoutDeletingThemOrHidingRealNames() {
+    List<UUID> families = List.of(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+    try {
+      UUID demo = platformVersion("DEMO · Golden Set institucional (no certifica)", 1, families.get(0), 1);
+      UUID e2e = platformVersion("Golden set de prueba E2E del calibrador (sintético, 16/10)", 1, families.get(1), 1);
+      UUID real = platformVersion("Curso sobre E2E y demostraciones", 1, families.get(2), 1);
+      var listed = golden.listPublishedPlatformVersions();
+      assertThat(listed).extracting("id").contains(real).doesNotContain(demo, e2e);
+      assertThat(jdbc.queryForObject("select count(*) from llm.golden_set_versions where id in (?, ?)",
+          Integer.class, demo, e2e)).isEqualTo(2);
+    } finally {
+      // La familia DEMO lleva el nombre del seed institucional: si queda en la base
+      // compartida, el seed de PlatformCalibrationIT la da por existente y no siembra.
+      // Las versiones publicadas son inmutables, así que se libera el nombre y se da
+      // de baja la familia en lugar de borrarla.
+      for (UUID family : families) {
+        jdbc.update("update llm.golden_set_families set name = 'IT ' || id || ' · ' || name,"
+            + " deleted_at = now() where id = ?", family);
+      }
+    }
+  }
+
+  @Test
   void draftLifecycleCasesPublishNextDraftAndSoftDelete() throws Exception {
     UUID course = UUID.randomUUID();
     var draft = golden.createDraft(course, "Set A", TEACHER);
