@@ -59,21 +59,23 @@ public interface VectorStorePort {
     return searchTopK(courseCohortId, documentIds, queryVector, topK);
   }
 
-  /** Búsqueda acotada por unidad (HU 11990). El default <b>no filtra</b>: ignora
-   * {@code maxUnitOrder}; un adaptador que deba respetarlo lo sobrescribe
-   * (como {@code PgVectorStoreAdapter}). {@inheritDoc} */
-  default List<DocumentChunk> searchTopKUpToUnit(
+  /** Como {@link #searchTopK}, sin los documentos cuyas unidades activas son todas
+   * posteriores a {@code maxUnitOrder} (HU 11990). Sin default: un adaptador que
+   * no filtre adelantaría contenidos sin avisar.
+   * @param courseCohortId curso/cohorte al que pertenecen los documentos
+   * @param documentIds documentos sobre los que se restringe la búsqueda
+   * @param queryVector vector de la consulta
+   * @param topK cantidad máxima de fragmentos a devolver
+   * @param excludeInstructionSuspect si se excluyen los fragmentos marcados (#3960)
+   * @param maxUnitOrder mayor orden de unidad visible
+   * @return los fragmentos más similares al vector de consulta */
+  List<DocumentChunk> searchTopKUpToUnit(
       UUID courseCohortId,
       List<UUID> documentIds,
       float[] queryVector,
       int topK,
       boolean excludeInstructionSuspect,
-      int maxUnitOrder) {
-    if (excludeInstructionSuspect) {
-      return searchTopKExcludingSuspects(courseCohortId, documentIds, queryVector, topK);
-    }
-    return searchTopK(courseCohortId, documentIds, queryVector, topK);
-  }
+      int maxUnitOrder);
 
   /** @param documentId documento cuyos fragmentos se listan
    * @return todos los fragmentos indexados de ese documento */

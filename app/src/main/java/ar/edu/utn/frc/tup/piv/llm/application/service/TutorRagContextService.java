@@ -100,15 +100,18 @@ public class TutorRagContextService implements TutorRagContextPort {
    * @return el contexto recuperado */
   @Override
   public RagContext contextFor(UUID courseCohortId, UUID courseSectionId, String question) {
-    SupportPolicy policy = supportPolicies.current();
     OptionalInt order = unitScopeEnabled && courseSectionId != null && unitOrders != null
         ? resolveUnitOrder(courseCohortId, courseSectionId)
         : OptionalInt.empty();
-    boolean excludeSuspects = supportPolicies.excludeSuspectChunks();
-    List<DocumentChunk> retrieved = order.isPresent()
-        ? ragQuery.retrieveCohortContextUpToUnit(
-            courseCohortId, question, policy.topK(), excludeSuspects, order.getAsInt())
-        : ragQuery.retrieveCohortContext(courseCohortId, question, policy.topK(), excludeSuspects);
+    if (order.isEmpty()) {
+      // Mismo camino que sin sección: lo que cambie en la búsqueda de todo el curso vale acá.
+      return contextFor(courseCohortId, question);
+    }
+    SupportPolicy policy = supportPolicies.current();
+    List<DocumentChunk> retrieved =
+        ragQuery.retrieveCohortContextUpToUnit(
+            courseCohortId, question, policy.topK(), supportPolicies.excludeSuspectChunks(),
+            order.getAsInt());
     return buildContext(policy, retrieved);
   }
 
