@@ -104,14 +104,14 @@ public class ChallengeSubcalibrationController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibrations.read")
   @GetMapping("/governing")
   public GoverningResponse governing(@PathVariable UUID courseCohorteId, @PathVariable UUID challengeId) {
-    CallerIdentity actor = identity.requireHumanTeacher();
+    CallerIdentity actor = identity.requirePermittedUser();
     courses.requireCourseTeacher(courseCohorteId, actor);
     var current = subcalibrations.governing(courseCohorteId, challengeId);
     return new GoverningResponse(current.source().name(), current.runId());
   }
 
   private CallerIdentity mutation(UUID courseId) {
-    CallerIdentity actor = identity.requireHumanTeacher();
+    CallerIdentity actor = identity.requirePermittedUser();
     courses.requireCourseMutation(courseId, actor);
     return actor;
   }

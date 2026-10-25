@@ -101,6 +101,33 @@ class GoldenSetAuthorizationTest {
   }
 
   @Test
+  void permittedUserAcceptsAHumanCallerWithoutAnyLegacyRole() {
+    UUID user = UUID.randomUUID();
+    authenticateAs(user.toString(), null, user.toString());
+
+    assertThat(authorization.requirePermittedUser().delegatedUserId()).isEqualTo(user);
+    assertThat(authorization.requirePermittedUserOrService().delegatedUserId()).isEqualTo(user);
+    assertThat(authorization.requirePermittedConsumptionActor().delegatedUserId()).isEqualTo(user);
+  }
+
+  @Test
+  void permittedUserRejectsAServiceCaller() {
+    authenticateAs("gateway-service", "llm:admin", UUID.randomUUID().toString());
+
+    assertForbidden(authorization::requirePermittedUser);
+  }
+
+  @Test
+  void permittedConsumptionActorKeepsTheAdminAndScopeRuleForServices() {
+    authenticateAs("gateway-service", "llm:admin", UUID.randomUUID().toString(), "ADMIN");
+    assertThat(authorization.requirePermittedConsumptionActor().serviceId())
+        .isEqualTo("gateway-service");
+
+    authenticateAs("gateway-service", "llm:admin", UUID.randomUUID().toString());
+    assertForbidden(authorization::requirePermittedConsumptionActor);
+  }
+
+  @Test
   void adminReaderKeepsTheServiceRuleForServiceCallers() {
     authenticateAs("gateway-service", "llm:admin", UUID.randomUUID().toString());
     assertThat(authorization.requireAdminReader().serviceId()).isEqualTo("gateway-service");

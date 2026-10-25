@@ -100,7 +100,7 @@ public class CalibrationActivationController {
   }
 
   private CallerIdentity authorizeMutation(UUID courseId) {
-    var actor = identity.requireHumanTeacherOrService();
+    var actor = identity.requirePermittedUserOrService();
     courses.requireCourseMutation(courseId, actor);
     return actor;
   }

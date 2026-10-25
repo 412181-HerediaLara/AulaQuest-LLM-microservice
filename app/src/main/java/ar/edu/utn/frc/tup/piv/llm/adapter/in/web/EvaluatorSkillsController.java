@@ -95,7 +95,7 @@ public class EvaluatorSkillsController {
   @GetMapping(value = "/evaluator-skills", params = "tag")
   public List<EvaluatorSkillResponse> listCatalog(
       @RequestParam(name = "tag", required = false) String tag) {
-    CallerIdentity actor = authorization.requireHumanTeacher();
+    CallerIdentity actor = authorization.requirePermittedUser();
     UUID userId = actor.delegatedUserId();
     var skills = repository.listCatalog(userId, tag);
     if (skills.isEmpty() && tag == null) {
@@ -112,7 +112,7 @@ public class EvaluatorSkillsController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_SKILL_READ)
   @GetMapping("/evaluator-skills/{skillKey}/content")
   public SkillContentResponse getSkillContent(@PathVariable String skillKey) {
-    CallerIdentity actor = authorization.requireHumanTeacher();
+    CallerIdentity actor = authorization.requirePermittedUser();
     EvaluatorSkill skill = repository.findByKey(skillKey)
         .orElseThrow(
             () -> LlmErrorCode.NOT_FOUND.exception("Skill no encontrada", Map.of("skillKey", skillKey)));
@@ -142,7 +142,7 @@ public class EvaluatorSkillsController {
   public EvaluatorSkillResponse cloneSkill(
       @PathVariable String skillKey,
       @RequestBody CloneSkillRequest request) {
-    CallerIdentity actor = authorization.requireHumanTeacher();
+    CallerIdentity actor = authorization.requirePermittedUser();
     if (request == null || request.newSkillKey() == null || request.newSkillKey().isBlank()) {
       throw new CodedException(
           LlmErrorCode.VALIDATION_ERROR.code(),
@@ -166,7 +166,7 @@ public class EvaluatorSkillsController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_SKILL_READ)
   @GetMapping("/evaluator-skills/favorites")
   public List<SkillFavoriteResponse> listFavorites() {
-    CallerIdentity actor = authorization.requireHumanTeacher();
+    CallerIdentity actor = authorization.requirePermittedUser();
     return repository.findFavorites(actor.delegatedUserId()).stream()
         .map(view -> new SkillFavoriteResponse(view.userId(), view.skillKey(), view.version(),
             view.name(), view.description(), view.currentSkillVersion(), view.isVersionMatching(),
@@ -181,7 +181,7 @@ public class EvaluatorSkillsController {
   @PutMapping("/evaluator-skills/{skillKey}/favorite")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void addFavorite(@PathVariable String skillKey) {
-    CallerIdentity actor = authorization.requireHumanTeacher();
+    CallerIdentity actor = authorization.requirePermittedUser();
     EvaluatorSkill skill = repository.findByKey(skillKey)
         .orElseThrow(
             () -> LlmErrorCode.NOT_FOUND.exception("Skill no encontrada", Map.of("skillKey", skillKey)));
@@ -194,7 +194,7 @@ public class EvaluatorSkillsController {
   @DeleteMapping("/evaluator-skills/{skillKey}/favorite")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void removeFavorite(@PathVariable String skillKey) {
-    CallerIdentity actor = authorization.requireHumanTeacher();
+    CallerIdentity actor = authorization.requirePermittedUser();
     repository.removeFavorite(actor.delegatedUserId(), skillKey);
   }
 
@@ -203,7 +203,7 @@ public class EvaluatorSkillsController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_SKILL_READ)
   @GetMapping("/evaluator-skills/tags")
   public List<String> listTags() {
-    CallerIdentity actor = authorization.requireHumanTeacher();
+    CallerIdentity actor = authorization.requirePermittedUser();
     return repository.listAvailableTags(actor.delegatedUserId());
   }
 
@@ -333,13 +333,13 @@ public class EvaluatorSkillsController {
   }
 
   private CallerIdentity authorizeHuman(UUID courseId) {
-    CallerIdentity actor = authorization.requireHumanTeacher();
+    CallerIdentity actor = authorization.requirePermittedUser();
     resourceAuthorization.requireCourseTeacher(courseId, actor);
     return actor;
   }
 
   private CallerIdentity authorizeHumanMutation(UUID courseId) {
-    CallerIdentity actor = authorization.requireHumanTeacher();
+    CallerIdentity actor = authorization.requirePermittedUser();
     resourceAuthorization.requireCourseMutation(courseId, actor);
     return actor;
   }

@@ -124,7 +124,7 @@ public class CourseBudgetController {
       @RequestHeader(name = IDEMPOTENCY_KEY, required = false) String idempotencyKey,
       @RequestBody AllocationRequest body) {
     UUID course = uuid(COURSE, courseId);
-    CallerIdentity actor = authorization.requireHumanTeacherOrService();
+    CallerIdentity actor = authorization.requirePermittedUserOrService();
     courses.requireCourseMutation(course, actor);
     var command =
         new AssignAllocation(
@@ -148,7 +148,7 @@ public class CourseBudgetController {
       @RequestHeader(name = IDEMPOTENCY_KEY, required = false) String idempotencyKey,
       @RequestBody BulkAllocationRequest body) {
     UUID course = uuid(COURSE, courseId);
-    CallerIdentity actor = authorization.requireHumanTeacherOrService();
+    CallerIdentity actor = authorization.requirePermittedUserOrService();
     courses.requireCourseMutation(course, actor);
     List<String> raw = body.studentIds() == null ? List.of() : body.studentIds();
     var command =

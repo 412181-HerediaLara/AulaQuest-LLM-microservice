@@ -195,13 +195,13 @@ public class ChallengeRubricOverlayController {
   }
 
   private CallerIdentity authorize(UUID courseId) {
-    var actor = authorization.requireHumanTeacher();
+    var actor = authorization.requirePermittedUser();
     courseAuthorization.requireCourseTeacher(courseId, actor);
     return actor;
   }
 
   private CallerIdentity authorizeMutation(UUID courseId) {
-    var actor = authorization.requireHumanTeacher();
+    var actor = authorization.requirePermittedUser();
     courseAuthorization.requireCourseMutation(courseId, actor);
     return actor;
   }

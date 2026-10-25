@@ -190,6 +190,43 @@ public class GoldenSetAuthorization {
     return isHumanCaller() ? HumanPrincipalSupport.requireUser() : require();
   }
 
+  /** Human callers of a route guarded by a permission code alone: any gateway
+   * user passes (course membership, when it applies, is still checked by the
+   * caller); services are rejected as they were by the legacy teacher guard.
+   * @return the human actor.
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401 */
+  public CallerIdentity requirePermittedUser() {
+    return HumanPrincipalSupport.requireUser();
+  }
+
+  /** Account-level routes decided by their permission code alone (no course
+   * scope): any gateway user passes; services are rejected.
+   * @return the human actor.
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401 */
+  public CallerIdentity requirePermittedAccount() {
+    return HumanPrincipalSupport.requireUser();
+  }
+
+  /** Same as {@link #requirePermittedAccount()} but services keep the standard
+   * trusted-service and scope rule.
+   * @return the human actor or the delegated service identity.
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403 */
+  public CallerIdentity requirePermittedAccountOrService() {
+    return isHumanCaller() ? HumanPrincipalSupport.requireUser() : require();
+  }
+
+  /** AI consumption and funds routes: a human caller was already authorized by
+   * the consumption permission code, so any gateway user passes; services keep
+   * the ADMIN and standard scope rule of {@link #requireConsumptionAdmin()}.
+   * @return the human actor or the delegated service identity.
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403 */
+  public CallerIdentity requirePermittedConsumptionActor() {
+    if (isHumanCaller()) {
+      return HumanPrincipalSupport.requireUser();
+    }
+    return GatewayIdentitySupport.requireAdminAndScope(trustedService, requiredScope);
+  }
+
   /** Flujo humano admin: usuario con rol ADMIN.
    * @return actor humano resuelto. */
   public CallerIdentity requireHumanAdmin() {

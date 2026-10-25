@@ -45,7 +45,7 @@ public class GoldenSetUpdateProposalController {
   @GetMapping
   public List<GoldenSetUpdateProposalResponse> pending(
       @PathVariable UUID courseId) {
-    var actor = authorization.requireHumanTeacher();
+    var actor = authorization.requirePermittedUser();
     courseAuthorization.requireCourseTeacher(courseId, actor);
     return service.pendingForCourse(courseId).stream()
         .map(GoldenSetUpdateProposalResponse::from)

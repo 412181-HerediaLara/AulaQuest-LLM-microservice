@@ -149,13 +149,13 @@ public class HierarchicalCalibrationController {
   }
 
   private CallerIdentity authorize(UUID courseId) {
-    CallerIdentity actor = identity.requireHumanTeacher();
+    CallerIdentity actor = identity.requirePermittedUser();
     courses.requireCourseTeacher(courseId, actor);
     return actor;
   }
 
   private CallerIdentity authorizeMutation(UUID courseId) {
-    CallerIdentity actor = identity.requireHumanTeacher();
+    CallerIdentity actor = identity.requirePermittedUser();
     courses.requireCourseMutation(courseId, actor);
     return actor;
   }

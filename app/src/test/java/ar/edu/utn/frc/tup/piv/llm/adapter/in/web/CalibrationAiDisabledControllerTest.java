@@ -87,7 +87,7 @@ class CalibrationAiDisabledControllerTest {
     CourseAiGuard guard = new CourseAiGuard(
         id -> CourseAiMode.AI_ENABLED, id -> CalibrationPermission.ALLOWED);
     var auth = mock(GoldenSetAuthorization.class);
-    when(auth.requireHumanTeacherOrService())
+    when(auth.requirePermittedUserOrService())
         .thenReturn(new CallerIdentity("workbench", UUID.randomUUID(), null, null));
     var deployments = mock(ProviderCredentialRepository.class);
     when(deployments.calibrationTarget()).thenReturn(Optional.empty());
@@ -117,7 +117,7 @@ class CalibrationAiDisabledControllerTest {
         id -> CourseAiMode.AI_ENABLED, id -> CalibrationPermission.ALLOWED);
     var auth = mock(GoldenSetAuthorization.class);
     CallerIdentity actor = new CallerIdentity("workbench", UUID.randomUUID(), null, null);
-    when(auth.requireHumanTeacherOrService()).thenReturn(actor);
+    when(auth.requirePermittedUserOrService()).thenReturn(actor);
 
     var courseAuth = mock(CourseAuthorization.class);
     var deployments = mock(ProviderCredentialRepository.class);
@@ -228,7 +228,7 @@ class CalibrationAiDisabledControllerTest {
     CourseAiGuard guard = new CourseAiGuard(
         id -> CourseAiMode.AI_ENABLED, id -> CalibrationPermission.ALLOWED);
     var identity = mock(GoldenSetAuthorization.class);
-    when(identity.requireHumanTeacher())
+    when(identity.requirePermittedUser())
         .thenReturn(new CallerIdentity("workbench", UUID.randomUUID(), null, null));
 
     var controller = new ChallengeSubcalibrationController(
@@ -270,7 +270,7 @@ class CalibrationAiDisabledControllerTest {
     CourseAiGuard guard = new CourseAiGuard(
         id -> CourseAiMode.AI_ENABLED, id -> CalibrationPermission.ALLOWED);
     var identity = mock(GoldenSetAuthorization.class);
-    when(identity.requireHumanTeacher())
+    when(identity.requirePermittedUser())
         .thenReturn(new CallerIdentity("workbench", UUID.randomUUID(), null, null));
 
     var controller = new CalibrationDraftController(
@@ -287,7 +287,7 @@ class CalibrationAiDisabledControllerTest {
   /** El borrador autoriza al docente antes de consultar el modo de IA. */
   private static GoldenSetAuthorization teacher() {
     var identity = mock(GoldenSetAuthorization.class);
-    when(identity.requireHumanTeacher())
+    when(identity.requirePermittedUser())
         .thenReturn(new CallerIdentity("workbench", UUID.randomUUID(), null, null));
     return identity;
   }
@@ -328,7 +328,7 @@ class CalibrationAiDisabledControllerTest {
   @DisplayName("ChallengeSubcalibrationController acepta una cohorte con pedido de IA vigente")
   void challengeSubcalibrationControllerPermiteConPedidoDeIa() {
     var identity = mock(GoldenSetAuthorization.class);
-    when(identity.requireHumanTeacher())
+    when(identity.requirePermittedUser())
         .thenReturn(new CallerIdentity("workbench", UUID.randomUUID(), null, null));
     var controller = new ChallengeSubcalibrationController(
         mock(ChallengeSubcalibrationService.class),
@@ -344,7 +344,7 @@ class CalibrationAiDisabledControllerTest {
   @DisplayName("CalibrationDraftController.startRun acepta una cohorte con pedido de IA vigente")
   void calibrationDraftControllerPermiteConPedidoDeIa() {
     var identity = mock(GoldenSetAuthorization.class);
-    when(identity.requireHumanTeacher())
+    when(identity.requirePermittedUser())
         .thenReturn(new CallerIdentity("workbench", UUID.randomUUID(), null, null));
     var controller = new CalibrationDraftController(
         mock(CalibrationDraftService.class),

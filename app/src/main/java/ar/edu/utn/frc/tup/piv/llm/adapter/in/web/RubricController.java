@@ -196,14 +196,14 @@ public class RubricController {
 
   private CallerIdentity authorize(
       UUID courseId) {
-    var actor = authorization.requireHumanTeacherOrService();
+    var actor = authorization.requirePermittedUserOrService();
     courseAuthorization.requireCourseTeacher(courseId, actor);
     return actor;
   }
 
   private CallerIdentity authorizeMutation(
       UUID courseId) {
-    var actor = authorization.requireHumanTeacherOrService();
+    var actor = authorization.requirePermittedUserOrService();
     courseAuthorization.requireCourseMutation(courseId, actor);
     return actor;
   }

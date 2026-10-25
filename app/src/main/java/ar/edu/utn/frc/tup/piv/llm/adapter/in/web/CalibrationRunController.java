@@ -223,7 +223,7 @@ public class CalibrationRunController {
     if (statusReaders != null && statusReaders.isCaller()) {
       return statusReaders.require();
     }
-    var actor = authorization.requireHumanTeacherOrService();
+    var actor = authorization.requirePermittedUserOrService();
     if (resourceAuthorization != null) {
       resourceAuthorization.requireCourseTeacher(courseId, actor);
     } else {
@@ -233,7 +233,7 @@ public class CalibrationRunController {
   }
 
   private CallerIdentity authorizeMutation(UUID courseId) {
-    var actor = authorization.requireHumanTeacherOrService();
+    var actor = authorization.requirePermittedUserOrService();
     if (resourceAuthorization != null) {
       resourceAuthorization.requireCourseMutation(courseId, actor);
     } else {
@@ -243,7 +243,7 @@ public class CalibrationRunController {
   }
 
   private CallerIdentity authorizeHumanMutation(UUID courseId) {
-    var actor = authorization.requireHumanTeacher();
+    var actor = authorization.requirePermittedUser();
     if (resourceAuthorization != null) {
       resourceAuthorization.requireCourseMutation(courseId, actor);
     } else {

@@ -1,7 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
-import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayUserSupport;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -39,7 +38,7 @@ public class CourseAiSetupController {
   @Deprecated(since = "4.7.0")
   @PostMapping("${app.api.private-path}/courses/{courseId}/ai-setup")
   public void apply(@PathVariable UUID courseId) {
-    GatewayUserSupport.requireHumanTeacherAccount();
+    authorization.requirePermittedAccount();
     courses.requireCourseManager(courseId, authorization::require);
     throw LlmErrorCode.LLM_AI_SETUP_DEPRECATED.exception(DEPRECATED);
   }

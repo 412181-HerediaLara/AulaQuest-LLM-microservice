@@ -53,6 +53,18 @@ public class RagGatewayAuthorization {
     return HumanPrincipalSupport.isHumanCaller() && !workbench ? requireHuman() : require();
   }
 
+  /** RAG material writes: a human caller was already authorized by the
+   * {@code llm.rag.write} permission code, so any gateway user passes; the
+   * workbench and services keep the standard trusted-service and scope rule.
+   * @return the human actor or the delegated service identity.
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403 */
+  public CallerIdentity requirePermittedMaterialManager() {
+    boolean workbench = GatewayIdentitySupport.isWorkbenchTrusted(
+        SecurityContextHolder.getContext().getAuthentication());
+    return HumanPrincipalSupport.isHumanCaller() && !workbench
+        ? HumanPrincipalSupport.requireUser() : require();
+  }
+
   /** Chat RAG del alumno (clase C): servicio confiable con el alumno del cuerpo
    * como sujeto. Sin identidad delegada ni alumno no hay sujeto.
    * @param learnerId alumno del cuerpo, puede ser {@code null}.

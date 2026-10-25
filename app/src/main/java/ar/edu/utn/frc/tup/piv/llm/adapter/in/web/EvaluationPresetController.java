@@ -58,7 +58,7 @@ public class EvaluationPresetController {
       @RequestParam(name = "course_id", required = false) UUID courseId,
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "20") int size) {
-    return PresetPageResponse.from(service.findAvailable(authorization.requireHumanTeacher(), courseId, q, page, size));
+    return PresetPageResponse.from(service.findAvailable(authorization.requirePermittedUser(), courseId, q, page, size));
   }
 
   /** @param id plantilla buscada.
@@ -68,7 +68,7 @@ public class EvaluationPresetController {
   @GetMapping("/{id}")
   public PresetDetailResponse get(
       @PathVariable UUID id, @RequestParam(name = "course_id", required = false) UUID courseId) {
-    return PresetDetailResponse.from(service.findById(id, courseId, authorization.requireHumanTeacher()));
+    return PresetDetailResponse.from(service.findById(id, courseId, authorization.requirePermittedUser()));
   }
 
   /** Una plantilla COURSE escribe en el curso destino: exige escritura, no solo
@@ -82,7 +82,7 @@ public class EvaluationPresetController {
   public ResponseEntity<PresetDetailResponse> publish(
       @Valid @RequestBody PublishPresetRequest request,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
-    CallerIdentity actor = authorization.requireHumanTeacher();
+    CallerIdentity actor = authorization.requirePermittedUser();
     if (request.visibility() == PresetVisibility.COURSE && request.courseId() != null) {
       courseAuthorization.requireCourseMutation(request.courseId(), actor);
     }
@@ -112,7 +112,7 @@ public class EvaluationPresetController {
       @PathVariable UUID id,
       @PathVariable UUID courseId,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
-    CallerIdentity actor = authorization.requireHumanTeacher();
+    CallerIdentity actor = authorization.requirePermittedUser();
     courseAuthorization.requireCourseMutation(courseId, actor);
     ClonedRubricResponse created =
         ClonedRubricResponse.from(service.clonePresetToCourse(id, courseId, actor, idempotencyKey));

@@ -61,7 +61,7 @@ class CalibrationDraftControllerTest {
     controller = new CalibrationDraftController(
         drafts, identity, authorizationFor(CourseMembershipFixtures.writerTeacher()));
 
-    when(identity.requireHumanTeacher()).thenReturn(actor);
+    when(identity.requirePermittedUser()).thenReturn(actor);
   }
 
   private CalibrationDraft createDraft(long revision) {

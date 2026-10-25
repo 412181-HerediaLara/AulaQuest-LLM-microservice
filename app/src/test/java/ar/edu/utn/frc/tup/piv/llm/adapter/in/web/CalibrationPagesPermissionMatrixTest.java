@@ -20,6 +20,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRegistry;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AiCredentialFundsService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.PlatformGoldenSetService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RubricTemplateService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
@@ -53,14 +54,15 @@ class CalibrationPagesPermissionMatrixTest {
 
   private AdminGoldenSetController goldenSets;
   private ProviderCredentialController providers;
+  private RubricTemplateCatalogController templateCatalog;
 
   @BeforeEach
   void setUp() {
     AuthzProperties properties = new AuthzProperties();
     properties.setMode(AuthzProperties.Mode.ON);
     Map<UUID, Set<String>> held = Map.of(
-        professor, Set.of("llm.calibrations.read", "llm.golden-set.read", "llm.golden-set.write"),
-        manager, Set.of("llm.calibrations.read", "llm.golden-set.read"),
+        professor, Set.of("llm.rubric.read", "llm.calibrations.read", "llm.golden-set.read", "llm.golden-set.write"),
+        manager, Set.of("llm.rubric.read", "llm.calibrations.read", "llm.golden-set.read"),
         student, Set.of("llm.rag.read", "llm.evaluation.read"),
         catalogReader, Set.of("llm.catalog.read"));
     PermissionCache cache = new PermissionCache(
@@ -74,6 +76,10 @@ class CalibrationPagesPermissionMatrixTest {
     var service = mock(PlatformGoldenSetService.class);
     when(service.list()).thenReturn(List.of());
     goldenSets = proxy(new AdminGoldenSetController(service, authorization), advisor);
+
+    var templates = mock(RubricTemplateService.class);
+    when(templates.list()).thenReturn(List.of());
+    templateCatalog = proxy(new RubricTemplateCatalogController(templates, authorization), advisor);
 
     var repository = mock(ProviderCredentialRepository.class);
     when(repository.calibrationTarget()).thenReturn(Optional.empty());
@@ -146,6 +152,21 @@ class CalibrationPagesPermissionMatrixTest {
     callAs(catalogReader);
     assertThatThrownBy(() -> providers.calibrationTarget())
         .isInstanceOf(PermissionDeniedException.class);
+  }
+
+  @Test
+  void rubricReadHoldersListTheTemplateCatalogWithoutTheLegacyTeacherRole() {
+    callAs(professor);
+    assertThat(templateCatalog.list().items()).isEmpty();
+
+    callAs(manager);
+    assertThat(templateCatalog.list().items()).isEmpty();
+  }
+
+  @Test
+  void theTemplateCatalogIsClosedToCallersWithoutTheRubricCode() {
+    callAs(catalogReader);
+    assertThatThrownBy(() -> templateCatalog.list()).isInstanceOf(PermissionDeniedException.class);
   }
 
   /** Mirrors the gateway headers and the security context the identity filter leaves, with no

@@ -138,7 +138,7 @@ public class RagController {
       @RequestParam("file") MultipartFile file,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey)
       throws IOException {
-    CallerIdentity actor = authorization.requireMaterialManager();
+    CallerIdentity actor = authorization.requirePermittedMaterialManager();
     courseAuthorization.requireCourseMutation(courseCohortId, actor);
     // Corta por tamaño antes de materializar el archivo en memoria (#669).
     ingestion.validateDeclaredUploadSize(file.getSize(), file.getOriginalFilename());
@@ -162,7 +162,7 @@ public class RagController {
       @RequestParam(COURSE_COHORT_ID_PARAM) UUID courseCohortId,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey)
       throws IOException {
-    CallerIdentity actor = authorization.requireMaterialManager();
+    CallerIdentity actor = authorization.requirePermittedMaterialManager();
     courseAuthorization.requireCourseMutation(courseCohortId, actor);
     RagDocument document = ingestion.uploadSample(courseCohortId, idempotencyKey, actor);
     return ResponseEntity.status(HttpStatus.CREATED).body(RagDocumentResponse.from(document));
@@ -176,7 +176,7 @@ public class RagController {
   @DeleteMapping("/documents/{id}")
   public ResponseEntity<Void> deleteDocument(
       @PathVariable UUID id) {
-    CallerIdentity actor = authorization.requireMaterialManager();
+    CallerIdentity actor = authorization.requirePermittedMaterialManager();
     UUID courseCohortId =
         ingestion
             .get(id)
@@ -225,7 +225,7 @@ public class RagController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_RAG_WRITE)
   @PostMapping("/documents/{id}/activate")
   public ResponseEntity<RagDocumentViewResponse> activateDocument(@PathVariable UUID id) {
-    CallerIdentity actor = authorization.requireMaterialManager();
+    CallerIdentity actor = authorization.requirePermittedMaterialManager();
     RagDocument doc =
         ingestion
             .get(id)
@@ -270,7 +270,7 @@ public class RagController {
   @PostMapping("/documents/{id}/images/{imageIndex}/decode")
   public DiagramDecodeResponse decodeImage(
       @PathVariable UUID id, @PathVariable int imageIndex) {
-    CallerIdentity actor = authorization.requireMaterialManager();
+    CallerIdentity actor = authorization.requirePermittedMaterialManager();
     authorizeDocument(id, actor);
     byte[] bytes = resolvePdfBytesOrThrow(id);
     return DiagramDecodeResponse.from(ingestion.decodeImage(bytes, imageIndex));
@@ -286,7 +286,7 @@ public class RagController {
   public ResponseEntity<Void> indexDiagram(
       @PathVariable UUID id,
       @RequestBody DiagramDecodeRequest result) {
-    CallerIdentity actor = authorization.requireMaterialManager();
+    CallerIdentity actor = authorization.requirePermittedMaterialManager();
     authorizeDocumentMutation(id, actor);
     ingestion.indexDiagram(id, result.toDomain());
     return ResponseEntity.status(HttpStatus.CREATED).build();
@@ -340,7 +340,7 @@ public class RagController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_RAG_WRITE)
   @PostMapping("/jobs/{id}/retry")
   public ResponseEntity<RagIngestionJobResponse> retryJob(@PathVariable UUID id) {
-    CallerIdentity actor = authorization.requireMaterialManager();
+    CallerIdentity actor = authorization.requirePermittedMaterialManager();
     RagIngestionJob job =
         jobs.findById(id)
             .orElseThrow(

@@ -47,7 +47,7 @@ public class CourseRubricOverlayController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.rubric.read")
   @GetMapping("/rubric-overlays")
   public CourseOverlayPage list(@PathVariable UUID courseId) {
-    var actor = authorization.requireHumanTeacher();
+    var actor = authorization.requirePermittedUser();
     courseAuthorization.requireCourseTeacher(courseId, actor);
     return new CourseOverlayPage(
         overlayService.listAllByCourse(courseId).stream()

@@ -93,7 +93,7 @@ public class SyntheticGoldenSetController {
       @PathVariable UUID courseId,
       @RequestHeader(value = "Idempotency-Key", required = false) UUID idempotencyKey,
       @RequestBody(required = false) ProposeRequest request) {
-    var actor = authorization.requireHumanTeacherOrService();
+    var actor = authorization.requirePermittedUserOrService();
     courseAuthorization.requireCourseMutation(courseId, actor);
     if (request != null && request.dimensions() != null) {
       return ResponseEntity.accepted().body(assisted(courseId, idempotencyKey, request, actor));
@@ -108,7 +108,7 @@ public class SyntheticGoldenSetController {
    * @return estado y, si terminó, los casos con sus notas sugeridas */
   @GetMapping("/{proposalId}")
   public SyntheticProposalResponse get(@PathVariable UUID courseId, @PathVariable UUID proposalId) {
-    var actor = authorization.requireHumanTeacherOrService();
+    var actor = authorization.requirePermittedUserOrService();
     courseAuthorization.requireCourseMutation(courseId, actor);
     return authoring.flatMap(a -> a.find(courseId, AuthoringJobKind.GOLDEN_SET_PROPOSAL, proposalId))
         .map(job -> AssistedProposalResponses.from(job, mapper))

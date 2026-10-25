@@ -32,7 +32,7 @@ public class RubricTemplateCatalogController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.rubric.read")
   @GetMapping
   public TemplatePage list() {
-    authorization.requireHumanTeacher();
+    authorization.requirePermittedUser();
     return new TemplatePage(
         templates.list().stream()
             .filter(item -> "PUBLISHED".equals(item.state()))

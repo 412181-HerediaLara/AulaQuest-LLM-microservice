@@ -88,7 +88,7 @@ public class CalibrationDraftController {
 
   /* Resuelve la identidad docente y exige permiso de escritura en el curso. */
   private CallerIdentity requireMutationActor(UUID courseId) {
-    var actor = identity.requireHumanTeacher();
+    var actor = identity.requirePermittedUser();
     authorization.requireCourseMutation(courseId, actor);
     return actor;
   }
@@ -125,7 +125,7 @@ public class CalibrationDraftController {
       @PathVariable UUID draftId,
       @RequestHeader(HEADER_REQUEST_ID) String requestId,
       @RequestHeader(value = HEADER_TRACEPARENT, required = false) String traceparent) {
-    var actor = CallerContext.withCorrelation(identity.requireHumanTeacher(), requestId, traceparent);
+    var actor = CallerContext.withCorrelation(identity.requirePermittedUser(), requestId, traceparent);
     return DraftResponse.from(drafts.get(courseId, draftId, actor));
   }
 
@@ -142,7 +142,7 @@ public class CalibrationDraftController {
       @PathVariable UUID courseId, @PathVariable UUID draftId,
       @RequestHeader(HEADER_REQUEST_ID) String requestId,
       @RequestHeader(value = HEADER_TRACEPARENT, required = false) String traceparent) {
-    var actor = CallerContext.withCorrelation(identity.requireHumanTeacher(), requestId, traceparent);
+    var actor = CallerContext.withCorrelation(identity.requirePermittedUser(), requestId, traceparent);
     drafts.get(courseId, draftId, actor);
     return DraftResourcesResponse.from(drafts.getResourceSelection(draftId, actor));
   }
