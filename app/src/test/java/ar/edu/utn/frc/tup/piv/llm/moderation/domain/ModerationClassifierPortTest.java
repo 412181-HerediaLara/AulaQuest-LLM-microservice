@@ -50,10 +50,12 @@ class ModerationClassifierPortTest {
     assertThat(port.classify(request("cualquier cosa")).score()).isEqualTo(0.5);
   }
 
-  @Test
-  void classificationResultClampsScoreToRange() {
-    assertThat(new ClassificationResult(1.5, true, "X", "p").score()).isEqualTo(1.0);
-    assertThat(new ClassificationResult(-0.3, true, "X", "p").score()).isEqualTo(0.0);
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(doubles = {
+      Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, 1.5, -0.3})
+  void classificationResultRejectsNonFiniteAndOutOfRangeScores(double score) {
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> new ClassificationResult(score, true, "X", "p"))
+        .isInstanceOf(IllegalArgumentException.class);
   }
 
   @Test

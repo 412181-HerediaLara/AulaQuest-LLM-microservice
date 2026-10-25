@@ -1,3 +1,5 @@
+> Actualización G03 (2026-10-24): NO_AI y cuota interna conservan ALLOW determinista explícito; UNKNOWN y agotamiento técnico sin evidencia usan PENDING/EXPIRED. Ver [matriz vigente](../06-operacion-calidad-y-pruebas/moderacion-cierre-tecnico.md).
+
 # Moderador de respaldo sin IA
 
 > **Fecha:** 2026-10-17 · **Estado:** diseño para aprobar; nada implementado
@@ -24,7 +26,7 @@ Mientras alguna IA responda, el respaldo no interviene.
 > **Actualización 2026-10-23 (contrato §3.3).** Lo de arriba vale para un **corte pasajero**. Si la IA está
 > **sin cuota del día** (los *breakers* abiertos siguen como corte pasajero), el respaldo decide como en un
 > curso sin IA: lo que no marca se **publica** (`ALLOW deterministic`) y la posible autolesión va al docente
-> enseguida (`EXPIRED`). Lo mismo cuando la cola agota sus 5 reintentos. Con el respaldo apagado, sin IA nunca
+> enseguida (`EXPIRED`). Si agota reintentos por un fallo técnico sin evidencia, no aprueba: emite EXPIRED. Con el respaldo apagado, sin IA nunca
 > se publica nada.
 
 ## 2. Metas, no-metas y anti-metas

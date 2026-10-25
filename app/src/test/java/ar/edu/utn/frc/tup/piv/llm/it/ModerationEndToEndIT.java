@@ -1,6 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventOutboxRelay;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationRemoderationWorker;
@@ -93,7 +96,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ModerationEndToEndIT extends AbstractIntegrationIT {
 
     private static final String DECISIONS = "/api/llm/moderation/v1/decisions";
-    private static final String COURSE = "cohorte-int05";
+    private static final String COURSE = "009309a3-731a-4cdc-828b-8815aefb34a0";
     private static final String RESOLVED = "MODERATION_DECISION_RESOLVED";
     private static final String EXPIRED = "MODERATION_DECISION_EXPIRED";
     /** Retries before a job is FAILED; set on the context above so the test does not depend on the default. */
@@ -124,8 +127,11 @@ class ModerationEndToEndIT extends AbstractIntegrationIT {
     private KafkaConsumer<String, String> consumer;
     private final List<ConsumerRecord<String, String>> seen = new ArrayList<>();
 
+    @MockitoBean CourseAiGuard courseGuard;
+
     @BeforeEach
     void setUp() {
+        org.mockito.Mockito.when(courseGuard.modeOf(UUID.fromString(COURSE))).thenReturn(CourseAiMode.AI_ENABLED);
         jdbc.update("UPDATE llm.moderation_remoderation_queue SET status = 'DONE' WHERE status = 'PENDING'");
         // El outbox es un recurso de todo el JVM: el PostgreSQL de Testcontainers se comparte entre los
         // ITs, así que los anteriores dejan filas sin publicar. El relay publica de a lotes de 50
@@ -363,32 +369,24 @@ class ModerationEndToEndIT extends AbstractIntegrationIT {
         }
     }
 
-    /**
-     * Contract §4.1 (2026-10-23, 3A): a PENDING that runs out of retries is decided by the deterministic detectors
-     * before giving up. What they do not flag is RESOLVED as ALLOW deterministic, instead of landing on the teacher.
-     */
+    /** Technical exhaustion without evidence never publishes ALLOW; the existing EXPIRED contract applies. */
     @Test
-    void cae2PendingThatRunsOutOfRetriesIsDecidedByTheDetectors() throws Exception {
+    void cae2PendingThatRunsOutOfTechnicalRetriesExpiresWithoutApproving() throws Exception {
         String key = key("exhausted");
         PROVIDERS_UP.set(false);
         decide(key, HELD_INSULT);
-
         for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
             makeDue(key);
             worker.processQueue();
         }
         relay.publishPending();
-
-        assertThat(queueStatus(key)).isEqualTo("DONE");
+        assertThat(queueStatus(key)).isEqualTo("FAILED");
         assertThat(eventsOf(key, Duration.ofSeconds(10))).singleElement().satisfies(record -> {
-            assertEnvelope(record, RESOLVED);
-            assertThat(payload(record).get("decision").asText()).isEqualTo("ALLOW");
-            assertThat(payload(record).get("severity").asText()).isEqualTo("LOW");
+            assertEnvelope(record, EXPIRED);
+            assertThat(payload(record).get("diagnostic_code").asText()).isEqualTo("RETRIES_EXHAUSTED");
             assertThat(record.value()).doesNotContain(HELD_INSULT);
         });
-        JsonNode current = decide(key, HELD_INSULT);
-        assertThat(current.get("decision").asText()).isEqualTo("ALLOW");
-        assertThat(current.get("classifier_used").asText()).isEqualTo("deterministic");
+        assertThat(decide(key, HELD_INSULT).get("decision").asText()).isEqualTo("PENDING");
     }
 
     /** What the detectors cannot settle (a possible self-harm) is still FAILED and EXPIRED, for the teacher. */
