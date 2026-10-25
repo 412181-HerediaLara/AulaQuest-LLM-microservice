@@ -121,10 +121,13 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
       throw new InvocationDeadlineExceededException();
     }
     String prompt = request.systemPrompt() + "\n\n" + request.userPrompt();
-    // Solo el evaluador espera un objeto JSON; el resto responde en prosa.
+    // El evaluador y el corrector de prácticos esperan un objeto JSON; el resto
+    // responde en prosa.
+    boolean structuredJson = request.function() == ModelFunction.EVALUATOR
+        || request.function() == ModelFunction.PRACTICAL_GRADER;
     var settings = new InferenceSettings(
-        "runtime-v2", null, null, null, null, request.function() == ModelFunction.EVALUATOR,
-        outputTokens(request.function(), invocation.maxOutputTokens()));
+        "runtime-v2", null, null, null, null, structuredJson,
+        outputTokens(request.function(), invocation.maxOutputTokens(), invocation.outputCapOverride()));
     ProviderInvocation providerInvocation = new ProviderInvocation(deployment.modelId(), prompt, settings, timeout,
         remaining, request.providerRetriesAllowed());
     var reply = gateway.invoke(deployment.id(), credential, providerInvocation);
@@ -145,10 +148,14 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
     };
   }
 
-  /** @param function función que invoca al modelo
-   * @param requested tope pedido por el llamador, o {@code null}
-   * @return el menor entre el tope pedido y el de la función */
-  private int outputTokens(ModelFunction function, Integer requested) {
+  /** @param function función
+   * @param requested tope pedido, o {@code null}
+   * @param override tope explícito, o {@code null}
+   * @return el override o el menor entre pedido y función */
+  private int outputTokens(ModelFunction function, Integer requested, Integer override) {
+    if (override != null) {
+      return override;
+    }
     int cap = switch (function) {
       case EVALUATOR, PRACTICAL_GRADER -> evaluatorMaxOutputTokens;
       case GENERATOR -> generatorMaxOutputTokens;

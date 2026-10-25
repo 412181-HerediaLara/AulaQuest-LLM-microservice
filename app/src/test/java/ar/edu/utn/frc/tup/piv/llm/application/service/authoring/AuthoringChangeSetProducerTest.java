@@ -6,6 +6,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -28,6 +30,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -74,6 +77,20 @@ class AuthoringChangeSetProducerTest {
     verifyNoInteractions(models);
   }
 
+  // La bolsa del curso es de las keys de la plataforma: la key personal del docente no la usa.
+  @Test
+  void aSpentCourseBudgetStillProducesWithTheTeachersPersonalKey() {
+    when(budget.exhausted(cohort)).thenReturn(true);
+    when(models.invokeWithPersonalKeyOnly(any(), anyString(), anyString(), any()))
+        .thenReturn(Optional.of(new ModelInvocationResult(
+            validJson(), "fake", "teacher-model", 10, 20, UUID.randomUUID())));
+
+    var produced = producer.produce(request, Duration.ofSeconds(5));
+
+    assertThat(produced.changeSet().requestId()).isEqualTo(id);
+    verify(models, never()).invoke(any(), anyString(), anyString(), any());
+  }
+
   @Test
   void budgetExhaustedFailsBeforeCallingTheProvider() {
     when(budget.exhausted(cohort)).thenReturn(true);
@@ -83,7 +100,8 @@ class AuthoringChangeSetProducerTest {
           assertThat(failure.code()).isEqualTo("BUDGET_EXHAUSTED");
           assertThat(failure.retryable()).isFalse();
         });
-    verifyNoInteractions(models);
+    // Solo la key personal podía servir; el modelo del sistema nunca se llama.
+    verify(models, never()).invoke(any(), anyString(), anyString(), any());
   }
 
   @Test

@@ -61,7 +61,7 @@ public final class GatewayTargetRevision {
     var owner = credential.map(ProviderCredentialPort.Credential::ownerUserId).orElse(null);
     boolean personal = owner != null;
     if (personal && (personalKeys == null
-        || !personalKeys.admits(spec.attribution(), spec.credentialId(), owner))) {
+        || !personalKeys.admits(spec.attribution(), spec.function(), spec.credentialId(), owner))) {
       throw new PersonalKeyNotAllowedException(spec.function());
     }
     if (spec.target().revision() != null) {

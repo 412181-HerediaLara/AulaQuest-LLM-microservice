@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 9.13.0
+  version: 9.14.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -87,6 +87,7 @@ channels:
       moderationDecisionExpired: { $ref: '#/components/messages/ModerationDecisionExpired' }
       materialIndexingFailed: { $ref: '#/components/messages/MaterialIndexingFailed' }
       agentMentionResolved: { $ref: '#/components/messages/AgentMentionResolved' }
+      parameterCatalogDeclared: { $ref: '#/components/messages/ParameterCatalogDeclared' }
   courses.events:
     address: courses.events
     x-topic-status: available
@@ -128,9 +129,15 @@ channels:
   administration.events:
     address: administration.events
     x-topic-status: available
-    description: "Dominio Administración (Tema 12). Consumido por llm-service (propuesto): cambio de modelo."
+    description: >
+      Dominio Administración (Tema 12). Consumido por llm-service: los valores de los parámetros `t07.*` que
+      Backoffice fija (PARAMETER_DEFINITION_CREATED y GLOBAL_CONFIGURATION_CHANGED), con el grupo propio
+      `tema-07-llm-service-parameter-group`. Filtra por event_type, ignora el resto y las claves que no declaró, y
+      descarta con aviso un mensaje roto sin frenar la partición. Propuesto: cambio de modelo (MODEL_CHANGED).
     messages:
       modelChanged: { $ref: '#/components/messages/ModelChanged' }
+      parameterDefinitionCreated: { $ref: '#/components/messages/ParameterValueEvent' }
+      globalConfigurationChanged: { $ref: '#/components/messages/ParameterValueEvent' }
 operations:
   consumeAttemptClosed:
     action: receive
@@ -300,8 +307,30 @@ operations:
     channel: { $ref: '#/channels/llm.events' }
     x-implementation-status: implemented
     x-message-key: material_id
+  publishParameterCatalogDeclared:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: implemented
+    x-message-key: T07_LLM
+    description: >
+      En cada arranque (con Kafka habilitado) encola por el outbox el catálogo completo de parámetros `t07.*`
+      que Backoffice puede gestionar. Si no puede encolar, avisa y reintenta en el próximo arranque.
+  consumeParameterDefinitionCreated:
+    action: receive
+    channel: { $ref: '#/channels/administration.events' }
+    x-implementation-status: implemented
+  consumeGlobalConfigurationChanged:
+    action: receive
+    channel: { $ref: '#/channels/administration.events' }
+    x-implementation-status: implemented
 components:
   messages:
+    ParameterCatalogDeclared:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/ParameterCatalogDeclaredEvent' }
+    ParameterValueEvent:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/ParameterValueChangedEvent' }
     AttemptClosed:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/AttemptClosedEvent' }
@@ -805,6 +834,53 @@ components:
                 course_id: { type: string, format: uuid }
                 reason: { type: string }
                 failed_at: { type: string, format: date-time }
+    ParameterCatalogDeclaredEvent:
+      description: >
+        Snapshot completo de los parámetros que Tema 07 declara; `catalog_version` crece cada vez que cambia
+        la lista. Todas las claves empiezan con `t07.` (nunca PAR-* ni SYS-) y `default_value` es el que usa
+        el código. `readiness`: READY si el código ya lee el valor, PLANNED si solo está declarado.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: PARAMETER_CATALOG_DECLARED }
+            payload:
+              type: object
+              additionalProperties: false
+              required: [catalog_version, parameters]
+              properties:
+                catalog_version: { type: integer, minimum: 1 }
+                parameters:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [key, parameter_type, value_type, default_value, readiness]
+                    properties:
+                      key: { type: string, pattern: '^t07\.' }
+                      parameter_type: { type: string, enum: [SYSTEM, COURSE] }
+                      value_type: { type: string, enum: [INTEGER, DECIMAL, BOOLEAN, STRING, OBJECT, ARRAY] }
+                      default_value: {}
+                      min_value: { type: [integer, 'null'] }
+                      max_value: { type: [integer, 'null'] }
+                      readiness: { type: string, enum: [READY, PLANNED] }
+    ParameterValueChangedEvent:
+      description: >
+        Valor que Backoffice fija para un parámetro. llm-service usa `value` y, si falta, `default_value`;
+        una `version` menor o igual a la guardada no reemplaza el valor. Una clave que no declaró se ignora.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { enum: [PARAMETER_DEFINITION_CREATED, GLOBAL_CONFIGURATION_CHANGED] }
+            payload:
+              type: object
+              required: [param_key, version]
+              properties:
+                param_key: { type: string }
+                value: {}
+                default_value: {}
+                version: { type: integer, minimum: 1 }
     LlmBudgetAlertEvent:
       description: >
         PROPUESTO: alerta de presupuesto de IA por período. Sin publicador todavía; la key del mensaje
@@ -1278,6 +1354,14 @@ components:
 
 # Historial de versiones
 
+# - **v9.14.0 (2026-10-24):** catálogo de parámetros dinámicos (#275). llm-service publica
+#   `PARAMETER_CATALOG_DECLARED` en `llm.events` (key `T07_LLM`, producer `tema-07-llm-service`) en cada
+#   arranque, con `catalog_version` y la lista completa de claves `t07.*`; y consume
+#   `PARAMETER_DEFINITION_CREATED` y `GLOBAL_CONFIGURATION_CHANGED` de `administration.events` con el grupo
+#   `tema-07-llm-service-parameter-group`. Los topics se configuran con `llm.parameters.events-topic` y
+#   `llm.parameters.administration-topic`. La forma del payload de la declaración es propuesta a Backoffice;
+#   las claves iniciales están declaradas PLANNED hasta que el código lea el valor publicado. Aditivo: no
+#   toca eventos existentes ni el envelope. `MODEL_CHANGED` sigue propuesto.
 # - **v9.13.0 (2026-10-24):** se espeja el contrato bilateral v1.6.0. `CourseMaterialPublishedEvent`
 #   suma `source_type = REPOSITORY` con `url` canónica de GitHub y objeto `repository`
 #   (`provider`, `owner`, `repo`, `ref`, `commit_sha` obligatorio, `path`, `license`); agrega `title`

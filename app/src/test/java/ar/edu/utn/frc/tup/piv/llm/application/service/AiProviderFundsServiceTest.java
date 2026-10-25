@@ -187,6 +187,55 @@ class AiProviderFundsServiceTest {
     assertThat(balance.fundedUsd()).isEqualByComparingTo("60");
     assertThat(balance.consumedUsd()).isEqualByComparingTo("18.25");
     assertThat(balance.remainingUsd()).isEqualByComparingTo("41.75");
+    assertThat(balance.undeclaredProviders()).isZero();
+  }
+
+  @Test
+  void aProviderThatDeclaredZeroCountsAsDeclared() {
+    when(credentialFunds.credentials(true)).thenReturn(List.of(key("groq", "Groq", "0", "1")));
+
+    assertThat(service.balance(true).undeclaredProviders()).isZero();
+  }
+
+  @Test
+  void everyProviderWithoutAnyDeclarationIsUndeclared() {
+    when(credentialFunds.credentials(true)).thenReturn(List.of(
+        key("groq", "Groq", null, "1"), key("openrouter", "OpenRouter", null, "2")));
+
+    assertThat(service.balance(true).undeclaredProviders()).isEqualTo(2);
+  }
+
+  @Test
+  void onlyTheProviderWithoutDeclarationIsCountedInAMixedBalance() {
+    when(credentialFunds.credentials(true)).thenReturn(List.of(
+        key("groq", "Groq", "40.0000", "15"), key("openrouter", "OpenRouter", null, "3")));
+
+    assertThat(service.balance(true).undeclaredProviders()).isEqualTo(1);
+  }
+
+  @Test
+  void aProviderWithoutKeysThatOnlySpentWithoutKeyIsUndeclaredButOneWithoutUsageIsNot() {
+    when(queries.consumedWithoutCredential(true)).thenReturn(Map.of(
+        "groq-moderation", new BigDecimal("0.0074"), "idle", BigDecimal.ZERO));
+
+    assertThat(service.balance(true).undeclaredProviders()).isEqualTo(1);
+  }
+
+  @Test
+  void aProviderWithKeysButNoUsageIsNotCounted() {
+    when(credentialFunds.credentials(true)).thenReturn(List.of(key("fake", "Fake", null, "0")));
+
+    assertThat(service.balance(true).undeclaredProviders()).isZero();
+  }
+
+  @Test
+  void theNonAiProviderIsLeftOutWhenNonAiIsNotIncluded() {
+    when(credentialFunds.credentials(true)).thenReturn(List.of(
+        key("groq", "Groq", "40.0000", "15"), key("openrouter", "OpenRouter", null, "3")));
+    when(credentialFunds.credentials(false)).thenReturn(List.of(key("groq", "Groq", "40.0000", "15")));
+
+    assertThat(service.balance(false).undeclaredProviders()).isZero();
+    assertThat(service.balance(true).undeclaredProviders()).isEqualTo(1);
   }
 
   @Test

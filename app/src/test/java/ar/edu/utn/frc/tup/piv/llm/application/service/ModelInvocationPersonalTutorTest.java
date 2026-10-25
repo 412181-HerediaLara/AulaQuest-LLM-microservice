@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -24,6 +25,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
@@ -114,6 +116,44 @@ class ModelInvocationPersonalTutorTest {
     invoke(AiCallDomain.AGENT);
 
     verify(adapter).invoke(callFor(SYSTEM_MODEL));
+  }
+
+  // D7: el @agente tiene su key propia; con la función TUTOR heredada igual se enruta por el dominio.
+  @Test
+  void theAgentUsesItsOwnTeacherKeyEvenWhenItInheritsTheTutorFunctionAndNeverTheTutorKey() {
+    when(personalKeys.tutor(any())).thenReturn(Optional.of(candidate("openai-compatible", "tutor-key-model")));
+    when(personalKeys.resolve(eq(PersonalKeyUse.AGENT), any())).thenReturn(Optional.of(personal));
+    when(adapter.invoke(any(ResolvedModelInvocation.class))).thenReturn(answer());
+
+    assertThat(invoke(AiCallDomain.AGENT).text()).isEqualTo("respuesta");
+
+    verify(adapter).invoke(callFor(PERSONAL_MODEL));
+    verify(adapter, never()).invoke(callFor("tutor-key-model"));
+    verify(adapter, never()).invoke(callFor(SYSTEM_MODEL));
+  }
+
+  @Test
+  void aFailingAgentKeyFallsBackToTheSystemChain() {
+    when(personalKeys.resolve(eq(PersonalKeyUse.AGENT), any())).thenReturn(Optional.of(personal));
+    when(adapter.invoke(callFor(PERSONAL_MODEL))).thenThrow(new InvalidModelResponseException("vacía"));
+    when(adapter.invoke(callFor(SYSTEM_MODEL))).thenReturn(answer());
+
+    assertThat(invoke(AiCallDomain.AGENT).text()).isEqualTo("respuesta");
+
+    verify(adapter).invoke(callFor(PERSONAL_MODEL));
+    verify(adapter).invoke(callFor(SYSTEM_MODEL));
+  }
+
+  @Test
+  void theAgentKeyIsNotUsedByTheStudentTutor() {
+    when(personalKeys.resolve(eq(PersonalKeyUse.AGENT), any())).thenReturn(Optional.of(personal));
+    when(personalKeys.tutor(any())).thenReturn(Optional.empty());
+    when(adapter.invoke(any(ResolvedModelInvocation.class))).thenReturn(answer());
+
+    invoke(AiCallDomain.TUTOR);
+
+    verify(adapter).invoke(callFor(SYSTEM_MODEL));
+    verify(adapter, never()).invoke(callFor(PERSONAL_MODEL));
   }
 
   private ModelInvocationResult invoke(AiCallDomain domain) {

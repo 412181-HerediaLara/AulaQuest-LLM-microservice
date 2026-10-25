@@ -113,7 +113,9 @@ llm:
       # Un snapshot más viejo que esto se vuelve a certificar: un alias del proveedor puede cambiar su
       # ventana de contexto y el límite no debe quedar desactualizado.
       refresh-after-ms: ${LLM_PROVIDER_CAPABILITY_REFRESH_REFRESH_AFTER_MS:86400000}
-  # Key personal del docente (decisión del 2026-10-21): solo para su generador y el tutor del curso.
+  # Key personal del docente (ADR-027/ADR-029): generador de teóricos (uno por docente) y tutor,
+  # clasificador, autoría y corrección de prácticos, corrección de abiertas, @agente y evaluador
+  # (uno por curso, el último reemplaza al anterior).
   personal-keys:
     # Al arrancar, pasa a la key del sistema las asignaciones de curso que apuntan a una key personal.
     # Es idempotente; false la apaga.
@@ -170,6 +172,10 @@ llm:
     # Vacío por defecto: no se registra el bean y todo queda como hoy.
     material:
       source: ${LLM_GENERATOR_MATERIAL_SOURCE:}
+      # EP-11: descarta portada, índice y páginas de bajo contenido cuando hay
+      # suficiente material informativo. Si no alcanza, se usan igual.
+      cover-filter-enabled: ${LLM_GENERATOR_MATERIAL_COVER_FILTER_ENABLED:true}
+      min-informative-words: ${LLM_GENERATOR_MATERIAL_MIN_INFORMATIVE_WORDS:25}
     # EP-11·H01: pedido de generación y trabajo diferido. Apagado por defecto: sin el generador real
     # un pedido quedaría pendiente para siempre. Encendido exige un bean GeneratorMaterialPort.
     jobs:
@@ -199,6 +205,13 @@ llm:
     retry-backoff-max: ${LLM_AUTHORING_RETRY_BACKOFF_MAX:PT30S}
     retry-jitter: ${LLM_AUTHORING_RETRY_JITTER:true}
   gateway:
+    # Corte automático de la key personal de un docente (D5, ADR-029): N fallas seguidas la suspenden
+    # un rato, duplicando la espera hasta el máximo. Aplica siempre a las keys personales; el
+    # interruptor de economía gobierna solo a las de la plataforma.
+    personal-keys:
+      failure-threshold: ${LLM_GATEWAY_PERSONAL_KEYS_FAILURE_THRESHOLD:3}
+      suspension-minutes: ${LLM_GATEWAY_PERSONAL_KEYS_SUSPENSION_MINUTES:10}
+      suspension-max-minutes: ${LLM_GATEWAY_PERSONAL_KEYS_SUSPENSION_MAX_MINUTES:60}
     # Presupuesto financiero: todo apagado por defecto. Bindings de precios en configuración
     # externa autorizada; nunca se precargan tarifas, UUID de alumnos ni aperturas productivas.
     economy:
@@ -483,6 +496,10 @@ llm:
       vector-min-score: ${LLM_OPEN_ANSWER_MATERIAL_VECTOR_MIN_SCORE:${llm.rag.min-score-threshold:0.30}}
       lexical-min-score: ${LLM_OPEN_ANSWER_MATERIAL_LEXICAL_MIN_SCORE:0.0}
       embedding-timeout: ${LLM_OPEN_ANSWER_MATERIAL_EMBEDDING_TIMEOUT:3s}
+      # Prioriza los términos del enunciado que aparecen en el material sobre los
+      # más frecuentes del fragmento (fragmentos multi-tema). Apagarlo vuelve al
+      # comportamiento anterior sin recompilar.
+      statement-terms-first: ${LLM_OPEN_ANSWER_MATERIAL_STATEMENT_TERMS_FIRST:true}
     # LLM-EP12-H02: camino con IA, solo para cursos con IA. Desde el registro 2026-10-23 toda respuesta
     # se evalúa con la rúbrica del docente, con el modelo de la función open_answer_grader (sin
     # asignación propia, el de evaluator), por el AI Gateway. Apagado por defecto.
@@ -566,6 +583,9 @@ llm:
     modality:
       mode: ${LLM_RAG_MODALITY:con-ia}
       fallback-enabled: ${LLM_RAG_MODALITY_FALLBACK:true}
+    chat:
+      # Tope de salida propio del chat RAG. El tutor conserva 512 por su plazo de 2,5 s.
+      max-output-tokens: ${LLM_RAG_CHAT_MAX_OUTPUT_TOKENS:2048}
     # LLM-EP09-H03 (#3948): reindexado de fragmentos sin vector o con el de otro modelo (ADR-023).
     reindex:
       enabled: ${LLM_RAG_REINDEX_ENABLED:true}
@@ -814,6 +834,10 @@ llm:
       reversed-days: ${MODERATION_RETENTION_REVERSED_DAYS:90}
       unresolved-timeout-days: ${MODERATION_RETENTION_UNRESOLVED_TIMEOUT_DAYS:90}
       cron: ${MODERATION_RETENTION_CRON:0 0 3 * * *}
+  parameters:
+    # Catálogo de parámetros dinámicos (#275): dónde se declara y de dónde se leen los valores.
+    events-topic: ${LLM_PARAMETERS_EVENTS_TOPIC:llm.events}
+    administration-topic: ${LLM_PARAMETERS_ADMINISTRATION_TOPIC:administration.events}
   kafka:
     # Desactivado por defecto hasta que Notificaciones asigne los tópicos definitivos (KAFKA_EVENT_STANDARD.md §4).
     # El outbox (KafkaEventProducer) siempre escribe; el relay y los @KafkaListener solo se activan

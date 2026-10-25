@@ -413,5 +413,32 @@ class AiProviderFundsControllerIT extends AbstractIntegrationIT {
     assertThat(defaults.get("balance").get("funded_usd").asText()).isEqualTo("60.0000");
     assertThat(defaults.get("balance").get("consumed_usd").asText()).isEqualTo("3.2500");
     assertThat(keys(balance)).isEqualTo(keys(example("summary.json").get("balance")));
+    assertThat(balance.get("undeclared_providers").asInt()).isZero();
+  }
+
+  @Test
+  @DisplayName("summary.balance.undeclared_providers: declarar 0 USD explícito cuenta como declarado")
+  void aProviderThatDeclaredZeroIsNotUndeclared() throws Exception {
+    fundedKey("acme", "0", COURSE, true, "3.25000000");
+
+    var summary = body(mvc.perform(admin(get(SUMMARY))).andExpect(status().isOk()));
+
+    assertThat(summary.get("balance").get("undeclared_providers").asInt()).isZero();
+  }
+
+  @Test
+  @DisplayName("summary.balance.undeclared_providers: un proveedor con uso y sin fondos suma 1, y respeta include_non_ai")
+  void aProviderWithUsageAndNoFundsIsCountedUnlessItIsNonAi() throws Exception {
+    fundedKey("acme", "20.0000", COURSE, true, "3.25000000");
+
+    var withNonAi = body(mvc.perform(admin(get(SUMMARY).param("include_non_ai", "true"))).andExpect(status().isOk()));
+    var defaults = body(mvc.perform(admin(get(SUMMARY))).andExpect(status().isOk()));
+    var providers = body(mvc.perform(admin(get(PROVIDERS))).andExpect(status().isOk()));
+
+    // groq solo gastó en un curso sin IA y nunca declaró fondos.
+    assertThat(withNonAi.get("balance").get("undeclared_providers").asInt()).isEqualTo(1);
+    assertThat(defaults.get("balance").get("undeclared_providers").asInt()).isZero();
+    // El detalle por proveedor no trae el campo nuevo.
+    assertThat(providers.get("items").get(0).has("undeclared_providers")).isFalse();
   }
 }

@@ -90,7 +90,9 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // + 10 lecturas CREDITS_V1: 2 propias, 4 ADMIN y 4 de cohorte/docente.
   // + 5 rutas del saldo por key: recarga ADMIN y corrección/recarga en las keys de curso y personales.
   // + 9 rutas del golden set institucional del admin (/admin/golden-sets).
-  private static final int INVENTARIO_ESPERADO = 328;
+  // + 2 rutas de la key personal en más funciones: POST /courses/{courseId}/personal-keys/{function}/probe
+  //   y GET /me/ai-consumption/credentials.
+  private static final int INVENTARIO_ESPERADO = 332;
   private static final int TOLERANCIA_INVENTARIO = 3;
   /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
   private static final Set<String> CREDITOS = Set.of(
@@ -181,7 +183,9 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
           Map.entry("PUT /api/llm/courses/{courseId}/evaluator-skill-catalog/order",
               "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
           Map.entry("PUT /api/llm/model-assignments/{function}/candidates",
-              "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"));
+              "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
+          Map.entry("POST /api/llm/rag/chat",
+              "learner_id es obligatorio: la validación del cuerpo corre antes de la guarda de identidad"));
 
   @Autowired private RequestMappingHandlerMapping mapeo;
 
@@ -287,6 +291,9 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
               s ->
                   GatewayHeaders.humanAs(USUARIO_PRUEBA, "ADMIN", "TEACHER", "PROFESSOR").apply(s));
       if (r.status() == 400 && VALIDA_ANTES.containsKey(op.clave())) {
+        continue;
+      }
+      if (r.status() == 422 && VALIDA_ANTES.containsKey(op.clave())) {
         continue;
       }
       if (r.status() != 401 && r.status() != 403) {
