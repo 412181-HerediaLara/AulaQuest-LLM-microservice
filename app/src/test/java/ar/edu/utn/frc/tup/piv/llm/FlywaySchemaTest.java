@@ -66,6 +66,41 @@ class FlywaySchemaTest {
   }
 
   @Test
+  void personalKeyActivationsAdmitTheNewFunctionsOnePerCourseExceptTheGenerator() throws Exception {
+    try (PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>(
+        org.testcontainers.utility.DockerImageName.parse("pgvector/pgvector:pg16")
+            .asCompatibleSubstituteFor("postgres"))) {
+      postgres.start();
+      Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(),
+          postgres.getPassword()).schemas("llm").defaultSchema("llm").createSchemas(true)
+          .load().migrate();
+      try (var connection = DriverManager.getConnection(postgres.getJdbcUrl(),
+          postgres.getUsername(), postgres.getPassword());
+          var statement = connection.createStatement()) {
+        // El modelo no importa acá: se apaga el chequeo de la clave foránea de la sesión.
+        statement.execute("set session_replication_role = replica");
+        UUID course = UUID.randomUUID();
+        UUID model = UUID.randomUUID();
+        for (String function : new String[] {"tutor", "moderator", "authoring", "practical_grader",
+            "open_answer_grader", "agent", "evaluator"}) {
+          statement.execute(insertActivation(UUID.randomUUID(), course, function, model));
+          assertThatThrownBy(() -> statement.execute(insertActivation(UUID.randomUUID(), course, function, model)))
+              .as(function).isInstanceOf(SQLException.class).hasMessageContaining("duplicate key");
+        }
+        statement.execute(insertActivation(UUID.randomUUID(), course, "generator", model));
+        statement.execute(insertActivation(UUID.randomUUID(), course, "generator", model));
+        assertThatThrownBy(() -> statement.execute(insertActivation(UUID.randomUUID(), course, "social_moderation", model)))
+            .isInstanceOf(SQLException.class).hasMessageContaining("personal_key_course_activation_function_check");
+      }
+    }
+  }
+
+  private static String insertActivation(UUID owner, UUID course, String function, UUID model) {
+    return "insert into llm.personal_key_course_activation(owner_user_id,course_cohort_id,function,"
+        + "model_deployment_id) values ('" + owner + "','" + course + "','" + function + "','" + model + "')";
+  }
+
+  @Test
   void migratesPostgresAndArchivesV1BeforeEnforcingV2IntegrityRules() throws Exception {
     // pgvector/pgvector:pg16: V14 (EP-09, RAG) necesita la extensión `vector`, ausente en la
     // imagen postgres:16-alpine plana que se usaba hasta V13.

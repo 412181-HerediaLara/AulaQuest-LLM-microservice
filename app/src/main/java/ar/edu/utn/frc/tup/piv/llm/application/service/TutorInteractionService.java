@@ -223,7 +223,7 @@ public class TutorInteractionService {
       @Value("${llm.tutor.invocation-timeout-ms:8000}") long timeoutMs,
       Guards guards) {
     TutorQuotaPolicy quotaPolicyParam = guards.quota();
-    economy = new TutorEconomicGate(guards, bookkeeping, modelsParam::hasPersonalTutor);
+    economy = new TutorEconomicGate(guards, bookkeeping, modelsParam::hasPersonalKey);
     this.models = modelsParam;
     this.metrics = metricsParam != null ? metricsParam : new TutorMetrics();
     this.intentGate = new TutorIntentGate(guards.classifier(), this.metrics);
