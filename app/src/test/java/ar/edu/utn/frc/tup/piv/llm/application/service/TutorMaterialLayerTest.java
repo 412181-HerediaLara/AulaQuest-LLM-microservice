@@ -22,6 +22,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.ProviderCo
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCostLedgerPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.DecisionQuestion;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.TutorIntent;
@@ -306,7 +307,8 @@ class TutorMaterialLayerTest {
   @Test
   void aMessageCutByTheIntentLayerDoesNotReachTheTutorModelEvenWithMaterial() {
     when(rag.contextFor(any(), anyString())).thenReturn(supported(MATERIAL));
-    when(models.invoke(eq(ModelFunction.MODERATOR), anyString(), anyString(), any()))
+    when(models.invokeDecision(
+            eq(ModelFunction.MODERATOR), anyString(), anyString(), any(), any(DecisionQuestion.class)))
         .thenReturn(
             new ModelInvocationResult(
                 "{\"intent\":\"" + TutorIntent.OFF_TOPIC.wire() + "\"}", "groq", "clasificador"));

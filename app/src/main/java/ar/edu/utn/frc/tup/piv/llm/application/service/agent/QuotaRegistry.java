@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.agent;
 
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.ParameterCache;
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.ParameterCatalog;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -37,6 +39,8 @@ public class QuotaRegistry {
   private final Clock clock;
   /** Último día UTC en que se resetearon los contadores. */
   private volatile LocalDate lastResetDate;
+  /** Valores publicados por Backoffice; mandan sobre el configurado. */
+  private final ParameterCache parameters;
 
   /** Registra las funciones conocidas con el reloj del sistema en UTC. */
   public QuotaRegistry() {
@@ -49,15 +53,25 @@ public class QuotaRegistry {
     this(clockParam, DEFAULT_TUTOR_DAILY_LIMIT);
   }
 
-  /** Registra funciones conocidas con cuota diaria configurable.
+  /** Cuota configurable, sin valores publicados por Backoffice.
    * @param clockParam reloj para día UTC y Retry-After
    * @param tutorDailyQuota cuota diaria configurable del tutor */
+  public QuotaRegistry(Clock clockParam, int tutorDailyQuota) {
+    this(clockParam, tutorDailyQuota, new ParameterCache());
+  }
+
+  /** Registra funciones conocidas con cuota diaria configurable.
+   * @param clockParam reloj para día UTC y Retry-After
+   * @param tutorDailyQuota cuota diaria configurable del tutor
+   * @param parametersParam valores publicados por Backoffice */
   @Autowired
   public QuotaRegistry(
       Clock clockParam,
       @org.springframework.beans.factory.annotation.Value(
-          "${llm.tutor.daily-quota:60}") int tutorDailyQuota) {
+          "${llm.tutor.daily-quota:60}") int tutorDailyQuota,
+      ParameterCache parametersParam) {
     this.clock = clockParam;
+    this.parameters = parametersParam;
     this.lastResetDate = LocalDate.now(clockParam.withZone(ZoneOffset.UTC));
     registerFunction(FUNCTION_AGENT, DEFAULT_AGENT_DAILY_LIMIT);
     registerFunction(FUNCTION_TUTOR, tutorDailyQuota);
@@ -154,7 +168,11 @@ public class QuotaRegistry {
     if (overrides != null && overrides.containsKey(studentId)) {
       return overrides.get(studentId);
     }
-    return defaultLimits.getOrDefault(function, FALLBACK_DAILY_LIMIT);
+    int configured = defaultLimits.getOrDefault(function, FALLBACK_DAILY_LIMIT);
+    return FUNCTION_TUTOR.equals(function)
+        ? parameters.published(ParameterCatalog.CHAT_DAILY_QUERIES_PER_STUDENT)
+            .orElse(configured)
+        : configured;
   }
 
   private String buildKey(String function, String studentId) {

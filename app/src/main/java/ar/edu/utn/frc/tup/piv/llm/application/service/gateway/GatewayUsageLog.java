@@ -311,10 +311,10 @@ public class GatewayUsageLog {
    * @param metrics métricas observadas */
   public record CallOutcome(CallIdentity identity, CallMetrics metrics) { }
 
-  /** Registra una llamada sin atribución a dominio, curso ni usuario.
+  /** Registra una llamada usando el alcance explícito del productor, si existe.
    * @param call resultado de la llamada */
   public void record(CallOutcome call) {
-    record(call, AiCallAttribution.NONE);
+    record(call, AiCallScope.current());
   }
 
   /** Registra una llamada, la persiste y publica métricas si hay Micrometer.
@@ -353,6 +353,9 @@ public class GatewayUsageLog {
     persist(call, attribution, exactCost);
     if (meters != null) {
       String fn = call.identity().function().name().toLowerCase(java.util.Locale.ROOT);
+      if (attribution.domain() == ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain.UNATTRIBUTED) {
+        meters.counter("llm.gateway.unattributed", TAG_FUNCTION, fn).increment();
+      }
       String prov = providerOrUnknown(call);
       String mdl = modelOrUnknown(call);
       meters

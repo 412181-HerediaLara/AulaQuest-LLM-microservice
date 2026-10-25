@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.CalibrationInferencePolicy;
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.Par14Thresholds;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
@@ -83,6 +84,8 @@ public class RealCalibrationExecutor {
   private final CalibratedEvaluatorPromotion promotion;
   /** Guarda de disponibilidad de IA por cohorte (#prob-curso-sin-ia-sin-llm). */
   private final CourseAiGuard guard;
+  /** Umbrales de PAR-14 con los que se decide si la corrida aprueba. */
+  private final Par14Thresholds limits;
 
   @Autowired
   RealCalibrationExecutor(
@@ -100,6 +103,7 @@ public class RealCalibrationExecutor {
     this.publisher = Objects.requireNonNull(publisherParam, "publisher es obligatorio");
     CalibrationExecutorDependencies dependencies =
         Objects.requireNonNull(dependenciesParam, "dependencies es obligatorio");
+    this.limits = Objects.requireNonNull(dependencies.limits(), "limits es obligatorio");
     this.json = Objects.requireNonNull(dependencies.json(), "json es obligatorio");
     this.policy = Objects.requireNonNull(dependencies.policy(), "policy es obligatorio");
     this.quota = new CalibrationQuotaReservation(
@@ -281,7 +285,8 @@ public class RealCalibrationExecutor {
       all.add(new CalibrationMetrics.CaseScores(item.humanScores(), model));
       runs.progress(runId, ++completed * PROGRESS_SCALE / total);
     }
-    var metrics = CalibrationMetrics.assess(all, execution.scoring().weights());
+    var thresholds = limits.forRun();
+    var metrics = CalibrationMetrics.assess(all, execution.scoring().weights(), thresholds);
     runs.recordInference(runId, json.writeValueAsString(settings.auditView()), fingerprint);
     publisher.completeAndPublish(runId, execution.courseId(), metrics,
         CalibrationDeviations.maxPerDimension(all));
@@ -289,6 +294,7 @@ public class RealCalibrationExecutor {
         runId,
         execution.run().deployment().modelId(),
         metrics,
+        thresholds,
         all.stream().map(item -> named(item.humanScores())).toList(),
         all.stream().map(item -> named(item.modelScores())).toList());
     runs.refreshStability(runId);
@@ -357,7 +363,9 @@ public class RealCalibrationExecutor {
       allModel.add(dynamicScores);
       runs.progress(runId, ++completed * PROGRESS_SCALE / total);
     }
-    var metrics = CalibrationMetrics.assessDynamic(allHuman, allModel, execution.scoring().dynamicWeights());
+    var thresholds = limits.forRun();
+    var metrics = CalibrationMetrics.assessDynamic(
+        allHuman, allModel, execution.scoring().dynamicWeights(), thresholds);
     runs.recordInference(runId, json.writeValueAsString(settings.auditView()), fingerprint);
     boolean outdated = skillsChanged(runId, execution);
     if (outdated) {
@@ -369,7 +377,8 @@ public class RealCalibrationExecutor {
       publisher.completeAndPublish(runId, execution.courseId(), metrics,
           CalibrationDeviations.maxPerDimension(allHuman, allModel));
     }
-    recordVerdict(runId, execution.run().deployment().modelId(), metrics, allHuman, allModel);
+    recordVerdict(runId, execution.run().deployment().modelId(), metrics,
+        thresholds, allHuman, allModel);
     runs.refreshStability(runId);
     return new CalibrationResult(
         metrics.passed() && !outdated, total, tokens, CalibrationQuotaReservation.costOf(total));
@@ -392,6 +401,7 @@ public class RealCalibrationExecutor {
       UUID runId,
       String modelId,
       CalibrationMetrics.Result metrics,
+      CalibrationMetrics.Thresholds thresholds,
       List<Map<String, Integer>> human,
       List<Map<String, Integer>> model) {
     String detail =
@@ -399,7 +409,8 @@ public class RealCalibrationExecutor {
             modelId,
             metrics.maeFinal(),
             metrics.maxIndividualError(),
-            CalibrationVerdict.worst(human, model));
+            CalibrationVerdict.worst(human, model),
+            thresholds);
     if (detail != null) {
       runs.recordVerdict(runId, CalibrationVerdict.CODE, detail);
     }

@@ -62,27 +62,42 @@ final class CalibrationVerdict {
    * @param worst dónde ocurrió el mayor error, si se conoce
    * @return el mensaje para el usuario, o {@code null} si la corrida cumple PAR-14 */
   static String explain(String modelId, BigDecimal mae, int maxError, Worst worst) {
-    boolean maeMet = mae.compareTo(CalibrationMetrics.MAX_MAE) <= 0;
-    boolean individualMet = maxError <= CalibrationMetrics.MAX_INDIVIDUAL_ERROR;
+    return explain(modelId, mae, maxError, worst, CalibrationMetrics.Thresholds.DEFAULT);
+  }
+
+  /** @param modelId modelo evaluado
+   * @param mae error medio ponderado de la corrida
+   * @param maxError mayor error individual de la corrida
+   * @param worst dónde ocurrió el mayor error, si se conoce
+   * @param limits umbrales con los que se decidió la corrida
+   * @return el mensaje para el usuario, o {@code null} si la corrida cumple PAR-14 */
+  static String explain(String modelId, BigDecimal mae, int maxError, Worst worst,
+      CalibrationMetrics.Thresholds limits) {
+    boolean maeMet = mae.compareTo(limits.average()) <= 0;
+    boolean individualMet = maxError <= limits.dimension();
     if (maeMet && individualMet) {
       return null;
     }
     String average = "en promedio se desvió " + decimal(mae) + " puntos del criterio docente";
-    String maeLimit = "(máximo " + CalibrationMetrics.MAX_MAE.intValue() + ")";
+    String maeLimit = "(máximo " + plain(limits.average()) + ")";
     String individual =
-        "se alejó " + maxError + " puntos (máximo " + CalibrationMetrics.MAX_INDIVIDUAL_ERROR + ")";
+        "se alejó " + maxError + " puntos (máximo " + limits.dimension() + ")";
     String reasons;
     if (maeMet) {
-      reasons = average + ", dentro del máximo de " + CalibrationMetrics.MAX_MAE.intValue()
+      reasons = average + ", dentro del máximo de " + plain(limits.average())
           + ", pero" + where(worst, maxError) + individual;
     } else if (individualMet) {
       reasons = average + " " + maeLimit + ", aunque ningún caso se alejó más de "
-          + CalibrationMetrics.MAX_INDIVIDUAL_ERROR;
+          + limits.dimension();
     } else {
       reasons = average + " " + maeLimit + " y" + where(worst, maxError) + individual;
     }
     String detail = model(modelId) + " no alcanzó la precisión requerida: " + reasons + "." + ADVICE;
     return detail.length() <= MAX_DETAIL_LENGTH ? detail : detail.substring(0, MAX_DETAIL_LENGTH);
+  }
+
+  private static String plain(BigDecimal value) {
+    return value.stripTrailingZeros().toPlainString();
   }
 
   private static String where(Worst worst, int maxError) {

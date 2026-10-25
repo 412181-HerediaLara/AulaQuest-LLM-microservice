@@ -1,12 +1,12 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.26.0
+  version: 4.27.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
 
-    ## Cambios de la 4.26.0 (no aditivo: retiro de gobierno de calibración)
+    ## Cambios de la 4.27.0 (no aditivo: retiro de gobierno de calibración)
 
     Se retiran las tres operaciones administrativas de gobierno de calibración: `GET /admin/audit-events`,
     `GET`/`PUT /admin/calibration-verification-policy` y `PUT /admin/calibration-limits`. También se retiran
@@ -18,6 +18,18 @@ info:
     La tabla `llm.verification_policies` queda inerte; no se dropea en esta versión.
     Se corrige además `CalibrationLimits` para declarar el objeto anidado `limits` que el endpoint de
     curso ya devolvía; el esquema anterior lo aplanaba y la omisión quedaba tapada por `CalibrationLimitsUpdate`.
+
+    ## Cambios de la 4.26.0 (aditivo)
+
+    Nuevo tipo de modelo `decision` para Jev (`typesafe/jev-1.13`, modelo de decisiones tipadas de TypeSafe servido por OpenRouter en `POST /api/alpha/decisions`; no responde chat). El enum `kind` de `ProviderCredentialModel`, `DiscoveredProviderModel`, `ProviderModelRegistration`, `CourseModelDeployment` y `CourseAiSetupInput` suma `decision`. "Probar conexión" de una key de OpenRouter (global, del curso o de "Mis keys") ofrece Jev con `kind: decision` y sin `recommended_for`, lo publique o no OpenRouter en `/models`; registrarlo sin `kind` lo infiere del nombre, y pedir `decision` para otro modelo, o `chat`/`moderation` para Jev, responde 400 `validation_error` con `field: model_id`. Ocupa uno de los 3 modelos por proveedor.
+
+    Jev se asigna solo al clasificador del tutor (`moderator`: global, por curso y con la key personal del docente) y a la moderación social del chat (`social_moderation`, principal o respaldo, como un clasificador distinto del safeguard y de omni). En cualquier otra función, global o del curso, y en cualquier otro uso de la key personal, responde 422 `LLM_DEPLOYMENT_KIND_MISMATCH`. Con Jev asignado, el clasificador del tutor decide entre las mismas cinco categorías y guarda `prompt_version` `intent-jev-v1`; si Jev falla, el mensaje sigue al tutor como hasta ahora. Sin asignarlo, nada cambia.
+
+    `POST /admin/provider-credentials/{credentialId}/test-model` con Jev responde 422 `LLM_DEPLOYMENT_KIND_MISMATCH` sin llamar al proveedor (manda un chat). `POST /courses/{courseId}/personal-keys/{function}/probe` con Jev manda una decisión de prueba en vez de un chat. Sin campos nuevos, sin migración.
+
+    ## Cambios de la 4.25.1 (solo texto)
+
+    `threshold` de `CalibrationMetricsResponse` documenta qué es: el límite de PAR-14 vigente para el error de una dimensión. No se persiste por corrida, así que se muestra el que rige al consultar; una corrida anterior a un cambio de PAR-14 puede traer un límite distinto del que la decidió. Sin cambios de esquema ni de comportamiento.
 
     ## Cambios de la 4.25.0 (aditivo)
 
@@ -1117,7 +1129,7 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [generator, tutor, moderator, authoring, practical_grader, open_answer_grader, agent, evaluator]}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyActivationInput'}}}}
-      responses: {'200': {description: The activation as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyActivation'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {description: 'Another function, a model that does not exist, is not of one of my keys, is not enabled, is not a chat model or is not a recommended one (LLM_DEPLOYMENT_KIND_MISMATCH with params.recommended)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '503': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: The activation as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyActivation'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {description: 'Another function, a model that does not exist, is not of one of my keys, is not enabled, is not a chat model or is not a recommended one (LLM_DEPLOYMENT_KIND_MISMATCH with params.recommended), or a decision model (Jev) for a function other than moderator (LLM_DEPLOYMENT_KIND_MISMATCH)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '503': {$ref: '#/components/responses/Problem'}}
     delete:
       summary: 'Stop using a personal key: my generator, or the course tutor whoever activated it'
       description: 'Human teacher only. generator: removes the caller''s activation. tutor: any teacher with write permission in the course can remove it and the tutor goes back to the platform key.'
@@ -1128,7 +1140,7 @@ paths:
   /courses/{courseId}/personal-keys/{function}/probe:
     post:
       summary: 'Probar: a real inference with my personal key, which reopens it if it was suspended'
-      description: 'Only the teacher who activated the key, with write permission in the course for the shared functions. Sends a fixed message with the activated model. If it answers, the suspension (balance exhausted or repeated failures) is lifted, the failure count restarts and the reopening is audited. If the provider fails, its error is returned and the key stays as it was.'
+      description: 'Only the teacher who activated the key, with write permission in the course for the shared functions. Sends a fixed message with the activated model (with a decision model such as Jev, a fixed test decision). If it answers, the suspension (balance exhausted or repeated failures) is lifted, the failure count restarts and the reopening is audited. If the provider fails, its error is returned and the key stays as it was.'
       operationId: probeCoursePersonalKey
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [generator, tutor, moderator, authoring, practical_grader, open_answer_grader, agent, evaluator]}}]
@@ -1635,7 +1647,7 @@ paths:
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ModelSelection'}}}}
-      responses: {'200': {description: Resultado de prueba del modelo, content: {application/json: {schema: {$ref: '#/components/schemas/ChatResponse'}}}}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Resultado de prueba del modelo, content: {application/json: {schema: {$ref: '#/components/schemas/ChatResponse'}}}}, '403': {$ref: '#/components/responses/Problem'}, '422': {description: 'The model does not answer chat (a decision model such as Jev): LLM_DEPLOYMENT_KIND_MISMATCH; nothing is sent to the provider', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '503': {$ref: '#/components/responses/Problem'}}
   /admin/provider-credentials/{credentialId}/deployments:
     post:
       summary: Create an evaluator model candidate from a credential
@@ -1756,7 +1768,7 @@ paths:
       responses: {'200': {description: Candidate chain, content: {application/json: {schema: {$ref: '#/components/schemas/ModelCandidateChain'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
     put:
       summary: Replace the ordered TUTOR or SOCIAL_MODERATION deployment candidate chain
-      description: '`function` is `tutor` or `social_moderation`. `social_moderation` takes at most one backup and only moderation classifiers (the Groq safeguard and OpenAI omni-moderation), principal and backup of different kinds; otherwise 422. It is global: courses cannot override it.'
+      description: '`function` is `tutor` or `social_moderation`. `social_moderation` takes at most one backup and only moderation classifiers (the Groq safeguard, OpenAI omni-moderation and Jev on OpenRouter, `kind: decision`), principal and backup of different kinds; otherwise 422. `moderator` also takes Jev; the other functions answer 422 LLM_DEPLOYMENT_KIND_MISMATCH with it. It is global: courses cannot override it.'
       operationId: putTutorModelCandidates
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: function, in: path, required: true, schema: {type: string}}, {$ref: '#/components/parameters/ModelAssignmentIdempotencyKey'}]
@@ -3827,10 +3839,11 @@ paths:
       tags: [AI consumption]
       summary: Consumption and money per professor or per student (ADMIN only)
       description: |-
-        Una fila por usuario y curso, de mayor a menor consumo. El rol se deduce por curso: con dinero asignado es
-        alumno; con llamadas del generador, profesor; con llamadas del tutor, agente, evaluador, desafío personalizado o
-        corrector de abiertas, alumno. Un usuario con solo llamadas de RAG, moderación, plataforma o sin atribuir no
-        aparece en ninguna pestaña. Los profesores traen asignado y restante en 0.0000. Cada consulta queda auditada
+        Una fila por usuario y curso, de mayor a menor consumo. El rol proviene de la membresía real informada por
+        Cursos a través del Gateway; no se infiere por dominio de consumo ni por dinero asignado. Solo se muestran
+        membresías con rol de alumno o docente reconocido. El filtro de rol se aplica antes del conteo y la paginación.
+        Si Cursos no está disponible se devuelve 503, nunca una página vacía que simule éxito.
+        Los profesores traen asignado y restante en 0.0000. Cada consulta queda auditada
         (quién, cuándo y con qué filtros, nunca el resultado) y, si no se puede auditar, no se devuelven datos. Nunca
         devuelve nombres, contenido ni el dominio de cada llamada.
       operationId: listAiConsumptionUsers
@@ -7190,7 +7203,7 @@ components:
     ProviderCredentialModel:
       type: object
       required: [id, model_id, kind]
-      properties: {id: {type: string, format: uuid}, model_id: {type: string}, kind: {type: string, enum: [chat, embedding, moderation]}}
+      properties: {id: {type: string, format: uuid}, model_id: {type: string}, kind: {type: string, enum: [chat, embedding, moderation, decision]}}
     ProviderCredentialUsage:
       type: object
       required: [function, role, deployment_id, model_id]
@@ -7228,7 +7241,7 @@ components:
       properties:
         model_id: {type: string}
         display_name: {type: string}
-        kind: {type: string, enum: [chat, embedding, moderation]}
+        kind: {type: string, enum: [chat, embedding, moderation, decision]}
         recommended_for:
           type: array
           description: Funciones para las que es el modelo recomendado. Se omite si no lo es para ninguna.
@@ -7238,7 +7251,7 @@ components:
       required: [model_id]
       properties:
         model_id: {type: string, minLength: 1}
-        kind: {type: string, enum: [chat, embedding, moderation], description: 'Optional; inferred from the name when absent (contains "embed": embedding; a moderation classifier: moderation). moderation for a model that is not a classifier answers 400 validation_error'}
+        kind: {type: string, enum: [chat, embedding, moderation, decision], description: 'Optional; inferred from the name when absent (contains "embed": embedding; a moderation classifier: moderation; typesafe/jev-*: decision). moderation for a model that is not a classifier, decision for a model that is not Jev, or chat/moderation for Jev answers 400 validation_error'}
     ProviderProblem:
       type: object
       description: 'RFC 7807 of the providers screen (ADR-027). The text in detail is for the user.'
@@ -7288,7 +7301,7 @@ components:
         model_id: {type: string}
         model_version: {type: string, nullable: true}
         state: {type: string, enum: [ENABLED, DISABLED]}
-        kind: {type: string, enum: [chat, embedding, moderation], description: 'Embeddings only offers embedding models; the other functions, chat models'}
+        kind: {type: string, enum: [chat, embedding, moderation, decision], description: 'Embeddings only offers embedding models; moderator, chat or decision models; the other functions, chat models'}
         credential_id: {type: string, format: uuid}
         credential_name: {type: string}
         credential_scope: {type: string, enum: [GLOBAL, COURSE, USER], description: 'GLOBAL: platform key (admin). COURSE: legacy course key. USER: one of my keys'}
@@ -7306,7 +7319,7 @@ components:
         credential_id: {type: string, format: uuid, nullable: true}
         new_credential: {allOf: [{$ref: '#/components/schemas/ProviderCredentialInput'}], nullable: true}
         model_id: {type: string, minLength: 1}
-        kind: {type: string, enum: [chat, embedding, moderation], nullable: true, description: 'Inferred from the model name when absent'}
+        kind: {type: string, enum: [chat, embedding, moderation, decision], nullable: true, description: 'Inferred from the model name when absent'}
         functions: {type: array, minItems: 1, items: {type: string, enum: [tutor, moderator, evaluator, embedding, practical_grader, authoring]}}
     CourseAiSetupResult:
       type: object
@@ -8728,7 +8741,7 @@ components:
     CalibrationLimits:
       type: object
       required: [policy_id, effective_from, limits]
-      description: 'La respuesta real anida los umbrales en `limits`; se corrige el esquema en 4.26.0.'
+      description: 'La respuesta real anida los umbrales en `limits`; se corrige el esquema en 4.27.0.'
       properties:
         policy_id: {type: string, format: uuid}
         course_id: {type: string, format: uuid, nullable: true}
@@ -9064,7 +9077,7 @@ components:
               human_score: {type: number}
               model_score: {type: number}
               absolute_error: {type: number}
-              threshold: {type: number}
+              threshold: {type: number, description: "Límite de PAR-14 vigente para el error de una dimensión. No se guarda por corrida: se muestra el que rige al consultar, así que una corrida anterior a un cambio de PAR-14 puede traer un límite distinto del que la decidió."}
     TriggerCalibrationVerificationRequest:
       type: object
       required: [reason]

@@ -41,6 +41,9 @@ public class RagQueryGuardrail {
 
   /** Detecta jailbreak/prompt injection; delegado, sin duplicar keywords. */
   private final InputGuard inputGuard;
+  /** Generación de caché por cohorte; un retiro invalida también las
+   * respuestas en vuelo de esa cohorte y no las de las demás. */
+  private final Map<UUID, Long> cacheGenerations = new ConcurrentHashMap<>();
 
   /** Palabras consideradas profanidad, en español e inglés, ya en minúscula. */
   private static final List<String> PROFANITIES =
@@ -116,6 +119,14 @@ public class RagQueryGuardrail {
   /** Detecta un mismo carácter repetido 6 o más veces seguidas (spam/sin
    * sentido). */
   private static final Pattern REPETITIVE_CHARS_PATTERN = Pattern.compile("(.)\\1{5,}");
+
+
+  /** @param courseCohortId cohorte consultada
+   * @return generación para separar respuestas anteriores a una invalidación */
+  public long cacheGeneration(UUID courseCohortId) {
+    return cacheGenerations.getOrDefault(courseCohortId, 0L);
+  }
+
 
   /** Crea los guardarraíles con caché, cooldown y detector predeterminados. */
   public RagQueryGuardrail() {
@@ -248,13 +259,14 @@ public class RagQueryGuardrail {
 
   /** Invalida la caché de consultas de una cohorte (Tarea #4664). Es refuerzo,
    * no garantía: la clave del chat incluye las fuentes autorizadas, así que el
-   * cambio de versión ya evita el hit obsoleto. Se invoca dentro de la
-   * transacción, antes del commit.
+   * cambio de versión ya evita el hit obsoleto. Se invoca una vez confirmada la
+   * transacción.
    * @param courseCohortId cohorte a purgar; {@code null} no hace nada */
   public void invalidateCohort(UUID courseCohortId) {
     if (courseCohortId == null) {
       return;
     }
+    cacheGenerations.merge(courseCohortId, 1L, Long::sum);
     String prefix = courseCohortId + "|";
     synchronized (queryCache) {
       queryCache.keySet().removeIf(key -> key.startsWith(prefix));

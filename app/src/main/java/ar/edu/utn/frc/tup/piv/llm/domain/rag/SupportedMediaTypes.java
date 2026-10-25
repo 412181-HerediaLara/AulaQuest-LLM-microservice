@@ -4,7 +4,7 @@ import java.util.Locale;
 import java.util.Set;
 
 /** Tipos MIME que admite el contrato de ingesta de material con Tema 02
- * (v1.3.0, enum de {@code media_type}). Es la única lista: la usan el
+ * (v1.7.0, enum de {@code media_type}). Es la única lista: la usan el
  * consumidor, el validador, el worker y el extractor, para que no diverjan.
  * Pura y sin Spring. Las comparaciones no distinguen mayúsculas. */
 public final class SupportedMediaTypes {
@@ -41,6 +41,9 @@ public final class SupportedMediaTypes {
   /** Markdown: texto sin firma binaria, con estructura de encabezados. */
   public static final String MARKDOWN = "text/markdown";
 
+  /** HTML: texto sin firma binaria, con secciones por encabezados. */
+  public static final String HTML = "text/html";
+
   /** PNG. */
   public static final String PNG = "image/png";
 
@@ -54,14 +57,14 @@ public final class SupportedMediaTypes {
   public static final Set<String> OFFICE = Set.of(DOC, DOCX, XLS, XLSX, PPT, PPTX);
 
   /** Texto sin firma binaria: su integridad la da el SHA-256 declarado. */
-  public static final Set<String> TEXT = Set.of(CSV, TXT, MARKDOWN);
+  public static final Set<String> TEXT = Set.of(CSV, TXT, MARKDOWN, HTML);
 
   /** Imágenes: se indexan por OCR. */
   public static final Set<String> IMAGES = Set.of(PNG, JPEG, WEBP);
 
-  /** Los tipos admitidos: los 12 del contrato más el Markdown editable. */
+  /** Los tipos admitidos: los 14 del contrato v1.7.0 (Markdown y HTML incluidos). */
   public static final Set<String> ALL =
-      Set.of(PDF, DOC, DOCX, XLS, XLSX, PPT, PPTX, CSV, TXT, MARKDOWN, PNG, JPEG, WEBP);
+      Set.of(PDF, DOC, DOCX, XLS, XLSX, PPT, PPTX, CSV, TXT, MARKDOWN, HTML, PNG, JPEG, WEBP);
 
   private SupportedMediaTypes() {
   }
@@ -95,7 +98,7 @@ public final class SupportedMediaTypes {
   }
 
   /** @param mediaType tipo declarado
-   * @return {@code true} si es CSV o texto plano */
+   * @return {@code true} si es CSV, texto plano, Markdown o HTML */
   public static boolean isText(String mediaType) {
     return mediaType != null && TEXT.contains(canonical(mediaType));
   }
@@ -110,5 +113,11 @@ public final class SupportedMediaTypes {
    * @return {@code true} si es Markdown editable */
   public static boolean isMarkdown(String mediaType) {
     return MARKDOWN.equals(canonical(mediaType));
+  }
+
+  /** @param mediaType tipo declarado
+   * @return {@code true} si es un archivo HTML */
+  public static boolean isHtml(String mediaType) {
+    return HTML.equals(canonical(mediaType));
   }
 }

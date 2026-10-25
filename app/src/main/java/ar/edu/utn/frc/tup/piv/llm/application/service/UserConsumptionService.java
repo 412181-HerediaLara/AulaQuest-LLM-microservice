@@ -5,6 +5,9 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CoursePool;
 import ar.edu.utn.frc.tup.piv.llm.application.model.UserConsumptionPage;
+import ar.edu.utn.frc.tup.piv.llm.application.model.UserConsumption;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseRosterPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionRole;
 import ar.edu.utn.frc.tup.piv.llm.application.model.UserConsumptionResult;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiConsumptionQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseBudgetPort;
@@ -14,6 +17,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.math.BigDecimal;
 import java.util.LinkedHashMap;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
@@ -34,6 +40,8 @@ public class UserConsumptionService {
   private final UserConsumptionAuditPort auditLog;
   /** Arma el detalle JSON de la auditoria. */
   private final ObjectMapper mapper;
+  /** Rol real de cada participante de una cohorte, propiedad de Cursos. */
+  private final CourseRosterPort roster;
   /** Si la vista esta publicada; apagada hasta firmar la privacidad. */
   private final boolean enabled;
 
@@ -41,17 +49,20 @@ public class UserConsumptionService {
    * @param budgetsParam bolsa de cada curso
    * @param auditParam bitacora de auditoria
    * @param mapperParam serializador JSON
+   * @param rosterParam roles reales de cada cohorte, de Cursos
    * @param enabledParam si la vista por usuario esta publicada */
   public UserConsumptionService(
       AiConsumptionQueryPort queriesParam,
       CourseBudgetPort budgetsParam,
       UserConsumptionAuditPort auditParam,
       ObjectMapper mapperParam,
+      CourseRosterPort rosterParam,
       @Value("${llm.consumption.user-view-enabled:false}") boolean enabledParam) {
     this.queries = queriesParam;
     this.budgets = budgetsParam;
     this.auditLog = auditParam;
     this.mapper = mapperParam;
+    this.roster = rosterParam;
     this.enabled = enabledParam;
   }
 
@@ -69,7 +80,16 @@ public class UserConsumptionService {
           "La vista de consumo por usuario no esta habilitada");
     }
     audit(query, actor);
-    UserConsumptionPage page = queries.users(query);
+    // Una lectura del roster por cohorte, no una consulta por usuario: el rol
+    // se resuelve antes de contar y paginar porque define la pestaña.
+    Map<UUID, Map<UUID, String>> rosters = new HashMap<>();
+    List<UserConsumption> matching = queries.userCandidates(query).stream()
+        .filter(item -> query.role() == roleOf(rosters
+            .computeIfAbsent(item.courseCohortId(), course -> roster.rolesOf(course, actor))
+            .get(item.userId())))
+        .toList();
+    List<UserConsumption> items = matching.stream().skip(query.offset()).limit(query.size()).toList();
+    UserConsumptionPage page = new UserConsumptionPage(items, matching.size());
     Map<UUID, CoursePool> pools = new LinkedHashMap<>();
     page.items().forEach(item -> pools.put(item.courseCohortId(), EMPTY_POOL));
     if (!pools.isEmpty()) {
@@ -77,6 +97,19 @@ public class UserConsumptionService {
       pools.replaceAll((course, empty) -> found.getOrDefault(course, empty));
     }
     return new UserConsumptionResult(page, pools);
+  }
+
+  private static ConsumptionRole roleOf(String role) {
+    if (role == null) {
+      // Fuera del roster (ex-miembro o cohorte inactiva): queda sin pestaña.
+      return null;
+    }
+    // Identidad, no permiso de acceso: el estado de la membresía no la filtra.
+    return switch (role.trim().toUpperCase(Locale.ROOT)) {
+      case "STUDENT", "ALUMNO" -> ConsumptionRole.STUDENT;
+      case "TEACHER", "DOCENTE", "PROFESSOR", "GESTOR", "PROFESSOR_READ_ONLY" -> ConsumptionRole.PROFESSOR;
+      default -> null;
+    };
   }
 
   private void audit(UserQuery query, CallerIdentity actor) {

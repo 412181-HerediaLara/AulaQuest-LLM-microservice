@@ -19,6 +19,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.TutorRagContextPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TutorRagContextPort.RagContext;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaRegistry;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.DecisionQuestion;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
@@ -455,7 +456,8 @@ class TutorPrivateReferenceTest {
   }
 
   private void classifierSays(String intent) {
-    when(models.invoke(eq(ModelFunction.MODERATOR), anyString(), anyString(), any()))
+    when(models.invokeDecision(
+            eq(ModelFunction.MODERATOR), anyString(), anyString(), any(), any(DecisionQuestion.class)))
         .thenReturn(new ModelInvocationResult("{\"intent\":\"" + intent + "\"}", "fake", "small"));
   }
 

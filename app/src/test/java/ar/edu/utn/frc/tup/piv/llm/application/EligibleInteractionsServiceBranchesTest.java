@@ -1,17 +1,17 @@
 package ar.edu.utn.frc.tup.piv.llm.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EligibleInteractionsService;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class EligibleInteractionsServiceBranchesTest {
-  private final EligibleInteractionsService service =
-      new EligibleInteractionsService(new ObjectMapper());
-  private static final UUID INT_1 = UUID.fromString("e1111111-1111-1111-1111-111111111111");
-  private static final UUID INT_2 = UUID.fromString("e2222222-2222-2222-2222-222222222222");
+  private final EligibleInteractionsService service = new EligibleInteractionsService(false);
+  private static final UUID SAMPLE_ONE = UUID.fromString("e1111111-1111-1111-1111-111111111111");
+  private static final UUID SAMPLE_TWO = UUID.fromString("e2222222-2222-2222-2222-222222222222");
 
   @Test
   void unknownInteractionHasNoPreview() {
@@ -19,25 +19,27 @@ class EligibleInteractionsServiceBranchesTest {
   }
 
   @Test
-  void secondInteractionPreviewIsAnonymizedWithoutEmail() {
-    var preview = service.anonymizePreview(UUID.randomUUID(), INT_2);
-    assertThat(preview).isPresent();
-    String text = preview.get().toString();
-    assertThat(text).doesNotContain("m.rodriguez@facultad.edu.ar");
-    assertThat(text).contains("ch-tree-02");
+  void secondSampleIsNeverReturnedAsRealEvidence() {
+    assertThat(service.anonymizePreview(UUID.randomUUID(), SAMPLE_TWO)).isEmpty();
   }
 
   @Test
-  void firstInteractionPreviewHidesEmailAndPhone() {
-    String text = service.anonymizePreview(UUID.randomUUID(), INT_1).orElseThrow().toString();
-    assertThat(text).doesNotContain("l.gomez@alumno.frc.utn.edu.ar").doesNotContain("3514829102");
+  void firstSampleIsNeverReturnedAsRealEvidence() {
+    assertThat(service.anonymizePreview(UUID.randomUUID(), SAMPLE_ONE)).isEmpty();
   }
 
   @Test
-  void listReturnsBothSamplesWithStableIds() {
-    var list = service.listEligible(UUID.randomUUID());
-    assertThat(list)
-        .extracting(EligibleInteractionsService.EligibleInteractionSummary::id)
-        .containsExactly(INT_1, INT_2);
+  void differentCoursesHaveNoInventedCandidates() {
+    assertThat(service.listEligible(UUID.randomUUID())).isEmpty();
+    assertThat(service.listEligible(UUID.randomUUID())).isEmpty();
+  }
+
+  @Test
+  void enablingAnUnavailableSourceFailsExplicitlyInsteadOfServingSamples() {
+    var enabled = new EligibleInteractionsService(true);
+    assertThatThrownBy(() -> enabled.listEligible(UUID.randomUUID()))
+        .isInstanceOf(CodedException.class);
+    assertThatThrownBy(() -> enabled.anonymizePreview(UUID.randomUUID(), SAMPLE_ONE))
+        .isInstanceOf(CodedException.class);
   }
 }

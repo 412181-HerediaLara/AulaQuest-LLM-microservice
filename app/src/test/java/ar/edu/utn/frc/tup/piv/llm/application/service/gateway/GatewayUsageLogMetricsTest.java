@@ -88,4 +88,20 @@ class GatewayUsageLogMetricsTest {
                 .count())
         .isZero();
   }
+  @Test
+  void tracksUnattributedCallsWithoutRelabelingThemAsPlatform() {
+    log.record(outcome("groq", "model", 10, 1, Outcome.OK));
+    assertThat(registry.get("llm.gateway.unattributed").tag("function", "evaluator")
+        .counter().count()).isEqualTo(1);
+    var attribution = new ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution(
+        ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain.PLATFORM, null, null);
+    AiCallScope.with(attribution, () -> {
+      log.record(outcome("groq", "model", 10, 1, Outcome.OK));
+      return null;
+    });
+    assertThat(registry.get("llm.gateway.unattributed").tag("function", "evaluator")
+        .counter().count()).isEqualTo(1);
+    assertThat(AiCallScope.current()).isEqualTo(ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution.NONE);
+  }
+
 }

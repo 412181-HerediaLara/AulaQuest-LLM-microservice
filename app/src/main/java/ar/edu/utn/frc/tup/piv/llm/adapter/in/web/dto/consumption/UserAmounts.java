@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.UserConsumption;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.math.BigDecimal;
 
 /** Dinero asignado, consumido y restante de un usuario, en USD.
  * @param allocatedUsd total asignado; cero para un profesor
@@ -17,7 +18,7 @@ public record UserAmounts(
    * @return los importes en formato de cable */
   public static UserAmounts of(UserConsumption item, boolean professor) {
     return new UserAmounts(
-        ConsumptionFormat.usd(item.allocatedUsd()),
+        ConsumptionFormat.usd(professor ? BigDecimal.ZERO : item.allocatedUsd()),
         ConsumptionFormat.usd(item.consumedUsd()),
         ConsumptionFormat.usd(item.remainingUsd(professor)));
   }

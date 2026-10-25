@@ -9,6 +9,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.Par14Thresholds;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationCaseResultPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunProgressPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EffectiveRubricConfigurationPort;
@@ -38,6 +39,7 @@ import org.junit.jupiter.api.Test;
  */
 class CalibrationEvaluationRunnerTest {
   private final ObjectMapper mapper = new ObjectMapper();
+  private final Par14Thresholds limits = new Par14Thresholds();
   private final UUID runId = UUID.randomUUID();
   private final UUID rubricVersionId = UUID.randomUUID();
   private final UUID goldenSetVersionId = UUID.randomUUID();
@@ -50,6 +52,9 @@ class CalibrationEvaluationRunnerTest {
         any(EvaluatorInvocationOptions.class))).thenAnswer(invocation -> {
           org.assertj.core.api.Assertions.assertThat(
               org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+          org.assertj.core.api.Assertions.assertThat(
+              ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope.current().domain())
+              .isEqualTo(ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain.PLATFORM);
           return new ModelInvocationResult(structuredScores(71,
               invocation.<EvaluatorInvocationOptions>getArgument(4).expectedProfileHash()), "fake", "fake-evaluator-v1");
         });
@@ -80,6 +85,34 @@ class CalibrationEvaluationRunnerTest {
 
     verify(workflow).finish(runId, true);
     verify(caseResults).record(any());
+  }
+
+  @Test
+  void aStricterPar14MakesTheSameCloseRunFail() throws Exception {
+    limits.update(mapper.readTree("{\"average\":0.5,\"dimension\":0}"), 1);
+    var models = mock(ModelInvocationService.class);
+    when(models.invokeEvaluator(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any(EvaluatorInvocationOptions.class)))
+        .thenAnswer(invocation -> new ModelInvocationResult(
+            structuredScores(71, invocation.<EvaluatorInvocationOptions>getArgument(4).expectedProfileHash()), "fake", "fake-evaluator-v1"));
+    var workflow = mock(CalibrationWorkflowService.class);
+
+    runnerWith(mock(CalibrationCaseResultPort.class), models, workflow, humanScoresAllSeventy()).run(runId);
+
+    verify(workflow).finish(runId, false);
+  }
+
+  @Test
+  void aLooserPar14MakesTheSameFarRunPass() throws Exception {
+    limits.update(mapper.readTree("{\"average\":100,\"dimension\":100}"), 1);
+    var models = mock(ModelInvocationService.class);
+    when(models.invokeEvaluator(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any(EvaluatorInvocationOptions.class)))
+        .thenAnswer(invocation -> new ModelInvocationResult(
+            structuredScores(10, invocation.<EvaluatorInvocationOptions>getArgument(4).expectedProfileHash()), "fake", "fake-evaluator-v1"));
+    var workflow = mock(CalibrationWorkflowService.class);
+
+    runnerWith(mock(CalibrationCaseResultPort.class), models, workflow, humanScoresAllSeventy()).run(runId);
+
+    verify(workflow).finish(runId, true);
   }
 
   @Test
@@ -140,11 +173,42 @@ class CalibrationEvaluationRunnerTest {
             mock(ModelInvocationService.class),
             workflow,
             mapper,
-            1000);
+            1000,
+            new Par14Thresholds());
 
     runner.run(runId);
 
     verify(workflow, never()).finish(any(), org.mockito.ArgumentMatchers.anyBoolean());
+  }
+
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+  void preservesProducerScopeAndCourseWhileFillingOnlyAMissingDomain(boolean known) {
+    var current = new ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution(
+        known ? ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain.EVALUATOR
+            : ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain.UNATTRIBUTED,
+        UUID.randomUUID(), UUID.randomUUID());
+    var models = mock(ModelInvocationService.class);
+    when(models.invokeEvaluator(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(),
+        any(EvaluatorInvocationOptions.class))).thenAnswer(invocation -> {
+          var active = ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope.current();
+          org.assertj.core.api.Assertions.assertThat(active.courseCohortId()).isEqualTo(current.courseCohortId());
+          org.assertj.core.api.Assertions.assertThat(active.userId()).isEqualTo(current.userId());
+          org.assertj.core.api.Assertions.assertThat(active.domain()).isEqualTo(
+              known ? current.domain() : ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain.PLATFORM);
+          return new ModelInvocationResult(structuredScores(71,
+              invocation.<EvaluatorInvocationOptions>getArgument(4).expectedProfileHash()), "fake", "fake-evaluator-v1");
+        });
+    var runner = runnerWith(mock(CalibrationCaseResultPort.class), models,
+        mock(CalibrationWorkflowService.class), humanScoresAllSeventy());
+    ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope.with(current, () -> {
+      runner.run(runId);
+      org.assertj.core.api.Assertions.assertThat(
+          ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope.current()).isEqualTo(current);
+      return null;
+    });
+    verify(models).invokeEvaluator(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(),
+        any(EvaluatorInvocationOptions.class));
   }
 
   private CalibrationEvaluationRunner runnerWith(
@@ -186,7 +250,8 @@ class CalibrationEvaluationRunnerTest {
         models,
         workflow,
         mapper,
-        1000);
+        1000,
+        limits);
   }
 
   private String humanScoresAllSeventy() {
@@ -264,7 +329,8 @@ class CalibrationEvaluationRunnerTest {
             models,
             workflow,
             mapper,
-            1000);
+            1000,
+            new Par14Thresholds());
 
     runner.run(runId);
 

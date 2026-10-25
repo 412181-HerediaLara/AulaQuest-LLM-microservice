@@ -15,6 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaRegistry;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.DecisionQuestion;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.OutputAntiLeakGuard;
@@ -114,7 +115,8 @@ class TutorResponseSourceTest {
       value = TutorIntent.class,
       names = {"ASKS_SOLUTION", "MANIPULATION", "OFF_TOPIC", "OFFENSIVE"})
   void aMessageCutByTheIntentLayerCarriesItsIntent(TutorIntent intent) {
-    when(models.invoke(eq(ModelFunction.MODERATOR), anyString(), anyString(), any()))
+    when(models.invokeDecision(
+            eq(ModelFunction.MODERATOR), anyString(), anyString(), any(), any(DecisionQuestion.class)))
         .thenReturn(
             new ModelInvocationResult("{\"intent\":\"" + intent.wire() + "\"}", "groq", "small"));
 

@@ -484,6 +484,28 @@ class RagChatServiceBranchesTest {
   }
 
   @Test
+  void conversationalAnswerCannotPopulateTheSharedQuestionCache() {
+    UUID id = UUID.randomUUID();
+    activeDocs(doc(id, "a.pdf"));
+    var request = req(List.of(id), UUID.randomUUID());
+    var conversation = new Conversation(
+        new Conversation.Identity(request.conversacionId(), cohort, request.learnerId(), null),
+        new Conversation.Details("t", Conversation.ESTADO_ABIERTA, OffsetDateTime.now()));
+    when(conversations.findById(request.conversacionId())).thenReturn(Optional.of(conversation));
+    when(messages.findByConversationId(conversation.id()))
+        .thenReturn(List.of(Message.de(conversation.id(), Message.ROL_ALUMNO, "contexto privado")));
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
+    when(models.invokeTutorWithActor(anyString(), anyString(), any(), any(), nullable(CallerIdentity.class)))
+        .thenReturn(new ModelInvocationResult("respuesta privada", "p", "m"))
+        .thenReturn(new ModelInvocationResult("respuesta pública", "p", "m"));
+    var first = service.responder(request, UUID.randomUUID(), actor());
+    var next = service.responder(req(List.of(id), null), UUID.randomUUID(), actor());
+    assertThat(first.respuesta()).isEqualTo("respuesta privada");
+    assertThat(next.cached()).isFalse();
+    assertThat(next.respuesta()).isEqualTo("respuesta pública");
+  }
+
+  @Test
   void aCachedAnswerKeepsEachStudentInTheirOwnConversation() {
     UUID id = UUID.randomUUID();
     activeDocs(doc(id, "a.pdf"));
