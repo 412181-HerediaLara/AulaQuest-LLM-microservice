@@ -25,18 +25,26 @@ encender `llm.inference.practical.enabled` en un servidor.
   y borra el pedido al terminar la operación.
 - `PRACTICAL_GRADER` no se calibra.
 - El ADR lista los contratos afectados, su responsable y su estado de acuerdo.
+- `llm-service` no interpreta la salida; solo quita la envoltura de un único bloque markdown con JSON válido.
 
 ## Documentos corregidos
 
 - `docs/00-gobierno-y-evolucion/adr/ADR-030-alcance-del-evaluador-de-desafios-practicos.md` (nuevo).
-- `docs/00-gobierno-y-evolucion/02-decisiones-y-pendientes.md`: entrada ADR-030.
+- `docs/00-gobierno-y-evolucion/02-decisiones-y-pendientes.md`: entrada ADR-030 y aclaración en C-4 (la
+  decisión sigue vigente; no habilita un corrector propio) con remisión al ADR.
+- `docs/00-gobierno-y-evolucion/01-fuentes-de-verdad-y-convenciones.md`: aclaración del 2026-10-25 bajo §5.1 y
+  scope `llm.inference.invoke` en la fila de `practice-service` de §6, con la nota de los dos nombres de Tema 05
+  (`practice-service` como servicio, `practical-challenge-service` como identidad de plataforma).
+- `docs/registro/README.md`: índice.
 
 ## Pendiente
 
 - Conformidad escrita del profesor.
 - Confirmación por escrito del equipo del API Gateway sobre la ruta y el scope `llm.inference.invoke`.
+- Unificar el nombre de Tema 05 en la documentación (`practice-service` frente a `practical-challenge-service`).
 
 ## Evidencia
 
 Solo documentación: sin código, migraciones ni cambios de contrato. Se verificaron los enlaces relativos y
-`git diff --check`.
+`git diff --check`. Ningún test lee estos archivos; los de contrato leen `docs/contracts/*.yaml`, que este ADR
+no toca.

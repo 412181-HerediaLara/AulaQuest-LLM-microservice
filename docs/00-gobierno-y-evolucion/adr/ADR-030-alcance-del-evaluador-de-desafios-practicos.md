@@ -13,9 +13,14 @@
 
 ## Contexto
 
-El PRD calibra al evaluador del **uso de IA** en el tutor y deja afuera un corrector académico basado en LLM
-(P-01, 2026-09-06). Desafíos Prácticos (Tema 05) necesita un modelo para corregir entregas de código y pidió
-usar la infraestructura de `llm-service` en lugar de integrar un proveedor por su cuenta.
+El PRD calibra al evaluador del **uso de IA** en el tutor. La decisión original que dejaba afuera un corrector
+académico basado en LLM
+([P-01](../02-decisiones-y-pendientes.md#-p-01--corrector-de-respuestas-abiertas-fuera-de-alcance), 2026-09-06)
+quedó **superada el 2026-10-15**, cuando el corrector de preguntas abiertas teóricas de Tema 04 entró al alcance
+con su propio endpoint y el docente decidiendo la nota. Ese antecedente no autoriza un corrector genérico: fija
+el criterio de que el modelo sugiere y una persona decide. Desafíos Prácticos (Tema 05) necesita un modelo para
+corregir entregas de código y pidió usar la infraestructura de `llm-service` en lugar de integrar un proveedor
+por su cuenta.
 
 Había dos lecturas del reparto:
 
@@ -51,7 +56,8 @@ El código en `develop` implementa el segundo. Este ADR cierra la tensión a fav
      `inference_operations` solo hasta que la operación termina y ahí se borra. Se conserva la salida del
      modelo durante la retención acordada, para el reenvío idempotente.
    - **No interpreta ni repara la salida:** devuelve `output.raw_text` tal cual, aun con `schema_valid: false`
-     u `OUTPUT_TRUNCATED`.
+     u `OUTPUT_TRUNCATED`. La única excepción es quitar la envoltura de un único bloque markdown con JSON
+     válido, que se devuelve sin los delimitadores (4.17.2); nada más se repara ni se regenera.
    - **No calibra `PRACTICAL_GRADER`:** la función rige apenas se asigna. La calibración PAR-14 sigue siendo
      solo del evaluador del tutor (`EVALUATOR`).
 4. **El prompt detallado y el golden set asistido son del evaluador del tutor.** El doble prompt
@@ -61,6 +67,26 @@ El código en `develop` implementa el segundo. Este ADR cierra la tensión a fav
    loguean ni se devuelven a un alumno. El servicio solo registra identificadores, estado y consumo.
 6. **Apagado por defecto.** Todo depende de `llm.inference.practical.enabled` (apagado responde 404 y no hay
    beans). Encenderlo en un servidor es una decisión operativa, no de este ADR.
+
+## Concordancia con los documentos de gobierno
+
+Este ADR no cambia ninguna regla vigente: la acota donde los documentos anteriores hablaban de un corrector
+genérico y no de una función prestada a otro equipo.
+
+- **C-4 de [02-decisiones](../02-decisiones-y-pendientes.md#-c-4--no-existe-corrección-académica-llm-en-el-alcance-vigente)
+  y la fila “Corrección académica” de [00 §5.1](../01-fuentes-de-verdad-y-convenciones.md#51-terminología-obligatoria-de-golden-set-y-calibración)
+  siguen vigentes en su parte de fondo:** `llm-service` no decide ni publica una nota académica y no guarda
+  rúbricas de corrección. Ambas quedaron con una aclaración del 2026-10-25 que remite acá, porque lo que sí
+  existe es la inferencia por pedido que se describe en el punto 1.
+- **C-3 y el Golden Set no se tocan:** la calibración y el conjunto de referencia siguen siendo solo del
+  evaluador del uso de IA.
+- **P-01 quedó superada el 2026-10-15** (corrector de abiertas de Tema 04, en alcance). Este ADR no reabre
+  P-01; se apoya en que el criterio vigente es que el modelo sugiere y una persona decide, y acá ni siquiera
+  sugiere una nota: Practical la calcula.
+- **00 §6 se actualizó** con el scope `llm.inference.invoke` en la fila de `practice-service`. Queda anotado
+  que Tema 05 aparece con dos nombres: `practice-service` como servicio y `practical-challenge-service` como
+  identidad de plataforma en el `X-Service-Id` del contrato. Unificarlos es un pendiente abierto, fuera de
+  esta decisión.
 
 ## Contratos afectados y responsables
 

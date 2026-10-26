@@ -1233,6 +1233,13 @@ conversaciones y calibra únicamente al evaluador del uso de IA.
 
 Resuelta el 2026-09-06: no se implementa un flujo de corrección académica automática ni sugerida.
 
+> **Aclaración del 2026-10-25 ([ADR-030](adr/ADR-030-alcance-del-evaluador-de-desafios-practicos.md)).**
+> Sigue vigente: `llm-service` no produce una nota académica, ni definitiva ni sugerida, y no guarda rúbricas
+> de corrección. No impide que Desafíos Prácticos (Tema 05) pida **inferencia** para su propio evaluador con
+> `purpose: PRACTICAL_GRADER`: Practical calcula y publica la nota, y el servicio solo ejecuta el modelo. La
+> decisión vecina [P-01](#-p-01--corrector-de-respuestas-abiertas-fuera-de-alcance), de la misma fecha, quedó
+> superada el 2026-10-15 con el corrector de abiertas de Tema 04.
+
 ---
 
 ### ✅ C-5 — ¿Qué pasa si el moderador de chat se cae?
