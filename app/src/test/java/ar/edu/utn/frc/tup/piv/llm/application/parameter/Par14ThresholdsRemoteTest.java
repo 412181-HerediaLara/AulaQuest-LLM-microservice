@@ -96,6 +96,18 @@ class Par14ThresholdsRemoteTest {
     assertThat(par14.current().dimension()).isEqualTo(9);
   }
 
+  @Test
+  void anEventThatArrivesDuringTheReadingIsNotOverwrittenByIt() throws Exception {
+    when(source.read("PAR-14")).thenAnswer(call -> {
+      par14.update(json("{\"average\":3,\"dimension\":7}"), 5_000L);
+      return Optional.of(json("{\"average\":5,\"dimension\":10}"));
+    });
+
+    par14.current();
+
+    assertThat(par14.current()).isEqualTo(new Thresholds(new BigDecimal("3"), 7));
+  }
+
   /** Reloj que se mueve a mano. */
   private static final class MovableClock extends Clock {
     private Instant now = Instant.parse("2026-10-25T10:00:00Z");

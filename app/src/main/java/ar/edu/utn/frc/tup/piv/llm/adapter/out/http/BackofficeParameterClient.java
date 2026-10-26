@@ -3,11 +3,13 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.http;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseServiceTokenProvider;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ParameterSourcePort;
+import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
@@ -15,6 +17,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
@@ -91,11 +94,7 @@ public class BackofficeParameterClient implements ParameterSourcePort {
     JsonNode body;
     try {
       body = client.get().uri("/api/backoffice/parameters/{key}", key)
-          .headers(headers -> {
-            headers.set(HttpHeaders.AUTHORIZATION,
-                "Bearer " + tokenProvider.getAccessToken());
-            headers.set("X-Request-Id", UUID.randomUUID().toString());
-          })
+          .headers(this::propagateCorrelation)
           .accept(MediaType.APPLICATION_JSON)
           .retrieve().body(JsonNode.class);
     } catch (RestClientResponseException failure) {
@@ -108,5 +107,19 @@ public class BackofficeParameterClient implements ParameterSourcePort {
     }
     return body == null || !body.hasNonNull("value")
         ? Optional.empty() : Optional.of(body.get("value"));
+  }
+
+  /** Token M2M y la traza de la calibración que hace la lectura.
+   * @param headers cabeceras del pedido */
+  private void propagateCorrelation(MultiValueMap<String, String> headers) {
+    headers.set(HttpHeaders.AUTHORIZATION,
+        "Bearer " + tokenProvider.getAccessToken());
+    String requestId = MDC.get(TraceContext.REQUEST_ID_MDC_KEY);
+    headers.set("X-Request-Id", requestId != null && !requestId.isBlank()
+        ? requestId : UUID.randomUUID().toString());
+    String traceparent = MDC.get(TraceContext.TRACEPARENT_MDC_KEY);
+    if (traceparent != null && !traceparent.isBlank()) {
+      headers.set("traceparent", traceparent);
+    }
   }
 }
