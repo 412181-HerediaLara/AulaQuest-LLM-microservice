@@ -193,10 +193,13 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
     }
     var deployment = deployments.byId(config.modelDeploymentId()).orElseThrow(
         () -> new IllegalStateException("El despliegue asignado al corrector ya no existe"));
-    return run(ModelFunction.OPEN_ANSWER_GRADER, deployment, null, userPrompt, deadline);
+    return run(ModelFunction.OPEN_ANSWER_GRADER, deployment,
+        deployments.credentialOf(deployment.id()).orElse(null), userPrompt, deadline);
   }
 
-  // Con la key de un docente (credentialId) no se gasta de la bolsa del curso.
+  // credentialId es la key con la que sale la llamada (la del docente o la del
+  // modelo asignado). Si la key tiene dueño, es la de un docente y no se gasta
+  // de la bolsa del curso.
   private RubricEvaluation run(ModelFunction function, ModelDeploymentSummary deployment, UUID credentialId,
       String userPrompt, OperationDeadline deadline) {
     String modelId = deployment.modelId();

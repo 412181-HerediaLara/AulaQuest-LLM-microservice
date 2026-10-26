@@ -254,4 +254,23 @@ class GatewayQuestionModelTest {
     assertThat(result.text()).isEqualTo("{}");
     assertThat(received.get(0).deployment().id()).isEqualTo(own);
   }
+
+  @Test
+  void theSystemModelCallCarriesTheKeyOfItsDeployment() {
+    UUID credential = UUID.randomUUID();
+    var deployments = deployments(Optional.of(DEPLOYMENT));
+    when(deployments.credentialOf(DEPLOYMENT_ID)).thenReturn(Optional.of(credential));
+    var targets = new ArrayList<GatewayExecutor.Target>();
+    var executor = mock(GatewayExecutor.class);
+    when(executor.run(any())).thenAnswer(call -> {
+      targets.add(call.<GatewayExecutor.Spec<?>>getArgument(0).target());
+      throw new IllegalStateException("cortado");
+    });
+    var model = new GatewayQuestionModel(configs(enabled()), deployments, port(invocation -> null), executor,
+        Duration.ofSeconds(2));
+
+    assertThatThrownBy(() -> model.ask("s", "u")).isInstanceOf(IllegalStateException.class);
+    assertThat(targets).singleElement()
+        .extracting(GatewayExecutor.Target::credentialId).isEqualTo(credential);
+  }
 }
