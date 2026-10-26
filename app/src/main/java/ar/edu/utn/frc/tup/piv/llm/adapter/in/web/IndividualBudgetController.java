@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.budget.BudgetCreditResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.budget.CreditTopUpResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.budget.CreditCoursePoolResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.budget.CreditBulkTopUpResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.budget.EconomicBalanceResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayUserSupport;
@@ -69,6 +71,18 @@ public final class IndividualBudgetController {
     return EconomicBalanceResponse.from(course, actor.delegatedUserId(), snapshot, mode(course));
   }
 
+  /** Capacidad real de reparto en Créditos, con la autorización del GET monetario.
+   * @param courseId cohorte
+   * @return bolsa distribuible */
+  @GetMapping("/courses/{course_cohort_id}/ai-budget/credits")
+  public CreditCoursePoolResponse coursePool(@PathVariable(COHORT_ID) String courseId) {
+    UUID course = uuid(COHORT_ID, courseId);
+    CallerIdentity actor = authorization.requireHumanTeacherOrService();
+    courses.requireCourseTeacher(course, actor);
+    service.auditPoolRead(course, actor);
+    return CreditCoursePoolResponse.from(course, service.coursePool(course));
+  }
+
   /** @param courseId cohorte
    * @param studentId alumno
    * @return saldo financiero autorizado */
@@ -118,6 +132,28 @@ public final class IndividualBudgetController {
         GatewayUserSupport.callerIsAdmin()));
   }
 
+  /** Recarga incremental y atómica de los alumnos activos indicados.
+   * @param courseId cohorte
+   * @param key clave idempotente
+   * @param body destinatarios e incremento
+   * @return asientos y bolsa confirmados */
+  @PostMapping("/courses/{course_cohort_id}/ai-budget/students/bulk/top-ups/credits")
+  public CreditBulkTopUpResponse topUpBulkCredits(@PathVariable(COHORT_ID) String courseId,
+      @RequestHeader(IDEMPOTENCY_KEY) String key, @RequestBody CreditBulkTopUpBody body) {
+    UUID course = uuid(COHORT_ID, courseId);
+    CallerIdentity actor = manager(course, true);
+    List<String> raw = body == null || body.studentIds() == null ? List.of() : body.studentIds();
+    if (raw.size() > IndividualBudgetService.MAX_BULK_RECIPIENTS) {
+      throw new InvalidConsumptionParameterException("student_ids", "student_ids admite como máximo 500 entradas", null);
+    }
+    var ids = raw.stream().map(id -> uuid("student_ids", id)).toList();
+    var input = new IndividualBudgetService.TopUpInput(
+        CreditPresentationPolicy.usdForWholeCredits(body == null ? null : body.credits()),
+        body == null ? null : body.reason(), uuid(IDEMPOTENCY_KEY, key));
+    return CreditBulkTopUpResponse.from(service.topUpBulk(course, ids, input, actor,
+        GatewayUserSupport.callerIsAdmin()));
+  }
+
   /** @param courseId cohorte
    * @param studentId alumno
    * @param cursor fila anterior, opcional
@@ -150,7 +186,7 @@ public final class IndividualBudgetController {
 
   private static UUID uuid(String field, String value) {
     try {
-      return UUID.fromString(value);
+      return UUID.fromString(value == null ? "" : value);
     } catch (IllegalArgumentException invalid) {
       throw new InvalidConsumptionParameterException(field, field + " debe ser UUID", invalid);
     }
@@ -163,6 +199,12 @@ public final class IndividualBudgetController {
   /** @param credits incremento entero positivo, múltiplo de diez
    * @param reason motivo obligatorio */
   public record CreditTopUpBody(String credits, String reason) { }
+
+  /** @param studentIds destinatarios explícitos, repetidos se aplican una sola vez
+   * @param credits incremento común
+   * @param reason motivo obligatorio */
+  public record CreditBulkTopUpBody(@JsonProperty("student_ids") List<String> studentIds,
+      String credits, String reason) { }
 
   /** @param items página
    * @param nextCursor última fila si puede haber otra página */

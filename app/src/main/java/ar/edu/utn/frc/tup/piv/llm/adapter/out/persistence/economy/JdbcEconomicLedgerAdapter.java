@@ -5,10 +5,12 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.PhysicalAttemptPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCostLedgerPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.IndividualBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditLoggingPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import org.springframework.beans.factory.annotation.Autowired;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicAccount;
 import java.math.BigDecimal;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicClaim;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.LogicalOperation;
@@ -36,6 +38,8 @@ public final class JdbcEconomicLedgerAdapter
   private static final int TRANSACTION_TIMEOUT_SECONDS = 2;
   /** Transacciones propias; jamás se extienden alrededor de la red. */
   private final TransactionTemplate transactions;
+  /** Comando masivo con transacción y respuesta durable propias. */
+  private final BulkCreditTopUps bulkTopUps;
   /** Cortes históricos y fuente vigente de asignaciones. */
   private final EconomicAccounts accounts;
   /** Operaciones y fencing. */
@@ -60,14 +64,25 @@ public final class JdbcEconomicLedgerAdapter
   /** @param jdbc base propia del servicio
    * @param manager coordinador de transacciones */
   public JdbcEconomicLedgerAdapter(JdbcTemplate jdbc, PlatformTransactionManager manager) {
-    this(jdbc, manager, null);
+    this(jdbc, manager, null, null, null);
   }
 
   /** @param jdbc base propia
    * @param manager transacciones
    * @param audit auditoría obligatoria del crédito */
-  @Autowired
   public JdbcEconomicLedgerAdapter(JdbcTemplate jdbc, PlatformTransactionManager manager, AuditLoggingPort audit) {
+    this(jdbc, manager, audit, null, null);
+  }
+
+  /** Dependencias del comando masivo idempotente.
+   * @param jdbc base propia
+   * @param manager transacciones
+   * @param audit auditoría del ledger
+   * @param idempotencyParam respuesta durable
+   * @param mapperParam serialización durable */
+  @Autowired
+  public JdbcEconomicLedgerAdapter(JdbcTemplate jdbc, PlatformTransactionManager manager, AuditLoggingPort audit,
+      VerificationIdempotencyPort idempotencyParam, ObjectMapper mapperParam) {
     this.transactions = new TransactionTemplate(manager);
     this.transactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     this.transactions.setTimeout(TRANSACTION_TIMEOUT_SECONDS);
@@ -81,6 +96,7 @@ public final class JdbcEconomicLedgerAdapter
     this.settlement = new ProviderCostSettlement(jdbc, sql);
     this.costAttempts = new ProviderCostAttempts(jdbc, sql, costRequests, attempts, settlement);
     this.budgetCredits = new IndividualBudgetCredits(jdbc, sql, accounts, audit);
+    this.bulkTopUps = new BulkCreditTopUps(manager, idempotencyParam, mapperParam, accounts, sql, budgetCredits);
   }
 
   /** {@inheritDoc} */
@@ -93,6 +109,21 @@ public final class JdbcEconomicLedgerAdapter
   @Override
   public Credit topUp(TopUp command) {
     return command(() -> budgetCredits.topUp(command));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public BulkTopUpResult topUpBulk(BulkTopUp bulk) {
+    return bulkTopUps.topUp(bulk);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public CoursePoolSnapshot coursePool(UUID course) {
+    return command(() -> {
+      sql.lock(course);
+      return bulkTopUps.pool(course);
+    });
   }
 
   /** {@inheritDoc} */
