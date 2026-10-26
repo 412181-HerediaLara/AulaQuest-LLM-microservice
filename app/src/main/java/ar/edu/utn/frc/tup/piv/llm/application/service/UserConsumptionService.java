@@ -17,10 +17,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.math.BigDecimal;
 import java.util.LinkedHashMap;
-import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -40,8 +41,8 @@ public class UserConsumptionService {
   private final UserConsumptionAuditPort auditLog;
   /** Arma el detalle JSON de la auditoria. */
   private final ObjectMapper mapper;
-  /** Rol real de cada participante de una cohorte, propiedad de Cursos. */
-  private final CourseRosterPort roster;
+  /** Rol real de cada participante, por cohorte y en paralelo, de Cursos. */
+  private final CohortRosterLookup roster;
   /** Si la vista esta publicada; apagada hasta firmar la privacidad. */
   private final boolean enabled;
 
@@ -62,7 +63,7 @@ public class UserConsumptionService {
     this.budgets = budgetsParam;
     this.auditLog = auditParam;
     this.mapper = mapperParam;
-    this.roster = rosterParam;
+    this.roster = new CohortRosterLookup(rosterParam);
     this.enabled = enabledParam;
   }
 
@@ -82,11 +83,12 @@ public class UserConsumptionService {
     audit(query, actor);
     // Una lectura del roster por cohorte, no una consulta por usuario: el rol
     // se resuelve antes de contar y paginar porque define la pestaña.
-    Map<UUID, Map<UUID, String>> rosters = new HashMap<>();
-    List<UserConsumption> matching = queries.userCandidates(query).stream()
-        .filter(item -> query.role() == roleOf(rosters
-            .computeIfAbsent(item.courseCohortId(), course -> roster.rolesOf(course, actor))
-            .get(item.userId())))
+    List<UserConsumption> candidates = queries.userCandidates(query);
+    Set<UUID> courses = new LinkedHashSet<>();
+    candidates.forEach(item -> courses.add(item.courseCohortId()));
+    Map<UUID, Map<UUID, String>> rosters = roster.rolesOf(courses, actor);
+    List<UserConsumption> matching = candidates.stream()
+        .filter(item -> query.role() == roleOf(rosters.get(item.courseCohortId()).get(item.userId())))
         .toList();
     List<UserConsumption> items = matching.stream().skip(query.offset()).limit(query.size()).toList();
     UserConsumptionPage page = new UserConsumptionPage(items, matching.size());
