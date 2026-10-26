@@ -103,7 +103,9 @@ public class TutorPromptTemplate {
             UntrustedText.courseMaterial(material)));
   }
 
-  /** Tema neutro: el id del desafío es interno y no le dice nada al alumno. */
+  /** Tema neutro: el id del desafío es interno y no le dice nada al alumno.
+   * @param language código de idioma de la plataforma ("es" o "en")
+   * @return tema del desafío en ese idioma */
   private static String topic(String language) {
     return "en".equalsIgnoreCase(language)
         ? "The practical challenge the student is working on in this attempt"
