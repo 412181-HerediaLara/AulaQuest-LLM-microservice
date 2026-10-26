@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.31.0
+  version: 4.31.1
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
@@ -6934,7 +6934,7 @@ components:
     GoldenSetVersion:
       type: object
       required: [id, family_id, version, state, name]
-      properties: {id: {type: string, format: uuid}, family_id: {type: string, format: uuid}, version: {type: integer}, state: {type: string, enum: [DRAFT, PUBLISHED, SUPERSEDED]}, name: {type: string}, cases: {type: array, items: {$ref: '#/components/schemas/GoldenSetCase'}}, prepared_for_rubric_version_id: {type: string, format: uuid, nullable: true, description: 'Versión de pack de rúbrica que motivó esta derivación, si corresponde.'}, prepared_dimension_keys: {type: array, items: {type: string}, nullable: true, description: 'Foto congelada de las claves del pack al momento de derivar.'}}
+      properties: {id: {type: string, format: uuid}, family_id: {type: string, format: uuid}, version: {type: integer}, state: {type: string, enum: [DRAFT, PUBLISHED, SUPERSEDED]}, name: {type: string}, cases: {type: array, items: {$ref: '#/components/schemas/GoldenSetCase'}}, prepared_for_rubric_version_id: {type: string, format: uuid, nullable: true, description: 'Versión de pack de rúbrica para la que se derivó esta versión, si corresponde. Una nueva versión (next-version) de un Golden Set derivado la hereda junto con prepared_dimension_keys, así que identifica el linaje, no solo la derivación inicial.'}, prepared_dimension_keys: {type: array, items: {type: string}, nullable: true, description: 'Foto congelada de las claves del pack al momento de derivar; los casos se puntúan sobre ellas. Se hereda en next-version.'}}
     BaseGoldenSetVersion:
       type: object
       required: [id, family_id, name, version, case_count]
@@ -6946,7 +6946,7 @@ components:
     CourseGoldenSetVersion:
       type: object
       required: [id, family_id, name, version, state, cases]
-      properties: {id: {type: string, format: uuid}, family_id: {type: string, format: uuid}, name: {type: string}, version: {type: integer}, state: {type: string, enum: [DRAFT, PUBLISHED, SUPERSEDED]}, based_on_version_id: {type: string, format: uuid}, cases: {type: array, items: {$ref: '#/components/schemas/GoldenSetCaseSummary'}}, prepared_for_rubric_version_id: {type: string, format: uuid, nullable: true, description: 'Versión de pack de rúbrica que motivó esta derivación, si corresponde.'}, prepared_dimension_keys: {type: array, items: {type: string}, nullable: true, description: 'Foto congelada de las claves del pack al momento de derivar.'}, created_at: {type: string, format: date-time, nullable: true, description: 'Fecha de creación de la versión. Cada versión es inmutable, por lo que esta fecha es también su última modificación.'}, created_by_user_id: {type: string, format: uuid, nullable: true, description: 'Usuario que creó esta versión.'}}
+      properties: {id: {type: string, format: uuid}, family_id: {type: string, format: uuid}, name: {type: string}, version: {type: integer}, state: {type: string, enum: [DRAFT, PUBLISHED, SUPERSEDED]}, based_on_version_id: {type: string, format: uuid}, cases: {type: array, items: {$ref: '#/components/schemas/GoldenSetCaseSummary'}}, prepared_for_rubric_version_id: {type: string, format: uuid, nullable: true, description: 'Versión de pack de rúbrica para la que se derivó esta versión, si corresponde. Una nueva versión (next-version) de un Golden Set derivado la hereda junto con prepared_dimension_keys, así que identifica el linaje, no solo la derivación inicial.'}, prepared_dimension_keys: {type: array, items: {type: string}, nullable: true, description: 'Foto congelada de las claves del pack al momento de derivar; los casos se puntúan sobre ellas. Se hereda en next-version.'}, created_at: {type: string, format: date-time, nullable: true, description: 'Fecha de creación de la versión. Cada versión es inmutable, por lo que esta fecha es también su última modificación.'}, created_by_user_id: {type: string, format: uuid, nullable: true, description: 'Usuario que creó esta versión.'}}
     ImportBatch:
       type: object
       required: [id, golden_set_version_id, format, state, rows]
