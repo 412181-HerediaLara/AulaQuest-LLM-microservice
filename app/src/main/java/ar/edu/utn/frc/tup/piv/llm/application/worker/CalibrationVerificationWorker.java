@@ -15,7 +15,7 @@ import org.springframework.stereotype.Component;
 public final class CalibrationVerificationWorker {
   /** Lease duration prevents concurrent work and permits recovery after process loss. */
   private static final Duration LEASE = Duration.ofMinutes(2);
-  /** Retry interval used when no durable policy exists yet. */
+  /** Retry interval used after an operational failure. */
   private static final Duration DEFAULT_RETRY = Duration.ofMinutes(5);
   /** Stable classification for unavailable verification metadata. */
   private static final String METADATA_UNAVAILABLE = "VERIFICATION_METADATA_UNAVAILABLE";
@@ -51,7 +51,6 @@ public final class CalibrationVerificationWorker {
       initialDelayString = "${llm.calibrations.verification-initial-delay-ms:0}",
       fixedDelayString = "${llm.calibrations.verification-poll-ms:5000}")
   public void poll() {
-    repository.scheduleDuePolicies(clock.instant());
     runOne();
   }
 
@@ -80,10 +79,8 @@ public final class CalibrationVerificationWorker {
     var classification = new VerificationRepository.ResultClassification(state.name(), validity,
         metadata == null ? "UNAVAILABLE" : "AVAILABLE", reasonFor(state, observed, baseline));
     var attempt = new VerificationRepository.VerificationResult(null, snapshot, classification, now);
-    var policyInterval = repository.findPolicy(window.courseCohortId())
-        .map(policy -> policy.interval()).orElse(DEFAULT_RETRY);
     var retryAt = state == CalibrationVerification.Status.FAILED_OPERATIONAL
-        ? now.plus(policyInterval) : null;
+        ? now.plus(DEFAULT_RETRY) : null;
     var errorCode = state == CalibrationVerification.Status.FAILED_OPERATIONAL
         ? METADATA_UNAVAILABLE : null;
     repository.complete(complete, attempt, now, retryAt, errorCode);

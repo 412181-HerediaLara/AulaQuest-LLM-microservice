@@ -76,9 +76,17 @@ La validación académica determina si la respuesta o entrega resuelve el desaf�
 | Calibración | Comparación reproducible entre el evaluador y las referencias humanas. No entrena ni ajusta los pesos del modelo. |
 | Calibración activa | Ejecución aprobada que se asigna a nuevos desafíos de un curso. Solo puede existir una por curso. |
 | Evaluación | Resultado sobre el uso de IA de un intento real, ligado a la calibración que tenía asignada. |
-| Corrección académica | Validación del contenido de una respuesta o entrega. Queda fuera de este módulo. |
+| Corrección académica | Validación del contenido de una respuesta o entrega. Queda fuera de este módulo: `llm-service` no la decide, no la publica y no guarda sus rúbricas (ver la aclaración de abajo). |
 
 No se usan “examen corregido”, “respuesta esperada”, “corrector LLM” ni “nota del examen” como nombres del Golden Set, sus casos o la evaluación del uso de IA.
+
+> **Aclaración del 2026-10-25 ([ADR-030](adr/ADR-030-alcance-del-evaluador-de-desafios-practicos.md)).**
+> “Queda fuera de este módulo” sigue significando lo mismo que antes: `llm-service` no decide ni publica una
+> nota académica, no guarda rúbricas de corrección y no ejecuta el repositorio del alumno. Tampoco habilita un
+> corrector genérico ni amplía el Golden Set, que sigue calibrando solo al evaluador del uso de IA (C-3). Lo que
+> sí existe desde el contrato de inferencia 0.2.0 es que Desafíos Prácticos (Tema 05) use la **inferencia** como
+> servicio: Practical es dueño de su evaluador, su rúbrica y su nota, y `llm-service` solo ejecuta el modelo por
+> pedido con `purpose: PRACTICAL_GRADER`, sin interpretar el resultado.
 
 ## 6. Pares y comunicación
 
@@ -92,14 +100,18 @@ Los service IDs canónicos son `practice-service`, `challenges-service`, `course
 
 | Llamador | Scope M2M mínimo hacia `llm-service` |
 |---|---|
-| `practice-service` | `llm.tutor.interact`; desde el 2026-09-13 también publica el cierre de intento y consume el score del evaluador (🟡 nombre de scope todavía no acordado) |
+| `practice-service` | `llm.tutor.interact`; desde el 2026-09-13 también publica el cierre de intento y consume el score del evaluador (🟡 nombre de scope todavía no acordado); y `llm.inference.invoke` para el evaluador de desafíos prácticos ([ADR-030](adr/ADR-030-alcance-del-evaluador-de-desafios-practicos.md), 🟡 a confirmar por escrito por el equipo del API Gateway) |
 | `challenges-service` | — ya no llama directo a `llm-service` (🟡 retirado; antes `llm.evaluation.read`). La nota y la apelación del alumno las llama `practice-service` (`llm.evaluation.read`, `llm.evaluation.appeal`) |
 | `course-service` | `llm.calibration.read`, `llm.pending.read` |
 | `admin-service` | `llm.golden-set.manage`, `llm.calibration.manage`, `llm.model-assignment.manage` (`llm.evaluation.override` no existe: el docente corrige con su identidad, ver ADR-025 del registro narrado) |
 
 - `practice-service` invoca tutoría por M2M. Desde el 2026-09-13, también publica el cierre de
   intento (con la transcripción) y recibe el resultado del evaluador — reemplaza en ambos roles a
-  `challenges-service`.
+  `challenges-service`. Desde el contrato de inferencia 0.2.0 también pide inferencias para su
+  evaluador de desafíos prácticos; en ese tráfico su identidad de plataforma es
+  `practical-challenge-service`, que es el `X-Service-Id` que informan el contrato, el OpenAPI y
+  [ADR-030](adr/ADR-030-alcance-del-evaluador-de-desafios-practicos.md). Unificar los dos nombres que
+  conviven en la documentación es un pendiente abierto, no una decisión de ningún ADR.
 - `challenges-service` **ya no habla directo con `llm-service`**: aplica el modificador de XP a
   partir del resultado que le reenvía `practice-service`. LLM nunca asigna XP — eso no cambió,
   solo se movió quién nos habla.

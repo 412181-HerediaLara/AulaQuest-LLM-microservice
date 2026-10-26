@@ -30,7 +30,7 @@ final class TutorPrompts {
         "system-" + version + EXTENSION, "user-" + version + EXTENSION);
   }
 
-  /** @param challengeId desafío en curso
+  /** @param challengeId se conserva por compatibilidad; ya no se imprime
    * @param studentMessage mensaje del alumno
    * @param history turnos recientes de la conversación
    * @param fragments material del curso; vacío si el turno va sin material
@@ -40,7 +40,7 @@ final class TutorPrompts {
     return render(challengeId, studentMessage, history, fragments, "es");
   }
 
-  /** @param challengeId desafío en curso
+  /** @param challengeId se conserva por compatibilidad; ya no se imprime
    * @param studentMessage mensaje del alumno
    * @param history turnos recientes de la conversación
    * @param fragments material del curso; vacío si el turno va sin material

@@ -8,9 +8,41 @@ Un saldo visible no sustituye la admisión del backend; un 5xx no implica gasto 
 
 Para la persona y su agente que implementen las pantallas. El equipo frontend decide en qué módulo viven; este backend no impone Back Office, Usuarios ni una arquitectura Angular.
 
-Este incremento añade lecturas de Créditos para STUDENT, transparencia para ADMIN y proyecciones de créditos/USD para PROFESSOR dentro de sus cohortes. Están implementadas en la rama feature/s03/llm-s03-creditos-estudiantes; **no asumir merge, despliegue, flags activos ni E2E**. Consultar la evidencia de calidad del incremento antes de publicar.
+Las lecturas de Créditos para STUDENT, ADMIN y PROFESSOR son contratos anteriores. Esta rama `feature/s03/llm-s03-creditos-escritura` agrega comandos de asignación y recarga en Créditos; **no asumir merge, despliegue, flags activos ni E2E**. Consultar la evidencia de calidad del incremento antes de publicar.
 
-El [contrato canónico](creditos-estudiantes.md) y OpenAPI 4.14.0 son la referencia técnica. No modificar endpoints monetarios anteriores ni migrar cálculos al navegador.
+El [contrato canónico](creditos-estudiantes.md) y OpenAPI 4.28.0 son la referencia técnica. No modificar endpoints monetarios anteriores ni migrar cálculos al navegador.
+
+## Administración de Créditos — Asignaciones y recargas
+
+Hay tres comandos nuevos de escritura, todos bajo `/api/llm`, para ADMIN o PROFESSOR con `can_write` confirmado por Courses. STUDENT y docentes lectores no pueden utilizarlos. El frontend debe enviar `Idempotency-Key: <UUID>` estable para un intento y reutilizarlo solo al reintentar **el mismo** comando. El body usa una cadena `credits` positiva y múltiplo de 10: la precisión de la escritura monetaria canónica no permite menos de 10 Créditos. No calcular USD en frontend ni redondear un monto rechazado.
+
+| Vista o acción | Método y ruta | Efecto |
+|---|---|---|
+| Fijar asignación individual | `PUT /courses/{course_cohort_id}/ai-budget/students/{student_id}/credit-allocation` | Reemplaza el total asignado |
+| Repartir a varios | `POST /courses/{course_cohort_id}/ai-budget/students/bulk/credit-allocation` | Mismo total para cada alumno; atómico |
+| Ampliar asignación | `POST /courses/{course_cohort_id}/ai-budget/students/{student_id}/top-ups/credits` | Suma al total vigente |
+
+Ejemplo de asignación: `{"credits":"50000","reason":"Reparto autorizado"}`. La respuesta completa y la respuesta masiva están en el [contrato canónico](creditos-estudiantes.md#administración-de-créditos--asignaciones-y-recargas). Incluyen `course_cohort_id`, `unit:"CREDITS"`, `policy_version:"CREDITS_V1"`, `allocated:{"credits":"50000","exact_credits":"50000.000"}` y `course_pool` con `total`, `allocated` y `available` del mismo tipo. El bulk recibe `student_ids` (máximo 500) y devuelve `items` y `course_pool`. La bolsa no representa saldo individual de consumo.
+
+Respuesta individual completa:
+
+```json
+{"course_cohort_id":"c0a80101-0000-4000-8000-000000000001","student_id":"7b1d6c1e-4d7a-4f4e-9a55-0c2f1d3b8a10","unit":"CREDITS","policy_version":"CREDITS_V1","allocated":{"credits":"50000","exact_credits":"50000.000"},"course_pool":{"total":{"credits":"100000","exact_credits":"100000.000"},"allocated":{"credits":"50000","exact_credits":"50000.000"},"available":{"credits":"50000","exact_credits":"50000.000"}}}
+```
+
+Para el bulk, body `{"student_ids":["7b1d6c1e-4d7a-4f4e-9a55-0c2f1d3b8a10"],"credits":"50000","reason":"Reparto autorizado"}`. Respuesta:
+
+```json
+{"course_cohort_id":"c0a80101-0000-4000-8000-000000000001","unit":"CREDITS","policy_version":"CREDITS_V1","items":[{"student_id":"7b1d6c1e-4d7a-4f4e-9a55-0c2f1d3b8a10","allocated":{"credits":"50000","exact_credits":"50000.000"}}],"course_pool":{"total":{"credits":"100000","exact_credits":"100000.000"},"allocated":{"credits":"50000","exact_credits":"50000.000"},"available":{"credits":"50000","exact_credits":"50000.000"}}}
+```
+
+Ejemplo de recarga: `{"credits":"25000","reason":"Ampliación autorizada"}`. Respuesta sintética completa:
+
+```json
+{"id":"22222222-2222-4222-8222-222222222222","source":"PROFESSOR_TOP_UP","course_cohort_id":"c0a80101-0000-4000-8000-000000000001","student_id":"7b1d6c1e-4d7a-4f4e-9a55-0c2f1d3b8a10","unit":"CREDITS","policy_version":"CREDITS_V1","delta":{"credits":"25000","exact_credits":"25000.000"},"allocated":{"credits":"75000","exact_credits":"75000.000"},"reason":"Ampliación autorizada","created_at":"2026-10-25T10:00:00Z"}
+```
+
+En `200`, refrescar el GET de saldo CREDITS_V1 correspondiente: el comando informa la asignación, no el saldo después de cargos/reservas concurrentes. Replay idéntico conserva la operación; clave con otro importe/alumno/motivo devuelve `409 idempotency_conflict`. Bolsa insuficiente devuelve `409 budget_exceeded` con `available_credits` (múltiplo de 10, el mayor importe que todavía entra en esa operación: en el bulk hay que repartirlo entre los alumnos, y un `"0"` indica que no entra ninguno); importe cero, fraccionario, no representable o por debajo de un mínimo, `422 invalid_amount` (este último puede incluir `minimum_credits`, siempre múltiplo de 10 y utilizable para reintentar). Identidad/permisos `401/403`; Courses o almacenamiento no disponibles `503`. Mostrar estados de carga y error sin repetir con una clave nueva tras un timeout ambiguo. Mantener las pantallas USD anteriores si tienen consumidores; la ruta histórica `GET .../credits` sigue siendo una historia USD. Probar en integración: ADMIN, docente escritor/lector/ajeno, STUDENT, recarga repetida, bulk atómico y saldo actualizado. No asumir E2E desplegada por estas pruebas locales.
 
 ## Modelo funcional
 

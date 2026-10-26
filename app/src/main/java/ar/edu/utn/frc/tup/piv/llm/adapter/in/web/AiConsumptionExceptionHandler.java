@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.ConsumptionFormat;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.CreditPresentationPolicy;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.AmountBelowMinimumException;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.IdempotencyConflictException;
@@ -9,7 +11,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionAmountExc
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionParameterException;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.UnknownConsumptionDomainException;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.UnknownConsumptionProviderException;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
 import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
 import java.util.List;
@@ -167,6 +168,10 @@ public final class AiConsumptionExceptionHandler {
   @ExceptionHandler(AmountBelowMinimumException.class)
   ProblemDetail amountBelowMinimum(
       AmountBelowMinimumException exception, HttpServletRequest request) {
+    boolean credits = creditWrite(request);
+    String minimum = credits
+        ? CreditPresentationPolicy.minimumWriteCredits(exception.minimumUsd())
+        : ConsumptionFormat.usd(exception.minimumUsd());
     ProblemDetail problem =
         problem(
             HttpStatus.UNPROCESSABLE_ENTITY,
@@ -175,9 +180,9 @@ public final class AiConsumptionExceptionHandler {
             exception.getMessage(),
             request,
             LlmErrorCode.LLM_AMOUNT_BELOW_MINIMUM,
-            Map.of("minimumUsd", ConsumptionFormat.usd(exception.minimumUsd())));
+            Map.of(credits ? "minimumCredits" : "minimumUsd", minimum));
     problem.setProperty(PROP_ERROR, "invalid_amount");
-    problem.setProperty("minimum_usd", ConsumptionFormat.usd(exception.minimumUsd()));
+    problem.setProperty(credits ? "minimum_credits" : "minimum_usd", minimum);
     return problem;
   }
 
@@ -186,17 +191,22 @@ public final class AiConsumptionExceptionHandler {
    * @return 409 con el dinero disponible */
   @ExceptionHandler(BudgetExceededException.class)
   ProblemDetail budgetExceeded(BudgetExceededException exception, HttpServletRequest request) {
+    boolean credits = creditWrite(request);
+    String available = credits
+        ? CreditPresentationPolicy.maximumWriteCredits(exception.availableUsd())
+        : ConsumptionFormat.usd(exception.availableUsd());
     ProblemDetail problem =
         problem(
             HttpStatus.CONFLICT,
             "budget-exceeded",
-            "La asignación supera el dinero disponible del curso",
+            credits ? "La asignación supera los Créditos disponibles del curso"
+                : "La asignación supera el dinero disponible del curso",
             "La suma de lo asignado superaría el total del curso.",
             request,
             LlmErrorCode.LLM_ALLOCATION_EXCEEDS_BUDGET,
-            Map.of("availableUsd", ConsumptionFormat.usd(exception.availableUsd())));
+            Map.of(credits ? "availableCredits" : "availableUsd", available));
     problem.setProperty(PROP_ERROR, "budget_exceeded");
-    problem.setProperty("available_usd", ConsumptionFormat.usd(exception.availableUsd()));
+    problem.setProperty(credits ? "available_credits" : "available_usd", available);
     return problem;
   }
 
@@ -315,5 +325,10 @@ public final class AiConsumptionExceptionHandler {
     problem.setInstance(URI.create(request.getRequestURI()));
     ProblemDetailsFactory.addCorrelation(problem, request);
     return ProblemDetailsFactory.decorate(problem, code.code(), params, List.of());
+  }
+
+  private static boolean creditWrite(HttpServletRequest request) {
+    String path = request.getRequestURI();
+    return path.endsWith("/credit-allocation") || path.endsWith("/top-ups/credits");
   }
 }

@@ -3,18 +3,16 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ar.edu.utn.frc.tup.piv.llm.application.model.RequestContext;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.JdbcDeploymentVerificationPort;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.JdbcVerificationRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.HistoricalCalibrationActivationService;
-import ar.edu.utn.frc.tup.piv.llm.application.service.VerificationPolicyService;
 import ar.edu.utn.frc.tup.piv.llm.application.worker.CalibrationVerificationWorker;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationVerification;
-import ar.edu.utn.frc.tup.piv.llm.domain.VerificationPolicy;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -27,16 +25,15 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 /**
- * End-to-end flow test for periodic verification of calibrations (Fase 7 W6).
+ * End-to-end flow test for calibration verification.
  *
- * TODO: CalibrationVerificationController y sus rutas HTTP están asignados a W5.
- * Si corremos antes de que W5 fusione su controller a la rama base, este IT interactúa
- * directamente con los SERVICIOS de W3/W4 (VerificationPolicyService, JdbcVerificationRepository,
- * CalibrationVerificationWorker, HistoricalCalibrationActivationService) validando los contratos
- * de dominio y reglas de negocio: 2xx (crear/actualizar policy, disparar verificación manual,
- * consultar resultado, reactivar histórica válida), 400/422 (motivo ausente, intervalo inválido,
- * fingerprint incompatible, skill insegura) y 404/409/503 (curso/verification inexistente, ventana
- * abierta, provider ausente, evaluador caído, fallo operativo) sin eco de contenido.
+ * <p>Interactúa directamente con los servicios y el repositorio
+ * ({@link JdbcVerificationRepository}, {@link CalibrationVerificationWorker},
+ * {@link HistoricalCalibrationActivationService}) validando los contratos de dominio y reglas de
+ * negocio: 2xx (disparar verificación manual, consultar resultado, reactivar histórica válida),
+ * 400/422 (motivo ausente, fingerprint incompatible, skill insegura) y 404/409/503
+ * (verification inexistente, ventana abierta, provider ausente, evaluador caído, fallo operativo)
+ * sin eco de contenido.
  */
 class CalibrationVerificationFlowIT extends AbstractIntegrationIT {
 
@@ -45,9 +42,6 @@ class CalibrationVerificationFlowIT extends AbstractIntegrationIT {
 
   @Autowired
   private JdbcDeploymentVerificationPort deployments;
-
-  @Autowired
-  private VerificationPolicyService policyService;
 
   @Autowired
   private HistoricalCalibrationActivationService reactivationService;
@@ -67,7 +61,6 @@ class CalibrationVerificationFlowIT extends AbstractIntegrationIT {
       jdbc.update("delete from llm.calibration_verification_results where course_cohort_id=?", cohort);
       jdbc.update("delete from llm.calibration_verification_audit where course_cohort_id=?", cohort);
       jdbc.update("delete from llm.calibration_verification_windows where course_cohort_id=?", cohort);
-      jdbc.update("delete from llm.verification_policies where course_cohort_id=?", cohort);
       jdbc.update("delete from llm.active_calibrations where course_id=?", cohort);
       jdbc.update("delete from llm.calibration_runs where course_id=?", cohort);
     }
@@ -116,27 +109,13 @@ class CalibrationVerificationFlowIT extends AbstractIntegrationIT {
   // ==========================================
 
   @Test
-  @DisplayName("2xx: Flujo exitoso - crear policy, actualizar policy, disparar verificación manual, consultar resultado y reactivar histórica")
+  @DisplayName("2xx: Flujo exitoso - disparar verificación manual, consultar resultado y reactivar histórica")
   void successfulFlowLifecycle() {
     UUID cohortId = UUID.randomUUID();
-    UUID actorId = TEACHER;
     createdCohorts.add(cohortId);
     Instant now = Instant.parse("2026-10-07T08:00:00Z");
 
-    // 1. Crear y habilitar policy (2xx)
-    var context = new VerificationPolicyService.RequestContext("req-flow-1", "00-trace-1");
-    VerificationPolicy policy = policyService.enable(cohortId, actorId, Duration.ofMinutes(10), context);
-    assertThat(policy.enabled()).isTrue();
-    assertThat(policy.interval()).isEqualTo(Duration.ofMinutes(10));
-
-    // 2. Actualizar policy (deshabilitar con motivo válido) (2xx)
-    VerificationPolicy disabled = policyService.disable(cohortId, actorId, "Mantenimiento programado", context);
-    assertThat(disabled.enabled()).isFalse();
-
-    // Re-habilitar
-    policyService.enable(cohortId, actorId, Duration.ofMinutes(15), context);
-
-    // 3. Sembrar datos para verificación: activo en active_calibrations
+    // Sembrar datos para verificación: activo en active_calibrations
     UUID adapterId = UUID.randomUUID();
     createdAdapters.add(adapterId);
     jdbc.update("insert into llm.model_adapters (id, provider, created_by_user_id) values (?, ?, ?)",
@@ -237,46 +216,13 @@ class CalibrationVerificationFlowIT extends AbstractIntegrationIT {
     CallerIdentity teacherActor = new CallerIdentity("admin-service", TEACHER, "req-flow-reactivate", "00-trace-reactivate");
     var activeCal = reactivationService.reactivateHistoricalCalibration(
         cohortId, runId, "Reactivación histórica aprobada", teacherActor,
-        new VerificationPolicyService.RequestContext("req-flow-reactivate", "00-trace-reactivate"));
+        new RequestContext("req-flow-reactivate", "00-trace-reactivate"));
     assertThat(activeCal.calibrationRunId()).isEqualTo(runId);
   }
 
   // ==========================================
   // CASOS DE ERROR DE VALIDACIÓN (400 / 422)
   // ==========================================
-
-  @Test
-  @DisplayName("400: Deshabilitar policy sin motivo o con motivo blank arroja VERIFICATION_DISABLE_REASON_REQUIRED")
-  void disablePolicyWithoutReasonThrows400() {
-    UUID cohortId = UUID.randomUUID();
-    createdCohorts.add(cohortId);
-    var context = new VerificationPolicyService.RequestContext("req-bad", "trace-bad");
-    policyService.enable(cohortId, TEACHER, Duration.ofMinutes(10), context);
-
-    assertThatThrownBy(() -> policyService.disable(cohortId, TEACHER, null, context))
-        .isInstanceOfSatisfying(CodedException.class,
-        error -> assertThat(error.code()).isEqualTo("VERIFICATION_DISABLE_REASON_REQUIRED"));
-
-    assertThatThrownBy(() -> policyService.disable(cohortId, TEACHER, "   ", context))
-        .isInstanceOfSatisfying(CodedException.class,
-        error -> assertThat(error.code()).isEqualTo("VERIFICATION_DISABLE_REASON_REQUIRED"));
-  }
-
-  @Test
-  @DisplayName("400: Intervalo inválido (menor a 60s o mayor a 1 año) arroja IllegalArgumentException defensiva")
-  void invalidPolicyIntervalThrows400() {
-    UUID cohortId = UUID.randomUUID();
-    createdCohorts.add(cohortId);
-    Instant now = Instant.now();
-
-    assertThatThrownBy(() -> new VerificationPolicy(cohortId, true, Duration.ofSeconds(30), now, null))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("interval must be between 60 seconds and one year");
-
-    assertThatThrownBy(() -> new VerificationPolicy(cohortId, true, Duration.ofSeconds(40_000_000), now, null))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("interval must be between 60 seconds and one year");
-  }
 
   @Test
   @DisplayName("422: Reactivación con deployment activo no vigente o incompatible arroja REACTIVATION_PRECONDITION_FAILED")
@@ -320,7 +266,7 @@ class CalibrationVerificationFlowIT extends AbstractIntegrationIT {
     CallerIdentity teacherActor = new CallerIdentity("admin-service", TEACHER, "req-mismatch", "trace-mismatch");
     assertThatThrownBy(() -> reactivationService.reactivateHistoricalCalibration(
         cohortId, runId, "Reactivación rechazada por mismatch", teacherActor,
-        new VerificationPolicyService.RequestContext("req-mismatch", "trace-mismatch")))
+        new RequestContext("req-mismatch", "trace-mismatch")))
         .isInstanceOfSatisfying(CodedException.class,
         error -> assertThat(error.code()).isEqualTo("REACTIVATION_PRECONDITION_FAILED"));
   }
@@ -330,10 +276,8 @@ class CalibrationVerificationFlowIT extends AbstractIntegrationIT {
   // ==========================================
 
   @Test
-  @DisplayName("404: Búsqueda de policy o verificación inexistente devuelve Optional vacío")
+  @DisplayName("404: Búsqueda de verificación inexistente devuelve Optional vacío")
   void notFoundReturnsEmpty() {
-    UUID nonExistentCohort = UUID.randomUUID();
-    assertThat(repository.findPolicy(nonExistentCohort)).isEmpty();
     assertThat(repository.findVerification(UUID.randomUUID())).isEmpty();
   }
 
@@ -381,7 +325,7 @@ class CalibrationVerificationFlowIT extends AbstractIntegrationIT {
     CallerIdentity teacherActor = new CallerIdentity("admin-service", TEACHER, "req-failed-run", "trace-failed-run");
     assertThatThrownBy(() -> reactivationService.reactivateHistoricalCalibration(
         cohortId, failedRunId, "Reactivar fallida", teacherActor,
-        new VerificationPolicyService.RequestContext("req-failed-run", "trace-failed-run")))
+        new RequestContext("req-failed-run", "trace-failed-run")))
         .isInstanceOfSatisfying(CodedException.class,
         error -> assertThat(error.code()).isEqualTo("HISTORICAL_CALIBRATION_NOT_REACTIVATABLE"));
   }

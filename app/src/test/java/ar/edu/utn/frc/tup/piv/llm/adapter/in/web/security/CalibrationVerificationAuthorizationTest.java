@@ -69,21 +69,6 @@ class CalibrationVerificationAuthorizationTest {
   }
 
   @Test
-  void requireHumanAdminAllowsAdminOnly() {
-    authenticateUser("ADMIN");
-    assertThat(authorization.requireHumanAdmin().delegatedUserId()).isEqualTo(user);
-    authenticateUser("PROFESSOR");
-    assertStatus(authorization::requireHumanAdmin, HttpStatus.FORBIDDEN);
-  }
-
-  @Test
-  void requireHumanAdminRejectsNoIdentityWith401AndServiceWithoutUserWith403() {
-    assertStatus(authorization::requireHumanAdmin, HttpStatus.UNAUTHORIZED);
-    authenticateServiceWithoutUser();
-    assertStatus(authorization::requireHumanAdmin, HttpStatus.FORBIDDEN);
-  }
-
-  @Test
   void requireCourseTeacherAcceptsProfessorAndGestorWithActiveMembership() {
     UUID course = UUID.randomUUID();
     when(memberships.membership(any(), any(), any()))

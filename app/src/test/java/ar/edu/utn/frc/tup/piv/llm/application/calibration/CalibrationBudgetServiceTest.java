@@ -13,7 +13,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.in.SkillManagementUseCase;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort.ResourceSelection;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationLimitPolicyPort;
@@ -44,7 +43,6 @@ class CalibrationBudgetServiceTest {
   private CalibrationLimitPolicyPort limits;
   private ProviderCapabilityPort capabilities;
   private GatewayBudgetPort gatewayBudget;
-  private CalibrationAuditPort audit;
   private SkillManagementUseCase skills;
   private Clock clock;
 
@@ -64,12 +62,11 @@ class CalibrationBudgetServiceTest {
     limits = mock(CalibrationLimitPolicyPort.class);
     capabilities = mock(ProviderCapabilityPort.class);
     gatewayBudget = mock(GatewayBudgetPort.class);
-    audit = mock(CalibrationAuditPort.class);
     skills = mock(SkillManagementUseCase.class);
     clock = Clock.fixed(fixedNow, ZoneId.of("UTC"));
 
     service = new CalibrationBudgetService(
-        drafts, limits, capabilities, gatewayBudget, audit, skills);
+        drafts, limits, capabilities, gatewayBudget, skills);
   }
 
   private CalibrationDraft createDraft() {
@@ -307,34 +304,6 @@ class CalibrationBudgetServiceTest {
   }
 
   @Test
-  void savePolicy_adminSuccess_audited() {
-    CalibrationLimitPolicyPort.LimitPolicy policy = createPolicy(5, 5000L, 4096L, 10, 60);
-    when(limits.saveVersion(eq(policy), eq(actorUserId), eq("Admin reason"))).thenReturn(policy);
-
-    CalibrationLimitPolicyPort.LimitPolicy saved = service.savePolicy(courseId, policy, "Admin reason", actor);
-
-    assertThat(saved).isSameAs(policy);
-    verify(audit).append(any());
-  }
-
-  @Test
-  void savePolicy_invalidRequest_throwsIllegalArgument() {
-    CalibrationLimitPolicyPort.LimitPolicy policy = createPolicy(5, 5000L, 4096L, 10, 60);
-
-    assertThatThrownBy(() -> service.savePolicy(courseId, policy, "", actor))
-        .isInstanceOfSatisfying(CodedException.class, error -> {
-          assertThat(error.code()).isEqualTo("VALIDATION_ERROR");
-          assertThat(LlmErrorCode.statusOf(error)).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
-          assertThat(error.getMessage()).isEqualTo("Calibration policy write request is invalid");
-          assertThat(error.errors()).hasSize(1);
-          assertThat(error.errors().get(0))
-              .containsEntry("field", "reason").containsEntry("code", "VALIDATION_REQUIRED");
-        });
-    assertThatThrownBy(() -> service.savePolicy(UUID.randomUUID(), policy, "reason", actor))
-        .isInstanceOf(IllegalArgumentException.class);
-  }
-
-  @Test
   void findEffectivePolicy_returnsConfiguredPolicy() {
     CalibrationLimitPolicyPort.LimitPolicy policy = createPolicy(5, 5000L, 4096L, 10, 60);
     when(limits.findEffective(eq(courseId), any())).thenReturn(Optional.of(policy));
@@ -342,15 +311,4 @@ class CalibrationBudgetServiceTest {
     assertThat(service.findEffectivePolicy(courseId)).containsSame(policy);
   }
 
-  @Test
-  void savePolicy_failsWhenAuditPortIsUnavailable() {
-    CalibrationBudgetService withoutAudit = new CalibrationBudgetService(
-        drafts, limits, capabilities, gatewayBudget, clock);
-    CalibrationLimitPolicyPort.LimitPolicy policy = createPolicy(5, 5000L, 4096L, 10, 60);
-    when(limits.saveVersion(eq(policy), eq(actorUserId), eq("Admin reason"))).thenReturn(policy);
-
-    assertThatThrownBy(() -> withoutAudit.savePolicy(courseId, policy, "Admin reason", actor))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessage("Calibration policy audit is unavailable");
-  }
 }

@@ -4,18 +4,14 @@ import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type {
-  AdminAuditQuery,
   AdminDraftMetadata,
   AdminDraftPage,
-  CalibrationAuditPage,
-  CalibrationVerificationPolicy,
   ConfigureInstitutionalProfileRequest,
   GatewayCallRecord,
   GatewayUsageReport,
   InstitutionalCalibrationRun,
   InstitutionalProfile,
-  InstitutionalRunDetail,
-  UpdateVerificationPolicyRequest
+  InstitutionalRunDetail
 } from '../models/admin-calibration.models';
 import { wireCaseInterceptor } from '../../../core/http/wire-case.interceptor';
 import { AdminCalibrationApiService } from './admin-calibration-api.service';
@@ -86,42 +82,6 @@ describe('AdminCalibrationApiService', () => {
     req.flush(mockDraft);
 
     expect(result).toEqual(mockDraft);
-  });
-
-  it('3. listAuditEvents incluye filtros opcionales de query', () => {
-    const query: AdminAuditQuery = {
-      reason: 'Audit check',
-      from: '2026-01-01T00:00:00Z',
-      to: '2026-01-02T00:00:00Z',
-      action: 'CALIBRATION_RUN',
-      page: 0,
-      size: 15
-    };
-    const mockPage: CalibrationAuditPage = {
-      items: [],
-      page: 0,
-      size: 15,
-      totalElements: 0
-    };
-
-    let result: CalibrationAuditPage | undefined;
-    service.listAuditEvents(query).subscribe((res) => {
-      result = res;
-    });
-
-    const req = controller.expectOne((r) =>
-      r.url.endsWith('/admin/audit-events') &&
-      r.params.get('reason') === 'Audit check' &&
-      r.params.get('from') === '2026-01-01T00:00:00Z' &&
-      r.params.get('to') === '2026-01-02T00:00:00Z' &&
-      r.params.get('action') === 'CALIBRATION_RUN' &&
-      r.params.get('page') === '0' &&
-      r.params.get('size') === '15'
-    );
-    expect(req.request.method).toBe('GET');
-    req.flush(mockPage);
-
-    expect(result).toEqual(mockPage);
   });
 
   it('4. getInstitutionalProfile y configureInstitutionalProfile gestionan el perfil', () => {
@@ -199,41 +159,6 @@ describe('AdminCalibrationApiService', () => {
     expect(detailRes).toEqual(detail);
   });
 
-  it('6. getVerificationPolicy y updateVerificationPolicy gestionan la política de verificación', () => {
-    const policy: CalibrationVerificationPolicy = {
-      courseCohortId: 'c-1',
-      enabled: true,
-      intervalSeconds: 3600,
-      updatedAt: '2026-01-01'
-    };
-
-    let policyRes: CalibrationVerificationPolicy | undefined;
-    service.getVerificationPolicy('c-1').subscribe((res) => {
-      policyRes = res;
-    });
-    const reqGet = controller.expectOne((r) =>
-      r.url.endsWith('/admin/calibration-verification-policy') &&
-      r.params.get('course_id') === 'c-1'
-    );
-    expect(reqGet.request.method).toBe('GET');
-    reqGet.flush(policy);
-    expect(policyRes).toEqual(policy);
-
-    const updateReq: UpdateVerificationPolicyRequest = {
-      course_cohort_id: 'c-1',
-      enabled: false,
-      interval_seconds: 7200
-    };
-    service.updateVerificationPolicy(updateReq, 'idem-pol-1').subscribe();
-    const reqPut = controller.expectOne((r) =>
-      r.url.endsWith('/admin/calibration-verification-policy')
-    );
-    expect(reqPut.request.method).toBe('PUT');
-    expect(reqPut.request.headers.get('Idempotency-Key')).toBe('idem-pol-1');
-    expect(reqPut.request.body).toEqual(updateReq);
-    reqPut.flush({ ...policy, enabled: false, intervalSeconds: 7200 });
-  });
-
   it('7. getGatewayUsage realiza GET a /admin/gateway/usage', () => {
     const mockReport = {
       by_function: [
@@ -298,14 +223,7 @@ describe('AdminCalibrationApiService', () => {
     }]);
   });
 
-  it('omite los filtros opcionales ausentes en la auditoría y acepta corridas paginadas', () => {
-    service.listAuditEvents({ reason: 'solo motivo', page: 0, size: 10 }).subscribe();
-    const auditReq = controller.expectOne((r) => r.url.endsWith('/admin/audit-events'));
-    expect(auditReq.request.params.has('from')).toBe(false);
-    expect(auditReq.request.params.has('to')).toBe(false);
-    expect(auditReq.request.params.has('action')).toBe(false);
-    auditReq.flush({ items: [], page: 0, size: 10, totalElements: 0 });
-
+  it('acepta corridas institucionales paginadas', () => {
     const mockRun: InstitutionalCalibrationRun = {
       id: 'irun-2',
       stage: 'COMPLETED',

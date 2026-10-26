@@ -5,7 +5,7 @@
 1. [Modelos y Modo Shadow](#1-modelos-y-modo-shadow)
 2. [Registrar proveedor y modelo](#2-registrar-proveedor-y-modelo)
 3. [Ejecuciones en Modo Shadow](#3-ejecuciones-en-modo-shadow)
-4. [Administración de Calibración y Auditoría](#4-administración-de-calibración-y-auditoría)
+4. [Administración de Calibración](#4-administración-de-calibración)
 5. [Permisos](#5-permisos)
 6. [Flujo recomendado de punta a punta](#6-flujo-recomendado-de-punta-a-punta)
 7. [Solución de problemas](#7-solución-de-problemas)
@@ -28,7 +28,7 @@ La tabla **Despliegues de Modelos Registrados** muestra `Proveedor`, `Modelo ID`
 2. Para designar el modelo que recibirá calibraciones, en **Modelo Objetivo de Calibración** abrí **Seleccionar Modelo Candidato:**, elegí un candidato y tocá **Fijar como Objetivo**. Mientras se guarda, el botón puede decir **Fijando…**; al terminar la tarjeta muestra **ACTIVO:** y el nombre proveedor/modelo.
 3. Para cambiar la asignación del evaluador, en **Asignación de Funciones de Plataforma**, elegí un despliegue en el selector **-- Reasignar modelo --** del bloque **Evaluador Automático** y tocá **Asignar**. La línea **Actual:** muestra la asignación resultante.
 4. Para cambiar la del tutor, repetí el paso en **Tutor Virtual Socrático**. Esa función acompaña consultas en tiempo real.
-5. Para consultar el historial comparativo, tocá **Ver Corridas Shadow →**. Para gestión institucional, tocá **⚙️ Admin Calibración & Auditoría →**.
+5. Para consultar el historial comparativo, tocá **Ver Corridas Shadow →**. Para gestión institucional, tocá **⚙️ Admin Calibración →**.
 6. Para dar de alta un proveedor/modelo, usá **+ Registrar Proveedor / Modelo / API Key** o **+ Registrar nueva credencial**. Seguí el diálogo de la sección 2.
 
 ### Campos y selecciones
@@ -117,9 +117,9 @@ Las recomendaciones son `PROCEED_TO_CALIBRATION` (seguir a calibración para eva
 
 > Aunque el formulario presenta `min`/`max`, la pantalla no muestra validación de error propia para valores fuera de rango; si el servidor rechaza la solicitud, revisá los campos y el banner de error global.
 
-## 4. Administración de Calibración y Auditoría
+## 4. Administración de Calibración
 
-Esta pantalla se abre con **⚙️ Admin Calibración & Auditoría →** y empieza en la pestaña **🏛️ Calibración Institucional**. Es administración de plataforma, no la calibración docente por curso. Sus pestañas son **🏛️ Calibración Institucional**, **🛡️ Política de Verificación**, **📑 Drafts Globales (Admin)**, **🔍 Auditoría de Eventos** y **⚡ Gateway Usage**. Para una sesión ADMIN aparece además la pestaña **Presupuesto del gateway**, que no ven los demás roles.
+Esta pantalla se abre con **⚙️ Admin Calibración →** y empieza en la pestaña **🏛️ Calibración Institucional**. Es administración de plataforma, no la calibración docente por curso. Sus pestañas son **🏛️ Calibración Institucional**, **📑 Drafts Globales (Admin)** y **⚡ Gateway Usage**. Para una sesión ADMIN aparece además la pestaña **Presupuesto del gateway**, que no ven los demás roles.
 
 ### Calibración Institucional
 
@@ -137,17 +137,6 @@ Sirve para configurar el perfil institucional (versión de Golden Set + versión
 
 Estados de corrida y errores dependen de los valores que devuelva el backend. `Progreso` es porcentaje; `MAE Final` y `Max Error` aparecen como guion si aún no hay valor. Sin corridas, la pantalla indica **No hay corridas institucionales registradas.** Errores se presentan en el banner superior.
 
-### Política de Verificación
-
-Permite consultar y cambiar la periodicidad para una cohorte. 1) Escribí **Course Cohort ID (UUID)**, 2) tocá **Consultar Política**, 3) ajustá **Habilitar verificación periódica**, **Intervalo en segundos (mínimo 60)** y, si corresponde, **Motivo del cambio (Obligatorio si se deshabilita)**; 4) tocá **Actualizar Política**.
-
-| Rótulo | Obligatorio | Qué escribir o elegir | Ejemplo concreto | Límites/validaciones |
-|---|---|---|---|---|
-| Course Cohort ID (UUID) | Sí | UUID de cohorte | ID de Bases de datos 2025-2, consultado al equipo/entorno | Sin texto no se consulta ni guarda. |
-| Habilitar verificación periódica | Sí | Casilla activada/desactivada | Activada para conservar controles periódicos | Si se desactiva, se exige motivo. |
-| Intervalo en segundos (mínimo 60) | Sí | Cantidad de segundos | `86400` (un día) | El campo declara mínimo 60; el servidor también valida. |
-| Motivo del cambio (Obligatorio si se deshabilita) | Condicional | Justificación auditable | `Pausa coordinada para revisar la calibración del curso` | Obligatorio solo al deshabilitar según la UI. |
-
 ### Drafts Globales (Admin)
 
 Consulta metadata minimizada de borradores y requiere motivo. Escribí **Motivo de Consulta (Obligatorio)** y tocá **Buscar Drafts**. Cada fila muestra IDs, tipo, revisión, estado y actualización; **Info** despliega metadata. El campo obligatorio debe tener texto; la UI informa **El motivo de consulta (reason) es obligatorio para auditar drafts.** si está vacío.
@@ -156,18 +145,11 @@ Consulta metadata minimizada de borradores y requiere motivo. Escribí **Motivo 
 |---|---|---|---|---|
 | Motivo de Consulta (Obligatorio) | Sí | Razón para auditar la consulta | `Verificación técnica de auditoría de calibración docente` | No vacío; queda asociado a la consulta administrativa. |
 
-### Auditoría de Eventos y Gateway Usage
-
-**Auditoría de Eventos** permite consultar eventos con motivo obligatorio y acción opcional. Completá los campos y tocá **Consultar Auditoría**. La tabla muestra Evento ID, Acción, Actor, Rol, Request ID y Fecha; el total informa cuántos eventos encontró el backend. La UI no muestra filtro de fechas. **Gateway Usage** muestra el uso del AI Gateway y las últimas llamadas; al entrar en la pestaña carga datos y **🔄 Refrescar** los vuelve a pedir.
-
-| Rótulo | Obligatorio | Qué escribir o elegir | Ejemplo concreto | Límites/validaciones |
-|---|---|---|---|---|
-| Motivo de Auditoría (Obligatorio) | Sí | Razón para la consulta | `Auditoría periódica de operaciones de modelos` | No vacío; se registra como razón de auditoría. |
-| Acción (Opcional) | No | Código/nombre de acción para acotar | `CALIBRATION_RUN_STARTED` | Si queda vacío, no se envía filtro de acción. |
+### Gateway Usage
 
 En **Gateway Usage**, `Llamadas` es cantidad de llamadas; `Errores` muestra fallos; `Tokens (In / Out)` son tokens de entrada/salida; `Latencia Prom.` es milisegundos promedio; `Costo USD` es costo reportado. **Límite Diario (Llamadas / Costo)** compara consumo con topes. En **Estado de Cuotas Diarias (Budgets)**, `Período`, consumo y límites detallan cada función. En **Últimas Llamadas Registradas (Buffer en Memoria)**, `Resultado` indica `OK` u otro resultado, `Latencia` está en ms y `Intentos` es cantidad de intentos informados. Los datos pueden estar vacíos porque el reporte y el buffer son del gateway en memoria. La pantalla no tiene campos de búsqueda para esta pestaña; **🔄 Refrescar** es su acción.
 
-Los contratos de los filtros y resultados se reflejan en la implementación, pero el flujo visual de ambas pestañas puede variar según el panel de datos del entorno. Si una tabla está vacía, primero comprobá que seleccionaste la pestaña y que la sesión es ADMIN; las consultas fallidas aparecen en el banner superior.
+Los contratos de los filtros y resultados se reflejan en la implementación, pero el flujo visual de la pestaña puede variar según el panel de datos del entorno. Si una tabla está vacía, primero comprobá que seleccionaste la pestaña y que la sesión es ADMIN; las consultas fallidas aparecen en el banner superior.
 
 ### Presupuesto del gateway
 
@@ -227,7 +209,7 @@ El código de la UI no define una matriz de autorización separada para los otro
 6. Abrí **Ver Corridas Shadow →**. Pegá el UUID de la rúbrica candidata y ejecutá primero sobre **Golden set** cuando quieras una comparación reproducible con casos de referencia, o sobre **Conversaciones del tutor** cuando el objetivo sea revisar ese tipo de interacción. Ajustá muestras y umbral.
 7. Interpretá recomendación y MAE: investigá `REVIEW`, y no avances con evidencia insuficiente (`INSUFFICIENT_DATA`). `PROCEED_TO_CALIBRATION` solo sugiere avanzar.
 8. Volvé al flujo **Calibración** del curso para ejecutar una calibración formal con las versiones elegidas; revisá métricas y estabilidad y, según permisos, completá la activación allí. Shadow por sí solo nunca deja una calibración activa.
-9. Si tu institución necesita además una comprobación global, usá **Admin Calibración & Auditoría → Calibración Institucional**. Esa corrida no reemplaza la calibración específica de Bases de datos 2025-2.
+9. Si tu institución necesita además una comprobación global, usá **Admin Calibración → Calibración Institucional**. Esa corrida no reemplaza la calibración específica de Bases de datos 2025-2.
 
 Los perfiles Exigente/Normal/Permisiva son ejemplos de rúbricas disponibles en el dominio; elegí la versión que efectivamente corresponda al curso. Esta pantalla no contiene un selector de perfil ni inventa versiones.
 

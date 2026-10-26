@@ -146,13 +146,13 @@ public class CalibrationHistoryController {
    * @return effective policy
    */
   @GetMapping("/calibration-limits")
-  public AdminCalibrationAuditController.CalibrationLimitsResponse limits(
+  public CalibrationWireDtos.CalibrationLimitsResponse limits(
       @PathVariable UUID courseId, @RequestHeader(REQUEST_ID_HEADER) String requestId,
       @RequestHeader(value = TRACEPARENT_HEADER, required = false) String traceparent) {
     authorization.requireCourseTeacher(courseId, HumanPrincipalSupport.requireUser());
     var policy = budget.findEffectivePolicy(courseId).orElseThrow(
         ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationPolicyNotConfiguredException::new);
-    return AdminCalibrationAuditController.CalibrationLimitsResponse.from(policy);
+    return CalibrationWireDtos.limits(policy);
   }
 
   /**
@@ -164,7 +164,7 @@ public class CalibrationHistoryController {
    * @return safe audit event page response
    */
   @GetMapping("/audit-events")
-  public AdminCalibrationAuditController.AuditPageResponse courseAudit(
+  public CalibrationWireDtos.AuditPageResponse courseAudit(
       @PathVariable UUID courseId,
       AuditQueryParams criteria,
       @RequestHeader(REQUEST_ID_HEADER) String requestId,
@@ -173,8 +173,9 @@ public class CalibrationHistoryController {
     int size = criteria.size();
     validatePaging(page, size);
     authorization.requireCourseTeacher(courseId, HumanPrincipalSupport.requireUser());
-    return AdminCalibrationAuditController.AuditPageResponse.from(
-        audit.findByCourse(courseId, new AuditQuery(criteria.from(), criteria.to(), criteria.action(), page, size)));
+    return CalibrationWireDtos.auditPage(
+        audit.findByCourse(courseId,
+            new AuditQuery(criteria.from(), criteria.to(), criteria.action(), page, size)));
   }
 
   /** @param from inclusive start of the time range

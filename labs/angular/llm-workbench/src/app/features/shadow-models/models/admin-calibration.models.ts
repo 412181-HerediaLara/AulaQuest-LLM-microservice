@@ -18,37 +18,6 @@ export interface AdminDraftPage {
   readonly totalElements: number;
 }
 
-export interface CalibrationAuditItem {
-  readonly eventId: string;
-  readonly courseId: string | null;
-  readonly challengeId: string | null;
-  readonly calibrationRunId: string | null;
-  readonly actorId: string;
-  readonly actorRole: string;
-  readonly action: string;
-  readonly reasonCode: string;
-  readonly requestId: string;
-  readonly traceparent: string | null;
-  readonly details: Readonly<Record<string, string>>;
-  readonly occurredAt: string;
-}
-
-export interface CalibrationAuditPage {
-  readonly items: readonly CalibrationAuditItem[];
-  readonly page: number;
-  readonly size: number;
-  readonly totalElements: number;
-}
-
-export interface AdminAuditQuery {
-  readonly reason: string;
-  readonly from?: string;
-  readonly to?: string;
-  readonly action?: string;
-  readonly page: number;
-  readonly size: number;
-}
-
 export interface InstitutionalProfile {
   readonly goldenSetVersionId: Uuid;
   readonly rubricVersionId: Uuid;
@@ -82,24 +51,6 @@ export interface InstitutionalCalibrationRun {
 export interface InstitutionalRunDetail {
   readonly run: InstitutionalCalibrationRun;
   readonly dimensionErrors: Readonly<Record<string, number>>;
-}
-
-export interface CalibrationVerificationPolicy {
-  readonly policyId?: Uuid;
-  readonly courseCohortId: Uuid;
-  readonly enabled: boolean;
-  readonly intervalSeconds: number;
-  readonly nextDueAt?: string | null;
-  readonly lastRunAt?: string | null;
-  readonly updatedByUserId?: Uuid | null;
-  readonly updatedAt: string;
-}
-
-export interface UpdateVerificationPolicyRequest {
-  readonly course_cohort_id: Uuid;
-  readonly enabled: boolean;
-  readonly interval_seconds: number;
-  readonly reason?: string;
 }
 
 export type GatewayModelFunction = 'TUTOR' | 'EVALUATOR' | 'MODERATOR' | 'GENERATOR' | 'EMBEDDING' | string;

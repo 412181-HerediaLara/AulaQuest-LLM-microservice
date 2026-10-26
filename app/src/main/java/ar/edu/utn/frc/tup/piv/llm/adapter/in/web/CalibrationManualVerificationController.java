@@ -6,7 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CalibrationVerificatio
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.IdempotencyKeyReusedException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ManualVerificationRequestService;
-import ar.edu.utn.frc.tup.piv.llm.application.service.VerificationPolicyService;
+import ar.edu.utn.frc.tup.piv.llm.application.model.RequestContext;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.UUID;
@@ -66,7 +66,7 @@ public final class CalibrationManualVerificationController {
     var window = existing.orElseGet(() -> requests.requestForActivation(
         new ManualVerificationRequestService.ManualRequest(courseId,
             actor.delegatedUserId(), key, body.reason(),
-            new VerificationPolicyService.RequestContext(requestId, traceparent)), activationId));
+            new RequestContext(requestId, traceparent)), activationId));
     return ResponseEntity.accepted().body(new OperationResponse(window.verificationId(),
         window.state().name(), window.requestedAt(), List.of(), List.of()));
   }

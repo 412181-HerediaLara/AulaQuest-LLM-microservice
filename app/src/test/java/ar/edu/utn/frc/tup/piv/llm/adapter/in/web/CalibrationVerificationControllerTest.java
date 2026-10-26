@@ -9,22 +9,19 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CalibrationVerificationAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.model.RequestContext;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationVerificationIdempotency;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationVerificationQueryService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.HistoricalCalibrationActivationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ManualVerificationRequestService;
-import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationVerificationQueryService;
-import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationVerificationIdempotency;
-import ar.edu.utn.frc.tup.piv.llm.application.service.VerificationPolicyService;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationVerification;
-import ar.edu.utn.frc.tup.piv.llm.domain.VerificationPolicy;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.Locale;
@@ -36,7 +33,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
-/** HTTP contract tests for the five calibration verification endpoints. */
+/** HTTP contract tests for the three calibration verification endpoints. */
 class CalibrationVerificationControllerTest {
   private static final String BASE = "/api/llm";
   private final UUID course = UUID.randomUUID();
@@ -45,7 +42,6 @@ class CalibrationVerificationControllerTest {
   private final UUID runId = UUID.randomUUID();
   private final CallerIdentity caller = new CallerIdentity("course-service", actorId, "req-7",
       "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01");
-  private VerificationPolicyService policies;
   private ManualVerificationRequestService manualRequests;
   private HistoricalCalibrationActivationService historical;
   private CalibrationVerificationQueryService verificationQueries;
@@ -55,18 +51,16 @@ class CalibrationVerificationControllerTest {
 
   @BeforeEach
   void setUp() {
-    policies = mock(VerificationPolicyService.class);
     manualRequests = mock(ManualVerificationRequestService.class);
     historical = mock(HistoricalCalibrationActivationService.class);
     verificationQueries = mock(CalibrationVerificationQueryService.class);
     identity = mock(CalibrationVerificationAuthorization.class);
     idempotency = mock(CalibrationVerificationIdempotency.class);
     when(identity.requireHuman()).thenReturn(caller);
-    when(identity.requireHumanAdmin()).thenReturn(caller);
     when(identity.requireCourseTeacher(course)).thenReturn(caller);
     when(identity.requireCourseMutation(course)).thenReturn(caller);
     when(idempotency.replay(any(), any(), any(), any())).thenReturn(Optional.empty());
-    mvc = MockMvcBuilders.standaloneSetup(new CalibrationVerificationController(policies,
+    mvc = MockMvcBuilders.standaloneSetup(new CalibrationVerificationController(
             manualRequests, historical, verificationQueries, identity, idempotency))
         .setControllerAdvice(new ApiExceptionHandler())
         .addPlaceholderValue("app.api.private-path", BASE)
@@ -74,14 +68,7 @@ class CalibrationVerificationControllerTest {
   }
 
   @Test
-  void allFiveEndpointsReturnTheirSuccessfulResponse() throws Exception {
-    var policy = new VerificationPolicy(course, true, Duration.ofSeconds(3600),
-        Instant.parse("2026-10-07T12:00:00Z"), null);
-    var policyDetails = new VerificationRepository.PolicyDetails(UUID.randomUUID(), policy, actorId,
-        Instant.parse("2026-10-07T11:00:00Z"));
-    when(policies.getPolicy(course)).thenReturn(policyDetails);
-    when(policies.updatePolicy(any(VerificationPolicyService.PolicyUpdate.class)))
-        .thenReturn(policyDetails);
+  void allThreeEndpointsReturnTheirSuccessfulResponse() throws Exception {
     var window = window();
     when(manualRequests.request(any(ManualVerificationRequestService.ManualRequest.class)))
         .thenReturn(window);
@@ -95,25 +82,17 @@ class CalibrationVerificationControllerTest {
                 Instant.parse("2026-10-07T12:02:00Z"))));
     var active = new ar.edu.utn.frc.tup.piv.llm.domain.evaluation.ActiveCalibration(course,
         runId, java.time.OffsetDateTime.parse("2026-10-07T12:00:00Z"));
-    when(historical.reactivateHistoricalCalibration(eq(course), eq(runId), eq("reactivar"), eq(caller), any(VerificationPolicyService.RequestContext.class)))
-        .thenReturn(active);
+    when(historical.reactivateHistoricalCalibration(eq(course), eq(runId), eq("reactivar"),
+        eq(caller), any(RequestContext.class))).thenReturn(active);
 
-    mvc.perform(get(BASE + "/admin/calibration-verification-policy")
-            .param("course_id", course.toString()))
-        .andExpect(status().isOk()).andExpect(jsonPath("$.course_cohort_id").value(course.toString()));
-    mvc.perform(put(BASE + "/admin/calibration-verification-policy")
-            .header("Idempotency-Key", UUID.randomUUID())
-            .contentType("application/json")
-            .content("{\"course_cohort_id\":\"" + course + "\",\"enabled\":true,"
-                + "\"interval_seconds\":3600}"))
-        .andExpect(status().isOk()).andExpect(jsonPath("$.enabled").value(true));
     UUID manualKey = UUID.randomUUID();
     mvc.perform(post(BASE + "/courses/" + course + "/calibration-verifications")
             .header("Idempotency-Key", manualKey).contentType("application/json")
             .content("{\"reason\":\"motivo\"}"))
         .andExpect(status().isAccepted()).andExpect(jsonPath("$.origin").value("MANUAL"));
     verify(idempotency).complete(eq("calibration_verification.manual_request"), eq(caller),
-        eq(manualKey), eq(verificationId), any(CalibrationVerificationDtos.VerificationSummaryResponse.class));
+        eq(manualKey), eq(verificationId),
+        any(CalibrationVerificationDtos.VerificationSummaryResponse.class));
     mvc.perform(get(BASE + "/courses/" + course + "/calibration-verifications/" + verificationId))
         .andExpect(status().isOk()).andExpect(jsonPath("$.calibration_validity").value("VALID"));
     mvc.perform(post(BASE + "/courses/" + course + "/calibrations/" + runId + "/reactivate")
@@ -123,12 +102,7 @@ class CalibrationVerificationControllerTest {
   }
 
   @Test
-  void allElevenProblemCodesHaveSafeHttpMappings() throws Exception {
-    assertProblem("VERIFICATION_DISABLE_REASON_REQUIRED", 400,
-        put(BASE + "/admin/calibration-verification-policy")
-            .header("Idempotency-Key", UUID.randomUUID()).contentType("application/json")
-            .content("{\"course_cohort_id\":\"" + course
-                + "\",\"enabled\":false,\"interval_seconds\":3600}"));
+  void allProblemCodesHaveSafeHttpMappings() throws Exception {
     assertProblem("MANUAL_VERIFICATION_REASON_REQUIRED", 400,
         post(BASE + "/courses/" + course + "/calibration-verifications")
             .header("Idempotency-Key", UUID.randomUUID()).contentType("application/json")
@@ -138,33 +112,31 @@ class CalibrationVerificationControllerTest {
     assertProblem("VERIFICATION_NOT_FOUND", 404,
         get(BASE + "/courses/" + course + "/calibration-verifications/" + verificationId));
     when(manualRequests.request(any(ManualVerificationRequestService.ManualRequest.class)))
-        .thenThrow(CatalogCodes.calibrationConflict(CatalogCodes.VERIFICATION_ALREADY_OPEN, Map.of()));
-    assertProblem("VERIFICATION_ALREADY_OPEN", 409,
-        manualRequest("motivo"));
-    when(historical.reactivateHistoricalCalibration(eq(course), eq(runId), any(), eq(caller), any(VerificationPolicyService.RequestContext.class)))
-        .thenThrow(CatalogCodes.calibrationConflict(CatalogCodes.HISTORICAL_CALIBRATION_NOT_REACTIVATABLE, Map.of()));
+        .thenThrow(CatalogCodes.calibrationConflict(
+            CatalogCodes.VERIFICATION_ALREADY_OPEN, Map.of()));
+    assertProblem("VERIFICATION_ALREADY_OPEN", 409, manualRequest("motivo"));
+    when(historical.reactivateHistoricalCalibration(eq(course), eq(runId), any(), eq(caller),
+        any(RequestContext.class))).thenThrow(CatalogCodes.calibrationConflict(
+            CatalogCodes.HISTORICAL_CALIBRATION_NOT_REACTIVATABLE, Map.of()));
     assertProblem("HISTORICAL_CALIBRATION_NOT_REACTIVATABLE", 409, reactivate());
     doThrow(CatalogCodes.calibrationConflict(CatalogCodes.CALIBRATED_PROVIDER_UNAVAILABLE, Map.of()))
         .when(manualRequests).request(any(ManualVerificationRequestService.ManualRequest.class));
     assertProblem("CALIBRATED_PROVIDER_UNAVAILABLE", 409, manualRequest("motivo"));
-    when(policies.getPolicy(course))
-        .thenThrow(new IllegalStateException("CALIBRATION_VERIFICATION_PENDING"));
-    assertInternalError(
-        get(BASE + "/admin/calibration-verification-policy").param("course_id", course.toString()));
     doThrow(CatalogCodes.calibrationConflict(CatalogCodes.REACTIVATION_PRECONDITION_FAILED, Map.of()))
         .when(historical).reactivateHistoricalCalibration(eq(course), eq(runId), any(), eq(caller),
-            any(VerificationPolicyService.RequestContext.class));
+            any(RequestContext.class));
     assertProblem("REACTIVATION_PRECONDITION_FAILED", 422, reactivate());
-    doThrow(new IllegalStateException("EVALUATOR_UNAVAILABLE")).when(policies).getPolicy(course);
+    doThrow(new IllegalStateException("EVALUATOR_UNAVAILABLE"))
+        .when(verificationQueries).get(course, verificationId);
     assertInternalError(
-        get(BASE + "/admin/calibration-verification-policy").param("course_id", course.toString()));
+        get(BASE + "/courses/" + course + "/calibration-verifications/" + verificationId));
     doThrow(new IllegalStateException("VERIFICATION_OPERATIONAL_FAILURE"))
-        .when(policies).getPolicy(course);
+        .when(verificationQueries).get(course, verificationId);
     assertInternalError(
-        get(BASE + "/admin/calibration-verification-policy").param("course_id", course.toString()));
+        get(BASE + "/courses/" + course + "/calibration-verifications/" + verificationId));
     doThrow(new IllegalStateException("EVALUATOR_FALLBACK_FORBIDDEN"))
         .when(historical).reactivateHistoricalCalibration(eq(course), eq(runId), any(), eq(caller),
-            any(VerificationPolicyService.RequestContext.class));
+            any(RequestContext.class));
     assertInternalError(reactivate());
   }
 
@@ -230,7 +202,8 @@ class CalibrationVerificationControllerTest {
   void readOnlyProfessorCannotTriggerManualVerification() throws Exception {
     when(identity.requireCourseMutation(course))
         .thenThrow(new org.springframework.web.server.ResponseStatusException(
-            org.springframework.http.HttpStatus.FORBIDDEN, "El actor no tiene permisos de escritura en este curso"));
+            org.springframework.http.HttpStatus.FORBIDDEN,
+            "El actor no tiene permisos de escritura en este curso"));
 
     mvc.perform(manualRequest("motivo"))
         .andExpect(status().isForbidden());
@@ -240,7 +213,8 @@ class CalibrationVerificationControllerTest {
   void readOnlyProfessorCannotReactivateHistoricalCalibration() throws Exception {
     when(identity.requireCourseMutation(course))
         .thenThrow(new org.springframework.web.server.ResponseStatusException(
-            org.springframework.http.HttpStatus.FORBIDDEN, "El actor no tiene permisos de escritura en este curso"));
+            org.springframework.http.HttpStatus.FORBIDDEN,
+            "El actor no tiene permisos de escritura en este curso"));
 
     mvc.perform(reactivate())
         .andExpect(status().isForbidden());

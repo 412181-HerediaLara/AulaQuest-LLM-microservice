@@ -1,14 +1,31 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.28.0
+  version: 4.30.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
 
-    ## Cambios de la 4.28.0 (aditivo)
+    ## Cambios de la 4.30.0 (aditivo)
 
     `GET /courses/{course_cohort_id}/ai-consumption/students` suma `total_items` (alumnos con uso del tutor en todo el período, no solo en la página), pedido de Backoffice para el paginador del front. `has_more` se mantiene. Sin cambios en rutas ni en el resto de los campos.
+
+    ## Cambios de la 4.29.0 (no aditivo: retiro de gobierno de calibración)
+
+    Se retiran las cuatro operaciones administrativas de gobierno de calibración: `GET /admin/audit-events`,
+    `GET`/`PUT /admin/calibration-verification-policy` y `PUT /admin/calibration-limits`. También se retiran
+    los esquemas `CalibrationVerificationPolicyResponse`, `UpdateCalibrationVerificationPolicyRequest` y
+    `CalibrationLimitsUpdate`, y los códigos `VERIFICATION_DISABLE_REASON_REQUIRED`,
+    `CALIBRATION_POLICY_VERSION_CONFLICT` y `LLM_CALIBRATION_POLICY_START_INVALID`.
+    Se conservan la auditoría por curso (`GET /courses/{courseId}/audit-events`), la lectura de límites
+    (`GET /courses/{courseId}/calibration-limits`), la verificación manual y la reactivación histórica.
+    La tabla `llm.verification_policies` queda inerte; no se dropea en esta versión.
+    Se corrige además `CalibrationLimits` para declarar el objeto anidado `limits` que el endpoint de
+    curso ya devolvía; el esquema anterior lo aplanaba y la omisión quedaba tapada por `CalibrationLimitsUpdate`.
+
+    ## Cambios de la 4.28.0 (aditivo)
+
+    Escrituras CREDITS_V1 para asignación absoluta individual/masiva y recarga incremental. Los importes son cadenas de Créditos enteros positivos, múltiplos de 10 por la precisión USD de cuatro decimales; nunca se redondean. Se conservan íntegros los comandos USD anteriores.
 
     ## Cambios de la 4.27.0 (aditivo)
 
@@ -3309,6 +3326,38 @@ paths:
         '409': {description: 'La suma superaría el total (`budget_exceeded`, con `available_usd`) o `Idempotency-Key` reutilizada con otro contenido (`idempotency_conflict`)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ConsumptionProblem'}}}}
         '422': {description: 'Monto inválido (`invalid_amount`, con `minimum_usd` si es menor a lo consumido) o parámetro inválido (`invalid_parameter`, por ejemplo `student_ids` vacío)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ConsumptionProblem'}}}}
         '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /courses/{course_cohort_id}/ai-budget/students/{student_id}/credit-allocation:
+    put:
+      tags: [AI consumption]
+      summary: Fijar asignación absoluta en Créditos CREDITS_V1
+      description: 'ADMIN o docente con can_write verificado por Courses. Comparte comando, bolsa, auditoría e idempotencia con el PUT USD. Un replay cruzado con igual valor económico y motivo devuelve el resultado original. Refrescar el GET de saldo después de escribir.'
+      operationId: assignCourseStudentCredits
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/BudgetCourseId'}, {$ref: '#/components/parameters/StudentId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CreditAllocationInput'}, example: {credits: '50000', reason: Reparto autorizado}}}}
+      responses:
+        '200': {description: Asignación y bolsa resultantes, sin USD, content: {application/json: {schema: {$ref: '#/components/schemas/CreditAssignmentResult'}}}}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '409': {description: 'Bolsa insuficiente (available_credits) o conflicto idempotente', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ConsumptionProblem'}}}}
+        '422': {description: 'Créditos inválidos o asignación inferior al mínimo (minimum_credits)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ConsumptionProblem'}}}}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /courses/{course_cohort_id}/ai-budget/students/bulk/credit-allocation:
+    post:
+      tags: [AI consumption]
+      summary: Fijar la misma asignación absoluta en Créditos para varios alumnos
+      description: 'Comando atómico e idempotente; mismas reglas y máximo de 500 alumnos del bulk USD.'
+      operationId: assignCourseStudentsCreditsBulk
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/BudgetCourseId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CreditBulkAllocationInput'}, example: {student_ids: ['7b1d6c1e-4d7a-4f4e-9a55-0c2f1d3b8a10'], credits: '50000', reason: Reparto autorizado}}}}
+      responses:
+        '200': {description: Asignaciones y bolsa resultantes, sin USD, content: {application/json: {schema: {$ref: '#/components/schemas/CreditBulkAssignmentResult'}}}}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '409': {$ref: '#/components/responses/ConsumptionProblem'}
+        '422': {$ref: '#/components/responses/ConsumptionProblem'}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
   /courses/{course_cohort_id}/ai-consumption/credits:
     "get":
       "tags": ["AI consumption"]
@@ -3804,6 +3853,23 @@ paths:
         '409': {description: Bolsa insuficiente o conflicto idempotente, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ConsumptionProblem'}}}}
         '422': {$ref: '#/components/responses/ConsumptionProblem'}
         '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /courses/{course_cohort_id}/ai-budget/students/{student_id}/top-ups/credits:
+    post:
+      tags: [AI consumption]
+      summary: Incrementar asignación en Créditos CREDITS_V1
+      description: 'ADMIN o docente con can_write en Courses. Usa el mismo comando económico e idempotencia de la recarga USD; el resultado original se conserva en replay. Refrescar el GET de saldo después de escribir.'
+      operationId: topUpStudentCredits
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/BudgetCourseId'}, {$ref: '#/components/parameters/StudentId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CreditTopUpInput'}, example: {credits: '25000', reason: Ampliación autorizada}}}}
+      responses:
+        '200': {description: Recarga original también en replay, sin USD, content: {application/json: {schema: {$ref: '#/components/schemas/CreditTopUpResult'}}}}
+        '400': {description: Cabecera Idempotency-Key ausente}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '409': {$ref: '#/components/responses/ConsumptionProblem'}
+        '422': {$ref: '#/components/responses/ConsumptionProblem'}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
   /courses/{course_cohort_id}/ai-budget/students/{student_id}/credits:
     get:
       tags: [AI consumption]
@@ -3953,69 +4019,6 @@ paths:
           application/json:
             schema: {type: object, required: [sync_batch_id, snapshot_version, items], properties: {sync_batch_id: {type: string, format: uuid}, snapshot_version: {type: integer, minimum: 1}, items: {type: array, minItems: 1, items: {type: object, required: [resource_type, resource_id, course_cohort_id, source_version], properties: {resource_type: {type: string, enum: [COURSE, CHALLENGE]}, resource_id: {type: string, format: uuid}, course_cohort_id: {type: string, format: uuid}, source_active: {type: boolean}, requires_calibration: {type: boolean}, source_version: {type: integer, minimum: 1}}}}}}
       responses: {'200': {description: Applied item count}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
-  /admin/calibration-verification-policy:
-    get:
-      tags: [Administration]
-      summary: Consulta la política de verificación periódica de calibración de un curso
-      operationId: getCalibrationVerificationPolicy
-      security: [{gatewayUser: []}]
-      parameters:
-        - name: course_id
-          in: query
-          required: true
-          description: Identificador UUID de la cohorte del curso
-          schema: {type: string, format: uuid}
-        - name: X-Request-Id
-          in: header
-          required: false
-          schema: {type: string}
-        - name: traceparent
-          in: header
-          required: false
-          schema: {type: string}
-      responses:
-        '200':
-          description: Política de verificación periódica del curso
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/CalibrationVerificationPolicyResponse'}
-        '400': {$ref: '#/components/responses/Problem'}
-        '401': {$ref: '#/components/responses/Problem'}
-        '403': {$ref: '#/components/responses/Problem'}
-        '404': {$ref: '#/components/responses/Problem'}
-        '500': {$ref: '#/components/responses/Problem'}
-    put:
-      tags: [Administration]
-      summary: Actualiza o configura la política de verificación periódica de calibración
-      operationId: updateCalibrationVerificationPolicy
-      security: [{gatewayUser: []}]
-      parameters:
-        - $ref: '#/components/parameters/IdempotencyKey'
-        - name: X-Request-Id
-          in: header
-          required: false
-          schema: {type: string}
-        - name: traceparent
-          in: header
-          required: false
-          schema: {type: string}
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/UpdateCalibrationVerificationPolicyRequest'}
-      responses:
-        '200':
-          description: Política actualizada exitosamente
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/CalibrationVerificationPolicyResponse'}
-        '400': {$ref: '#/components/responses/Problem'}
-        '401': {$ref: '#/components/responses/Problem'}
-        '403': {$ref: '#/components/responses/Problem'}
-        '404': {$ref: '#/components/responses/Problem'}
-        '422': {$ref: '#/components/responses/Problem'}
-        '500': {$ref: '#/components/responses/Problem'}
   /courses/{courseId}/calibration-runs/{runId}/activation-previews:
     post:
       tags: [Calibration]
@@ -4548,21 +4551,6 @@ paths:
         '403': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
         '503': {$ref: '#/components/responses/Problem'}
-  /admin/calibration-limits:
-    put:
-      tags: [Administration]
-      summary: Create a new temporal version of calibration limits
-      operationId: updateCalibrationLimits
-      security: [{gatewayUser: []}]
-      parameters: [{name: reason, in: query, required: true, schema: {type: string, minLength: 1}}]
-      requestBody:
-        required: true
-        content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationLimitsUpdate'}}}
-      responses:
-        '200': {description: Created policy version, content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationLimits'}}}}
-        '400': {$ref: '#/components/responses/Problem'}
-        '403': {$ref: '#/components/responses/Problem'}
-        '503': {$ref: '#/components/responses/Problem'}
   /courses/{courseId}/calibration-runs/{runId}:
     get:
       tags: [Calibration]
@@ -4587,25 +4575,6 @@ paths:
       responses:
         '409': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
-  /admin/audit-events:
-    get:
-      tags: [Administration]
-      summary: Read all calibration audit events as ADMIN
-      description: Requires reason and confirmed Users ADMIN authority. Exposes only safe audit metadata.
-      operationId: listAdminCalibrationAuditEvents
-      security: [{gatewayUser: []}]
-      parameters:
-        - {name: reason, in: query, required: true, schema: {type: string, minLength: 1}}
-        - {$ref: '#/components/parameters/Page'}
-        - {$ref: '#/components/parameters/Size'}
-        - {name: from, in: query, schema: {type: string, format: date-time}}
-        - {name: to, in: query, schema: {type: string, format: date-time}}
-        - {name: action, in: query, schema: {type: string}}
-      responses:
-        '200': {description: Paged calibration audit records, content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationAuditPage'}}}}
-        '400': {$ref: '#/components/responses/Problem'}
-        '403': {$ref: '#/components/responses/Problem'}
-        '503': {$ref: '#/components/responses/Problem'}
   /evaluator-skills/import:
     post:
       summary: Import a new versioned evaluator skill from Markdown front matter
@@ -6503,9 +6472,7 @@ components:
         - CALIBRATION_OVERLAY_REVISION_CONFLICT
         - CALIBRATION_BASELINE_NOT_FOUND
         - CALIBRATION_CALLER_NOT_FOUND
-        - CALIBRATION_POLICY_VERSION_CONFLICT
         - CALIBRATION_RESOURCE_NOT_ELIGIBLE
-        - LLM_CALIBRATION_POLICY_START_INVALID
         - LLM_INSTITUTIONAL_RESOURCES_NOT_PUBLISHED
         - LLM_INSTITUTIONAL_PROFILE_NOT_CONFIGURED
         - LLM_CALIBRATION_TARGET_NOT_SELECTED
@@ -6599,7 +6566,6 @@ components:
         - CALIBRATION_POLICY_NOT_CONFIGURED
         - CALIBRATION_DRAFT_REVISION_CONFLICT
         - CALIBRATION_DEPENDENCY_FAILURE
-        - VERIFICATION_DISABLE_REASON_REQUIRED
         - MANUAL_VERIFICATION_REASON_REQUIRED
         - VERIFICATION_NOT_FOUND
         - VERIFICATION_ALREADY_OPEN
@@ -8628,6 +8594,65 @@ components:
         actor_service: {type: [string, 'null']}
         reason: {type: [string, 'null'], maxLength: 500}
         created_at: {type: string, format: date-time}
+    CreditAllocationInput:
+      type: object
+      required: [credits]
+      properties:
+        credits: {type: string, pattern: '^[1-9][0-9]*0$', maxLength: 13, description: 'Entero positivo múltiplo de 10; máximo 9999999999990', example: '50000'}
+        reason: {type: [string, 'null'], maxLength: 500}
+    CreditBulkAllocationInput:
+      type: object
+      required: [student_ids, credits]
+      properties:
+        student_ids: {type: array, minItems: 1, maxItems: 500, items: {type: string, format: uuid}}
+        credits: {type: string, pattern: '^[1-9][0-9]*0$', maxLength: 13, example: '50000'}
+        reason: {type: [string, 'null'], maxLength: 500}
+    CreditWritePool:
+      type: object
+      required: [total, allocated, available]
+      properties:
+        total: {$ref: '#/components/schemas/CreditAmount'}
+        allocated: {$ref: '#/components/schemas/CreditAmount'}
+        available: {$ref: '#/components/schemas/CreditAmount'}
+    CreditAssignmentResult:
+      type: object
+      required: [course_cohort_id, student_id, unit, policy_version, allocated, course_pool]
+      properties:
+        course_cohort_id: {type: string, format: uuid}
+        student_id: {type: string, format: uuid}
+        unit: {type: string, const: CREDITS}
+        policy_version: {type: string, const: CREDITS_V1}
+        allocated: {$ref: '#/components/schemas/CreditAmount'}
+        course_pool: {$ref: '#/components/schemas/CreditWritePool'}
+    CreditBulkAssignmentResult:
+      type: object
+      required: [course_cohort_id, unit, policy_version, items, course_pool]
+      properties:
+        course_cohort_id: {type: string, format: uuid}
+        unit: {type: string, const: CREDITS}
+        policy_version: {type: string, const: CREDITS_V1}
+        items: {type: array, items: {type: object, required: [student_id, allocated], properties: {student_id: {type: string, format: uuid}, allocated: {$ref: '#/components/schemas/CreditAmount'}}}}
+        course_pool: {$ref: '#/components/schemas/CreditWritePool'}
+    CreditTopUpInput:
+      type: object
+      required: [credits, reason]
+      properties:
+        credits: {type: string, pattern: '^[1-9][0-9]*0$', maxLength: 13, example: '25000'}
+        reason: {type: string, minLength: 1, maxLength: 500}
+    CreditTopUpResult:
+      type: object
+      required: [id, source, course_cohort_id, student_id, unit, policy_version, delta, allocated, reason, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        source: {type: string, enum: [ADMIN_TOP_UP, PROFESSOR_TOP_UP]}
+        course_cohort_id: {type: string, format: uuid}
+        student_id: {type: string, format: uuid}
+        unit: {type: string, const: CREDITS}
+        policy_version: {type: string, const: CREDITS_V1}
+        delta: {$ref: '#/components/schemas/CreditAmount'}
+        allocated: {$ref: '#/components/schemas/CreditAmount'}
+        reason: {type: string}
+        created_at: {type: string, format: date-time}
     MyBudget:
       type: object
       required: [course_cohort_id, allocated_usd, consumed_usd, remaining_usd, enforcement]
@@ -8838,22 +8863,21 @@ components:
       $ref: '#/components/schemas/CalibrationDraftSelection'
     CalibrationLimits:
       type: object
-      required: [policy_id, effective_from]
+      required: [policy_id, effective_from, limits]
+      description: 'La respuesta real anida los umbrales en `limits`; se corrige el esquema en 4.27.0.'
       properties:
         policy_id: {type: string, format: uuid}
+        course_id: {type: string, format: uuid, nullable: true}
         effective_from: {type: string, format: date-time}
         effective_to: {type: string, format: date-time, nullable: true}
-        max_skill_count: {type: integer, nullable: true}
-        max_skill_bytes: {type: integer, format: int64, nullable: true}
-        max_context_tokens: {type: integer, format: int64, nullable: true}
-        max_requests_per_window: {type: integer, nullable: true}
-        window_seconds: {type: integer, nullable: true}
-    CalibrationLimitsUpdate:
-      type: object
-      required: [limits, effective_from]
-      properties:
-        limits: {type: object, required: [max_skill_count, max_skill_bytes, max_context_tokens, max_requests_per_window, window_seconds], properties: {max_skill_count: {type: integer, minimum: 0}, max_skill_bytes: {type: integer, format: int64, minimum: 0}, max_context_tokens: {type: integer, format: int64, minimum: 0}, max_requests_per_window: {type: integer, minimum: 0}, window_seconds: {type: integer, minimum: 1}}}
-        effective_from: {type: string, format: date-time}
+        limits:
+          type: object
+          properties:
+            max_skill_count: {type: integer, nullable: true}
+            max_skill_bytes: {type: integer, format: int64, nullable: true}
+            max_context_tokens: {type: integer, format: int64, nullable: true}
+            max_requests_per_window: {type: integer, nullable: true}
+            window_seconds: {type: integer, nullable: true}
     CalibrationRunStatus:
       type: object
       required: [id, state, progress, failure_code]
@@ -8932,7 +8956,6 @@ components:
           type: string
           description: URN estable del problema RFC 7807 / RFC 9457
           enum:
-            - urn:tpi:llm:problem:verification-disable-reason-required
             - urn:tpi:llm:problem:manual-verification-reason-required
             - urn:tpi:llm:problem:verification-not-found
             - urn:tpi:llm:problem:verification-already-open
@@ -8951,7 +8974,6 @@ components:
         code:
           type: string
           enum:
-            - VERIFICATION_DISABLE_REASON_REQUIRED
             - MANUAL_VERIFICATION_REASON_REQUIRED
             - VERIFICATION_NOT_FOUND
             - VERIFICATION_ALREADY_OPEN
@@ -9179,29 +9201,6 @@ components:
               model_score: {type: number}
               absolute_error: {type: number}
               threshold: {type: number, description: "Límite de PAR-14 vigente para el error de una dimensión. No se guarda por corrida: se muestra el que rige al consultar, así que una corrida anterior a un cambio de PAR-14 puede traer un límite distinto del que la decidió."}
-    CalibrationVerificationPolicyResponse:
-      type: object
-      required: [course_cohort_id, enabled, interval_seconds, updated_at]
-      properties:
-        policy_id: {type: string, format: uuid}
-        course_cohort_id: {type: string, format: uuid}
-        enabled: {type: boolean}
-        interval_seconds: {type: integer, minimum: 60, maximum: 31536000}
-        next_due_at: {type: string, format: date-time, nullable: true}
-        last_run_at: {type: string, format: date-time, nullable: true}
-        updated_by_user_id: {type: string, format: uuid, nullable: true}
-        updated_at: {type: string, format: date-time}
-    UpdateCalibrationVerificationPolicyRequest:
-      type: object
-      required: [course_cohort_id, enabled, interval_seconds]
-      properties:
-        course_cohort_id: {type: string, format: uuid}
-        enabled: {type: boolean}
-        interval_seconds: {type: integer, minimum: 60, maximum: 31536000}
-        reason:
-          type: string
-          maxLength: 500
-          description: Motivo de la modificación de la política; obligatorio si enabled es false.
     TriggerCalibrationVerificationRequest:
       type: object
       required: [reason]

@@ -7,6 +7,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.model.RequestContext;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationRepository;
@@ -37,7 +38,7 @@ class ManualVerificationRequestServiceTest {
     when(repository.saveWindow(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
     var result = service.request(new ManualVerificationRequestService.ManualRequest(course, actor,
-        idempotency, "reason", new VerificationPolicyService.RequestContext("req-1", "trace-1")));
+        idempotency, "reason", new RequestContext("req-1", "trace-1")));
 
     assertThat(result.activationId()).isEqualTo(activation);
     assertThat(result.deploymentId()).isEqualTo(deployment);
@@ -64,7 +65,7 @@ class ManualVerificationRequestServiceTest {
 
     assertThatThrownBy(() -> service.request(new ManualVerificationRequestService.ManualRequest(
         course, UUID.randomUUID(), UUID.randomUUID(), "reason",
-        new VerificationPolicyService.RequestContext("req", null))))
+        new RequestContext("req", null))))
         .isInstanceOfSatisfying(CodedException.class,
         error -> assertCoded(error, "VERIFICATION_ALREADY_OPEN", HttpStatus.CONFLICT));
   }
@@ -74,7 +75,7 @@ class ManualVerificationRequestServiceTest {
     when(repository.findActiveActivation(any())).thenReturn(Optional.empty());
     assertThatThrownBy(() -> service.request(new ManualVerificationRequestService.ManualRequest(
         UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "reason",
-        new VerificationPolicyService.RequestContext("req", null))))
+        new RequestContext("req", null))))
         .isInstanceOfSatisfying(CodedException.class,
         error -> assertCoded(error, "CALIBRATED_PROVIDER_UNAVAILABLE", HttpStatus.CONFLICT));
   }
@@ -85,7 +86,7 @@ class ManualVerificationRequestServiceTest {
 
     assertThatThrownBy(() -> service.request(new ManualVerificationRequestService.ManualRequest(
         course, UUID.randomUUID(), UUID.randomUUID(), "  ",
-        new VerificationPolicyService.RequestContext("req", null))))
+        new RequestContext("req", null))))
         .isInstanceOfSatisfying(CodedException.class, error -> {
           assertCoded(error, "MANUAL_VERIFICATION_REASON_REQUIRED", HttpStatus.BAD_REQUEST);
           assertThat(error.params()).containsEntry("courseCohortId", course);
@@ -101,7 +102,7 @@ class ManualVerificationRequestServiceTest {
 
     assertThatThrownBy(() -> service.requestForActivation(
         new ManualVerificationRequestService.ManualRequest(course, UUID.randomUUID(),
-            UUID.randomUUID(), "reason", new VerificationPolicyService.RequestContext("req", null)),
+            UUID.randomUUID(), "reason", new RequestContext("req", null)),
         expected))
         .isInstanceOfSatisfying(CodedException.class, error -> {
           assertCoded(error, "CALIBRATION_ACTIVATION_NOT_ACTIVE", HttpStatus.CONFLICT);
