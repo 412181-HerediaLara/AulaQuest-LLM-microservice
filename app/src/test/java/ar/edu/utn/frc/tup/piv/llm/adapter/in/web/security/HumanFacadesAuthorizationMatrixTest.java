@@ -96,9 +96,7 @@ class HumanFacadesAuthorizationMatrixTest {
   static Stream<Arguments> adminFacades() {
     return Stream.of(
         Arguments.of("golden set admin", (Function<HumanFacadesAuthorizationMatrixTest, Object>)
-            t -> new GoldenSetAuthorization().requireHumanAdmin()),
-        Arguments.of("calibración admin", (Function<HumanFacadesAuthorizationMatrixTest, Object>)
-            t -> new CalibrationVerificationAuthorization(t.courses).requireHumanAdmin()));
+            t -> new GoldenSetAuthorization().requireHumanAdmin()));
   }
 
   @ParameterizedTest(name = "{0}: docente humano -> 2xx")

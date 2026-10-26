@@ -13,17 +13,11 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationHierarchyPort;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationLimitPolicyPort.LimitPolicy;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationLimitPolicyPort.Limits;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.ChallengeOverlay;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.sql.Timestamp;
-import java.time.Instant;
-import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.RowMapper;
 
 /**
  * Las fallas de negocio de los repositorios de calibración llegan al handler HTTP como
@@ -90,36 +84,6 @@ class CalibrationRepositoryCodedFailuresTest {
   }
 
   @Test
-  void policyThatDoesNotStartAfterTheCurrentOneIsCodedAs422() {
-    var repository = new CalibrationLimitPolicyRepository(jdbc);
-    Instant start = Instant.now();
-    stubCurrentPolicy(start);
-
-    assertThatThrownBy(() -> repository.saveVersion(policy(start), UUID.randomUUID(), "motivo"))
-        .isInstanceOfSatisfying(CodedException.class, e -> {
-          assertThat(e.code()).isEqualTo("LLM_CALIBRATION_POLICY_START_INVALID");
-          assertThat(LlmErrorCode.statusOf(e).value()).isEqualTo(422);
-          assertThat(e.getMessage()).isEqualTo("New calibration policy must start after current version");
-          assertThat(e.params()).containsKeys("effectiveFrom", "currentEffectiveFrom");
-        });
-  }
-
-  @Test
-  void concurrentPolicyCloseIsCodedAs409() {
-    var repository = new CalibrationLimitPolicyRepository(jdbc);
-    Instant start = Instant.now();
-    stubCurrentPolicy(start.minusSeconds(60));
-    doReturn(0).when(jdbc).update(anyString(), any(Object[].class));
-
-    assertThatThrownBy(() -> repository.saveVersion(policy(start), UUID.randomUUID(), "motivo"))
-        .isInstanceOfSatisfying(CodedException.class, e -> {
-          assertThat(e.code()).isEqualTo("CALIBRATION_POLICY_VERSION_CONFLICT");
-          assertThat(LlmErrorCode.statusOf(e).value()).isEqualTo(409);
-          assertThat(e.getMessage()).isEqualTo(CALIBRATION_DETAIL);
-        });
-  }
-
-  @Test
   void ineligibleDraftResourcesAreCodedAs409() {
     var repository = new CalibrationRunRepository(jdbc, new ObjectMapper());
     doReturn(0).when(jdbc).update(anyString(), any(Object[].class));
@@ -165,19 +129,6 @@ class CalibrationRepositoryCodedFailuresTest {
     assertThatThrownBy(() -> repository.bindEffectiveProfile(UUID.randomUUID(), UUID.randomUUID()))
         .isInstanceOf(IllegalStateException.class)
         .hasMessage("CALIBRATION_RUN_PROFILE_LINK_FAILED");
-  }
-
-  @SuppressWarnings("unchecked")
-  private void stubCurrentPolicy(Instant currentStart) {
-    doReturn(List.of(UUID.randomUUID()))
-        .when(jdbc).query(anyString(), any(RowMapper.class), any(Object[].class));
-    doReturn(Timestamp.from(currentStart))
-        .when(jdbc).queryForObject(anyString(), eq(Timestamp.class), any(Object[].class));
-  }
-
-  private static LimitPolicy policy(Instant effectiveFrom) {
-    return new LimitPolicy(UUID.randomUUID(), UUID.randomUUID(),
-        new Limits(3, 4096L, 8000L, 10, 60), effectiveFrom, null);
   }
 
   private static CalibrationRunRepository.CalibrationTarget target() {

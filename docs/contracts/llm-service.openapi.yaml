@@ -1,10 +1,23 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.28.0
+  version: 4.29.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.29.0 (no aditivo: retiro de gobierno de calibración)
+
+    Se retiran las cuatro operaciones administrativas de gobierno de calibración: `GET /admin/audit-events`,
+    `GET`/`PUT /admin/calibration-verification-policy` y `PUT /admin/calibration-limits`. También se retiran
+    los esquemas `CalibrationVerificationPolicyResponse`, `UpdateCalibrationVerificationPolicyRequest` y
+    `CalibrationLimitsUpdate`, y los códigos `VERIFICATION_DISABLE_REASON_REQUIRED`,
+    `CALIBRATION_POLICY_VERSION_CONFLICT` y `LLM_CALIBRATION_POLICY_START_INVALID`.
+    Se conservan la auditoría por curso (`GET /courses/{courseId}/audit-events`), la lectura de límites
+    (`GET /courses/{courseId}/calibration-limits`), la verificación manual y la reactivación histórica.
+    La tabla `llm.verification_policies` queda inerte; no se dropea en esta versión.
+    Se corrige además `CalibrationLimits` para declarar el objeto anidado `limits` que el endpoint de
+    curso ya devolvía; el esquema anterior lo aplanaba y la omisión quedaba tapada por `CalibrationLimitsUpdate`.
 
     ## Cambios de la 4.28.0 (aditivo)
 
@@ -4002,69 +4015,6 @@ paths:
           application/json:
             schema: {type: object, required: [sync_batch_id, snapshot_version, items], properties: {sync_batch_id: {type: string, format: uuid}, snapshot_version: {type: integer, minimum: 1}, items: {type: array, minItems: 1, items: {type: object, required: [resource_type, resource_id, course_cohort_id, source_version], properties: {resource_type: {type: string, enum: [COURSE, CHALLENGE]}, resource_id: {type: string, format: uuid}, course_cohort_id: {type: string, format: uuid}, source_active: {type: boolean}, requires_calibration: {type: boolean}, source_version: {type: integer, minimum: 1}}}}}}
       responses: {'200': {description: Applied item count}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
-  /admin/calibration-verification-policy:
-    get:
-      tags: [Administration]
-      summary: Consulta la política de verificación periódica de calibración de un curso
-      operationId: getCalibrationVerificationPolicy
-      security: [{gatewayUser: []}]
-      parameters:
-        - name: course_id
-          in: query
-          required: true
-          description: Identificador UUID de la cohorte del curso
-          schema: {type: string, format: uuid}
-        - name: X-Request-Id
-          in: header
-          required: false
-          schema: {type: string}
-        - name: traceparent
-          in: header
-          required: false
-          schema: {type: string}
-      responses:
-        '200':
-          description: Política de verificación periódica del curso
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/CalibrationVerificationPolicyResponse'}
-        '400': {$ref: '#/components/responses/Problem'}
-        '401': {$ref: '#/components/responses/Problem'}
-        '403': {$ref: '#/components/responses/Problem'}
-        '404': {$ref: '#/components/responses/Problem'}
-        '500': {$ref: '#/components/responses/Problem'}
-    put:
-      tags: [Administration]
-      summary: Actualiza o configura la política de verificación periódica de calibración
-      operationId: updateCalibrationVerificationPolicy
-      security: [{gatewayUser: []}]
-      parameters:
-        - $ref: '#/components/parameters/IdempotencyKey'
-        - name: X-Request-Id
-          in: header
-          required: false
-          schema: {type: string}
-        - name: traceparent
-          in: header
-          required: false
-          schema: {type: string}
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/UpdateCalibrationVerificationPolicyRequest'}
-      responses:
-        '200':
-          description: Política actualizada exitosamente
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/CalibrationVerificationPolicyResponse'}
-        '400': {$ref: '#/components/responses/Problem'}
-        '401': {$ref: '#/components/responses/Problem'}
-        '403': {$ref: '#/components/responses/Problem'}
-        '404': {$ref: '#/components/responses/Problem'}
-        '422': {$ref: '#/components/responses/Problem'}
-        '500': {$ref: '#/components/responses/Problem'}
   /courses/{courseId}/calibration-runs/{runId}/activation-previews:
     post:
       tags: [Calibration]
@@ -4597,21 +4547,6 @@ paths:
         '403': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
         '503': {$ref: '#/components/responses/Problem'}
-  /admin/calibration-limits:
-    put:
-      tags: [Administration]
-      summary: Create a new temporal version of calibration limits
-      operationId: updateCalibrationLimits
-      security: [{gatewayUser: []}]
-      parameters: [{name: reason, in: query, required: true, schema: {type: string, minLength: 1}}]
-      requestBody:
-        required: true
-        content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationLimitsUpdate'}}}
-      responses:
-        '200': {description: Created policy version, content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationLimits'}}}}
-        '400': {$ref: '#/components/responses/Problem'}
-        '403': {$ref: '#/components/responses/Problem'}
-        '503': {$ref: '#/components/responses/Problem'}
   /courses/{courseId}/calibration-runs/{runId}:
     get:
       tags: [Calibration]
@@ -4636,25 +4571,6 @@ paths:
       responses:
         '409': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
-  /admin/audit-events:
-    get:
-      tags: [Administration]
-      summary: Read all calibration audit events as ADMIN
-      description: Requires reason and confirmed Users ADMIN authority. Exposes only safe audit metadata.
-      operationId: listAdminCalibrationAuditEvents
-      security: [{gatewayUser: []}]
-      parameters:
-        - {name: reason, in: query, required: true, schema: {type: string, minLength: 1}}
-        - {$ref: '#/components/parameters/Page'}
-        - {$ref: '#/components/parameters/Size'}
-        - {name: from, in: query, schema: {type: string, format: date-time}}
-        - {name: to, in: query, schema: {type: string, format: date-time}}
-        - {name: action, in: query, schema: {type: string}}
-      responses:
-        '200': {description: Paged calibration audit records, content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationAuditPage'}}}}
-        '400': {$ref: '#/components/responses/Problem'}
-        '403': {$ref: '#/components/responses/Problem'}
-        '503': {$ref: '#/components/responses/Problem'}
   /evaluator-skills/import:
     post:
       summary: Import a new versioned evaluator skill from Markdown front matter
@@ -6552,9 +6468,7 @@ components:
         - CALIBRATION_OVERLAY_REVISION_CONFLICT
         - CALIBRATION_BASELINE_NOT_FOUND
         - CALIBRATION_CALLER_NOT_FOUND
-        - CALIBRATION_POLICY_VERSION_CONFLICT
         - CALIBRATION_RESOURCE_NOT_ELIGIBLE
-        - LLM_CALIBRATION_POLICY_START_INVALID
         - LLM_INSTITUTIONAL_RESOURCES_NOT_PUBLISHED
         - LLM_INSTITUTIONAL_PROFILE_NOT_CONFIGURED
         - LLM_CALIBRATION_TARGET_NOT_SELECTED
@@ -6648,7 +6562,6 @@ components:
         - CALIBRATION_POLICY_NOT_CONFIGURED
         - CALIBRATION_DRAFT_REVISION_CONFLICT
         - CALIBRATION_DEPENDENCY_FAILURE
-        - VERIFICATION_DISABLE_REASON_REQUIRED
         - MANUAL_VERIFICATION_REASON_REQUIRED
         - VERIFICATION_NOT_FOUND
         - VERIFICATION_ALREADY_OPEN
@@ -8945,22 +8858,21 @@ components:
       $ref: '#/components/schemas/CalibrationDraftSelection'
     CalibrationLimits:
       type: object
-      required: [policy_id, effective_from]
+      required: [policy_id, effective_from, limits]
+      description: 'La respuesta real anida los umbrales en `limits`; se corrige el esquema en 4.27.0.'
       properties:
         policy_id: {type: string, format: uuid}
+        course_id: {type: string, format: uuid, nullable: true}
         effective_from: {type: string, format: date-time}
         effective_to: {type: string, format: date-time, nullable: true}
-        max_skill_count: {type: integer, nullable: true}
-        max_skill_bytes: {type: integer, format: int64, nullable: true}
-        max_context_tokens: {type: integer, format: int64, nullable: true}
-        max_requests_per_window: {type: integer, nullable: true}
-        window_seconds: {type: integer, nullable: true}
-    CalibrationLimitsUpdate:
-      type: object
-      required: [limits, effective_from]
-      properties:
-        limits: {type: object, required: [max_skill_count, max_skill_bytes, max_context_tokens, max_requests_per_window, window_seconds], properties: {max_skill_count: {type: integer, minimum: 0}, max_skill_bytes: {type: integer, format: int64, minimum: 0}, max_context_tokens: {type: integer, format: int64, minimum: 0}, max_requests_per_window: {type: integer, minimum: 0}, window_seconds: {type: integer, minimum: 1}}}
-        effective_from: {type: string, format: date-time}
+        limits:
+          type: object
+          properties:
+            max_skill_count: {type: integer, nullable: true}
+            max_skill_bytes: {type: integer, format: int64, nullable: true}
+            max_context_tokens: {type: integer, format: int64, nullable: true}
+            max_requests_per_window: {type: integer, nullable: true}
+            window_seconds: {type: integer, nullable: true}
     CalibrationRunStatus:
       type: object
       required: [id, state, progress, failure_code]
@@ -9039,7 +8951,6 @@ components:
           type: string
           description: URN estable del problema RFC 7807 / RFC 9457
           enum:
-            - urn:tpi:llm:problem:verification-disable-reason-required
             - urn:tpi:llm:problem:manual-verification-reason-required
             - urn:tpi:llm:problem:verification-not-found
             - urn:tpi:llm:problem:verification-already-open
@@ -9058,7 +8969,6 @@ components:
         code:
           type: string
           enum:
-            - VERIFICATION_DISABLE_REASON_REQUIRED
             - MANUAL_VERIFICATION_REASON_REQUIRED
             - VERIFICATION_NOT_FOUND
             - VERIFICATION_ALREADY_OPEN
@@ -9286,29 +9196,6 @@ components:
               model_score: {type: number}
               absolute_error: {type: number}
               threshold: {type: number, description: "Límite de PAR-14 vigente para el error de una dimensión. No se guarda por corrida: se muestra el que rige al consultar, así que una corrida anterior a un cambio de PAR-14 puede traer un límite distinto del que la decidió."}
-    CalibrationVerificationPolicyResponse:
-      type: object
-      required: [course_cohort_id, enabled, interval_seconds, updated_at]
-      properties:
-        policy_id: {type: string, format: uuid}
-        course_cohort_id: {type: string, format: uuid}
-        enabled: {type: boolean}
-        interval_seconds: {type: integer, minimum: 60, maximum: 31536000}
-        next_due_at: {type: string, format: date-time, nullable: true}
-        last_run_at: {type: string, format: date-time, nullable: true}
-        updated_by_user_id: {type: string, format: uuid, nullable: true}
-        updated_at: {type: string, format: date-time}
-    UpdateCalibrationVerificationPolicyRequest:
-      type: object
-      required: [course_cohort_id, enabled, interval_seconds]
-      properties:
-        course_cohort_id: {type: string, format: uuid}
-        enabled: {type: boolean}
-        interval_seconds: {type: integer, minimum: 60, maximum: 31536000}
-        reason:
-          type: string
-          maxLength: 500
-          description: Motivo de la modificación de la política; obligatorio si enabled es false.
     TriggerCalibrationVerificationRequest:
       type: object
       required: [reason]

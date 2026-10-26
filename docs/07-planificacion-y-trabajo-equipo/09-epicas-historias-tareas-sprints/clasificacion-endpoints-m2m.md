@@ -8,9 +8,9 @@
 
 | Verificación | Resultado |
 |---|---|
-| `python3 scripts/list-llm-endpoints.py` | **193** operaciones; 0 mappings sin resolver |
+| `python3 scripts/list-llm-endpoints.py` | **189** operaciones; 0 mappings sin resolver |
 | Anotaciones de clase (prefijos compuestos en las rutas) | **40** (no son operaciones) |
-| Total de operaciones de método cubiertas en la tabla de §5 | **193 / 193** |
+| Total de operaciones de método cubiertas en la tabla de §5 | **189 / 189** |
 
 Ninguna operación se omitió. El endpoint `GET /api/llm/public/ping` no exige autenticación; `GET /api/llm/jwks-status` exige autenticación mediante `@PreAuthorize("isAuthenticated()")`.
 
@@ -39,24 +39,22 @@ La autorización de curso docente pasa por el guard correspondiente y `CourseAut
 | Sujeto funcional ausente/inválido o sujeto distinto | 400 o 403 | específico del guard | `EvaluationReadAuthorization`, `GatewayIdentitySupport` |
 | Scope de moderación ausente | 401 | `Missing scope: moderation:decide` | `ModerationGatewayAuthorization.java:53` |
 | Falta `X-Request-Id` o `traceparent` en `sync` | 400 | `MissingCorrelationHeaderException` | `RequiredResourceController.java:157` |
-| Admin de calibración sin actor resoluble | 403 | `ADMIN_FORBIDDEN` | `AdminCalibrationAuditController.java` (resolveActor) |
+| Admin de calibración sin actor resoluble | 403 | `ADMIN_FORBIDDEN` | `AdminCalibrationDraftController.java` (resolveActor) |
 | Admin de calibración: UUID fuera del registro de admins | 403 | `Admin authority required` | `CalibrationResourceAuthorization.java:105-108` |
 | Mención de agente: servicio no confiable (modo enforce) | 401 | `Falta el permiso requerido` | `AgentGatewayAuthorization.check` |
 
 Los errores de validación `@Valid` devuelven 400 con `ProblemDetail` (RFC 7807). No se enumeran por fila.
 
 
-## 5. Tabla de endpoints (193 operaciones)
+## 5. Tabla de endpoints (189 operaciones)
 
 Columnas: método y ruta completa, controller/mapping, clasificación vigente, método de autorización y resultado HTTP de identidad (401/403), evidencia del mapping y guard.
 
 
 | # | Método | Ruta completa | Controller / mapping | Clase | Autorización efectiva y códigos 401/403 | Evidencia |
 |---:|---|---|---|---|---|---|
-| 1 | GET | `/api/llm/admin/audit-events` | `AdminCalibrationAuditController` L79 | **Ambigua (delegación incompleta)** | `resolveActor` exige authenticatedUser UUID y `requireAdmin(actor)` comprueba admin, pero no valida principal de servicio/scope en controller; 403 si falta UUID/admin | `adapter/in/web/AdminCalibrationAuditController.java:79` · guard `AdminCalibrationAuditController.java:94`, `AdminCalibrationAuditController.java:287` |
-| 2 | GET | `/api/llm/admin/calibration-drafts` | `AdminCalibrationAuditController` L136 | **Ambigua (capa aplicación)** | resolveActor + autorización admin en aplicación; no se observa guard principal/scope en controller; 403 según autorización de dominio | `adapter/in/web/AdminCalibrationAuditController.java:136` · guard `AdminCalibrationAuditController.java:287` |
-| 3 | GET | `/api/llm/admin/calibration-drafts/{draftId}` | `AdminCalibrationAuditController` L157 | **Ambigua (capa aplicación)** | resolveActor + autorización admin en aplicación; no se observa guard principal/scope en controller; 403 según autorización de dominio | `adapter/in/web/AdminCalibrationAuditController.java:157` · guard `AdminCalibrationAuditController.java:287` |
-| 4 | PUT | `/api/llm/admin/calibration-limits` | `AdminCalibrationAuditController` L173 | **Ambigua (delegación incompleta)** | `resolveActor` + `requireAdmin(actor)`; no se valida principal de servicio/scope; 403 si falta UUID/admin | `adapter/in/web/AdminCalibrationAuditController.java:173` · guard `AdminCalibrationAuditController.java:179`, `AdminCalibrationAuditController.java:287` |
+| 2 | GET | `/api/llm/admin/calibration-drafts` | `AdminCalibrationDraftController` L47 | **Ambigua (capa aplicación)** | resolveActor + autorización admin en aplicación; no se observa guard principal/scope en controller; 403 según autorización de dominio | `adapter/in/web/AdminCalibrationDraftController.java:47` · guard `AdminCalibrationDraftController.java:115` |
+| 3 | GET | `/api/llm/admin/calibration-drafts/{draftId}` | `AdminCalibrationDraftController` L69 | **Ambigua (capa aplicación)** | resolveActor + autorización admin en aplicación; no se observa guard principal/scope en controller; 403 según autorización de dominio | `adapter/in/web/AdminCalibrationDraftController.java:69` · guard `AdminCalibrationDraftController.java:115` |
 | 5 | GET | `/api/llm/attempts/{attemptId}/evaluation` | `AttemptEvaluationController` L39 | **C** | principal servicio + scope + sujeto funcional; `requireLearner`; 401 servicio no confiable, 403 según scope/sujeto | `adapter/in/web/AttemptEvaluationController.java:39` · guard `AttemptEvaluationController.java:41` |
 | 6 | POST | `/api/llm/courses/{courseId}/calibrations/{runId}/activate-preview` | `CalibrationActivationController` L70 | **A** | principal user + `requireHumanTeacher` y autorización docente del curso; 401 sin autenticación, 403 rol/curso | `adapter/in/web/CalibrationActivationController.java:70` · guard `CalibrationActivationController.java:101`, `CalibrationActivationController.java:102` |
 | 7 | POST | `/api/llm/courses/{courseId}/calibrations/{runId}/activate` | `CalibrationActivationController` L84 | **A** | principal user + guard humano `requireHumanTeacher`; 401 sin autenticación, 403 rol/curso | `adapter/in/web/CalibrationActivationController.java:84` · guard `CalibrationActivationController.java:101`, `CalibrationActivationController.java:102` |
@@ -80,8 +78,6 @@ Columnas: método y ruta completa, controller/mapping, clasificación vigente, m
 | 25 | POST | `/api/llm/courses/{courseId}/calibrations` | `CalibrationRunController` L101 | **A** | principal user + guard humano `requireHumanTeacher + requireTeacher`; 401 sin autenticación, 403 rol/curso | `adapter/in/web/CalibrationRunController.java:101` · guard `CalibrationRunController.java:159`, `CalibrationRunController.java:161` |
 | 26 | POST | `/api/llm/courses/{courseId}/calibrations/{runId}/cancellation` | `CalibrationRunController` L135 | **A** | principal user + guard humano `requireHumanTeacher + requireTeacher`; 401 sin autenticación, 403 rol/curso | `adapter/in/web/CalibrationRunController.java:135` · guard `CalibrationRunController.java:159`, `CalibrationRunController.java:161` |
 | 27 | GET | `/api/llm/courses/{courseId}/calibrations/{runId}` | `CalibrationRunController` L151 | **A** | principal user + guard humano `requireHumanTeacher + requireTeacher`; 401 sin autenticación, 403 rol/curso | `adapter/in/web/CalibrationRunController.java:151` · guard `CalibrationRunController.java:159`, `CalibrationRunController.java:161` |
-| 28 | GET | `/api/llm/admin/calibration-verification-policy` | `CalibrationVerificationController` L84 | **A** | principal user + guard humano `requireHumanAdmin`; 401 sin autenticación, 403 rol/curso | `adapter/in/web/CalibrationVerificationController.java:84` · guard `CalibrationVerificationController.java:87` |
-| 29 | PUT | `/api/llm/admin/calibration-verification-policy` | `CalibrationVerificationController` L97 | **A** | principal user + guard humano `requireHumanAdmin`; 401 sin autenticación, 403 rol/curso | `adapter/in/web/CalibrationVerificationController.java:97` · guard `CalibrationVerificationController.java:104` |
 | 30 | POST | `/api/llm/courses/{courseId}/calibration-verifications` | `CalibrationVerificationController` L134 | **A** | principal user + guard humano `human teacher authorization`; 401 sin autenticación, 403 rol/curso | `adapter/in/web/CalibrationVerificationController.java:134` · guard `CalibrationVerificationController.java:227` |
 | 31 | GET | `/api/llm/courses/{courseId}/calibration-verifications/{verificationId}` | `CalibrationVerificationController` L166 | **A** | principal user + guard humano `human teacher authorization`; 401 sin autenticación, 403 rol/curso | `adapter/in/web/CalibrationVerificationController.java:166` · guard `CalibrationVerificationController.java:227` |
 | 32 | POST | `/api/llm/courses/{courseId}/calibrations/{runId}/reactivate` | `CalibrationVerificationController` L199 | **A** | principal user + guard humano `requireCourseTeacher`; 401 sin autenticación, 403 rol/curso | `adapter/in/web/CalibrationVerificationController.java:199` · guard `CalibrationVerificationController.java:227` |
@@ -326,7 +322,7 @@ Los métodos sin guard de identidad identificable y los métodos con guard condi
 ## 7. Observaciones del código
 
 1. `CalibrationHistoryController` requiere `HumanPrincipalSupport.requireUser()` y después `requireCourseTeacher`; categoría A, con 401 por falta de autenticación y 403 por autorización de curso.
-2. `AdminCalibrationAuditController` no aplica un guard de principal/scope común en todos sus métodos: resuelve el UUID de usuario y delega la comprobación admin, sin validar explícitamente principal de servicio/scope; las filas pertinentes están identificadas como ambiguas.
+2. `AdminCalibrationDraftController` no aplica un guard de principal/scope común en todos sus métodos: resuelve el UUID de usuario y delega la comprobación admin, sin validar explícitamente principal de servicio/scope; las filas pertinentes están identificadas como ambiguas.
 3. Los endpoints de alumno usan servicio más sujeto funcional; para `GET /attempts/{attemptId}/evaluation`, `EvaluationReadAuthorization` valida `learner_id` y el servicio. Si falta el scope, ese guard responde 403; el servicio no confiable responde 401.
 
 ## 8. Casos ambiguos o no homogéneos
@@ -344,7 +340,7 @@ Verificación documental de este cambio:
 | `test -f .code_quality/checkstyle_rules.xml` y `pmd_rules.xml` | OK |
 | `rg "maven-checkstyle-plugin\|maven-pmd-plugin" pom.xml` | Presentes |
 | `git diff --check` | OK |
-| Cobertura de endpoints de esta tabla | **193 / 193** operaciones de método; 233 anotaciones en total (193 + 40 de clase) |
+| Cobertura de endpoints de esta tabla | **189 / 189** operaciones de método; 229 anotaciones en total (189 + 40 de clase) |
 
 No se modificó código, tests, esquema ni contratos OpenAPI/AsyncAPI.
 

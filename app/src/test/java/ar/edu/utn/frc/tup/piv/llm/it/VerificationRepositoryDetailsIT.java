@@ -1,7 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.JdbcVerificationRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationRepository.DeploymentSnapshot;
@@ -12,8 +11,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationVerification.Identity;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationVerification.Origin;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationVerification.RequestOrigin;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationVerification.Status;
-import ar.edu.utn.frc.tup.piv.llm.domain.VerificationPolicy;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
@@ -22,42 +19,15 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 /**
- * IT de las lecturas de detalle de {@link JdbcVerificationRepository} (V111): política con su
- * metadata administrativa, activación vigente de la cohorte y ventana con su intento y resultado.
- * Las ventanas se crean ya terminales para que ningún worker manual de otro IT las reclame.
+ * IT de las lecturas de detalle de {@link JdbcVerificationRepository} (V111): activación vigente de
+ * la cohorte y ventana con su intento y resultado. Las ventanas se crean ya terminales para que
+ * ningún worker manual de otro IT las reclame.
  */
 class VerificationRepositoryDetailsIT extends AbstractIntegrationIT {
 
   @Autowired JdbcVerificationRepository repository;
 
   private final UUID course = UUID.randomUUID();
-
-  @Test
-  void policyDetailsKeepTheAdministrativeActorAcrossUpdates() {
-    Instant due = Instant.now().plus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MILLIS);
-    VerificationPolicy policy =
-        new VerificationPolicy(course, true, Duration.ofHours(6), due, null);
-
-    assertThatThrownBy(() -> repository.savePolicy(policy))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("new policy");
-    assertThatThrownBy(() -> repository.savePolicy(policy, null))
-        .isInstanceOf(IllegalArgumentException.class);
-    repository.savePolicy(policy, TEACHER);
-    VerificationPolicy disabled = repository.savePolicy(
-        new VerificationPolicy(course, false, Duration.ofHours(12), null, due));
-
-    assertThat(disabled.enabled()).isFalse();
-    assertThat(disabled.interval()).isEqualTo(Duration.ofHours(12));
-    assertThat(repository.findPolicyDetails(course)).hasValueSatisfying(details -> {
-      assertThat(details.policyId()).isNotNull();
-      assertThat(details.updatedByUserId()).isEqualTo(TEACHER);
-      assertThat(details.updatedAt()).isNotNull();
-      assertThat(details.policy().lastRunAt()).isEqualTo(due);
-      assertThat(details.policy().nextDueAt()).isNull();
-    });
-    assertThat(repository.findPolicyDetails(UUID.randomUUID())).isEmpty();
-  }
 
   @Test
   void resolvesTheActiveActivationInBothDirections() {
@@ -137,7 +107,6 @@ class VerificationRepositoryDetailsIT extends AbstractIntegrationIT {
     jdbc.update("delete from llm.calibration_verification_results where course_cohort_id=?", course);
     jdbc.update("delete from llm.calibration_verification_windows where course_cohort_id=?", course);
     jdbc.update("delete from llm.active_calibrations where course_id=?", course);
-    jdbc.update("delete from llm.verification_policies where course_cohort_id=?", course);
     // `calibrationRun` inserta la corrida; se borra para no dejar filas huérfanas en el Postgres
     // compartido entre clases de IT. Sus rubric/golden set quedan: el trigger
     // prevent_published_version_mutation (V2:204) hace inmutables las versiones publicadas.

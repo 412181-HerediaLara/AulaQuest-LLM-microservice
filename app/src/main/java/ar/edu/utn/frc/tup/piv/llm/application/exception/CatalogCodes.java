@@ -100,15 +100,9 @@ public final class CatalogCodes {
   public static final String CALIBRATION_BASELINE_NOT_FOUND = "CALIBRATION_BASELINE_NOT_FOUND";
   /** No hay un usuario delegado que firme la operación. */
   public static final String CALIBRATION_CALLER_NOT_FOUND = "CALIBRATION_CALLER_NOT_FOUND";
-  /** La política de límites cambió en forma concurrente. */
-  public static final String CALIBRATION_POLICY_VERSION_CONFLICT =
-      "CALIBRATION_POLICY_VERSION_CONFLICT";
   /** La rúbrica o el golden set elegidos no están publicados en el curso. */
   public static final String CALIBRATION_RESOURCE_NOT_ELIGIBLE =
       "CALIBRATION_RESOURCE_NOT_ELIGIBLE";
-  /** La nueva política de límites debe empezar después de la vigente. */
-  public static final String LLM_CALIBRATION_POLICY_START_INVALID =
-      "LLM_CALIBRATION_POLICY_START_INVALID";
   /** Faltan la rúbrica o el golden set institucionales publicados. */
   public static final String LLM_INSTITUTIONAL_RESOURCES_NOT_PUBLISHED =
       "LLM_INSTITUTIONAL_RESOURCES_NOT_PUBLISHED";
@@ -118,9 +112,6 @@ public final class CatalogCodes {
   /** No hay un modelo candidato seleccionado para calibrar. */
   public static final String LLM_CALIBRATION_TARGET_NOT_SELECTED =
       "LLM_CALIBRATION_TARGET_NOT_SELECTED";
-  /** Falta el motivo para deshabilitar una verificación. */
-  public static final String VERIFICATION_DISABLE_REASON_REQUIRED =
-      "VERIFICATION_DISABLE_REASON_REQUIRED";
   /** Falta el motivo de una verificación manual. */
   public static final String MANUAL_VERIFICATION_REASON_REQUIRED =
       "MANUAL_VERIFICATION_REASON_REQUIRED";

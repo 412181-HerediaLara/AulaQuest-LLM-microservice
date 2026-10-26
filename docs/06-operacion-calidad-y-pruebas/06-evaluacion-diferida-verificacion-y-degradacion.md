@@ -6,6 +6,14 @@
 > técnicas pendientes de confirmación: no autorizan cambios de implementación,
 > persistencia ni contratos publicados.
 
+> **Actualización 2026-10-25 — retiro del gobierno de calibración.** Se retiraron la API de
+> políticas de verificación, la edición de límites institucionales, la auditoría admin global y el
+> scheduling periódico. Las verificaciones de calibración que quedan son **manuales**; las ventanas
+> históricas `SCHEDULED` siguen siendo legibles y procesables. D-92, D-93, D-94, D-107, D-108 y
+> D-163 describen el mecanismo retirado y se conservan como registro histórico. Ver
+> [registro](../registro/2026-10-25-retiro-gobierno-calibracion.md).
+
+
 ### D-86 — Recalibración por pérdida periódica de aprobación
 
 **Decisión de Producto:** un cambio de nombre no exige recalibración. Las

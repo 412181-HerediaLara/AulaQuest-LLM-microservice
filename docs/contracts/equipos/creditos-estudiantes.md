@@ -75,7 +75,7 @@ No se altera /admin/consumption/users ni su flag de privacidad. La nueva consult
 | /admin/consumption/credentials y fondos | Fondos declarados por proveedor/credencial, no crédito del alumno |
 | /admin/gateway/usage y /calls | Buffer operativo no durable; distinto de /admin/consumption/calls |
 
-Las APIs de modelos/deployments no son un CRUD de tarifas. /admin/audit-events pertenece a Calibración y no es un historial económico general. Ninguna se reutiliza para inventar evidencia faltante.
+Las APIs de modelos/deployments no son un CRUD de tarifas. La auditoría de calibración no es un historial económico general. Ninguna se reutiliza para inventar evidencia faltante.
 
 ### Fechas y límites
 

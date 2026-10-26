@@ -26,7 +26,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseEvaluatorCalibrationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.HistoricalCalibrationActivationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ManualVerificationRequestService;
-import ar.edu.utn.frc.tup.piv.llm.application.service.VerificationPolicyService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
@@ -150,7 +149,6 @@ class CalibrationAiDisabledControllerTest {
   void calibrationVerificationControllerLanzaSiCursoSinIa(CourseAiMode mode) {
     CourseAiGuard guard = new CourseAiGuard(id -> mode);
     var controller = new CalibrationVerificationController(
-        mock(VerificationPolicyService.class),
         mock(ManualVerificationRequestService.class),
         mock(HistoricalCalibrationActivationService.class),
         mock(CalibrationVerificationQueryService.class),
@@ -183,7 +181,6 @@ class CalibrationAiDisabledControllerTest {
     when(idempotency.replay(any(), any(), any(), any())).thenReturn(Optional.empty());
 
     var controller = new CalibrationVerificationController(
-        mock(VerificationPolicyService.class),
         mock(ManualVerificationRequestService.class),
         mock(HistoricalCalibrationActivationService.class),
         mock(CalibrationVerificationQueryService.class),
@@ -308,7 +305,6 @@ class CalibrationAiDisabledControllerTest {
     var idempotency = mock(CalibrationVerificationIdempotency.class);
     when(idempotency.replay(any(), any(), any(), any())).thenReturn(Optional.empty());
     var controller = new CalibrationVerificationController(
-        mock(VerificationPolicyService.class),
         mock(ManualVerificationRequestService.class),
         mock(HistoricalCalibrationActivationService.class),
         mock(CalibrationVerificationQueryService.class),
@@ -402,7 +398,6 @@ class CalibrationAiDisabledControllerTest {
   void postCalibrationVerificationResponde409ProblemDetail() throws Exception {
     CourseAiGuard guard = new CourseAiGuard(id -> CourseAiMode.UNKNOWN);
     var controller = new CalibrationVerificationController(
-        mock(VerificationPolicyService.class),
         mock(ManualVerificationRequestService.class),
         mock(HistoricalCalibrationActivationService.class),
         mock(CalibrationVerificationQueryService.class),

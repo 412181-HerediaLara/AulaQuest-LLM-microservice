@@ -92,12 +92,14 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // + 9 rutas del golden set institucional del admin (/admin/golden-sets).
   // + 2 rutas de la key personal en más funciones: POST /courses/{courseId}/personal-keys/{function}/probe
   //   y GET /me/ai-consumption/credentials.
-  // 332: inventario de controladores de producción. El descubrimiento filtra
+  // - 4 rutas del retiro de gobierno de calibración (2026-10-25): GET /admin/audit-events,
+  //   GET y PUT /admin/calibration-verification-policy y PUT /admin/calibration-limits.
+  // 328: inventario de controladores de producción. El descubrimiento filtra
   // los @RestController de src/test (target/test-classes), que se colaban según
   // qué contexto cacheado reutilizara la corrida y movían el conteo. Con el
   // filtro, el número es estable y la tolerancia ±3 sigue detectando un alta de
   // endpoints sin revisar.
-  private static final int INVENTARIO_ESPERADO = 332;
+  private static final int INVENTARIO_ESPERADO = 328;
   private static final int TOLERANCIA_INVENTARIO = 3;
   /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
   private static final Set<String> CREDITOS = Set.of(
@@ -181,8 +183,6 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
               "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
           Map.entry("POST /api/llm/evaluator-skills/{skillKey}/versions",
               "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
-          Map.entry("PUT /api/llm/admin/calibration-verification-policy",
-              "@Valid @RequestBody (reason) con error de calibración genérico; la validación del cuerpo corre antes de la guarda de identidad"),
           Map.entry("PUT /api/llm/admin/rag/support-policy",
               "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
           Map.entry("PUT /api/llm/courses/{courseId}/evaluator-skill-catalog/order",

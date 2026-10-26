@@ -2,11 +2,11 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ar.edu.utn.frc.tup.piv.llm.application.model.RequestContext;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.HistoricalCalibrationActivationService;
-import ar.edu.utn.frc.tup.piv.llm.application.service.VerificationPolicyService;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.ActiveCalibration;
 import java.util.ArrayList;
 import java.util.List;
@@ -155,7 +155,7 @@ class HistoricalCalibrationReactivationConcurrencyIT extends AbstractIntegration
         try {
           ActiveCalibration active = reactivationService.reactivateHistoricalCalibration(
               courseId, historicalRunId, "Reactivación concurrente", teacherActor,
-              new VerificationPolicyService.RequestContext("req-concurrent", "trace-concurrent"));
+              new RequestContext("req-concurrent", "trace-concurrent"));
           return new Outcome(true, active, null);
         } catch (Exception ex) {
           return new Outcome(false, null, ex);

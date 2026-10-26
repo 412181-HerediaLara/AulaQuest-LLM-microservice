@@ -22,12 +22,6 @@ public final class CalibrationVerificationAuthorization {
         "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE", "ADMIN");
   }
 
-  /** Flujo humano admin: usuario con rol ADMIN.
-   * @return actor humano resuelto. */
-  public CallerIdentity requireHumanAdmin() {
-    return HumanPrincipalSupport.requireUserWithRole("ADMIN");
-  }
-
   /** Requires the caller to teach the requested course (flujo humano).
    * @param courseId course cohort identifier
    * @return authenticated human caller */

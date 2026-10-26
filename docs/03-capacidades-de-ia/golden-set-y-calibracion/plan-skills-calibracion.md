@@ -1130,10 +1130,13 @@ deshabilitar las verificaciones periódicas de calibración.
 
 **Implicancia de diseño:** el backend aplica la política vigente de forma
 durable y auditable. Deshabilitar la verificación no elimina ni modifica
-calibraciones existentes, sus resultados ni su historial; sólo evita nuevas
-ejecuciones programadas hasta que la política vuelva a habilitarse.
+calibraciones existentes, sus resultados ni su historial; la ejecución
+programada se retiró del producto.
 
 ### D-93 — Motivo obligatorio sin notificación al deshabilitar verificaciones
+
+
+> **Superada (2026-10-25):** el gobierno de calibración se retiró junto con la verificación periódica y la API de políticas. Ver [registro](../../registro/2026-10-25-retiro-gobierno-calibracion.md).
 
 **Decisión de Producto:** deshabilitar verificaciones periódicas exige un motivo
 administrativo obligatorio, pero no notifica a los docentes.
@@ -1143,6 +1146,9 @@ anterior, motivo y eventual reactivación. La decisión no genera eventos de
 notificación a docentes.
 
 ### D-94 — Ejecución manual de verificación periódica
+
+
+> **Superada (2026-10-25):** el gobierno de calibración se retiró junto con la verificación periódica y la API de políticas. Ver [registro](../../registro/2026-10-25-retiro-gobierno-calibracion.md).
 
 **Decisión de Producto:** el administrador puede iniciar manualmente una
 verificación de calibración fuera del calendario configurado.
@@ -1212,7 +1218,7 @@ publicación.
 recursos cuya calibración existente requiere recalibración.
 
 **Implicancia de diseño:** el filtro utiliza el estado de calibración ya
-registrado por LLM, por ejemplo tras una verificación periódica fallida o un
+registrado por LLM, por ejemplo tras una verificación de calibración fallida o un
 cambio de seguridad. Sólo mejora la visualización y selección del docente; no
 genera una solicitud ni decide bloqueos de publicación.
 
@@ -1296,6 +1302,9 @@ la recalibración necesaria y aplica las reglas ya definidas de estado,
 diferimiento, auditoría y notificación.
 
 ### D-108 — Fallo operativo de una verificación periódica
+
+
+> **Superada (2026-10-25):** el gobierno de calibración se retiró junto con la verificación periódica y la API de políticas. Ver [registro](../../registro/2026-10-25-retiro-gobierno-calibracion.md).
 
 **Decisión de Producto:** si una verificación periódica del modelo evaluador no
 puede ejecutarse por cuota agotada del proveedor o por un error interno de
@@ -1867,7 +1876,7 @@ reserva se concilia con el uso real y libera el remanente.
 **Decisión técnica:** LLM persiste en su base exclusiva los agregados de
 skill, versión inmutable de contenido, metadato de catálogo, favorito, linaje
 de clon, incidente de seguridad, perfil de calibración, corrida, activación,
-verificación periódica, reserva de cuota, score diferido, auditoría y outbox.
+verificación de calibración, reserva de cuota, score diferido, auditoría y outbox.
 Los cursos y desafíos se identifican sólo por sus IDs, snapshots autorizados y
 estado de registro para calibración; no se replica su catálogo ni ciclo de
 vida.
@@ -1927,7 +1936,7 @@ mostrar una comparación explícita entre base, overlay y resultado efectivo.
 ### D-161 — Máquina de estados de corridas, activaciones y verificaciones
 
 **Decisión de diseño confirmada:** la corrida de calibración, la activación de
-una configuración y su verificación periódica son agregados con máquinas de
+una configuración y su verificación de calibración son agregados con máquinas de
 estado distintas. Una corrida aprobada no cambia de estado al activarse ni se
 reescribe si posteriormente pierde vigencia. La activación es un puntero
 versionado por alcance; la verificación comprueba su aptitud operativa.
@@ -1997,10 +2006,11 @@ SUSPENDED_SECURITY                -> SUPERSEDED
   subcalibraciones deben partir de la base global vigente; si su base cambió,
   deben rebasing y revisión antes de ejecutarse o activarse.
 
-#### 3. Verificación periódica (`CalibrationVerification`)
+#### 3. Verificación de calibración (`CalibrationVerification`)
 
 La verificación es una ejecución separada sobre el snapshot de la activación y
-el deployment que ésta referencia. No crea una calibración activable ni
+el deployment que ésta referencia. Se dispara manualmente; el scheduling
+periódico se retiró el 2026-10-25. No crea una calibración activable ni
 reemplaza su corrida original.
 
 ```text

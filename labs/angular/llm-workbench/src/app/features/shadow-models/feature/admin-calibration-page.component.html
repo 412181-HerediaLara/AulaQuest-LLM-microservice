@@ -2,9 +2,9 @@
   <header class="page-header">
     <div class="header-left">
       <generic-button type="button" (click)="goBack()">← Volver a Modelos</generic-button>
-      <h2>Administración de Calibración & Auditoría</h2>
+      <h2>Administración de Calibración</h2>
       <p class="subtitle">
-        Gestión institucional de perfil de calibración, políticas periódicas de verificación y auditoría de plataforma.
+        Gestión institucional del perfil de calibración, drafts globales y diagnóstico del gateway.
       </p>
     </div>
   </header>
@@ -19,24 +19,10 @@
     </generic-button>
     <generic-button
       type="button"
-      [class.active]="activeTab() === 'policy'"
-      (click)="setTab('policy')"
-    >
-      🛡️ Política de Verificación
-    </generic-button>
-    <generic-button
-      type="button"
       [class.active]="activeTab() === 'drafts'"
       (click)="setTab('drafts')"
     >
       📑 Drafts Globales (Admin)
-    </generic-button>
-    <generic-button
-      type="button"
-      [class.active]="activeTab() === 'audit'"
-      (click)="setTab('audit')"
-    >
-      🔍 Auditoría de Eventos
     </generic-button>
     @if (isAdmin()) {
     <generic-button
@@ -164,71 +150,7 @@
     </div>
   }
 
-  <!-- TAB 2: VERIFICATION POLICY -->
-  @if (activeTab() === 'policy') {
-    <div class="tab-content policy-section">
-      <generic-card>
-        <h3>Política de Verificación Periódica de Curso</h3>
-        <p class="card-desc">Consulta y configura la periodicidad de verificación de calibración de una cohorte.</p>
-
-        <div class="form-row search-row">
-          <div class="form-group flex-1">
-            <generic-input
-              label="Course Cohort ID (UUID)"
-              placeholder="e.g. 00000000-0000-0000-0000-000000000001"
-              [value]="policyCourseId()"
-              (valueChange)="policyCourseId.set($event)"
-            />
-          </div>
-          <generic-button type="button" (click)="onLoadPolicy()">
-            Consultar Política
-          </generic-button>
-        </div>
-
-        @if (policy(); as pol) {
-          <div class="policy-edit-form">
-            <hr class="separator" />
-            <div class="form-group">
-              <generic-checkbox
-                label="Habilitar verificación periódica"
-                [checked]="policyEnabled()"
-                (checkedChange)="policyEnabled.set($event)"
-              />
-            </div>
-
-            <div class="form-group">
-              <!-- TODO(ui-kit): generic-input no expone min/max/step; no se fuerza el mínimo de 60 en el control. -->
-              <generic-input
-                label="Intervalo en segundos (mínimo 60)"
-                type="number"
-                [value]="policyInterval().toString()"
-                (valueChange)="policyInterval.set(+$event)"
-              />
-            </div>
-
-            <div class="form-group">
-              <generic-input
-                label="Motivo del cambio (Obligatorio si se deshabilita)"
-                placeholder="Motivo documentado para auditoría"
-                [value]="policyReason()"
-                (valueChange)="policyReason.set($event)"
-              />
-            </div>
-
-            <generic-button
-              type="button"
-              [disabled]="savingPolicy()"
-              (click)="onSavePolicy()"
-            >
-              {{ savingPolicy() ? 'Guardando...' : 'Actualizar Política' }}
-            </generic-button>
-          </div>
-        }
-      </generic-card>
-    </div>
-  }
-
-  <!-- TAB 3: ADMIN DRAFTS -->
+  <!-- TAB 2: ADMIN DRAFTS -->
   @if (activeTab() === 'drafts') {
     <div class="tab-content drafts-section">
       <generic-card>
@@ -293,71 +215,7 @@
     </div>
   }
 
-  <!-- TAB 4: AUDIT EVENTS -->
-  @if (activeTab() === 'audit') {
-    <div class="tab-content audit-section">
-      <generic-card>
-        <h3>Auditoría de Eventos de Calibración</h3>
-        <p class="card-desc">
-          Historial seguro de eventos de calibración y modelos. Requiere motivo explícito para su consulta.
-        </p>
-
-        <div class="form-row search-row">
-          <div class="form-group flex-1">
-            <generic-input
-              label="Motivo de Auditoría (Obligatorio)"
-              placeholder="e.g. Auditoría periódica de operaciones de modelos"
-              [value]="auditReason()"
-              (valueChange)="auditReason.set($event)"
-            />
-          </div>
-          <div class="form-group">
-            <generic-input
-              label="Acción (Opcional)"
-              placeholder="e.g. CALIBRATION_RUN_STARTED"
-              [value]="auditAction()"
-              (valueChange)="auditAction.set($event)"
-            />
-          </div>
-          <generic-button type="button" (click)="onSearchAudit(0)">
-            Consultar Auditoría
-          </generic-button>
-        </div>
-
-        @if (auditEvents().length > 0) {
-          <generic-table
-            [columns]="auditColumns"
-            [rows]="auditRows()"
-            [searchable]="false"
-            [pageSize]="auditRows().length || 1"
-            emptyMessage="No hay eventos de auditoría."
-          >
-            <ng-template genericTableCell="eventId" let-row>
-              <code>{{ row['eventId'] }}</code>
-            </ng-template>
-            <ng-template genericTableCell="action" let-row>
-              <strong>{{ row['action'] }}</strong>
-            </ng-template>
-            <ng-template genericTableCell="actorId" let-row>
-              <code>{{ row['actorId'] }}</code>
-            </ng-template>
-            <ng-template genericTableCell="actorRole" let-row>
-              <generic-badge tone="secondary">{{ row['actorRole'] }}</generic-badge>
-            </ng-template>
-            <ng-template genericTableCell="requestId" let-row>
-              <code>{{ row['requestId'] }}</code>
-            </ng-template>
-            <ng-template genericTableCell="occurredAt" let-row>
-              {{ row['occurredAt'] | date: 'dd/MM/yyyy HH:mm:ss' }}
-            </ng-template>
-          </generic-table>
-          <p class="total-hint">Total de eventos encontrados: {{ auditTotal() }}</p>
-        }
-      </generic-card>
-    </div>
-  }
-
-  <!-- TAB 5: GATEWAY USAGE & DIAGNOSTICS -->
+  <!-- TAB 3: GATEWAY USAGE & DIAGNOSTICS -->
   @if (activeTab() === 'gateway') {
     <div class="tab-content gateway-section">
       <generic-card class="gateway-header-panel">

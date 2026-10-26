@@ -1,27 +1,14 @@
 package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationVerification;
-import ar.edu.utn.frc.tup.piv.llm.domain.VerificationPolicy;
 import java.util.List;
 import java.util.UUID;
 import java.time.Instant;
 import java.time.Duration;
 import java.util.Optional;
 
-/** Persistencia de políticas y ventanas de verificación. */
+/** Persistencia de ventanas de verificación. */
 public interface VerificationRepository {
-
-  /** Busca la política de una cohorte.
-   * @param courseCohortId cohorte propietaria
-   * @return política encontrada, si existe */
-  Optional<VerificationPolicy> findPolicy(UUID courseCohortId);
-
-  /** Reads policy metadata required by the public response.
-   * @param courseCohortId policy owner
-   * @return policy and response metadata */
-  default Optional<PolicyDetails> findPolicyDetails(UUID courseCohortId) {
-    return findPolicy(courseCohortId).map(policy -> new PolicyDetails(null, policy, null, null));
-  }
 
   /** Resolves the currently active calibration and its evaluator deployment.
    * @param courseCohortId calibration owner
@@ -46,17 +33,6 @@ public interface VerificationRepository {
       UUID verificationId) {
     return Optional.empty();
   }
-
-  /** Persiste una política de verificación.
-   * @param policy política a guardar
-   * @return política persistida */
-  VerificationPolicy savePolicy(VerificationPolicy policy);
-
-  /** Persists a policy with its actual administrative actor.
-   * @param policy policy value
-   * @param updatedByUserId administrative actor
-   * @return policy persisted */
-  VerificationPolicy savePolicy(VerificationPolicy policy, UUID updatedByUserId);
 
   /** Busca la ventana idempotente de una activación.
    * @param activationId activación evaluada
@@ -85,11 +61,6 @@ public interface VerificationRepository {
    * @param lease lease duration
    * @return claimed window, if one was due */
   Optional<CalibrationVerification> claimNext(String owner, Instant now, Duration lease);
-
-  /** Creates idempotent windows for due enabled policies.
-   * @param now injected current time
-   * @return number of newly queued windows */
-  int scheduleDuePolicies(Instant now);
 
   /** Persiste el estado final, resultado observado y libera el lease.
    * @param verification completed window
@@ -147,14 +118,6 @@ public interface VerificationRepository {
    * @param observedAt observation time */
   record VerificationResult(UUID calibrationRunId, DeploymentSnapshot deployment,
       ResultClassification classification, Instant observedAt) { }
-
-  /** Policy and response metadata.
-   * @param policyId persisted policy ID
-   * @param policy policy domain value
-   * @param updatedByUserId administrative actor
-   * @param updatedAt last update time */
-  record PolicyDetails(UUID policyId, VerificationPolicy policy, UUID updatedByUserId,
-      Instant updatedAt) { }
 
   /** Active calibration linkage used to enqueue a manual verification.
    * @param activationId active calibration run ID

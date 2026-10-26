@@ -6,12 +6,11 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import org.springframework.beans.factory.annotation.Autowired;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CalibrationVerificationAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.model.RequestContext;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationVerificationQueryService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationVerificationIdempotency;
 import ar.edu.utn.frc.tup.piv.llm.application.service.HistoricalCalibrationActivationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ManualVerificationRequestService;
-import ar.edu.utn.frc.tup.piv.llm.application.service.VerificationPolicyService;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationVerification;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -29,25 +28,19 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** HTTP boundary for scheduled and manual calibration verification. */
+/** HTTP boundary for manual calibration verification and historical reactivation. */
 @RestController
 @RequestMapping("${app.api.private-path}")
 public class CalibrationVerificationController {
   /** Idempotency operation name for historical calibration reactivation. */
   private static final String REACTIVATE_OPERATION = "calibration_verification.reactivate";
-  /** Idempotency operation name for policy updates. */
-  private static final String UPDATE_POLICY_OPERATION = "calibration_verification.policy_update";
   /** Idempotency operation name for manual verification requests. */
   private static final String MANUAL_OPERATION = "calibration_verification.manual_request";
-  /** Policy application service. */
-  private final VerificationPolicyService policies;
   /** Manual verification command service. */
   private final ManualVerificationRequestService manualRequests;
   /** Historical calibration reactivation service. */
@@ -63,14 +56,12 @@ public class CalibrationVerificationController {
 
   // Constructor de Spring con guarda de IA (#prob-curso-sin-ia-sin-llm).
   @Autowired
-  CalibrationVerificationController(VerificationPolicyService policiesParam,
-      ManualVerificationRequestService manualRequestsParam,
+  CalibrationVerificationController(ManualVerificationRequestService manualRequestsParam,
       HistoricalCalibrationActivationService historicalActivationsParam,
       CalibrationVerificationQueryService verificationQueriesParam,
       CalibrationVerificationAuthorization identityParam,
       CalibrationVerificationIdempotency idempotencyParam,
       CourseAiGuard courseAiGuardParam) {
-    this.policies = policiesParam;
     this.manualRequests = manualRequestsParam;
     this.historicalActivations = historicalActivationsParam;
     this.verificationQueries = verificationQueriesParam;
@@ -80,66 +71,19 @@ public class CalibrationVerificationController {
   }
 
   /**
-   * @param policiesParam policy service
    * @param manualRequestsParam manual request service
    * @param historicalActivationsParam activation service
    * @param verificationQueriesParam query service
    * @param identityParam gateway and course authorization
    * @param idempotencyParam idempotency support
    */
-  public CalibrationVerificationController(VerificationPolicyService policiesParam,
-      ManualVerificationRequestService manualRequestsParam,
+  public CalibrationVerificationController(ManualVerificationRequestService manualRequestsParam,
       HistoricalCalibrationActivationService historicalActivationsParam,
       CalibrationVerificationQueryService verificationQueriesParam,
       CalibrationVerificationAuthorization identityParam,
       CalibrationVerificationIdempotency idempotencyParam) {
-    this(policiesParam, manualRequestsParam, historicalActivationsParam,
+    this(manualRequestsParam, historicalActivationsParam,
         verificationQueriesParam, identityParam, idempotencyParam, null);
-  }
-
-  /** Reads the policy configured for a course cohort.
-   * @param courseId cohort identifier provided as {@code course_id}
-   * @return policy and persistence metadata */
-  @GetMapping("/admin/calibration-verification-policy")
-  public CalibrationVerificationDtos.PolicyResponse getPolicy(
-      @RequestParam("course_id") UUID courseId) {
-    identity.requireHumanAdmin();
-    return policyResponse(policies.getPolicy(courseId));
-  }
-
-  /** Creates or updates the periodic verification policy.
-   * @param body policy fields
-   * @param idempotencyKey request idempotency key
-   * @param requestId request correlation header
-   * @param traceparent W3C trace context
-   * @return saved policy */
-  @PutMapping("/admin/calibration-verification-policy")
-  @Transactional
-  public CalibrationVerificationDtos.PolicyResponse updatePolicy(
-      @Valid @RequestBody CalibrationVerificationDtos.UpdatePolicyRequest body,
-      @RequestHeader("Idempotency-Key") UUID idempotencyKey,
-      @RequestHeader(value = "X-Request-Id", required = false) String requestId,
-      @RequestHeader(value = "traceparent", required = false) String traceparent) {
-    CallerIdentity actor = identity.requireHumanAdmin();
-    String requestHash = sha256(body.toString());
-    var replay = idempotency.replay(UPDATE_POLICY_OPERATION, actor, idempotencyKey, requestHash);
-    if (replay.isPresent()) {
-      return idempotency.convert(replay.get(), CalibrationVerificationDtos.PolicyResponse.class);
-    }
-    try {
-      var update = new VerificationPolicyService.PolicyUpdate(body.courseCohortId(),
-          body.enabled(), body.intervalSeconds(), body.reason(),
-          new VerificationPolicyService.PolicyActorContext(actor.delegatedUserId(),
-              context(actor, requestId, traceparent)));
-      var response = policyResponse(policies.updatePolicy(update));
-      idempotency.complete(UPDATE_POLICY_OPERATION, actor, idempotencyKey,
-          response.policyId() == null ? body.courseCohortId() : response.policyId(),
-          response);
-      return response;
-    } catch (RuntimeException exception) {
-      idempotency.release(UPDATE_POLICY_OPERATION, actor, idempotencyKey);
-      throw exception;
-    }
   }
 
   /**
@@ -252,20 +196,11 @@ public class CalibrationVerificationController {
     return identity.requireCourseMutation(courseId);
   }
 
-  private static VerificationPolicyService.RequestContext context(CallerIdentity actor,
+  private static RequestContext context(CallerIdentity actor,
       String requestId, String traceparent) {
-    return new VerificationPolicyService.RequestContext(
+    return new RequestContext(
         requestId == null ? actor.requestId() : requestId,
         traceparent == null ? actor.traceparent() : traceparent);
-  }
-
-  private static CalibrationVerificationDtos.PolicyResponse policyResponse(
-      VerificationRepository.PolicyDetails details) {
-    var policy = details.policy();
-    return new CalibrationVerificationDtos.PolicyResponse(details.policyId(),
-        policy.courseCohortId(), policy.enabled(), policy.interval().toSeconds(),
-        offset(policy.nextDueAt()), offset(policy.lastRunAt()), details.updatedByUserId(),
-        offset(details.updatedAt()));
   }
 
   private static CalibrationVerificationDtos.VerificationSummaryResponse summary(

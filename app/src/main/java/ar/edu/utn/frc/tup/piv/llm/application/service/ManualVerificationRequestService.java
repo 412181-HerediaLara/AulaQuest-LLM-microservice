@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.model.RequestContext;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationVerification;
 import java.time.Clock;
@@ -53,7 +54,7 @@ public class ManualVerificationRequestService {
     UUID actorId = request.actorId();
     UUID idempotencyKey = request.idempotencyKey();
     String reason = request.reason();
-    VerificationPolicyService.RequestContext context = request.context();
+    RequestContext context = request.context();
     if (reason == null || reason.isBlank()) {
       throw CatalogCodes.calibrationConflict(
           CatalogCodes.MANUAL_VERIFICATION_REASON_REQUIRED, Map.of(COURSE_PARAM, courseCohortId));
@@ -90,5 +91,5 @@ public class ManualVerificationRequestService {
    * @param reason request reason
    * @param context trace context */
   public record ManualRequest(UUID courseCohortId, UUID actorId, UUID idempotencyKey, String reason,
-      VerificationPolicyService.RequestContext context) { }
+      RequestContext context) { }
 }

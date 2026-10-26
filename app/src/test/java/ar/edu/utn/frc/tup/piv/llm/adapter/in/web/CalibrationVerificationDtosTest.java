@@ -11,28 +11,6 @@ import org.junit.jupiter.api.Test;
 class CalibrationVerificationDtosTest {
 
   @Test
-  void updatePolicyRequestEnforcesReasonWhenDisabled() {
-    UUID courseId = UUID.randomUUID();
-
-    assertThatThrownBy(() -> new CalibrationVerificationDtos.UpdatePolicyRequest(courseId, false, 3600, null))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("VERIFICATION_DISABLE_REASON_REQUIRED");
-
-    assertThatThrownBy(() -> new CalibrationVerificationDtos.UpdatePolicyRequest(courseId, false, 3600, "   "))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("VERIFICATION_DISABLE_REASON_REQUIRED");
-
-    var enabledReq = new CalibrationVerificationDtos.UpdatePolicyRequest(courseId, true, 3600, null);
-    assertThat(enabledReq.enabled()).isTrue();
-    assertThat(enabledReq.reason()).isNull();
-
-    var disabledWithReason = new CalibrationVerificationDtos.UpdatePolicyRequest(
-        courseId, false, 3600, "  Mantenimiento programado  ");
-    assertThat(disabledWithReason.enabled()).isFalse();
-    assertThat(disabledWithReason.reason()).isEqualTo("Mantenimiento programado");
-  }
-
-  @Test
   void triggerManualVerificationRequestEnforcesReason() {
     assertThatThrownBy(() -> new CalibrationVerificationDtos.TriggerManualVerificationRequest(null))
         .isInstanceOf(IllegalArgumentException.class)
@@ -61,18 +39,9 @@ class CalibrationVerificationDtosTest {
   }
 
   @Test
-  void policyResponseAndSummaryRecordFields() {
-    UUID policyId = UUID.randomUUID();
+  void summaryAndDetailRecordFields() {
     UUID courseId = UUID.randomUUID();
-    UUID userId = UUID.randomUUID();
     OffsetDateTime now = OffsetDateTime.now();
-
-    var policy = new CalibrationVerificationDtos.PolicyResponse(
-        policyId, courseId, true, 86400, now.plusDays(1), now, userId, now);
-    assertThat(policy.policyId()).isEqualTo(policyId);
-    assertThat(policy.courseCohortId()).isEqualTo(courseId);
-    assertThat(policy.enabled()).isTrue();
-    assertThat(policy.intervalSeconds()).isEqualTo(86400);
 
     UUID verificationId = UUID.randomUUID();
     UUID activationId = UUID.randomUUID();
