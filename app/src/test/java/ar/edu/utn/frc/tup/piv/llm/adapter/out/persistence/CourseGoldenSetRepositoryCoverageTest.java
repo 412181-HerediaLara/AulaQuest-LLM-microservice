@@ -523,4 +523,35 @@ class CourseGoldenSetRepositoryCoverageTest {
       return result;
     };
   }
+
+  @Test
+  void createNextDraftInheritsThePackItsBaseWasDerivedFor() throws Exception {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new CourseGoldenSetRepository(jdbc);
+    UUID family = UUID.randomUUID();
+    UUID rubricVersionId = UUID.randomUUID();
+    java.sql.Array keys = mock(java.sql.Array.class);
+    when(keys.getArray()).thenReturn(new String[] {"argumentacion", "claridad"});
+    when(jdbc.query(
+            contains("f.id as family_id"), any(RowMapper.class), any(UUID.class), any(UUID.class)))
+        .thenAnswer(
+            rowsOf(
+                r -> {
+                  when(r.getObject("family_id", UUID.class)).thenReturn(family);
+                  when(r.getObject("prepared_for_rubric_version_id", UUID.class))
+                      .thenReturn(rubricVersionId);
+                  when(r.getArray("prepared_dimension_keys")).thenReturn(keys);
+                }));
+    when(jdbc.queryForObject(anyString(), eq(Integer.class), eq(family))).thenReturn(3);
+    when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
+
+    var result =
+        repository.createNextDraft(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+
+    assertThat(result).isPresent();
+    assertThat(result.get().version()).isEqualTo(3);
+    assertThat(result.get().preparedForRubricVersionId()).isEqualTo(rubricVersionId);
+    assertThat(result.get().preparedDimensionKeys()).containsExactly("argumentacion", "claridad");
+    verify(jdbc).update(contains("prepared_dimension_keys"), any(Object[].class));
+  }
 }

@@ -211,7 +211,7 @@ public class PlatformGoldenSetService {
   // Los puntajes de un caso institucional son exactamente las cinco dimensiones
   // de la rúbrica de plataforma: un caso con otras claves no calibra esa rúbrica.
   private static void validateScores(JsonNode scores) {
-    CourseGoldenSetService.validateScores(scores);
+    ReferenceScoreRules.validate(scores, List.of());
     Set<String> keys = new HashSet<>();
     scores.fieldNames().forEachRemaining(keys::add);
     if (!keys.equals(INSTITUTIONAL_DIMENSIONS)) {
