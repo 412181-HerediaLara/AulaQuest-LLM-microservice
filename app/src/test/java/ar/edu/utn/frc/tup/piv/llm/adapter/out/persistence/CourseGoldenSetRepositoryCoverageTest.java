@@ -531,6 +531,7 @@ class CourseGoldenSetRepositoryCoverageTest {
     UUID family = UUID.randomUUID();
     UUID rubricVersionId = UUID.randomUUID();
     java.sql.Array keys = mock(java.sql.Array.class);
+    var derivedAt = java.time.OffsetDateTime.parse("2026-10-20T12:00:00Z");
     when(keys.getArray()).thenReturn(new String[] {"argumentacion", "claridad"});
     when(jdbc.query(
             contains("f.id as family_id"), any(RowMapper.class), any(UUID.class), any(UUID.class)))
@@ -541,6 +542,8 @@ class CourseGoldenSetRepositoryCoverageTest {
                   when(r.getObject("prepared_for_rubric_version_id", UUID.class))
                       .thenReturn(rubricVersionId);
                   when(r.getArray("prepared_dimension_keys")).thenReturn(keys);
+                  when(r.getObject("prepared_at", java.time.OffsetDateTime.class))
+                      .thenReturn(derivedAt);
                 }));
     when(jdbc.queryForObject(anyString(), eq(Integer.class), eq(family))).thenReturn(3);
     List<Object[]> inserts = new ArrayList<>();
@@ -560,7 +563,7 @@ class CourseGoldenSetRepositoryCoverageTest {
     assertThat(result.get().preparedForRubricVersionId()).isEqualTo(rubricVersionId);
     assertThat(result.get().preparedDimensionKeys()).containsExactly("argumentacion", "claridad");
     assertThat(inserts).singleElement().satisfies(values -> {
-      assertThat(values).contains(rubricVersionId, Boolean.TRUE);
+      assertThat(values).contains(rubricVersionId, Boolean.TRUE, derivedAt);
       assertThat(values).anySatisfy(value ->
           assertThat(value).isEqualTo(new String[] {"argumentacion", "claridad"}));
     });

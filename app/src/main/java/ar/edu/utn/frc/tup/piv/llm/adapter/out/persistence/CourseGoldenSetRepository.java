@@ -624,8 +624,7 @@ where v.family_id = f.id and v.id = ? and v.state = 'DRAFT' and f.course_id = ? 
   public Optional<CourseGoldenSetVersion> createNextDraft(
       UUID courseId, UUID publishedVersionId, UUID actorId) {
     return resolveNextDraftTarget(courseId, publishedVersionId)
-        .map(target -> insertDraft(target, publishedVersionId, actorId,
-            target.preparedForRubricVersionId(), target.preparedDimensionKeys()));
+        .map(target -> insertDraft(target, publishedVersionId, actorId, target.pack()));
   }
 
   /** @param courseId curso propietario
@@ -638,38 +637,39 @@ where v.family_id = f.id and v.id = ? and v.state = 'DRAFT' and f.course_id = ? 
       UUID courseId, UUID publishedVersionId, UUID actorId,
       UUID rubricVersionId, List<String> dimensionKeys) {
     return resolveNextDraftTarget(courseId, publishedVersionId)
-        .map(target -> insertDraft(target, publishedVersionId, actorId, rubricVersionId,
-            dimensionKeys));
+        .map(target -> insertDraft(target, publishedVersionId, actorId,
+            new PreparedPack(rubricVersionId, dimensionKeys, null)));
   }
 
   /** @param target familia y número de versión del borrador.
    * @param publishedVersionId versión base publicada, cuyos casos se clonan.
    * @param actorId usuario que crea el borrador.
-   * @param rubricVersionId pack para el que se prepara, o {@code null}.
-   * @param dimensionKeys claves del pack, ignoradas sin pack.
+   * @param pack pack para el que se prepara (sin fecha: ahora), o {@code null}.
    * @return el borrador creado. */
   private CourseGoldenSetVersion insertDraft(NextDraftTarget target, UUID publishedVersionId,
-      UUID actorId, UUID rubricVersionId, List<String> dimensionKeys) {
+      UUID actorId, PreparedPack pack) {
     UUID newVersionId = UUID.randomUUID();
-    boolean prepared = rubricVersionId != null;
+    boolean prepared = pack != null;
     jdbc.update(
         """
 insert into llm.golden_set_versions (id, family_id, version_no, state, based_on_version_id,
   created_by_user_id, prepared_for_rubric_version_id, prepared_dimension_keys, prepared_at)
-values (?, ?, ?, 'DRAFT', ?, ?, ?, cast(? as text[]), case when ? then now() end)
+values (?, ?, ?, 'DRAFT', ?, ?, ?, cast(? as text[]),
+  case when ? then coalesce(cast(? as timestamptz), now()) end)
 """,
         newVersionId,
         target.familyId(),
         target.nextVersion(),
         publishedVersionId,
         actorId,
-        rubricVersionId,
-        prepared ? toTextArray(dimensionKeys) : null,
-        prepared);
+        prepared ? pack.rubricVersionId() : null,
+        prepared ? toTextArray(pack.dimensionKeys()) : null,
+        prepared,
+        prepared ? pack.preparedAt() : null);
     cloneCases(newVersionId, publishedVersionId);
     return new CourseGoldenSetVersion(
         newVersionId, target.familyId(), target.nextVersion(), STATE_DRAFT, publishedVersionId,
-        rubricVersionId, prepared ? dimensionKeys : List.of());
+        prepared ? pack.rubricVersionId() : null, prepared ? pack.dimensionKeys() : List.of());
   }
 
   /** Resuelve dónde clonar una versión publicada de golden set del curso.
@@ -678,31 +678,33 @@ values (?, ?, ?, 'DRAFT', ?, ?, ?, cast(? as text[]), case when ? then now() end
    * @return familia, siguiente número de versión y pack de la base, si la
    *     base existe, está publicada y pertenece al curso. */
   private Optional<NextDraftTarget> resolveNextDraftTarget(UUID courseId, UUID publishedVersionId) {
-    var baseInfo =
+    var bases =
         jdbc.query(
             """
             select f.id as family_id, f.name, v.version_no,
-              v.prepared_for_rubric_version_id, v.prepared_dimension_keys
+              v.prepared_for_rubric_version_id, v.prepared_dimension_keys, v.prepared_at
             from llm.golden_set_versions v join llm.golden_set_families f on f.id = v.family_id
             where v.id = ? and v.state = 'PUBLISHED' and f.course_id = ? and f.scope = 'COURSE'
             """,
-            (rs, row) -> new NextDraftTarget(rs.getObject(COL_FAMILY_ID, UUID.class), null,
-                rs.getObject(COL_PREPARED_FOR, UUID.class),
-                preparedDimensionKeys(rs)),
+            (rs, row) -> {
+              UUID rubricVersionId = rs.getObject(COL_PREPARED_FOR, UUID.class);
+              return new BaseVersion(rs.getObject(COL_FAMILY_ID, UUID.class),
+                  rubricVersionId == null ? null : new PreparedPack(rubricVersionId,
+                      preparedDimensionKeys(rs), rs.getObject("prepared_at", OffsetDateTime.class)));
+            },
             publishedVersionId,
             courseId);
-    if (baseInfo.isEmpty()) {
+    if (bases.isEmpty()) {
       return Optional.empty();
     }
-    NextDraftTarget base = baseInfo.getFirst();
+    BaseVersion base = bases.getFirst();
     Integer nextVersion =
         jdbc.queryForObject(
             "select coalesce(max(version_no), 0) + 1 from llm.golden_set_versions where family_id ="
                 + " ?",
             Integer.class,
             base.familyId());
-    return Optional.of(new NextDraftTarget(base.familyId(), nextVersion,
-        base.preparedForRubricVersionId(), base.preparedDimensionKeys()));
+    return Optional.of(new NextDraftTarget(base.familyId(), nextVersion, base.pack()));
   }
 
   /** Clona los casos de una versión de golden set en otra.
@@ -729,8 +731,15 @@ from llm.golden_set_cases where golden_set_version_id = ? order by case_order
     return values == null ? null : values.toArray(new String[0]);
   }
 
-  private record NextDraftTarget(UUID familyId, Integer nextVersion,
-      UUID preparedForRubricVersionId, List<String> preparedDimensionKeys) { }
+  // Pack para el que se derivó una versión: claves y fecha de la derivación.
+  private record PreparedPack(UUID rubricVersionId, List<String> dimensionKeys,
+      OffsetDateTime preparedAt) { }
+
+  // Versión publicada de la que se parte: su familia y su pack, si tiene.
+  private record BaseVersion(UUID familyId, PreparedPack pack) { }
+
+  // Dónde va el nuevo borrador y qué pack hereda.
+  private record NextDraftTarget(UUID familyId, Integer nextVersion, PreparedPack pack) { }
 
   /** A conservative logical deletion: the target draft must never have been
    * published or used.

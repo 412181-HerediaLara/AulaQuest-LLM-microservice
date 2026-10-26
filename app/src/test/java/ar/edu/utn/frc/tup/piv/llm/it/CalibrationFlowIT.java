@@ -429,6 +429,60 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
     assertThat(next.path("prepared_dimension_keys").elements()).toIterable()
         .extracting(com.fasterxml.jackson.databind.JsonNode::asText)
         .containsExactlyInAnyOrder("foco", "rigor");
+    String preparedAt = "select prepared_at::text from llm.golden_set_versions where id = ?::uuid";
+    assertThat(jdbc.queryForObject(preparedAt, String.class, nextId))
+        .as("la nueva versión conserva la fecha de la derivación")
+        .isNotNull()
+        .isEqualTo(jdbc.queryForObject(preparedAt, String.class, derivedId));
+  }
+
+  @Test
+  void aGoldenSetDerivedForAPackOfSomeInstitutionalKeysIsScoredOnThoseKeys() throws Exception {
+    UUID course = UUID.randomUUID();
+    String goldenBase = "/api/llm/courses/" + course + "/golden-sets";
+    String goldenId = body(mvc.perform(asHumanTeacher(post(goldenBase), course)
+            .content("{\"name\":\"Base\"}"))
+        .andExpect(status().isCreated())).path("id").asText();
+    String institutionalCase = caseBody("{\"AUTONOMY\":80,\"CLARITY\":70,\"PROGRESSION\":60,"
+        + "\"COMPLIANCE\":90,\"EFFICIENCY\":50}");
+    for (int i = 0; i < 3; i++) {
+      mvc.perform(asHumanTeacher(post(goldenBase + "/" + goldenId + "/cases"), course)
+              .content(institutionalCase))
+          .andExpect(status().isCreated());
+    }
+    mvc.perform(asHumanTeacher(post(goldenBase + "/" + goldenId + "/publish"), course))
+        .andExpect(status().isOk());
+    String packBase = "/api/llm/courses/" + course + "/rubric-packs";
+    String packVersionId = body(mvc.perform(asHumanTeacher(post(packBase), course)
+            .content("{\"name\":\"Pack institucional parcial\",\"dimensions\":["
+                + packDimension("AUTONOMY", 60) + "," + packDimension("CLARITY", 40) + "]}"))
+        .andExpect(status().isCreated())).path("id").asText();
+    String derivedId = body(mvc.perform(
+            asHumanTeacher(post(packBase + "/" + packVersionId + "/derive-golden-set"), course)
+                .content("{\"golden_set_version_id\":\"" + goldenId + "\"}"))
+        .andExpect(status().isCreated())).path("id").asText();
+    String cases = goldenBase + "/" + derivedId + "/cases";
+
+    mvc.perform(asHumanTeacher(post(cases), course)
+            .content(caseBody("{\"AUTONOMY\":70,\"CLARITY\":80}")))
+        .andExpect(status().isCreated());
+    mvc.perform(asHumanTeacher(post(cases), course)
+            .content(caseBody("{\"AUTONOMY\":70}")))
+        .andExpect(status().isBadRequest());
+  }
+
+  private static String caseBody(String referenceScores) {
+    return "{\"transcript\":[{\"role\":\"STUDENT\",\"content\":\"Resuelvo el caso\"}],"
+        + "\"challenge_context\":{\"statement\":\"Resolver el problema\"},"
+        + "\"reference_scores\":" + referenceScores + "}";
+  }
+
+  private static String packDimension(String key, int weight) {
+    return "{\"key\":\"" + key + "\",\"label\":\"" + key + "\",\"criterion\":\"Criterio\","
+        + "\"anchors\":{\"low\":{\"behavior\":\"Bajo\",\"reference_score\":20,\"example\":\"Bajo\"},"
+        + "\"medium\":{\"behavior\":\"Medio\",\"reference_score\":60,\"example\":\"Medio\"},"
+        + "\"high\":{\"behavior\":\"Alto\",\"reference_score\":90,\"example\":\"Alto\"}},"
+        + "\"weight\":" + weight + "}";
   }
 
   @Test
