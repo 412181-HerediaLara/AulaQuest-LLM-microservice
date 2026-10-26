@@ -248,6 +248,32 @@ class GatewayCoursesRosterClientHttpTest {
   }
 
   @Test
+  void aCoursesThatDoesNotAnswerWithinTheTimeoutIsUnavailable() {
+    pages = page -> {
+      try {
+        Thread.sleep(1500);
+      } catch (InterruptedException interrupted) {
+        Thread.currentThread().interrupt();
+      }
+      return null;
+    };
+    GatewayCoursesRosterClient bounded = new GatewayCoursesRosterClient(
+        RestClient.builder(),
+        "http://127.0.0.1:" + server.getAddress().getPort(),
+        new CourseServiceBearerToken("service-token", null),
+        30,
+        200,
+        Clock.systemUTC());
+    Instant started = Instant.now();
+
+    assertThatThrownBy(() -> bounded.rolesOf(COHORT, CALLER))
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            e -> assertThat(LlmErrorCode.statusOf(e)).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
+    assertThat(Duration.between(started, Instant.now())).isLessThan(Duration.ofMillis(1200));
+  }
+
+  @Test
   void anUnreachableCoursesIsUnavailable() {
     server.stop(0);
 

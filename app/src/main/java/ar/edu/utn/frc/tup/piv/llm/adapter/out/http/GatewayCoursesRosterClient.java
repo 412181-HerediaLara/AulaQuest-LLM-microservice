@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseRosterPort;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.net.http.HttpClient;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -22,6 +23,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.ClientHttpRequestFactory;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
@@ -49,6 +52,8 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
 
   /** Vigencia por defecto del roster cacheado, en segundos. */
   private static final long DEFAULT_TTL_SECONDS = 30;
+  /** Timeout de conexión y de lectura por defecto, en milisegundos. */
+  private static final long DEFAULT_TIMEOUT_MS = 5000;
   /** Tope de cohortes en la caché; al llegar se desalojan entradas. */
   private static final int MAX_CACHED_COHORTS = 1000;
   /** Cantidad de candados: cohortes distintas pueden compartir uno. */
@@ -80,20 +85,52 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
    * @param bearerTokenParam token Bearer M2M hacia Courses
    * @param ttlSeconds vigencia del roster cacheado, en segundos
    * @param clockParam reloj del servicio */
+  GatewayCoursesRosterClient(
+      RestClient.Builder builder,
+      String gatewayBaseUrl,
+      CourseServiceBearerToken bearerTokenParam,
+      long ttlSeconds,
+      Clock clockParam) {
+    this(builder, gatewayBaseUrl, bearerTokenParam, ttlSeconds, DEFAULT_TIMEOUT_MS, clockParam);
+  }
+
+  /** @param builder builder de {@link RestClient}
+   * @param gatewayBaseUrl URL base del Gateway para llamadas a Courses
+   * @param bearerTokenParam token Bearer M2M hacia Courses
+   * @param ttlSeconds vigencia del roster cacheado, en segundos
+   * @param timeoutMs timeout de conexión y de lectura, en milisegundos
+   * @param clockParam reloj del servicio */
   @Autowired
   public GatewayCoursesRosterClient(
       RestClient.Builder builder,
       @Value("${llm.courses.base-url}") String gatewayBaseUrl,
       CourseServiceBearerToken bearerTokenParam,
       @Value("${llm.courses.roster-cache-ttl-seconds:30}") long ttlSeconds,
+      @Value("${llm.courses.roster-timeout-ms:5000}") long timeoutMs,
       Clock clockParam) {
-    this.client = builder.baseUrl(gatewayBaseUrl).build();
-    this.bearerToken = bearerTokenParam;
+    this.client = builder
+        .baseUrl(gatewayBaseUrl)
+        .requestFactory(bounded(Duration.ofMillis(timeoutMs)))
+        .build();
     this.ttl = Duration.ofSeconds(ttlSeconds);
     this.clock = clockParam;
     for (int i = 0; i < LOCK_STRIPES; i++) {
       locks[i] = new ReentrantLock();
     }
+    this.bearerToken = bearerTokenParam;
+  }
+
+  /** @param timeout límite de conexión y de lectura
+   * @return factory acotada que no sigue redirects: seguirlos mandaría el
+   *     Bearer de este cliente a otro host */
+  private static ClientHttpRequestFactory bounded(Duration timeout) {
+    JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(
+        HttpClient.newBuilder()
+            .followRedirects(HttpClient.Redirect.NEVER)
+            .connectTimeout(timeout)
+            .build());
+    factory.setReadTimeout(timeout);
+    return factory;
   }
 
   /** {@inheritDoc} */
