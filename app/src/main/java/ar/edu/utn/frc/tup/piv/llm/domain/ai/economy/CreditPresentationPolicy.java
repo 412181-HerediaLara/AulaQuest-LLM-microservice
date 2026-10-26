@@ -37,8 +37,12 @@ public final class CreditPresentationPolicy {
    * @param credits importe entero solicitado
    * @return importe canónico en USD para el comando existente */
   public static String usdForWholeCredits(String credits) {
-    if (credits == null || credits.length() > MAX_WRITE_CREDIT_DIGITS || !credits.matches("[1-9][0-9]*")) {
+    if (credits == null || !credits.matches("[1-9][0-9]*")) {
       throw new InvalidConsumptionAmountException("credits debe ser un entero positivo", null);
+    }
+    if (credits.length() > MAX_WRITE_CREDIT_DIGITS) {
+      throw new InvalidConsumptionAmountException(
+          "credits supera el máximo admitido (" + MAX_WRITE_CREDIT_DIGITS + " dígitos)", null);
     }
     try {
       BigDecimal usd = new BigDecimal(credits)
@@ -47,9 +51,17 @@ public final class CreditPresentationPolicy {
     } catch (ArithmeticException exception) {
       throw new InvalidConsumptionAmountException(
           "credits debe ser múltiplo de 10 para conservar precisión exacta", exception);
-    } catch (InvalidConsumptionAmountException exception) {
-      throw new InvalidConsumptionAmountException("credits supera el máximo admitido", exception);
     }
+  }
+
+  /**
+   * @param availableUsd capacidad monetaria que todavía admite la bolsa
+   * @return mayor importe admitido por la escritura que no la supera
+   */
+  public static String maximumWriteCredits(BigDecimal availableUsd) {
+    BigDecimal exact = availableUsd.max(BigDecimal.ZERO).multiply(FACTOR);
+    return exact.divide(WRITE_QUANTUM, 0, RoundingMode.FLOOR)
+        .multiply(WRITE_QUANTUM).toBigIntegerExact().toString();
   }
 
   /**
