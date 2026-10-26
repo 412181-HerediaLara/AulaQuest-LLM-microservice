@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.27.0
+  version: 4.28.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.28.0 (aditivo)
+
+    `GET /courses/{course_cohort_id}/ai-consumption/students` suma `total_items` (alumnos con uso del tutor en todo el período, no solo en la página), pedido de Backoffice para el paginador del front. `has_more` se mantiene. Sin cambios en rutas ni en el resto de los campos.
 
     ## Cambios de la 4.27.0 (aditivo)
 
@@ -8475,7 +8479,7 @@ components:
         items: {type: array, items: {$ref: '#/components/schemas/DomainConsumption'}}
     CourseStudentUsageList:
       type: object
-      required: [course_cohort_id, period, include_non_ai, page, size, has_more, items, generated_at]
+      required: [course_cohort_id, period, include_non_ai, page, size, has_more, total_items, items, generated_at]
       properties:
         course_cohort_id: {type: string, format: uuid}
         period: {$ref: '#/components/schemas/ConsumptionPeriod'}
@@ -8483,6 +8487,7 @@ components:
         page: {type: integer, minimum: 0}
         size: {type: integer, minimum: 1, maximum: 100}
         has_more: {type: boolean, description: 'Hay una página siguiente'}
+        total_items: {type: integer, minimum: 0, description: 'Alumnos con uso del tutor en todo el período, no solo en la página'}
         items:
           type: array
           items:

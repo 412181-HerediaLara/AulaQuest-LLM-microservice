@@ -29,7 +29,7 @@ public record CourseStudentUsageResponse(
   public static CourseStudentUsageResponse of(CourseStudentUsageQuery query, StudentUsagePage result, Instant now) {
     return new CourseStudentUsageResponse(query.courseCohortId(),
         new Scope(ConsumptionPeriodResponse.of(query.filter()), query.filter().includeNonAi()),
-        new Paging(query.page(), query.size(), result.hasMore()),
+        new Paging(query.page(), query.size(), result.hasMore(), result.totalItems()),
         result.items().stream().map(Item::from).toList(), now.toString());
   }
 
@@ -38,11 +38,13 @@ public record CourseStudentUsageResponse(
    * @param includeNonAi si cuenta el consumo cuando el curso no usa IA */
   public record Scope(ConsumptionPeriodResponse period, @JsonProperty("include_non_ai") boolean includeNonAi) { }
 
-  /** Posición de la página; sin total, solo si hay otra.
+  /** Posición de la página y total de alumnos del período.
    * @param page desde cero
    * @param size filas pedidas
-   * @param hasMore si hay una página siguiente */
-  public record Paging(int page, int size, @JsonProperty("has_more") boolean hasMore) { }
+   * @param hasMore si hay una página siguiente
+   * @param totalItems alumnos con uso en todo el período */
+  public record Paging(int page, int size, @JsonProperty("has_more") boolean hasMore,
+      @JsonProperty("total_items") long totalItems) { }
 
   /** @param studentId alumno
    * @param calls llamadas al tutor
