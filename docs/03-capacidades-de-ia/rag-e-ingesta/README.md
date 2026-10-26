@@ -9,6 +9,7 @@ Esta capacidad pertenece a una fase posterior. Primero leé el diseño base y lu
 5. [Spec: ampliación del contrato de material (multiformato)](05-spec-ampliacion-contrato-material.md)
 6. [Spike de RAG sobre material teórico en repositorios de GitHub](06-spike-rag-repositorio-github.md)
 7. [SDD de implementación: repositorios de GitHub y Markdown editable](07-sdd-implementacion-ingesta-repositorio-github.md)
+8. [Alcance por unidad del tutor](08-alcance-por-unidad-del-tutor.md)
 
 El estado de implementación de EP-09 (incluida la **ingesta visual con OCR y el reporte de
 calidad**) está en

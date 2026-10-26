@@ -1,13 +1,15 @@
 package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.MaterialSectionPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialPlacement;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /** Guarda la sección de Cursos de cada material publicado, para el filtro de
- * material público del agente (V180). */
+ * material público del agente (V180), y su unidad y orden de unidad para el
+ * alcance del tutor (V191, HU 11990). */
 final class MaterialSectionRecorder {
   /** Registro de diagnóstico. */
   private static final Logger LOG = LoggerFactory.getLogger(MaterialSectionRecorder.class);
@@ -23,7 +25,8 @@ final class MaterialSectionRecorder {
   }
 
   /** Un evento sin el campo deja la sección desconocida; {@code null} es
-   * material de la cohorte, sin sección.
+   * material de la cohorte, sin sección. Con el campo, el evento trae la
+   * ubicación completa: la unidad y su orden ausentes o inválidos se borran.
    * @param payload nodo `payload` de un {@code COURSE_MATERIAL_PUBLISHED}
    * @param courseCohortId cohorte ya validada
    * @param materialId material ya validado */
@@ -41,6 +44,10 @@ final class MaterialSectionRecorder {
         return;
       }
     }
-    sections.put(UUID.fromString(courseCohortId), materialId, section);
+    MaterialPlacement read = MaterialPlacementReader.read(payload);
+    sections.putPlacement(UUID.fromString(courseCohortId), materialId,
+        read == null
+            ? new MaterialPlacement(section, null, null)
+            : new MaterialPlacement(section, read.unitSectionId(), read.unitOrder()));
   }
 }

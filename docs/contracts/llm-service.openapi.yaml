@@ -1,14 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.27.0
+  version: 4.29.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
 
-    ## Cambios de la 4.27.0 (no aditivo: retiro de gobierno de calibración)
+    ## Cambios de la 4.29.0 (no aditivo: retiro de gobierno de calibración)
 
-    Se retiran las tres operaciones administrativas de gobierno de calibración: `GET /admin/audit-events`,
+    Se retiran las cuatro operaciones administrativas de gobierno de calibración: `GET /admin/audit-events`,
     `GET`/`PUT /admin/calibration-verification-policy` y `PUT /admin/calibration-limits`. También se retiran
     los esquemas `CalibrationVerificationPolicyResponse`, `UpdateCalibrationVerificationPolicyRequest` y
     `CalibrationLimitsUpdate`, y los códigos `VERIFICATION_DISABLE_REASON_REQUIRED`,
@@ -18,6 +18,15 @@ info:
     La tabla `llm.verification_policies` queda inerte; no se dropea en esta versión.
     Se corrige además `CalibrationLimits` para declarar el objeto anidado `limits` que el endpoint de
     curso ya devolvía; el esquema anterior lo aplanaba y la omisión quedaba tapada por `CalibrationLimitsUpdate`.
+
+    ## Cambios de la 4.28.0 (aditivo)
+
+    Escrituras CREDITS_V1 para asignación absoluta individual/masiva y recarga incremental. Los importes son cadenas de Créditos enteros positivos, múltiplos de 10 por la precisión USD de cuatro decimales; nunca se redondean. Se conservan íntegros los comandos USD anteriores.
+
+    ## Cambios de la 4.27.0 (aditivo)
+
+    `POST /api/llm/v1/tutor/interactions` acepta el campo opcional `course_section_id` (uuid) en `TutorInteractionInput`: la sección de Cursos donde está el desafío (unidad o sub-unidad). Con el campo, el tutor usa el material de esa unidad y de las anteriores, más el material sin unidad. Sin el campo, si llm-service no conoce la sección o si falla la resolución, usa todo el material del curso, como en la 4.3.0. Un valor que no es uuid responde 400 `application/problem+json`. No cambian rutas, respuestas ni estados. La misma `Idempotency-Key` con otra `course_section_id` es un pedido distinto: 422 por Idempotency-Key reusada con otro payload, como cualquier cambio del cuerpo.
+    El servicio aplica el filtro solo con `llm.rag.unit-scope.enabled=true` (apagado por defecto): hasta entonces acepta y valida el campo, pero el tutor busca en todo el curso como siempre.
 
     ## Cambios de la 4.26.0 (aditivo)
 
@@ -1795,7 +1804,7 @@ paths:
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/TutorInteractionInput'}}}}
       responses:
         '200': { description: Respuesta del tutor, content: { application/json: { schema: { $ref: '#/components/schemas/TutorInteractionResponse' } } } }
-        '400': { description: Falta el header Idempotency-Key o el cuerpo no es JSON válido, content: { application/problem+json: { schema: { type: object } } } }
+        '400': { description: Falta el header Idempotency-Key, el cuerpo no es JSON válido o course_section_id no es un uuid, content: { application/problem+json: { schema: { type: object } } } }
         '401': { description: Servicio o scope incorrecto, content: { application/problem+json: { schema: { type: object } } } }
         '403': { description: X-Delegated-User presente pero inválido o distinto de learner_id, content: { application/problem+json: { schema: { type: object } } } }
         '404': { description: Conversación especificada en conversacion_id inexistente o ajena al alumno, content: { application/problem+json: { schema: { type: object } } } }
@@ -3313,6 +3322,38 @@ paths:
         '409': {description: 'La suma superaría el total (`budget_exceeded`, con `available_usd`) o `Idempotency-Key` reutilizada con otro contenido (`idempotency_conflict`)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ConsumptionProblem'}}}}
         '422': {description: 'Monto inválido (`invalid_amount`, con `minimum_usd` si es menor a lo consumido) o parámetro inválido (`invalid_parameter`, por ejemplo `student_ids` vacío)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ConsumptionProblem'}}}}
         '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /courses/{course_cohort_id}/ai-budget/students/{student_id}/credit-allocation:
+    put:
+      tags: [AI consumption]
+      summary: Fijar asignación absoluta en Créditos CREDITS_V1
+      description: 'ADMIN o docente con can_write verificado por Courses. Comparte comando, bolsa, auditoría e idempotencia con el PUT USD. Un replay cruzado con igual valor económico y motivo devuelve el resultado original. Refrescar el GET de saldo después de escribir.'
+      operationId: assignCourseStudentCredits
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/BudgetCourseId'}, {$ref: '#/components/parameters/StudentId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CreditAllocationInput'}, example: {credits: '50000', reason: Reparto autorizado}}}}
+      responses:
+        '200': {description: Asignación y bolsa resultantes, sin USD, content: {application/json: {schema: {$ref: '#/components/schemas/CreditAssignmentResult'}}}}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '409': {description: 'Bolsa insuficiente (available_credits) o conflicto idempotente', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ConsumptionProblem'}}}}
+        '422': {description: 'Créditos inválidos o asignación inferior al mínimo (minimum_credits)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ConsumptionProblem'}}}}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /courses/{course_cohort_id}/ai-budget/students/bulk/credit-allocation:
+    post:
+      tags: [AI consumption]
+      summary: Fijar la misma asignación absoluta en Créditos para varios alumnos
+      description: 'Comando atómico e idempotente; mismas reglas y máximo de 500 alumnos del bulk USD.'
+      operationId: assignCourseStudentsCreditsBulk
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/BudgetCourseId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CreditBulkAllocationInput'}, example: {student_ids: ['7b1d6c1e-4d7a-4f4e-9a55-0c2f1d3b8a10'], credits: '50000', reason: Reparto autorizado}}}}
+      responses:
+        '200': {description: Asignaciones y bolsa resultantes, sin USD, content: {application/json: {schema: {$ref: '#/components/schemas/CreditBulkAssignmentResult'}}}}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '409': {$ref: '#/components/responses/ConsumptionProblem'}
+        '422': {$ref: '#/components/responses/ConsumptionProblem'}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
   /courses/{course_cohort_id}/ai-consumption/credits:
     "get":
       "tags": ["AI consumption"]
@@ -3806,6 +3847,23 @@ paths:
         '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
         '403': {$ref: '#/components/responses/ConsumptionProblem'}
         '409': {description: Bolsa insuficiente o conflicto idempotente, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ConsumptionProblem'}}}}
+        '422': {$ref: '#/components/responses/ConsumptionProblem'}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /courses/{course_cohort_id}/ai-budget/students/{student_id}/top-ups/credits:
+    post:
+      tags: [AI consumption]
+      summary: Incrementar asignación en Créditos CREDITS_V1
+      description: 'ADMIN o docente con can_write en Courses. Usa el mismo comando económico e idempotencia de la recarga USD; el resultado original se conserva en replay. Refrescar el GET de saldo después de escribir.'
+      operationId: topUpStudentCredits
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/BudgetCourseId'}, {$ref: '#/components/parameters/StudentId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CreditTopUpInput'}, example: {credits: '25000', reason: Ampliación autorizada}}}}
+      responses:
+        '200': {description: Recarga original también en replay, sin USD, content: {application/json: {schema: {$ref: '#/components/schemas/CreditTopUpResult'}}}}
+        '400': {description: Cabecera Idempotency-Key ausente}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '409': {$ref: '#/components/responses/ConsumptionProblem'}
         '422': {$ref: '#/components/responses/ConsumptionProblem'}
         '503': {$ref: '#/components/responses/ConsumptionProblem'}
   /courses/{course_cohort_id}/ai-budget/students/{student_id}/credits:
@@ -7418,6 +7476,7 @@ components:
         risk_level: {type: string, enum: [high, medium, low]}
         conversacion_id: {type: string, format: uuid, description: Opcional. Agrupa turnos de una misma conversación; si se omite el servicio crea una y la devuelve en la respuesta.}
         expected_solution: {type: string, writeOnly: true, description: Opcional. Only practice-service may send this field over M2M. Se usa solo en memoria para el guardarraíl anti-fuga; nunca se persiste, audita ni devuelve.}
+        course_section_id: {type: string, format: uuid, description: "Opcional (desde la 4.27.0). Sección de Cursos donde está el desafío (unidad o sub-unidad). Con ella, el tutor usa el material de esa unidad y de las anteriores, más el material sin unidad; sin ella, o si la sección es desconocida, todo el material del curso. Un valor que no es uuid responde 400."}
     TutorInteractionResponse:
       type: object
       required: [message, state, conversacion_id]
@@ -8529,6 +8588,65 @@ components:
         actor_id: {type: [string, 'null'], format: uuid}
         actor_service: {type: [string, 'null']}
         reason: {type: [string, 'null'], maxLength: 500}
+        created_at: {type: string, format: date-time}
+    CreditAllocationInput:
+      type: object
+      required: [credits]
+      properties:
+        credits: {type: string, pattern: '^[1-9][0-9]*0$', maxLength: 13, description: 'Entero positivo múltiplo de 10; máximo 9999999999990', example: '50000'}
+        reason: {type: [string, 'null'], maxLength: 500}
+    CreditBulkAllocationInput:
+      type: object
+      required: [student_ids, credits]
+      properties:
+        student_ids: {type: array, minItems: 1, maxItems: 500, items: {type: string, format: uuid}}
+        credits: {type: string, pattern: '^[1-9][0-9]*0$', maxLength: 13, example: '50000'}
+        reason: {type: [string, 'null'], maxLength: 500}
+    CreditWritePool:
+      type: object
+      required: [total, allocated, available]
+      properties:
+        total: {$ref: '#/components/schemas/CreditAmount'}
+        allocated: {$ref: '#/components/schemas/CreditAmount'}
+        available: {$ref: '#/components/schemas/CreditAmount'}
+    CreditAssignmentResult:
+      type: object
+      required: [course_cohort_id, student_id, unit, policy_version, allocated, course_pool]
+      properties:
+        course_cohort_id: {type: string, format: uuid}
+        student_id: {type: string, format: uuid}
+        unit: {type: string, const: CREDITS}
+        policy_version: {type: string, const: CREDITS_V1}
+        allocated: {$ref: '#/components/schemas/CreditAmount'}
+        course_pool: {$ref: '#/components/schemas/CreditWritePool'}
+    CreditBulkAssignmentResult:
+      type: object
+      required: [course_cohort_id, unit, policy_version, items, course_pool]
+      properties:
+        course_cohort_id: {type: string, format: uuid}
+        unit: {type: string, const: CREDITS}
+        policy_version: {type: string, const: CREDITS_V1}
+        items: {type: array, items: {type: object, required: [student_id, allocated], properties: {student_id: {type: string, format: uuid}, allocated: {$ref: '#/components/schemas/CreditAmount'}}}}
+        course_pool: {$ref: '#/components/schemas/CreditWritePool'}
+    CreditTopUpInput:
+      type: object
+      required: [credits, reason]
+      properties:
+        credits: {type: string, pattern: '^[1-9][0-9]*0$', maxLength: 13, example: '25000'}
+        reason: {type: string, minLength: 1, maxLength: 500}
+    CreditTopUpResult:
+      type: object
+      required: [id, source, course_cohort_id, student_id, unit, policy_version, delta, allocated, reason, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        source: {type: string, enum: [ADMIN_TOP_UP, PROFESSOR_TOP_UP]}
+        course_cohort_id: {type: string, format: uuid}
+        student_id: {type: string, format: uuid}
+        unit: {type: string, const: CREDITS}
+        policy_version: {type: string, const: CREDITS_V1}
+        delta: {$ref: '#/components/schemas/CreditAmount'}
+        allocated: {$ref: '#/components/schemas/CreditAmount'}
+        reason: {type: string}
         created_at: {type: string, format: date-time}
     MyBudget:
       type: object

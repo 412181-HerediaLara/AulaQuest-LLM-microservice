@@ -1,9 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
@@ -14,12 +16,15 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialRetirementServi
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagVersionActivationService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.configuration.RagSourceProperties;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialPlacement;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** La sección de Cursos de cada material queda guardada al recibir el evento
  * (V180), para que el agente cite solo material de secciones abiertas. */
@@ -73,7 +78,9 @@ class CourseMaterialListenerSectionTest {
     listener.onMessage(envelope(file(cohort, material, "\"course_section_id\":\"" + section + "\",")),
         cohort.toString(), headers());
 
-    verify(sections).put(cohort, material.toString(), section);
+    // Sin unidad en el evento: la ubicación es completa y la unidad queda vacía.
+    verify(sections).putPlacement(cohort, material.toString(), new MaterialPlacement(section, null, null));
+    verify(sections, never()).put(any(), any(), any());
   }
 
   @Test
@@ -85,8 +92,9 @@ class CourseMaterialListenerSectionTest {
     listener.onMessage(envelope(file(cohort, cohortMaterial, "\"course_section_id\":null,")), "k", headers());
     listener.onMessage(envelope(file(cohort, unknown, "")), "k", headers());
 
-    verify(sections).put(cohort, cohortMaterial.toString(), null);
-    verify(sections, never()).put(cohort, unknown.toString(), null);
+    verify(sections).putPlacement(
+        cohort, cohortMaterial.toString(), new MaterialPlacement(null, null, null));
+    verify(sections, never()).putPlacement(eq(cohort), eq(unknown.toString()), any());
   }
 
   @Test
@@ -96,7 +104,7 @@ class CourseMaterialListenerSectionTest {
 
     listener.onMessage(envelope(file(cohort, material, "\"course_section_id\":\"unidad-1\",")), "k", headers());
 
-    verify(sections, never()).put(any(), any(), any());
+    verify(sections, never()).putPlacement(any(), any(), any());
   }
 
   @Test
@@ -112,6 +120,62 @@ class CourseMaterialListenerSectionTest {
 
     listener.onMessage(envelope(link), "k", headers());
 
-    verify(sections).put(cohort, material.toString(), section);
+    verify(sections).putPlacement(cohort, material.toString(), new MaterialPlacement(section, null, null));
+  }
+
+  @Test
+  void aPublishedFileKeepsItsUnitAndUnitOrder() {
+    UUID cohort = UUID.randomUUID();
+    UUID material = UUID.randomUUID();
+    UUID section = UUID.randomUUID();
+    UUID unit = UUID.randomUUID();
+
+    listener.onMessage(envelope(file(cohort, material, "\"course_section_id\":\"" + section + "\","
+        + "\"unit_section_id\":\"" + unit + "\",\"unit_order\":3,")), "k", headers());
+
+    verify(sections).putPlacement(cohort, material.toString(), new MaterialPlacement(section, unit, 3));
+    verify(sections, never()).put(any(), any(), any());
+  }
+
+  @Test
+  void aPublishedLinkKeepsItsUnitOrderWithoutUnitSection() {
+    UUID cohort = UUID.randomUUID();
+    UUID material = UUID.randomUUID();
+    UUID section = UUID.randomUUID();
+    String link = "{\"material_id\":\"" + material + "\",\"version\":1,\"source_type\":\"LINK\","
+        + "\"url\":\"https://example.org/recursion\",\"course_cohort_id\":\"" + cohort + "\","
+        + "\"course_section_id\":\"" + section + "\",\"unit_order\":0,"
+        + "\"ownership\":{\"uploaded_by\":\"" + UUID.randomUUID() + "\",\"owner_service\":\"courses-service\"},"
+        + "\"published_at\":\"2026-10-22T10:00:00Z\"}";
+
+    listener.onMessage(envelope(link), "k", headers());
+
+    verify(sections).putPlacement(cohort, material.toString(), new MaterialPlacement(section, null, 0));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"-1", "1.5", "\"dos\"", "null"})
+  void anInvalidUnitOrderClearsTheUnitWithoutDeadLetter(String unitOrder) {
+    UUID cohort = UUID.randomUUID();
+    UUID material = UUID.randomUUID();
+    UUID section = UUID.randomUUID();
+
+    listener.onMessage(envelope(file(cohort, material, "\"course_section_id\":\"" + section + "\","
+        + "\"unit_section_id\":\"no-uuid\",\"unit_order\":" + unitOrder + ",")), "k", headers());
+
+    verify(sections).putPlacement(cohort, material.toString(), new MaterialPlacement(section, null, null));
+    verify(sections, never()).put(any(), any(), any());
+    verifyNoInteractions(deadLetters);
+  }
+
+  @Test
+  void aUnitWithoutSectionFieldIsNotRecorded() {
+    UUID cohort = UUID.randomUUID();
+    UUID material = UUID.randomUUID();
+
+    listener.onMessage(envelope(file(cohort, material, "\"unit_order\":2,")), "k", headers());
+
+    verify(sections, never()).putPlacement(any(), any(), any());
+    verify(sections, never()).put(any(), any(), any());
   }
 }

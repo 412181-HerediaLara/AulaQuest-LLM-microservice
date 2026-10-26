@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.ai.economy;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.FundsAmount;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionAmountException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 
@@ -13,6 +15,10 @@ public final class CreditPresentationPolicy {
   public static final BigDecimal FACTOR = new BigDecimal("100000");
   /** Ocho decimales monetarios producen tres decimales de créditos. */
   public static final int EXACT_SCALE = 3;
+  /** Máxima longitud del entero admisible por NUMERIC(12,4) tras convertir. */
+  private static final int MAX_WRITE_CREDIT_DIGITS = 13;
+  /** Menor paso de créditos exactamente representable en un comando USD. */
+  private static final BigDecimal WRITE_QUANTUM = FACTOR.movePointLeft(FundsAmount.MAX_DECIMALS);
 
   private CreditPresentationPolicy() { }
 
@@ -25,6 +31,35 @@ public final class CreditPresentationPolicy {
     }
     BigDecimal exact = usd.multiply(FACTOR).setScale(EXACT_SCALE, RoundingMode.UNNECESSARY);
     return new Amount(exact.setScale(0, rounding).toPlainString(), exact.toPlainString());
+  }
+
+  /** Convierte créditos enteros sin redondear.
+   * @param credits importe entero solicitado
+   * @return importe canónico en USD para el comando existente */
+  public static String usdForWholeCredits(String credits) {
+    if (credits == null || credits.length() > MAX_WRITE_CREDIT_DIGITS || !credits.matches("[1-9][0-9]*")) {
+      throw new InvalidConsumptionAmountException("credits debe ser un entero positivo", null);
+    }
+    try {
+      BigDecimal usd = new BigDecimal(credits)
+          .divide(FACTOR, FundsAmount.MAX_DECIMALS, RoundingMode.UNNECESSARY);
+      return FundsAmount.parse(usd.toPlainString()).toPlainString();
+    } catch (ArithmeticException exception) {
+      throw new InvalidConsumptionAmountException(
+          "credits debe ser múltiplo de 10 para conservar precisión exacta", exception);
+    } catch (InvalidConsumptionAmountException exception) {
+      throw new InvalidConsumptionAmountException("credits supera el máximo admitido", exception);
+    }
+  }
+
+  /**
+   * @param minimumUsd límite monetario de una asignación absoluta
+   * @return primer importe admitido que cubre el límite
+   */
+  public static String minimumWriteCredits(BigDecimal minimumUsd) {
+    BigDecimal exact = minimumUsd.multiply(FACTOR);
+    return exact.divide(WRITE_QUANTUM, 0, RoundingMode.CEILING)
+        .multiply(WRITE_QUANTUM).toBigIntegerExact().toString();
   }
 
   /** @param usd delta monetario firmado

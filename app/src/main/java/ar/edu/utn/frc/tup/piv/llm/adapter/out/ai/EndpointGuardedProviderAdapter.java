@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderEmbeddingRequest;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderEmbeddings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ResponseFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -58,6 +59,14 @@ final class EndpointGuardedProviderAdapter implements AiProviderAdapter {
   public ProviderReply invoke(ProviderCredentialMaterial credential, ProviderInvocation invocation) {
     guard.check(credential);
     return delegate.invoke(credential, invocation);
+  }
+
+  // Sin esta sobrecarga regía la del SPI, que descarta el formato.
+  @Override
+  public ProviderReply invoke(
+      ProviderCredentialMaterial credential, ProviderInvocation invocation, ResponseFormat format) {
+    guard.check(credential);
+    return delegate.invoke(credential, invocation, format);
   }
 
   @Override
