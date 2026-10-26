@@ -395,6 +395,10 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
     var detail = body(mvc.perform(asHumanTeacher(get(goldenBase + "/" + derivedId), course))
         .andExpect(status().isOk()));
     assertThat(detail.path("cases")).hasSize(3);
+    assertThat(detail.path("prepared_for_rubric_version_id").asText()).isEqualTo(packVersionId);
+    assertThat(detail.path("prepared_dimension_keys").elements()).toIterable()
+        .extracting(com.fasterxml.jackson.databind.JsonNode::asText)
+        .containsExactlyInAnyOrder("foco", "rigor");
     for (var caseNode : detail.path("cases")) {
       String caseId = caseNode.path("id").asText();
       String completedCaseBody = "{\"transcript\":[{\"role\":\"STUDENT\",\"content\":\"Resuelvo el caso\"}],"
@@ -414,6 +418,17 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
             .content("{\"golden_set_version_id\":\"" + derivedId + "\"}"))
         .andExpect(status().isOk()));
     assertThat(published.path("state").asText()).isEqualTo("PUBLISHED");
+
+    // Una nueva versión del Golden Set derivado sigue puntuándose sobre las claves del pack.
+    String nextId = body(mvc.perform(
+            asHumanTeacher(post(goldenBase + "/" + derivedId + "/next-version"), course))
+        .andExpect(status().isCreated())).path("id").asText();
+    var next = body(mvc.perform(asHumanTeacher(get(goldenBase + "/" + nextId), course))
+        .andExpect(status().isOk()));
+    assertThat(next.path("prepared_for_rubric_version_id").asText()).isEqualTo(packVersionId);
+    assertThat(next.path("prepared_dimension_keys").elements()).toIterable()
+        .extracting(com.fasterxml.jackson.databind.JsonNode::asText)
+        .containsExactlyInAnyOrder("foco", "rigor");
   }
 
   @Test

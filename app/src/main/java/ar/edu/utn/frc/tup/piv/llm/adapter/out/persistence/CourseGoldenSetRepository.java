@@ -651,26 +651,12 @@ where v.family_id = f.id and v.id = ? and v.state = 'DRAFT' and f.course_id = ? 
   private CourseGoldenSetVersion insertDraft(NextDraftTarget target, UUID publishedVersionId,
       UUID actorId, UUID rubricVersionId, List<String> dimensionKeys) {
     UUID newVersionId = UUID.randomUUID();
-    if (rubricVersionId == null) {
-      jdbc.update(
-          """
-insert into llm.golden_set_versions (id, family_id, version_no, state, based_on_version_id, created_by_user_id)
-values (?, ?, ?, 'DRAFT', ?, ?)
-""",
-          newVersionId,
-          target.familyId(),
-          target.nextVersion(),
-          publishedVersionId,
-          actorId);
-      cloneCases(newVersionId, publishedVersionId);
-      return new CourseGoldenSetVersion(
-          newVersionId, target.familyId(), target.nextVersion(), STATE_DRAFT, publishedVersionId);
-    }
+    boolean prepared = rubricVersionId != null;
     jdbc.update(
         """
 insert into llm.golden_set_versions (id, family_id, version_no, state, based_on_version_id,
   created_by_user_id, prepared_for_rubric_version_id, prepared_dimension_keys, prepared_at)
-values (?, ?, ?, 'DRAFT', ?, ?, ?, cast(? as text[]), now())
+values (?, ?, ?, 'DRAFT', ?, ?, ?, cast(? as text[]), case when ? then now() end)
 """,
         newVersionId,
         target.familyId(),
@@ -678,11 +664,12 @@ values (?, ?, ?, 'DRAFT', ?, ?, ?, cast(? as text[]), now())
         publishedVersionId,
         actorId,
         rubricVersionId,
-        toTextArray(dimensionKeys));
+        prepared ? toTextArray(dimensionKeys) : null,
+        prepared);
     cloneCases(newVersionId, publishedVersionId);
     return new CourseGoldenSetVersion(
         newVersionId, target.familyId(), target.nextVersion(), STATE_DRAFT, publishedVersionId,
-        rubricVersionId, dimensionKeys);
+        rubricVersionId, prepared ? dimensionKeys : List.of());
   }
 
   /** Resuelve dónde clonar una versión publicada de golden set del curso.

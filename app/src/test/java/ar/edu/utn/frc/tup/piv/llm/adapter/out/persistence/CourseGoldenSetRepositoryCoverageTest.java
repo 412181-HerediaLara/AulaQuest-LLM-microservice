@@ -543,7 +543,14 @@ class CourseGoldenSetRepositoryCoverageTest {
                   when(r.getArray("prepared_dimension_keys")).thenReturn(keys);
                 }));
     when(jdbc.queryForObject(anyString(), eq(Integer.class), eq(family))).thenReturn(3);
-    when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
+    List<Object[]> inserts = new ArrayList<>();
+    when(jdbc.update(anyString(), any(Object[].class))).thenAnswer(call -> {
+      Object[] all = call.getArguments();
+      if (((String) all[0]).contains("insert into llm.golden_set_versions")) {
+        inserts.add(java.util.Arrays.copyOfRange(all, 1, all.length));
+      }
+      return 1;
+    });
 
     var result =
         repository.createNextDraft(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
@@ -552,6 +559,10 @@ class CourseGoldenSetRepositoryCoverageTest {
     assertThat(result.get().version()).isEqualTo(3);
     assertThat(result.get().preparedForRubricVersionId()).isEqualTo(rubricVersionId);
     assertThat(result.get().preparedDimensionKeys()).containsExactly("argumentacion", "claridad");
-    verify(jdbc).update(contains("prepared_dimension_keys"), any(Object[].class));
+    assertThat(inserts).singleElement().satisfies(values -> {
+      assertThat(values).contains(rubricVersionId, Boolean.TRUE);
+      assertThat(values).anySatisfy(value ->
+          assertThat(value).isEqualTo(new String[] {"argumentacion", "claridad"}));
+    });
   }
 }

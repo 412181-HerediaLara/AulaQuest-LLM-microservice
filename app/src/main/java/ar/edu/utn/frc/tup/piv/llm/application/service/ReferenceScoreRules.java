@@ -19,8 +19,8 @@ final class ReferenceScoreRules {
   private ReferenceScoreRules() { }
 
   /** Enteros de 0 a 100 y, si usa solo claves institucionales, las cinco; un
-   * golden set derivado para un pack se puntúa sobre las claves del pack, que
-   * pueden ser solo algunas de las institucionales.
+   * caso que trae todas las claves del pack de su golden set se puntúa sobre
+   * ellas, aunque sean solo algunas de las institucionales.
    * @param scores puntajes de referencia del caso
    * @param packKeys claves del pack de la versión, vacías si no tiene pack */
   static void validate(JsonNode scores, List<String> packKeys) {
@@ -39,7 +39,7 @@ final class ReferenceScoreRules {
         throw new CourseGoldenSetService.InvalidReferenceScoresException(field.getKey());
       }
     }
-    boolean scoredOnPack = packKeys != null && !packKeys.isEmpty();
+    boolean scoredOnPack = packKeys != null && !packKeys.isEmpty() && keys.containsAll(packKeys);
     if (!scoredOnPack && INSTITUTIONAL.containsAll(keys) && !keys.containsAll(INSTITUTIONAL)) {
       throw new CourseGoldenSetService.InvalidReferenceScoresException(SCORES_FIELD);
     }

@@ -601,6 +601,21 @@ class CourseGoldenSetServiceCoverageTest {
     verify(repository, never()).updateDraftCase(any(), any(), any(), any());
   }
 
+  @Test
+  void aCaseOfADerivedGoldenSetMissingAPackKeyStillNeedsTheFiveInstitutionalKeys()
+      throws Exception {
+    var repository = mock(CourseGoldenSetRepository.class);
+    var service = new CourseGoldenSetService(repository);
+    UUID course = UUID.randomUUID(), version = UUID.randomUUID();
+    when(repository.findVersion(course, version))
+        .thenReturn(Optional.of(new CourseGoldenSetVersion(version, UUID.randomUUID(), 2, "DRAFT",
+            null, UUID.randomUUID(), List.of("AUTONOMY", "TESTS"))));
+
+    assertThatThrownBy(() -> service.addCase(course, version, packKeysInput(), actor))
+        .isInstanceOf(CourseGoldenSetService.InvalidReferenceScoresException.class);
+    verify(repository, never()).addDraftCase(any(), any(), any());
+  }
+
   private GoldenSetCaseInput packKeysInput() throws Exception {
     return new GoldenSetCaseInput(
         mapper.readTree("[]"),
