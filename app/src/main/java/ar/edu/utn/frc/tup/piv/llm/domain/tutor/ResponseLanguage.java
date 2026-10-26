@@ -56,7 +56,8 @@ public final class ResponseLanguage {
   /** Palabras funcionales que solo aparecen en uno de los tres idiomas (sin
    * tildes). Se excluyen las compartidas ("que", "de", "como", "no", "do",
    * "mas", "porque", "algo", "nos", "da", "o", "has"...) y las palabras clave
-   * de código ("if", "for", "this", "in"...). */
+   * de código ("if", "for", "this", "in", "from", "where", "get", "using"...)
+   * y marcas portuguesas ambiguas en español ("dos", "pelo", "pela"). */
   private static final Map<String, Set<String>> MARKERS =
       Map.of(
           ENGLISH,
@@ -64,8 +65,8 @@ public final class ResponseLanguage {
               "the", "is", "are", "how", "what", "why", "does", "did", "my", "you", "your",
               "it", "its", "of", "to", "and", "with", "that", "when", "which", "can",
               "should", "would", "not", "never", "an", "am", "be", "have", "there",
-              "from", "about", "or", "using", "between", "where", "who", "will", "doesn",
-              "isn", "get", "want", "need", "help", "understand", "please"),
+              "about", "or", "between", "who", "will", "doesn",
+              "isn", "want", "need", "help", "understand", "please"),
           SPANISH,
           Set.of(
               "el", "la", "los", "las", "y", "del", "al", "lo", "mi", "mis", "pero",
@@ -75,10 +76,10 @@ public final class ResponseLanguage {
               "ejercicio", "bucle", "ciclo"),
           PORTUGUESE,
           Set.of(
-              "os", "um", "uma", "dos", "das", "na", "nas", "em", "eu",
+              "os", "um", "uma", "das", "na", "nas", "em", "eu",
               "meu", "minha", "voce", "nao", "e", "qual", "quais", "quando", "onde",
               "estou", "tenho", "posso", "sem", "mais", "tambem", "isso", "isto", "ele",
-              "ela", "com", "pelo", "pela", "seu", "sua", "diferenca", "faco", "entendo",
+              "ela", "com", "seu", "sua", "diferenca", "faco", "entendo",
               "preciso", "quero", "deveria", "ajuda", "algum", "exercicio"));
 
   private ResponseLanguage() { }

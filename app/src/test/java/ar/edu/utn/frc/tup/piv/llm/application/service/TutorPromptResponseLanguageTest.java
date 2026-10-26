@@ -68,4 +68,27 @@ class TutorPromptResponseLanguageTest {
     assertThat(user).contains(message);
     assertThat(user.strip()).endsWith(TutorPromptTemplate.responseDirective("en"));
   }
+  @ParameterizedTest
+  @ValueSource(strings = {"es", "en"})
+  void englishDirectiveDoesNotMisstateThePlatformLanguage(String platform) {
+    String expected = "en (English). Write your entire answer in English, even though these"
+        + " instructions are written in Spanish.";
+    for (List<String> material : List.of(List.<String>of(), List.of("Material del curso"))) {
+      String user = prompts.render(null, "How do I sort a list?", List.of(), material, platform).user();
+
+      assertThat(user.strip()).endsWith(expected);
+      assertThat(user).doesNotContain("the platform language are in Spanish");
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"¿Qué hace SELECT nombre FROM usuarios?", "Explicame dos conceptos de POO"})
+  void ambiguousProgrammingAndSharedWordsKeepTheSpanishPrompt(String message) {
+    for (List<String> material : List.of(List.<String>of(), List.of("Material del curso"))) {
+      String user = prompts.render(null, message, List.of(), material, "es").user();
+
+      assertThat(user.strip()).endsWith("es (español). Escribí toda la respuesta en español.");
+    }
+  }
+
 }

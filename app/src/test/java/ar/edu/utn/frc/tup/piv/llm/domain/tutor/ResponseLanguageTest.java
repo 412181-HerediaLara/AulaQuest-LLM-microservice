@@ -172,4 +172,37 @@ class ResponseLanguageTest {
 
     assertThat(ResponseLanguage.resolve(message, "en")).isEqualTo(ResponseLanguage.SPANISH);
   }
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "¿Qué hace SELECT nombre FROM usuarios?",
+    "¿Qué significa WHERE?",
+    "Explicame get",
+    "Explicame using"
+  })
+  void programmingKeywordsDoNotForceEnglishForSpanishQuestions(String message) {
+    assertThat(ResponseLanguage.resolve(message, "es")).isEqualTo(ResponseLanguage.SPANISH);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"Explicame dos conceptos de POO", "dos", "pelo", "pela"})
+  void sharedSpanishWordsDoNotForcePortuguese(String message) {
+    assertThat(ResponseLanguage.resolve(message, "es")).isEqualTo(ResponseLanguage.SPANISH);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"from", "where", "get", "using", "dos", "pelo", "pela"})
+  void ambiguousMarkersFollowConversationOrPlatformInstead(String message) {
+    var portugueseHistory = List.of("Como eu declaro uma lista de inteiros em Java?");
+
+    assertThat(ResponseLanguage.resolve(message, portugueseHistory, "en"))
+        .isEqualTo(ResponseLanguage.PORTUGUESE);
+    assertThat(ResponseLanguage.resolve(message, "en")).isEqualTo(ResponseLanguage.ENGLISH);
+  }
+
+  @Test
+  void uppercaseEnglishQuestionsStillSelectEnglish() {
+    assertThat(ResponseLanguage.resolve("HOW DO I DECLARE A LIST OF INTEGERS IN JAVA?", "es"))
+        .isEqualTo(ResponseLanguage.ENGLISH);
+  }
+
 }

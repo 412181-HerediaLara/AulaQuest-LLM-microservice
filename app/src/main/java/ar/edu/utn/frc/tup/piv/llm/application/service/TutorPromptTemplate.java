@@ -141,7 +141,7 @@ public class TutorPromptTemplate {
     return switch (responseLanguage) {
       case ResponseLanguage.ENGLISH ->
           "en (English). Write your entire answer in English, even though these"
-              + " instructions and the platform language are in Spanish.";
+              + " instructions are written in Spanish.";
       case ResponseLanguage.PORTUGUESE ->
           "pt (português). Escreva toda a resposta em português, mesmo que estas"
               + " instruções e o idioma da plataforma estejam em outro idioma.";
