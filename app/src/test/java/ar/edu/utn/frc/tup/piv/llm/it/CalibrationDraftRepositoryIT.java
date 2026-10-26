@@ -3,14 +3,11 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationDraftRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationLimitPolicyRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationDraftRevisionConflictException;
-import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort.ResourceSelection;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationLimitPolicyPort.Limits;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationLimitPolicyPort.LimitPolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft.DraftIdentity;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft.DraftProgress;
@@ -18,6 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft.DraftScope
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft.DraftTimestamps;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft.TargetType;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraftState;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -152,66 +150,46 @@ class CalibrationDraftRepositoryIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void limitPoliciesAreVersionedPerScopeAndResolvedByInstant() {
+  void effectivePoliciesResolveByInstantAndScope() {
     UUID course = UUID.randomUUID();
     policyCourses.add(course);
     Instant start = Instant.now().minus(2, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MILLIS);
-    Limits firstLimits = new Limits(3, 4096L, 8000L, 10, 60);
-    LimitPolicy first = policies.saveVersion(
-        new LimitPolicy(UUID.randomUUID(), course, firstLimits, start, null), TEACHER, " alta ");
     Instant secondStart = start.plus(1, ChronoUnit.DAYS);
+    Limits firstLimits = new Limits(3, 4096L, 8000L, 10, 60);
     Limits secondLimits = new Limits(5, null, null, null, null);
-    LimitPolicy second = policies.saveVersion(
-        new LimitPolicy(UUID.randomUUID(), course, secondLimits, secondStart, null), TEACHER,
-        "ajuste");
+    UUID first = insertPolicy(course, firstLimits, start, secondStart, " alta ");
+    UUID second = insertPolicy(course, secondLimits, secondStart, null, "ajuste");
 
     assertThat(policies.findEffective(course, start.plusSeconds(60)))
         .hasValueSatisfying(found -> {
-          assertThat(found.policyId()).isEqualTo(first.policyId());
+          assertThat(found.policyId()).isEqualTo(first);
           assertThat(found.limits()).isEqualTo(firstLimits);
           assertThat(found.effectiveTo()).isEqualTo(secondStart);
         });
     assertThat(policies.findEffective(course, Instant.now()))
         .hasValueSatisfying(found -> {
-          assertThat(found.policyId()).isEqualTo(second.policyId());
+          assertThat(found.policyId()).isEqualTo(second);
           assertThat(found.maxSkillCount()).isEqualTo(5);
           assertThat(found.maxSkillBytes()).isNull();
           assertThat(found.effectiveTo()).isNull();
         });
     assertThat(jdbc.queryForObject("select reason from llm.calibration_policies where policy_id=?",
-        String.class, first.policyId())).isEqualTo("alta");
-
-    assertThatThrownBy(() -> policies.saveVersion(
-        new LimitPolicy(UUID.randomUUID(), course, secondLimits, secondStart, null), TEACHER, "x"))
-        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value())
-            .isEqualTo("LLM_CALIBRATION_POLICY_START_INVALID:422"))
-        .hasMessageContaining("must start after");
+        String.class, first)).isEqualTo("alta");
+    assertThat(policies.findEffective(UUID.randomUUID(), Instant.now())).isEmpty();
     assertThatThrownBy(() -> policies.findEffective(course, null))
         .isInstanceOf(InvalidDataAccessApiUsageException.class);
   }
 
-  @Test
-  void limitPolicyWritesRequireActorReasonAndAnOpenEndedVersion() {
-    UUID course = UUID.randomUUID();
-    Instant now = Instant.now();
-    Limits limits = new Limits(1, 1L, 1L, 1, 1);
-    LimitPolicy valid = new LimitPolicy(UUID.randomUUID(), course, limits, now, null);
-
-    assertThatThrownBy(() -> policies.saveVersion(null, TEACHER, "r"))
-        .isInstanceOf(InvalidDataAccessApiUsageException.class);
-    assertThatThrownBy(() -> policies.saveVersion(valid, null, "r"))
-        .isInstanceOf(InvalidDataAccessApiUsageException.class);
-    assertThatThrownBy(() -> policies.saveVersion(valid, TEACHER, null))
-        .isInstanceOf(InvalidDataAccessApiUsageException.class);
-    assertThatThrownBy(() -> policies.saveVersion(valid, TEACHER, "  "))
-        .isInstanceOf(InvalidDataAccessApiUsageException.class);
-    assertThatThrownBy(() -> policies.saveVersion(valid, TEACHER, "r".repeat(501)))
-        .isInstanceOf(InvalidDataAccessApiUsageException.class);
-    assertThatThrownBy(() -> policies.saveVersion(
-        new LimitPolicy(UUID.randomUUID(), course, limits, now, now.plusSeconds(5)), TEACHER, "r"))
-        .isInstanceOf(InvalidDataAccessApiUsageException.class);
-    assertThat(policies.findEffective(course, now).map(LimitPolicy::courseId).orElse(null))
-        .isNull();
+  private UUID insertPolicy(UUID course, Limits limits, Instant from, Instant to, String reason) {
+    UUID id = UUID.randomUUID();
+    jdbc.update("insert into llm.calibration_policies (policy_id, course_id, max_skill_count,"
+        + " max_skill_bytes, max_context_tokens, max_requests_per_window, window_seconds,"
+        + " effective_from, effective_to, updated_by_user_id, changed_by_user_id, reason)"
+        + " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        id, course, limits.maxSkillCount(), limits.maxSkillBytes(), limits.maxContextTokens(),
+        limits.maxRequestsPerWindow(), limits.windowSeconds(), Timestamp.from(from),
+        to == null ? null : Timestamp.from(to), TEACHER, TEACHER, reason == null ? null : reason.trim());
+    return id;
   }
 
   @AfterEach

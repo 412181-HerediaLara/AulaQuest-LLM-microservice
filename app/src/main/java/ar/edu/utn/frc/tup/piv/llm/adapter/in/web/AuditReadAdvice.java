@@ -28,7 +28,7 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyAdvice;
  * sets, agente y auditoría. Un fallo de persistencia impide devolver el cuerpo. */
 @RestControllerAdvice(assignableTypes = {RubricController.class, CourseGoldenSetController.class,
     CourseAgentController.class, AdminGoldenSetController.class,
-    AdminCalibrationAuditController.class, CalibrationHistoryController.class})
+    AdminCalibrationDraftController.class, CalibrationHistoryController.class})
 public class AuditReadAdvice implements ResponseBodyAdvice<Object> {
   /** Identidad estable del catálogo global, sin recurso individual. */
   private static final UUID PLATFORM = new UUID(0L, 0L);

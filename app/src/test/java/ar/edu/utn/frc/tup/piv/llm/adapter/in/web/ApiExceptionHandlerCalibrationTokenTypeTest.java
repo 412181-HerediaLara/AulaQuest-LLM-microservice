@@ -22,7 +22,6 @@ class ApiExceptionHandlerCalibrationTokenTypeTest {
         "CALIBRATION_OVERLAY_REVISION_CONFLICT", "calibration-overlay-revision-conflict",
         "CALIBRATION_BASELINE_NOT_FOUND", "calibration-baseline-not-found",
         "CALIBRATION_CALLER_NOT_FOUND", "calibration-caller-not-found",
-        "CALIBRATION_POLICY_VERSION_CONFLICT", "calibration-policy-version-conflict",
         "CALIBRATION_RESOURCE_NOT_ELIGIBLE", "calibration-resource-not-eligible");
 
     expectedTypes.forEach((code, suffix) -> {
@@ -50,7 +49,6 @@ class ApiExceptionHandlerCalibrationTokenTypeTest {
   void verificationTokensKeepTypeStatusAndDetailWithoutErrorExtension() {
     Map<String, Integer> statuses = Map.of(
         "MANUAL_VERIFICATION_REASON_REQUIRED", 400,
-        "VERIFICATION_DISABLE_REASON_REQUIRED", 400,
         "VERIFICATION_NOT_FOUND", 404,
         "VERIFICATION_ALREADY_OPEN", 409,
         "HISTORICAL_CALIBRATION_NOT_REACTIVATABLE", 409,

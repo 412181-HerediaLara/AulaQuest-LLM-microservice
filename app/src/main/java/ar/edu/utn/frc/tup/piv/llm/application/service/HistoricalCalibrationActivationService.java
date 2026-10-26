@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.model.RequestContext;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.DeploymentVerificationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorDeploymentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillSafetyPort;
@@ -86,7 +87,7 @@ public class HistoricalCalibrationActivationService {
       UUID runId,
       String reason,
       CallerIdentity actor,
-      VerificationPolicyService.RequestContext requestContext) {
+      RequestContext requestContext) {
 
     if (reason == null || reason.isBlank()) {
       throw failure(CatalogCodes.MANUAL_VERIFICATION_REASON_REQUIRED, courseId, runId);

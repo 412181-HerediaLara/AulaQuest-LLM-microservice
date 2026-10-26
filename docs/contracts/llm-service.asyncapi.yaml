@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 9.17.0
+  version: 9.18.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -135,9 +135,12 @@ channels:
       `tema-07-llm-service-parameter-group`. Filtra por event_type, ignora el resto y las claves que no declaró, y
       descarta con aviso un mensaje roto sin frenar la partición. Al reasignarse una partición vuelve a leer el
       tópico desde el principio para reconstruir los valores (la caché vive en memoria). Además lee PAR-14, que
-      no está en el catálogo `t07.*` (`param_key: PAR-14`, `value: {average, dimension}`): el MAE máximo y el
-      mayor error individual con los que aprueba una calibración; si nunca llegó un valor válido rigen 5 y 10 y
-      queda un aviso en el log; un valor inválido se descarta con aviso y se conserva el último válido. Propuesto: cambio de modelo (MODEL_CHANGED).
+      no está en el catálogo `t07.*` (`param_key: PAR-14`, `new_value` o `value` = JSON `{average, dimension}`): el
+      MAE máximo y el mayor error individual con los que aprueba una calibración. Como el evento solo avisa de los
+      cambios, llm-service lo lee además por HTTP (`GET /api/backoffice/parameters/PAR-14`, scope
+      `backoffice.parameters.read`) la primera vez y cada 10 minutos. Si no hay un valor válido rigen 5 y 10, queda
+      un aviso en el log y reintenta al minuto; un valor inválido se descarta con aviso y se conserva el último
+      válido. Propuesto: cambio de modelo (MODEL_CHANGED).
     messages:
       modelChanged: { $ref: '#/components/messages/ModelChanged' }
       parameterDefinitionCreated: { $ref: '#/components/messages/ParameterValueEvent' }
@@ -868,29 +871,39 @@ components:
             payload:
               type: object
               additionalProperties: false
-              required: [catalog_version, parameters]
+              required: [owner_microservice, catalog_version, parameters]
               properties:
+                owner_microservice: { type: string, const: T07_LLM, description: "Igual a la Message Key." }
                 catalog_version: { type: integer, minimum: 1 }
                 parameters:
                   type: array
+                  maxItems: 100
                   items:
                     type: object
                     additionalProperties: false
-                    required: [key, parameter_type, value_type, default_value, readiness]
+                    required: [param_key, name, parameter_type, value_type, default_value, readiness]
                     properties:
-                      key: { type: string, pattern: '^t07\.' }
+                      param_key: { type: string, pattern: '^t07\.[a-zA-Z0-9_.-]+$', maxLength: 50 }
+                      name: { type: string, maxLength: 100, description: "En español; lo ve el ADMIN." }
+                      description: { type: string, maxLength: 500, description: "En español; lo ve el ADMIN." }
                       parameter_type: { type: string, enum: [SYSTEM, COURSE] }
                       value_type: { type: string, enum: [INTEGER, DECIMAL, BOOLEAN, STRING, OBJECT, ARRAY] }
                       default_value: {}
-                      min_value: { type: [integer, 'null'] }
-                      max_value: { type: [integer, 'null'] }
+                      validation_rules:
+                        type: object
+                        description: "Reglas declarativas de Backoffice; para INTEGER, `min` y `max`."
+                        properties: { min: { type: integer }, max: { type: integer } }
                       readiness: { type: string, enum: [READY, PLANNED] }
     ParameterValueChangedEvent:
       description: >
-        Valor que Backoffice fija para un parámetro. llm-service usa `value` y, si falta, `default_value`;
-        una `version` menor o igual a la guardada no reemplaza el valor. Una clave `t07.*` que no declaró se
-        ignora; `PAR-14` se acepta aunque no esté en el catálogo y su `value` es un objeto
-        `{average, dimension}` con `average` numérico ≥ 0 y `dimension` entero entre 0 y 100.
+        Valor que Backoffice fija para un parámetro (contratos-kafka v8 §4.10). Backoffice publica `param_key`,
+        `old_value`, `new_value` (ambos como texto, el valor JSON serializado), `changed_by` y `changed_at`; en la
+        rama `develop` de Backoffice además `value`, `version` y `parameter_type`. llm-service toma el valor de
+        `new_value` y, si falta, de `value` o `default_value`; ordena por `changed_at`, si falta por el
+        `timestamp` del envelope y solo sin ninguno de los dos por `version` (una `version` entera no se compara
+        con un instante; la Key es `param_key`, por lo que el orden por clave está garantizado). Una clave `t07.*`
+        que no declaró se ignora; `PAR-14` se acepta aunque no esté en el catálogo y su valor es un objeto
+        `{average, dimension}` con `average` numérico entre 0 y 100 y `dimension` entero entre 0 y 100.
       allOf:
         - $ref: '#/components/schemas/Envelope'
         - type: object
@@ -898,12 +911,16 @@ components:
             event_type: { enum: [PARAMETER_DEFINITION_CREATED, GLOBAL_CONFIGURATION_CHANGED] }
             payload:
               type: object
-              required: [param_key, version]
+              required: [param_key]
               properties:
                 param_key: { type: string }
-                value: {}
-                default_value: {}
-                version: { type: integer, minimum: 1 }
+                old_value: { type: [string, 'null'] }
+                new_value: { type: [string, 'null'] }
+                changed_by: { type: string }
+                changed_at: { type: string, format: date-time }
+                value: { description: "Compatibilidad con el contrato anterior." }
+                default_value: { description: "Compatibilidad con el contrato anterior." }
+                version: { type: integer, minimum: 1, description: "Compatibilidad con el contrato anterior." }
     LlmBudgetAlertEvent:
       description: >
         PROPUESTO: alerta de presupuesto de IA por período. Sin publicador todavía; la key del mensaje
@@ -1381,6 +1398,17 @@ components:
 
 # Historial de versiones
 
+# - **v9.18.0 (2026-10-25):** corrige `PARAMETER_CATALOG_DECLARED` para que cumpla el contrato de Backoffice
+#   (`CONTRATOS_PARAMETROS_DINAMICOS.md` §5.3). El payload suma `owner_microservice` (`T07_LLM`, igual a la
+#   Message Key) y cada parámetro pasa a `param_key`, `name` y `description` (en español), `parameter_type`,
+#   `value_type`, `default_value`, `validation_rules` (`min`, `max`) y `readiness`; antes iba con `key`,
+#   `min_value` y `max_value` y sin textos, y Backoffice habría descartado las entradas. `catalog_version` sube
+#   a 3. `GLOBAL_CONFIGURATION_CHANGED` se documenta con el payload que Backoffice publica de verdad
+#   (`param_key`, `old_value`, `new_value`, `changed_by`, `changed_at`; en su rama `develop` además `value`,
+#   `version` y `parameter_type`): llm-service toma `new_value` y ordena por `changed_at` (o el `timestamp` del envelope).
+#   PAR-14 se lee además por HTTP (`GET /api/backoffice/parameters/PAR-14`, scope `backoffice.parameters.read`)
+#   la primera vez y cada 10 minutos, y el evento lo actualiza al instante. Corrección: no cambian canales,
+#   keys ni envelope.
 # - **v9.17.0 (2026-10-25):** las dos claves declaradas en la v9.14.0 pasan a READY (#275): el tope de
 #   mensajes por desafío (`t07.chat.max_messages_per_exercise`) y la cuota diaria del tutor
 #   (`t07.chat.daily_queries_per_student`) ya mueven el código con el valor publicado, y

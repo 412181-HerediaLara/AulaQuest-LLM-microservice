@@ -4,7 +4,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.in.SkillManagementUseCase;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationLimitPolicyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort.ResourceSelection;
@@ -23,7 +22,6 @@ import java.util.Map;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /** Calculates safe estimates and reserves Gateway quota for calibration runs. */
 @Service
@@ -40,8 +38,6 @@ public class CalibrationBudgetService {
   private final ProviderCapabilityPort capabilities;
   /** Gateway quota reservation boundary. */
   private final GatewayBudgetPort gatewayBudget;
-  /** Optional append-only audit boundary. */
-  private final CalibrationAuditPort audit;
   /** Time source for policy and reservation checks. */
   private final Clock clock;
   /** Skill content lookup used to enforce aggregate upload limits. */
@@ -51,7 +47,6 @@ public class CalibrationBudgetService {
    * @param limitsParam policies
    * @param capabilitiesParam metadata
    * @param gatewayBudgetParam quota
-   * @param auditParam audit
    * @param skillsParam skills */
   @Autowired
   public CalibrationBudgetService(
@@ -59,10 +54,9 @@ public class CalibrationBudgetService {
       CalibrationLimitPolicyPort limitsParam,
       ProviderCapabilityPort capabilitiesParam,
       GatewayBudgetPort gatewayBudgetParam,
-      CalibrationAuditPort auditParam,
       SkillManagementUseCase skillsParam) {
-    this(draftsParam, limitsParam, capabilitiesParam, gatewayBudgetParam,
-        new OptionalCollaborators(auditParam, skillsParam), Clock.systemUTC());
+    this(draftsParam, limitsParam, capabilitiesParam, gatewayBudgetParam, skillsParam,
+        Clock.systemUTC());
   }
 
   /** @param draftsParam drafts
@@ -76,65 +70,28 @@ public class CalibrationBudgetService {
       ProviderCapabilityPort capabilitiesParam,
       GatewayBudgetPort gatewayBudgetParam,
       Clock clockParam) {
-    this(draftsParam, limitsParam, capabilitiesParam, gatewayBudgetParam,
-        new OptionalCollaborators(null, null), clockParam);
+    this(draftsParam, limitsParam, capabilitiesParam, gatewayBudgetParam, null, clockParam);
   }
 
   /** @param draftsParam drafts
    * @param limitsParam policies
    * @param capabilitiesParam metadata
    * @param gatewayBudgetParam quota
-   * @param optionalCollaborators optional ports
+   * @param skillsParam skill content lookup; may be null in tests
    * @param clockParam clock */
   private CalibrationBudgetService(
       CalibrationDraftPort draftsParam,
       CalibrationLimitPolicyPort limitsParam,
       ProviderCapabilityPort capabilitiesParam,
       GatewayBudgetPort gatewayBudgetParam,
-      OptionalCollaborators optionalCollaborators,
+      SkillManagementUseCase skillsParam,
       Clock clockParam) {
     this.drafts = draftsParam;
     this.limits = limitsParam;
     this.capabilities = capabilitiesParam;
     this.gatewayBudget = gatewayBudgetParam;
-    this.audit = optionalCollaborators.audit();
     this.clock = clockParam;
-    this.skills = optionalCollaborators.skills();
-  }
-
-  /** Creates a new temporal policy version after trusted ADMIN authorization.
-   * @param courseId optional policy course scope; null means global
-   * @param policy limits and effective start
-   * @param reason administrative reason
-   * @param actor trusted caller identity already authorized as ADMIN
-   * @return persisted policy version
-   */
-  @Transactional
-  public CalibrationLimitPolicyPort.LimitPolicy savePolicy(
-      UUID courseId, CalibrationLimitPolicyPort.LimitPolicy policy, String reason, CallerIdentity actor) {
-    if (reason == null || reason.isBlank()) {
-      throw CatalogCodes.unprocessable(
-          "Calibration policy write request is invalid",
-          "reason", CatalogCodes.VALIDATION_REQUIRED, Map.of());
-    }
-    if (actor == null || actor.delegatedUserId() == null
-        || policy == null || !java.util.Objects.equals(courseId, policy.courseId())) {
-      throw new IllegalArgumentException("Calibration policy write request is invalid");
-    }
-    CalibrationLimitPolicyPort.LimitPolicy saved = limits.saveVersion(policy, actor.delegatedUserId(), reason);
-    if (audit == null) {
-      throw new IllegalStateException("Calibration policy audit is unavailable");
-    }
-    audit.append(new CalibrationAuditPort.AuditEvent(UUID.randomUUID(),
-          new CalibrationAuditPort.AuditMetadata(
-              new CalibrationAuditPort.AuditScope(courseId, null, null),
-              new CalibrationAuditPort.AuditActor(actor.delegatedUserId(), "ADMIN"),
-              new CalibrationAuditPort.AuditAction("LIMIT_POLICY_VERSION_CREATED", reason),
-              new CalibrationAuditPort.AuditCorrelation(actor.requestId(), actor.traceparent()),
-              new CalibrationAuditPort.AuditEvidence(
-                  new CalibrationAuditPort.AuditIntegrity(CalibrationAuditPort.MIN_EVENT_VERSION, null),
-                  Map.of("policyId", saved.policyId().toString()), Instant.now(clock)))));
-    return saved;
+    this.skills = skillsParam;
   }
 
   /** Returns the current policy, if configured.
@@ -274,12 +231,6 @@ public class CalibrationBudgetService {
         PROVIDER_LIMITS_UNAVAILABLE,
         Map.of("dependency", "gateway"));
   }
-
-  /** Optional audit and skill collaborators.
-   * @param audit append-only audit boundary
-   * @param skills skill content lookup
-   */
-  private record OptionalCollaborators(CalibrationAuditPort audit, SkillManagementUseCase skills) { }
 
   public record ReservationCommand(UUID draftId, UUID runId, UUID deploymentId, int calls,
       long tokens, double costUsd, Instant leaseUntil, CallerIdentity actor) { }

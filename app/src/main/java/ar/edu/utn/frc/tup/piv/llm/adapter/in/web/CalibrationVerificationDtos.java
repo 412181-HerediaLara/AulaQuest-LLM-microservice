@@ -1,8 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
-import jakarta.validation.constraints.Max;
-import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -10,47 +8,15 @@ import java.time.OffsetDateTime;
 import java.util.Map;
 import java.util.UUID;
 
-/** DTOs para verificación periódica de calibración (Fase 7 W2). */
+/** DTOs para la verificación manual de calibración. */
 public final class CalibrationVerificationDtos {
 
-  /** Intervalo mínimo permitido en segundos (1 minuto). */
-  public static final long MIN_INTERVAL_SECONDS = 60L;
-  /** Intervalo máximo permitido en segundos (1 año). */
-  public static final long MAX_INTERVAL_SECONDS = 31536000L;
   /** Longitud máxima del motivo administrativo en caracteres. */
   public static final int MAX_REASON_LENGTH = 500;
   /** Nombre JSON del campo de cohorte de curso. */
   public static final String JSON_COURSE_COHORT_ID = "course_cohort_id";
 
   private CalibrationVerificationDtos() { }
-
-  public record PolicyResponse(
-      @JsonProperty("policy_id") UUID policyId,
-      @NotNull @JsonProperty(JSON_COURSE_COHORT_ID) UUID courseCohortId,
-      boolean enabled,
-      @JsonProperty("interval_seconds") long intervalSeconds,
-      @JsonProperty("next_due_at") OffsetDateTime nextDueAt,
-      @JsonProperty("last_run_at") OffsetDateTime lastRunAt,
-      @JsonProperty("updated_by_user_id") UUID updatedByUserId,
-      @NotNull @JsonProperty("updated_at") OffsetDateTime updatedAt
-  ) { }
-
-  public record UpdatePolicyRequest(
-      @NotNull @JsonProperty(JSON_COURSE_COHORT_ID) UUID courseCohortId,
-      boolean enabled,
-      @Min(MIN_INTERVAL_SECONDS) @Max(MAX_INTERVAL_SECONDS) @JsonProperty("interval_seconds") long intervalSeconds,
-      @Size(max = MAX_REASON_LENGTH) String reason
-  ) {
-    /** Valida invariantes defensivas. */
-    public UpdatePolicyRequest {
-      if (!enabled && (reason == null || reason.isBlank())) {
-        throw new IllegalArgumentException("VERIFICATION_DISABLE_REASON_REQUIRED");
-      }
-      if (reason != null) {
-        reason = reason.trim();
-      }
-    }
-  }
 
   public record TriggerManualVerificationRequest(
       @NotBlank(message = "El motivo de verificación manual es obligatorio")

@@ -20,7 +20,7 @@ public class ParameterCatalogPublisher {
   /** Evento de la declaración. */
   static final String EVENT_TYPE = "PARAMETER_CATALOG_DECLARED";
   /** Message Key del dominio (Tema 07). */
-  static final String MESSAGE_KEY = "T07_LLM";
+  static final String MESSAGE_KEY = ParameterCatalog.OWNER;
   /** Logger de esta clase. */
   private static final Logger LOG =
       LoggerFactory.getLogger(ParameterCatalogPublisher.class);
@@ -44,8 +44,8 @@ public class ParameterCatalogPublisher {
   public void declare() {
     try {
       producer.enqueue(topic, MESSAGE_KEY, EVENT_TYPE,
-          ParameterCatalogDeclaredPayload.of(ParameterCatalog.CATALOG_VERSION,
-              ParameterCatalog.parameters()));
+          ParameterCatalogDeclaredPayload.of(ParameterCatalog.OWNER,
+              ParameterCatalog.CATALOG_VERSION, ParameterCatalog.parameters()));
     } catch (RuntimeException failure) {
       LOG.warn("No se pudo encolar {}; se reintenta al arrancar", EVENT_TYPE,
           failure);

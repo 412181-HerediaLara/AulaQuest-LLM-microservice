@@ -4,11 +4,8 @@ import { Observable, map } from 'rxjs';
 
 import { environment } from '../../../../environments/environment';
 import type {
-  AdminAuditQuery,
   AdminDraftMetadata,
   AdminDraftPage,
-  CalibrationAuditPage,
-  CalibrationVerificationPolicy,
   ConfigureInstitutionalProfileRequest,
   GatewayCallRecord,
   GatewayBudgetFunction,
@@ -17,7 +14,6 @@ import type {
   InstitutionalCalibrationRun,
   InstitutionalProfile,
   InstitutionalRunDetail,
-  UpdateVerificationPolicyRequest,
   UpdateGatewayBudgetPolicyRequest
 } from '../models/admin-calibration.models';
 
@@ -44,17 +40,6 @@ export class AdminCalibrationApiService {
       `${this.base}/admin/calibration-drafts/${encodeURIComponent(draftId)}`,
       { params }
     );
-  }
-
-  listAuditEvents(query: AdminAuditQuery): Observable<CalibrationAuditPage> {
-    let params = new HttpParams()
-      .set('reason', query.reason.trim())
-      .set('page', query.page)
-      .set('size', query.size);
-    if (query.from) params = params.set('from', query.from);
-    if (query.to) params = params.set('to', query.to);
-    if (query.action) params = params.set('action', query.action);
-    return this.http.get<CalibrationAuditPage>(`${this.base}/admin/audit-events`, { params });
   }
 
   getInstitutionalProfile(): Observable<InstitutionalProfile> {
@@ -84,25 +69,6 @@ export class AdminCalibrationApiService {
   getInstitutionalRun(runId: string): Observable<InstitutionalRunDetail> {
     return this.http.get<InstitutionalRunDetail>(
       `${this.base}/admin/institutional-calibration/runs/${encodeURIComponent(runId)}`
-    );
-  }
-
-  getVerificationPolicy(courseId: string): Observable<CalibrationVerificationPolicy> {
-    const params = new HttpParams().set('course_id', courseId);
-    return this.http.get<CalibrationVerificationPolicy>(
-      `${this.base}/admin/calibration-verification-policy`,
-      { params }
-    );
-  }
-
-  updateVerificationPolicy(
-    request: UpdateVerificationPolicyRequest,
-    idempotencyKey: string
-  ): Observable<CalibrationVerificationPolicy> {
-    return this.http.put<CalibrationVerificationPolicy>(
-      `${this.base}/admin/calibration-verification-policy`,
-      request,
-      { headers: { 'Idempotency-Key': idempotencyKey } }
     );
   }
 

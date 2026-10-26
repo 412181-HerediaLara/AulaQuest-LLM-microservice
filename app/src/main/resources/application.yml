@@ -579,6 +579,11 @@ llm:
     trusted-service: practice-service
     required-scope: llm.rag.query
     embedding-timeout-ms: 8000
+    # HU 11990: alcance del tutor por unidad. Apagado por defecto: el tutor busca en todo
+    # el curso aunque llegue course_section_id. Se enciende (LLM_RAG_UNITSCOPE_ENABLED=true)
+    # cuando Cursos y Desafío práctico ya envían los datos.
+    unit-scope:
+      enabled: false
     # LLM-EP09-H10 (T2/T3): índice léxico (FTS nativo) y selector de modalidad de
     # indexado. `both` (default) escribe vectores y léxico; `lexical` no invoca al
     # proveedor de embeddings; `vectors` deja de mantener el índice léxico.
@@ -856,6 +861,11 @@ llm:
       reversed-days: ${MODERATION_RETENTION_REVERSED_DAYS:90}
       unresolved-timeout-days: ${MODERATION_RETENTION_UNRESOLVED_TIMEOUT_DAYS:90}
       cron: ${MODERATION_RETENTION_CRON:0 0 3 * * *}
+  backoffice:
+    # Lectura de PAR-14 (umbrales de calibración) por HTTP, vía el Gateway, con el scope
+    # backoffice.parameters.read. Sin variable propia usa el mismo Gateway que Cursos.
+    base-url: ${LLM_BACKOFFICE_BASE_URL:${llm.courses.base-url}}
+    token-scope: ${LLM_BACKOFFICE_TOKEN_SCOPE:backoffice.parameters.read}
   parameters:
     # Catálogo de parámetros dinámicos (#275): dónde se declara y de dónde se leen los valores.
     events-topic: ${LLM_PARAMETERS_EVENTS_TOPIC:llm.events}

@@ -7,21 +7,13 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Lookup and temporal versioning of course-specific or global calibration limits. */
+/** Lookup of course-specific or global calibration limits. */
 public interface CalibrationLimitPolicyPort {
   /** @param courseId course/cohort scope; null requests the global policy
    * @param at instant at which the policy must be effective
    * @return the most specific effective policy, if configured
    */
   Optional<LimitPolicy> findEffective(UUID courseId, Instant at);
-
-  /** Closes the current policy and inserts a new immutable value version.
-   * @param policy version to create; effectiveTo must be null
-   * @param changedByUserId administrative actor
-   * @param reason auditable reason
-   * @return persisted policy version
-   */
-  LimitPolicy saveVersion(LimitPolicy policy, UUID changedByUserId, String reason);
 
   /** Temporally versioned calibration policy.
    * @param policyId policy row identifier

@@ -70,8 +70,6 @@ class LlmErrorCodeTest {
     assertThat(LlmErrorCode.CALIBRATION_ACTIVATION_NOT_ACTIVE.status()).isEqualTo(HttpStatus.CONFLICT);
     assertThat(LlmErrorCode.CALIBRATION_BASELINE_NOT_FOUND.status()).isEqualTo(HttpStatus.CONFLICT);
     assertThat(LlmErrorCode.CALIBRATION_CALLER_NOT_FOUND.status()).isEqualTo(HttpStatus.CONFLICT);
-    assertThat(LlmErrorCode.CALIBRATION_POLICY_VERSION_CONFLICT.status())
-        .isEqualTo(HttpStatus.CONFLICT);
     assertThat(LlmErrorCode.CALIBRATION_RESOURCE_NOT_ELIGIBLE.status())
         .isEqualTo(HttpStatus.CONFLICT);
     assertThat(LlmErrorCode.LLM_INSTITUTIONAL_RESOURCES_NOT_PUBLISHED.status())
@@ -80,8 +78,6 @@ class LlmErrorCodeTest {
         .isEqualTo(HttpStatus.CONFLICT);
     assertThat(LlmErrorCode.LLM_CALIBRATION_TARGET_NOT_SELECTED.status())
         .isEqualTo(HttpStatus.CONFLICT);
-    assertThat(LlmErrorCode.LLM_CALIBRATION_POLICY_START_INVALID.status())
-        .isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
   }
 
   @Test

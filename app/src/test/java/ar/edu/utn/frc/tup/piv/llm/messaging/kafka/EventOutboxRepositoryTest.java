@@ -84,7 +84,7 @@ class EventOutboxRepositoryTest {
 
     assertThat(repository.organizationOfCourse(null)).isNull();
     assertThat(repository.organizationOfCourse(courseId)).isEqualTo(organizationId);
-    // Same rule as llm.fill_organization_id (V195): an unregistered course falls back to TUP.
+    // Same rule as llm.fill_organization_id (V196): an unregistered course falls back to TUP.
     assertThat(EventOutboxRepository.ORGANIZATION_OF_COURSE_SQL)
         .contains("coalesce(", "00000000-0000-4000-8000-000000000001");
   }

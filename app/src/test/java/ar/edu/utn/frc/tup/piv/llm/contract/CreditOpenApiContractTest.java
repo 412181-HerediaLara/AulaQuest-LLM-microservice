@@ -47,6 +47,26 @@ class CreditOpenApiContractTest {
     }
   }
 
+  @Test
+  void creditWriteRoutesDeclareDistinctMethodsAndNoUsdFields() throws Exception {
+    JsonNode document = JSON.valueToTree(new Yaml().load(Files.readString(root().resolve(CONTRACT))));
+    var paths = document.path("paths");
+    var schemas = document.path("components").path("schemas");
+    assertThat(paths.path("/courses/{course_cohort_id}/ai-budget/students/{student_id}/credit-allocation")
+        .has("put")).isTrue();
+    assertThat(paths.path("/courses/{course_cohort_id}/ai-budget/students/bulk/credit-allocation")
+        .has("post")).isTrue();
+    assertThat(paths.path("/courses/{course_cohort_id}/ai-budget/students/{student_id}/top-ups/credits")
+        .has("post")).isTrue();
+    for (String schema : List.of("CreditAllocationInput", "CreditBulkAllocationInput", "CreditTopUpInput",
+        "CreditAssignmentResult", "CreditBulkAssignmentResult", "CreditTopUpResult")) {
+      assertThat(schemas.has(schema)).as(schema).isTrue();
+      assertThat(schemas.path(schema).toString()).doesNotContain("amount_usd", "allocated_usd", "delta_usd");
+    }
+    assertThat(paths.path("/courses/{course_cohort_id}/ai-budget/students/{student_id}/credits")
+        .has("get")).isTrue();
+  }
+
   private static void matches(JsonNode value, JsonNode schema, JsonNode schemas, String location) {
     assertThat(schema.isMissingNode()).as(location + " schema").isFalse();
     if (schema.has("$ref")) {

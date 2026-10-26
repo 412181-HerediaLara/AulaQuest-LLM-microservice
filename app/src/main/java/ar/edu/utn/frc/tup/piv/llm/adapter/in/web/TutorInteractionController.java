@@ -63,7 +63,11 @@ public class TutorInteractionController {
     var request =
         new TutorInteractionService.Request(
             new TutorInteractionService.Request.Identity(
-                body.attemptId(), body.challengeId(), body.courseCohortId(), body.learnerId()),
+                body.attemptId(),
+                body.challengeId(),
+                body.courseCohortId(),
+                body.learnerId(),
+                body.courseSectionId()),
             new TutorInteractionService.Request.Content(
                 body.message(), body.conversacionId(), language),
             new TutorInteractionService.Request.Safety(body.riskLevel(), body.expectedSolution()));
@@ -139,12 +143,28 @@ public class TutorInteractionController {
      * @param attemptId intento al que pertenece
      * @param challengeId desafío sobre el que se interactúa
      * @param courseCohortId cohorte del curso
-     * @param learnerId alumno que interactúa */
+     * @param learnerId alumno que interactúa
+     * @param courseSectionId sección del curso donde está el desafío, o {@code null} */
     public record Identity(
         @JsonProperty("attempt_id") UUID attemptId,
         @JsonProperty("challenge_id") UUID challengeId,
         @JsonProperty("course_cohort_id") UUID courseCohortId,
-        @JsonProperty("learner_id") UUID learnerId) { }
+        @JsonProperty("learner_id") UUID learnerId,
+        @JsonProperty("course_section_id") UUID courseSectionId) {
+
+      /** Constructor de compatibilidad sin sección.
+       * @param attemptIdParam intento al que pertenece
+       * @param challengeIdParam desafío sobre el que se interactúa
+       * @param courseCohortIdParam cohorte del curso
+       * @param learnerIdParam alumno que interactúa */
+      public Identity(
+          UUID attemptIdParam,
+          UUID challengeIdParam,
+          UUID courseCohortIdParam,
+          UUID learnerIdParam) {
+        this(attemptIdParam, challengeIdParam, courseCohortIdParam, learnerIdParam, null);
+      }
+    }
 
     /** Mensaje y conversación asociada.
      * @param message mensaje del alumno
@@ -177,6 +197,11 @@ public class TutorInteractionController {
     /** @return identificador del alumno */
     public UUID learnerId() {
       return identity.learnerId();
+    }
+
+    /** @return identificador de sección del curso, o {@code null} */
+    public UUID courseSectionId() {
+      return identity.courseSectionId();
     }
 
     /** @return mensaje del alumno */

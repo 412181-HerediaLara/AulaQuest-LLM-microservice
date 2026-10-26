@@ -332,12 +332,8 @@ public enum LlmErrorCode {
   CALIBRATION_BASELINE_NOT_FOUND(HttpStatus.CONFLICT),
   /** No hay un usuario delegado que firme la operación. */
   CALIBRATION_CALLER_NOT_FOUND(HttpStatus.CONFLICT),
-  /** La política de límites cambió en forma concurrente. */
-  CALIBRATION_POLICY_VERSION_CONFLICT(HttpStatus.CONFLICT),
   /** La rúbrica o el golden set elegidos no están publicados en el curso. */
   CALIBRATION_RESOURCE_NOT_ELIGIBLE(HttpStatus.CONFLICT),
-  /** La nueva política de límites debe empezar después de la vigente. */
-  LLM_CALIBRATION_POLICY_START_INVALID(HttpStatus.UNPROCESSABLE_ENTITY),
   /** Faltan la rúbrica o el golden set institucionales publicados. */
   LLM_INSTITUTIONAL_RESOURCES_NOT_PUBLISHED(HttpStatus.CONFLICT),
   /** No hay perfil de calibración institucional configurado. */
@@ -446,8 +442,6 @@ public enum LlmErrorCode {
   LLM_DRAFT_NO_APPROVED_QUESTIONS(HttpStatus.CONFLICT),
   /** Una dependencia de calibración no responde. */
   CALIBRATION_DEPENDENCY_FAILURE(HttpStatus.SERVICE_UNAVAILABLE),
-  /** Falta el motivo para deshabilitar una verificación. */
-  VERIFICATION_DISABLE_REASON_REQUIRED(HttpStatus.BAD_REQUEST),
   /** Falta el motivo de una verificación manual. */
   MANUAL_VERIFICATION_REASON_REQUIRED(HttpStatus.BAD_REQUEST),
   /** Verificación inexistente. */
