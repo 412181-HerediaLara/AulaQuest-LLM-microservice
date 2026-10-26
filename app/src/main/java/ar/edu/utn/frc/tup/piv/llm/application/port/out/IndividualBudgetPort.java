@@ -21,6 +21,35 @@ public interface IndividualBudgetPort {
    * @return crédito original en replay */
   Credit topUp(TopUp command);
 
+  /** Incrementa todas las asignaciones dentro de una única transacción.
+   * @param command lote validado
+   * @return resultado durable */
+  BulkTopUpResult topUpBulk(BulkTopUp command);
+
+  // Comando de lote validado contra Courses.
+  record BulkTopUp(UUID course, List<UUID> students, BigDecimal amountUsd, String reason,
+      UUID key, CallerIdentity actor, boolean admin) { }
+
+  /** @param operationId clave estable de operación
+   * @param course cohorte
+   * @param items asientos persistidos
+   * @param pool bolsa resultante al confirmar */
+  record BulkTopUpResult(UUID operationId, UUID course, List<Credit> items, CoursePoolSnapshot pool) { }
+
+  /** Snapshot autoritativo de la capacidad distribuible de una cohorte.
+   * @param course cohorte
+   * @return bolsa consistente */
+  CoursePoolSnapshot coursePool(UUID course);
+
+  /** @param totalUsd presupuesto versionado
+   * @param allocatedUsd asignaciones vigentes
+   * @param committedOutsideAllocationsUsd compromisos no cubiertos por asignaciones
+   * @param availableUsd capacidad tras compromisos
+   * @param version cero cuando nunca se fijó presupuesto
+   * @param asOf instante de la lectura consistente */
+  record CoursePoolSnapshot(BigDecimal totalUsd, BigDecimal allocatedUsd,
+      BigDecimal committedOutsideAllocationsUsd, BigDecimal availableUsd, int version, Instant asOf) { }
+
   /** Lectura sin efectos laterales.
    * @param accountId cuenta
    * @return estado de inicialización */

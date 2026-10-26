@@ -687,3 +687,13 @@ La respuesta de ejemplo distingue el gasto registrado de moderación del consumo
 - [ ] Diferenciar implementación local, merge, despliegue y E2E real.
 
 Estos endpoints están implementados en la rama de este incremento; la aceptación frontend, el SHA realmente desplegado, Gateway/Courses y la E2E siguen pendientes hasta obtener evidencia. No tocar flags ni tarifas para adaptar la pantalla.
+
+### Bolsa distribuible y recargas para Profesor y ADMIN (OpenAPI 4.31.0)
+
+`GET /api/llm/courses/{course_cohort_id}/ai-budget/credits` devuelve la bolsa económica real en CREDITS_V1, con `total`, `allocated`, `committed_outside_allocations` y `available` (`credits` visible y `exact_credits`), más `distributable_credits` apto para escritura. Un curso sin presupuesto responde `configured:false`, `version:0` y cero. `available` puede ser negativo; no calcular la bolsa sumando saldos de alumnos. Profesor lector, escritor y ADMIN conservan el acceso del GET USD.
+
+La recarga individual existente es `POST /api/llm/courses/{course_cohort_id}/ai-budget/students/{student_id}/top-ups/credits`. La nueva recarga incremental masiva es `POST /api/llm/courses/{course_cohort_id}/ai-budget/students/bulk/top-ups/credits`, con `Idempotency-Key: <uuid>` y `{"student_ids":["<uuid-A>","<uuid-B>"],"credits":"5000","reason":"Ampliación autorizada"}`. Recibe hasta 500 entradas; duplicados se aplican una vez. Es todo o nada. El `200` incluye `operation_id`, `total_delta`, `items` con los mismos campos que la recarga individual, y `course_pool` resultante. Ejemplo: asignaciones 2000 y 0 pasan a 7000 y 5000; el saldo disponible puede ser menor por consumo o reservas.
+
+Después del `200`, refrescar bolsa, resumen y alumnos. Si la respuesta se pierde o hay timeout/5xx incierto, repetir el mismo POST con la **misma** clave y payload para recuperar los mismos IDs; un payload distinto con esa clave responde `409 idempotency_conflict`. `409 budget_exceeded` significa que ningún asiento del lote se aplicó. No usar la asignación masiva absoluta para simular incrementos.
+
+Para habilitar escrituras en frontend, confirmar primero el SHA backend desplegado y las rutas a través del Gateway. Las migraciones V91/V165 ya son prerrequisitos; este cambio no agrega migraciones, variables ni flags. Hacer lecturas y comprobar permisos de Profesor/ADMIN; probar escrituras y replay solo con cuentas de prueba autorizadas, verificando saldo y auditoría.

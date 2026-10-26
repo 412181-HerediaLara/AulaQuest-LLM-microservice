@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.30.0
+  version: 4.31.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
@@ -3268,6 +3268,20 @@ paths:
         '403': {$ref: '#/components/responses/ConsumptionProblem'}
         '422': {$ref: '#/components/responses/ConsumptionProblem'}
         '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /courses/{course_cohort_id}/ai-budget/credits:
+    get:
+      tags: [AI consumption]
+      summary: Capacidad distribuible de la cohorte en Créditos CREDITS_V1
+      description: 'Misma autorización del GET monetario. Snapshot financiero autoritativo; available puede ser negativo. distributable_credits es la capacidad no negativa en múltiplos de diez admisibles para escritura.'
+      operationId: getCourseAiBudgetCredits
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/BudgetCourseId'}]
+      responses:
+        '200': {description: Bolsa financiera en Créditos, content: {application/json: {schema: {$ref: '#/components/schemas/CreditCoursePoolResult'}}}}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '422': {$ref: '#/components/responses/ConsumptionProblem'}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
   /courses/{course_cohort_id}/ai-budget/students:
     get:
       tags: [AI consumption]
@@ -3864,6 +3878,23 @@ paths:
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CreditTopUpInput'}, example: {credits: '25000', reason: Ampliación autorizada}}}}
       responses:
         '200': {description: Recarga original también en replay, sin USD, content: {application/json: {schema: {$ref: '#/components/schemas/CreditTopUpResult'}}}}
+        '400': {description: Cabecera Idempotency-Key ausente}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '409': {$ref: '#/components/responses/ConsumptionProblem'}
+        '422': {$ref: '#/components/responses/ConsumptionProblem'}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /courses/{course_cohort_id}/ai-budget/students/bulk/top-ups/credits:
+    post:
+      tags: [AI consumption]
+      summary: Agregar el mismo incremento en Créditos a varios alumnos
+      description: 'ADMIN o docente con can_write. Todos los asientos y la respuesta idempotente confirman juntos. Se reciben hasta 500 UUID y los repetidos se cuentan una vez. Repetir la misma clave y body tras timeout devuelve el resultado original.'
+      operationId: topUpStudentsBulkCredits
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/BudgetCourseId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CreditBulkTopUpInput'}, example: {student_ids: ['7b1d6c1e-4d7a-4f4e-9a55-0c2f1d3b8a10', 'a41f7c33-92d0-4a6b-8c1e-3b5d7f9e2a64'], credits: '5000', reason: Ampliación autorizada}}}}
+      responses:
+        '200': {description: Asientos confirmados y bolsa resultante, también en replay, content: {application/json: {schema: {$ref: '#/components/schemas/CreditBulkTopUpResult'}}}}
         '400': {description: Cabecera Idempotency-Key ausente}
         '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
         '403': {$ref: '#/components/responses/ConsumptionProblem'}
@@ -8653,6 +8684,39 @@ components:
         allocated: {$ref: '#/components/schemas/CreditAmount'}
         reason: {type: string}
         created_at: {type: string, format: date-time}
+    CreditCoursePoolResult:
+      type: object
+      required: [course_cohort_id, unit, policy_version, version, configured, as_of, total, allocated, committed_outside_allocations, available, distributable_credits]
+      properties:
+        course_cohort_id: {type: string, format: uuid}
+        unit: {type: string, const: CREDITS}
+        policy_version: {type: string, const: CREDITS_V1}
+        version: {type: integer, minimum: 0}
+        configured: {type: boolean}
+        as_of: {type: string, format: date-time}
+        total: {$ref: '#/components/schemas/CreditAmount'}
+        allocated: {$ref: '#/components/schemas/CreditAmount'}
+        committed_outside_allocations: {$ref: '#/components/schemas/CreditAmount'}
+        available: {$ref: '#/components/schemas/CreditAmount'}
+        distributable_credits: {type: string, pattern: '^[0-9]+$', example: '90000'}
+    CreditBulkTopUpInput:
+      type: object
+      required: [student_ids, credits, reason]
+      properties:
+        student_ids: {type: array, minItems: 1, maxItems: 500, items: {type: string, format: uuid}}
+        credits: {type: string, pattern: '^[1-9][0-9]*0$', maxLength: 13, example: '5000'}
+        reason: {type: string, minLength: 1, maxLength: 500}
+    CreditBulkTopUpResult:
+      type: object
+      required: [operation_id, course_cohort_id, unit, policy_version, total_delta, items, course_pool]
+      properties:
+        operation_id: {type: string, format: uuid}
+        course_cohort_id: {type: string, format: uuid}
+        unit: {type: string, const: CREDITS}
+        policy_version: {type: string, const: CREDITS_V1}
+        total_delta: {$ref: '#/components/schemas/CreditAmount'}
+        items: {type: array, items: {$ref: '#/components/schemas/CreditTopUpResult'}}
+        course_pool: {$ref: '#/components/schemas/CreditCoursePoolResult'}
     MyBudget:
       type: object
       required: [course_cohort_id, allocated_usd, consumed_usd, remaining_usd, enforcement]
