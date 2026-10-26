@@ -5,6 +5,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.parameter.ParameterCache;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.Map;
 import java.util.Set;
 import org.apache.kafka.common.TopicPartition;
@@ -71,15 +73,14 @@ public class ParameterEventListener implements ConsumerSeekAware {
         return;
       }
       JsonNode payload = envelope.path("payload");
-      JsonNode value = payload.hasNonNull("value")
-          ? payload.get("value") : payload.get("default_value");
-      if (!payload.hasNonNull("param_key") || value == null
-          || value.isNull() || !payload.path("version").canConvertToLong()) {
+      JsonNode value = firstPresent(payload, "new_value", "value",
+          "default_value");
+      if (!payload.hasNonNull("param_key") || value == null) {
         LOG.warn("Evento de parámetro incompleto: descartado");
         return;
       }
       String key = payload.get("param_key").asText();
-      long version = payload.get("version").asLong();
+      long version = versionOf(envelope, payload);
       if (Par14Thresholds.KEY.equals(key)) {
         if (!par14.update(value, version)) {
           LOG.debug("PAR-14 ignorado (versión vieja o valor inválido)");
@@ -90,6 +91,51 @@ public class ParameterEventListener implements ConsumerSeekAware {
     } catch (Exception malformed) {
       LOG.warn("Mensaje de administration.events ilegible: descartado",
           malformed);
+    }
+  }
+
+  /** Backoffice publica {@code new_value}; los otros son del contrato viejo.
+   * @param payload payload del evento
+   * @param names campos a probar, en orden
+   * @return el primer campo con valor, o nulo */
+  private static JsonNode firstPresent(JsonNode payload, String... names) {
+    for (String name : names) {
+      if (payload.hasNonNull(name)) {
+        return payload.get(name);
+      }
+    }
+    return null;
+  }
+
+  /** Orden: {@code changed_at}, el {@code timestamp} del envelope,
+   * {@code version} (contrato viejo) y, sin nada, la hora de llegada.
+   * @param envelope envelope del evento
+   * @param payload payload del evento
+   * @return el orden del evento */
+  private static long versionOf(JsonNode envelope, JsonNode payload) {
+    // Siempre por tiempo si lo hay: una version entera no compite con epoch ms
+    // y la relectura del tópico no depende de la hora de llegada.
+    Long changedAt = epochMillis(payload.path("changed_at"));
+    if (changedAt != null) {
+      return changedAt;
+    }
+    Long publishedAt = epochMillis(envelope.path("timestamp"));
+    if (publishedAt != null) {
+      return publishedAt;
+    }
+    if (payload.path("version").canConvertToLong()) {
+      return payload.get("version").asLong();
+    }
+    return System.currentTimeMillis();
+  }
+
+  /** @param instant instante ISO-8601, o ausente
+   * @return sus epoch ms, o nulo si no es un instante */
+  private static Long epochMillis(JsonNode instant) {
+    try {
+      return Instant.parse(instant.asText("")).toEpochMilli();
+    } catch (DateTimeParseException missing) {
+      return null;
     }
   }
 }
