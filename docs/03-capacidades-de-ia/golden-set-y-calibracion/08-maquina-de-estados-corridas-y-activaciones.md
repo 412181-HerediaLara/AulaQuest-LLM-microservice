@@ -13,7 +13,7 @@
 
 **Decisión técnica:** LLM persiste en su base exclusiva los agregados de skill, versión inmutable de
 contenido, metadato de catálogo, favorito, linaje de clon, incidente de seguridad, perfil de
-calibración, corrida, activación, verificación periódica, reserva de cuota, score diferido, auditoría
+calibración, corrida, activación, verificación de calibración, reserva de cuota, score diferido, auditoría
 y outbox. Los cursos y desafíos se identifican sólo por sus IDs, snapshots autorizados y estado de
 registro para calibración; no se replica su catálogo ni ciclo de vida.
 
@@ -45,7 +45,7 @@ describe D-161 §4.
 ## 1. Tres agregados, tres máquinas de estado (D-161)
 
 **Decisión de diseño confirmada:** la corrida de calibración, la activación de una configuración y su
-verificación periódica son **agregados con máquinas de estado distintas**. Una corrida aprobada no
+verificación de calibración son **agregados con máquinas de estado distintas**. Una corrida aprobada no
 cambia de estado al activarse ni se reescribe si posteriormente pierde vigencia. La activación es un
 **puntero versionado por alcance**; la verificación comprueba su **aptitud operativa**.
 
@@ -116,7 +116,7 @@ SUSPENDED_SECURITY                -> SUPERSEDED
   global vigente; si su base cambió, deben pasar por rebase y revisión antes de ejecutarse o activarse
   (ver [06 — Subcalibración jerárquica §10](06-subcalibracion-jerarquica.md#10-rebase-de-personalizaciones-ante-una-nueva-base-global-d-73-d-74-d-76)).
 
-### 1.3 Verificación periódica (`CalibrationVerification`)
+### 1.3 Verificación de calibración (`CalibrationVerification`)
 
 La verificación es una **ejecución separada** sobre el snapshot de la activación y el deployment que
 ésta referencia. **No crea** una calibración activable ni reemplaza su corrida original.
@@ -127,14 +127,15 @@ RUNNING -> PASSED | FAILED_TOLERANCE | FAILED_OPERATIONAL
 QUEUED/RUNNING -> CANCELLED  (la activación fue sustituida antes de terminar)
 ```
 
-- La planificación crea **como máximo una verificación abierta** por activación y ventana programada.
-  Una petición manual administrativa usa la misma máquina, pero conserva su origen manual.
+- Sólo se crean **verificaciones manuales**: el scheduling periódico se retiró el 2026-10-25. Cada
+  petición manual usa la misma máquina y conserva su origen `MANUAL`; las ventanas históricas
+  `SCHEDULED` siguen siendo legibles y procesables.
 - `PASSED` mantiene la activación en `ACTIVE` y actualiza su última verificación satisfactoria.
 - `FAILED_TOLERANCE` mueve la activación a `SUSPENDED_RECALIBRATION_REQUIRED`; no se puntúan nuevas
   evaluaciones con ella.
 - `FAILED_OPERATIONAL` —por indisponibilidad del proveedor, cuota agotada o error interno— **no
   invalida por sí mismo** la última calibración aprobada. La verificación queda pendiente para
-  reintento según la política operativa; no se usa un modelo de fallback para el evaluador.
+  reintento con el intervalo operativo fijo; no se usa un modelo de fallback para el evaluador.
 - `CANCELLED` sólo evita aplicar el resultado de una verificación cuya activación **ya fue
   reemplazada**. No cancela, revierte ni modifica ninguna corrida de calibración.
 

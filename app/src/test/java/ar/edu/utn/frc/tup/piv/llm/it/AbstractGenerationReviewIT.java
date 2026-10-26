@@ -63,7 +63,7 @@ abstract class AbstractGenerationReviewIT extends AbstractGenerationIT {
   protected static final String BODY_15 =
       """
       {"kind":"THEORY","total_questions":15,
-       "type_percent":{"MULTIPLE_CHOICE":40,"TRUE_FALSE":20,"SINGLE_WORD":20,"ESSAY":20},
+       "type_percent":{"MULTIPLE_CHOICE":40,"TRUE_FALSE":20,"SHORT_ANSWER":20,"OPEN_ANSWER":20},
        "difficulty_percent":{"EASY":20,"MEDIUM":60,"HARD":20},
        "documents":[%s],"focus_topic":"listas","instructions":"Preguntas cortas"}"""
           .formatted(
@@ -245,11 +245,11 @@ abstract class AbstractGenerationReviewIT extends AbstractGenerationIT {
     if (userPrompt.contains("Tipo: TRUE_FALSE")) {
       return "{\"type\":\"TRUE_FALSE\",\"statement\":\"" + statement + "\",\"correctAnswer\":true}";
     }
-    if (userPrompt.contains("Tipo: SINGLE_WORD")) {
-      return "{\"type\":\"SINGLE_WORD\",\"statement\":\"" + statement
+    if (userPrompt.contains("Tipo: SHORT_ANSWER")) {
+      return "{\"type\":\"SHORT_ANSWER\",\"statement\":\"" + statement
           + "\",\"correctAnswer\":\"" + singleWordOf(userPrompt) + "\"}";
     }
-    return "{\"type\":\"ESSAY\",\"statement\":\"" + statement
+    return "{\"type\":\"OPEN_ANSWER\",\"statement\":\"" + statement
         + "\",\"expectedAnswer\":\"Una respuesta guía suficientemente larga para el esquema.\"}";
   }
 
@@ -280,6 +280,7 @@ abstract class AbstractGenerationReviewIT extends AbstractGenerationIT {
   protected static String bodyWithoutTrace(com.fasterxml.jackson.databind.node.ObjectNode node) {
     node.remove("request_id");
     node.remove("instance");
+    node.remove("timestamp");
     return node.toString();
   }
 

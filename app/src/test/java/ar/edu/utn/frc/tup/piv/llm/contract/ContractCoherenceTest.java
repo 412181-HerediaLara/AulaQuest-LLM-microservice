@@ -7,12 +7,13 @@ import ar.edu.utn.frc.tup.piv.llm.contract.SnakeCaseHttpContractAnalyzer.Analysi
 import ar.edu.utn.frc.tup.piv.llm.contract.SnakeCaseHttpContractAnalyzer.ControllerReport;
 import ar.edu.utn.frc.tup.piv.llm.contract.fixtures.FixtureExposedGetterRequest;
 import ar.edu.utn.frc.tup.piv.llm.contract.fixtures.FixtureIgnoredGetterRequest;
-import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.fasterxml.jackson.databind.BeanDescription;
+import com.fasterxml.jackson.databind.DeserializationConfig;
+import com.fasterxml.jackson.databind.SerializationConfig;
 import com.fasterxml.jackson.databind.JavaType;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.introspect.AnnotatedMember;
 import com.fasterxml.jackson.databind.introspect.BeanPropertyDefinition;
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Modifier;
@@ -25,7 +26,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
-import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.config.BeanDefinition;
 import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider;
@@ -60,105 +60,18 @@ class ContractCoherenceTest {
   private static final ObjectMapper MAPPER = new ObjectMapper();
 
   /**
-   * Wire names that live only on endpoints the OpenAPI deliberately does not document (the
-   * {@code OpenApiContractTest} reports ~17 undocumented routes). They are data for the report, not
-   * a licence: a new name here, or a renamed documented field, is a failure.
+   * Current wire names that belong to another contract or the local demo console. Every exception
+   * identifies its DTO and route/schema boundary. This map must
+   * exactly match the undeclared names, so stale exceptions and new undocumented properties fail.
    */
-  private static final Set<String> KNOWN_UNDECLARED_WIRE_NAMES = Set.of(
-      "active",
-      "adapter_version",
-      "admin_tests",
-      "appeal_id",
-      "appeal_reason",
-      "at",
-      "avg_latency_ms",
-      "base64_data",
-      "breaker",
-      "budgets",
-      "by_function",
-      "calls",
-      "candidate_slot",
-      "capabilities",
-      "chat_verified_at",
-      "chunk_count",
-      "classification",
-      "cohort_id",
-      "configured_at",
-      "cost_usd",
-      "course_family_id",
-      "credential_fields",
-      "credential_id",
-      "credential_name",
-      "down",
-      "elementos_encontrados",
-      "errors",
-      "evaluations",
-      "expiration_reason",
-      "file_name",
-      "file_size_bytes",
-      "has_appeal",
-      "height",
-      "hint",
-      "identity",
-      "image_index",
-      "incident_id",
-      "input_tokens",
-      "interpretacion",
-      "mae_spread",
-      "mask",
-      "max_calls",
-      "max_cost_usd",
-      "mermaid_code",
-      "message_id",
-      "message_preview",
-      "model",
-      "model_discovery",
-      "outcome",
-      "output_tokens",
-      "page_count",
-      "pending_chunks",
-      "period",
-      "position",
-      "preview_text",
-      "provider_fingerprint",
-      "providers",
-      "purged_at",
-      "queue_pending",
-      "reason_code",
-      "required",
-      "resolution",
-      "resolution_reason",
-      "resolved_at",
-      "resolved_by",
-      "routing_mode",
-      "run",
-      "runs",
-      "safety",
-      "secret",
-      // AgentMentionRequest (agent mentions, not in the OpenAPI). Until moderation 3.0.0 the moderation request
-      // declared this name too (sender_role), which hid the gap; the field left that contract on purpose.
-      "sender_role",
-      "seed",
-      "similarity_score",
-      "stage",
-      "streaming",
-      "structured_json",
-      "student_id",
-      "supersedes_id",
-      "temperature",
-      "template_origin_version_id",
-      "thread_id",
-      "timeout_ms",
-      "tipo_diagrama",
-      "title_hint",
-      "titulo_detectado",
-      "top_p",
-      "total_elements",
-      "total_pages",
-      "uploaded_at",
-      "user_id",
-      "verdict",
-      "width");
+  private static final Map<String, String> KNOWN_UNDECLARED_WIRE_NAMES = Map.ofEntries(
+      Map.entry("cohort_id", "AgentMentionRequest: POST /v1/agent/mentions is owned by another API contract"),
+      Map.entry("down", "ProviderState: only the local moderation demo console emits this field"),
+      Map.entry("message_id", "AgentMentionRequest: POST /v1/agent/mentions is owned by another API contract"),
+      Map.entry("queue_pending", "ConsoleState: only the local moderation demo console emits this field"),
+      Map.entry("sender_role", "AgentMentionRequest: POST /v1/agent/mentions is owned by another API contract"),
+      Map.entry("supersedes_id", "DecisionRow: moderation admin console response is not part of the published moderation v1 contract"),
+      Map.entry("thread_id", "AgentMentionRequest: POST /v1/agent/mentions is owned by another API contract"));
 
   @Test
   void controllerWireNamesAreDeclaredInTheHttpContracts() throws Exception {
@@ -187,6 +100,7 @@ class ContractCoherenceTest {
     int covered = 0;
     Set<String> undeclared = new TreeSet<>();
     Set<String> uncoveredTypes = new TreeSet<>();
+    Map<String, Set<String>> uncoveredWireProperties = new TreeMap<>();
     for (Class<?> type : reachableTypes(analysis)) {
       Set<String> emitted = propertyNames(type);
       emitted.removeIf(SnakeCaseHttpContractAnalyzer::isExemptPropertyName);
@@ -197,6 +111,7 @@ class ContractCoherenceTest {
         covered++;
       } else {
         uncoveredTypes.add(type.getSimpleName());
+        uncoveredWireProperties.put(type.getSimpleName(), emitted);
         Set<String> missing = new TreeSet<>(emitted);
         missing.removeAll(declared);
         undeclared.addAll(missing);
@@ -206,12 +121,16 @@ class ContractCoherenceTest {
     System.out.println("[coherence] declared names: " + declared.size());
     System.out.println("[coherence] DTO types covered by a contract schema: " + covered);
     System.out.println("[coherence] DTO types without a covering schema: " + uncoveredTypes);
+    System.out.println("[coherence] uncovered DTO properties: " + uncoveredWireProperties);
     System.out.println("[coherence] undeclared wire names: " + undeclared);
 
     assertThat(covered).as("DTO types matched to a contract schema").isGreaterThanOrEqualTo(MIN_COVERED_TYPES);
-    assertThat(undeclared)
-        .as("wire names emitted by controllers but not declared in any OpenAPI, beyond the documented gaps")
-        .isSubsetOf(KNOWN_UNDECLARED_WIRE_NAMES);
+    assertThat(KNOWN_UNDECLARED_WIRE_NAMES.keySet())
+        .as("the explicit exceptions must match exactly the names not declared in OpenAPI")
+        .isEqualTo(undeclared);
+    assertThat(KNOWN_UNDECLARED_WIRE_NAMES.values())
+        .as("every tolerated wire name must explain which DTO/route remains outside the schema")
+        .allSatisfy(reason -> assertThat(reason).isNotBlank());
   }
 
   @Test
@@ -220,6 +139,18 @@ class ContractCoherenceTest {
     assertThat(propertyNames(FixtureExposedGetterRequest.class))
         .containsExactlyInAnyOrder("some_field", "knownValue");
   }
+
+  @Test
+  void jsonUnwrappedPrefixesAndRepeatedNestedTypesAreCollected() {
+    assertThat(propertyNames(UnwrappedFixture.class))
+        .contains("first_value", "second_value");
+  }
+
+  record UnwrappedValue(String value) { }
+
+  record UnwrappedFixture(
+      @JsonUnwrapped(prefix = "first_") UnwrappedValue first,
+      @JsonUnwrapped(prefix = "second_") UnwrappedValue second) { }
 
   /** Distinct DTO classes reachable from the controller handlers. */
   private static Set<Class<?>> reachableTypes(AnalysisResult analysis) {
@@ -250,34 +181,39 @@ class ContractCoherenceTest {
     JavaType javaType = MAPPER.constructType(type);
     Set<String> names = new TreeSet<>();
     if (!input) {
-      Function<JavaType, BeanDescription> serialization =
-          MAPPER.getSerializationConfig()::introspect;
-      collectProperties(serialization.apply(javaType), names, serialization);
+      collectProperties(MAPPER.getSerializationConfig().introspect(javaType), names,
+          MAPPER.getSerializationConfig(), new LinkedHashSet<>(), "", "");
     }
     if (!output) {
-      Function<JavaType, BeanDescription> deserialization =
-          MAPPER.getDeserializationConfig()::introspect;
-      collectProperties(deserialization.apply(javaType), names, deserialization);
+      collectProperties(MAPPER.getDeserializationConfig().introspect(javaType), names,
+          MAPPER.getDeserializationConfig(), new LinkedHashSet<>(), "", "");
     }
     return names;
   }
 
   private static void collectProperties(
-      BeanDescription description,
-      Set<String> names,
-      Function<JavaType, BeanDescription> introspector) {
+      BeanDescription description, Set<String> names,
+      com.fasterxml.jackson.databind.cfg.MapperConfig<?> config, Set<Class<?>> ancestors,
+      String prefix, String suffix) {
+    if (!ancestors.add(description.getBeanClass())) {
+      return;
+    }
     for (BeanPropertyDefinition property : description.findProperties()) {
       // Properties Jackson ignores (@JsonIgnore) keep a name but no accessor: not wire names.
-      if (property.getName() == null || !(property.couldSerialize() || property.couldDeserialize())) {
-        continue;
-      }
-      // @JsonUnwrapped puts the nested type's properties at this level: the component's own name
-      // never travels on the wire, so it is replaced by the names of the type it flattens.
-      AnnotatedMember member = property.getPrimaryMember();
-      if (member != null && member.hasAnnotation(JsonUnwrapped.class)) {
-        collectProperties(introspector.apply(property.getPrimaryType()), names, introspector);
-      } else {
-        names.add(property.getName());
+      if (property.getName() != null && (property.couldSerialize() || property.couldDeserialize())) {
+        JsonUnwrapped unwrapped = property.getPrimaryMember() == null ? null
+            : property.getPrimaryMember().getAnnotation(JsonUnwrapped.class);
+        if (unwrapped == null || !unwrapped.enabled()) {
+          names.add(prefix + property.getName() + suffix);
+        } else if (property.getPrimaryType() != null) {
+          JavaType nestedType = property.getPrimaryType();
+          BeanDescription nestedDescription = config instanceof SerializationConfig serializationConfig
+              ? serializationConfig.introspect(nestedType)
+              : ((DeserializationConfig) config).introspect(nestedType);
+          Set<Class<?>> nestedAncestors = new LinkedHashSet<>(ancestors);
+          collectProperties(nestedDescription, names, config, nestedAncestors,
+              prefix + unwrapped.prefix(), unwrapped.suffix() + suffix);
+        }
       }
     }
   }

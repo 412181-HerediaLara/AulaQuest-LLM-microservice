@@ -17,8 +17,12 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.TutorRagContextPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TutorRagContextPort.RagContext;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaRegistry;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.ProviderCostScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.ProviderCostSession;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCostLedgerPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.DecisionQuestion;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.TutorIntent;
@@ -36,6 +40,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.List;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
@@ -104,7 +109,23 @@ class TutorMaterialLayerTest {
     assertThat(userPrompt()).doesNotContain("material_curso");
     assertThat(systemPrompt()).doesNotContain("MATERIAL DEL CURSO");
     assertThat(savedTutorMessage().promptVersion()).isEqualTo("v1");
-    assertThat(retrievals("empty")).isEqualTo(1.0);
+    assertThat(retrievals("insufficient")).isEqualTo(1.0);
+  }
+
+  @Test
+  void aSearchWithoutAnyFragmentOfTheCohortIsCountedApartAndLogged() {
+    when(rag.contextFor(any(), anyString()))
+        .thenReturn(
+            new RagContext(
+                List.of(), List.of(), new SupportAssessment.InsufficientSupport(0, 2), false));
+    var request = request("¿cómo arranco?");
+
+    var response = service(enabled(800)).respond(request, UUID.randomUUID(), actor);
+
+    assertThat(response.state()).isEqualTo("completed");
+    assertThat(userPrompt()).doesNotContain("material_curso");
+    assertThat(retrievals("no_material")).isEqualTo(1.0);
+    assertThat(retrievals("insufficient")).isZero();
   }
 
   @Test
@@ -269,9 +290,25 @@ class TutorMaterialLayerTest {
   }
 
   @Test
+  void retrievalWorkerCarriesTheSameFinancialCapabilityAndRestoresCallerContext() {
+    var request = request("¿cómo arranco?");
+    var seen = new AtomicReference<ProviderCostSession>();
+    when(rag.contextFor(any(), anyString())).thenAnswer(call -> {
+      seen.set(ProviderCostScope.current());
+      return supported(MATERIAL);
+    });
+    var session = new ProviderCostSession(mock(ProviderCostLedgerPort.class),
+        new ProviderCostLedgerPort.Claim(UUID.randomUUID(), UUID.randomUUID()), Instant.now().plusSeconds(30));
+    ProviderCostScope.with(session, () -> service(enabled(800)).respond(request, UUID.randomUUID(), actor));
+    assertThat(seen.get()).isSameAs(session);
+    assertThat(ProviderCostScope.current()).isNull();
+  }
+
+  @Test
   void aMessageCutByTheIntentLayerDoesNotReachTheTutorModelEvenWithMaterial() {
     when(rag.contextFor(any(), anyString())).thenReturn(supported(MATERIAL));
-    when(models.invoke(eq(ModelFunction.MODERATOR), anyString(), anyString(), any()))
+    when(models.invokeDecision(
+            eq(ModelFunction.MODERATOR), anyString(), anyString(), any(), any(DecisionQuestion.class)))
         .thenReturn(
             new ModelInvocationResult(
                 "{\"intent\":\"" + TutorIntent.OFF_TOPIC.wire() + "\"}", "groq", "clasificador"));

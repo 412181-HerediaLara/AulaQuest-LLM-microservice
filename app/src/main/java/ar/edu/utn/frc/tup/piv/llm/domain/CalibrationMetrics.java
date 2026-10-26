@@ -11,10 +11,10 @@ public final class CalibrationMetrics {
   /** Divisor para convertir un peso porcentual (0-100) en factor (0-1). */
   private static final BigDecimal ONE_HUNDRED = BigDecimal.valueOf(100);
   /** MAE máximo aceptado para que una calibración se considere aprobada. */
-  private static final BigDecimal MAX_MAE = BigDecimal.valueOf(5);
+  public static final BigDecimal MAX_MAE = BigDecimal.valueOf(5);
   /** Error individual máximo, en cualquier dimensión y caso, para que la
    * calibración apruebe. */
-  private static final int MAX_INDIVIDUAL_ERROR = 10;
+  public static final int MAX_INDIVIDUAL_ERROR = 10;
   /** Escala decimal con la que se redondea el MAE final. */
   private static final int MAE_SCALE = 4;
   /** Score/peso máximo válido para una dimensión. */
@@ -27,6 +27,16 @@ public final class CalibrationMetrics {
    * @return MAE final ponderado, error individual máximo y si aprueba
    * @throws IllegalArgumentException si no hay casos */
   public static Result assess(List<CaseScores> cases, Map<Dimension, Integer> weights) {
+    return assess(cases, weights, Thresholds.DEFAULT);
+  }
+
+  /** @param cases casos con score humano y del modelo
+   * @param weights peso de cada dimensión fija, deben sumar 100
+   * @param limits umbrales con los que se decide si aprueba
+   * @return MAE final ponderado, error individual máximo y si aprueba
+   * @throws IllegalArgumentException si no hay casos */
+  public static Result assess(List<CaseScores> cases,
+      Map<Dimension, Integer> weights, Thresholds limits) {
     if (cases == null || cases.isEmpty()) {
       throw new IllegalArgumentException("A calibration needs at least one case");
     }
@@ -54,7 +64,7 @@ public final class CalibrationMetrics {
     return new Result(
         maeFinal,
         maxIndividualError,
-        maeFinal.compareTo(MAX_MAE) <= 0 && maxIndividualError <= MAX_INDIVIDUAL_ERROR);
+        maeFinal.compareTo(limits.average()) <= 0 && maxIndividualError <= limits.dimension());
   }
 
   private static void validateWeights(Map<Dimension, Integer> weights) {
@@ -124,7 +134,21 @@ public final class CalibrationMetrics {
   public static Result assessDynamic(
       List<Map<String, Integer>> humanScoresList,
       List<Map<String, Integer>> modelScoresList,
-      Map<String, Integer> weights) {
+      Map<String, BigDecimal> weights) {
+    return assessDynamic(humanScoresList, modelScoresList, weights, Thresholds.DEFAULT);
+  }
+
+  /** @param humanScoresList scores humanos por caso, por clave de dimensión
+   * @param modelScoresList scores del modelo por caso, por dimensión
+   * @param weights peso de cada dimensión, por clave
+   * @param limits umbrales con los que se decide si aprueba
+   * @return MAE final ponderado, error individual máximo y si aprueba
+   * @throws IllegalArgumentException si no hay casos */
+  public static Result assessDynamic(
+      List<Map<String, Integer>> humanScoresList,
+      List<Map<String, Integer>> modelScoresList,
+      Map<String, BigDecimal> weights,
+      Thresholds limits) {
     if (modelScoresList == null || modelScoresList.isEmpty()) {
       throw new IllegalArgumentException("A calibration needs at least one case");
     }
@@ -145,7 +169,7 @@ public final class CalibrationMetrics {
           int m = model.getOrDefault(dim, 0);
           int error = Math.abs(m - h);
           maxIndividualError = Math.max(maxIndividualError, error);
-          BigDecimal factor = BigDecimal.valueOf(entry.getValue()).divide(ONE_HUNDRED);
+          BigDecimal factor = entry.getValue().movePointLeft(2);
           humanFinal = humanFinal.add(BigDecimal.valueOf(h).multiply(factor));
           modelFinal = modelFinal.add(BigDecimal.valueOf(m).multiply(factor));
         }
@@ -158,8 +182,16 @@ public final class CalibrationMetrics {
     return new Result(
         maeFinal,
         maxIndividualError,
-        maeFinal.compareTo(MAX_MAE) <= 0 && maxIndividualError <= MAX_INDIVIDUAL_ERROR);
+        maeFinal.compareTo(limits.average()) <= 0 && maxIndividualError <= limits.dimension());
   }
 
   public record Result(BigDecimal maeFinal, int maxIndividualError, boolean passed) { }
+
+  /** Umbrales de PAR-14: con qué error una calibración aprueba.
+   * @param average MAE máximo
+   * @param dimension mayor error individual permitido */
+  public record Thresholds(BigDecimal average, int dimension) {
+    /** Los de siempre, que rigen si PAR-14 no está disponible. */
+    public static final Thresholds DEFAULT = new Thresholds(MAX_MAE, MAX_INDIVIDUAL_ERROR);
+  }
 }

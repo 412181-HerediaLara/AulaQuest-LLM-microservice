@@ -1,11 +1,18 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.http;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseServiceTokenProvider;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -14,7 +21,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
-import org.springframework.web.server.ResponseStatusException;
 
 /**
  * Synchronous M2M query to Courses through the platform Gateway. Calls
@@ -25,22 +31,42 @@ import org.springframework.web.server.ResponseStatusException;
 public class GatewayCoursesMembershipClient implements CourseMembershipPort {
   /** Registro de diagnóstico; nunca incluye el token ni el cuerpo. */
   private static final Logger LOG = LoggerFactory.getLogger(GatewayCoursesMembershipClient.class);
+  /** Dependencia consultada, para {@code params.dependency}. */
+  private static final String COURSES = "courses";
+  /** Detalle cuando Courses no responde. */
+  private static final String COURSES_UNAVAILABLE = "Courses no está disponible";
 
   /** Cliente HTTP hacia courses-service, vía el API Gateway. */
   private final RestClient client;
 
-  /** Token de servicio M2M usado para autenticarse ante el Gateway. */
+  /** Token M2M estático; en blanco se pide uno por client_credentials. */
   private final String serviceToken;
+
+  /** Emisor de tokens M2M renovables, usado cuando no hay token estático. */
+  private final CourseServiceTokenProvider tokenProvider;
 
   /** @param builder builder de {@link RestClient} usado para construir
    * @param gatewayBaseUrl URL base del Gateway para llamadas a Courses.
-   * @param serviceTokenParam token de servicio M2M. */
+   * @param serviceTokenParam token de servicio M2M.
+   * @param tokenProviderParam emisor de tokens M2M si el estático está vacío. */
+  @Autowired
   public GatewayCoursesMembershipClient(
       RestClient.Builder builder,
       @Value("${llm.courses.base-url}") String gatewayBaseUrl,
-      @Value("${llm.courses.service-token}") String serviceTokenParam) {
+      @Value("${llm.courses.service-token:}") String serviceTokenParam,
+      CourseServiceTokenProvider tokenProviderParam) {
     this.client = builder.baseUrl(gatewayBaseUrl).build();
     this.serviceToken = serviceTokenParam;
+    this.tokenProvider = tokenProviderParam;
+  }
+
+  /** Constructor con token estático, sin emisor.
+   * @param builder builder de {@link RestClient} usado para construir
+   * @param gatewayBaseUrl URL base del Gateway para llamadas a Courses.
+   * @param serviceTokenParam token de servicio M2M. */
+  public GatewayCoursesMembershipClient(
+      RestClient.Builder builder, String gatewayBaseUrl, String serviceTokenParam) {
+    this(builder, gatewayBaseUrl, serviceTokenParam, null);
   }
 
   /** Consulta la membresía del usuario en la cohorte contra courses-service.
@@ -48,12 +74,12 @@ public class GatewayCoursesMembershipClient implements CourseMembershipPort {
    * @param userId usuario a consultar.
    * @param caller identidad del llamador, para propagar trazabilidad.
    * @return rol y estado; ACTIVE si hay rol, vacío si el usuario es ajeno.
-   * @throws ResponseStatusException 403 si no pertenece, 503 si Courses falla */
+   * @throws CodedException 403 si no pertenece, 503 si Courses falla */
   @Override
   public Membership membership(UUID courseCohortId, UUID userId, CallerIdentity caller) {
     if (courseCohortId == null || userId == null) {
-      throw new ResponseStatusException(
-          HttpStatus.FORBIDDEN, "Cohorte o usuario delegado inválido");
+      throw new CodedException(
+          CatalogCodes.LLM_DELEGATED_IDENTITY_INVALID, "Cohorte o usuario delegado inválido");
     }
     MembershipResponse response;
     try {
@@ -69,38 +95,46 @@ public class GatewayCoursesMembershipClient implements CourseMembershipPort {
               .retrieve()
               .body(MembershipResponse.class);
     } catch (RestClientResponseException exception) {
-      throw mapFailure(exception);
+      throw mapFailure(exception, courseCohortId);
     } catch (RuntimeException exception) {
-      throw new ResponseStatusException(
-          HttpStatus.SERVICE_UNAVAILABLE, "Courses no está disponible", exception);
+      throw CatalogCodes.unavailable(COURSES_UNAVAILABLE, COURSES, exception);
     }
     if (response == null || response.role() == null || response.role().isBlank()) {
       return new Membership(null, null);
     }
-    return new Membership(response.role(), "ACTIVE");
+    return new Membership(response.role(), response.status(), response.canRead(), response.canWrite());
   }
 
-  private static ResponseStatusException mapFailure(RestClientResponseException exception) {
+  private static CodedException mapFailure(
+      RestClientResponseException exception, UUID courseCohortId) {
     int status = exception.getStatusCode().value();
     if (status == HttpStatus.UNAUTHORIZED.value() || status == HttpStatus.FORBIDDEN.value()) {
       // Courses rechazó al servicio: es de configuración, no del docente.
       LOG.warn("Courses rechazó al servicio en la consulta de membresía: status={}", status);
-      return new ResponseStatusException(
-          HttpStatus.SERVICE_UNAVAILABLE, "Courses no autorizó al servicio", exception);
+      // Se conserva el 503 histórico aunque el código del catálogo sea BAD_GATEWAY.
+      return CatalogCodes.badGateway("Courses no autorizó al servicio", COURSES, exception)
+          .withHttpStatus(HttpStatus.SERVICE_UNAVAILABLE.value());
     }
     boolean transientRejection =
         status == HttpStatus.REQUEST_TIMEOUT.value()
             || status == HttpStatus.TOO_MANY_REQUESTS.value();
     if (exception.getStatusCode().is4xxClientError() && !transientRejection) {
-      return new ResponseStatusException(
-          HttpStatus.FORBIDDEN, "El actor no pertenece a la cohorte", exception);
+      return new CodedException(
+          CatalogCodes.FORBIDDEN,
+          "El actor no pertenece a la cohorte",
+          Map.of("courseId", String.valueOf(courseCohortId)),
+          List.of(),
+          exception);
     }
-    return new ResponseStatusException(
-        HttpStatus.SERVICE_UNAVAILABLE, "Courses no está disponible", exception);
+    return CatalogCodes.unavailable(COURSES_UNAVAILABLE, COURSES, exception);
   }
 
   private void propagateCorrelation(MultiValueMap<String, String> headers, CallerIdentity caller) {
-    headers.set(HttpHeaders.AUTHORIZATION, "Bearer " + serviceToken);
+    String token =
+        (serviceToken == null || serviceToken.isBlank()) && tokenProvider != null
+            ? tokenProvider.getAccessToken()
+            : serviceToken;
+    headers.set(HttpHeaders.AUTHORIZATION, "Bearer " + token);
     headers.set(
         "X-Request-Id",
         caller != null && caller.requestId() != null
@@ -112,7 +146,17 @@ public class GatewayCoursesMembershipClient implements CourseMembershipPort {
   }
 
   /** Respuesta de Courses; el resto de los campos se ignora.
-   * @param role rol en la cohorte, ausente si el usuario no pertenece */
+   * @param role rol en la cohorte, ausente si el usuario no pertenece
+   * @param status estado de membresía de la cohorte
+   * @param canRead permiso de lectura informado por Courses
+   * @param canWrite permiso de escritura informado por Courses */
   @JsonIgnoreProperties(ignoreUnknown = true)
-  private record MembershipResponse(String role) { }
+  private record MembershipResponse(String role,
+      @JsonProperty("cohort_status") String status,
+      @JsonProperty("can_read") Boolean canRead,
+      @JsonProperty("can_write") Boolean canWrite) {
+    private MembershipResponse(String roleParam) {
+      this(roleParam, "ACTIVE", null, null);
+    }
+  }
 }

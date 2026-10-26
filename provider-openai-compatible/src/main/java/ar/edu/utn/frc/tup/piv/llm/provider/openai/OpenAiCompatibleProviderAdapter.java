@@ -2,7 +2,6 @@ package ar.edu.utn.frc.tup.piv.llm.provider.openai;
 
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.AiProviderAdapter;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.CredentialField;
-import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
@@ -12,20 +11,11 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderEmbeddings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
-import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureNormalizer;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ResponseFormat;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import dev.langchain4j.exception.AuthenticationException;
-import dev.langchain4j.exception.HttpException;
-import dev.langchain4j.exception.InternalServerException;
-import dev.langchain4j.exception.InvalidRequestException;
-import dev.langchain4j.exception.ModelNotFoundException;
-import dev.langchain4j.exception.RateLimitException;
-import dev.langchain4j.exception.TimeoutException;
-import dev.langchain4j.exception.UnresolvedModelServerException;
-import dev.langchain4j.model.openai.OpenAiChatModel;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -33,14 +23,19 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /** Adapter para OpenAI, Groq y cualquier endpoint con el contrato de OpenAI
  * chat-completions. */
 final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
+  /** Avisos del descubrimiento de modelos; nunca registra la API key. */
+  private static final Logger LOG = LoggerFactory.getLogger(OpenAiCompatibleProviderAdapter.class);
   /** Nombre del campo de credencial que guarda la API key. */
   private static final String API_KEY_FIELD = "apiKey";
-  /** Nombre de host del loopback IPv4/IPv6 local. */
-  private static final String LOCALHOST = "localhost";
+  /** Nombre del campo de credencial que guarda la URL base. */
+  private static final String BASE_URL_FIELD = "baseUrl";
   /** Capacidades soportadas por este adapter (chat, streaming, tools, etc.). */
   private static final ProviderCapabilities CAPABILITIES =
       new ProviderCapabilities(true, true, true, true, true, true, false, true);
@@ -54,16 +49,29 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
   private static final int HTTP_SUCCESS_UPPER_BOUND_EXCLUSIVE = 300;
   /** Serializador JSON para armar/parsear payloads de la API OpenAI-compatible. */
   private final ObjectMapper json;
+  /** Transporte HTTP que ejecuta la solicitud y devuelve el cuerpo de la respuesta. */
+  private final Function<HttpRequest, String> responseTransport;
   /** Cliente HTTP usado para las llamadas que no pasan por el SDK de LangChain4j. */
   private final HttpClient http =
       HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(CONNECT_TIMEOUT_SECONDS)).build();
 
   /** Embeddings por HTTP (#3952). */
   private final OpenAiEmbeddingsClient embeddings;
+  /** Construye las solicitudes de chat conforme al contrato OpenAI-compatible. */
+  private final OpenAiCompatibleRequestFactory requests;
+  /** Lee respuestas de chat y conserva los metadatos informados por el proveedor. */
+  private final OpenAiCompatibleResponseParser responses;
 
   OpenAiCompatibleProviderAdapter(ObjectMapper jsonParam) {
+    this(jsonParam, null);
+  }
+
+  OpenAiCompatibleProviderAdapter(ObjectMapper jsonParam, Function<HttpRequest, String> transport) {
     this.json = jsonParam;
     this.embeddings = new OpenAiEmbeddingsClient(jsonParam, http);
+    this.responseTransport = transport == null ? this::send : transport;
+    this.requests = new OpenAiCompatibleRequestFactory(jsonParam);
+    this.responses = new OpenAiCompatibleResponseParser(jsonParam);
   }
 
   @Override
@@ -73,52 +81,20 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
         "OpenAI compatible",
         "1",
         List.of(
-            new CredentialField("baseUrl", "URL base", false, true, "https://api.openai.com"),
+            new CredentialField(BASE_URL_FIELD, "URL base", false, true, "https://api.openai.com"),
             new CredentialField(API_KEY_FIELD, "API key", true, true, "Nunca se devuelve al cliente")),
         CAPABILITIES);
   }
 
   @Override
   public void validate(ProviderCredentialMaterial credential) {
-    String baseUrl = credential.configuration("baseUrl");
-    if (baseUrl == null || baseUrl.isBlank() || !esUrlSegura(baseUrl)) {
-      throw invalidBaseUrl(null);
+    String baseUrl = credential.configuration(BASE_URL_FIELD);
+    if (baseUrl == null || baseUrl.isBlank() || !OpenAiBaseUrlPolicy.isSafe(baseUrl)) {
+      throw OpenAiBaseUrlPolicy.invalid(null);
     }
     if (credential.secret(API_KEY_FIELD) == null || credential.secret(API_KEY_FIELD).isBlank()) {
       throw new ProviderException("INVALID_CREDENTIAL", "apiKey es obligatoria", null,
           ProviderFailure.of(ProviderFailureCategory.INVALID_CONFIGURATION));
-    }
-  }
-
-  /** HTTPS siempre; HTTP se admite solo contra loopback (servidores locales).
-   * @param baseUrl URL base a validar
-   * @return {@code true} si la URL es HTTPS, o HTTP apuntando a loopback */
-  private boolean esUrlSegura(String baseUrl) {
-    URI uri;
-    try {
-      uri = URI.create(baseUrl);
-    } catch (IllegalArgumentException exception) {
-      throw invalidBaseUrl(exception);
-    }
-    String scheme =
-        uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(java.util.Locale.ROOT);
-    boolean https = "https".equals(scheme);
-    return https || ("http".equals(scheme) && esLoopback(uri.getHost()));
-  }
-
-  private boolean esLoopback(String host) {
-    if (host == null) {
-      return false;
-    }
-    boolean isLocalhost = LOCALHOST.equalsIgnoreCase(host);
-    if (isLocalhost) {
-      return true;
-    }
-    try {
-      return java.util.Arrays.stream(java.net.InetAddress.getAllByName(host))
-          .anyMatch(java.net.InetAddress::isLoopbackAddress);
-    } catch (java.net.UnknownHostException exception) {
-      return false;
     }
   }
 
@@ -132,12 +108,18 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
               .header("Authorization", "Bearer " + credential.secret(API_KEY_FIELD))
               .GET()
               .build();
-      JsonNode values = json.readTree(send(request)).path("data");
-      return values.findValuesAsText("id").stream()
-          .filter(value -> !value.isBlank())
-          .sorted()
-          .map(value -> new ModelDescriptor(value, value, null, CAPABILITIES, Map.of()))
-          .toList();
+      JsonNode values = json.readTree(responseTransport.apply(request)).path("data");
+      String baseUrl = baseUrl(credential);
+      var page = OpenAiCompatibleModelCatalog.offeredModels(values, baseUrl, this::capabilitiesFor);
+      // Una lista fija que no coincide con nada de lo publicado suele ser un
+      // modelo renombrado o dado de baja: el selector queda sin chat y sin error.
+      // Un host solo de moderación (OpenAI oficial) no ofrece chat a propósito.
+      if (page.offered().size() == page.moderationCount() && page.chatCount() > 0
+          && OpenAiModelCatalog.hasFixedChatList(baseUrl)) {
+        LOG.warn("Descubrimiento sin modelos en {}: publica {} de chat y ninguno está en su lista fija",
+            OpenAiModelCatalog.host(baseUrl), page.chatCount());
+      }
+      return page.offered();
     } catch (java.io.IOException exception) {
       throw new ProviderException(
           "MODEL_DISCOVERY_FAILED", "No se pudieron descubrir modelos", exception);
@@ -145,36 +127,40 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
   }
 
   @Override
+  public boolean isRegistrable(Map<String, String> configuration, String modelId) {
+    return OpenAiModelCatalog.isRegistrable(configuration.get(BASE_URL_FIELD), modelId);
+  }
+
+  @Override
+  public boolean registersEmbeddings(Map<String, String> configuration) {
+    return !OpenAiModelCatalog.isModerationOnly(configuration.get(BASE_URL_FIELD));
+  }
+
+  @Override
+  public ProviderCapabilities capabilitiesFor(String modelId) {
+    return OpenAiModelCatalog.capabilitiesFor(modelId, CAPABILITIES);
+  }
+
+  @Override
   public ProviderReply invoke(
       ProviderCredentialMaterial credential, ProviderInvocation invocation) {
+    return invoke(credential, invocation, null);
+  }
+
+  @Override
+  public ProviderReply invoke(
+      ProviderCredentialMaterial credential, ProviderInvocation invocation, ResponseFormat format) {
     validate(credential);
     try {
-      InferenceSettings settings = invocation.settings();
-      var builder =
-          OpenAiChatModel.builder()
-              .baseUrl(baseUrl(credential))
-              .apiKey(credential.secret(API_KEY_FIELD))
-              .modelName(invocation.modelId())
-              .timeout(invocation.effectiveTimeout())
-              .maxCompletionTokens(settings.maxOutputTokens())
-              .logRequests(false)
-              .logResponses(false);
-      if (settings.temperature() != null) {
-        builder.temperature(settings.temperature());
+      if (invocation.decision() != null) {
+        return new OpenAiDecisionClient(json, responseTransport)
+            .invoke(baseUrl(credential), credential.secret(API_KEY_FIELD), invocation);
       }
-      if (settings.topP() != null) {
-        builder.topP(settings.topP());
-      }
-      if (settings.seed() != null) {
-        builder.seed(Math.toIntExact(settings.seed()));
-      }
-      if (!invocation.providerRetriesAllowed()) {
-        builder.maxRetries(0);
-      }
-      return new ProviderReply(builder.build().chat(invocation.prompt()), 0, 0, null);
+      HttpRequest request = requests.create(
+          baseUrl(credential), credential.secret(API_KEY_FIELD), invocation, format);
+      return responses.parse(responseTransport.apply(request));
     } catch (Exception exception) {
-      throw ProviderFailureNormalizer.normalize(
-          "El proveedor OpenAI compatible no pudo responder", exception, OpenAiCompatibleProviderAdapter::sdkSignal);
+      throw OpenAiCompatibleFailureMapper.normalize(exception);
     }
   }
 
@@ -193,28 +179,9 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
   }
 
 
-  private static ProviderFailure sdkSignal(Throwable cause) {
-    return switch (cause) {
-      case HttpException http -> ProviderFailure.http(http.statusCode());
-      case AuthenticationException access -> ProviderFailure.of(ProviderFailureCategory.ACCESS_DENIED);
-      case ModelNotFoundException missing -> ProviderFailure.of(ProviderFailureCategory.RESOURCE_NOT_FOUND);
-      case InvalidRequestException request -> ProviderFailure.of(ProviderFailureCategory.INVALID_REQUEST);
-      case RateLimitException capacity -> ProviderFailure.of(ProviderFailureCategory.CAPACITY_LIMITED);
-      case TimeoutException timeout -> ProviderFailure.of(ProviderFailureCategory.TIMEOUT);
-      case InternalServerException processing -> ProviderFailure.of(ProviderFailureCategory.PROVIDER_FAILURE);
-      case UnresolvedModelServerException address -> ProviderFailure.of(ProviderFailureCategory.TRANSPORT_FAILURE);
-      default -> ProviderFailure.UNKNOWN;
-    };
-  }
-
-  private static ProviderException invalidBaseUrl(Throwable cause) {
-    return new ProviderException("INVALID_CONFIGURATION", "baseUrl debe ser una URL HTTPS válida", cause,
-        ProviderFailure.of(ProviderFailureCategory.INVALID_CONFIGURATION));
-  }
-
   private String baseUrl(ProviderCredentialMaterial credential) {
-    String value = credential.configuration("baseUrl").replaceFirst("/+$", "");
-    return value.endsWith("/v1") ? value : value + "/v1";
+    String value = credential.configuration(BASE_URL_FIELD).replaceFirst("/+$", "");
+    return value.endsWith("/v1") || value.endsWith("/openai") ? value : value + "/v1";
   }
 
   private String send(HttpRequest request) {
@@ -224,7 +191,8 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
           || response.statusCode() >= HTTP_SUCCESS_UPPER_BOUND_EXCLUSIVE) {
         throw new ProviderException(
             "PROVIDER_HTTP_" + response.statusCode(),
-            "El proveedor respondió HTTP " + response.statusCode());
+            "El proveedor respondió HTTP " + response.statusCode(), null,
+            OpenAiEconomicFailure.from(response.statusCode(), response.body(), json));
       }
       return response.body();
     } catch (java.io.IOException exception) {

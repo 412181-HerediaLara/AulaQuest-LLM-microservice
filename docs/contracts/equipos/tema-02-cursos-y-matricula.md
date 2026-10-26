@@ -25,7 +25,8 @@
 
 ## 2. Qué nos llama Tema 02 (consultando a Tema 07)
 
-Base: `/api/llm` por el Gateway. Todos requieren el JWT M2M de servicio.
+Base: `/api/llm` por el Gateway. Todos requieren el JWT M2M de servicio: `X-Service-Id: course-service`
+y el scope `llm.calibration.read`, sin docente delegado (issue #158, §4.1). La excepción es §2.5.
 
 ### 2.1 `GET /courses/{courseId}/calibrations` — Historial de corridas
 
@@ -62,14 +63,14 @@ caso por caso contra el Golden Set). Errores: `403`.
 ```json
 {
   "course_id": "9b1e2c3a-0000-4000-8000-000000000000",
-  "calibrationRunId": "9b1e2c3a-0000-4000-8000-000000000001",
+  "calibration_run_id": "9b1e2c3a-0000-4000-8000-000000000001",
   "activated_at": "2026-09-15T14:00:00Z"
 }
 ```
 
 **404** si el curso todavía no tiene ninguna calibración activada (`PASSED` no implica `ACTIVE`: la
-activación es una operación separada que invoca Backoffice — ver
-`docs/contracts/equipos/tema-12-backoffice-admin.md`).
+activación es una operación separada que hace el docente del curso). Es la consulta que Cursos usa para
+validar "calibrada" antes de habilitar IA (§4.1).
 
 ### 2.4 `GET /courses/{courseId}/challenge-calibration-assignments` — Asignación por desafío
 
@@ -80,16 +81,16 @@ activación es una operación separada que invoca Backoffice — ver
   "items": [
     {
       "challenge_id": "9b1e2c3a-0000-4000-8000-000000000100",
-      "calibrationRunId": "9b1e2c3a-0000-4000-8000-000000000001",
-      "locked": true,
-      "lockedAt": "2026-09-15T14:00:05Z"
+      "calibration_run_id": "9b1e2c3a-0000-4000-8000-000000000001",
+      "locked_at": "2026-09-15T14:00:05Z"
     }
   ]
 }
 ```
 
-`locked=true` significa que ese desafío quedó fijado a esa versión de calibración y no se
-recalcula hasta la próxima activación.
+`locked_at` presente significa que ese desafío quedó fijado a esa versión de calibración (ya tiene
+intentos calificados) y no se recalcula hasta la próxima activación; sin `locked_at`, todavía se puede
+migrar. No hay campo `locked`: los nulos no se envían.
 
 ### 2.5 `GET /courses/{courseId}/pending-evaluations` — Evaluaciones diferidas pendientes
 
@@ -102,7 +103,7 @@ recalcula hasta la próxima activación.
       "id": "9b1e2c3a-0000-4000-8000-000000000200",
       "attempt_id": "9b1e2c3a-0000-4000-8000-000000000201",
       "assignmentId": "9b1e2c3a-0000-4000-8000-000000000100",
-      "calibrationRunId": "9b1e2c3a-0000-4000-8000-000000000001",
+      "calibration_run_id": "9b1e2c3a-0000-4000-8000-000000000001",
       "state": "QUEUED",
       "reason": "CALIBRATION_UNAVAILABLE",
       "queuedAt": "2026-09-20T18:00:00Z"
@@ -186,20 +187,28 @@ Courses ref 7189); Tema 07 lo consume, no pide un campo nuevo (historia LLM-EP02
 
 **Consulta (🟢 confirmada por Courses, 2026-10-11):** `GET /api/course/course-cohorts/{id}` por el
 Gateway, con token de servicio y el scope `course.cohorts.read` (solo lectura de la cohorte; se pide
-en los `needs` de `tpi-integration.yml`).
+en los `needs` de `tpi-integration.yml`). Courses también acepta `course.enrollment.read` en esta
+ruta (`@PreAuthorize` de `CourseCohortsApiController` y `swagger.yaml` de tpi-course), que es el
+scope con el que hoy pide el token Tema 07 mientras Identity no registre `course.cohorts.read`.
 
 | Campo de respuesta | Tipo | Uso en Tema 07 |
 |---|---|---|
-| `ai_enabled` | boolean | `true` → `AI_ENABLED`; `false` → `NO_AI`. Es lo único que se lee. |
-| `calibration_status` | `PENDING` \| `APPROVED` \| `REJECTED` | No se usa para elegir el camino. |
+| `ai_enabled` | boolean | `true` → `AI_ENABLED`; `false` → `NO_AI`. |
+| `calibration_status` | `PENDING` \| `APPROVED` \| `REJECTED` | Para calibración, `PENDING` junto con `ai_requested_at` habilita el gasto. |
+| `ai_requested_at` | ISO-8601 UTC con `Z`, o `null` | Instante del pedido explícito de IA. Se lee para decidir si una cohorte con `ai_enabled=false` puede calibrarse. |
 
 Respuestas: `200`; `401` sin identidad; `403` sin scope; `404` si la cohorte no existe o está dada
 de baja.
 
-**Cómo lo usa Tema 07:** caché en memoria de 60 s (`llm.courses.ai-enabled-cache-ttl-seconds`);
+**Cómo lo usa Tema 07:** caché en memoria de 10 s (`llm.courses.ai-enabled-cache-ttl-seconds`, desde el 2026-10-24);
 ante 4xx, 5xx o timeout usa el último valor cacheado y, si no hay, no informa dato (`UNKNOWN`), que
 quien decide el camino trata como sin IA (ante la duda no se gasta). Ante `404` no asume «con IA» y
 descarta lo cacheado. El valor no sale en ninguna respuesta hacia afuera.
+
+**Calibración:** el permiso se cachea 3 s (`llm.courses.calibration-permission-cache-ttl-seconds`) y
+nunca reutiliza un valor viejo ante una falla. La regla es `ai_enabled=true` **o**
+(`calibration_status=PENDING` **y** `ai_requested_at != null`). Si la cohorte no existe, LLM responde
+`404 LLM_COURSE_COHORT_NOT_FOUND`; si Cursos no se puede consultar, `503 SERVICE_UNAVAILABLE` con `params.dependency=courses`. Los valores anteriores (`COURSE_COHORT_NOT_FOUND`, `CALIBRATION_DEPENDENCY_UNAVAILABLE`) ya no se emiten como `code` HTTP; siguen siendo valores de `CalibrationRun.failure_code`.
 
 **Respuestas de Tema 02** (issue [tpi-course#111](https://github.com/2026-P4-BE/tpi-course/issues/111),
 respondió Alexis Cantonati, confirmado por Tema 07 el 2026-10-11):
@@ -220,19 +229,35 @@ Courses.
 
 ## 4. Qué le damos a Tema 02 (Tema 07 publicando por Kafka)
 
-Canal `llm.events` (tópico del dominio LLM en `contratos-kafka`; asignado, todavía no creado en el broker
-compartido), envelope de 6 campos con `event_version: 1`. Filtren por `event_type`. Message key propuesta:
-`rubric_version_id`.
+Canal `llm.events`, envelope de 6 campos con `event_version: 1`. Filtren por `event_type`. La key
+del mensaje es `course_id` (la cohorte) en todos los eventos de calibración (AsyncAPI 9.9.0).
 
-| `event_type` | Efecto en Tema 02 |
+| `event_type` | Payload | Efecto en Tema 02 |
+|---|---|---|
+| `CALIBRATION_APPROVED` | `calibration_run_id`, `course_id`, `deviation_metric`, `dimension_deviations`, `occurred_at` | Una corrida cumplió PAR-14. **No** habilita la cohorte: falta que el grupo de 3 corridas quede estable y que el docente la active. |
+| `CALIBRATION_OUT_OF_TOLERANCE` | igual que `CALIBRATION_APPROVED` | Una corrida no cumplió PAR-14. |
+| `CALIBRATION_RUN_FAILED` | `calibration_run_id`, `course_id`, `reason` (código estable), `failed_at` | Una corrida no pudo ejecutarse (falla técnica, no de tolerancia). |
+| `CALIBRATION_ACTIVATED` | `activation_id`, `course_id`, `scope`, `calibration_run_id`, `occurred_at` | La cohorte tiene una calibración activa: **esto es "calibrada"**. |
+| `CALIBRATION_SUSPENDED` | `activation_id`, `course_id`, `scope`, `reason_code`, `occurred_at` | La calibración activa dejó de valer (por ejemplo, una rúbrica o Golden Set nuevo): hay que recalibrar. |
+
+### 4.1 Cómo se entera Cursos de que una cohorte está calibrada (issue #158)
+
+Decisión del 2026-10-17: **la calibración la inicia el docente desde la UI de Tema 07**; Cursos
+escucha los eventos y, para decidir, consulta.
+
+| Proyección de Cursos | Cuándo |
 |---|---|
-| `CALIBRATION_APPROVED` | Proyecta que una corrida superó PAR-14. **No** implica que ya esté activada — la activación es una operación separada que invoca Tema 12. |
-| `CALIBRATION_OUT_OF_TOLERANCE` | Proyecta que esa corrida no habilita la cohorte. |
+| `PENDING` | Desde que se pide IA hasta que llega `CALIBRATION_ACTIVATED`. Las corridas en curso, aprobadas o fuera de tolerancia no la cambian. |
+| `APPROVED` | Al recibir `CALIBRATION_ACTIVATED` con `scope` del curso. |
+| `REJECTED` | Opcional, para avisar: la última corrida terminó en `CALIBRATION_OUT_OF_TOLERANCE` o `CALIBRATION_RUN_FAILED` y no hay calibración activa. El docente puede volver a calibrar. |
+| vuelve a `PENDING` | Al recibir `CALIBRATION_SUSPENDED`. |
 
-🔴 **El schema ejecutable (`CalibrationResultEvent` en `llm-service.asyncapi.yaml`) hoy es
-`Envelope` + `event_type` únicamente, sin `payload` definido.** Campos candidatos razonables
-(`course_cohort_id`, `calibrationRunId`, métricas) no son un contrato cerrado. **No implementar un
-consumidor asumiendo esos campos sin confirmar con Tema 02 primero.**
+**Antes de persistir `ai_enabled = true`, Cursos consulta `GET /courses/{courseId}/active-calibration`**
+(§2.3): `200` es la fuente de verdad de "calibrada" aunque se haya perdido un evento; `404` quiere decir
+que no hay calibración activa. Esta lectura, junto con §2.1, §2.2 y §2.4, la hace Cursos como servicio,
+**sin docente delegado**: `X-Service-Id: course-service` (configurable con
+`LLM_CALIBRATION_STATUS_TRUSTED_SERVICE`, default `course-service`) y el scope **`llm.calibration.read`**, que tiene que habilitar el
+API Gateway. Ese scope solo lee: iniciar o activar una calibración sigue siendo del docente.
 
 También existe, hacia el tópico ajeno `sistema.notificaciones` (Tema 11), el evento
 `LLM_BUDGET_ALERT` (umbral de presupuesto del tutor IA) — PROPUESTO, no implementado, sin relación
@@ -252,7 +277,7 @@ de desarrollo de ningún equipo. Seguimiento en
 | 1 | Semántica exacta `403` vs `404` en RQ-CS-01 (membresía docente). | 🔴 A confirmar |
 | 2 | Nombre y payload del evento de archivo/cierre de cohorte (`COURSE_ARCHIVED` vs `COURSE_COHORT_ARCHIVED`). | 🔴 A confirmar |
 | 3 | Aprobación del catálogo de calibración RQ-CS-03 (ruta, paginación, `updatedSince`). | 🔴 A confirmar |
-| 4 | Payload de `CALIBRATION_APPROVED` / `CALIBRATION_OUT_OF_TOLERANCE`. | 🔴 A confirmar |
+| 4 | Payload de `CALIBRATION_APPROVED` / `CALIBRATION_OUT_OF_TOLERANCE`. | 🟢 Acordado e implementado (AsyncAPI 9.9.0) |
 | 5 | Message key definitiva de los tópicos entre ambos equipos. | 🔴 A confirmar |
 | 6 | Tópicos: `courses.events` (entrada, ya existe) y `llm.events` (salida, asignado en `contratos-kafka`, falta que Notificaciones lo cree). | 🔴 Pendiente de Notificaciones, no de Tema 02 |
 | 7 | RQ-CS-04: ruta y forma de `ai_enabled`, activación de cohortes sin IA sin calibración (§3.4). | 🟢 Confirmado por Courses el 2026-10-11 (tpi-course#111) |
@@ -263,7 +288,7 @@ de las secciones 3 y 4.
 
 ## 7. Alineación de auditoría Kafka (2026-09-26)
 
-- `COURSE_ARCHIVED`, `CALIBRATION_APPROVED` y `CALIBRATION_OUT_OF_TOLERANCE` están declarados como **proposed** en AsyncAPI: no hay listener ni publicador implementado.
+- `COURSE_ARCHIVED` está declarado como **proposed** en AsyncAPI: todavía no hay listener implementado. `CALIBRATION_APPROVED` y `CALIBRATION_OUT_OF_TOLERANCE` ya están implementados (AsyncAPI 9.9.0).
 - El envelope exige los seis campos (con `event_version: 1`) y `timestamp` ISO-8601 UTC. La implementación consumidora todavía no valida `timestamp` ni `producer`; no se debe interpretar esa brecha como una aceptación contractual de valores ausentes o numéricos.
 - `traceparent` y `X-Request-Id` son correlación obligatoria de plataforma y deben preservarse como headers Kafka. La propagación Kafka→Kafka sigue pendiente de implementación.
 

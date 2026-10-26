@@ -223,6 +223,83 @@ class TutorInteractionHttpTest {
     verify(service, never()).respond(any(), any(), any());
   }
 
+  @Test
+  void propagatesAcceptLanguageHeaderToService() throws Exception {
+    mvc.perform(
+            gateway(TRUSTED, "MS,llm.tutor.interact")
+                .header("Accept-Language", "en-US,en;q=0.9")
+                .content(interaction(learner)))
+        .andExpect(status().isOk());
+
+    verify(service)
+        .respond(
+            argThat(req -> "en".equals(req.language())),
+            any(),
+            any());
+  }
+
+  @Test
+  void defaultsAcceptLanguageToSpanishWhenHeaderMissing() throws Exception {
+    mvc.perform(gateway(TRUSTED, "MS,llm.tutor.interact").content(interaction(learner)))
+        .andExpect(status().isOk());
+
+    verify(service)
+        .respond(
+            argThat(req -> "es".equals(req.language())),
+            any(),
+            any());
+  }
+
+  @Test
+  void acceptsValidCourseSectionIdAndPropagatesToService() throws Exception {
+    UUID sectionId = UUID.randomUUID();
+    mvc.perform(
+            gateway(TRUSTED, "MS,llm.tutor.interact")
+                .content(interactionWithSection(learner, sectionId)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.state").value("completed"));
+
+    verify(service)
+        .respond(
+            argThat(req -> sectionId.equals(req.courseSectionId())),
+            any(),
+            any());
+  }
+
+  @Test
+  void acceptsRequestWithoutCourseSectionIdAndPassesNullToService() throws Exception {
+    mvc.perform(gateway(TRUSTED, "MS,llm.tutor.interact").content(interaction(learner)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.state").value("completed"));
+
+    verify(service)
+        .respond(
+            argThat(req -> req.courseSectionId() == null),
+            any(),
+            any());
+  }
+
+  @Test
+  void rejectsCourseSectionIdThatIsNotAUuidAsProblemJson() throws Exception {
+    String invalidSectionBody =
+        "{\"attempt_id\":\""
+            + UUID.randomUUID()
+            + "\",\"challenge_id\":\""
+            + UUID.randomUUID()
+            + "\",\"course_cohort_id\":\""
+            + UUID.randomUUID()
+            + "\",\"learner_id\":\""
+            + learner
+            + "\",\"course_section_id\":\"no-uuid\""
+            + ",\"message\":\"¿Cómo empiezo?\",\"risk_level\":\"low\"}";
+
+    mvc.perform(gateway(TRUSTED, "MS,llm.tutor.interact").content(invalidSectionBody))
+        .andExpect(status().isBadRequest())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+
+    verify(service, never()).respond(any(), any(), any());
+  }
+
   private static MockHttpServletRequestBuilder gateway(String serviceId, String scopes) {
     return post(PATH)
         .header("X-Principal-Type", "service")
@@ -241,6 +318,20 @@ class TutorInteractionHttpTest {
         + UUID.randomUUID()
         + "\",\"learner_id\":\""
         + learnerId
+        + "\",\"message\":\"¿Cómo empiezo?\",\"risk_level\":\"low\"}";
+  }
+
+  private static String interactionWithSection(UUID learnerId, UUID sectionId) {
+    return "{\"attempt_id\":\""
+        + UUID.randomUUID()
+        + "\",\"challenge_id\":\""
+        + UUID.randomUUID()
+        + "\",\"course_cohort_id\":\""
+        + UUID.randomUUID()
+        + "\",\"learner_id\":\""
+        + learnerId
+        + "\",\"course_section_id\":\""
+        + sectionId
         + "\",\"message\":\"¿Cómo empiezo?\",\"risk_level\":\"low\"}";
   }
 }

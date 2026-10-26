@@ -16,7 +16,7 @@ byte. Las v8 y la v13 se aceptaron el 2026-09-28 y sus adjuntos salen de la rama
 | `llm-service-http-contract` | v8 | [`../llm-service.openapi.yaml`](../llm-service.openapi.yaml) · 73.339 bytes · `sha256 bcc519d6f338dba58a94ea12fd89df8c9fe78e4ed3e72c9795fae477e1ac2e77` | [`llm-service-http-contract.md`](../../../.skill-hub/llm-service-http-contract.md) |
 | `llm-service-kafka-contract` | v13 | [`../llm-service.asyncapi.yaml`](../llm-service.asyncapi.yaml) (v5.0.1) · 17.983 bytes · `sha256 486c07a3587d8ed5b448d8c29ae7bee18d401adc94d923989c6bd806d6ec7746` | [`llm-service-kafka-contract.md`](../../../.skill-hub/llm-service-kafka-contract.md) |
 | `building-the-practice-service-tutor-client-and-score-consumer` | v8 | [`../equipos/llm-service-contrato-para-desafios-practicos.md`](../equipos/llm-service-contrato-para-desafios-practicos.md) (guía v4) · 58.332 bytes · `sha256 b95df4ded2aa80d49eb9eebf4c22814abb044ac83c055b3d2f5f8e3635976090` | [`building-the-practice-service-tutor-client-and-score-consumer.md`](../../../.skill-hub/building-the-practice-service-tutor-client-and-score-consumer.md) |
-| `chat-service-moderation-contract` | v2 | [`../equipos/tema-11-chat.md`](../equipos/tema-11-chat.md) · 14.657 bytes · `sha256 064a08f5a7ae83cc05caaf75282f697426cf783659d6db5b62306d59f410ffda` | [`chat-service-moderation-contract.md`](../../../.skill-hub/chat-service-moderation-contract.md) |
+| `chat-service-moderation-contract` | v2 publicada; v3 solo en el repo | Publicada (v2): [`../equipos/tema-11-chat.md`](../equipos/tema-11-chat.md) · 14.657 bytes · `sha256 064a08f5a7ae83cc05caaf75282f697426cf783659d6db5b62306d59f410ffda`. El espejo ya está en v3 (sobre [`../CONTRATO-MODERACION-LLM-CHAT.md`](../CONTRATO-MODERACION-LLM-CHAT.md)); falta el `propose_revision` en el hub, y el tamaño y el hash se completan cuando un admin la acepte | [`chat-service-moderation-contract.md`](../../../.skill-hub/chat-service-moderation-contract.md) |
 | `practice-deferred-evaluation-resilience-contract` | v4 | **Reemplazada** por `llm-service-kafka-contract`: la v4 es solo un aviso para que nadie la siga. Falta que un admin la dé de baja | — (sin copia local) |
 
 La plataforma Kafka la define el grupo de Notificaciones en `contratos-kafka` (v3), que no es nuestra; su copia
@@ -32,6 +32,21 @@ Cualquier cambio en uno de los archivos adjuntos deja al hub desactualizado. Par
 3. Cuando un admin acepta la revisión, `get_skill` otra vez: el `size_bytes` y el `sha256` del adjunto tienen que
    coincidir con el archivo del repo. El hub no muestra el hash mientras la revisión está pendiente.
 4. Guardar el campo `file` en el espejo `.skill-hub/` y actualizar la tabla de arriba.
+
+## Paquetes completos por grupo — revisiones pendientes (2026-10-11)
+
+Los adjuntos por contraparte que estaban publicados eran extractos OpenAPI y no incluían todo el
+contexto de integración. Se enviaron revisiones con ZIPs específicos por grupo; cada ZIP incluye
+el informe fuente de verdad, la guía narrativa, los schemas completos OpenAPI y AsyncAPI y las
+reglas comunes de API Gateway y Kafka. Las propuestas no están publicadas hasta que un
+administrador las acepte.
+
+| Entrada | Publicado → propuesto | Archivo adjunto | SHA-256 |
+|---|---:|---|---|
+| `llm-service-http-contract` | v9 → v10 | `llm-service-all-groups-complete.zip` | `c196dd5cbf767cea38ea989cbeb428474d1619002068449074764f57ce22281b` |
+| `llm-service-courses-service-http-contract` | v5 → v6 | `llm-service-tema-02-cursos-complete.zip` | `3633f5b1229cc6f730b76ab439297bdd00327cdb385fc57fc99007d87a34ab19` |
+| `llm-service-practice-service-http-contract` | v2 → v3 | `llm-service-tema-05-practicos-complete.zip` | `c73e3435e8963763a9c3b1f5c93f168d213eceaa29369d2afc2e0f02f5c6906c` |
+| `llm-service-backoffice-service-http-contract` | v5 → v6 | `llm-service-tema-12-backoffice-complete.zip` | `72a123e0c993f61df38edcd3ec656c73719fa06ac53395eda35935ea1e0a7e7f` |
 
 ## Pendiente
 

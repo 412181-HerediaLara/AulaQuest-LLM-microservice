@@ -1,0 +1,171 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.CredentialSummaryResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+/** Proveedores LLM del Backoffice (ADR-027): editar, probar y rotar la key,
+ * modelos por proveedor y estado del Vault. Solo ADMIN, por el Gateway. */
+@RestController
+@RequestMapping("${app.api.private-path}/admin")
+public class ProviderCredentialAdminController {
+  /** Reglas de mantenimiento de proveedores. */
+  private final ProviderCredentialAdminService service;
+
+  /** Exige un usuario ADMIN (o el servicio delegante). */
+  private final GoldenSetAuthorization authorization;
+
+  /** @param serviceParam mantenimiento de proveedores
+   * @param authorizationParam autorización ADMIN */
+  public ProviderCredentialAdminController(
+      ProviderCredentialAdminService serviceParam, GoldenSetAuthorization authorizationParam) {
+    this.service = serviceParam;
+    this.authorization = authorizationParam;
+  }
+
+  /** Editar nombre o configuración (por ejemplo la URL) sin tocar la key.
+   * @param id proveedor
+   * @param request nombre y/o configuración nuevos
+   * @return la tarjeta actualizada */
+  @PatchMapping("/provider-credentials/{id}")
+  public CredentialSummaryResponse update(@PathVariable UUID id, @RequestBody UpdateCredential request) {
+    var actor = authorization.requireModelAdmin();
+    return card(service.update(null, id,
+        new ProviderCredentialAdminService.CredentialEdit(request.displayName(), request.configuration()),
+        actor.delegatedUserId()));
+  }
+
+  /** "Probar y rotar": si el proveedor rechaza la key nueva, sigue la actual.
+   * @param id proveedor
+   * @param request secretos nuevos
+   * @return la tarjeta con la máscara y la fecha de rotación nuevas */
+  @PutMapping("/provider-credentials/{id}/secret")
+  public CredentialSummaryResponse rotate(@PathVariable UUID id, @Valid @RequestBody RotateSecret request) {
+    var actor = authorization.requireModelAdmin();
+    return card(service.rotate(null, id, request.secrets(), actor.delegatedUserId()));
+  }
+
+  /** "Probar conexión" del alta, antes de guardar: no guarda nada.
+   * @param request protocolo, configuración y secretos a probar
+   * @return latencia y modelos que ofrece el proveedor */
+  @PostMapping("/provider-credentials/connection-test")
+  public ConnectionTestResponse testNew(@Valid @RequestBody ConnectionTestRequest request) {
+    authorization.requireModelAdmin();
+    return response(service.testConnection(
+        request.providerKey(),
+        request.configuration() == null ? Map.of() : request.configuration(),
+        request.secrets() == null ? Map.of() : request.secrets()));
+  }
+
+  /** "Probar conexión" de un proveedor ya cargado, con su key del Vault.
+   * @param id proveedor
+   * @return latencia y modelos que ofrece el proveedor */
+  @PostMapping("/provider-credentials/{id}/connection-test")
+  public ConnectionTestResponse testExisting(@PathVariable UUID id) {
+    authorization.requireModelAdmin();
+    return response(service.testConnection(null, id));
+  }
+
+  /** Registra un modelo del proveedor para asignarlo; hasta 3 por proveedor.
+   * @param id proveedor
+   * @param request modelo y tipo
+   * @return el modelo registrado */
+  @PostMapping("/provider-credentials/{id}/models")
+  public CredentialSummaryResponse.Model registerModel(
+      @PathVariable UUID id, @Valid @RequestBody RegisterModel request) {
+    authorization.requireModelAdmin();
+    var saved = service.registerModel(null, id, request.modelId(), request.kind());
+    return new CredentialSummaryResponse.Model(saved.id(), saved.modelId(), saved.kind());
+  }
+
+  /** Quita un modelo registrado que ninguna función usa (409 si alguna lo usa).
+   * @param id modelo registrado */
+  @DeleteMapping("/model-deployments/{id}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void removeModel(@PathVariable UUID id) {
+    authorization.requireModelAdmin();
+    service.removeModel(null, id);
+  }
+
+  /** Línea de estado: dónde se guardan las keys y si el Vault responde.
+   * @return almacén y disponibilidad */
+  @GetMapping("/secret-store/status")
+  public SecretStoreStatusResponse status() {
+    authorization.requireModelAdmin();
+    var status = service.status();
+    return new SecretStoreStatusResponse(status.store(), status.reachable());
+  }
+
+  private CredentialSummaryResponse card(ProviderCredentialAdminService.CredentialView view) {
+    return new CredentialSummaryResponse(
+        view.id(), view.providerKey(), view.displayName(), view.configuration(), view.mask(), view.state(),
+        view.createdAt(), view.rotatedAt(),
+        service.models(view.id()).stream()
+            .map(m -> new CredentialSummaryResponse.Model(m.id(), m.modelId(), m.kind())).toList(),
+        service.usages(view.id()).stream()
+            .map(u -> new CredentialSummaryResponse.Usage(
+                u.function(), u.role(), u.deploymentId(), u.modelId(), u.courseCohortId()))
+            .toList(),
+        null);
+  }
+
+  private static ConnectionTestResponse response(ProviderCredentialAdminService.ConnectionResult result) {
+    return new ConnectionTestResponse(result.latencyMs(), result.models().stream()
+        .map(m -> new DiscoveredModel(m.modelId(), m.displayName(), m.kind(), m.recommendedFor())).toList());
+  }
+
+  /** @param displayName nombre nuevo, o nulo para conservarlo
+   * @param configuration configuración nueva, o nula para conservarla */
+  public record UpdateCredential(
+      @JsonProperty("display_name") String displayName, Map<String, String> configuration) { }
+
+  /** @param secrets secretos nuevos (solo escritura) */
+  public record RotateSecret(@NotNull Map<String, String> secrets) { }
+
+  /** @param providerKey protocolo instalado
+   * @param configuration configuración pública
+   * @param secrets secretos a probar; no se guardan */
+  public record ConnectionTestRequest(
+      @NotBlank @JsonProperty("provider_key") String providerKey, Map<String, String> configuration,
+      Map<String, String> secrets) { }
+
+  /** @param modelId modelo del proveedor
+   * @param kind chat, embedding o moderation; nulo lo infiere del nombre */
+  public record RegisterModel(@NotBlank @JsonProperty("model_id") String modelId, String kind) { }
+
+  /** @param latencyMs cuánto tardó el proveedor
+   * @param models modelos que ofrece */
+  public record ConnectionTestResponse(@JsonProperty("latency_ms") long latencyMs, List<DiscoveredModel> models) { }
+
+  /** @param modelId modelo del proveedor
+   * @param displayName nombre visible
+   * @param kind {@code chat}, {@code embedding} o {@code moderation}
+   * @param recommendedFor funciones para las que es el recomendado; se omite
+   *     si ninguna */
+  public record DiscoveredModel(
+      @JsonProperty("model_id") String modelId, @JsonProperty("display_name") String displayName, String kind,
+      @JsonProperty("recommended_for") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> recommendedFor) { }
+
+  /** @param store {@code VAULT} o {@code LOCAL}
+   * @param reachable si responde */
+  public record SecretStoreStatusResponse(String store, boolean reachable) { }
+}

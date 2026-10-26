@@ -1,6 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionActivationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialVersionState;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
@@ -18,7 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 /** Coordina el ciclo de vida de las versiones (HU #4008): activación atómica
  * y retiro, purgando la caché de la cohorte (Tarea #4664) y auditando cada
  * transición en la misma transacción (#3986). El switch y sus validaciones
- * viven en {@link RagDocumentRepository#activate}.
+ * viven en {@link RagVersionActivationPort#activate}.
  *
  * <p>La purga por cohorte es refuerzo: la garantía la da el docKey. */
 @Service
@@ -31,31 +31,48 @@ public class RagVersionActivationService {
   private static final Logger LOG = LoggerFactory.getLogger(RagVersionActivationService.class);
 
   /** Repositorio de documentos RAG, dueño del switch atómico. */
-  private final RagDocumentRepository documents;
+  private final RagVersionActivationPort documents;
   /** Caché de respuestas a invalidar tras cada cambio de versión. */
   private final RagQueryGuardrail guardrail;
   /** Auditoría de transiciones de versión (#3986), o {@code null} sin ella. */
   private final RagVersionAuditPort audit;
 
+  /** Métricas de detalle del material; o {@code null}. */
+  private final RagMetrics metrics;
+
   /** @param documentsParam repositorio de documentos RAG
    * @param guardrailParam guardarraíl con la caché de respuestas por cohorte
-   * @param auditParam auditoría de transiciones de versión */
+   * @param auditParam auditoría de transiciones de versión
+   * @param metricsParam métricas de detalle del material */
   @Autowired
   public RagVersionActivationService(
-      RagDocumentRepository documentsParam,
+      RagVersionActivationPort documentsParam,
       RagQueryGuardrail guardrailParam,
-      RagVersionAuditPort auditParam) {
+      RagVersionAuditPort auditParam,
+      RagMetrics metricsParam) {
     this.documents = documentsParam;
     this.guardrail = guardrailParam;
     this.audit = auditParam;
+    this.metrics = metricsParam;
   }
 
   /** Sin auditoría (pruebas que no la ejercitan).
    * @param documentsParam repositorio de documentos RAG
    * @param guardrailParam guardarraíl con la caché de respuestas por cohorte */
   public RagVersionActivationService(
-      RagDocumentRepository documentsParam, RagQueryGuardrail guardrailParam) {
-    this(documentsParam, guardrailParam, null);
+      RagVersionActivationPort documentsParam, RagQueryGuardrail guardrailParam) {
+    this(documentsParam, guardrailParam, null, null);
+  }
+
+  /** Con auditoría pero sin métricas (pruebas que no ejercitan gauges).
+   * @param documentsParam repositorio de documentos RAG
+   * @param guardrailParam guardarraíl con la caché de respuestas por cohorte
+   * @param auditParam auditoría de transiciones de versión */
+  public RagVersionActivationService(
+      RagVersionActivationPort documentsParam,
+      RagQueryGuardrail guardrailParam,
+      RagVersionAuditPort auditParam) {
+    this(documentsParam, guardrailParam, auditParam, null);
   }
 
   /** Activa una versión como el sistema.
@@ -97,14 +114,15 @@ public class RagVersionActivationService {
       for (RagDocument previous : replaced) {
         record(previous, MaterialVersionState.ACTIVE, MaterialVersionState.READY, actor,
             "Reemplazada por la versión " + activated.version());
+        forgetMetrics(previous);
       }
       record(activated, MaterialVersionState.READY, MaterialVersionState.ACTIVE, actor,
           ACTIVATED_BY_TEACHER);
     }
     // CA1: refuerzo. La garantía de no servir la versión anterior la da el
-    // docKey del chat (cohorte + fuentes autorizadas); esta purga ocurre dentro
-    // del @Transactional, antes del commit, así que por sí sola no la asegura.
-    guardrail.invalidateCohort(courseCohortId);
+    // docKey del chat (cohorte + fuentes autorizadas); esta purga corre después
+    // del commit (afterCommit) y por sí sola no la asegura.
+    RagCommittedObservation.record(() -> guardrail.invalidateCohort(courseCohortId));
 
     LOG.info("Shadow Indexing activado [documento={}, cohorte={}]", documentId, courseCohortId);
     return activated;
@@ -130,7 +148,7 @@ public class RagVersionActivationService {
       UUID documentId, UUID courseCohortId, RagVersionAuditPort.Actor actor, String reason) {
     RagDocument retired = retireOne(documentId, courseCohortId, actor, reason);
     // Mismo refuerzo que en activate: la garantía la da el docKey del chat.
-    guardrail.invalidateCohort(courseCohortId);
+    RagCommittedObservation.record(() -> guardrail.invalidateCohort(courseCohortId));
     return retired;
   }
 
@@ -148,7 +166,7 @@ public class RagVersionActivationService {
       retireOne(version.id(), courseCohortId, actor, reason);
     }
     if (!versions.isEmpty()) {
-      guardrail.invalidateCohort(courseCohortId);
+      RagCommittedObservation.record(() -> guardrail.invalidateCohort(courseCohortId));
     }
     return versions.size();
   }
@@ -167,6 +185,7 @@ public class RagVersionActivationService {
     // antes de V73 no son distinguibles por la migración, así que ese caso
     // histórico sigue siendo reactivable (limitación conocida).
     documents.retire(documentId);
+    forgetMetrics(document);
     if (!alreadyRetired) {
       record(document, MaterialVersionState.ofIndexed(document.active(), false),
           MaterialVersionState.RETIRED, actor, reason);
@@ -220,5 +239,20 @@ public class RagVersionActivationService {
             to,
             actor,
             reason));
+  }
+
+  /** Retira el detalle de métricas de una versión retirada o reemplazada, para no
+   * dejar gauges huérfanos de material inexistente (auditoría EP-09, T09).
+   * @param document versión que deja de estar activa */
+  private void forgetMetrics(RagDocument document) {
+    if (metrics == null
+        || document == null
+        || document.contentId() == null
+        || document.contentId().isBlank()
+        || document.version() < 1) {
+      return;
+    }
+    metrics.forgetMaterialVersion(
+        new RagMaterialMetricContext(document.contentId(), document.version()));
   }
 }

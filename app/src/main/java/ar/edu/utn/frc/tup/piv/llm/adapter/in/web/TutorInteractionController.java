@@ -2,9 +2,14 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.tutor.TutorInteractionResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.TutorGatewayAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorInteractionService;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -21,7 +26,11 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("${app.api.private-path}/tutor")
 public class TutorInteractionController {
   /** Valores válidos de {@code riskLevel} en la petición. */
-  private static final Set<String> RISK_LEVELS = Set.of("high", "medium", "low");
+  private static final List<String> RISK_LEVEL_NAMES = List.of("high", "medium", "low");
+  /** Los mismos valores, para consultar pertenencia. */
+  private static final Set<String> RISK_LEVELS = Set.copyOf(RISK_LEVEL_NAMES);
+  /** Límite de longitud segura para procesar la cabecera Accept-Language. */
+  private static final int MAX_ACCEPT_LANGUAGE_LENGTH = 256;
 
   /** Resuelve la respuesta del tutor a una interacción del alumno. */
   private final TutorInteractionService service;
@@ -39,41 +48,84 @@ public class TutorInteractionController {
 
   /** @param body datos de la interacción.
    * @param idempotencyKey clave de idempotencia para evitar duplicados.
-   * @return la respuesta del tutor.
-   * @throws IllegalArgumentException si faltan campos o {@code riskLevel}
-   *     es inválido */
+   * @param acceptLanguage cabecera HTTP estándar de idioma del alumno/plataforma.
+   * @return la respuesta del tutor; si faltan campos o {@code riskLevel} es
+   *     inválido responde 422 con una falla codificada */
   @PostMapping("/interactions")
   public TutorInteractionResponse create(
       @RequestBody Request body,
-      @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
+      @RequestHeader("Idempotency-Key") UUID idempotencyKey,
+      @RequestHeader(value = "Accept-Language", required = false) String acceptLanguage) {
     var actor = authorization.requireLearner(body.learnerId());
     validate(body);
+    String language = normalizeLanguage(acceptLanguage);
     var request =
         new TutorInteractionService.Request(
             new TutorInteractionService.Request.Identity(
-                body.attemptId(), body.challengeId(), body.courseCohortId(), body.learnerId()),
-            new TutorInteractionService.Request.Content(body.message(), body.conversacionId()),
+                body.attemptId(),
+                body.challengeId(),
+                body.courseCohortId(),
+                body.learnerId(),
+                body.courseSectionId()),
+            new TutorInteractionService.Request.Content(
+                body.message(), body.conversacionId(), language),
             new TutorInteractionService.Request.Safety(body.riskLevel(), body.expectedSolution()));
     return TutorInteractionResponse.from(service.respond(request, idempotencyKey, actor));
   }
 
-  /** Valida los campos obligatorios y el valor de {@code riskLevel}.
-   * @param body interacción a validar.
-   * @throws IllegalArgumentException si faltan campos o {@code riskLevel}
-   *     es inválido */
+  /** Normaliza el idioma preferido de la cabecera HTTP Accept-Language.
+   * Descarta ponderaciones posteriores (q-values).
+   * @param acceptLanguage cabecera HTTP estándar
+   * @return código de idioma normalizado ("es" o "en") */
+  static String normalizeLanguage(String acceptLanguage) {
+    if (acceptLanguage == null || acceptLanguage.isBlank()) {
+      return "es";
+    }
+    String safeHeader =
+        acceptLanguage.length() > MAX_ACCEPT_LANGUAGE_LENGTH
+            ? acceptLanguage.substring(0, MAX_ACCEPT_LANGUAGE_LENGTH)
+            : acceptLanguage;
+    String[] parts = safeHeader.split("[,;]");
+    if (parts.length == 0 || parts[0].isBlank()) {
+      return "es";
+    }
+    String first = parts[0].trim().toLowerCase(Locale.ROOT);
+    if ("en".equals(first) || first.startsWith("en-") || first.startsWith("en_")) {
+      return "en";
+    }
+    return "es";
+  }
+
+  /** Valida los campos obligatorios y el valor de {@code riskLevel}; si algo es
+   * inválido lanza una falla codificada que responde 422.
+   * @param body interacción a validar. */
   private void validate(Request body) {
-    if (body.attemptId() == null
-        || body.challengeId() == null
-        || body.courseCohortId() == null
-        || body.learnerId() == null) {
-      throw new IllegalArgumentException(
-          "attemptId, challengeId, courseCohortId y learnerId son obligatorios");
+    List<Map<String, Object>> missing = new ArrayList<>();
+    addIfMissing(missing, body.attemptId(), "attempt_id");
+    addIfMissing(missing, body.challengeId(), "challenge_id");
+    addIfMissing(missing, body.courseCohortId(), "course_cohort_id");
+    addIfMissing(missing, body.learnerId(), "learner_id");
+    if (!missing.isEmpty()) {
+      throw CatalogCodes.unprocessable(
+          "attemptId, challengeId, courseCohortId y learnerId son obligatorios", missing);
     }
     if (body.message() == null || body.message().isBlank()) {
-      throw new IllegalArgumentException("message es obligatorio");
+      throw CatalogCodes.unprocessable("message es obligatorio", "message",
+          CatalogCodes.VALIDATION_REQUIRED, Map.of());
     }
-    if (body.riskLevel() == null || !RISK_LEVELS.contains(body.riskLevel())) {
-      throw new IllegalArgumentException("riskLevel debe ser high, medium o low");
+    if (body.riskLevel() == null) {
+      throw CatalogCodes.unprocessable("riskLevel debe ser high, medium o low", "risk_level",
+          CatalogCodes.VALIDATION_REQUIRED, Map.of());
+    }
+    if (!RISK_LEVELS.contains(body.riskLevel())) {
+      throw CatalogCodes.unprocessable("riskLevel debe ser high, medium o low", "risk_level",
+          CatalogCodes.VALIDATION_INVALID_VALUE, Map.of("allowed", RISK_LEVEL_NAMES));
+    }
+  }
+
+  private static void addIfMissing(List<Map<String, Object>> missing, UUID value, String field) {
+    if (value == null) {
+      missing.add(CatalogCodes.fieldError(field, CatalogCodes.VALIDATION_REQUIRED, Map.of()));
     }
   }
 
@@ -90,12 +142,28 @@ public class TutorInteractionController {
      * @param attemptId intento al que pertenece
      * @param challengeId desafío sobre el que se interactúa
      * @param courseCohortId cohorte del curso
-     * @param learnerId alumno que interactúa */
+     * @param learnerId alumno que interactúa
+     * @param courseSectionId sección del curso donde está el desafío, o {@code null} */
     public record Identity(
         @JsonProperty("attempt_id") UUID attemptId,
         @JsonProperty("challenge_id") UUID challengeId,
         @JsonProperty("course_cohort_id") UUID courseCohortId,
-        @JsonProperty("learner_id") UUID learnerId) { }
+        @JsonProperty("learner_id") UUID learnerId,
+        @JsonProperty("course_section_id") UUID courseSectionId) {
+
+      /** Constructor de compatibilidad sin sección.
+       * @param attemptIdParam intento al que pertenece
+       * @param challengeIdParam desafío sobre el que se interactúa
+       * @param courseCohortIdParam cohorte del curso
+       * @param learnerIdParam alumno que interactúa */
+      public Identity(
+          UUID attemptIdParam,
+          UUID challengeIdParam,
+          UUID courseCohortIdParam,
+          UUID learnerIdParam) {
+        this(attemptIdParam, challengeIdParam, courseCohortIdParam, learnerIdParam, null);
+      }
+    }
 
     /** Mensaje y conversación asociada.
      * @param message mensaje del alumno
@@ -128,6 +196,11 @@ public class TutorInteractionController {
     /** @return identificador del alumno */
     public UUID learnerId() {
       return identity.learnerId();
+    }
+
+    /** @return identificador de sección del curso, o {@code null} */
+    public UUID courseSectionId() {
+      return identity.courseSectionId();
     }
 
     /** @return mensaje del alumno */

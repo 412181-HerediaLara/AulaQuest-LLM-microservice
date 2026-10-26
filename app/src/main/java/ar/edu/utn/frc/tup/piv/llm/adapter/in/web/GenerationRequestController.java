@@ -3,20 +3,29 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GeneratorGatewayAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.GenerationJobsEnabled;
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.GenerationRequestService;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.Difficulty;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DocumentRange;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationRequest;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationSpec;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionType;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import java.net.URI;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -45,9 +54,11 @@ public class GenerationRequestController {
   private final CourseAuthorization courses;
   /** Prefijo de las rutas privadas, para armar el {@code Location}. */
   private final String privatePath;
+  /** Guarda que verifica si el curso tiene IA habilitada. */
+  private final CourseAiGuard guard;
 
   /**
-   * Crea el controller.
+   * Crea el controller con guarda permisiva por defecto.
    *
    * @param serviceParam casos de uso del pedido de generación
    * @param authorizationParam resolución de identidad desde los headers
@@ -59,10 +70,31 @@ public class GenerationRequestController {
       GeneratorGatewayAuthorization authorizationParam,
       CourseAuthorization coursesParam,
       @Value("${app.api.private-path}") String privatePathParam) {
+    this(
+        serviceParam,
+        authorizationParam,
+        coursesParam,
+        privatePathParam,
+        new CourseAiGuard(id -> CourseAiMode.AI_ENABLED));
+  }
+
+  /** @param serviceParam casos de uso del pedido de generación
+   * @param authorizationParam resolución de identidad desde los headers
+   * @param coursesParam verificación de rol docente sobre el curso-cohorte
+   * @param privatePathParam prefijo de las rutas privadas
+   * @param guardParam guarda que verifica el modo de IA del curso */
+  @Autowired
+  public GenerationRequestController(
+      GenerationRequestService serviceParam,
+      GeneratorGatewayAuthorization authorizationParam,
+      CourseAuthorization coursesParam,
+      @Value("${app.api.private-path}") String privatePathParam,
+      CourseAiGuard guardParam) {
     this.service = serviceParam;
     this.authorization = authorizationParam;
     this.courses = coursesParam;
     this.privatePath = privatePathParam;
+    this.guard = guardParam;
   }
 
   /**
@@ -79,6 +111,7 @@ public class GenerationRequestController {
       @RequestBody Body body,
       @RequestHeader("Idempotency-Key") UUID key) {
     CallerIdentity actor = authorize(courseCohortId);
+    guard.requireAi(courseCohortId, AiCallDomain.GENERATOR);
     var accepted = service.request(courseCohortId, body.toCommand(), key, actor);
     Status status = Status.of(accepted.request());
     if (!accepted.created()) {
@@ -141,19 +174,26 @@ public class GenerationRequestController {
     }
   }
 
-  // Documento del pedido, con claves snake_case.
+  // Documento del pedido, con claves snake_case; el rango ausente no se envía.
+  @JsonInclude(JsonInclude.Include.NON_NULL)
   public record DocumentItem(
       @JsonProperty("document_id") UUID documentId,
       @JsonProperty("page_from") Integer pageFrom,
       @JsonProperty("page_to") Integer pageTo) {
 
-    // Un elemento nulo pasa como nulo para que lo rechace el validador.
+    static DocumentItem of(DocumentRange range) {
+      return new DocumentItem(range.documentId(), range.pageFrom(), range.pageTo());
+    }
+
+    // Un elemento nulo pasa sin id para que lo rechace el validador.
     static DocumentRange toRange(DocumentItem item) {
-      return item == null ? null : new DocumentRange(item.documentId, item.pageFrom, item.pageTo);
+      return item == null
+          ? new DocumentRange(null, null, null)
+          : new DocumentRange(item.documentId, item.pageFrom, item.pageTo);
     }
   }
 
-  // Estado del pedido en snake_case, sin indicaciones libres.
+  // Estado del pedido en snake_case; los parámetros permiten reintentarlo igual.
   public record Status(
       UUID id,
       GenerationKind kind,
@@ -164,7 +204,8 @@ public class GenerationRequestController {
       @JsonProperty("finished_at") Instant finishedAt,
       int attempts,
       @JsonProperty("failure_code") String failureCode,
-      @JsonProperty("failure_detail") String failureDetail) {
+      @JsonProperty("failure_detail") String failureDetail,
+      Parameters parameters) {
 
     static Status of(GenerationRequest request) {
       var state = request.state();
@@ -179,7 +220,36 @@ public class GenerationRequestController {
           state.finishedAt(),
           state.attempts(),
           failure == null ? null : failure.code(),
-          failure == null ? null : failure.detail());
+          failure == null ? null : failure.detail(),
+          Parameters.of(request.spec()));
+    }
+  }
+
+  // Parámetros para reintentar el pedido igual, en el formato del alta.
+  // Sin kind ni total_questions; lo opcional ausente no se envía.
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public record Parameters(
+      @JsonProperty("type_percent") Map<String, Integer> typePercent,
+      @JsonProperty("difficulty_percent") Map<String, Integer> difficultyPercent,
+      List<DocumentItem> documents,
+      @JsonProperty("focus_topic") String focusTopic,
+      String instructions) {
+
+    static Parameters of(GenerationSpec spec) {
+      return new Parameters(
+          snakeCaseKeys(spec.plan().typePercent()),
+          snakeCaseKeys(spec.plan().difficultyPercent()),
+          spec.scope().documents().stream().map(DocumentItem::of).toList(),
+          spec.scope().focusTopic(),
+          spec.instructions());
+    }
+
+    // Claves en minúscula y en el orden del enum, como las acepta el alta.
+    private static <E extends Enum<E>> Map<String, Integer> snakeCaseKeys(Map<E, Integer> percents) {
+      Map<String, Integer> result = new LinkedHashMap<>();
+      new TreeMap<>(percents)
+          .forEach((key, value) -> result.put(key.name().toLowerCase(Locale.ROOT), value));
+      return result;
     }
   }
 

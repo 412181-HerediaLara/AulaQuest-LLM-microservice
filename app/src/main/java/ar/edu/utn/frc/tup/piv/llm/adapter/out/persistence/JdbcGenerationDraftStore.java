@@ -7,7 +7,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.Difficulty;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ModelUsage;
-import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionAnswer;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionType;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewDraft;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewStatus;
@@ -15,16 +14,13 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewedQuestion;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.SourceFragment;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.OffsetDateTime;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.dao.EmptyResultDataAccessException;
@@ -61,16 +57,16 @@ public class JdbcGenerationDraftStore implements GenerationDraftStore {
   private static final String SELECT = "select ";
   /** Cláusula from para la tabla de borradores. */
   private static final String FROM_DRAFTS = " from llm.generation_drafts ";
-  /** Clave JSON para la respuesta correcta. */
-  private static final String CORRECT_ANSWER = "correct_answer";
   /** Referencia de tipo para deserializar listas de strings. */
   private static final TypeReference<List<String>> STRING_LIST =
       new TypeReference<>() { };
 
   /** Acceso JDBC. */
   private final JdbcTemplate jdbc;
-  /** Serializador JSON para respuestas y motivos. */
+  /** Serializador JSON de los motivos de falla. */
   private final ObjectMapper mapper;
+  /** Conversión de las respuestas de cada tipo a JSON y de vuelta. */
+  private final DraftAnswerJson answers;
 
   /**
    * Crea el adaptador JDBC del almacén de borradores.
@@ -81,6 +77,7 @@ public class JdbcGenerationDraftStore implements GenerationDraftStore {
   public JdbcGenerationDraftStore(JdbcTemplate jdbcParam, ObjectMapper mapperParam) {
     this.jdbc = jdbcParam;
     this.mapper = mapperParam;
+    this.answers = new DraftAnswerJson(mapperParam);
   }
 
   /** {@inheritDoc}. */
@@ -190,7 +187,7 @@ public class JdbcGenerationDraftStore implements GenerationDraftStore {
             where course_cohort_id = ? and draft_id = ? and id = ?
             """,
             question.statement(),
-            writeAnswer(question.answer()),
+            answers.write(question.answer()),
             question.reviewStatus().name(),
             question.edited(),
             question.regenerationsUsed(),
@@ -348,7 +345,7 @@ public class JdbcGenerationDraftStore implements GenerationDraftStore {
           q.type().name(),
           q.difficulty().name(),
           q.statement(),
-          writeAnswer(q.answer()),
+          answers.write(q.answer()),
           q.reviewStatus().name(),
           q.edited(),
           q.regenerationsUsed(),
@@ -426,7 +423,8 @@ public class JdbcGenerationDraftStore implements GenerationDraftStore {
   }
 
   private ReviewedQuestion mapQuestion(ResultSet rs) throws SQLException {
-    QuestionType type = QuestionType.valueOf(rs.getString("question_type"));
+    // Borradores viejos: QuestionType lee SINGLE_WORD y ESSAY.
+    QuestionType type = QuestionType.fromStored(rs.getString("question_type"));
     SourceFragment source =
         new SourceFragment(
             rs.getObject("source_fragment_id", UUID.class),
@@ -441,7 +439,7 @@ public class JdbcGenerationDraftStore implements GenerationDraftStore {
         type,
         Difficulty.valueOf(rs.getString("difficulty")),
         rs.getString("statement"),
-        readAnswer(type, rs.getString("answer_json")),
+        answers.read(type, rs.getString("answer_json")),
         ReviewStatus.valueOf(rs.getString("review_status")),
         rs.getBoolean("edited"),
         rs.getInt("regenerations_used"),
@@ -452,75 +450,6 @@ public class JdbcGenerationDraftStore implements GenerationDraftStore {
   private static Instant instant(ResultSet rs, String column) throws SQLException {
     OffsetDateTime val = rs.getObject(column, OffsetDateTime.class);
     return val == null ? null : val.toInstant();
-  }
-
-  private String writeAnswer(QuestionAnswer answer) {
-    if (answer == null) {
-      return null;
-    }
-    try {
-      if (answer instanceof QuestionAnswer.Choice c) {
-        return mapper.writeValueAsString(
-            Map.of("options", c.options(), "correct_option_index", c.correctIndex()));
-      }
-      if (answer instanceof QuestionAnswer.TrueFalse tf) {
-        return mapper.writeValueAsString(Map.of(CORRECT_ANSWER, tf.correct()));
-      }
-      if (answer instanceof QuestionAnswer.SingleWord sw) {
-        return mapper.writeValueAsString(Map.of(CORRECT_ANSWER, sw.key()));
-      }
-      if (answer instanceof QuestionAnswer.Essay essay) {
-        return mapper.writeValueAsString(Map.of("expected_answer", essay.expectedAnswer()));
-      }
-      throw new IllegalArgumentException("Respuesta desconocida: " + answer.getClass());
-    } catch (JsonProcessingException e) {
-      throw new IllegalStateException("Error al serializar answer", e);
-    }
-  }
-
-  private QuestionAnswer readAnswer(QuestionType type, String json) {
-    if (json == null || json.isBlank()) {
-      return null;
-    }
-    try {
-      JsonNode node = mapper.readTree(json);
-      return switch (type) {
-        case MULTIPLE_CHOICE -> {
-          List<String> options = new ArrayList<>();
-          if (node.has("options")) {
-            node.get("options").forEach(opt -> options.add(opt.asText()));
-          }
-          int correctIndex =
-              node.has("correct_option_index")
-                  ? node.get("correct_option_index").asInt()
-                  : node.path("correctIndex").asInt(0);
-          yield new QuestionAnswer.Choice(options, correctIndex);
-        }
-        case TRUE_FALSE -> {
-          boolean val =
-              node.has(CORRECT_ANSWER)
-                  ? node.get(CORRECT_ANSWER).asBoolean()
-                  : node.path("correct").asBoolean();
-          yield new QuestionAnswer.TrueFalse(val);
-        }
-        case SINGLE_WORD -> {
-          String val =
-              node.has(CORRECT_ANSWER)
-                  ? node.get(CORRECT_ANSWER).asText()
-                  : node.path("key").asText("");
-          yield new QuestionAnswer.SingleWord(val);
-        }
-        case ESSAY -> {
-          String val =
-              node.has("expected_answer")
-                  ? node.get("expected_answer").asText()
-                  : node.path("expectedAnswer").asText("");
-          yield new QuestionAnswer.Essay(val);
-        }
-      };
-    } catch (JsonProcessingException e) {
-      throw new IllegalStateException("Error al leer respuesta JSON", e);
-    }
   }
 
   private String writeFailureReasons(List<String> reasons) {

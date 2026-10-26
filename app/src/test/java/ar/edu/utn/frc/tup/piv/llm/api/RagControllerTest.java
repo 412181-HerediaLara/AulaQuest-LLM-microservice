@@ -9,7 +9,9 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.RagController;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.DiagramDecodeRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.QualityReportResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagChatResponse;
@@ -19,6 +21,8 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagIngestionJobResponse
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.RagGatewayAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagChatService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagIngestionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagIngestionJobService;
@@ -38,6 +42,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentMatchers;
 import org.mockito.InOrder;
 import org.mockito.Mockito;
@@ -45,7 +51,6 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockMultipartFile;
-import org.springframework.web.server.ResponseStatusException;
 
 class RagControllerTest {
   private final CallerIdentity actor =
@@ -57,7 +62,7 @@ class RagControllerTest {
     RagGatewayAuthorization authorization = mock(RagGatewayAuthorization.class);
     CourseAuthorization courses = mock(CourseAuthorization.class);
     HttpHeaders headers = new HttpHeaders();
-    when(authorization.require()).thenReturn(actor);
+    when(authorization.requireMaterialManager()).thenReturn(actor);
     UUID courseCohortId = UUID.randomUUID();
     List<RagDocument> expected = List.of(sampleDocument());
     when(ingestion.list(courseCohortId)).thenReturn(expected);
@@ -72,8 +77,8 @@ class RagControllerTest {
     assertThat(result.get(0).fileName()).isEqualTo(expected.get(0).fileName());
     assertThat(result.get(0).pendingReindexChunks()).isZero();
     InOrder order = Mockito.inOrder(authorization, courses, ingestion);
-    order.verify(authorization).require();
-    order.verify(courses).requireTeacher(courseCohortId, actor);
+    order.verify(authorization).requireMaterialManager();
+    order.verify(courses).requireCourseTeacher(courseCohortId, actor);
     order.verify(ingestion).list(courseCohortId);
   }
 
@@ -83,7 +88,7 @@ class RagControllerTest {
     RagGatewayAuthorization authorization = mock(RagGatewayAuthorization.class);
     CourseAuthorization courses = mock(CourseAuthorization.class);
     HttpHeaders headers = new HttpHeaders();
-    when(authorization.require()).thenReturn(actor);
+    when(authorization.requireMaterialManager()).thenReturn(actor);
     UUID courseCohortId = UUID.randomUUID();
     MockMultipartFile file =
         new MockMultipartFile("file", "docker.pdf", "application/pdf", "contenido".getBytes());
@@ -104,8 +109,8 @@ class RagControllerTest {
     assertThat(response.getStatusCode().value()).isEqualTo(201);
     assertThat(response.getBody().fileName()).isEqualTo(expected.fileName());
     InOrder order = Mockito.inOrder(authorization, courses, ingestion);
-    order.verify(authorization).require();
-    order.verify(courses).requireTeacher(courseCohortId, actor);
+    order.verify(authorization).requireMaterialManager();
+    order.verify(courses).requireCourseMutation(courseCohortId, actor);
     order
         .verify(ingestion)
         .upload(
@@ -122,7 +127,7 @@ class RagControllerTest {
     RagGatewayAuthorization authorization = mock(RagGatewayAuthorization.class);
     CourseAuthorization courses = mock(CourseAuthorization.class);
     HttpHeaders headers = new HttpHeaders();
-    when(authorization.require()).thenReturn(actor);
+    when(authorization.requireMaterialManager()).thenReturn(actor);
     UUID courseCohortId = UUID.randomUUID();
     UUID idempotencyKey = UUID.randomUUID();
     RagDocument expected = sampleDocument();
@@ -135,8 +140,8 @@ class RagControllerTest {
 
     assertThat(response.getStatusCode().value()).isEqualTo(201);
     assertThat(response.getBody().fileName()).isEqualTo(expected.fileName());
-    verify(authorization).require();
-    verify(courses).requireTeacher(courseCohortId, actor);
+    verify(authorization).requireMaterialManager();
+    verify(courses).requireCourseMutation(courseCohortId, actor);
     verify(ingestion).uploadSample(courseCohortId, idempotencyKey, actor);
   }
 
@@ -146,7 +151,7 @@ class RagControllerTest {
     RagGatewayAuthorization authorization = mock(RagGatewayAuthorization.class);
     CourseAuthorization courses = mock(CourseAuthorization.class);
     HttpHeaders headers = new HttpHeaders();
-    when(authorization.require()).thenReturn(actor);
+    when(authorization.requireMaterialManager()).thenReturn(actor);
     UUID courseCohortId = UUID.randomUUID();
     MockMultipartFile file =
         new MockMultipartFile("file", "docker.pdf", "application/pdf", "contenido".getBytes());
@@ -176,7 +181,7 @@ class RagControllerTest {
     assertThat(body.pageCount()).isEqualTo(5);
     assertThat(body.chunkCount()).isEqualTo(3);
     assertThat(body.previewText()).isEqualTo("preview");
-    verify(courses).requireTeacher(courseCohortId, actor);
+    verify(courses).requireCourseMutation(courseCohortId, actor);
   }
 
   @Test
@@ -186,7 +191,7 @@ class RagControllerTest {
     var courses = mock(CourseAuthorization.class);
     var versionActivation = mock(RagVersionActivationService.class);
     var headers = new HttpHeaders();
-    when(authorization.require()).thenReturn(actor);
+    when(authorization.requireMaterialManager()).thenReturn(actor);
     RagDocument document = sampleDocument();
     when(ingestion.get(document.id())).thenReturn(Optional.of(document));
     RagController controller =
@@ -196,8 +201,8 @@ class RagControllerTest {
 
     assertThat(response.getStatusCode().value()).isEqualTo(204);
     var order = Mockito.inOrder(authorization, courses, versionActivation);
-    order.verify(authorization).require();
-    order.verify(courses).requireTeacher(document.courseCohortId(), actor);
+    order.verify(authorization).requireMaterialManager();
+    order.verify(courses).requireCourseMutation(document.courseCohortId(), actor);
     order.verify(versionActivation)
         .retire(eq(document.id()), eq(document.courseCohortId()), any(), any());
   }
@@ -209,15 +214,13 @@ class RagControllerTest {
     var courses = mock(CourseAuthorization.class);
     var versionActivation = mock(RagVersionActivationService.class);
     var headers = new HttpHeaders();
-    when(authorization.require()).thenReturn(actor);
+    when(authorization.requireMaterialManager()).thenReturn(actor);
     RagDocument document = sampleDocument();
     when(ingestion.get(document.id())).thenReturn(Optional.of(document));
     Mockito.doThrow(
-            new ResponseStatusException(
-                org.springframework.http.HttpStatus.FORBIDDEN,
-                "El actor no puede administrar este curso"))
+            LlmErrorCode.FORBIDDEN.exception("El actor no puede administrar este curso"))
         .when(courses)
-        .requireTeacher(document.courseCohortId(), actor);
+        .requireCourseMutation(document.courseCohortId(), actor);
     RagController controller =
         new RagController(ingestion, mock(RagChatService.class), authorization, courses, new RagController.MaterialManagement(mock(RagReindexService.class), mock(RagIngestionJobService.class), versionActivation));
 
@@ -234,7 +237,7 @@ class RagControllerTest {
     var courses = mock(CourseAuthorization.class);
     var versionActivation = mock(RagVersionActivationService.class);
     var headers = new HttpHeaders();
-    when(authorization.require()).thenReturn(actor);
+    when(authorization.requireMaterialManager()).thenReturn(actor);
     UUID id = UUID.randomUUID();
     when(ingestion.get(id)).thenReturn(Optional.empty());
     RagController controller =
@@ -244,7 +247,7 @@ class RagControllerTest {
         .isInstanceOf(RagDocumentNotFoundException.class)
         .hasMessageContaining(id.toString());
     verify(courses, never())
-        .requireTeacher(any(UUID.class), any(CallerIdentity.class));
+        .requireCourseMutation(any(UUID.class), any(CallerIdentity.class));
     verify(versionActivation, never()).retire(any(), any(), any(), any());
   }
 
@@ -255,13 +258,13 @@ class RagControllerTest {
     var courses = mock(CourseAuthorization.class);
     var versionActivation = mock(RagVersionActivationService.class);
     var headers = new HttpHeaders();
-    when(authorization.require()).thenReturn(actor);
+    when(authorization.requireMaterialManager()).thenReturn(actor);
     UUID id = UUID.randomUUID();
     when(ingestion.get(id)).thenReturn(Optional.of(document(id)));
     org.mockito.Mockito.doThrow(
-            new ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN))
+            LlmErrorCode.FORBIDDEN.exception("forbidden"))
         .when(courses)
-        .requireTeacher(any(UUID.class), any(CallerIdentity.class));
+        .requireCourseMutation(any(UUID.class), any(CallerIdentity.class));
     RagController controller =
         new RagController(ingestion, mock(RagChatService.class), authorization, courses, new RagController.MaterialManagement(mock(RagReindexService.class), mock(RagIngestionJobService.class), versionActivation));
 
@@ -277,7 +280,7 @@ class RagControllerTest {
     var ingestion = mock(RagIngestionService.class);
     var authorization = mock(RagGatewayAuthorization.class);
     var headers = new HttpHeaders();
-    when(authorization.require()).thenReturn(actor);
+    when(authorization.requireMaterialManager()).thenReturn(actor);
     UUID id = UUID.randomUUID();
     when(ingestion.get(id)).thenReturn(Optional.empty());
     RagController controller =
@@ -289,14 +292,14 @@ class RagControllerTest {
             new RagController.MaterialManagement(mock(RagReindexService.class), mock(RagIngestionJobService.class), mock(RagVersionActivationService.class)));
 
     assertThatThrownBy(() -> controller.chunks(id))
-        .isInstanceOf(ResponseStatusException.class);
+        .isInstanceOf(CodedException.class);
     assertThatThrownBy(() -> controller.images(id))
-        .isInstanceOf(ResponseStatusException.class);
+        .isInstanceOf(CodedException.class);
     assertThatThrownBy(() -> controller.decodeImage(id, 0))
-        .isInstanceOf(ResponseStatusException.class);
+        .isInstanceOf(CodedException.class);
     assertThatThrownBy(() -> controller.indexDiagram(
             id, DiagramDecodeRequest.from(DiagramDecodeResult.vacio(0))))
-        .isInstanceOf(ResponseStatusException.class);
+        .isInstanceOf(CodedException.class);
   }
 
   @Test
@@ -304,7 +307,7 @@ class RagControllerTest {
     var ingestion = mock(RagIngestionService.class);
     var authorization = mock(RagGatewayAuthorization.class);
     var headers = new HttpHeaders();
-    when(authorization.require()).thenReturn(actor);
+    when(authorization.requireMaterialManager()).thenReturn(actor);
     UUID id = UUID.randomUUID();
     when(ingestion.get(id)).thenReturn(Optional.of(document(id)));
     var expected =
@@ -337,7 +340,7 @@ class RagControllerTest {
     var ingestion = mock(RagIngestionService.class);
     var authorization = mock(RagGatewayAuthorization.class);
     var headers = new HttpHeaders();
-    when(authorization.require()).thenReturn(actor);
+    when(authorization.requireMaterialManager()).thenReturn(actor);
     UUID id = UUID.randomUUID();
     when(ingestion.get(id)).thenReturn(Optional.of(document(id)));
     byte[] bytes = "pdf".getBytes();
@@ -367,7 +370,7 @@ class RagControllerTest {
     var ingestion = mock(RagIngestionService.class);
     var authorization = mock(RagGatewayAuthorization.class);
     var headers = new HttpHeaders();
-    when(authorization.require()).thenReturn(actor);
+    when(authorization.requireMaterialManager()).thenReturn(actor);
     UUID id = UUID.randomUUID();
     when(ingestion.get(id)).thenReturn(Optional.of(document(id)));
     when(ingestion.getPdfBytes(id)).thenReturn(Optional.empty());
@@ -380,8 +383,13 @@ class RagControllerTest {
             new RagController.MaterialManagement(mock(RagReindexService.class), mock(RagIngestionJobService.class), mock(RagVersionActivationService.class)));
 
     assertThatThrownBy(() -> controller.images(id))
-        .isInstanceOf(ResponseStatusException.class)
-        .hasMessageContaining("404");
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            e -> {
+              assertThat(LlmErrorCode.statusOf(e)).isEqualTo(HttpStatus.NOT_FOUND);
+              assertThat(e.code()).isEqualTo("LLM_RAG_DOCUMENT_NOT_FOUND");
+              assertThat(e.params()).containsEntry("documentId", id.toString());
+            });
     verify(ingestion, never()).detectImages(any());
   }
 
@@ -390,7 +398,7 @@ class RagControllerTest {
     var ingestion = mock(RagIngestionService.class);
     var authorization = mock(RagGatewayAuthorization.class);
     var headers = new HttpHeaders();
-    when(authorization.require()).thenReturn(actor);
+    when(authorization.requireMaterialManager()).thenReturn(actor);
     UUID id = UUID.randomUUID();
     when(ingestion.get(id)).thenReturn(Optional.of(document(id)));
     byte[] bytes = "pdf".getBytes();
@@ -417,8 +425,9 @@ class RagControllerTest {
   void authorizesBeforeIndexingADiagram() {
     var ingestion = mock(RagIngestionService.class);
     var authorization = mock(RagGatewayAuthorization.class);
+    var courses = mock(CourseAuthorization.class);
     var headers = new HttpHeaders();
-    when(authorization.require()).thenReturn(actor);
+    when(authorization.requireMaterialManager()).thenReturn(actor);
     UUID id = UUID.randomUUID();
     when(ingestion.get(id)).thenReturn(Optional.of(document(id)));
     var result = DiagramDecodeResult.vacio(0);
@@ -427,13 +436,14 @@ class RagControllerTest {
             ingestion,
             mock(RagChatService.class),
             authorization,
-            mock(CourseAuthorization.class),
+            courses,
             new RagController.MaterialManagement(mock(RagReindexService.class), mock(RagIngestionJobService.class), mock(RagVersionActivationService.class)));
 
     var request = DiagramDecodeRequest.from(result);
     var response = controller.indexDiagram(id, request);
 
     assertThat(response.getStatusCode().value()).isEqualTo(201);
+    verify(courses).requireCourseMutation(any(UUID.class), ArgumentMatchers.eq(actor));
     verify(ingestion).indexDiagram(id, result);
   }
 
@@ -470,7 +480,7 @@ class RagControllerTest {
     assertThat(response).isEqualTo(RagChatResponse.from(expected));
     var order = Mockito.inOrder(authorization, courses, chat);
     order.verify(authorization).require();
-    order.verify(courses).requireTeacher(body.courseCohortId(), actor);
+    order.verify(courses).requireRagParticipant(body.courseCohortId(), body.learnerId(), actor);
     order
         .verify(chat)
         .responder(
@@ -480,11 +490,37 @@ class RagControllerTest {
   }
 
   @Test
+  void rejectsChatWithoutLearnerIdBeforeAuthorizing() {
+    var chat = mock(RagChatService.class);
+    var authorization = mock(RagGatewayAuthorization.class);
+    var courses = mock(CourseAuthorization.class);
+    var body =
+        new RagController.ChatRequest(
+            UUID.randomUUID(), null, List.of(UUID.randomUUID()), "¿qué es Docker?", null);
+    RagController controller =
+        new RagController(mock(RagIngestionService.class), chat, authorization, courses,
+            new RagController.MaterialManagement(mock(RagReindexService.class),
+                mock(RagIngestionJobService.class), mock(RagVersionActivationService.class)));
+
+    assertThatThrownBy(() -> controller.chat(body, UUID.randomUUID()))
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            ex -> {
+              assertThat(ex.code()).isEqualTo("VALIDATION_ERROR");
+              assertThat(ex.httpStatus()).isEqualTo(422);
+              assertThat(ex.errors()).singleElement()
+                  .satisfies(error -> assertThat(error.get("field")).isEqualTo("learner_id"));
+            });
+    verify(authorization, never()).require();
+    verify(chat, never()).responder(any(), any(), any());
+  }
+
+  @Test
   void getQualityReportReturns200WhenFound() {
     var ingestion = mock(RagIngestionService.class);
     var authorization = mock(RagGatewayAuthorization.class);
     var courses = mock(CourseAuthorization.class);
-    when(authorization.require()).thenReturn(actor);
+    when(authorization.requireMaterialManager()).thenReturn(actor);
     UUID id = UUID.randomUUID();
     RagDocument doc = document(id);
     when(ingestion.get(id)).thenReturn(Optional.of(doc));
@@ -503,7 +539,7 @@ class RagControllerTest {
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(response.getBody()).isEqualTo(QualityReportResponse.from(report));
-    verify(courses).requireTeacher(doc.courseCohortId(), actor);
+    verify(courses).requireCourseTeacher(doc.courseCohortId(), actor);
     verify(ingestion).getQualityReport(id);
   }
 
@@ -512,7 +548,7 @@ class RagControllerTest {
     var ingestion = mock(RagIngestionService.class);
     var authorization = mock(RagGatewayAuthorization.class);
     var courses = mock(CourseAuthorization.class);
-    when(authorization.require()).thenReturn(actor);
+    when(authorization.requireMaterialManager()).thenReturn(actor);
     UUID id = UUID.randomUUID();
     RagDocument doc = document(id);
     when(ingestion.get(id)).thenReturn(Optional.of(doc));
@@ -526,9 +562,12 @@ class RagControllerTest {
             new RagController.MaterialManagement(mock(RagReindexService.class), mock(RagIngestionJobService.class), mock(RagVersionActivationService.class)));
 
     assertThatThrownBy(() -> controller.getQualityReport(id))
-        .isInstanceOf(ResponseStatusException.class)
-        .extracting(e -> ((ResponseStatusException) e).getStatusCode())
+        .isInstanceOf(CodedException.class)
+        .extracting(e -> LlmErrorCode.statusOf((CodedException) e))
         .isEqualTo(HttpStatus.NOT_FOUND);
+    assertThatThrownBy(() -> controller.getQualityReport(id))
+        .isInstanceOfSatisfying(
+            CodedException.class, e -> assertThat(e.code()).isEqualTo("LLM_RAG_QUALITY_REPORT_NOT_FOUND"));
   }
 
   @Test
@@ -537,7 +576,7 @@ class RagControllerTest {
     var authorization = mock(RagGatewayAuthorization.class);
     var courses = mock(CourseAuthorization.class);
     var versionActivation = mock(RagVersionActivationService.class);
-    when(authorization.require()).thenReturn(actor);
+    when(authorization.requireMaterialManager()).thenReturn(actor);
     UUID id = UUID.randomUUID();
     RagDocument doc = document(id);
     RagDocument activatedDoc =
@@ -557,7 +596,7 @@ class RagControllerTest {
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(response.getBody()).isEqualTo(RagDocumentViewResponse.from(activatedDoc, 0));
-    verify(courses).requireTeacher(doc.courseCohortId(), actor);
+    verify(courses).requireCourseMutation(doc.courseCohortId(), actor);
     verify(versionActivation).activate(eq(id), eq(doc.courseCohortId()), any());
   }
 
@@ -565,7 +604,7 @@ class RagControllerTest {
   void activateDocumentThrows404WhenDocumentNotFound() {
     var ingestion = mock(RagIngestionService.class);
     var authorization = mock(RagGatewayAuthorization.class);
-    when(authorization.require()).thenReturn(actor);
+    when(authorization.requireMaterialManager()).thenReturn(actor);
     UUID id = UUID.randomUUID();
     when(ingestion.get(id)).thenReturn(Optional.empty());
     RagController controller =
@@ -577,8 +616,8 @@ class RagControllerTest {
             new RagController.MaterialManagement(mock(RagReindexService.class), mock(RagIngestionJobService.class), mock(RagVersionActivationService.class)));
 
     assertThatThrownBy(() -> controller.activateDocument(id))
-        .isInstanceOf(ResponseStatusException.class)
-        .extracting(e -> ((ResponseStatusException) e).getStatusCode())
+        .isInstanceOf(CodedException.class)
+        .extracting(e -> LlmErrorCode.statusOf((CodedException) e))
         .isEqualTo(HttpStatus.NOT_FOUND);
   }
 
@@ -587,7 +626,7 @@ class RagControllerTest {
     var authorization = mock(RagGatewayAuthorization.class);
     var courses = mock(CourseAuthorization.class);
     var jobs = mock(RagIngestionJobService.class);
-    when(authorization.require()).thenReturn(actor);
+    when(authorization.requireMaterialManager()).thenReturn(actor);
     UUID cohortId = UUID.randomUUID();
     UUID jobId = UUID.randomUUID();
     RagIngestionJob job =
@@ -618,7 +657,7 @@ class RagControllerTest {
     assertThat(result).hasSize(1);
     assertThat(result.get(0).id()).isEqualTo(jobId);
     assertThat(result.get(0).state()).isEqualTo("SUCCEEDED");
-    verify(courses).requireTeacher(cohortId, actor);
+    verify(courses).requireCourseTeacher(cohortId, actor);
   }
 
   @Test
@@ -626,7 +665,7 @@ class RagControllerTest {
     var authorization = mock(RagGatewayAuthorization.class);
     var courses = mock(CourseAuthorization.class);
     var jobs = mock(RagIngestionJobService.class);
-    when(authorization.require()).thenReturn(actor);
+    when(authorization.requireMaterialManager()).thenReturn(actor);
     UUID jobId = UUID.randomUUID();
     UUID cohortId = UUID.randomUUID();
     RagIngestionJob failedJob =
@@ -662,7 +701,52 @@ class RagControllerTest {
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(response.getBody().state()).isEqualTo("QUEUED");
-    verify(courses).requireTeacher(cohortId, actor);
+    verify(courses).requireCourseMutation(cohortId, actor);
+    verify(jobs).retryFailed(jobId);
+  }
+
+  @Test
+  void retryJobReturns200WhenDeadLetterWasCausedByWorkerInterruption() {
+    var authorization = mock(RagGatewayAuthorization.class);
+    var courses = mock(CourseAuthorization.class);
+    var jobs = mock(RagIngestionJobService.class);
+    when(authorization.requireMaterialManager()).thenReturn(actor);
+    UUID jobId = UUID.randomUUID();
+    UUID cohortId = UUID.randomUUID();
+    RagIngestionJob interrupted =
+        new RagIngestionJob(
+            new RagIngestionJob.Identity(jobId, cohortId),
+            new RagIngestionJob.Source(
+                "cnt-1",
+                SourceType.FILE,
+                "http://example.com/file.pdf",
+                null,
+                1,
+                null),
+            new RagIngestionJob.Progress(
+                RagJobState.DEAD_LETTER, 4, null, RagIngestionJobService.WORKER_INTERRUPTED));
+    RagIngestionJob retried =
+        new RagIngestionJob(
+            interrupted.identity(),
+            interrupted.source(),
+            new RagIngestionJob.Progress(RagJobState.QUEUED, 0, null, null));
+    when(jobs.findById(jobId)).thenReturn(Optional.of(interrupted), Optional.of(retried));
+    when(jobs.retryFailed(jobId)).thenReturn(true);
+    RagController controller =
+        new RagController(
+            mock(RagIngestionService.class),
+            mock(RagChatService.class),
+            authorization,
+            courses,
+            new RagController.MaterialManagement(
+                mock(RagReindexService.class),
+                jobs,
+                mock(RagVersionActivationService.class)));
+
+    ResponseEntity<RagIngestionJobResponse> response = controller.retryJob(jobId);
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+    assertThat(response.getBody().state()).isEqualTo("QUEUED");
     verify(jobs).retryFailed(jobId);
   }
 
@@ -670,7 +754,7 @@ class RagControllerTest {
   void retryJobThrows404WhenJobNotFound() {
     var authorization = mock(RagGatewayAuthorization.class);
     var jobs = mock(RagIngestionJobService.class);
-    when(authorization.require()).thenReturn(actor);
+    when(authorization.requireMaterialManager()).thenReturn(actor);
     UUID jobId = UUID.randomUUID();
     when(jobs.findById(jobId)).thenReturn(Optional.empty());
     RagController controller =
@@ -685,8 +769,8 @@ class RagControllerTest {
                 mock(RagVersionActivationService.class)));
 
     assertThatThrownBy(() -> controller.retryJob(jobId))
-        .isInstanceOf(ResponseStatusException.class)
-        .extracting(e -> ((ResponseStatusException) e).getStatusCode())
+        .isInstanceOf(CodedException.class)
+        .extracting(e -> LlmErrorCode.statusOf((CodedException) e))
         .isEqualTo(HttpStatus.NOT_FOUND);
   }
 
@@ -695,7 +779,7 @@ class RagControllerTest {
     var authorization = mock(RagGatewayAuthorization.class);
     var courses = mock(CourseAuthorization.class);
     var jobs = mock(RagIngestionJobService.class);
-    when(authorization.require()).thenReturn(actor);
+    when(authorization.requireMaterialManager()).thenReturn(actor);
     UUID jobId = UUID.randomUUID();
     UUID cohortId = UUID.randomUUID();
     RagIngestionJob job =
@@ -722,9 +806,16 @@ class RagControllerTest {
                 mock(RagVersionActivationService.class)));
 
     assertThatThrownBy(() -> controller.retryJob(jobId))
-        .isInstanceOf(ResponseStatusException.class)
-        .extracting(e -> ((ResponseStatusException) e).getStatusCode())
+        .isInstanceOf(CodedException.class)
+        .extracting(e -> LlmErrorCode.statusOf((CodedException) e))
         .isEqualTo(HttpStatus.CONFLICT);
+    assertThatThrownBy(() -> controller.retryJob(jobId))
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            e -> {
+              assertThat(e.code()).isEqualTo("LLM_RAG_INGESTION_JOB_NOT_RETRYABLE");
+              assertThat(e.params()).containsEntry("jobId", jobId.toString()).containsKey("state");
+            });
   }
 
   @Test
@@ -732,7 +823,7 @@ class RagControllerTest {
     var authorization = mock(RagGatewayAuthorization.class);
     var courses = mock(CourseAuthorization.class);
     var jobs = mock(RagIngestionJobService.class);
-    when(authorization.require()).thenReturn(actor);
+    when(authorization.requireMaterialManager()).thenReturn(actor);
     UUID jobId = UUID.randomUUID();
     UUID cohortId = UUID.randomUUID();
     RagIngestionJob failedJob =
@@ -760,9 +851,16 @@ class RagControllerTest {
                 mock(RagVersionActivationService.class)));
 
     assertThatThrownBy(() -> controller.retryJob(jobId))
-        .isInstanceOf(ResponseStatusException.class)
-        .extracting(e -> ((ResponseStatusException) e).getStatusCode())
+        .isInstanceOf(CodedException.class)
+        .extracting(e -> LlmErrorCode.statusOf((CodedException) e))
         .isEqualTo(HttpStatus.CONFLICT);
+    assertThatThrownBy(() -> controller.retryJob(jobId))
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            e -> {
+              assertThat(e.code()).isEqualTo("LLM_RAG_INGESTION_JOB_NOT_RETRYABLE");
+              assertThat(e.params()).containsEntry("jobId", jobId.toString()).containsKey("state");
+            });
   }
 
   @Test
@@ -771,7 +869,7 @@ class RagControllerTest {
     var authorization = mock(RagGatewayAuthorization.class);
     var courses = mock(CourseAuthorization.class);
     var jobs = mock(RagIngestionJobService.class);
-    when(authorization.require()).thenReturn(actor);
+    when(authorization.requireMaterialManager()).thenReturn(actor);
     UUID docId = UUID.randomUUID();
     RagDocument doc = document(docId);
     when(ingestion.get(docId)).thenReturn(Optional.of(doc));
@@ -785,9 +883,12 @@ class RagControllerTest {
     when(jobs.findById(jobId)).thenReturn(Optional.of(job));
     var versionActivation = mock(RagVersionActivationService.class);
     // El actor no administra la cohorte del recurso: debe verse como 404, no 403.
-    Mockito.doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN))
+    Mockito.doThrow(LlmErrorCode.FORBIDDEN.exception("forbidden"))
         .when(courses)
-        .requireTeacher(any(UUID.class), ArgumentMatchers.eq(actor));
+        .requireCourseTeacher(any(UUID.class), ArgumentMatchers.eq(actor));
+    Mockito.doThrow(LlmErrorCode.FORBIDDEN.exception("forbidden"))
+        .when(courses)
+        .requireCourseMutation(any(UUID.class), ArgumentMatchers.eq(actor));
     RagController controller =
         new RagController(
             ingestion, mock(RagChatService.class), authorization, courses,
@@ -799,8 +900,8 @@ class RagControllerTest {
     assertThatThrownBy(() -> controller.activateDocument(docId))
         .isInstanceOf(RagDocumentNotFoundException.class);
     assertThatThrownBy(() -> controller.retryJob(jobId))
-        .isInstanceOf(ResponseStatusException.class)
-        .extracting(e -> ((ResponseStatusException) e).getStatusCode())
+        .isInstanceOf(CodedException.class)
+        .extracting(e -> LlmErrorCode.statusOf((CodedException) e))
         .isEqualTo(HttpStatus.NOT_FOUND);
     verify(ingestion, never()).getQualityReport(any());
     verify(versionActivation, never()).activate(any(), any(), any());
@@ -819,5 +920,190 @@ class RagControllerTest {
         new RagDocument.Identity(UUID.randomUUID(), UUID.randomUUID(), OffsetDateTime.now()),
         new RagDocument.Metadata("docker.pdf", 1000, 5, 3, "preview"),
         new RagDocument.Lifecycle(true));
+  }
+
+  private RagController controllerWithRealCourseRole(String role, RagIngestionJobService jobs) {
+    RagGatewayAuthorization authorization = mock(RagGatewayAuthorization.class);
+    when(authorization.requireMaterialManager()).thenReturn(actor);
+    CourseMembershipPort memberships = mock(CourseMembershipPort.class);
+    when(memberships.membership(any(), eq(actor.delegatedUserId()), eq(actor)))
+        .thenReturn(new CourseMembershipPort.Membership(role, "ACTIVE", true, false));
+    return new RagController(
+        mock(RagIngestionService.class),
+        mock(RagChatService.class),
+        authorization,
+        new CourseAuthorization(memberships, true),
+        new RagController.MaterialManagement(
+            mock(RagReindexService.class), jobs, mock(RagVersionActivationService.class)));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"PROFESSOR", "GESTOR", "PROFESSOR_READ_ONLY", "TEACHER"})
+  void theRealCoursesTeacherRolesReadTheRagDashboard(String role) {
+    RagIngestionJobService jobs = mock(RagIngestionJobService.class);
+    RagController controller = controllerWithRealCourseRole(role, jobs);
+    UUID cohortId = UUID.randomUUID();
+
+    assertThat(controller.listDocuments(cohortId)).isEmpty();
+    assertThat(controller.listJobs(cohortId)).isEmpty();
+  }
+
+  @Test
+  void aTeacherWithHisOwnSessionManagesTheMaterialOfHisCohortOnly() throws Exception {
+    UUID teacher = UUID.randomUUID();
+    UUID ownCohort = UUID.randomUUID();
+    UUID otherCohort = UUID.randomUUID();
+    var token =
+        org.springframework.security.authentication.UsernamePasswordAuthenticationToken.authenticated(
+            teacher.toString(), null,
+            List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority(
+                "ROLE_PROFESSOR")));
+    token.setDetails(new ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails(
+        teacher.toString(), "req-1", "tp-1", java.util.Set.of("PROFESSOR")));
+    var context = org.springframework.security.core.context.SecurityContextHolder.getContext();
+    context.setAuthentication(token);
+    try {
+      CourseMembershipPort memberships = mock(CourseMembershipPort.class);
+      when(memberships.membership(eq(ownCohort), eq(teacher), any()))
+          .thenReturn(new CourseMembershipPort.Membership("PROFESSOR", "ACTIVE", true, true));
+      when(memberships.membership(eq(otherCohort), eq(teacher), any()))
+          .thenReturn(new CourseMembershipPort.Membership("STUDENT", "ACTIVE", true, false));
+      var ingestion = mock(RagIngestionService.class);
+      var uploaded = new RagDocument(
+          new RagDocument.Identity(UUID.randomUUID(), ownCohort, OffsetDateTime.now()),
+          new RagDocument.Metadata("apunte.pdf", 3, 1, 1, "preview"),
+          new RagDocument.Lifecycle(true));
+      when(ingestion.upload(eq(ownCohort), eq("apunte.pdf"), any(), any(), any()))
+          .thenReturn(uploaded);
+      var jobs = mock(RagIngestionJobService.class);
+      RagController controller =
+          new RagController(
+              ingestion,
+              mock(RagChatService.class),
+              new RagGatewayAuthorization("practice-service", "llm.rag.query"),
+              new CourseAuthorization(memberships, true),
+              new RagController.MaterialManagement(
+                  mock(RagReindexService.class), jobs, mock(RagVersionActivationService.class)));
+
+      assertThat(controller.listDocuments(ownCohort)).isEmpty();
+      assertThat(controller.listJobs(ownCohort)).isEmpty();
+      var created = controller.uploadDocument(
+          ownCohort, new MockMultipartFile("file", "apunte.pdf", "application/pdf", new byte[] {1, 2, 3}),
+          UUID.randomUUID());
+      assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+      // El actor que queda en la ingesta es el docente humano, no un servicio.
+      verify(ingestion).upload(
+          eq(ownCohort), eq("apunte.pdf"), any(), any(),
+          ArgumentMatchers.argThat(a -> a.user() && teacher.equals(a.delegatedUserId())));
+
+      assertThatThrownBy(() -> controller.listDocuments(otherCohort))
+          .isInstanceOfSatisfying(CodedException.class,
+              ex -> assertThat(LlmErrorCode.statusOf(ex)).isEqualTo(HttpStatus.FORBIDDEN));
+      verify(ingestion, never()).list(otherCohort);
+
+      // El chat no se abre al humano: sigue siendo M2M.
+      var chat = new RagController.ChatRequest(ownCohort, teacher, null, "¿qué es Docker?", null);
+      assertThatThrownBy(() -> controller.chat(chat, UUID.randomUUID()))
+          .isInstanceOfSatisfying(CodedException.class,
+              ex -> assertThat(LlmErrorCode.statusOf(ex)).isEqualTo(HttpStatus.UNAUTHORIZED));
+    } finally {
+      org.springframework.security.core.context.SecurityContextHolder.clearContext();
+    }
+  }
+
+  /** Corre el filtro real del Gateway con los headers dados y, dentro de su cadena,
+   * lista los documentos con las guardas reales (RagGatewayAuthorization + CourseAuthorization).
+   * @return el resultado, o la excepción que lanzó la guarda */
+  private static Object listThroughTheGatewayFilter(
+      ar.edu.utn.frc.tup.piv.llm.configuration.GatewayIdentityFilter filter,
+      org.springframework.mock.web.MockHttpServletRequest request,
+      RagController controller,
+      UUID cohort) throws Exception {
+    Object[] outcome = new Object[1];
+    try {
+      filter.doFilter(request, new org.springframework.mock.web.MockHttpServletResponse(),
+          (req, res) -> {
+            try {
+              outcome[0] = controller.listDocuments(cohort);
+            } catch (CodedException failure) {
+              outcome[0] = failure;
+            }
+          });
+    } finally {
+      org.springframework.security.core.context.SecurityContextHolder.clearContext();
+    }
+    return outcome[0];
+  }
+
+  @Test
+  void theRealGatewayFilterChainLetsTheCohortTeacherInAndKeepsServiceAndWorkbenchWorking()
+      throws Exception {
+    UUID teacher = UUID.randomUUID();
+    UUID workbenchUser = UUID.randomUUID();
+    UUID cohort = UUID.randomUUID();
+    UUID otherCohort = UUID.randomUUID();
+    CourseMembershipPort memberships = mock(CourseMembershipPort.class);
+    when(memberships.membership(any(), any(), any()))
+        .thenReturn(new CourseMembershipPort.Membership("STUDENT", "ACTIVE", true, false));
+    for (UUID member : List.of(teacher, workbenchUser)) {
+      when(memberships.membership(eq(cohort), eq(member), any()))
+          .thenReturn(new CourseMembershipPort.Membership("PROFESSOR", "ACTIVE", true, true));
+    }
+    RagController controller =
+        new RagController(
+            mock(RagIngestionService.class),
+            mock(RagChatService.class),
+            new RagGatewayAuthorization("practice-service", "llm.rag.query"),
+            new CourseAuthorization(memberships, true),
+            new RagController.MaterialManagement(
+                mock(RagReindexService.class), mock(RagIngestionJobService.class),
+                mock(RagVersionActivationService.class)));
+    var filter = new ar.edu.utn.frc.tup.piv.llm.configuration.GatewayIdentityFilter();
+
+    // Docente humano con su sesión: X-Principal-Type user, X-User-Id y X-User-Roles.
+    // Un request nuevo por llamada: OncePerRequestFilter no vuelve a autenticar uno ya filtrado.
+    java.util.function.Supplier<org.springframework.mock.web.MockHttpServletRequest> human = () -> {
+      var request = new org.springframework.mock.web.MockHttpServletRequest();
+      request.addHeader(IdentityHeaders.PRINCIPAL_TYPE, "user");
+      request.addHeader(IdentityHeaders.USER_ID, teacher.toString());
+      request.addHeader(IdentityHeaders.USER_ROLES, "PROFESSOR");
+      return request;
+    };
+    assertThat(listThroughTheGatewayFilter(filter, human.get(), controller, cohort))
+        .isEqualTo(List.of());
+    assertThat(listThroughTheGatewayFilter(filter, human.get(), controller, otherCohort))
+        .isInstanceOfSatisfying(CodedException.class,
+            ex -> assertThat(LlmErrorCode.statusOf(ex)).isEqualTo(HttpStatus.FORBIDDEN));
+
+    // Servicio confiable con scope y docente delegado: la regla M2M de siempre.
+    var service = new org.springframework.mock.web.MockHttpServletRequest();
+    service.addHeader(IdentityHeaders.PRINCIPAL_TYPE, "service");
+    service.addHeader(IdentityHeaders.SERVICE_ID, "practice-service");
+    service.addHeader(IdentityHeaders.SERVICE_SCOPES, "llm.rag.query");
+    service.addHeader(IdentityHeaders.DELEGATED_USER, teacher.toString());
+    assertThat(listThroughTheGatewayFilter(filter, service, controller, cohort)).isEqualTo(List.of());
+
+    // Workbench local sin headers: no trae roles y antes entraba por el bypass M2M.
+    org.springframework.test.util.ReflectionTestUtils.setField(filter, "workbench", true);
+    org.springframework.test.util.ReflectionTestUtils.setField(
+        filter, "workbenchUser", workbenchUser.toString());
+    var local = new org.springframework.mock.web.MockHttpServletRequest();
+    assertThat(listThroughTheGatewayFilter(filter, local, controller, cohort)).isEqualTo(List.of());
+  }
+
+  @Test
+  void aStudentOfTheCohortCannotReadTheRagDashboard() {
+    RagController controller =
+        controllerWithRealCourseRole("STUDENT", mock(RagIngestionJobService.class));
+    UUID cohortId = UUID.randomUUID();
+
+    assertThatThrownBy(() -> controller.listDocuments(cohortId))
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            ex -> assertThat(LlmErrorCode.statusOf(ex)).isEqualTo(HttpStatus.FORBIDDEN));
+    assertThatThrownBy(() -> controller.listJobs(cohortId))
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            ex -> assertThat(LlmErrorCode.statusOf(ex)).isEqualTo(HttpStatus.FORBIDDEN));
   }
 }

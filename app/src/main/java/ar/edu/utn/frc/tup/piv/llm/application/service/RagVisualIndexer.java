@@ -1,5 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDecodeResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
@@ -25,7 +28,10 @@ import org.slf4j.LoggerFactory;
 
 /** Construye los chunks visuales de un PDF (HU #3989): diagramas decodificados,
  * tablas con líneas y texto OCR de páginas escaneadas. Colaborador de
- * {@link RagIngestionService}, del que se extrajo para mantener la cohesión. */
+ * {@link RagIngestionService}, del que se extrajo para mantener la cohesión.
+ * Las tres etapas son locales y determinísticas (PDFBox y Tess4J): no invocan
+ * el AI Gateway, por eso siguen disponibles en una cohorte sin IA. El único
+ * modelo que participa de la ingesta es el embedding de los chunks. */
 final class RagVisualIndexer {
 
   /** Diagnóstico de detecciones fallidas. */
@@ -105,28 +111,32 @@ final class RagVisualIndexer {
       String fileName,
       byte[] bytes,
       List<DocumentChunk> chunks) {
-    Set<Integer> diagramPages = new HashSet<>();
-    try {
-      List<ImageDetection> images = diagramDetector.detectImages(bytes);
-      for (ImageDetection image : images) {
-        DiagramDecodeResult decoded = diagramDetector.decodeDiagram(bytes, image.imageIndex());
-        if (!isUnknown(decoded)) {
-          diagramPages.add(decoded.pageNumber());
-          chunks.add(
-              DocumentChunk.nuevo(
-                      courseCohortId,
-                      documentId,
-                      fileName,
-                      decoded.pageNumber(),
-                      chunks.size(),
-                      diagramChunkContent(fileName, decoded))
-                  .conClasificacion(PageType.DIAGRAM.name(), storeFigure(documentId, image)));
-        }
-      }
-    } catch (RuntimeException failure) {
-      LOG.warn("Detección de diagramas fallida; la ingesta continúa sin ellos", failure);
-    }
-    return diagramPages;
+    return AiCallScope.with(
+        new AiCallAttribution(AiCallDomain.RAG, courseCohortId, null),
+        () -> {
+          Set<Integer> diagramPages = new HashSet<>();
+          try {
+            List<ImageDetection> images = diagramDetector.detectImages(bytes);
+            for (ImageDetection image : images) {
+              DiagramDecodeResult decoded = diagramDetector.decodeDiagram(bytes, image.imageIndex());
+              if (!isUnknown(decoded)) {
+                diagramPages.add(decoded.pageNumber());
+                chunks.add(
+                    DocumentChunk.nuevo(
+                            courseCohortId,
+                            documentId,
+                            fileName,
+                            decoded.pageNumber(),
+                            chunks.size(),
+                            diagramChunkContent(fileName, decoded))
+                        .conClasificacion(PageType.DIAGRAM.name(), storeFigure(documentId, image)));
+              }
+            }
+          } catch (RuntimeException failure) {
+            LOG.warn("Detección de diagramas fallida; la ingesta continúa sin ellos", failure);
+          }
+          return diagramPages;
+        });
   }
 
   /** @param courseCohortId cohorte propietaria
@@ -140,25 +150,59 @@ final class RagVisualIndexer {
       String fileName,
       byte[] bytes,
       List<DocumentChunk> chunks) {
-    Source source = new Source(courseCohortId, documentId, fileName);
-    try {
-      for (ExtractedTable table : tableExtraction.extract(bytes)) {
-        addSplitChunks(
-            source, table.pageNumber(), table.markdown(), PageType.TABLE.name(), chunks);
-      }
-    } catch (RuntimeException failure) {
-      LOG.warn("Extracción de tablas fallida; la ingesta continúa sin ellas", failure);
-    }
+    AiCallScope.with(
+        new AiCallAttribution(AiCallDomain.RAG, courseCohortId, null),
+        () -> {
+          Source source = new Source(courseCohortId, documentId, fileName);
+          try {
+            for (ExtractedTable table : tableExtraction.extract(bytes)) {
+              addSplitChunks(
+                  source, table.pageNumber(), table.markdown(), PageType.TABLE.name(), chunks);
+            }
+          } catch (RuntimeException failure) {
+            LOG.warn("Extracción de tablas fallida; la ingesta continúa sin ellas", failure);
+          }
+          return null;
+        });
   }
 
   /** @param source cohorte, documento y nombre del material
    * @param bytes contenido del PDF
    * @param classified páginas clasificadas del documento
    * @param chunks lista a la que se agregan los textos OCR
-   * @return {@code true} si el presupuesto de OCR se agotó y quedaron
-   *     escaneadas sin reconocer */
+   * @return {@code true} si quedaron páginas escaneadas sin reconocer (por
+   *     presupuesto agotado o por OCR no disponible) */
   boolean appendOcrChunks(
       Source source, byte[] bytes, List<RagPage> classified, List<DocumentChunk> chunks) {
+    return AiCallScope.with(
+        new AiCallAttribution(AiCallDomain.RAG, source.courseCohortId(), null),
+        () -> appendOcrChunksInScope(source, bytes, classified, chunks));
+  }
+
+  /** @param source cohorte, documento y nombre del material
+   * @param bytes contenido del PDF
+   * @param classified páginas clasificadas del documento
+   * @param chunks lista a la que se agregan los textos OCR
+   * @return {@code true} si quedaron páginas escaneadas sin reconocer */
+  private boolean appendOcrChunksInScope(
+      Source source, byte[] bytes, List<RagPage> classified, List<DocumentChunk> chunks) {
+    // Sin páginas escaneadas el OCR no aporta nada: ni se invoca ni se reporta su
+    // indisponibilidad (un PDF 100 % texto nativo no debe contar).
+    boolean hasScannedPages =
+        classified.stream().anyMatch(page -> page.pageType() == PageType.SCANNED_TEXT);
+    if (!hasScannedPages) {
+      return false;
+    }
+    if (ocr.isEnabled() && !ocr.available()) {
+      // OCR habilitado pero sin tessdata: las escaneadas quedan sin texto. Se
+      // reporta una vez por documento y se marca el resultado incompleto, sin
+      // invocar el nativo.
+      metrics.recordOcrUnavailable(ocr.unavailableReason());
+      LOG.warn(
+          "OCR habilitado pero no disponible; se omiten las escaneadas [documentId={}]",
+          source.documentId());
+      return true;
+    }
     long start = System.nanoTime();
     boolean truncated = false;
     for (RagPage page : classified) {
@@ -169,7 +213,10 @@ final class RagVisualIndexer {
       // patológico (muchas escaneadas) dejaría al worker ocupado sin fin. Al
       // agotarse el presupuesto se deja de reconocer; las páginas restantes
       // quedan sin texto y la evaluación de calidad las considera.
-      if (budgetExhausted(System.nanoTime() - start)) {
+      // B2: además del corte entre páginas, la propia página se acota con el
+      // presupuesto restante para que una escaneada lenta no se pase del tope.
+      Optional<Duration> budget = remainingOcrBudget(start);
+      if (budget.isPresent() && budget.get().isZero()) {
         LOG.warn(
             "Presupuesto de OCR agotado; se omiten las escaneadas restantes [documentId={},"
                 + " page={}]",
@@ -178,10 +225,7 @@ final class RagVisualIndexer {
         truncated = true;
         break;
       }
-      // B2: además del corte entre páginas, la propia página se acota con el
-      // presupuesto restante para que una escaneada lenta no se pase del tope.
-      Duration budget = remainingOcrBudget(start);
-      Optional<String> recognized = ocr.recognize(bytes, page.pageNumber(), budget);
+      Optional<String> recognized = ocr.recognize(bytes, page.pageNumber(), budget.orElse(null));
       recognized.ifPresent(
           text ->
               addSplitChunks(
@@ -209,13 +253,15 @@ final class RagVisualIndexer {
   }
 
   /** @param startNanos instante de inicio del OCR del documento
-   * @return el presupuesto restante, o {@code null} si el OCR no tiene tope */
-  private Duration remainingOcrBudget(long startNanos) {
+   * @return el presupuesto restante: vacío si el OCR no tiene tope, {@code ZERO}
+   *     si ya se agotó, o el plazo que queda. {@code ZERO} no se pasa a
+   *     {@code OcrBudget}, que lo interpreta como "sin tope". */
+  Optional<Duration> remainingOcrBudget(long startNanos) {
     if (maxOcrNanos <= 0) {
-      return null;
+      return Optional.empty();
     }
     long remaining = maxOcrNanos - (System.nanoTime() - startNanos);
-    return remaining <= 0 ? Duration.ZERO : Duration.ofNanos(remaining);
+    return Optional.of(remaining <= 0 ? Duration.ZERO : Duration.ofNanos(remaining));
   }
 
   /** @param elapsedNanos tiempo transcurrido del OCR en el documento
@@ -308,6 +354,15 @@ final class RagVisualIndexer {
     }
   }
 
+  /** @param courseCohortId cohorte a la que se atribuye el embedding
+   * @param content texto del chunk a vectorizar
+   * @return el embedding, o {@code null} si la generación falló */
+  EmbeddingResult embedSafely(UUID courseCohortId, String content) {
+    return AiCallScope.with(
+        new AiCallAttribution(AiCallDomain.RAG, courseCohortId, null),
+        () -> embedSafely(content));
+  }
+
   /** @param fileName nombre del material
    * @param result diagrama decodificado
    * @return el contenido textual del chunk del diagrama */
@@ -326,6 +381,16 @@ final class RagVisualIndexer {
   private static boolean isUnknown(DiagramDecodeResult decoded) {
     return DiagramDecodeResult.TIPO_DESCONOCIDO.equalsIgnoreCase(
         decoded.classification().tipoDiagrama());
+  }
+
+  /** Delega la clasificación de un material de imagen como figura (v1.3.0).
+   * @param source cohorte, documento y nombre del material
+   * @param mediaType tipo declarado del material, o {@code null}
+   * @param bytes contenido de la imagen, o {@code null}
+   * @param chunks fragmentos ya creados, reemplazados in situ */
+  void classifyImageChunks(
+      Source source, String mediaType, byte[] bytes, List<DocumentChunk> chunks) {
+    RagImageFigureIndexer.classify(objectStorage, source.documentId(), mediaType, bytes, chunks);
   }
 
   /** Guarda la imagen de la figura y devuelve su referencia (HU #3989/3994).

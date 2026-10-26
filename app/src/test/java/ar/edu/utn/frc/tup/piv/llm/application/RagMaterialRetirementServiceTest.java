@@ -9,8 +9,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagDocumentRetirementPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagMaterialRetirementQueuePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialRetirementService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagVersionActivationService;
@@ -29,8 +29,8 @@ class RagMaterialRetirementServiceTest {
   private static final RagVersionAuditPort.Actor ACTOR =
       new RagVersionAuditPort.Actor(null, "req-archivo", null);
 
-  private final RagDocumentRepository documents = mock(RagDocumentRepository.class);
-  private final RagIngestionJobRepository jobs = mock(RagIngestionJobRepository.class);
+  private final RagDocumentRetirementPort documents = mock(RagDocumentRetirementPort.class);
+  private final RagMaterialRetirementQueuePort jobs = mock(RagMaterialRetirementQueuePort.class);
   private final RagVersionActivationService versions = mock(RagVersionActivationService.class);
   private final RagMaterialRetirementService service =
       new RagMaterialRetirementService(documents, jobs, versions);
@@ -40,6 +40,14 @@ class RagMaterialRetirementServiceTest {
         new RagDocument.Identity(id, COHORT, OffsetDateTime.now()),
         new RagDocument.Metadata("m.pdf", 10, 1, 2, "preview"),
         new RagDocument.Lifecycle(true));
+  }
+
+  @Test
+  void retirementEvidenceSurvivesMissingMaterial() {
+    service.retireMaterial(COHORT, "missing", 1, ACTOR, "Baja");
+    InOrder order = inOrder(jobs);
+    order.verify(jobs).recordRetirement(COHORT, "missing", 1);
+    order.verify(jobs).cancelOpenFor(COHORT, "missing");
   }
 
   @Test
@@ -82,10 +90,33 @@ class RagMaterialRetirementServiceTest {
   void retiringAMaterialReturnsHowManyVersionsItRetired() {
     UUID a = UUID.randomUUID();
     List<RagDocument> one = List.of(version(a));
-    when(documents.findNotRetiredByContent(COHORT, "cnt-1")).thenReturn(one);
+    when(documents.findRetireableByContent(COHORT, "cnt-1")).thenReturn(one);
     when(versions.retireAll(one, COHORT, ACTOR, "Baja")).thenReturn(1);
 
     assertThat(service.retireMaterial(COHORT, "cnt-1", ACTOR, "Baja")).isEqualTo(1);
+    verify(documents).removeLinksForContent(COHORT, "cnt-1");
     verify(versions).retireAll(one, COHORT, ACTOR, "Baja");
+  }
+
+  @Test
+  @DisplayName("Retirar un material toma el candado de contenido antes de decidir")
+  void retiringAMaterialLocksTheContentBeforeDeciding() {
+    when(documents.contentHashesForContent(COHORT, "cnt-1")).thenReturn(List.of("hash-a", "hash-b"));
+    when(documents.findRetireableByContent(COHORT, "cnt-1")).thenReturn(List.of());
+
+    service.retireMaterial(COHORT, "cnt-1", ACTOR, "Baja");
+
+    verify(documents).lockContentHash(COHORT, "hash-a");
+    verify(documents).lockContentHash(COHORT, "hash-b");
+  }
+
+  @Test
+  @DisplayName("Retirar el curso limpia los enlaces material→documento")
+  void retiringTheCourseRemovesItsLinks() {
+    when(documents.findNotRetiredByCourse(COHORT)).thenReturn(List.of());
+
+    service.retireCourse(COHORT, ACTOR, "Curso archivado");
+
+    verify(documents).removeLinksForCourse(COHORT);
   }
 }

@@ -72,7 +72,7 @@ class RagBenchmarkControllerTest {
 
   @Test
   void postRunReturnsTheKpisWithSnakeCaseWireNames() throws Exception {
-    when(service.execute(eq(COHORT), any())).thenReturn(run(true));
+    when(service.execute(eq(COHORT), any(), any(), any(), any())).thenReturn(run(true));
 
     mvc.perform(
             post(URL + "/runs")
@@ -95,7 +95,7 @@ class RagBenchmarkControllerTest {
 
   @Test
   void postRunMapsTheSnakeCasePolicyIntoTheSupportPolicy() throws Exception {
-    when(service.execute(eq(COHORT), any())).thenReturn(run(false));
+    when(service.execute(eq(COHORT), any(), any(), any(), any())).thenReturn(run(false));
 
     mvc.perform(
             post(URL + "/runs")
@@ -108,7 +108,7 @@ class RagBenchmarkControllerTest {
         .andExpect(jsonPath("$.summary").value(org.hamcrest.Matchers.containsString("No cumple")));
 
     ArgumentCaptor<SupportPolicy> captor = ArgumentCaptor.forClass(SupportPolicy.class);
-    verify(service).execute(eq(COHORT), captor.capture());
+    verify(service).execute(eq(COHORT), captor.capture(), any(), any(), any());
     SupportPolicy captured = captor.getValue();
     assertThat(captured.minScore()).isEqualTo(0.35);
     assertThat(captured.topK()).isEqualTo(4);
@@ -117,7 +117,7 @@ class RagBenchmarkControllerTest {
 
   @Test
   void postRunWithOnlyMinScoreUsesTheDefaultK() throws Exception {
-    when(service.execute(eq(COHORT), any())).thenReturn(run(true));
+    when(service.execute(eq(COHORT), any(), any(), any(), any())).thenReturn(run(true));
 
     mvc.perform(
             post(URL + "/runs")
@@ -126,7 +126,7 @@ class RagBenchmarkControllerTest {
         .andExpect(status().isOk());
 
     ArgumentCaptor<SupportPolicy> captor = ArgumentCaptor.forClass(SupportPolicy.class);
-    verify(service).execute(eq(COHORT), captor.capture());
+    verify(service).execute(eq(COHORT), captor.capture(), any(), any(), any());
     SupportPolicy captured = captor.getValue();
     assertThat(captured.minScore()).isEqualTo(0.5);
     assertThat(captured.topK()).isEqualTo(8);
@@ -135,7 +135,7 @@ class RagBenchmarkControllerTest {
 
   @Test
   void postRunWithoutAPolicyUsesTheCurrentOne() throws Exception {
-    when(service.execute(eq(COHORT), any())).thenReturn(run(true));
+    when(service.execute(eq(COHORT), any(), any(), any(), any())).thenReturn(run(true));
 
     mvc.perform(
             post(URL + "/runs")
@@ -143,7 +143,21 @@ class RagBenchmarkControllerTest {
                 .content("{\"course_cohort_id\":\"" + COHORT + "\"}"))
         .andExpect(status().isOk());
 
-    verify(service).execute(eq(COHORT), isNull());
+    verify(service).execute(eq(COHORT), isNull(), any(), any(), any());
+  }
+
+  @Test
+  void postRunForwardsTheIdempotencyKey() throws Exception {
+    when(service.execute(eq(COHORT), any(), any(), eq("run-42"), any())).thenReturn(run(true));
+
+    mvc.perform(
+            post(URL + "/runs")
+                .header("Idempotency-Key", "run-42")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"course_cohort_id\":\"" + COHORT + "\"}"))
+        .andExpect(status().isOk());
+
+    verify(service).execute(eq(COHORT), any(), any(), eq("run-42"), any());
   }
 
   @Test
@@ -152,12 +166,14 @@ class RagBenchmarkControllerTest {
             post(URL + "/runs")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"course_cohort_id\":\"" + COHORT + "\",\"min_score\":1.5}"))
-        .andExpect(status().isUnprocessableEntity());
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+        .andExpect(jsonPath("$.errors[0].field").value("min_score"));
   }
 
   @Test
   void postRunWhenEmbeddingsFailIsServiceUnavailable() throws Exception {
-    when(service.execute(eq(COHORT), any()))
+    when(service.execute(eq(COHORT), any(), any(), any(), any()))
         .thenThrow(
             new RagBenchmarkService.BenchmarkEmbeddingException(
                 "El servicio de embeddings no está disponible", new RuntimeException("boom")));
@@ -199,7 +215,7 @@ class RagBenchmarkControllerTest {
 
   @Test
   void postRunWithoutCasesIsAProblemWithItsOwnCode() throws Exception {
-    when(service.execute(eq(COHORT), any()))
+    when(service.execute(eq(COHORT), any(), any(), any(), any()))
         .thenThrow(new RagBenchmarkService.NoBenchmarkCasesException("sin casos"));
     mvc.perform(
             post(URL + "/runs")
@@ -211,7 +227,7 @@ class RagBenchmarkControllerTest {
 
   @Test
   void postRunWithoutActiveDocumentsIsAProblemWithItsOwnCode() throws Exception {
-    when(service.execute(eq(COHORT), any()))
+    when(service.execute(eq(COHORT), any(), any(), any(), any()))
         .thenThrow(new RagBenchmarkService.NoActiveDocumentsException("sin documentos"));
     mvc.perform(
             post(URL + "/runs")

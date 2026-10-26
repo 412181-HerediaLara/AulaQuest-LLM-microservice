@@ -33,8 +33,11 @@ El cambio rige en la siguiente operación, sin restart, porque el selector carga
 de cada invocación.
 
 Al guardar, `ModelAssignmentService` exige deployments únicos, habilitados, con credencial activa
-y provider instalado. También exige providers distintos entre principal y respaldos: con breakers
-por provider, dos deployments del mismo provider no aportarían independencia de disponibilidad.
+y provider instalado. También exige credenciales distintas entre principal y respaldos (ADR-027:
+proveedor = credencial). El breaker es por credencial (HU 10086), así que dos cuentas del mismo
+provider son candidatos independientes ante un límite de capacidad por cuenta; ante una caída
+general del provider, el respaldo útil es otro provider. El mensaje de error de esa validación
+todavía dice «providers distintos», pero lo que compara es la credencial.
 Inmediatamente antes de invocar, `CandidateEligibilityService` vuelve a comprobar el estado vivo
 del deployment, la credencial y el provider; un candidato que dejó de ser elegible se omite.
 

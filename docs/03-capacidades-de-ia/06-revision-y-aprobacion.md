@@ -224,13 +224,13 @@ scripts/up.sh local generador-demo   # abre http://localhost:8092
 scripts/down.sh local generador-demo
 ```
 
-La página ([`lab/generador-demo/index.html`](../../lab/generador-demo/index.html)) usa el borde con
-identidad inyectada de [`lab/generador-demo/default.conf.template`](../../lab/generador-demo/default.conf.template)
+La página ([`labs/html/generador-demo/index.html`](../../labs/html/generador-demo/index.html)) usa el borde con
+identidad inyectada de [`labs/html/generador-demo/default.conf.template`](../../labs/html/generador-demo/default.conf.template)
 y el compose [`compose.generador-demo.yaml`](../../compose.generador-demo.yaml). Muestra: asignar el
 modelo `fake-generator` a la función `generator`, pedir una evaluación teórica (y un pedido inválido,
 `400`), seguir el estado hasta `READY`, cargar el borrador, editar, descartar, regenerar (con el tope
 de 3 en `409 regeneration_limit_reached`), aprobar el conjunto, abrir una versión nueva y releer una
-versión anterior. El material del curso se carga en memoria desde `lab/generador-demo/material.json`
+versión anterior. El material del curso se carga en memoria desde `labs/html/generador-demo/material.json`
 y el modelo de la demo es `fake-generator`: recorre el AI Gateway real sin gastar tokens.
 
 ### Evidencia ejecutada

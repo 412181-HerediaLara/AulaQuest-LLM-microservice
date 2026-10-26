@@ -1,29 +1,25 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.GoldenSetUpdateProposalRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.GoldenSetUpdateProposalPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetUpdateProposal;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
 
 class GoldenSetUpdateProposalServiceCoverageTest {
   @Test
   void proposesForPublishedBaseAndExpiresThatFamilyRuns() {
-    var proposals = mock(GoldenSetUpdateProposalRepository.class);
-    var jdbc = mock(JdbcTemplate.class);
+    var proposals = mock(GoldenSetUpdateProposalPort.class);
     var expirations = mock(CalibrationExpirationService.class);
-    var service = new GoldenSetUpdateProposalService(proposals, jdbc, expirations);
+    var service = new GoldenSetUpdateProposalService(proposals, expirations);
     UUID base = UUID.randomUUID(), family = UUID.randomUUID();
-    when(jdbc.queryForObject(anyString(), eq(UUID.class), eq(base))).thenReturn(family);
+    when(proposals.familyOfBaseVersion(base)).thenReturn(family);
     when(proposals.createForPublishedBase(base)).thenReturn(2);
     assertThat(service.proposeForPublishedBase(base)).isEqualTo(2);
     verify(expirations).expireByGoldenSet(family);
@@ -31,10 +27,10 @@ class GoldenSetUpdateProposalServiceCoverageTest {
 
   @Test
   void listsPendingProposalsForACourse() {
-    var proposals = mock(GoldenSetUpdateProposalRepository.class);
+    var proposals = mock(GoldenSetUpdateProposalPort.class);
     var service =
         new GoldenSetUpdateProposalService(
-            proposals, mock(JdbcTemplate.class), mock(CalibrationExpirationService.class));
+            proposals, mock(CalibrationExpirationService.class));
     UUID course = UUID.randomUUID();
     var proposal =
         new GoldenSetUpdateProposal(

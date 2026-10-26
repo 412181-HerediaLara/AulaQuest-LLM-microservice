@@ -3,9 +3,12 @@ package ar.edu.utn.frc.tup.piv.llm.domain.rag;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingConfigurationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidEmbeddingException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
@@ -19,6 +22,12 @@ class RagErrorClassifierTest {
   @Test
   void missingTranscriptIsPermanent() {
     assertThat(classifier.isTransient(new TranscriptNotFoundException("http://v"))).isFalse();
+  }
+
+  @Test
+  void aBlockedTranscriptIsTransient() {
+    // El proveedor limitó o bloqueó la petición (cuerpo vacío, 429): se reintenta.
+    assertThat(classifier.isTransient(new TranscriptBlockedException("track vacío"))).isTrue();
   }
 
   @Test
@@ -68,9 +77,28 @@ class RagErrorClassifierTest {
   }
 
   @Test
+  void ocrTimeoutIsTransient() {
+    assertThat(classifier.isTransient(new OcrTimeoutException("OCR lento"))).isTrue();
+  }
+
+  @Test
   void embeddingTimeoutIsTransient() {
     assertThat(classifier.isTransient(new EmbeddingTimeoutException("el proveedor no responde")))
         .isTrue();
+  }
+
+  @Test
+  void anEmbeddingConfigurationFailureIsPermanent() {
+    assertThat(
+            classifier.isTransient(
+                new EmbeddingConfigurationException("La función embedding está deshabilitada")))
+        .isFalse();
+  }
+
+  @Test
+  void anInvalidEmbeddingVectorIsPermanent() {
+    assertThat(classifier.isTransient(new InvalidEmbeddingException("384 dimensiones")))
+        .isFalse();
   }
 
   @Test
@@ -80,6 +108,32 @@ class RagErrorClassifierTest {
     // iban al default y el material terminaba en DLQ en el primer intento.
     assertThat(classifier.isTransient(new ProviderUnavailableException("HTTP 503"))).isTrue();
     assertThat(classifier.isTransient(new ModelTimeoutException("se agotó el plazo"))).isTrue();
+  }
+
+  @Test
+  void aModelUnavailableFailureKeepsTheClassificationOfTheIllegalStateItReplaces() {
+    // Un despliegue o una credencial que desapareció no se arregla reintentando,
+    // igual que antes de tiparlo; y si trae la causa del proveedor, manda esa.
+    assertThat(classifier.isTransient(new ModelUnavailableException("sin credencial activa")))
+        .isFalse();
+    assertThat(
+            classifier.isTransient(
+                new ModelUnavailableException("fallo", new SocketTimeoutException("lento"))))
+        .isTrue();
+  }
+
+  @Test
+  void anInProcessEngineFailureIsSaturationAndThereforeTransient() {
+    // El adaptador ONNX local tipifica el fallo del motor como PROVIDER_FAILURE:
+    // una caída en proceso es saturación recuperable, no un material inválido.
+    var engineFailure =
+        new ProviderException(
+            "PROVIDER_INVOCATION_FAILED",
+            "El modelo ONNX local no pudo vectorizar",
+            new IllegalStateException("ort"),
+            ProviderFailure.of(ProviderFailureCategory.PROVIDER_FAILURE));
+
+    assertThat(classifier.isTransient(engineFailure)).isTrue();
   }
 
   @Test
@@ -161,6 +215,16 @@ class RagErrorClassifierTest {
             providerFailure(ProviderFailureCategory.CAPACITY_LIMITED));
 
     assertThat(classifier.isTransient(wrapped)).isTrue();
+  }
+
+  @Test
+  void aRepositoryRateLimitIsTransientButAnInvalidOneIsPermanent() {
+    assertThat(classifier.isTransient(new RepositoryExtractionException("o/r", 429))).isTrue();
+    assertThat(classifier.isTransient(new RepositoryExtractionException("o/r", 503))).isTrue();
+    assertThat(classifier.isTransient(new RepositoryExtractionException("o/r", 0))).isTrue();
+    assertThat(classifier.isTransient(new RepositoryExtractionException("o/r", 404))).isFalse();
+    assertThat(classifier.isTransient(new RepositoryExtractionException("o/r", 403))).isFalse();
+    assertThat(classifier.isTransient(new RepositoryExtractionException("o/r", 422))).isFalse();
   }
 
   private static ProviderException providerFailure(ProviderFailureCategory category) {

@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelAssignmentCandidatePort;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionModelNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.util.List;
@@ -55,8 +56,38 @@ public class FunctionModelCandidateRepository implements ModelCandidateChainPort
   private static final int ADMIN_CREDENTIAL_STATE_COLUMN = 5;
   /** Columna de provider de credencial de la consulta administrativa. */
   private static final int ADMIN_CREDENTIAL_PROVIDER_KEY_COLUMN = 6;
+
+  /** Columna del curso de la credencial en la consulta administrativa (ADR-027). */
+  private static final int ADMIN_CREDENTIAL_COURSE_COLUMN = 7;
+  /** Columna del dueño de la key personal en la consulta administrativa. */
+  private static final int ADMIN_CREDENTIAL_OWNER_COLUMN = 8;
+  /** Columna del tipo del modelo (chat, embedding o moderation). */
+  private static final int ADMIN_KIND_COLUMN = 9;
   /** Cliente JDBC. */
   private final JdbcTemplate jdbc;
+
+  /** Cadena global: principal más respaldos de la función. */
+  private static final String GLOBAL_CHAIN =
+      "select f.enabled,0 as priority,d.id,d.provider_key,d.model_id,d.model_version,d.state::text,"
+          + "d.credential_id from llm.function_model_config f join llm.model_deployments d"
+          + " on d.id=f.model_deployment_id"
+          + " where f.function=? union all select f.enabled,b.priority,d.id,d.provider_key,d.model_id,"
+          + "d.model_version,d.state::text,d.credential_id from llm.function_model_config f"
+          + " join llm.function_model_backups b on b.function=f.function join llm.model_deployments d"
+          + " on d.id=b.model_deployment_id"
+          + " where f.function=? order by priority";
+
+  /** Cadena de un curso (ADR-027), solo con la fila activa. */
+  private static final String COURSE_CHAIN =
+      "select f.enabled,0 as priority,d.id,d.provider_key,d.model_id,d.model_version,d.state::text,"
+          + "d.credential_id from llm.course_function_model_config f join llm.model_deployments d"
+          + " on d.id=f.model_deployment_id"
+          + " where f.course_cohort_id=? and f.function=? and f.activation_state='ACTIVE'"
+          + " union all select f.enabled,b.priority,d.id,d.provider_key,d.model_id,d.model_version,d.state::text,"
+          + "d.credential_id from llm.course_function_model_config f join llm.course_function_model_backups b"
+          + " on b.course_cohort_id=f.course_cohort_id and b.function=f.function"
+          + " join llm.model_deployments d on d.id=b.model_deployment_id"
+          + " where f.course_cohort_id=? and f.function=? and f.activation_state='ACTIVE' order by priority";
 
   /** @param jdbcParam cliente JDBC */
   public FunctionModelCandidateRepository(JdbcTemplate jdbcParam) {
@@ -66,15 +97,31 @@ public class FunctionModelCandidateRepository implements ModelCandidateChainPort
   /** Carga el principal y los respaldos opcionales por prioridad. */
   @Override
   public RuntimeChain loadRuntime(ModelFunction function) {
-    var rows = jdbc.query(
-        "select f.enabled,0 as priority,d.id,d.provider_key,d.model_id,d.model_version,d.state::text,"
-            + "d.credential_id from llm.function_model_config f join llm.model_deployments d"
-            + " on d.id=f.model_deployment_id"
-            + " where f.function=? union all select f.enabled,b.priority,d.id,d.provider_key,d.model_id,"
-            + "d.model_version,d.state::text,d.credential_id from llm.function_model_config f"
-            + " join llm.function_model_backups b on b.function=f.function join llm.model_deployments d"
-            + " on d.id=b.model_deployment_id"
-            + " where f.function=? order by priority",
+    var rows = query(GLOBAL_CHAIN, key(function), key(function));
+    if (rows.isEmpty() || rows.getFirst().candidate().priority() != 0) {
+      throw new FunctionModelNotAssignedException(function);
+    }
+    return new RuntimeChain(function, rows.getFirst().enabled(), rows.stream().map(Row::candidate).toList());
+  }
+
+  /** ADR-027: la cadena del curso si la reemplazó (y está activa); si no, la global.
+   * @param function función objetivo
+   * @param courseCohortId curso de la llamada, o {@code null}
+   * @return la cadena que rige para ese curso */
+  @Override
+  public RuntimeChain loadRuntime(ModelFunction function, UUID courseCohortId) {
+    if (courseCohortId == null) {
+      return loadRuntime(function);
+    }
+    var rows = query(COURSE_CHAIN, courseCohortId, key(function), courseCohortId, key(function));
+    if (rows.isEmpty() || rows.getFirst().candidate().priority() != 0) {
+      return loadRuntime(function);
+    }
+    return new RuntimeChain(function, rows.getFirst().enabled(), rows.stream().map(Row::candidate).toList());
+  }
+
+  private List<Row> query(String sql, Object... args) {
+    return jdbc.query(sql,
         (rs, row) -> new Row(
             rs.getBoolean(RUNTIME_ENABLED_COLUMN),
             new ModelCandidate(
@@ -86,12 +133,7 @@ public class FunctionModelCandidateRepository implements ModelCandidateChainPort
                     rs.getString(RUNTIME_MODEL_VERSION_COLUMN),
                     rs.getString(RUNTIME_DEPLOYMENT_STATE_COLUMN)),
                 rs.getObject(RUNTIME_CREDENTIAL_ID_COLUMN, UUID.class))),
-        key(function),
-        key(function));
-    if (rows.isEmpty() || rows.getFirst().candidate().priority() != 0) {
-      throw new IllegalStateException("La función no tiene modelo asignado");
-    }
-    return new RuntimeChain(function, rows.getFirst().enabled(), rows.stream().map(Row::candidate).toList());
+        args);
   }
 
   /** Lee el estado mutable del deployment y su credencial. */
@@ -130,7 +172,8 @@ public class FunctionModelCandidateRepository implements ModelCandidateChainPort
       return List.of();
     }
     String placeholders = String.join(",", java.util.Collections.nCopies(ids.size(), "?"));
-    return jdbc.query("select d.id,d.state::text,d.credential_id,d.provider_key,c.state::text,c.provider_key"
+    return jdbc.query("select d.id,d.state::text,d.credential_id,d.provider_key,c.state::text,c.provider_key,"
+            + "c.course_cohort_id,c.owner_user_id,coalesce(d.capabilities->>'kind','chat')"
             + " from llm.model_deployments d join llm.provider_credentials c on c.id=d.credential_id"
             + " where d.id in (" + placeholders + ") order by d.id for share",
         (rs, row) ->
@@ -140,7 +183,10 @@ public class FunctionModelCandidateRepository implements ModelCandidateChainPort
                 rs.getObject(ADMIN_CREDENTIAL_ID_COLUMN, UUID.class),
                 rs.getString(ADMIN_DEPLOYMENT_PROVIDER_KEY_COLUMN),
                 rs.getString(ADMIN_CREDENTIAL_STATE_COLUMN),
-                rs.getString(ADMIN_CREDENTIAL_PROVIDER_KEY_COLUMN)),
+                rs.getString(ADMIN_CREDENTIAL_PROVIDER_KEY_COLUMN),
+                rs.getObject(ADMIN_CREDENTIAL_COURSE_COLUMN, UUID.class),
+                rs.getObject(ADMIN_CREDENTIAL_OWNER_COLUMN, UUID.class),
+                rs.getString(ADMIN_KIND_COLUMN).toLowerCase(Locale.ROOT)),
         ids.toArray());
   }
 

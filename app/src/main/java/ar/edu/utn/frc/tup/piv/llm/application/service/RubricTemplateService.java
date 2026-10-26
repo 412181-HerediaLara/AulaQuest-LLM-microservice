@@ -1,10 +1,13 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RubricVersionManagementPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.RubricValidator;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,12 +17,14 @@ import org.springframework.transaction.annotation.Transactional;
 public class RubricTemplateService {
   /** Cantidad exacta de dimensiones que debe tener toda rúbrica. */
   private static final int REQUIRED_DIMENSION_COUNT = 5;
+  /** Tipo de recurso que se informa en los conflictos de estado. */
+  private static final String RESOURCE_TYPE = "rubricTemplate";
   /** Repositorio de versiones de rúbrica, incluyendo las plantillas
    * institucionales. */
-  private final RubricVersionRepository rubrics;
+  private final RubricVersionManagementPort rubrics;
 
   /** @param rubricsParam repositorio de versiones de rúbrica */
-  public RubricTemplateService(RubricVersionRepository rubricsParam) {
+  public RubricTemplateService(RubricVersionManagementPort rubricsParam) {
     this.rubrics = rubricsParam;
   }
 
@@ -42,7 +47,7 @@ public class RubricTemplateService {
   /** @param input contenido de la plantilla (nombre y cinco dimensiones)
    * @param actor admin que crea la plantilla
    * @return la plantilla recién creada
-   * @throws IllegalArgumentException si el contenido no es válido */
+   * @throws CodedException si el contenido no es válido */
   @Transactional
   public RubricDraftService.RubricVersion create(
       RubricDraftService.RubricInput input, CallerIdentity actor) {
@@ -69,44 +74,55 @@ public class RubricTemplateService {
   }
 
   /** @param id id de la plantilla en borrador a publicar
-   * @throws IllegalStateException si no está en DRAFT o fue modificada
-   * @throws IllegalArgumentException si dimensiones/anclas son inválidas */
+   * @throws CodedException si no está en DRAFT, fue modificada o
+   *     dimensiones/anclas son inválidas */
   @Transactional
   public void publish(UUID id) {
     var template = get(id);
     if (!"DRAFT".equals(template.state())) {
-      throw new IllegalStateException("Sólo se publica un borrador");
+      throw CatalogCodes.resourceConflict(
+          CatalogCodes.LLM_RESOURCE_NOT_DRAFT, "Sólo se publica un borrador", RESOURCE_TYPE);
     }
-    RubricValidator.validateForPublication(
+    RubricRules.validateForPublication(
         template.dimensions().stream()
             .map(d -> new RubricValidator.DimensionDefinition(d.key(), d.weight()))
             .toList());
     RubricPublicationService.validateAnchors(template.dimensions());
     if (!rubrics.publishTemplateDraft(id)) {
-      throw new IllegalStateException("La plantilla fue modificada durante la publicación");
+      throw CatalogCodes.resourceConflict(
+          CatalogCodes.LLM_RESOURCE_MODIFIED_DURING_PUBLISH,
+          "La plantilla fue modificada durante la publicación",
+          RESOURCE_TYPE);
     }
   }
 
   /** @param id id de la plantilla publicada a partir de la cual crear la nueva
    * @param actor admin que crea la nueva versión
    * @return la nueva plantilla en borrador
-   * @throws IllegalStateException si {@code id} no está publicada */
+   * @throws CodedException si {@code id} no está publicada */
   @Transactional
   public RubricDraftService.RubricVersion next(UUID id, CallerIdentity actor) {
     return rubrics
         .createNextTemplateDraft(id, actor.delegatedUserId())
         .orElseThrow(
-            () -> new IllegalStateException("Sólo una plantilla publicada puede versionarse"));
+            () ->
+                CatalogCodes.resourceConflict(
+                    CatalogCodes.LLM_VERSION_SOURCE_NOT_PUBLISHED,
+                    "Sólo una plantilla publicada puede versionarse",
+                    RESOURCE_TYPE));
   }
 
   private void validate(RubricDraftService.RubricInput input) {
-    if (input == null
-        || input.name() == null
-        || input.name().isBlank()
-        || input.dimensions() == null
-        || input.dimensions().size() != REQUIRED_DIMENSION_COUNT) {
-      throw new IllegalArgumentException(
-          "La plantilla debe incluir nombre y las cinco dimensiones");
+    String detail = "La plantilla debe incluir nombre y las cinco dimensiones";
+    if (input == null || input.name() == null || input.name().isBlank()) {
+      throw CatalogCodes.unprocessable(
+          detail, "name", CatalogCodes.VALIDATION_REQUIRED, Map.of());
+    }
+    if (input.dimensions() == null || input.dimensions().size() != REQUIRED_DIMENSION_COUNT) {
+      throw new CodedException(
+          CatalogCodes.LLM_RUBRIC_DIMENSIONS_INVALID,
+          detail,
+          Map.of("expected", REQUIRED_DIMENSION_COUNT));
     }
   }
 }

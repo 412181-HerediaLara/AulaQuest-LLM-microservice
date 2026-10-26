@@ -9,7 +9,7 @@
   </parent>
   <groupId>ar.edu.utn.frc.tup.piv</groupId>
   <artifactId>llm-service-parent</artifactId>
-  <version>1.0.0</version>
+  <version>1.1.0</version>
   <name>llm-service parent</name>
   <packaging>pom</packaging>
   <properties>
@@ -59,6 +59,8 @@
     <module>provider-gemini</module>
     <module>provider-onnx-local</module>
     <module>app</module>
+    <module>labs/infra/platform-fixtures</module>
+    <module>labs/infra/fake-gateway</module>
   </modules>
   <build>
     <pluginManagement>
@@ -112,6 +114,20 @@
           <execution>
             <goals>
               <goal>check</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.jacoco</groupId>
+        <artifactId>jacoco-maven-plugin</artifactId>
+        <version>${jacoco-maven-plugin.version}</version>
+        <executions>
+          <execution>
+            <id>jacoco-report</id>
+            <phase>verify</phase>
+            <goals>
+              <goal>report</goal>
             </goals>
           </execution>
         </executions>

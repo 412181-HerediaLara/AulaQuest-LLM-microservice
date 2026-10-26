@@ -1,0 +1,132 @@
+package ar.edu.utn.frc.tup.piv.llm.it;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.JdbcVerificationRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationRepository.DeploymentSnapshot;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationRepository.ResultClassification;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationRepository.VerificationResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationVerification;
+import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationVerification.Identity;
+import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationVerification.Origin;
+import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationVerification.RequestOrigin;
+import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationVerification.Status;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+
+/**
+ * IT de las lecturas de detalle de {@link JdbcVerificationRepository} (V111): activación vigente de
+ * la cohorte y ventana con su intento y resultado. Las ventanas se crean ya terminales para que
+ * ningún worker manual de otro IT las reclame.
+ */
+class VerificationRepositoryDetailsIT extends AbstractIntegrationIT {
+
+  @Autowired JdbcVerificationRepository repository;
+
+  private final UUID course = UUID.randomUUID();
+
+  @Test
+  void resolvesTheActiveActivationInBothDirections() {
+    UUID run = calibrationRun();
+    jdbc.update("insert into llm.active_calibrations (course_id, calibration_run_id,"
+        + " activated_by_user_id) values (?,?,?)", course, run, TEACHER);
+
+    assertThat(repository.findActiveActivation(course)).hasValueSatisfying(active -> {
+      assertThat(active.activationId()).isEqualTo(run);
+      assertThat(active.deploymentId()).isEqualTo(fakeDeployment("evaluator"));
+    });
+    assertThat(repository.findActiveActivation(UUID.randomUUID())).isEmpty();
+    assertThat(repository.findActiveCourseForActivation(run)).contains(course);
+    assertThat(repository.findActiveCourseForActivation(UUID.randomUUID())).isEmpty();
+  }
+
+  @Test
+  void verificationDetailsJoinTheAttemptAndTheOptionalResult() {
+    UUID activation = UUID.randomUUID();
+    Instant requested = Instant.now().minus(1, ChronoUnit.HOURS).truncatedTo(ChronoUnit.MILLIS);
+    CalibrationVerification pending = repository.saveWindow(window(activation, "w-pending",
+        new RequestOrigin(Origin.MANUAL, TEACHER, "Cambio de proveedor"), requested));
+    jdbc.update("update llm.calibration_verification_windows set state='CANCELLED'"
+        + " where verification_id=?", pending.verificationId());
+    CalibrationVerification observed = repository.saveWindow(window(activation, "w-observed",
+        new RequestOrigin(Origin.SCHEDULED, null, null), requested.plusSeconds(60)));
+    jdbc.update("update llm.calibration_verification_windows set state='RUNNING',"
+        + " attempt_count=1, started_at=now() where verification_id=?", observed.verificationId());
+    Instant observedAt = requested.plusSeconds(90);
+    CalibrationVerification failed = repository.saveWindow(window(activation, "w-failed",
+        new RequestOrigin(Origin.SCHEDULED, null, null), requested.plusSeconds(120)));
+    jdbc.update("update llm.calibration_verification_windows set state='RUNNING',"
+        + " attempt_count=2 where verification_id=?", failed.verificationId());
+
+    repository.complete(transition(observed, Status.PASSED), new VerificationResult(null,
+        new DeploymentSnapshot("fp-1", "fake", "fake-evaluator-v1", "v1"),
+        new ResultClassification("PASSED", "VALID", "AVAILABLE", null), observedAt),
+        observedAt, null, null);
+    repository.complete(transition(failed, Status.FAILED_OPERATIONAL), new VerificationResult(null,
+        null, new ResultClassification("FAILED_OPERATIONAL", "VERIFICATION_PENDING",
+            "UNAVAILABLE", "PROVIDER_TIMEOUT"), observedAt),
+        observedAt, observedAt.plusSeconds(300), "PROVIDER_TIMEOUT");
+
+    assertThat(repository.findVerificationDetails(course, pending.verificationId()))
+        .hasValueSatisfying(details -> {
+          assertThat(details.window().state()).isEqualTo(Status.CANCELLED);
+          assertThat(details.window().reason()).isEqualTo("Cambio de proveedor");
+          assertThat(details.attempt().count()).isZero();
+          assertThat(details.result()).isNull();
+        });
+    assertThat(repository.findVerificationDetails(course, observed.verificationId()))
+        .hasValueSatisfying(details -> {
+          assertThat(details.window().state()).isEqualTo(Status.PASSED);
+          assertThat(details.attempt().count()).isEqualTo(1);
+          assertThat(details.attempt().finishedAt()).isEqualTo(observedAt);
+          assertThat(details.result().deployment().model()).isEqualTo("fake-evaluator-v1");
+          assertThat(details.result().classification().calibrationValidity()).isEqualTo("VALID");
+          assertThat(details.result().observedAt()).isEqualTo(observedAt);
+        });
+    assertThat(repository.findVerificationDetails(course, failed.verificationId()))
+        .hasValueSatisfying(details -> {
+          assertThat(details.result().deployment()).isNull();
+          assertThat(details.result().classification().safeReasonCode())
+              .isEqualTo("PROVIDER_TIMEOUT");
+          assertThat(details.attempt().nextRetryAt()).isEqualTo(observedAt.plusSeconds(300));
+          assertThat(details.attempt().lastErrorCode()).isEqualTo("PROVIDER_TIMEOUT");
+        });
+    assertThat(repository.findVerificationDetails(UUID.randomUUID(), observed.verificationId()))
+        .isEmpty();
+    assertThat(repository.findWindows(course)).extracting(CalibrationVerification::windowKey)
+        .containsExactly("w-failed", "w-observed", "w-pending");
+    assertThat(repository.findWindows(UUID.randomUUID())).isEmpty();
+  }
+
+  @AfterEach
+  void cleanUp() {
+    jdbc.update("delete from llm.calibration_verification_results where course_cohort_id=?", course);
+    jdbc.update("delete from llm.calibration_verification_windows where course_cohort_id=?", course);
+    jdbc.update("delete from llm.active_calibrations where course_id=?", course);
+    // `calibrationRun` inserta la corrida; se borra para no dejar filas huérfanas en el Postgres
+    // compartido entre clases de IT. Sus rubric/golden set quedan: el trigger
+    // prevent_published_version_mutation (V2:204) hace inmutables las versiones publicadas.
+    jdbc.update("delete from llm.calibration_runs where course_id=?", course);
+  }
+
+  private CalibrationVerification window(UUID activation, String key, RequestOrigin origin,
+      Instant requestedAt) {
+    return new CalibrationVerification(
+        new Identity(UUID.randomUUID(), course, activation, fakeDeployment("evaluator"), key),
+        origin, Status.QUEUED, requestedAt);
+  }
+
+  private static CalibrationVerification transition(CalibrationVerification window, Status target) {
+    return new CalibrationVerification(window.identity(), window.request(), target,
+        window.requestedAt());
+  }
+
+  private UUID calibrationRun() {
+    return CalibrationRunFixture.insert(jdbc, course, "PASSED", fakeDeployment("evaluator"),
+        TEACHER);
+  }
+}

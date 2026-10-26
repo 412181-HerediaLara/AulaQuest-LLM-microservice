@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentReposit
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GeneratorMaterialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.QuestionModelPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyRouting;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.FragmentSelectionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.GenerationJobProperties;
@@ -14,12 +15,14 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.generator.GeneratorPropert
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.ModelBackedProducer;
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.QuestionGenerationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.QuestionJsonReader;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.CoverageFragmentSelector;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DailyQuota;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationRequestValidator;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.RetryPolicy;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.security.SecureRandom;
 import java.util.random.RandomGenerator;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -86,6 +89,7 @@ public class GenerationJobConfiguration {
    * @param deployments despliegues de modelo
    * @param adapter puerto runtime del proveedor
    * @param executor decorador común del AI Gateway
+   * @param personalKeys key personal que el docente activó para el generador
    * @return modelo del generador por el AI Gateway, solo con el productor real */
   @Bean
   @ConditionalOnProperty(prefix = JOBS_PREFIX, name = PRODUCER_PROPERTY, havingValue = PRODUCER_REAL)
@@ -93,8 +97,9 @@ public class GenerationJobConfiguration {
       FunctionModelConfigRepository configs,
       ModelDeploymentRepository deployments,
       ModelInvocationPort adapter,
-      GatewayExecutor executor) {
-    return new GatewayQuestionModel(configs, deployments, adapter, executor);
+      GatewayExecutor executor,
+      PersonalKeyRouting personalKeys) {
+    return new GatewayQuestionModel(configs, deployments, adapter, executor).withPersonalKeys(personalKeys);
   }
 
   /** @param mapper lector JSON
@@ -107,12 +112,17 @@ public class GenerationJobConfiguration {
 
   /** @param material puerto de lectura del material
    * @param validator validador del pedido
-   * @return selección de un fragmento por lugar, con el productor real o demo */
+   * @param coverFilterEnabled si se filtra bajo contenido
+   * @param minInformativeWords mínimo de palabras de contenido
+   * @return selección de un fragmento por lugar */
   @Bean
   @ModelBackedProducer
   FragmentSelectionService fragmentSelectionService(
-      GeneratorMaterialPort material, GenerationRequestValidator validator) {
-    return new FragmentSelectionService(material, validator);
+      GeneratorMaterialPort material, GenerationRequestValidator validator,
+      @Value("${llm.generator.material.cover-filter-enabled:true}") boolean coverFilterEnabled,
+      @Value("${llm.generator.material.min-informative-words:"
+          + CoverageFragmentSelector.DEFAULT_MIN_INFORMATIVE_WORDS + "}") int minInformativeWords) {
+    return new FragmentSelectionService(material, validator, coverFilterEnabled, minInformativeWords);
   }
 
   /** @param selection elección de fragmentos

@@ -18,8 +18,15 @@ public record ExamResult(
   private static final int MIN_BLOCK_PERCENT = 90;
 
   /** @param policyHash hash del mapa categoría → severidad
-   * @param goldenVersion versión del golden que se usó */
-  public record Pairing(String policyHash, int goldenVersion) {
+   * @param goldenVersion versión del golden que se usó
+   * @param classifierFingerprint configuración del clasificador; null en históricos */
+  public record Pairing(String policyHash, int goldenVersion, String classifierFingerprint) {
+    /** Compatibility pairing for historical exams.
+     * @param policyHashParam policy
+     * @param goldenVersionParam golden */
+    public Pairing(String policyHashParam, int goldenVersionParam) {
+      this(policyHashParam, goldenVersionParam, null);
+    }
   }
 
   /** @param cases casos del examen

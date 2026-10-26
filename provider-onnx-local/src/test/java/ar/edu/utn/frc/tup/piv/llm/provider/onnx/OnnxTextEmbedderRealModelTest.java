@@ -47,6 +47,28 @@ class OnnxTextEmbedderRealModelTest {
         .isGreaterThan(cosine(query, passages.vectors().get(1)));
   }
 
+  @Test
+  void aThreadCapDoesNotChangeTheVectors() {
+    Path model = Path.of(System.getenv("LLM_ONNX_LOCAL_MODEL_PATH"));
+    Path tokenizer = Path.of(System.getenv("LLM_ONNX_LOCAL_TOKENIZER_PATH"));
+    var unbounded = new OnnxTextEmbedder(model, tokenizer);
+    var bounded = new OnnxTextEmbedder(model, tokenizer, 2);
+    List<String> texts =
+        List.of(
+            "passage: Un microservicio es dueño exclusivo de su base de datos.",
+            "passage: El RAG indexa el material del curso por fragmentos.");
+
+    var expected = unbounded.embedAll(texts);
+    var actual = bounded.embedAll(texts);
+
+    assertThat(bounded.bounded()).isTrue();
+    assertThat(unbounded.bounded()).isFalse();
+    assertThat(actual.inputTokens()).isEqualTo(expected.inputTokens());
+    for (int i = 0; i < texts.size(); i++) {
+      assertThat(cosine(actual.vectors().get(i), expected.vectors().get(i))).isGreaterThan(0.9999);
+    }
+  }
+
   private static double cosine(float[] a, float[] b) {
     double dot = 0;
     double na = 0;

@@ -1,9 +1,16 @@
 # resolv.conf se monta en contenedores Linux: con CRLF glibc no resuelve nombres.
 resolv.conf text eol=lf
 scripts/smoke-compose.sh text eol=lf
+# Lo ejecuta RagAlertsPromtoolTest: si `bash` es el de WSL, con CRLF falla en `set -o pipefail`.
+scripts/validate-rag-alerts.sh text eol=lf
+scripts/verificar-aislamiento-e2e.sh text eol=lf
 
 # La configuración de Garage se monta en un contenedor Linux.
-lab/garage/*.toml text eol=lf
+labs/infra/garage/*.toml text eol=lf
+# vault-init ejecuta init.sh con el sh de Linux: con CRLF falla en `set` ("illegal option -").
+labs/infra/vault/* text eol=lf
+# Scripts que corren con el sh de Linux dentro de contenedores del laboratorio.
+labs/infra/**/*.sh text eol=lf
 
 # El fixture contiene una tabla xref PDF con espacios de relleno significativos.
 app/src/test/resources/rag/fixtures/*.pdf binary

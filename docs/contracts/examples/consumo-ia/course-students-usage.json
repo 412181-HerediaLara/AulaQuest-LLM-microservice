@@ -1,0 +1,29 @@
+{
+  "course_cohort_id": "c0a80101-0000-4000-8000-000000000001",
+  "period": {
+    "from": "2026-10-01",
+    "to": "2026-10-10"
+  },
+  "include_non_ai": false,
+  "page": 0,
+  "size": 20,
+  "has_more": false,
+  "total_items": 2,
+  "items": [
+    {
+      "student_id": "5b1f7c0e-2d44-4c0a-9a51-0e6f3b7a1001",
+      "calls": 42,
+      "tokens_in": 18400,
+      "tokens_out": 6100,
+      "last_used_at": "2026-10-10T14:32:05Z"
+    },
+    {
+      "student_id": "5b1f7c0e-2d44-4c0a-9a51-0e6f3b7a1002",
+      "calls": 7,
+      "tokens_in": 2900,
+      "tokens_out": 980,
+      "last_used_at": "2026-10-08T09:11:47Z"
+    }
+  ],
+  "generated_at": "2026-10-10T15:00:00Z"
+}

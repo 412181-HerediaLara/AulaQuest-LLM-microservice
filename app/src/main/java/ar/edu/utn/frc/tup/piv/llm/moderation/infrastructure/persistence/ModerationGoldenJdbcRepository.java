@@ -105,12 +105,12 @@ public class ModerationGoldenJdbcRepository implements ModerationGoldenPort {
     jdbc.update("""
         insert into llm.moderation_exam_results (policy_hash, golden_version,
           provider, cases, blocking, blocked, severity_hits, false_positives,
-          missed_blocks)
-        values (?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb)
+          missed_blocks, classifier_fingerprint)
+        values (?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?)
         """, result.policyHash(), result.goldenVersion(), result.provider(),
         result.tally().cases(), result.tally().blocking(), result.tally().blocked(),
         result.tally().severityHits(), write(result.failures().falsePositives()),
-        write(result.failures().missedBlocks()));
+        write(result.failures().missedBlocks()), result.pairing().classifierFingerprint());
   }
 
   /** Exámenes de una pareja. No pensado para extensión.
@@ -122,7 +122,7 @@ public class ModerationGoldenJdbcRepository implements ModerationGoldenPort {
     return jdbc.query("""
         select policy_hash, golden_version, provider, cases, blocking, blocked,
           severity_hits, false_positives::text as false_positives,
-          missed_blocks::text as missed_blocks, created_at
+          missed_blocks::text as missed_blocks, created_at, classifier_fingerprint
         from llm.moderation_exam_results
         where policy_hash = ? and golden_version = ? order by created_at, id
         """, (rs, row) -> toExam(rs), policyHash, goldenVersion);
@@ -130,7 +130,8 @@ public class ModerationGoldenJdbcRepository implements ModerationGoldenPort {
 
   private ExamResult toExam(ResultSet rs) throws SQLException {
     return new ExamResult(
-        new ExamResult.Pairing(rs.getString("policy_hash").trim(), rs.getInt("golden_version")),
+        new ExamResult.Pairing(rs.getString("policy_hash").trim(), rs.getInt("golden_version"),
+            rs.getString("classifier_fingerprint")),
         rs.getString("provider"),
         new ExamResult.Tally(rs.getInt("cases"), rs.getInt("blocking"), rs.getInt("blocked"),
             rs.getInt("severity_hits")),

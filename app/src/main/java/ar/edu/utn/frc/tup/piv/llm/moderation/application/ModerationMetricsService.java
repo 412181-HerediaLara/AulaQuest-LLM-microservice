@@ -1,7 +1,10 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.application;
 
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.util.HashMap;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -13,15 +16,88 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class ModerationMetricsService {
 
+  /** Nombre del contador de moderaciones aprobadas sin IA en cursos sin IA. */
+  public static final String UNVERIFIED_NO_AI_COUNTER = "llm.moderation.no_ai.unverified";
+  /** Aprobadas sin IA en cursos con IA porque la IA no estuvo (sin cuota o
+   * reintentos agotados): aparte, para no mezclarlas con los cursos sin IA. */
+  public static final String UNVERIFIED_OUTAGE_COUNTER = "llm.moderation.outage.unverified";
+  /** Tag del id de cohorte en el contador. */
+  public static final String COURSE_COHORT_ID_TAG = "course_cohort_id";
+
   /** Capacidad inicial de la cláusula SQL de filtros. */
   private static final int INITIAL_WHERE_CLAUSE_CAPACITY = 160;
 
   /** Acceso JDBC directo para las consultas agregadas de métricas. */
   private final JdbcTemplate jdbcTemplate;
+  /** Registro de métricas de Micrometer. */
+  private final MeterRegistry meterRegistry;
 
   /** @param jdbcTemplateParam acceso JDBC directo para las consultas agregadas */
   public ModerationMetricsService(JdbcTemplate jdbcTemplateParam) {
+    this(jdbcTemplateParam, null);
+  }
+
+  /** @param jdbcTemplateParam acceso JDBC directo para las consultas agregadas
+   * @param meterRegistryParam registro de métricas de Micrometer */
+  @Autowired
+  public ModerationMetricsService(
+      JdbcTemplate jdbcTemplateParam,
+      @Autowired(required = false) MeterRegistry meterRegistryParam) {
     this.jdbcTemplate = jdbcTemplateParam;
+    this.meterRegistry = meterRegistryParam;
+  }
+
+  /** Registra en Micrometer la aprobación determinista sin IA para un curso sin IA.
+   * @param courseCohortId identificador de la cohorte */
+  public void recordUnverifiedNoAi(String courseCohortId) {
+    recordUnverifiedNoAi(this.meterRegistry, courseCohortId);
+  }
+
+  /** Registra en Micrometer la aprobación determinista sin IA para un curso sin IA.
+   * @param registry registro de métricas de Micrometer; null no hace nada
+   * @param courseCohortId identificador de la cohorte */
+  public static void recordUnverifiedNoAi(MeterRegistry registry, String courseCohortId) {
+    increment(registry, UNVERIFIED_NO_AI_COUNTER,
+        "Moderation decisions allowed without AI verification on courses without AI", courseCohortId);
+  }
+
+  /** Aprobación determinista en un curso con IA porque la IA no estuvo.
+   * @param courseCohortId identificador de la cohorte */
+  public void recordUnverifiedOutage(String courseCohortId) {
+    recordUnverifiedOutage(this.meterRegistry, courseCohortId);
+  }
+
+  /** Aprobación determinista en un curso con IA porque la IA no estuvo.
+   * @param registry registro de métricas de Micrometer; null no hace nada
+   * @param courseCohortId identificador de la cohorte */
+  public static void recordUnverifiedOutage(MeterRegistry registry, String courseCohortId) {
+    increment(registry, UNVERIFIED_OUTAGE_COUNTER,
+        "Moderation decisions allowed without AI verification because the AI was out", courseCohortId);
+  }
+
+  private static void increment(
+      MeterRegistry registry, String name, String description, String courseCohortId) {
+    if (registry == null) {
+      return;
+    }
+    org.slf4j.LoggerFactory.getLogger(ModerationMetricsService.class).debug(
+        "Moderation aggregate {} for cohort {}", name, LogSafe.value(courseCohortId));
+    Runnable increment = () -> Counter.builder(name)
+        .description(description)
+        .tag(COURSE_COHORT_ID_TAG, "all")
+        .register(registry)
+        .increment();
+    if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+      org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+          new org.springframework.transaction.support.TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+              increment.run();
+            }
+          });
+    } else {
+      increment.run();
+    }
   }
 
   /** No pensado para extensión.

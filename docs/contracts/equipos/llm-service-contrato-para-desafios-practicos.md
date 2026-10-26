@@ -1,4 +1,14 @@
-# llm-service — contrato para Desafíos Prácticos (Tema 05) · guía y contrato v6
+# llm-service — contrato para Desafíos Prácticos (Tema 05) · guía y contrato v7
+
+> **Novedad de la v7 (2026-10-16), contrato 3.20.0 (aditivo), acordado con ustedes el 2026-10-15.**
+>
+> **Corrección: el valor rules quedó publicado en la versión 3.20.0 del contrato, no en la 3.16.0 que se anunció antes.**
+>
+> `origin` suma el valor **`rules`**: si el modelo no responde y el tutor sin IA está encendido, la
+> respuesta es `state: completed`, una pregunta guía elegida por reglas de un catálogo, `origin: rules` e
+> `incident_reason: provider_unavailable`. El tutor sin IA arranca **apagado**: no lo encendemos en el
+> servidor hasta que su cliente acepte `rules` y nos lo confirmen por escrito. Apagado, todo sigue como en la
+> v6. Ver «Origen y motivo».
 
 > **Novedad de la v6 (2026-10-12). No cambia nada del servicio: la guía se pone al día con lo que el
 > servicio ya hace.** (1) **Los campos HTTP del tutor van en `snake_case`**: `attempt_id`, `challenge_id`,
@@ -292,7 +302,7 @@ Los campos desconocidos se ignoran.
 | `message` | string | Siempre presente. En `completed`, el mensaje del tutor; en `unavailable`, un aviso fijo que pueden mostrar o reemplazar |
 | `state` | `completed` \| `blocked` \| `unavailable` | `blocked` está **reservado** para cuando exista streaming: hoy no se produce, pero manéjenlo para no tener que tocar nada después |
 | `conversacion_id` | UUID | Siempre presente |
-| `origin` | `model` \| `guardrail_input` \| `guardrail_output` \| `unavailable` | Opcional. De dónde salió el texto de `message`. Falta solo al repetir una `Idempotency-Key` completada antes del contrato 3.9.0 |
+| `origin` | `model` \| `guardrail_input` \| `guardrail_output` \| `unavailable` \| `rules` | Opcional. De dónde salió el texto de `message`. Falta solo al repetir una `Idempotency-Key` completada antes del contrato 3.9.0 |
 | `incident_reason` | string | Opcional. Motivo cuando hubo una intervención o una caída. **Falta en una respuesta normal** |
 
 ```json
@@ -314,7 +324,9 @@ Los campos desconocidos se ignoran.
 | Mensaje cortado por el clasificador de intención | `guardrail_input` | `intent_asks_solution`, `intent_manipulation`, `intent_off_topic` o `intent_offensive` |
 | Respuesta reemplazada por tener forma de código | `guardrail_output` | `codigo_reemplazado` |
 | Respuesta reemplazada por coincidir con el `expected_solution` | `guardrail_output` | `fuga_solucion` |
-| El modelo no pudo responder | `unavailable` | `provider_unavailable` |
+| El modelo no pudo responder y el tutor sin IA está apagado | `unavailable` | `provider_unavailable` |
+| El modelo no pudo responder y respondió el tutor sin IA (desde el 3.20.0) | `rules` | `provider_unavailable` |
+| El curso no usa IA (o no se pudo confirmar; desde el 3.22.0) | `unavailable` | `ai_disabled` |
 
 Una respuesta reemplazada por el guardarraíl de salida se ve así:
 
@@ -328,12 +340,41 @@ Una respuesta reemplazada por el guardarraíl de salida se ve así:
 }
 ```
 
+Una respuesta del tutor sin IA se ve así (`state: completed`, porque el alumno recibió una ayuda válida):
+
+```json
+{
+  "message": "¿En qué caso tu función ya conoce la respuesta sin volver a llamarse?",
+  "state": "completed",
+  "conversacion_id": "b1e2c3d4-0005-4a00-8000-000000000005",
+  "origin": "rules",
+  "incident_reason": "provider_unavailable"
+}
+```
+
+Una respuesta cuando el curso no tiene habilitada la IA se ve así (`state: unavailable`, `incident_reason: ai_disabled`):
+
+```json
+{
+  "message": "El tutor con IA no está habilitado para este curso.",
+  "state": "unavailable",
+  "conversacion_id": "b1e2c3d4-0005-4a00-8000-000000000006",
+  "origin": "unavailable",
+  "incident_reason": "ai_disabled"
+}
+```
+
 - **`state` no cambia de significado**: una intervención sigue siendo `completed`.
 - **Los errores (`400`, `401`, `403`, `404`, `409`, `422`, `429`) no llevan estos campos.**
 - **Repetir la misma `Idempotency-Key` devuelve los mismos valores**, sin llamar al modelo.
 - **`origin` es una lista cerrada; `incident_reason` no.** Puede sumar motivos: traten uno que no conozcan
   como una intervención sin clasificar, sin rechazar la respuesta. No agregamos un origen ni un motivo sin
-  avisarles antes.
+  avisarles antes. `rules` se acordó con ustedes el 2026-10-15: súmenlo a su lista antes de que lo
+  encendamos.
+- **`ai_disabled` (con `origin: unavailable`):** incorporado en el contrato 3.22.0 cuando el curso no tiene
+  habilitada la IA (`ai_enabled = false` en Courses) o Courses no responde (`UNKNOWN`). No descuenta cuota, no
+  registra `ai_call_log` y devuelve mensaje fijo («El tutor con IA no está habilitado para este curso.» o
+  «The AI tutor is not enabled for this course.»).
 - **`codigo_reemplazado` existe desde el 3.9.0.** Antes ese caso se guardaba como `fuga_solucion`. Los
   mensajes anteriores no se reclasifican.
 - Estos campos dicen qué control actuó. No prueban que la solución no se haya filtrado: la detección es
@@ -470,8 +511,8 @@ no una conducta del alumno, así que no se le muestra al modelo ni se penaliza. 
 como utilizable.
 El contrato exige los seis campos del envelope, `timestamp` como texto ISO-8601 UTC terminado en `Z`
 (se aceptan fracciones de segundo), `producer` con formato `tema-XX-service-name` y el payload indicado
-arriba. `llm-service` lo valida: un `ATTEMPT_CLOSED` que no cumple va a `event_dead_letter` (sección
-"Garantías").
+arriba. `llm-service` lo valida: un `ATTEMPT_CLOSED` que no cumple va a `event_dead_letter` y, desde el
+AsyncAPI 9.8.0, se les avisa con `ATTEMPT_CLOSED_REJECTED` en `llm.events` (sección "Garantías", **propuesto**).
 
 La Message Key es el id del agregado, como pide `contratos-kafka`: **`attempt_id`**. El `producer` sigue el
 formato `tema-XX-service-name` (para ustedes, algo como `tema-05-practice-service`; confírmennos el valor).
@@ -650,12 +691,21 @@ hechos**, no ejecuciones totales: al agotarse vale el límite del intento, 5 por
 |---|---|
 | Mismo `event_id` repetido | Se ignora; no se vuelve a publicar el score |
 | Otro `event_type` en `llm.events` (incluidos nuestros propios `SCORE_*` y `MESSAGE_UNBLOCKED`) | Se ignora sin registrarlo |
-| `event_version` ausente o distinto de `1` | Se rechaza y queda en la tabla `event_dead_letter`, no se evalúa |
-| Falta o es inválido `event_id`, `timestamp` (texto ISO-8601 UTC), `producer` (`tema-XX-service-name`), `traceparent` (W3C válido, en minúsculas) o `X-Request-Id` (1 a 200 caracteres) | Se rechaza y queda en `event_dead_letter` con el motivo, **antes** de reservar el `event_id`: corríjanlo y reenvíenlo con el mismo `event_id` |
-| Falta `attempt_id`, `course_cohort_id` o `learner_id`, no son UUID, o `transcript` no es un array | No se evalúa. El mensaje queda guardado en la tabla `event_dead_letter` de `llm-service`, con el motivo. Nosotros no publicamos en `llm.events.DLT` |
+| `event_version` ausente o distinto de `1` | Se rechaza y queda en la tabla `event_dead_letter`, no se evalúa. Se publica `ATTEMPT_CLOSED_REJECTED` con `INVALID_EVENT_VERSION` |
+| Falta o es inválido `event_id`, `timestamp` (texto ISO-8601 UTC), `producer` (`tema-XX-service-name`), `traceparent` (W3C válido, en minúsculas) o `X-Request-Id` (1 a 200 caracteres) | Se rechaza y queda en `event_dead_letter` con el motivo, **antes** de reservar el `event_id`: corríjanlo y reenvíenlo con el mismo `event_id`. Se publica `ATTEMPT_CLOSED_REJECTED` con el código del campo (`INVALID_EVENT_ID`, `INVALID_TIMESTAMP`, `INVALID_PRODUCER`, `INVALID_TRACEPARENT` o `INVALID_REQUEST_ID`); si el bus reentrega el mensaje, el aviso se repite |
+| El cuerpo no es JSON | Queda en `event_dead_letter` sin su contenido. Se publica `ATTEMPT_CLOSED_REJECTED` con `MALFORMED_JSON` y sin ids |
+| Falta `attempt_id`, `course_cohort_id` o `learner_id`, no son UUID, o `transcript` no es un array | No se evalúa. El mensaje queda guardado en la tabla `event_dead_letter` de `llm-service`, con el motivo. Nosotros no publicamos en `llm.events.DLT`. Se publica `ATTEMPT_CLOSED_REJECTED` con `INVALID_PAYLOAD`, una sola vez por `event_id`: reenvíenlo corregido con un `event_id` nuevo |
+| El desafío no tiene calibración asignada | No se evalúa; queda en `event_dead_letter`. Se publica `ATTEMPT_CLOSED_REJECTED` con `CALIBRATION_NOT_ASSIGNED`, una sola vez por `event_id` |
 | Evaluación fallida | `SCORE_DEFERRED` con el `reason` |
 | <a id="sin-evidencia"></a>Sin evidencia: `transcript` vacío o solo turnos `unavailable` | No se llama al modelo: `SCORE_NOT_EVALUATED` con `NO_CHAT` o `NO_USABLE_TUTOR_RESPONSE`, sin nota. Una sola vez por intento: reenviar el cierre con otro `event_id` no publica nada más, ni siquiera si el chat llega después |
 | Reevaluar un intento diferido | No hace falta: desde la US #369 lo reintentamos solos con backoff exponencial y llega otro score o, al agotar los reintentos, `SCORE_DEFERRED_RETRY_EXHAUSTED`. Reenviar `ATTEMPT_CLOSED` con un `event_id` nuevo sigue aceptado; si el intento ya tiene nota, no se publica un segundo `SCORE_CALCULATED` (una corrección del docente es otro evento, `SCORE_CORRECTED`) |
+
+**`ATTEMPT_CLOSED_REJECTED` (propuesto, AsyncAPI 9.8.0, falta su conformidad).** Key `attempt_id` (o el `event_id` del
+cierre si no se pudo leer). Payload en snake_case: `attempt_id`, `course_cohort_id` y `original_event_id`
+(UUID o `null`), `reason_code` estable y `reason`, un texto fijo. Nunca trae el transcript ni lo que
+mandaron. Lleva el `X-Request-Id` y el trace-id del cierre rechazado, salvo que el rechazo sea justamente por
+esos headers. Dedupliquen por `original_event_id`. El schema completo está en
+`docs/contracts/llm-service.asyncapi.yaml` (`AttemptClosedRejectedEvent`); el Anexo B todavía no lo incluye.
 
 Consuman los eventos de score de forma idempotente por `event_id`. Nuestros mensajes llevan además
 como headers obligatorios `eventId`, `eventType`, `traceparent` y `X-Request-Id`. **`event_version` va
@@ -905,7 +955,7 @@ fallo.
 Contrato ejecutable de `POST /api/llm/tutor/interactions`, para validar un cliente o generar uno. Es un
 extracto del contrato completo de `llm-service` recortado al tutor; cuando difiera de las secciones 2 y 5,
 avísennos. El número de versión que figura adentro (`2.0.0-proposed`) es el del archivo completo de
-`llm-service` cuando se armó el extracto; el contrato completo vigente es el 3.9.0, y para ustedes rige la versión v6 de esta guía.
+`llm-service` cuando se armó el extracto; el contrato completo vigente es el 3.20.0, y para ustedes rige la versión v7 de esta guía.
 
 ```yaml
 openapi: 3.1.0
@@ -1090,10 +1140,11 @@ components:
           - guardrail_input
           - guardrail_output
           - unavailable
-          description: "Opcional. De dónde salió el texto de message: model (lo generó el modelo, aunque se le haya ocultado código); guardrail_input (aviso fijo: el mensaje del alumno se cortó antes de llegar al modelo); guardrail_output (texto de reemplazo: la respuesta del modelo se descartó); unavailable (aviso fijo: el modelo no pudo responder). Ausente en respuestas repetidas con una Idempotency-Key completada antes de la versión 3.9.0."
+          - rules
+          description: "Opcional. De dónde salió el texto de message: model (lo generó el modelo, aunque se le haya ocultado código); guardrail_input (aviso fijo: el mensaje del alumno se cortó antes de llegar al modelo); guardrail_output (texto de reemplazo: la respuesta del modelo se descartó); unavailable (aviso fijo: el modelo no pudo responder); rules (pregunta guía elegida por reglas de un catálogo porque el modelo no pudo responder; desde la 3.20.0). Ausente en respuestas repetidas con una Idempotency-Key completada antes de la versión 3.9.0."
         incident_reason:
           type: string
-          description: "Opcional. Motivo cuando hubo una intervención o una caída; ausente en una respuesta normal. Valores: jailbreak, intent_asks_solution, intent_manipulation, intent_off_topic, intent_offensive (con origin guardrail_input); codigo_reemplazado, fuga_solucion (con origin guardrail_output); codigo_oculto (con origin model); provider_unavailable (con origin unavailable). Puede sumar valores: un cliente debe tratar uno desconocido como una intervención sin clasificar."
+          description: "Opcional. Motivo cuando hubo una intervención o una caída; ausente en una respuesta normal. Valores: jailbreak, intent_asks_solution, intent_manipulation, intent_off_topic, intent_offensive (con origin guardrail_input); codigo_reemplazado, fuga_solucion (con origin guardrail_output); codigo_oculto (con origin model); provider_unavailable (con origin unavailable); ai_disabled (con origin unavailable). Puede sumar valores: un cliente debe tratar uno desconocido como una intervención sin clasificar."
     Problem:
       type: object
       description: RFC 7807. `codigo` (código estable de error) está reservado y hoy

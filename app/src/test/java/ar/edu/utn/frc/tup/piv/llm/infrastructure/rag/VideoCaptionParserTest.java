@@ -4,33 +4,98 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TranscriptNotFoundException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
 class VideoCaptionParserTest {
-  private final VideoCaptionParser parser = new VideoCaptionParser(new ObjectMapper());
+  private static final String VIDEO_URL = "https://youtu.be/0IxXZPJA3mU";
 
-  private static final String PAGE_WITH_MANUAL_AND_ASR_TRACKS =
-      "var x = {\"captionTracks\":["
-          + "{\"baseUrl\":\"https://www.youtube.com/api/timedtext?asr=1\",\"kind\":\"asr\"},"
-          + "{\"baseUrl\":\"https://www.youtube.com/api/timedtext?manual=1\"}]};";
+  private final ObjectMapper mapper = new ObjectMapper();
+  private final VideoCaptionParser parser = new VideoCaptionParser(mapper);
 
-  @Test
-  void selectsTheManualTrackOverTheAutomaticOne() {
-    assertThat(parser.selectTrackUrl(PAGE_WITH_MANUAL_AND_ASR_TRACKS, "http://v"))
-        .isEqualTo("https://www.youtube.com/api/timedtext?manual=1");
+  private JsonNode tracks(String json) {
+    try {
+      return mapper.readTree(json).path("captionTracks");
+    } catch (Exception parseFailure) {
+      throw new IllegalStateException(parseFailure);
+    }
   }
 
   @Test
-  void fallsBackToTheAutomaticTrackWhenThereIsNoManualOne() {
-    String page =
-        "{\"captionTracks\":[{\"baseUrl\":\"https://t?asr=1\",\"kind\":\"asr\"}]}";
-    assertThat(parser.selectTrackUrl(page, "http://v")).isEqualTo("https://t?asr=1");
+  void selectsTheManualTrackInThePreferredLanguage() {
+    JsonNode captionTracks =
+        tracks(
+            "{\"captionTracks\":["
+                + "{\"baseUrl\":\"https://t?en\",\"languageCode\":\"en\",\"kind\":\"asr\"},"
+                + "{\"baseUrl\":\"https://t?es\",\"languageCode\":\"es\"}]}");
+
+    assertThat(parser.selectTrackUrl(captionTracks, VIDEO_URL, "es"))
+        .isEqualTo("https://t?es");
   }
 
   @Test
-  void aPageWithoutCaptionTracksIsPermanent() {
-    assertThatThrownBy(() -> parser.selectTrackUrl("<html>sin pistas</html>", "http://v"))
+  void prefersThePreferredLanguageOverAnotherManualTrack() {
+    JsonNode captionTracks =
+        tracks(
+            "{\"captionTracks\":["
+                + "{\"baseUrl\":\"https://t?en\",\"languageCode\":\"en\"},"
+                + "{\"baseUrl\":\"https://t?es\",\"languageCode\":\"es\"}]}");
+
+    assertThat(parser.selectTrackUrl(captionTracks, VIDEO_URL, "es"))
+        .isEqualTo("https://t?es");
+  }
+
+  @Test
+  void fallsBackToTheAutomaticTrackInThePreferredLanguage() {
+    JsonNode captionTracks =
+        tracks(
+            "{\"captionTracks\":["
+                + "{\"baseUrl\":\"https://t?en\",\"languageCode\":\"en\"},"
+                + "{\"baseUrl\":\"https://t?es\",\"languageCode\":\"es\",\"kind\":\"asr\"}]}");
+
+    assertThat(parser.selectTrackUrl(captionTracks, VIDEO_URL, "es"))
+        .isEqualTo("https://t?es");
+  }
+
+  @Test
+  void fallsBackToTheManualTrackWhenThereIsNoLanguageMatch() {
+    JsonNode captionTracks =
+        tracks(
+            "{\"captionTracks\":["
+                + "{\"baseUrl\":\"https://t?asr\",\"languageCode\":\"fr\",\"kind\":\"asr\"},"
+                + "{\"baseUrl\":\"https://t?manual\",\"languageCode\":\"pt\"}]}");
+
+    assertThat(parser.selectTrackUrl(captionTracks, VIDEO_URL, "es"))
+        .isEqualTo("https://t?manual");
+  }
+
+  @Test
+  void fallsBackToTheFirstTrackWhenAllAreAutomatic() {
+    JsonNode captionTracks =
+        tracks("{\"captionTracks\":[{\"baseUrl\":\"https://t?asr\",\"kind\":\"asr\"}]}");
+
+    assertThat(parser.selectTrackUrl(captionTracks, VIDEO_URL, "es"))
+        .isEqualTo("https://t?asr");
+  }
+
+  @Test
+  void aMissingCaptionArrayIsPermanent() {
+    assertThatThrownBy(() -> parser.selectTrackUrl(null, VIDEO_URL, "es"))
+        .isInstanceOf(TranscriptNotFoundException.class);
+  }
+
+  @Test
+  void anEmptyCaptionArrayIsPermanent() {
+    assertThatThrownBy(() -> parser.selectTrackUrl(tracks("{\"captionTracks\":[]}"), VIDEO_URL, "es"))
+        .isInstanceOf(TranscriptNotFoundException.class);
+  }
+
+  @Test
+  void aTrackWithoutBaseUrlIsPermanent() {
+    JsonNode captionTracks = tracks("{\"captionTracks\":[{\"languageCode\":\"es\"}]}");
+
+    assertThatThrownBy(() -> parser.selectTrackUrl(captionTracks, VIDEO_URL, "es"))
         .isInstanceOf(TranscriptNotFoundException.class);
   }
 
@@ -39,12 +104,13 @@ class VideoCaptionParserTest {
     String json3 =
         "{\"events\":[{\"segs\":[{\"utf8\":\"Hola \"},{\"utf8\":\"mundo\"}]},"
             + "{\"segs\":[{\"utf8\":\" de nuevo\"}]}]}";
-    assertThat(parser.decodeCaptionTrack(json3, "http://v")).isEqualTo("Hola mundo de nuevo");
+
+    assertThat(parser.decodeCaptionTrack(json3, VIDEO_URL)).isEqualTo("Hola mundo de nuevo");
   }
 
   @Test
   void malformedTrackBodyIsPermanent() {
-    assertThatThrownBy(() -> parser.decodeCaptionTrack("no es json", "http://v"))
+    assertThatThrownBy(() -> parser.decodeCaptionTrack("no es json", VIDEO_URL))
         .isInstanceOf(TranscriptNotFoundException.class);
   }
 }

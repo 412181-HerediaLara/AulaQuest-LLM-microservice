@@ -6,11 +6,14 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.EncryptedSecretService.EncryptedSecret;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.Usage;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -96,7 +99,7 @@ class ProviderCredentialRepositoryTest {
     assertThat(saved.state()).isEqualTo("ACTIVE");
     verify(jdbc)
         .update(
-            contains("insert into llm.provider_credentials"),
+            contains("secret_source,secret_ref,secret_version"),
             any(),
             any(),
             any(),
@@ -104,7 +107,13 @@ class ProviderCredentialRepositoryTest {
             any(),
             any(),
             any(),
-            any());
+            any(),
+            eq("GLOBAL"),
+            any(),
+            eq("LOCAL"),
+            any(),
+            any(),
+            org.mockito.ArgumentMatchers.isNull());
   }
 
   @Test
@@ -173,7 +182,7 @@ class ProviderCredentialRepositoryTest {
 
     when(jdbc.update(contains("state='DISABLED'"), any(UUID.class))).thenReturn(0);
     assertThatThrownBy(() -> repository.disable(id))
-        .isInstanceOf(IllegalStateException.class)
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value()).isEqualTo("LLM_CREDENTIAL_NOT_ACTIVE:409"))
         .hasMessageContaining("no está activa");
   }
 
@@ -182,9 +191,9 @@ class ProviderCredentialRepositoryTest {
     var repository = new ProviderCredentialRepository(mock(JdbcTemplate.class), new ObjectMapper());
 
     assertThatThrownBy(() -> repository.createCandidate(UUID.randomUUID(), model(), 0))
-        .isInstanceOf(IllegalArgumentException.class);
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value()).isEqualTo("VALIDATION_ERROR:422"));
     assertThatThrownBy(() -> repository.createCandidate(UUID.randomUUID(), model(), 4))
-        .isInstanceOf(IllegalArgumentException.class);
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value()).isEqualTo("VALIDATION_ERROR:422"));
   }
 
   @Test
@@ -201,8 +210,45 @@ class ProviderCredentialRepositoryTest {
         });
 
     assertThatThrownBy(() -> repository.createCandidate(credentialId, model(), 1))
-        .isInstanceOf(IllegalStateException.class)
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value()).isEqualTo("LLM_CREDENTIAL_NOT_ACTIVE:409"))
         .hasMessageContaining("no está activa");
+  }
+
+  @Test
+  void aTeachersPersonalKeyCannotBeAnEvaluatorCandidate() {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new ProviderCredentialRepository(jdbc, new ObjectMapper());
+    UUID credentialId = UUID.randomUUID();
+    stubCredentialQuery(
+        jdbc,
+        r -> {
+          when(r.getString("public_configuration")).thenReturn("{}");
+          when(r.getString("state")).thenReturn("ACTIVE");
+          when(r.getObject("owner_user_id", UUID.class)).thenReturn(UUID.randomUUID());
+          when(r.getTimestamp("created_at")).thenReturn(Timestamp.from(Instant.now()));
+        });
+
+    assertThatThrownBy(() -> repository.createCandidate(credentialId, model(), 1))
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo("LLM_DEPLOYMENT_FOREIGN_SCOPE"))
+        .hasMessageContaining("key personal");
+    verify(jdbc, never()).update(contains("insert into llm.model_deployments"), any(), any(), any(), any(), any(),
+        any(), any(), any());
+  }
+
+  @Test
+  void calibrationNeverVerifiesAPersonalKeyDeployment() {
+    var jdbc = mock(JdbcTemplate.class);
+    UUID id = UUID.randomUUID();
+    when(jdbc.queryForObject(contains("owner_user_id is not null"), eq(Boolean.class), eq(id))).thenReturn(true);
+    var repository = new ProviderCredentialRepository(jdbc, new ObjectMapper());
+
+    assertThat(repository.isPersonalKeyDeployment(id)).isTrue();
+    assertThatThrownBy(() -> repository.markVerifiedByCalibration(id))
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo("LLM_DEPLOYMENT_FOREIGN_SCOPE"));
+    verify(jdbc, never()).update(contains("chat_verified_at"), eq(id));
+    assertThat(repository.isPersonalKeyDeployment(UUID.randomUUID())).isFalse();
   }
 
   @Test
@@ -298,7 +344,7 @@ class ProviderCredentialRepositoryTest {
     when(jdbc.update(contains("calibration_target=true where id=?"), any(UUID.class)))
         .thenReturn(0);
     assertThatThrownBy(() -> repository.selectForCalibration(id))
-        .isInstanceOf(IllegalStateException.class)
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value()).isEqualTo("LLM_CANDIDATE_NOT_FOUND:409"))
         .hasMessageContaining("no existe o está deshabilitado");
   }
 
@@ -318,8 +364,18 @@ class ProviderCredentialRepositoryTest {
             any(UUID.class)))
         .thenReturn(0);
     assertThatThrownBy(() -> repository.activate(id))
-        .isInstanceOf(IllegalStateException.class)
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value()).isEqualTo("LLM_CANDIDATE_NOT_ACTIVATABLE:409"))
         .hasMessageContaining("responder correctamente");
+  }
+
+  @Test
+  void calibrationVerificationSqlUsesCoalesceToKeepAnEarlierDate() {
+    var jdbc = mock(JdbcTemplate.class);
+    UUID id = UUID.randomUUID();
+
+    new ProviderCredentialRepository(jdbc, new ObjectMapper()).markVerifiedByCalibration(id);
+
+    verify(jdbc).update(contains("chat_verified_at=coalesce(chat_verified_at,now())"), eq(id));
   }
 
   @Test
@@ -349,7 +405,7 @@ class ProviderCredentialRepositoryTest {
     when(jdbc.update(contains("candidate_archived_at=now(),candidate_slot=null"), any(UUID.class)))
         .thenReturn(0);
     assertThatThrownBy(() -> repository.archiveCandidate(id))
-        .isInstanceOf(IllegalStateException.class)
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value()).isEqualTo("LLM_CANDIDATE_NOT_FOUND:409"))
         .hasMessageContaining("no existe");
   }
 
@@ -375,6 +431,33 @@ class ProviderCredentialRepositoryTest {
             contains("coalesce(sum(input_tokens),0)"), any(RowMapper.class), any(UUID.class)))
         .thenReturn(List.of());
     assertThat(repository.usage(id)).isEqualTo(new Usage(0, 0, 0, 0));
+  }
+
+  @Test
+  void codedFailuresCarryTheirParamsAndFieldErrors() {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new ProviderCredentialRepository(jdbc, new ObjectMapper());
+    UUID id = UUID.randomUUID();
+    when(jdbc.update(contains("state='DISABLED'"), any(UUID.class))).thenReturn(0);
+    when(jdbc.update(contains("evaluator_state='ACTIVE',calibration_target=true"), any(UUID.class)))
+        .thenReturn(0);
+
+    assertThatThrownBy(() -> repository.disable(id))
+        .isInstanceOfSatisfying(
+            CodedException.class, e -> assertThat(e.params()).containsEntry("credentialId", id));
+    assertThatThrownBy(() -> repository.activate(id))
+        .isInstanceOfSatisfying(
+            CodedException.class, e -> assertThat(e.params()).containsEntry("deploymentId", id));
+    assertThatThrownBy(() -> repository.createCandidate(id, model(), 4))
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            e ->
+                assertThat(e.errors())
+                    .containsExactly(
+                        Map.of(
+                            "field", "slot",
+                            "code", "VALIDATION_OUT_OF_RANGE",
+                            "params", Map.of("min", 1, "max", 3))));
   }
 
   @Test

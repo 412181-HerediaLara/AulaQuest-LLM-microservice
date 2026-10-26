@@ -1,0 +1,13 @@
+package ar.edu.utn.frc.tup.piv.llm.application.port.out;
+
+import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunTargets;
+import java.util.Optional;
+import java.util.UUID;
+
+/** Reads the immutable resource targets captured by a calibration run. */
+public interface CalibrationRunTargetsPort {
+  /** @param courseId owning course
+   * @param runId calibration run
+   * @return selected rubric and Golden Set when the run belongs to the course */
+  Optional<CalibrationRunTargets> findTargets(UUID courseId, UUID runId);
+}

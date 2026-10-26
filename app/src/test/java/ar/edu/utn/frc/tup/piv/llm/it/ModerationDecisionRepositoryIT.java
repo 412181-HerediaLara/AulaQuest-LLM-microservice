@@ -69,6 +69,52 @@ class ModerationDecisionRepositoryIT extends AbstractIntegrationIT {
                 .satisfies(d -> assertThat(d.getIncidentId()).isEqualTo(stored.getIncidentId()));
     }
 
+    // Curso sin IA vs UNKNOWN: el motivo de degradación queda persistido y se lee de vuelta.
+    @Test
+    void degradationReasonForACourseWithoutAiSurvivesTheRoundTrip() {
+        String key = "it-no-ai-reason-" + UUID.randomUUID();
+        ModerationDecision decision = ModerationDecision.verdict(
+                        key, "deterministic", 0L, "hash-" + key,
+                        new ModerationDecision.Outcome(ModerationSeverity.BAJA, null))
+                .withDegradationReason("NO_AI");
+
+        repository.insertIfAbsent(decision, "curso-42", "student", CANDIDATE);
+
+        assertThat(repository.findLatestByKey(key)).get()
+                .satisfies(stored -> assertThat(stored.getDegradationReason()).isEqualTo("NO_AI"));
+    }
+
+    @Test
+    void degradationReasonForAnUnknownCourseSurvivesTheRoundTrip() {
+        String key = "it-unknown-reason-" + UUID.randomUUID();
+        ModerationDecision decision = ModerationDecision.verdict(
+                        key, "deterministic", 0L, "hash-" + key,
+                        new ModerationDecision.Outcome(ModerationSeverity.BAJA, null))
+                .withDegradationReason("UNKNOWN");
+
+        repository.insertIfAbsent(decision, "curso-42", "student", CANDIDATE);
+
+        assertThat(repository.findLatestByKey(key)).get()
+                .satisfies(stored -> assertThat(stored.getDegradationReason()).isEqualTo("UNKNOWN"));
+    }
+
+    // Contract §5.3: a chat reversal points at the public decision_id of the final decision.
+    @Test
+    void findsADecisionByItsPublicDecisionId() {
+        String key = "it-reversal-" + UUID.randomUUID();
+        ModerationDecision stored = repository.insertIfAbsent(
+                decision(key, ModerationDecisionEnum.BLOCK, "ALTA"), "curso-42", "student", null);
+
+        assertThat(repository.findByDecisionId(stored.getIncidentId())).get()
+                .satisfies(d -> {
+                    assertThat(d.getMessageId()).isEqualTo(key);
+                    assertThat(d.getDecision()).isEqualTo(ModerationDecisionEnum.BLOCK);
+                    assertThat(d.getSeverity()).isEqualTo("ALTA");
+                    assertThat(d.getClassifierUsed()).isEqualTo("omni-moderation");
+                });
+        assertThat(repository.findByDecisionId(UUID.randomUUID())).isEmpty();
+    }
+
     // Sc. 2 — Replacing PENDING
     @Test
     void finalDecisionOfAPendingIsANewRowAndTheKeyReturnsIt() {

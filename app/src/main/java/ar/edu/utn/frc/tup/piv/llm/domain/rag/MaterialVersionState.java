@@ -78,12 +78,12 @@ public enum MaterialVersionState {
     return active ? ACTIVE : READY;
   }
 
-  /** Estado de una versión que todavía no tiene documento, a partir de su
-   * trabajo de ingesta (#3980). Un trabajo en la DLQ es una versión fallida.
+  /** Estado de una versión sin documento según su trabajo (#3980); DLQ es
+   * fallida y {@link RagJobState#DEFERRED_NO_AI} vuelve a {@link #QUEUED}.
    * @param jobState estado del trabajo de ingesta
    * @return {@link #QUEUED}, {@link #RUNNING} o {@link #FAILED}
-   * @throws IllegalArgumentException si el trabajo terminó bien: entonces la
-   *     versión tiene documento y su estado sale de {@link #ofIndexed} */
+   * @throws IllegalArgumentException si el trabajo terminó bien (tiene
+   *     documento: ver {@link #ofIndexed}) */
   public static MaterialVersionState ofPendingJob(RagJobState jobState) {
     if (jobState == null) {
       throw new IllegalArgumentException("El estado del trabajo de ingesta es obligatorio");
@@ -92,6 +92,7 @@ public enum MaterialVersionState {
       case QUEUED -> QUEUED;
       case RUNNING -> RUNNING;
       case FAILED, DEAD_LETTER -> FAILED;
+      case DEFERRED_NO_AI -> QUEUED;
       case SUCCEEDED ->
           throw new IllegalArgumentException(
               "Un trabajo terminado tiene documento: su estado sale de la versión indexada");

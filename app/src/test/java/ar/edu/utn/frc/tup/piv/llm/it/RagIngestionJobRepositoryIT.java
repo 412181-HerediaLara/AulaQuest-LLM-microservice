@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionFailurePort.RecoveredJobs;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
@@ -35,6 +36,7 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
   @Autowired RagIngestionJobRepository repository;
   @Autowired JdbcTemplate jdbc;
   @Autowired TransactionTemplate transactions;
+  @Autowired ar.edu.utn.frc.tup.piv.llm.application.worker.RagIngestionFailureReporter reporter;
 
   private final List<UUID> createdDocuments = new ArrayList<>();
 
@@ -62,6 +64,55 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
    * {@code course_cohort_id + content_id + version} (idempotencia de US #4446). */
   private RagIngestionJob enqueued() {
     return enqueued(cohort, UUID.randomUUID().toString(), 1).orElseThrow();
+  }
+
+  @Test
+  void retirementWithoutMaterialIsPersistentAndIdempotentWithoutBlockingRepublication() {
+    String material = UUID.randomUUID().toString();
+    repository.recordRetirement(cohort, material, 1);
+    repository.recordRetirement(cohort, material, 1);
+    assertThat(jdbc.queryForObject("select count(*) from llm.rag_material_retirements"
+        + " where course_cohort_id = ? and content_id = ?", Integer.class, cohort, material)).isEqualTo(1);
+    assertThat(enqueued(cohort, material, 1)).isPresent();
+    jdbc.update("delete from llm.rag_material_retirements where course_cohort_id = ?", cohort);
+  }
+
+  @Test
+  void reclaimedGenerationFencesOldIndexingHeartbeatAndFinalization() {
+    RagIngestionJob queued = enqueued();
+    RagIngestionJob old = repository.claimNextQueued().orElseThrow();
+    jdbc.update("update llm.rag_ingestion_jobs set updated_at = now() - interval '1 hour' where id = ?", queued.id());
+    repository.recoverStaleRunning(OffsetDateTime.now().minusMinutes(10), 4, Duration.ZERO);
+    RagIngestionJob current = repository.claimNextQueued().orElseThrow();
+    assertThat(current.progress().claimGeneration()).isAfter(old.progress().claimGeneration());
+    assertThat(Boolean.TRUE.equals(transactions.execute(status -> repository.lockClaim(old)))).isFalse();
+    assertThat(Boolean.TRUE.equals(transactions.execute(status -> repository.lockClaim(current)))).isTrue();
+    jdbc.update("update llm.rag_ingestion_jobs set updated_at = now() - interval '1 minute' where id = ?", queued.id());
+    OffsetDateTime before = repository.findById(queued.id()).orElseThrow().updatedAt();
+    repository.touchClaims(List.of(old));
+    assertThat(repository.findById(queued.id()).orElseThrow().updatedAt()).isEqualTo(before);
+    assertThat(repository.isCurrentClaim(old)).isFalse();
+    assertThat(repository.isCurrentClaim(current)).isTrue();
+    reporter.reportFailed(old, old.attempts() + 1, "SYNTHETIC_FAILURE", "PROCESSING_ERROR");
+    assertThat(repository.findById(queued.id()).orElseThrow().state()).isEqualTo(RagJobState.RUNNING);
+    assertEqualsEventsFor(queued, 0);
+    reporter.reportFailed(current, current.attempts() + 1, "SYNTHETIC_FAILURE", "PROCESSING_ERROR");
+    assertThat(repository.findById(queued.id()).orElseThrow().state()).isEqualTo(RagJobState.FAILED);
+    assertEqualsEventsFor(queued, 1);
+    var cleaned = new java.util.concurrent.atomic.AtomicBoolean();
+    reporter.releaseOwned(old, () -> cleaned.set(true));
+    assertThat(cleaned).isFalse();
+    reporter.releaseOwned(current, () -> cleaned.set(true));
+    assertThat(cleaned).isTrue();
+    repository.enqueue(current.courseCohortId(), current.source()).orElseThrow();
+    cleaned.set(false);
+    reporter.releaseOwned(current, () -> cleaned.set(true));
+    assertThat(cleaned).as("otro trabajo del mismo material conserva su copia").isFalse();
+  }
+
+  private void assertEqualsEventsFor(RagIngestionJob job, int expected) {
+    assertThat(jdbc.queryForObject("select count(*) from llm.event_outbox where message_key = ?",
+        Integer.class, job.contentId())).isEqualTo(expected);
   }
 
   /** @param contentId material a procesar
@@ -155,10 +206,10 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
         1,
         OffsetDateTime.now().minusHours(2));
 
-    List<RagIngestionJob> discarded =
+    RecoveredJobs recovered =
         repository.recoverStaleRunning(OffsetDateTime.now().minusMinutes(15), 3, RETRY_DELAY);
 
-    assertThat(discarded).isEmpty();
+    assertThat(recovered.discarded()).isEmpty();
     RagIngestionJob found = repository.findById(job.id()).orElseThrow();
     assertThat(found.state()).isEqualTo(RagJobState.QUEUED);
     assertThat(found.attempts()).isEqualTo(2);
@@ -167,6 +218,24 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
     // backoff configurado nunca llegaba a aplicarse.
     assertThat(nextAttemptAt(job.id()))
         .isAfter(OffsetDateTime.now().plusSeconds(RETRY_DELAY.toSeconds() - 5));
+  }
+
+  /** El heartbeat renueva updated_at: un job largo en curso no se recupera como
+   * huérfano mientras esta instancia sigue viva. */
+  @Test
+  void aHeartbeatPreventsAStaleRunningJobFromBeingRecovered() {
+    RagIngestionJob job = enqueued();
+    forceState(job.id(), RagJobState.RUNNING, 1, OffsetDateTime.now().minusHours(2));
+
+    repository.touchRunning(List.of(job.id()));
+
+    assertThat(
+            repository
+                .recoverStaleRunning(OffsetDateTime.now().minusMinutes(15), 3, RETRY_DELAY)
+                .isEmpty())
+        .isTrue();
+    assertThat(repository.findById(job.id()).orElseThrow().state())
+        .isEqualTo(RagJobState.RUNNING);
   }
 
   /** La URL prefirmada es un secreto y vence en 30 min: no se conserva tras cerrar el job. */
@@ -215,6 +284,42 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
     assertThat(repository.retryFailed(job.id())).isTrue();
   }
 
+  /** Un DLQ por interrupción del worker se puede devolver a la cola cuando una
+   * persona corrigió la causa raíz; cualquier otro DLQ queda terminal. */
+  @Test
+  void onlyWorkerInterruptedDeadLettersCanBeRetried() {
+    RagIngestionJob interrupted = enqueued();
+    forceState(interrupted.id(), RagJobState.DEAD_LETTER, 4, OffsetDateTime.now());
+    jdbc.update(
+        "update llm.rag_ingestion_jobs set last_error = 'WORKER_INTERRUPTED' where id = ?",
+        interrupted.id());
+    RagIngestionJob permanent = enqueued();
+    forceState(permanent.id(), RagJobState.DEAD_LETTER, 4, OffsetDateTime.now());
+    jdbc.update(
+        "update llm.rag_ingestion_jobs set last_error = 'PROCESSING_ERROR' where id = ?",
+        permanent.id());
+
+    assertThat(repository.retryFailed(interrupted.id())).isTrue();
+    assertThat(repository.findById(interrupted.id()).orElseThrow().state())
+        .isEqualTo(RagJobState.QUEUED);
+    assertThat(repository.retryFailed(permanent.id())).isFalse();
+    assertThat(repository.findById(permanent.id()).orElseThrow().state())
+        .isEqualTo(RagJobState.DEAD_LETTER);
+  }
+
+  @Test
+  void aDeadLetterWithoutUrlCannotBeRetried() {
+    RagIngestionJob job = enqueued();
+    forceState(job.id(), RagJobState.DEAD_LETTER, 4, OffsetDateTime.now());
+    jdbc.update(
+        "update llm.rag_ingestion_jobs set last_error = 'WORKER_INTERRUPTED', url = null"
+            + " where id = ?",
+        job.id());
+
+    assertThat(repository.retryFailed(job.id())).isFalse();
+    assertThat(stateOf(job.id())).isEqualTo(RagJobState.DEAD_LETTER);
+  }
+
   private RagIngestionJob enqueuedDescriptor() {
     return enqueuedDescriptor(null, null);
   }
@@ -237,8 +342,37 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
                 2048L,
                 unit,
                 topic,
-                null))
+                null, null, null, null, null))
         .orElseThrow();
+  }
+
+  @Test
+  void anOfficeMediaTypeLongerThanSixtyFourCharactersIsPersisted() {
+    // El MIME de un .pptx mide 73 caracteres: no entraba en el VARCHAR(64) de V89.
+    String pptx = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+    RagIngestionJob job =
+        repository
+            .enqueue(
+                cohort,
+                new RagIngestionJob.Source(
+                    UUID.randomUUID().toString(),
+                    SourceType.FILE,
+                    "https://storage.internal/clase.pptx?sig=x",
+                    null,
+                    1,
+                    null,
+                    "course-materials/cohorts/x/clase.pptx",
+                    "a".repeat(64),
+                    pptx,
+                    "clase.pptx",
+                    2048L,
+                    null,
+                    null,
+                    null, null, null, null, null))
+            .orElseThrow();
+
+    assertThat(repository.findById(job.id()).orElseThrow().source().mediaType())
+        .isEqualTo(pptx);
   }
 
   @Test
@@ -298,15 +432,18 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
     RagIngestionJob job = enqueued();
     forceState(job.id(), RagJobState.RUNNING, 4, OffsetDateTime.now().minusHours(2));
 
-    List<RagIngestionJob> discarded =
+    RecoveredJobs recovered =
         repository.recoverStaleRunning(OffsetDateTime.now().minusMinutes(15), 4, RETRY_DELAY);
 
     // El reporte devuelve los descartes para que quien orchestra emita un aviso
     // por trabajo, sin tener que volver a consultar la fila ya cerrada.
-    assertThat(discarded).extracting(RagIngestionJob::id).containsExactly(job.id());
+    assertThat(recovered.discarded()).extracting(RagIngestionJob::id).containsExactly(job.id());
     RagIngestionJob found = repository.findById(job.id()).orElseThrow();
     assertThat(found.state()).isEqualTo(RagJobState.DEAD_LETTER);
     assertThat(found.lastError()).isEqualTo("WORKER_INTERRUPTED");
+    assertThat(found.source().url())
+        .as("la URL se conserva para que el reintento de WORKER_INTERRUPTED pueda reanudar")
+        .isEqualTo(job.source().url());
     assertThat(repository.claimNextQueued()).isEmpty();
     assertThat(payloadOf(job.id()))
         .containsEntry("attempts", "4")
@@ -319,7 +456,7 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
     RagIngestionJob job = enqueued();
     forceState(job.id(), RagJobState.RUNNING, 1, OffsetDateTime.now().minusMinutes(2));
 
-    assertThat(repository.recoverStaleRunning(OffsetDateTime.now().minusMinutes(15), 3, RETRY_DELAY)).isEmpty();
+    assertThat(repository.recoverStaleRunning(OffsetDateTime.now().minusMinutes(15), 3, RETRY_DELAY).isEmpty()).isTrue();
     assertThat(stateOf(job.id())).isEqualTo(RagJobState.RUNNING);
   }
 
@@ -329,7 +466,7 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
     RagIngestionJob done = enqueued();
     forceState(done.id(), RagJobState.SUCCEEDED, 0, OffsetDateTime.now().minusHours(5));
 
-    assertThat(repository.recoverStaleRunning(OffsetDateTime.now().minusMinutes(15), 3, RETRY_DELAY)).isEmpty();
+    assertThat(repository.recoverStaleRunning(OffsetDateTime.now().minusMinutes(15), 3, RETRY_DELAY).isEmpty()).isTrue();
     assertThat(stateOf(queued.id())).isEqualTo(RagJobState.QUEUED);
     assertThat(stateOf(done.id())).isEqualTo(RagJobState.SUCCEEDED);
   }

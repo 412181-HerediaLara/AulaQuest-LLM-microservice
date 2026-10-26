@@ -412,7 +412,7 @@ class TutorQuotaPolicyExhaustiveBddTest {
 
       // THEN: La respuesta es de rechazo pedagógico y la cuota (diaria y por desafío) no se consume
       assertThat(response.state()).isEqualTo("completed");
-      assertThat(response.message()).isEqualTo(InputGuard.SAFE_REDIRECT);
+      assertThat(response.message()).isEqualTo(InputGuard.safeRedirect("es"));
 
       long validMessages =
           messageRepo.countValidStudentMessagesForChallenge(learnerId, courseCohortId, challengeId, conversationRepo);

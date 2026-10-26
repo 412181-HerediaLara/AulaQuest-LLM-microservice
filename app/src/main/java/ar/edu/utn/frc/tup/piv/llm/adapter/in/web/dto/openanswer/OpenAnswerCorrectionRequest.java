@@ -1,0 +1,80 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.openanswer;
+
+import ar.edu.utn.frc.tup.piv.llm.application.service.openanswer.OpenAnswerCorrectionCommand;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import java.util.UUID;
+
+// Cuerpo de POST /v1/courses/{courseCohortId}/open-answer-corrections.
+// `//` y no Javadoc: PMD CommentSize topa el Javadoc en 6 líneas.
+// - questionStatement: enunciado de la pregunta.
+// - studentAnswer: respuesta del alumno.
+// - referenceAnswer: respuesta modelo, opcional.
+// - origin: pregunta generada de la que salió el ítem, opcional.
+// - tolerance: umbrales de la pregunta, opcionales.
+// - gradingInstructions: rúbrica o instrucción del docente, opcional.
+// - rubricRef: rúbrica predefinida de la que salió, opcional.
+public record OpenAnswerCorrectionRequest(
+    @JsonProperty("question_statement") String questionStatement,
+    @JsonProperty("student_answer") String studentAnswer,
+    @JsonProperty("reference_answer") String referenceAnswer,
+    @JsonProperty("origin") Origin origin,
+    @JsonProperty("tolerance") Tolerance tolerance,
+    @JsonProperty("grading_instructions") String gradingInstructions,
+    @JsonProperty("rubric_ref") RubricRef rubricRef) {
+
+  /** Arma el pedido para el caso de uso.
+   * @param courseCohortId cohorte de la ruta
+   * @return el pedido de corrección */
+  public OpenAnswerCorrectionCommand toCommand(UUID courseCohortId) {
+    return new OpenAnswerCorrectionCommand(
+        courseCohortId,
+        questionStatement,
+        studentAnswer,
+        referenceAnswer,
+        origin == null ? null : origin.toCommand(),
+        tolerance == null ? null : tolerance.toCommand(),
+        gradingInstructions,
+        rubricRef == null ? null : rubricRef.toCommand());
+  }
+
+  // Rúbrica predefinida de la que salió grading_instructions (D5).
+  /** @param id identificador de la rúbrica predefinida
+   * @param version versión de la rúbrica predefinida */
+  public record RubricRef(
+      @JsonProperty("id") String id,
+      @JsonProperty("version") Integer version) {
+    /** @return la referencia para el caso de uso */
+    OpenAnswerCorrectionCommand.RubricRef toCommand() {
+      return new OpenAnswerCorrectionCommand.RubricRef(id, version);
+    }
+  }
+
+  // Origen de la pregunta: el mismo que guarda el ítem de Tema 04 (HU84).
+  /** @param generationRequestId pedido de generación
+   * @param position posición de la pregunta */
+  public record Origin(
+      @JsonProperty("generation_request_id") UUID generationRequestId,
+      @JsonProperty("position") Integer position) {
+
+    /** @return el origen para el caso de uso */
+    OpenAnswerCorrectionCommand.Origin toCommand() {
+      return new OpenAnswerCorrectionCommand.Origin(generationRequestId, position);
+    }
+  }
+
+  // Umbrales de la pregunta; un campo ausente toma el valor del curso.
+  /** @param acceptCoverage cobertura desde la que se sugiere correcta
+   * @param rejectCoverage cobertura debajo de la cual no hay cobertura
+   * @param maxEditDistance tope de typos */
+  public record Tolerance(
+      @JsonProperty("accept_coverage") Double acceptCoverage,
+      @JsonProperty("reject_coverage") Double rejectCoverage,
+      @JsonProperty("max_edit_distance") Integer maxEditDistance) {
+
+    /** @return los umbrales para el caso de uso */
+    OpenAnswerCorrectionCommand.Tolerance toCommand() {
+      return new OpenAnswerCorrectionCommand.Tolerance(
+          acceptCoverage, rejectCoverage, maxEditDistance);
+    }
+  }
+}

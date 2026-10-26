@@ -11,18 +11,19 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.DimensionRow;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRows;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CorrectionCommand;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CorrectionOrigin;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CorrectionOutcome;
 import ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationAppeal;
 import ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationCorrection;
+import ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluationForCorrection;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ScoreCorrectedEvent;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ScoreSnapshot;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationAppealPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationCorrectionPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.PublishedEvaluationQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationCorrectionService;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
@@ -36,10 +37,9 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 
 class EvaluationCorrectionServiceTest {
-  private final PublishedEvaluationRepository published = mock(PublishedEvaluationRepository.class);
+  private final PublishedEvaluationQueryPort published = mock(PublishedEvaluationQueryPort.class);
   private final EvaluationAppealPort appeals = mock(EvaluationAppealPort.class);
   private final EvaluationCorrectionPort corrections = mock(EvaluationCorrectionPort.class);
   private final KafkaEventProducer events = mock(KafkaEventProducer.class);
@@ -51,13 +51,17 @@ class EvaluationCorrectionServiceTest {
   private final UUID rubric = UUID.randomUUID();
 
   private EvaluationCorrectionService service(boolean eventEnabled) {
-    var row = PublishedEvaluationRows.flat(
-        evaluationId, attempt, course, learner, rubric, "MODULAR_CUSTOM", "fake", "m", "p", "pol",
-        "a".repeat(64), 70, Instant.parse("2026-10-01T10:00:00Z"),
-        List.of(
-            new DimensionRow(null, "clarity", "Claridad", new BigDecimal("60"), 1, 80),
-            new DimensionRow(null, "efficiency", "Eficiencia", new BigDecimal("40"), 2, 55)));
-    when(published.findByAttempt(attempt)).thenReturn(Optional.of(row));
+    var evaluation =
+        new PublishedEvaluationForCorrection(
+            evaluationId,
+            learner,
+            course,
+            rubric,
+            70,
+            List.of(
+                new PublishedEvaluationForCorrection.DimensionScore("clarity", 1, 80),
+                new PublishedEvaluationForCorrection.DimensionScore("efficiency", 2, 55)));
+    when(published.findPublishedForCorrection(attempt)).thenReturn(Optional.of(evaluation));
     when(corrections.insert(any())).thenAnswer(call -> Optional.of(call.getArgument(0)));
     return new EvaluationCorrectionService(published, appeals, corrections, events, eventEnabled);
   }
@@ -80,8 +84,8 @@ class EvaluationCorrectionServiceTest {
   private static void assertStatus(Runnable action, HttpStatus expected) {
     assertThatThrownBy(action::run)
         .isInstanceOfSatisfying(
-            ResponseStatusException.class,
-            e -> assertThat(e.getStatusCode()).isEqualTo(expected));
+            CodedException.class,
+            e -> assertThat(LlmErrorCode.statusOf(e)).isEqualTo(expected));
   }
 
   @Test
@@ -268,16 +272,49 @@ class EvaluationCorrectionServiceTest {
     Throwable missing = catchStatus(() -> service.correct(course, UUID.randomUUID(), teacher, command));
 
     assertThat(foreign).hasMessage(missing.getMessage());
-    assertThat(((ResponseStatusException) foreign).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    assertThat(LlmErrorCode.statusOf((CodedException) foreign)).isEqualTo(HttpStatus.NOT_FOUND);
     verify(corrections, never()).lock(any());
+  }
+
+  @Test
+  void everyFailureCarriesItsCatalogCode() {
+    var service = service(false);
+    when(appeals.findByEvaluation(evaluationId)).thenReturn(Optional.empty());
+    var appealCommand = corrected(CorrectionOrigin.APPEAL, 90, 95, 80);
+
+    assertThat(catchStatus(() -> service.correct(course, UUID.randomUUID(), teacher, appealCommand)))
+        .isInstanceOfSatisfying(
+            CodedException.class, e -> assertThat(e.code()).isEqualTo("LLM_EVALUATION_NOT_FOUND"));
+    assertThat(catchStatus(() -> service.correct(course, attempt, teacher, appealCommand)))
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            e -> assertThat(e.code()).isEqualTo("LLM_APPEAL_NOT_FOUND_FOR_GRADE"));
+    assertThat(catchStatus(() -> service.correct(course, attempt, teacher, null)))
+        .isInstanceOfSatisfying(
+            CodedException.class, e -> assertThat(e.code()).isEqualTo("VALIDATION_ERROR"));
+  }
+
+  @Test
+  void anAlreadyResolvedAppealCarriesItsCatalogCode() {
+    var service = service(false);
+    when(appeals.findByEvaluation(evaluationId)).thenReturn(Optional.of(
+        new EvaluationAppeal(UUID.randomUUID(), evaluationId,
+            new EvaluationAppeal.Owner(attempt, course, learner), "no", Instant.now())));
+    org.mockito.Mockito.doReturn(Optional.empty()).when(corrections).insert(any());
+    var command = corrected(CorrectionOrigin.APPEAL, 90, 95, 80);
+
+    assertThat(catchStatus(() -> service.correct(course, attempt, teacher, command)))
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            e -> assertThat(e.code()).isEqualTo("LLM_APPEAL_ALREADY_RESOLVED"));
   }
 
   private static Throwable catchStatus(Runnable action) {
     try {
       action.run();
-    } catch (ResponseStatusException e) {
+    } catch (CodedException e) {
       return e;
     }
-    throw new AssertionError("Se esperaba un ResponseStatusException");
+    throw new AssertionError("Se esperaba un CodedException");
   }
 }

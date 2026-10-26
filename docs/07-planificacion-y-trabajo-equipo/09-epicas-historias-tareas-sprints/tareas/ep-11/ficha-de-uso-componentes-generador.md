@@ -4,7 +4,7 @@
 > **Historia padre:** [LLM-EP11-H10 · Llevar la demo del generador a Angular con componentes reutilizables](h10.md) (Taiga ref 7085)  
 > **Épica:** EP-11 · Generador de evaluaciones (F3) (Taiga ref 4606)  
 > **Destinatarios:** Equipo de UX/UI, desarrolladores frontend de otros microfrontends y consumidores del servicio `llm-service`.  
-> **Código fuente:** `labs/generador-interfaz/src/app/`  
+> **Código fuente:** `labs/angular/generador-interfaz/src/app/`  
 > **Estado:** 🟢 Aprobado y verificado (Criterios de Aceptación CA1–CA5 cumplidos)
 
 ---
@@ -25,7 +25,7 @@ Esta ficha de uso documenta el catálogo de **componentes standalone reutilizabl
 
 ### 2.1. `ProblemDetailCalloutComponent`
 * **Selector:** `app-problem-detail-callout`
-* **Ruta de importación:** `labs/generador-interfaz/src/app/components/problem-detail-callout/problem-detail-callout.component.ts`
+* **Ruta de importación:** `labs/angular/generador-interfaz/src/app/components/problem-detail-callout/problem-detail-callout.component.ts`
 * **Propósito:** Banner accesible para desplegar errores estándar RFC 7807 (`application/problem+json`). Lista violaciones de validación, tiempos de espera (`retry_after`) y preguntas pendientes sin filtrar datos sensibles.
 
 #### Inputs y Outputs
@@ -50,7 +50,7 @@ Esta ficha de uso documenta el catálogo de **componentes standalone reutilizabl
 
 ### 2.2. `GeneratorHealthBarComponent`
 * **Selector:** `app-generator-health-bar`
-* **Ruta de importación:** `labs/generador-interfaz/src/app/components/generator-health-bar/generator-health-bar.component.ts`
+* **Ruta de importación:** `labs/angular/generador-interfaz/src/app/components/generator-health-bar/generator-health-bar.component.ts`
 * **Propósito:** Barra superior con indicador de salud (`/api/llm/public/ping`), estado del modelo generador asignado y conmutador de tema visual claro/oscuro.
 
 #### Inputs y Outputs
@@ -78,7 +78,7 @@ Esta ficha de uso documenta el catálogo de **componentes standalone reutilizabl
 
 ### 2.3. `GeneratorSetupCardComponent`
 * **Selector:** `app-generator-setup-card`
-* **Ruta de importación:** `labs/generador-interfaz/src/app/components/generator-setup-card/generator-setup-card.component.ts`
+* **Ruta de importación:** `labs/angular/generador-interfaz/src/app/components/generator-setup-card/generator-setup-card.component.ts`
 * **Propósito:** Panel de configuración inicial que permite aprovisionar la credencial fake, registrar el despliegue del modelo y asignarlo a la función `generator`.
 
 #### Inputs y Outputs
@@ -103,7 +103,7 @@ Esta ficha de uso documenta el catálogo de **componentes standalone reutilizabl
 
 ### 2.4. `GenerationRequestFormComponent`
 * **Selector:** `app-generation-request-form`
-* **Ruta de importación:** `labs/generador-interfaz/src/app/components/generation-request-form/generation-request-form.component.ts`
+* **Ruta de importación:** `labs/angular/generador-interfaz/src/app/components/generation-request-form/generation-request-form.component.ts`
 * **Propósito:** Formulario para configurar y solicitar una evaluación teórica. Valida en tiempo real que los tipos de pregunta y dificultades sumen exactamente 100% y parsea las líneas de documentos fuente.
 
 #### Inputs y Outputs
@@ -128,7 +128,7 @@ Esta ficha de uso documenta el catálogo de **componentes standalone reutilizabl
 
 ### 2.5. `GenerationRequestHistoryListComponent`
 * **Selector:** `app-generation-request-history`
-* **Ruta de importación:** `labs/generador-interfaz/src/app/components/generation-request-history/generation-request-history.component.ts`
+* **Ruta de importación:** `labs/angular/generador-interfaz/src/app/components/generation-request-history/generation-request-history.component.ts`
 * **Propósito:** Lista compacta de pedidos anteriores del docente en la cohorte seleccionada.
 
 #### Inputs y Outputs
@@ -155,7 +155,7 @@ Esta ficha de uso documenta el catálogo de **componentes standalone reutilizabl
 
 ### 2.6. `GenerationStatusCardComponent`
 * **Selector:** `app-generation-status-card`
-* **Ruta de importación:** `labs/generador-interfaz/src/app/components/generation-status-card/generation-status-card.component.ts`
+* **Ruta de importación:** `labs/angular/generador-interfaz/src/app/components/generation-status-card/generation-status-card.component.ts`
 * **Propósito:** Tarjeta de monitoreo del ciclo de vida del trabajo de generación (`PENDING` $\to$ `GENERATING` $\to$ `READY` / `FAILED`). Muestra intentos, detalles de falla y estado del sondeo en vivo.
 
 #### Inputs y Outputs
@@ -182,7 +182,7 @@ Esta ficha de uso documenta el catálogo de **componentes standalone reutilizabl
 
 ### 2.7. `DraftVersionBarComponent`
 * **Selector:** `app-draft-version-bar`
-* **Ruta de importación:** `labs/generador-interfaz/src/app/components/draft-version-bar/draft-version-bar.component.ts`
+* **Ruta de importación:** `labs/angular/generador-interfaz/src/app/components/draft-version-bar/draft-version-bar.component.ts`
 * **Propósito:** Barra de control de versión del borrador generado. Muestra KPIs (pendientes, aprobadas, descartadas), datos de aprobación formal, checkbox de fuentes retiradas y botones para aprobar todas las pendientes, aprobar el conjunto o abrir una versión nueva.
 
 #### Inputs y Outputs
@@ -219,7 +219,7 @@ Esta ficha de uso documenta el catálogo de **componentes standalone reutilizabl
 
 ### 2.8. `DraftQuestionCardComponent`
 * **Selector:** `app-draft-question-card`
-* **Ruta de importación:** `labs/generador-interfaz/src/app/components/draft-question-card/draft-question-card.component.ts`
+* **Ruta de importación:** `labs/angular/generador-interfaz/src/app/components/draft-question-card/draft-question-card.component.ts`
 * **Propósito:** Tarjeta individual para presentar y editar una pregunta del borrador. Renderiza enunciado editable, campos de respuesta adaptativos según el tipo (`MULTIPLE_CHOICE`, `TRUE_FALSE`, `SINGLE_WORD`, `ESSAY`), el fragmento fuente del material de estudio con alertas de inyección sospechosa (`instruction_suspect`) y controles de regeneración.
 
 #### Inputs y Outputs
@@ -250,7 +250,7 @@ Esta ficha de uso documenta el catálogo de **componentes standalone reutilizabl
 
 ### 2.9. `DraftQuestionListComponent`
 * **Selector:** `app-draft-question-list`
-* **Ruta de importación:** `labs/generador-interfaz/src/app/components/draft-question-list/draft-question-list.component.ts`
+* **Ruta de importación:** `labs/angular/generador-interfaz/src/app/components/draft-question-list/draft-question-list.component.ts`
 * **Propósito:** Lista contenedora que renderiza la colección de tarjetas de preguntas y proporciona pestañas de filtrado en vivo (`TODAS`, `PENDING`, `APPROVED`, `DISCARDED`).
 
 #### Inputs y Outputs
@@ -281,7 +281,7 @@ Esta ficha de uso documenta el catálogo de **componentes standalone reutilizabl
 
 ### 2.10. `GeneratorDashboardComponent` (Pantalla integradora completa)
 * **Selector:** `app-generator-dashboard`
-* **Ruta de importación:** `labs/generador-interfaz/src/app/components/generator-dashboard/generator-dashboard.component.ts`
+* **Ruta de importación:** `labs/angular/generador-interfaz/src/app/components/generator-dashboard/generator-dashboard.component.ts`
 * **Propósito:** Componente contenedor que orquesta todas las secciones anteriores, interactúa con `GeneratorService`, maneja el polling asíncrono y los banners de error.
 
 #### Ejemplo de uso

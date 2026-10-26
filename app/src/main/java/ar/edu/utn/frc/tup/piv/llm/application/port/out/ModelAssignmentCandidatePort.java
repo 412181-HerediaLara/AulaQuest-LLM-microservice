@@ -21,6 +21,9 @@ public interface ModelAssignmentCandidatePort {
    * @param deploymentId deployment de respaldo. */
   void insertBackup(ModelFunction function, int priority, UUID deploymentId);
 
+  // credentialOwnerId: docente dueño de una key personal, que nunca se asigna
+  // globalmente (decisión del 2026-10-21). kind: chat, embedding o moderation.
   record AdminDeployment(UUID id, String deploymentState, UUID credentialId, String providerKey,
-                         String credentialState, String credentialProviderKey) { }
+                         String credentialState, String credentialProviderKey, UUID credentialCourseId,
+                         UUID credentialOwnerId, String kind) { }
 }

@@ -32,6 +32,29 @@ public final class ModelResponseSchema {
     this.evaluatorValidation = new ExplainedScoreSchema(expectedScoreKeys)::validate;
   }
 
+  /** Creates a WP10-B structured score validator bound to its profile snapshot.
+   * @param expectedScoreKeys active rubric dimensions
+   * @param profileHash immutable profile hash
+   * @param includeMetadata whether explanations are required
+   * @return configured validator */
+  public static ModelResponseSchema structuredScores(
+      List<String> expectedScoreKeys, String profileHash, boolean includeMetadata) {
+    if (profileHash == null) {
+      // Sin perfil (evaluación de intentos) rige la nota explicada.
+      return new ModelResponseSchema(expectedScoreKeys);
+    }
+    var validator = new StructuredEvaluatorScoreSchema(expectedScoreKeys, profileHash);
+    Consumer<String> strict = includeMetadata
+        ? validator::validate : validator::validateEnvelope;
+    // El contrato se selecciona por el perfil de la corrida, nunca por el
+    // contenido no confiable generado por el modelo.
+    return new ModelResponseSchema(strict);
+  }
+
+  private ModelResponseSchema(Consumer<String> evaluatorValidationParam) {
+    evaluatorValidation = evaluatorValidationParam;
+  }
+
   /** Para EVALUATOR deja solo el objeto JSON (sin fences ni texto alrededor).
    * @param function función de IA que generó la respuesta
    * @param text respuesta cruda del modelo
@@ -46,11 +69,20 @@ public final class ModelResponseSchema {
    * @throws UnsupportedOperationException */
   public void validate(ModelFunction function, String text) {
     switch (function) {
-      case TUTOR, MODERATOR -> validateProse(text);
+      case TUTOR, MODERATOR, AGENT -> validateProse(text);
       case EVALUATOR -> evaluatorValidation.accept(text);
+      case AUTHORING -> validateAuthoring(text);
       default ->
           throw new UnsupportedOperationException(
               "La función " + function + " todavía no tiene adaptador ni schema definido");
+    }
+  }
+
+  // The ChangeSet is fully validated in ChangeSetJsonReader; here only an
+  // empty response is discarded so the Gateway does not record it as valid.
+  private static void validateAuthoring(String text) {
+    if (text == null || text.isBlank()) {
+      throw new InvalidModelResponseException("The model response was empty");
     }
   }
 

@@ -1,11 +1,13 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.application.service.RecordingTransactionManager.creation;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.CalibrationActivationController.ActivationInput;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.CalibrationRunController.Request;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.CourseGoldenSetController.CreateGoldenSetDraft;
@@ -21,14 +23,16 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rubric.RubricVersionRespons
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository.Profile;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository.Run;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository.StabilityGroup;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunView;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationStabilityGroup;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.Deployment;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.DeploymentIdentity;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.DeploymentStatus;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationActivationPreviewService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationActivationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationMigrationConfirmation;
@@ -75,8 +79,12 @@ class AdminControllersCoverageTest {
         UUID.randomUUID(), UUID.randomUUID(), 1, "Rúbrica", "DRAFT", 1L, null, List.of());
   }
 
-  private static Run run() {
-    return new Run(UUID.randomUUID(), "RUNNING", 0);
+  private static CalibrationRunRepository.Run run() {
+    return new CalibrationRunRepository.Run(UUID.randomUUID(), "RUNNING", 0);
+  }
+
+  private static CalibrationRunView runView() {
+    return new CalibrationRunView(UUID.randomUUID(), "RUNNING", 0);
   }
 
   // ---------------------------------------------------------------------------
@@ -86,7 +94,7 @@ class AdminControllersCoverageTest {
   @Test
   void courseGoldenSetCopyFromBaseReturnsCreatedWithUri() {
     var service = mock(CourseGoldenSetService.class);
-    var controller = new CourseGoldenSetController(service, auth(), courseAuth());
+    var controller = goldenSetController(service, auth(), courseAuth());
     UUID course = UUID.randomUUID();
     UUID versionId = UUID.randomUUID();
     when(service.copyFromPublishedBase(any(UUID.class), any(UUID.class), any(CallerIdentity.class)))
@@ -103,7 +111,7 @@ class AdminControllersCoverageTest {
   @Test
   void courseGoldenSetListReturnsThePage() {
     var service = mock(CourseGoldenSetService.class);
-    var controller = new CourseGoldenSetController(service, auth(), courseAuth());
+    var controller = goldenSetController(service, auth(), courseAuth());
     when(service.list(any(UUID.class)))
         .thenReturn(
             List.of(
@@ -118,7 +126,7 @@ class AdminControllersCoverageTest {
   @Test
   void courseGoldenSetCreateReturnsCreated() {
     var service = mock(CourseGoldenSetService.class);
-    var controller = new CourseGoldenSetController(service, auth(), courseAuth());
+    var controller = goldenSetController(service, auth(), courseAuth());
     UUID versionId = UUID.randomUUID();
     when(service.createDraft(any(UUID.class), any(String.class), any(CallerIdentity.class)))
         .thenReturn(new CourseGoldenSetVersion(versionId, UUID.randomUUID(), 1, "DRAFT", null));
@@ -133,7 +141,7 @@ class AdminControllersCoverageTest {
   @Test
   void courseGoldenSetAddCaseReturnsCreated() throws Exception {
     var service = mock(CourseGoldenSetService.class);
-    var controller = new CourseGoldenSetController(service, auth(), courseAuth());
+    var controller = goldenSetController(service, auth(), courseAuth());
     UUID caseId = UUID.randomUUID();
     when(service.addCase(
             any(UUID.class),
@@ -151,7 +159,7 @@ class AdminControllersCoverageTest {
   @Test
   void courseGoldenSetGetReturnsTheDetail() {
     var service = mock(CourseGoldenSetService.class);
-    var controller = new CourseGoldenSetController(service, auth(), courseAuth());
+    var controller = goldenSetController(service, auth(), courseAuth());
     when(service.get(any(UUID.class), any(UUID.class)))
         .thenReturn(
             new GoldenSetDetail(
@@ -165,7 +173,7 @@ class AdminControllersCoverageTest {
   @Test
   void courseGoldenSetUpdateCaseReturnsTheSummary() throws Exception {
     var service = mock(CourseGoldenSetService.class);
-    var controller = new CourseGoldenSetController(service, auth(), courseAuth());
+    var controller = goldenSetController(service, auth(), courseAuth());
     UUID caseId = UUID.randomUUID();
     when(service.updateCase(
             any(UUID.class),
@@ -185,7 +193,7 @@ class AdminControllersCoverageTest {
   @Test
   void courseGoldenSetPublishReturnsOk() {
     var service = mock(CourseGoldenSetService.class);
-    var controller = new CourseGoldenSetController(service, auth(), courseAuth());
+    var controller = goldenSetController(service, auth(), courseAuth());
 
     var response = controller.publish(UUID.randomUUID(), UUID.randomUUID());
 
@@ -195,12 +203,12 @@ class AdminControllersCoverageTest {
   @Test
   void courseGoldenSetCreateNextVersionReturnsCreated() {
     var service = mock(CourseGoldenSetService.class);
-    var controller = new CourseGoldenSetController(service, auth(), courseAuth());
+    var controller = goldenSetController(service, auth(), courseAuth());
     UUID versionId = UUID.randomUUID();
     when(service.createNextVersion(any(UUID.class), any(UUID.class), any(CallerIdentity.class)))
         .thenReturn(new CourseGoldenSetVersion(versionId, UUID.randomUUID(), 2, "DRAFT", null));
 
-    var response = controller.createNextVersion(UUID.randomUUID(), UUID.randomUUID());
+    var response = controller.createNextVersion(UUID.randomUUID(), UUID.randomUUID(), null);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
     assertThat(response.getBody().version()).isEqualTo(2);
@@ -209,7 +217,7 @@ class AdminControllersCoverageTest {
   @Test
   void courseGoldenSetDeleteUnusedDraftReturnsNoContent() {
     var service = mock(CourseGoldenSetService.class);
-    var controller = new CourseGoldenSetController(service, auth(), courseAuth());
+    var controller = goldenSetController(service, auth(), courseAuth());
 
     var response = controller.deleteUnusedDraft(UUID.randomUUID(), UUID.randomUUID());
 
@@ -225,7 +233,7 @@ class AdminControllersCoverageTest {
     var runs = mock(CalibrationRunRepository.class);
     var controller =
         new InstitutionalCalibrationController(
-            runs, mock(ProviderCredentialRepository.class), auth());
+            runs, mock(ProviderCredentialRepository.class), auth(), mock(CalibrationAuditPort.class));
     when(runs.profile())
         .thenReturn(Optional.of(new Profile(UUID.randomUUID(), UUID.randomUUID(), Instant.now())));
 
@@ -239,11 +247,13 @@ class AdminControllersCoverageTest {
     var runs = mock(CalibrationRunRepository.class);
     var controller =
         new InstitutionalCalibrationController(
-            runs, mock(ProviderCredentialRepository.class), auth());
+            runs, mock(ProviderCredentialRepository.class), auth(), mock(CalibrationAuditPort.class));
     when(runs.profile()).thenReturn(Optional.empty());
 
     assertThatThrownBy(() -> controller.profile())
-        .isInstanceOf(IllegalStateException.class)
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value()).isEqualTo("LLM_INSTITUTIONAL_PROFILE_NOT_CONFIGURED:409"))
         .hasMessageContaining("No hay perfil institucional");
   }
 
@@ -252,7 +262,7 @@ class AdminControllersCoverageTest {
     var runs = mock(CalibrationRunRepository.class);
     var controller =
         new InstitutionalCalibrationController(
-            runs, mock(ProviderCredentialRepository.class), auth());
+            runs, mock(ProviderCredentialRepository.class), auth(), mock(CalibrationAuditPort.class));
     UUID golden = UUID.randomUUID();
     UUID rubric = UUID.randomUUID();
 
@@ -264,7 +274,7 @@ class AdminControllersCoverageTest {
     var runs = mock(CalibrationRunRepository.class);
     var controller =
         new InstitutionalCalibrationController(
-            runs, mock(ProviderCredentialRepository.class), auth());
+            runs, mock(ProviderCredentialRepository.class), auth(), mock(CalibrationAuditPort.class));
     when(runs.listPlatform()).thenReturn(List.of(run()));
 
     var page = controller.list();
@@ -276,7 +286,7 @@ class AdminControllersCoverageTest {
   void institutionalCreateReturnsAccepted() {
     var runs = mock(CalibrationRunRepository.class);
     var deployments = mock(ProviderCredentialRepository.class);
-    var controller = new InstitutionalCalibrationController(runs, deployments, auth());
+    var controller = new InstitutionalCalibrationController(runs, deployments, auth(), mock(CalibrationAuditPort.class));
     when(runs.profile())
         .thenReturn(Optional.of(new Profile(UUID.randomUUID(), UUID.randomUUID(), Instant.now())));
     when(deployments.calibrationTarget()).thenReturn(Optional.of(deployment()));
@@ -293,11 +303,13 @@ class AdminControllersCoverageTest {
     var runs = mock(CalibrationRunRepository.class);
     var controller =
         new InstitutionalCalibrationController(
-            runs, mock(ProviderCredentialRepository.class), auth());
+            runs, mock(ProviderCredentialRepository.class), auth(), mock(CalibrationAuditPort.class));
     when(runs.profile()).thenReturn(Optional.empty());
 
     assertThatThrownBy(() -> controller.create(UUID.randomUUID()))
-        .isInstanceOf(IllegalStateException.class)
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value()).isEqualTo("LLM_INSTITUTIONAL_PROFILE_NOT_CONFIGURED:409"))
         .hasMessageContaining("Configure el perfil institucional");
   }
 
@@ -305,13 +317,15 @@ class AdminControllersCoverageTest {
   void institutionalCreateThrowsWithoutCandidateModel() {
     var runs = mock(CalibrationRunRepository.class);
     var deployments = mock(ProviderCredentialRepository.class);
-    var controller = new InstitutionalCalibrationController(runs, deployments, auth());
+    var controller = new InstitutionalCalibrationController(runs, deployments, auth(), mock(CalibrationAuditPort.class));
     when(runs.profile())
         .thenReturn(Optional.of(new Profile(UUID.randomUUID(), UUID.randomUUID(), Instant.now())));
     when(deployments.calibrationTarget()).thenReturn(Optional.empty());
 
     assertThatThrownBy(() -> controller.create(UUID.randomUUID()))
-        .isInstanceOf(IllegalStateException.class)
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value()).isEqualTo("LLM_CALIBRATION_TARGET_NOT_SELECTED:409"))
         .hasMessageContaining("modelo candidato");
   }
 
@@ -320,7 +334,7 @@ class AdminControllersCoverageTest {
     var runs = mock(CalibrationRunRepository.class);
     var controller =
         new InstitutionalCalibrationController(
-            runs, mock(ProviderCredentialRepository.class), auth());
+            runs, mock(ProviderCredentialRepository.class), auth(), mock(CalibrationAuditPort.class));
     UUID runId = UUID.randomUUID();
     var theRun = run();
     when(runs.byId(runId))
@@ -337,6 +351,62 @@ class AdminControllersCoverageTest {
     var detail = controller.get(runId);
 
     assertThat(detail.run().id()).isEqualTo(runId);
+  }
+
+  // El rastro del evaluador sale de la auditoría en toda corrida: una activación
+  // sin reasignar es ACTIVATED, y una corrida que aprobó y después venció lo conserva.
+  @Test
+  void institutionalRunDetailReportsTheEvaluatorTraceOfTheRun() {
+    var runs = mock(CalibrationRunRepository.class);
+    var audit = mock(CalibrationAuditPort.class);
+    var controller = new InstitutionalCalibrationController(
+        runs, mock(ProviderCredentialRepository.class), auth(), audit);
+    UUID activated = UUID.randomUUID();
+    UUID expired = UUID.randomUUID();
+    UUID passedWithoutTrace = UUID.randomUUID();
+    UUID failed = UUID.randomUUID();
+    stubPlatformRun(runs, activated, "PASSED");
+    stubPlatformRun(runs, expired, "EXPIRED");
+    stubPlatformRun(runs, passedWithoutTrace, "PASSED");
+    stubPlatformRun(runs, failed, "FAILED");
+    Instant at = Instant.parse("2026-10-24T10:00:00Z");
+    when(audit.lastEvaluatorPromotion(activated))
+        .thenReturn(Optional.of(promotionEvent(activated, "EVALUATOR_ACTIVATED", null, at)));
+    when(audit.lastEvaluatorPromotion(expired)).thenReturn(Optional.of(
+        promotionEvent(expired, "EVALUATOR_PROMOTION_FAILED", "LLM_CANDIDATE_NOT_ACTIVATABLE", at)));
+    when(audit.lastEvaluatorPromotion(passedWithoutTrace)).thenReturn(Optional.empty());
+    when(audit.lastEvaluatorPromotion(failed)).thenReturn(Optional.empty());
+
+    assertThat(controller.get(activated).evaluatorPromotion().state()).isEqualTo("ACTIVATED");
+    assertThat(controller.get(activated).evaluatorPromotion().at()).isEqualTo(at);
+    var expiredTrace = controller.get(expired).evaluatorPromotion();
+    assertThat(expiredTrace.state()).isEqualTo("FAILED");
+    assertThat(expiredTrace.reasonCode()).isEqualTo("LLM_CANDIDATE_NOT_ACTIVATABLE");
+    assertThat(controller.get(passedWithoutTrace).evaluatorPromotion().state()).isEqualTo("NONE");
+    assertThat(controller.get(failed).evaluatorPromotion()).isNull();
+  }
+
+  private static void stubPlatformRun(CalibrationRunRepository runs, UUID runId, String state) {
+    when(runs.byId(runId)).thenReturn(Optional.of(new CalibrationRunRepository.Run(
+        new CalibrationRunRepository.RunIdentity(runId, null, "PLATFORM"),
+        new CalibrationRunRepository.RunProgress(state, 100),
+        new CalibrationRunRepository.RunTargets(null, null, null),
+        new CalibrationRunRepository.RunMetrics(null, null),
+        new CalibrationRunRepository.RunAudit(null, Instant.now(), null, null, null, null))));
+    when(runs.dimensionErrors(runId)).thenReturn(Map.of());
+  }
+
+  private static CalibrationAuditPort.AuditEvent promotionEvent(
+      UUID runId, String action, String reason, Instant at) {
+    return new CalibrationAuditPort.AuditEvent(UUID.randomUUID(),
+        new CalibrationAuditPort.AuditMetadata(
+            new CalibrationAuditPort.AuditScope(null, null, runId),
+            new CalibrationAuditPort.AuditActor(UUID.randomUUID(), "SYSTEM"),
+            new CalibrationAuditPort.AuditAction(action, reason),
+            new CalibrationAuditPort.AuditCorrelation("req", null),
+            new CalibrationAuditPort.AuditEvidence(
+                new CalibrationAuditPort.AuditIntegrity(CalibrationAuditPort.MIN_EVENT_VERSION, null),
+                Map.of(), at)));
   }
 
   // ---------------------------------------------------------------------------
@@ -402,7 +472,7 @@ class AdminControllersCoverageTest {
   void rubricListAndGet() {
     var drafts = mock(RubricDraftService.class);
     var controller =
-        new RubricController(mock(RubricPublicationService.class), drafts, auth(), courseAuth());
+        rubricController(mock(RubricPublicationService.class), drafts, auth(), courseAuth());
     when(drafts.list(any(UUID.class))).thenReturn(List.of(version()));
     when(drafts.get(any(UUID.class), any(UUID.class))).thenReturn(version());
 
@@ -417,7 +487,7 @@ class AdminControllersCoverageTest {
   void rubricCreateFromTemplateReturnsCreated() {
     var drafts = mock(RubricDraftService.class);
     var controller =
-        new RubricController(mock(RubricPublicationService.class), drafts, auth(), courseAuth());
+        rubricController(mock(RubricPublicationService.class), drafts, auth(), courseAuth());
     when(drafts.createFromTemplate(
             any(UUID.class), any(UUID.class), any(String.class), any(CallerIdentity.class)))
         .thenReturn(version());
@@ -434,7 +504,7 @@ class AdminControllersCoverageTest {
   void rubricAutosaveReturnsTheSavedVersion() {
     var drafts = mock(RubricDraftService.class);
     var controller =
-        new RubricController(mock(RubricPublicationService.class), drafts, auth(), courseAuth());
+        rubricController(mock(RubricPublicationService.class), drafts, auth(), courseAuth());
     when(drafts.autosave(
             any(UUID.class),
             any(UUID.class),
@@ -457,11 +527,11 @@ class AdminControllersCoverageTest {
   void rubricCreateNextVersionAndPublish() {
     var drafts = mock(RubricDraftService.class);
     var publications = mock(RubricPublicationService.class);
-    var controller = new RubricController(publications, drafts, auth(), courseAuth());
+    var controller = rubricController(publications, drafts, auth(), courseAuth());
     when(drafts.createNextVersion(any(UUID.class), any(UUID.class), any(CallerIdentity.class)))
         .thenReturn(version());
 
-    var response = controller.createNextVersion(UUID.randomUUID(), UUID.randomUUID());
+    var response = controller.createNextVersion(UUID.randomUUID(), UUID.randomUUID(), null);
     var published = controller.publish(UUID.randomUUID(), UUID.randomUUID());
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
@@ -592,18 +662,18 @@ class AdminControllersCoverageTest {
     var controller =
         new CalibrationRunController(
             service, auth(), courseAuth(), mock(ProviderCredentialRepository.class));
-    when(service.list(any(UUID.class))).thenReturn(List.of(run()));
+    when(service.list(any(UUID.class))).thenReturn(List.of(runView()));
     when(service.stabilityGroups(any(UUID.class)))
         .thenReturn(
             List.of(
-                new StabilityGroup(
+                new CalibrationStabilityGroup(
                     UUID.randomUUID(),
                     "STABLE",
                     BigDecimal.ONE,
                     Instant.now(),
                     Instant.now(),
-                    List.of(run()))));
-    when(service.get(any(UUID.class), any(UUID.class))).thenReturn(run());
+                    List.of(runView()))));
+    when(service.get(any(UUID.class), any(UUID.class))).thenReturn(runView());
 
     var page = controller.list(UUID.randomUUID());
     var groups = controller.groups(UUID.randomUUID());
@@ -621,7 +691,7 @@ class AdminControllersCoverageTest {
     var controller = new CalibrationRunController(service, auth(), courseAuth(), deployments);
     when(deployments.calibrationTarget()).thenReturn(Optional.of(deployment()));
     when(service.enqueue(any(CalibrationRunService.EnqueueRequest.class)))
-        .thenReturn(run());
+        .thenReturn(runView());
 
     var response =
         controller.create(
@@ -656,9 +726,11 @@ class AdminControllersCoverageTest {
 
   private static GoldenSetAuthorization auth() {
     var auth = mock(GoldenSetAuthorization.class);
-    when(auth.require()).thenReturn(actor());
-    when(auth.requireInstitutionalManager()).thenReturn(actor());
-    when(auth.requireTemplateManager()).thenReturn(actor());
+    when(auth.requireHumanTeacher()).thenReturn(actor());
+    when(auth.requireHumanAdmin()).thenReturn(actor());
+    when(auth.requireHumanAdminOrTemplateManager()).thenReturn(actor());
+    when(auth.requireHumanAdminOrInstitutionalManager()).thenReturn(actor());
+    when(auth.requireHumanTeacherOrService()).thenReturn(actor());
     return auth;
   }
 
@@ -684,5 +756,18 @@ class AdminControllersCoverageTest {
 
   private static Dimension anyDimension() {
     return Dimension.AUTONOMY;
+  }
+
+  private static CourseGoldenSetController goldenSetController(
+      CourseGoldenSetService service, GoldenSetAuthorization identity, CourseAuthorization courses) {
+    return new CourseGoldenSetController(service, identity, courses,
+        creation(mock(VerificationIdempotencyPort.class)));
+  }
+
+  private static RubricController rubricController(
+      RubricPublicationService publications, RubricDraftService drafts,
+      GoldenSetAuthorization identity, CourseAuthorization courses) {
+    return new RubricController(publications, drafts, identity, courses,
+        creation(mock(VerificationIdempotencyPort.class)));
   }
 }

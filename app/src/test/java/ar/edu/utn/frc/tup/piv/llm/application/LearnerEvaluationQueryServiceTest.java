@@ -4,14 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.DimensionRow;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationExplanation;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRows;
+import ar.edu.utn.frc.tup.piv.llm.application.model.PublishedLearnerEvaluation;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationCorrectionPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.PublishedEvaluationQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.LearnerEvaluationQueryService;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -20,7 +17,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class LearnerEvaluationQueryServiceTest {
-  private final PublishedEvaluationRepository published = mock(PublishedEvaluationRepository.class);
+  private final PublishedEvaluationQueryPort published = mock(PublishedEvaluationQueryPort.class);
   private final EvaluationCorrectionPort corrections = mock(EvaluationCorrectionPort.class);
   private final LearnerEvaluationQueryService service =
       new LearnerEvaluationQueryService(published, new ObjectMapper(), corrections);
@@ -30,23 +27,27 @@ class LearnerEvaluationQueryServiceTest {
   private final UUID learnerId = UUID.randomUUID();
 
   private void storedEvaluation() {
-    var row = PublishedEvaluationRows.flat(
-        evaluationId, attemptId, UUID.randomUUID(), learnerId, UUID.randomUUID(), "MODULAR_CUSTOM",
-        "fake", "fake-evaluator-v1", "a".repeat(64), "evaluator-v2", "b".repeat(64), 74,
-        Instant.parse("2026-10-03T10:00:00Z"),
+    storedEvaluation("[{\"role\":\"user\",\"content\":\"hola\"}]",
+        Map.of("diseño", "capas claras", "tests", "pocos casos"));
+  }
+
+  private void storedEvaluation(String transcript, Map<String, String> justifications) {
+    var evaluation = new PublishedLearnerEvaluation(
+        new PublishedLearnerEvaluation.Identity(
+            evaluationId, attemptId, learnerId, UUID.randomUUID()),
+        new PublishedLearnerEvaluation.Result(
+            74, UUID.randomUUID(), Instant.parse("2026-10-03T10:00:00Z")),
+        transcript,
+        justifications,
         List.of(
-            new DimensionRow(null, "diseño", "Diseño", new BigDecimal("60.00"), 1, 80),
-            new DimensionRow(null, "tests", "Testing", new BigDecimal("40.00"), 2, 65)));
-    when(published.findByAttempt(attemptId)).thenReturn(Optional.of(row));
+            new PublishedLearnerEvaluation.Dimension("diseño", "Diseño", new java.math.BigDecimal("60.00"), 80),
+            new PublishedLearnerEvaluation.Dimension("tests", "Testing", new java.math.BigDecimal("40.00"), 65)));
+    when(published.findForLearner(attemptId)).thenReturn(Optional.of(evaluation));
   }
 
   @Test
   void theLearnerSeesTheTranscriptTheBreakdownAndTheJustifications() {
     storedEvaluation();
-    when(published.findExplanation(evaluationId)).thenReturn(Optional.of(new EvaluationExplanation(
-        new BigDecimal("0.80"), "PROMPT INTERNO", Map.of("diseño", "capas claras", "tests", "pocos casos"),
-        "[{\"role\":\"user\",\"content\":\"hola\"}]", null)));
-
     var view = service.findForLearner(attemptId, learnerId).orElseThrow();
 
     assertThat(view.summary().score()).isEqualTo(74);
@@ -79,7 +80,7 @@ class LearnerEvaluationQueryServiceTest {
   @Test
   void anEvaluationFromBeforeTheExplanationShowsTheBreakdownWithoutJustifications() {
     storedEvaluation();
-    when(published.findExplanation(evaluationId)).thenReturn(Optional.empty());
+    storedEvaluation(null, Map.of());
 
     var view = service.findForLearner(attemptId, learnerId).orElseThrow();
 

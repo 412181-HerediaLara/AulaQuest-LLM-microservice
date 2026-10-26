@@ -9,6 +9,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.AssignAllocation;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CourseBudgetEntry;
@@ -28,8 +30,6 @@ import java.util.UUID;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 
 class CourseBudgetServiceTest {
 
@@ -65,6 +65,59 @@ class CourseBudgetServiceTest {
   }
 
   @Test
+  void logicalCommitmentsProtectAllocationsWithoutAddingThePhysicalCostAgain() {
+    var floors = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.LogicalBalanceFloorPort.class);
+    var settings = new ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayEconomicSettings(true, true, "");
+    service = new CourseBudgetService(budgets, queries, memberships, bookkeeping,
+        new ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.LogicalBalanceGuard(floors, settings));
+    when(floors.students(COURSE)).thenReturn(Map.of(STUDENT, new BigDecimal("0.80")));
+    when(floors.course(COURSE)).thenReturn(BigDecimal.ZERO);
+    when(queries.consumedByUser(COURSE, true)).thenReturn(Map.of(STUDENT, new BigDecimal("0.50")));
+    when(budgets.latestBudget(COURSE)).thenReturn(Optional.of(new CourseBudgetEntry(
+        UUID.randomUUID(), COURSE, 1, BigDecimal.ONE, TEACHER, null)));
+    assertThatThrownBy(() -> service.assign(command(List.of(STUDENT), "0.79")))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.consumption.AmountBelowMinimumException.class);
+    assertThat(service.assign(command(List.of(STUDENT), "0.80")).pool().allocatedUsd()).isEqualByComparingTo("0.80");
+  }
+
+  @Test
+  void allocationCoveringStudentDebtDoesNotCountThatDebtTwiceAgainstThePool() {
+    var floors = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.LogicalBalanceFloorPort.class);
+    var settings = new ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayEconomicSettings(true, false, "", true);
+    service = new CourseBudgetService(budgets, queries, memberships, bookkeeping,
+        new ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.LogicalBalanceGuard(floors, settings));
+    when(floors.students(COURSE)).thenReturn(Map.of(STUDENT, new BigDecimal("1.30")));
+    when(floors.course(COURSE)).thenReturn(new BigDecimal("0.30"));
+    when(budgets.latestAllocations(COURSE)).thenReturn(Map.of(STUDENT, BigDecimal.ONE));
+    when(budgets.latestBudget(COURSE)).thenReturn(Optional.of(new CourseBudgetEntry(
+        UUID.randomUUID(), COURSE, 1, new BigDecimal("1.30"), TEACHER, null)));
+    assertThat(service.assign(command(List.of(STUDENT), "1.30")).pool().allocatedUsd()).isEqualByComparingTo("1.30");
+    assertThatThrownBy(() -> service.assign(command(List.of(STUDENT), "1.31")))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.consumption.BudgetExceededException.class);
+  }
+
+  @Test
+  void courseCommitmentsCannotBeReassignedOrRemovedAndOffDoesNotReadFloors() {
+    var floors = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.LogicalBalanceFloorPort.class);
+    var guard = new ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.LogicalBalanceGuard(floors,
+        new ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayEconomicSettings(true, false, ""));
+    assertThat(guard.students(COURSE)).isEmpty();
+    assertThat(guard.course(COURSE)).isZero();
+    org.mockito.Mockito.verifyNoInteractions(floors);
+    guard = new ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.LogicalBalanceGuard(floors,
+        new ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayEconomicSettings(true, true, ""));
+    service = new CourseBudgetService(budgets, queries, memberships, bookkeeping, guard);
+    when(floors.students(COURSE)).thenReturn(Map.of());
+    when(floors.course(COURSE)).thenReturn(new BigDecimal("0.75"));
+    when(budgets.latestBudget(COURSE)).thenReturn(Optional.of(new CourseBudgetEntry(
+        UUID.randomUUID(), COURSE, 1, BigDecimal.ONE, TEACHER, null)));
+    assertThatThrownBy(() -> service.fixTotal(COURSE, "0.74", "synthetic", ACTOR))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.consumption.AmountBelowMinimumException.class);
+    assertThatThrownBy(() -> service.assign(command(List.of(STUDENT), "0.26")))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.consumption.BudgetExceededException.class);
+  }
+
+  @Test
   void aBulkOfMoreThan500StudentsIsRejectedBeforeAnyWork() {
     var ids = new ArrayList<UUID>();
     for (int i = 0; i < 501; i++) {
@@ -95,10 +148,10 @@ class CourseBudgetServiceTest {
 
     assertThatThrownBy(
             () -> service.assign(new AssignAllocation(COURSE, List.of(STUDENT), "1", null, KEY, anonymous)))
-        .isInstanceOf(ResponseStatusException.class);
+        .isInstanceOf(CodedException.class);
     assertThatThrownBy(() -> service.fixTotal(COURSE, "1", "x", anonymous))
-        .isInstanceOf(ResponseStatusException.class);
-    assertThatThrownBy(() -> service.mine(COURSE, anonymous)).isInstanceOf(ResponseStatusException.class);
+        .isInstanceOf(CodedException.class);
+    assertThatThrownBy(() -> service.mine(COURSE, anonymous)).isInstanceOf(CodedException.class);
   }
 
   @Test
@@ -114,10 +167,10 @@ class CourseBudgetServiceTest {
   @Test
   void aFailureReleasesTheKeyAndPropagates() {
     when(memberships.membership(any(), any(), any()))
-        .thenThrow(new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE));
+        .thenThrow(LlmErrorCode.SERVICE_UNAVAILABLE.exception("service unavailable"));
 
     assertThatThrownBy(() -> service.assign(command(List.of(STUDENT), "1")))
-        .isInstanceOf(ResponseStatusException.class);
+        .isInstanceOf(CodedException.class);
     verify(bookkeeping).release(ACTOR, KEY);
     verify(budgets, never()).appendAllocations(anyString(), any());
   }
@@ -126,8 +179,8 @@ class CourseBudgetServiceTest {
   void aTeacherIsNotAStudentOfTheCourse() {
     when(memberships.membership(any(), any(), any())).thenReturn(new Membership("TEACHER", "ACTIVE"));
 
-    assertThatThrownBy(() -> service.mine(COURSE, ACTOR)).isInstanceOf(ResponseStatusException.class);
+    assertThatThrownBy(() -> service.mine(COURSE, ACTOR)).isInstanceOf(CodedException.class);
     assertThatThrownBy(() -> service.assign(command(List.of(STUDENT), "1")))
-        .isInstanceOf(ResponseStatusException.class);
+        .isInstanceOf(CodedException.class);
   }
 }

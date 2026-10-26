@@ -1,0 +1,659 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Demo del generador</title>
+<meta name="description" content="Cómo pide, sigue y revisa llm-service un borrador de evaluación teórica generada, en vivo.">
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --panel-2: #f0f2f5; --text: #1b1f24; --muted: #5b6470;
+    --border: #d9dee5; --accent: #2f5bd3; --accent-soft: #e6ecfb;
+    --ok: #1d7a46; --ok-soft: #e3f4ea; --fail: #b3261e; --fail-soft: #fbe7e5;
+    --warn: #8a5a00; --warn-soft: #fdf1d8; --info: #3d4a5c; --info-soft: #e9edf2;
+    --mono: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #111418; --panel: #191d23; --panel-2: #20252d; --text: #e6e9ee; --muted: #9aa4b2;
+      --border: #2e3540; --accent: #8aa8ff; --accent-soft: #1f2a44;
+      --ok: #5fcf8e; --ok-soft: #173024; --fail: #ff8a80; --fail-soft: #3a1c1a;
+      --warn: #f2c14e; --warn-soft: #362a10; --info: #c3ccd8; --info-soft: #232a34;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #111418; --panel: #191d23; --panel-2: #20252d; --text: #e6e9ee; --muted: #9aa4b2;
+    --border: #2e3540; --accent: #8aa8ff; --accent-soft: #1f2a44;
+    --ok: #5fcf8e; --ok-soft: #173024; --fail: #ff8a80; --fail-soft: #3a1c1a;
+    --warn: #f2c14e; --warn-soft: #362a10; --info: #c3ccd8; --info-soft: #232a34;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 var(--sans); }
+  a { color: var(--accent); }
+  code, pre { font-family: var(--mono); font-size: 12.5px; }
+  code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; }
+  header.top { position: sticky; top: 0; z-index: 5; background: var(--panel); border-bottom: 1px solid var(--border); }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 16px; }
+  .top-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; flex-wrap: wrap; }
+  .top-row h1 { font-size: 17px; margin: 0; }
+  nav.tabs { display: flex; gap: 4px; overflow-x: auto; padding-bottom: 8px; }
+  nav.tabs a { text-decoration: none; color: var(--muted); padding: 4px 10px; border-radius: 6px; white-space: nowrap; font-size: 14px; }
+  nav.tabs a:hover { background: var(--panel-2); color: var(--text); }
+  .spacer { flex: 1; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel-2); color: var(--muted); white-space: nowrap; }
+  .pill.ok { color: var(--ok); background: var(--ok-soft); border-color: transparent; }
+  .pill.fail { color: var(--fail); background: var(--fail-soft); border-color: transparent; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  button { font: inherit; font-size: 14px; border: 1px solid var(--border); background: var(--panel); color: var(--text); padding: 6px 12px; border-radius: 7px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  :root[data-theme="dark"] button.primary { color: #0d1220; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) button.primary { color: #0d1220; } }
+  button:disabled { opacity: .55; cursor: progress; }
+  .btn-danger { color: var(--fail); border-color: var(--fail-soft); }
+  section { padding: 24px 0 8px; }
+  section > h2 { font-size: 21px; margin: 0 0 4px; }
+  .lead { color: var(--muted); margin: 0 0 16px; max-width: 860px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 12px; }
+  .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+  @media (max-width: 860px) { .two { grid-template-columns: 1fr; } }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 8px 0 3px; }
+  textarea, input, select { width: 100%; font: inherit; font-size: 14px; color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: 7px; padding: 7px 9px; }
+  textarea { min-height: 70px; resize: vertical; font-family: var(--mono); font-size: 12.5px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .row > label { margin: 0; }
+  .small { font-size: 13px; }
+  .muted { color: var(--muted); }
+  .kv { display: flex; gap: 6px 14px; flex-wrap: wrap; margin-bottom: 6px; }
+  .kv span { color: var(--muted); }
+  .kv b { color: var(--text); font-family: var(--mono); font-weight: 500; }
+  .chip { font-size: 11.5px; padding: 1px 8px; border-radius: 999px; background: var(--info-soft); color: var(--info); font-weight: 500; white-space: nowrap; }
+  .chip.ok { background: var(--ok-soft); color: var(--ok); }
+  .chip.warn { background: var(--warn-soft); color: var(--warn); }
+  .chip.stop { background: var(--fail-soft); color: var(--fail); }
+  .note { font-size: 13px; color: var(--warn); background: var(--warn-soft); padding: 6px 10px; border-radius: 8px; }
+  .alert { border-radius: 8px; padding: 8px 12px; margin: 8px 0; font-size: 13.5px; }
+  .alert.ok { background: var(--ok-soft); color: var(--ok); }
+  .alert.fail { background: var(--fail-soft); color: var(--fail); }
+  .alert.info { background: var(--info-soft); color: var(--info); }
+  .qcard { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; }
+  .qhead { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
+  .qhead h3 { font-size: 14.5px; margin: 0; }
+  .src { background: var(--panel-2); border-left: 3px solid var(--border); border-radius: 6px; padding: 8px 10px; margin: 8px 0; font-size: 13px; }
+  .src .ref { color: var(--muted); font-size: 12px; font-family: var(--mono); }
+  .qresult { font-size: 13px; margin-top: 6px; }
+  pre.json { background: var(--panel-2); border-radius: 8px; padding: 8px 10px; overflow-x: auto; max-height: 320px; margin: 6px 0; white-space: pre-wrap; word-break: break-word; }
+  .log { list-style: none; margin: 8px 0 0; padding: 0; font-size: 13px; }
+  .log li { padding: 3px 0; border-bottom: 1px dashed var(--border); }
+  .log li:last-child { border-bottom: 0; }
+  .dotline { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--muted); }
+  .dotline.ok { background: var(--ok); } .dotline.fail { background: var(--fail); } .dotline.run { background: var(--accent); }
+  .qgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+  footer { color: var(--muted); font-size: 13px; padding: 30px 0 40px; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <div class="top-row">
+      <h1>Generador · demo en vivo</h1>
+      <span id="health" class="pill"><span class="dot"></span>verificando llm-service…</span>
+      <span id="assign-pill" class="pill"><span class="dot"></span>modelo del generador sin verificar</span>
+      <span class="spacer"></span>
+      <button id="theme-btn" type="button" title="Cambiar tema">◐ Tema</button>
+    </div>
+    <nav class="tabs">
+      <a href="#setup">1 · Preparar</a>
+      <a href="#pedido">2 · Pedir</a>
+      <a href="#estado">3 · Estado</a>
+      <a href="#borrador">4 · Revisar y aprobar</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+
+<section id="setup">
+  <h2>1 · Preparar la demo</h2>
+  <p class="lead">
+    Igual que las demos del tutor y del evaluador, la página asigna el modelo <code>fake-generator</code>
+    a la función <code>generator</code>: crea (si hace falta) la credencial del proveedor fake, registra
+    su despliegue y lo asigna con <code>PUT /api/llm/model-assignments/generator</code>. Sin esa
+    asignación todo pedido falla con “la función generator no tiene modelo asignado”. Se hace con el
+    perfil de identidad <code>backoffice-service · llm.golden-set.manage + llm.model-assignment.manage</code>.
+  </p>
+  <div class="card">
+    <div class="row">
+      <button id="assign-btn" class="primary" type="button">Asignar fake-generator a generator</button>
+      <span id="assign-status" class="small muted"></span>
+    </div>
+    <ul id="setup-log" class="log"></ul>
+  </div>
+</section>
+
+<section id="pedido">
+  <h2>2 · Pedir una evaluación teórica</h2>
+  <p class="lead">
+    El pedido se encola y responde <code>202</code> sin esperar a la generación (agotado el cupo
+    diario responde <code>429</code>). El trabajo real usa el modelo del generador y guarda el
+    borrador. Los documentos tienen que existir y estar activos en el material de la cohorte.
+  </p>
+  <div class="two">
+    <div class="card">
+      <label for="f-cohort">courseCohortId</label>
+      <input id="f-cohort">
+      <div class="row">
+        <div style="flex:1"><label for="f-total">total_questions</label><input id="f-total" type="number" min="1" max="30"></div>
+        <div style="flex:1"><label for="f-focus">focus_topic (opcional)</label><input id="f-focus"></div>
+      </div>
+      <div class="qgrid">
+        <div><label>type_percent · MULTIPLE_CHOICE</label><input id="f-t-mc" type="number" min="0" max="100"></div>
+        <div><label>type_percent · TRUE_FALSE</label><input id="f-t-tf" type="number" min="0" max="100"></div>
+        <div><label>type_percent · SHORT_ANSWER</label><input id="f-t-short" type="number" min="0" max="100"></div>
+        <div><label>type_percent · OPEN_ANSWER</label><input id="f-t-open" type="number" min="0" max="100"></div>
+        <div><label>difficulty_percent · EASY</label><input id="f-d-e" type="number" min="0" max="100"></div>
+        <div><label>difficulty_percent · MEDIUM</label><input id="f-d-m" type="number" min="0" max="100"></div>
+        <div><label>difficulty_percent · HARD</label><input id="f-d-h" type="number" min="0" max="100"></div>
+      </div>
+      <label for="f-docs">documents (una línea por documento: <code>document_id</code>, o <code>document_id, page_from, page_to</code>)</label>
+      <textarea id="f-docs" spellcheck="false" placeholder="document_id del material.json de la demo"></textarea>
+      <p class="note">Pegá el <code>document_id</code> del material de la demo (<code>labs/html/generador-demo/material.json</code>): el pedido exige documentos activos de la cohorte.</p>
+      <label for="f-instr">instructions (opcional; se guarda como dato, no cambia nada)</label>
+      <textarea id="f-instr" spellcheck="false"></textarea>
+      <div class="row" style="margin-top:10px">
+        <button id="req-send" class="primary" type="button">Pedir generación</button>
+        <button id="req-invalid" class="btn-danger" type="button">Pedido inválido (esperado 400)</button>
+      </div>
+      <p class="small muted" id="req-status"></p>
+    </div>
+    <div class="card">
+      <div class="row" style="justify-content:space-between"><b>Pedidos del docente</b><button id="req-list" type="button">↻ Listar</button></div>
+      <div id="req-list-box" style="margin-top:8px"><p class="muted small">Todavía no listaste los pedidos.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="estado">
+  <h2>3 · Estado del pedido</h2>
+  <p class="lead">
+    Se sondea <code>GET …/generation-requests/{id}</code> hasta <code>READY</code> o <code>FAILED</code>.
+    Un pedido fallido trae <code>failure_code</code> y <code>failure_detail</code>.
+  </p>
+  <div class="card"><div id="status-kv" class="kv"><span class="muted">sin pedido todavía.</span></div></div>
+</section>
+
+<section id="borrador">
+  <h2>4 · Revisar y aprobar el borrador</h2>
+  <p class="lead">
+    El borrador trae cada pregunta con su fragmento fuente. Se edita (enunciado y respuesta), se
+    descarta, se vuelve a pendiente o se regenera (hasta 3 veces, con el mismo fragmento). Aprobado
+    el conjunto, la versión queda inmutable y un cambio exige abrir una versión nueva.
+  </p>
+  <div class="card" style="margin-bottom:12px">
+    <div class="row">
+      <div style="flex:0 0 160px"><label for="v-input">versión</label><input id="v-input" type="number" min="1"></div>
+      <button id="v-load" type="button">Cargar versión</button>
+      <span class="spacer"></span>
+      <button id="bulk-pending" type="button">Aprobar todas las pendientes</button>
+      <label class="row" style="gap:4px;margin:0"><input id="ack" type="checkbox" style="width:auto"> acknowledge_retired_sources</label>
+      <button id="approve-set" class="primary" type="button">Aprobar el conjunto</button>
+      <button id="new-version" type="button">Abrir versión nueva</button>
+    </div>
+    <div id="draft-kv" class="kv" style="margin-top:10px"><span class="muted">sin borrador cargado.</span></div>
+    <p class="small muted" id="draft-log"></p>
+  </div>
+  <div id="draft-questions"></div>
+</section>
+
+<footer>
+  Demo local de llm-service (Tema 07). Se levanta con <code>bash scripts/up.sh local generador-demo</code>.
+  Gateway de la demo: <code>labs/html/generador-demo/default.conf.template</code>. Contrato de revisión:
+  <code>docs/03-capacidades-de-ia/06-revision-y-aprobacion.md</code> y
+  <code>docs/contracts/llm-service.openapi.yaml</code>.
+</footer>
+</main>
+
+<script>
+"use strict";
+
+/* ---------- Constantes (copiadas del contrato, para armar rutas y comparar) ---------- */
+const COHORT = "77777777-7777-7777-7777-777777777777";      // cohorte con docente en labs/infra/courses/expectations.json
+const API = "/api/llm";
+const GENERATOR_FN = "generator";
+const GENERATOR_MODEL = "fake-generator";
+
+/* Identidades que inyecta el gateway de la demo según el prefijo (labs/html/generador-demo/default.conf.template). */
+const PROFILES = {
+  admin: { prefix: "/demo/admin", label: "backoffice-service · llm.golden-set.manage + llm.model-assignment.manage" },
+  gen: { prefix: "/demo/generador", label: "admin-service · llm.generator.manage" }
+};
+
+/* ---------- Utilidades ---------- */
+const $ = (sel, root = document) => root.querySelector(sel);
+const el = (tag, attrs = {}, ...children) => {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") node.className = v;
+    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else node.setAttribute(k, v);
+  }
+  for (const c of children.flat()) if (c != null) node.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return node;
+};
+const randHex = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => b.toString(16).padStart(2, "0")).join("");
+const uuid = () => (crypto.randomUUID ? crypto.randomUUID() :
+  "10000000-1000-4000-8000-100000000000".replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16)));
+const traceparent = () => "00-" + randHex(16) + "-" + randHex(8) + "-01";
+const pretty = v => typeof v === "string" ? v : JSON.stringify(v, null, 2);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+/** Llama a llm-service a través del gateway de la demo, con trazabilidad W3C y correlación. */
+async function call(path, { method = "GET", body, key, profile = "gen", headers = {} } = {}) {
+  const prof = PROFILES[profile];
+  const url = (prof ? prof.prefix : "") + path;
+  const h = Object.assign({}, headers);
+  h["X-Request-Id"] = "generador-demo-" + uuid();
+  h["traceparent"] = traceparent();
+  if (body !== undefined) h["Content-Type"] = "application/json";
+  if (key) h["Idempotency-Key"] = key;
+  const started = performance.now();
+  let status = 0, text = "", json = null, error = null, location = null;
+  try {
+    const res = await fetch(url, { method, headers: h, body: body !== undefined ? JSON.stringify(body) : undefined });
+    status = res.status;
+    location = res.headers.get("Location");
+    text = await res.text();
+    try { json = text ? JSON.parse(text) : null; } catch { json = null; }
+  } catch (e) { error = String(e); }
+  return { status, ms: Math.round(performance.now() - started), json, text, error, location,
+    request: { method, url, identity: prof ? prof.label : "sin perfil", headers: h, body } };
+}
+
+const genBase = cohort => API + "/v1/courses/" + (cohort || state.cohort) + "/generation-requests";
+const reqPath = id => genBase() + "/" + id;
+const draftPath = () => reqPath(state.requestId) + "/draft";
+const problemText = r => {
+  if (r.error) return r.error;
+  const j = r.json;
+  if (!j) return r.text || ("HTTP " + r.status);
+  const extra = [];
+  if (j.violations && j.violations.length) extra.push("violations: " + j.violations.join(" · "));
+  if (j.error) extra.push("error: " + j.error);
+  if (j.function) extra.push("function: " + j.function);
+  if (j.pending_question_ids) extra.push("pending_question_ids: " + j.pending_question_ids.join(", "));
+  if (j.affected_question_ids) extra.push("affected_question_ids: " + j.affected_question_ids.join(", "));
+  if (j.limit != null) extra.push("limit: " + j.limit);
+  if (j.retryAfter != null) extra.push("retryAfter: " + j.retryAfter + "s");
+  return "HTTP " + r.status + " — " + (j.detail || j.title || "") + (extra.length ? " (" + extra.join("; ") + ")" : "");
+};
+
+/* ---------- Estado ---------- */
+const state = { cohort: COHORT, requestId: null, pollTimer: null, draft: null, version: null };
+
+/* ---------- 1 · Preparar: asignar el modelo del generador ---------- */
+function setupLog(msg, kind = "run") {
+  $("#setup-log").append(el("li", {}, el("span", { class: "dotline " + kind }), msg));
+}
+function setAssignPill(ok, text) {
+  $("#assign-pill").className = "pill " + (ok ? "ok" : "fail");
+  $("#assign-pill").replaceChildren(el("span", { class: "dot" }), text);
+}
+async function assignGenerator() {
+  const btn = $("#assign-btn");
+  btn.disabled = true;
+  $("#setup-log").replaceChildren();
+  $("#assign-status").textContent = "asignando…";
+  try {
+    const creds = await call(API + "/admin/provider-credentials", { profile: "admin" });
+    let fake = ((creds.json && creds.json.items) || []).find(c => c.provider_key === "fake" && c.state === "ACTIVE");
+    if (fake) {
+      setupLog("Credencial fake activa encontrada (" + fake.display_name + ").", "ok");
+    } else {
+      const created = await call(API + "/admin/provider-credentials", { profile: "admin", method: "POST",
+        body: { provider_key: "fake", display_name: "Fake generador (demo)" } });
+      if (created.status !== 200) { setupLog("No se pudo crear la credencial fake: " + problemText(created), "fail"); return; }
+      fake = created.json;
+      setupLog("Credencial fake creada (" + (fake && fake.id) + ").", "ok");
+    }
+    const credId = fake && fake.id;
+    if (!credId) { setupLog("La credencial no trajo id; no se puede continuar.", "fail"); return; }
+
+    const deps = await call(API + "/admin/evaluator-models", { profile: "admin" });
+    const items = (deps.json && deps.json.items) || [];
+    let dep = items.find(d => d.model_id === GENERATOR_MODEL);
+    if (dep) {
+      setupLog("Despliegue " + GENERATOR_MODEL + " ya registrado (" + dep.id + ").", "ok");
+    } else {
+      const used = items.map(d => d.candidate_slot).filter(s => s != null);
+      const slot = [1, 2, 3].find(s => !used.includes(s));
+      if (!slot) { setupLog("No hay slot de candidato libre (1–3) para el despliegue.", "fail"); return; }
+      const made = await call(API + "/admin/provider-credentials/" + credId + "/deployments", { profile: "admin", method: "POST",
+        body: { model_id: GENERATOR_MODEL, slot } });
+      if (made.status !== 200) { setupLog("No se pudo registrar el despliegue: " + problemText(made), "fail"); return; }
+      dep = made.json;
+      setupLog("Despliegue " + GENERATOR_MODEL + " registrado en el slot " + slot + " (" + (dep && dep.id) + ").", "ok");
+    }
+    const depId = dep && dep.id;
+    if (!depId) { setupLog("El despliegue no trajo id; no se puede asignar.", "fail"); return; }
+
+    const put = await call(API + "/model-assignments/" + GENERATOR_FN, { profile: "admin", method: "PUT", key: uuid(),
+      body: { model_deployment_id: depId } });
+    if (put.status !== 200) { setupLog("No se pudo asignar el modelo: " + problemText(put), "fail"); return; }
+    const verify = await call(API + "/model-assignments/" + GENERATOR_FN, { profile: "admin" });
+    const assigned = verify.json && verify.json.model_deployment_id === depId;
+    setupLog("Asignación verificada: " + (assigned ? "generator → " + GENERATOR_MODEL : "no coincide (revisar)"), assigned ? "ok" : "fail");
+    setAssignPill(assigned, assigned ? "generator → " + GENERATOR_MODEL : "asignación a revisar");
+    $("#assign-status").textContent = assigned ? "listo" : "revisar el log";
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+/* ---------- 2 · Pedir ---------- */
+function requestBody(overrides = {}) {
+  const num = id => Number($(id).value);
+  const body = {
+    kind: "THEORY",
+    total_questions: num("#f-total"),
+    type_percent: { MULTIPLE_CHOICE: num("#f-t-mc"), TRUE_FALSE: num("#f-t-tf"), SHORT_ANSWER: num("#f-t-short"), OPEN_ANSWER: num("#f-t-open") },
+    difficulty_percent: { EASY: num("#f-d-e"), MEDIUM: num("#f-d-m"), HARD: num("#f-d-h") },
+    documents: parseDocuments($("#f-docs").value),
+    focus_topic: $("#f-focus").value.trim() || undefined,
+    instructions: $("#f-instr").value.trim() || undefined
+  };
+  if (!body.focus_topic) delete body.focus_topic;
+  if (!body.instructions) delete body.instructions;
+  return Object.assign(body, overrides);
+}
+function parseDocuments(text) {
+  return text.split("\n").map(l => l.trim()).filter(Boolean).map(line => {
+    const parts = line.split(/[,;\s]+/).filter(Boolean);
+    const doc = { document_id: parts[0] };
+    if (parts[1]) doc.page_from = Number(parts[1]);
+    if (parts[2]) doc.page_to = Number(parts[2]);
+    return doc;
+  });
+}
+async function sendRequest(invalid) {
+  const cohort = $("#f-cohort").value.trim() || COHORT;
+  state.cohort = cohort;
+  const body = invalid
+    ? { kind: "THEORY", total_questions: 0, type_percent: { MULTIPLE_CHOICE: 100 }, difficulty_percent: { MEDIUM: 100 }, documents: [] }
+    : requestBody();
+  $("#req-send").disabled = true;
+  $("#req-invalid").disabled = true;
+  $("#req-status").textContent = "enviando…";
+  const r = await call(genBase(cohort), { method: "POST", key: uuid(), body });
+  $("#req-send").disabled = false;
+  $("#req-invalid").disabled = false;
+  if (invalid) {
+    $("#req-status").textContent = (r.status === 400 ? "400 recibido como se esperaba: " : "estado " + r.status + ": ") + problemText(r);
+    showResponse(r);
+    return;
+  }
+  if (r.status !== 202 && r.status !== 200) {
+    $("#req-status").textContent = "No se pudo pedir: " + problemText(r);
+    showResponse(r);
+    return;
+  }
+  state.requestId = r.json && r.json.id;
+  $("#req-status").textContent = "Pedido " + (r.status === 202 ? "aceptado" : "repetido") + ": " + state.requestId;
+  showResponse(r);
+  renderStatus(r.json);
+  if (state.requestId) startPolling();
+}
+function showResponse(r) {
+  const box = $("#req-list-box");
+  box.replaceChildren(
+    el("div", { class: "kv" }, el("span", {}, "HTTP ", el("b", {}, r.status || r.error)), el("span", {}, el("b", {}, r.ms + " ms")), el("span", {}, r.request.identity)),
+    el("pre", { class: "json" }, "→ " + r.request.method + " " + r.request.url + "\n→ body " + pretty(r.request.body) +
+      "\n\n← " + (r.status || r.error) + "\n" + (r.json ? pretty(r.json) : r.text || "")));
+}
+async function listRequests() {
+  const r = await call(genBase(), {});
+  const box = $("#req-list-box");
+  if (r.status !== 200) { box.replaceChildren(el("pre", { class: "json" }, problemText(r))); return; }
+  const items = (r.json && r.json.items) || [];
+  if (!items.length) { box.replaceChildren(el("p", { class: "muted small" }, "No hay pedidos.")); return; }
+  box.replaceChildren(el("ul", { class: "log" }, items.map(it => el("li", {},
+    el("b", {}, it.status), " · ", el("code", {}, it.id), " · ", it.total_questions + " preguntas",
+    el("button", { type: "button", class: "small", style: "margin-left:8px", onclick: () => { state.requestId = it.id; $("#req-status").textContent = "Pedido seleccionado: " + it.id; renderStatus(it); startPolling(); } }, "usar")))));
+}
+
+/* ---------- 3 · Estado ---------- */
+function renderStatus(s) {
+  if (!s) { $("#status-kv").replaceChildren(el("span", { class: "muted" }, "sin pedido todavía.")); return; }
+  const chip = s.status === "READY" ? "ok" : s.status === "FAILED" ? "stop" : "warn";
+  $("#status-kv").replaceChildren(
+    el("span", {}, "pedido ", el("b", {}, s.id)),
+    el("span", {}, "estado ", el("span", { class: "chip " + chip }, s.status)),
+    el("span", {}, "intentos ", el("b", {}, s.attempts)),
+    s.failure_code ? el("span", {}, "falla ", el("b", {}, s.failure_code)) : null,
+    s.failure_detail ? el("span", {}, el("b", {}, s.failure_detail)) : null);
+}
+function stopPoll() { if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; } }
+function startPolling() {
+  stopPoll();
+  const t0 = Date.now();
+  const tick = async () => {
+    if (!state.requestId) return;
+    const r = await call(reqPath(state.requestId), {});
+    if (r.status !== 200) { stopPoll(); $("#req-status").textContent = "No se pudo leer el estado: " + problemText(r); return; }
+    renderStatus(r.json);
+    if (r.json.status === "READY") { stopPoll(); $("#req-status").textContent = "Pedido READY: cargando el borrador…"; loadDraft(); }
+    else if (r.json.status === "FAILED") { stopPoll(); $("#req-status").textContent = "Pedido FAILED: " + (r.json.failure_code || ""); }
+    else if (Date.now() - t0 > 120000) { stopPoll(); $("#req-status").textContent = "El pedido no llegó a READY en 120 s."; }
+  };
+  tick();
+  state.pollTimer = setInterval(tick, 2000);
+}
+
+/* ---------- 4 · Borrador ---------- */
+async function loadDraft(version) {
+  if (!state.requestId) { $("#draft-log").textContent = "Primero pedí una evaluación."; return; }
+  const v = version || (state.version != null ? state.version : null);
+  const path = draftPath() + (v ? "?version=" + v : "");
+  const r = await call(path, {});
+  if (r.status === 409) { $("#draft-log").textContent = "El borrador todavía no está disponible: el pedido no llegó a READY. " + problemText(r); return; }
+  if (r.status !== 200) { $("#draft-log").textContent = "No se pudo cargar el borrador: " + problemText(r); return; }
+  state.draft = r.json;
+  state.version = r.json.version;
+  $("#v-input").value = r.json.version;
+  $("#draft-log").textContent = "Borrador v" + r.json.version + " cargado.";
+  renderDraft();
+}
+function answerHtml(q) {
+  switch (q.type) {
+    case "MULTIPLE_CHOICE": {
+      const opts = (q.options || []).join("\n");
+      return '<label>Opciones (una por línea)</label><textarea data-field="options" data-id="' + q.id + '">' + esc(opts) + '</textarea>'
+        + '<label>correct_option_index</label><input data-field="correct_option_index" data-id="' + q.id + '" type="number" min="0" value="' + esc(q.correct_option_index) + '">';
+    }
+    case "TRUE_FALSE":
+      return '<label>correct_answer</label><select data-field="correct_answer" data-id="' + q.id + '">'
+        + '<option value="true"' + (q.correct_answer === true ? " selected" : "") + '>true</option>'
+        + '<option value="false"' + (q.correct_answer === false ? " selected" : "") + '>false</option></select>';
+    default:
+      return '<label>expected_answer</label><textarea data-field="expected_answer" data-id="' + q.id + '">' + esc(q.expected_answer) + '</textarea>';
+  }
+}
+function reviewChip(status) {
+  const cls = status === "APPROVED" ? "ok" : status === "DISCARDED" ? "stop" : "warn";
+  return '<span class="chip ' + cls + '">' + esc(status) + '</span>';
+}
+function questionHtml(q) {
+  const flags = [];
+  if (q.edited) flags.push('<span class="chip">editada</span>');
+  if (q.generation_failed) flags.push('<span class="chip stop">generation_failed</span>');
+  flags.push('<span class="chip">regen ' + q.regenerations_used + "/" + (q.regenerations_used + q.regenerations_left) + '</span>');
+  const failed = q.generation_failed
+    ? '<div class="alert fail">Falló la generación: ' + esc((q.failure_reasons || []).join(" · ")) + '. Solo se puede regenerar o descartar.</div>' : "";
+  const src = q.source || {};
+  const srcWarning = src.instruction_suspect
+    ? '<div class="note">Fragmento con posibles instrucciones: revisalo</div>' : "";
+  return '<article class="qcard" data-id="' + q.id + '">'
+    + '<div class="qhead"><h3>#' + q.position + ' · ' + esc(q.type) + ' · ' + esc(q.difficulty) + '</h3>' + reviewChip(q.review_status) + flags.join("") + '</div>'
+    + failed
+    + '<label>enunciado</label><textarea data-field="statement" data-id="' + q.id + '">' + esc(q.statement) + '</textarea>'
+    + answerHtml(q)
+    + '<div class="src"><div class="ref">' + esc(src.document_name) + ' · página ' + esc(src.page_number) + ' · doc ' + esc(src.document_id) + '</div>' + esc(src.text) + srcWarning + '</div>'
+    + '<div class="row">'
+    + '<button type="button" class="primary" data-action="save" data-id="' + q.id + '">Guardar edición</button>'
+    + '<button type="button" data-action="approve" data-id="' + q.id + '"' + (q.generation_failed ? " disabled" : "") + '>Aprobar</button>'
+    + '<button type="button" data-action="discard" data-id="' + q.id + '">Descartar</button>'
+    + '<button type="button" data-action="pending" data-id="' + q.id + '">Volver a pendiente</button>'
+    + '<button type="button" data-action="regen" data-id="' + q.id + '"' + (q.regenerations_left <= 0 ? " disabled" : "") + '>Regenerar (quedan ' + q.regenerations_left + ')</button>'
+    + '</div><div class="qresult" data-result-for="' + q.id + '"></div></article>';
+}
+function renderDraft() {
+  const d = state.draft;
+  if (!d) return;
+  const counts = d.counts || {};
+  $("#draft-kv").replaceChildren(
+    el("span", {}, "versión ", el("b", {}, d.version)),
+    el("span", {}, "estado ", el("span", { class: "chip " + (d.status === "APPROVED" ? "ok" : "warn") }, d.status)),
+    el("span", {}, "pendientes ", el("b", {}, counts.pending)),
+    el("span", {}, "aprobadas ", el("b", {}, counts.approved)),
+    el("span", {}, "descartadas ", el("b", {}, counts.discarded)),
+    d.approved_by ? el("span", {}, "aprobó ", el("b", {}, d.approved_by)) : null,
+    d.approved_at ? el("span", {}, "el ", el("b", {}, d.approved_at)) : null);
+  $("#draft-questions").innerHTML = (d.questions || []).map(questionHtml).join("");
+}
+function qResult(id, kind, text, raw) {
+  const box = document.querySelector('.qresult[data-result-for="' + id + '"]');
+  if (!box) return;
+  box.innerHTML = '<span class="alert ' + kind + '" style="display:inline-block;margin:0">' + esc(text) + '</span>'
+    + (raw && raw.json ? '<details><summary>ProblemDetail crudo</summary><pre class="json">' + esc(pretty(raw.json)) + '</pre></details>' : "");
+}
+function readField(id, field) {
+  const node = document.querySelector('[data-field="' + field + '"][data-id="' + id + '"]');
+  return node ? node.value : null;
+}
+async function saveQuestion(id) {
+  const q = state.draft.questions.find(x => x.id === id);
+  const body = { statement: readField(id, "statement") };
+  if (q.type === "MULTIPLE_CHOICE") {
+    body.options = readField(id, "options").split("\n").map(s => s.trim()).filter(Boolean);
+    body.correct_option_index = Number(readField(id, "correct_option_index"));
+  } else if (q.type === "TRUE_FALSE") {
+    body.correct_answer = readField(id, "correct_answer") === "true";
+  } else {
+    body.expected_answer = readField(id, "expected_answer");
+  }
+  qResult(id, "info", "guardando…");
+  const r = await call(draftPath() + "/questions/" + id, { method: "PATCH", body });
+  if (r.status !== 200) { qResult(id, "fail", problemText(r), r); return; }
+  qResult(id, "ok", "guardada");
+  await loadDraft(state.version);
+}
+async function reviewQuestion(id, status) {
+  qResult(id, "info", "enviando " + status + "…");
+  const r = await call(draftPath() + "/questions/" + id + "/review", { method: "PUT", body: { review_status: status } });
+  if (r.status !== 200) { qResult(id, "fail", problemText(r), r); return; }
+  qResult(id, "ok", status);
+  await loadDraft(state.version);
+}
+async function regenerate(id, btn) {
+  btn.disabled = true;
+  qResult(id, "info", "regenerando (espera al modelo)…");
+  const r = await call(draftPath() + "/questions/" + id + "/regeneration", { method: "POST" });
+  if (r.status !== 200) {
+    const message = problemText(r);
+    await loadDraft(state.version);
+    qResult(id, "fail", message, r);
+    $("#draft-log").textContent = message;
+    btn.disabled = false;
+    return;
+  }
+  qResult(id, "ok", "pregunta regenerada");
+  await loadDraft(state.version);
+}
+async function approveAllPending() {
+  const pending = (state.draft.questions || []).filter(q => q.review_status === "PENDING" && !q.generation_failed);
+  if (!pending.length) { $("#draft-log").textContent = "No hay preguntas pendientes aprobables."; return; }
+  $("#bulk-pending").disabled = true;
+  $("#draft-log").textContent = "aprobando " + pending.length + " pendientes…";
+  let done = 0, failed = 0;
+  for (const q of pending) {
+    const r = await call(draftPath() + "/questions/" + q.id + "/review", { method: "PUT", body: { review_status: "APPROVED" } });
+    if (r.status === 200) done++; else { failed++; qResult(q.id, "fail", problemText(r), r); }
+  }
+  $("#bulk-pending").disabled = false;
+  $("#draft-log").textContent = "aprobar todas las pendientes: " + done + " ok, " + failed + " con error.";
+  await loadDraft(state.version);
+}
+async function approveSet() {
+  $("#approve-set").disabled = true;
+  $("#draft-log").textContent = "aprobando el conjunto…";
+  const body = { acknowledge_retired_sources: $("#ack").checked };
+  const r = await call(draftPath() + "/approval", { method: "POST", body });
+  $("#approve-set").disabled = false;
+  if (r.status === 200) { $("#draft-log").textContent = "conjunto aprobado."; await loadDraft(state.version); return; }
+  $("#draft-log").textContent = "no se pudo aprobar: " + problemText(r);
+}
+async function newVersion() {
+  $("#new-version").disabled = true;
+  $("#draft-log").textContent = "abriendo versión nueva…";
+  const r = await call(draftPath() + "/versions", { method: "POST" });
+  $("#new-version").disabled = false;
+  if (r.status !== 201) { $("#draft-log").textContent = "no se pudo abrir: " + problemText(r); return; }
+  const m = (r.location || "").match(/version=(\d+)/);
+  const next = m ? Number(m[1]) : (state.version + 1);
+  $("#draft-log").textContent = "versión nueva v" + next + " (" + (r.location || "sin Location") + ").";
+  await loadDraft(next);
+}
+
+/* ---------- Eventos y arranque ---------- */
+function initDefaults() {
+  $("#f-cohort").value = COHORT;
+  $("#f-total").value = 5;
+  $("#f-t-mc").value = 100; $("#f-t-tf").value = 0; $("#f-t-short").value = 0; $("#f-t-open").value = 0;
+  $("#f-d-e").value = 0; $("#f-d-m").value = 100; $("#f-d-h").value = 0;
+  $("#f-instr").value = "";
+}
+async function checkHealth() {
+  const r = await call("/api/llm/public/ping", {});
+  const up = r.status === 200;
+  $("#health").className = "pill " + (up ? "ok" : "fail");
+  $("#health").replaceChildren(el("span", { class: "dot" }), up ? "llm-service conectado" : "llm-service no responde (" + (r.status || "sin conexión") + ")");
+}
+function initTheme() {
+  const root = document.documentElement;
+  try { const t = localStorage.getItem("generador-demo-theme"); if (t) root.dataset.theme = t; } catch { /* sin storage */ }
+  $("#theme-btn").addEventListener("click", () => {
+    const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+    root.dataset.theme = dark ? "light" : "dark";
+    try { localStorage.setItem("generador-demo-theme", root.dataset.theme); } catch { /* sin storage */ }
+  });
+}
+function init() {
+  initTheme();
+  initDefaults();
+  $("#assign-btn").addEventListener("click", assignGenerator);
+  $("#req-send").addEventListener("click", () => sendRequest(false));
+  $("#req-invalid").addEventListener("click", () => sendRequest(true));
+  $("#req-list").addEventListener("click", listRequests);
+  $("#v-load").addEventListener("click", () => loadDraft(Number($("#v-input").value)));
+  $("#bulk-pending").addEventListener("click", approveAllPending);
+  $("#approve-set").addEventListener("click", approveSet);
+  $("#new-version").addEventListener("click", newVersion);
+  $("#draft-questions").addEventListener("click", ev => {
+    const btn = ev.target.closest("button[data-action]");
+    if (!btn) return;
+    const id = btn.dataset.id;
+    if (btn.dataset.action === "save") saveQuestion(id);
+    else if (btn.dataset.action === "approve") reviewQuestion(id, "APPROVED");
+    else if (btn.dataset.action === "discard") reviewQuestion(id, "DISCARDED");
+    else if (btn.dataset.action === "pending") reviewQuestion(id, "PENDING");
+    else if (btn.dataset.action === "regen") regenerate(id, btn);
+  });
+  checkHealth();
+  setInterval(checkHealth, 15000);
+}
+init();
+</script>
+</body>
+</html>

@@ -89,6 +89,13 @@ class OutboundUrlGuardTest {
   }
 
   @Test
+  void rejectsARelativePathThatCannotBeParsedAsAUri() {
+    assertThatThrownBy(() -> OutboundUrlGuard.requireGatewayRelativePath("/api/x y"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("no es una URI válida");
+  }
+
+  @Test
   void rejectsAHostThatDoesNotResolve() {
     assertThatThrownBy(
             () ->

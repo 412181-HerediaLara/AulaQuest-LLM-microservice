@@ -1,0 +1,116 @@
+.wb-token-estimate {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--border-default);
+  border-radius: 0.75rem;
+  background: var(--bg-surface);
+}
+
+.wb-token-estimate__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.wb-token-estimate__title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.wb-token-estimate__status {
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.wb-token-estimate__meter {
+  height: 0.6rem;
+  border-radius: 999px;
+  background: var(--border-default);
+  overflow: hidden;
+}
+
+.wb-token-estimate__meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: currentColor;
+  transition: width 160ms ease;
+}
+
+.wb-token-estimate__components {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 0.4rem 1rem;
+  margin: 0;
+}
+
+.wb-token-estimate__component {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  border-bottom: 1px dashed var(--border-default);
+  padding-bottom: 0.25rem;
+}
+
+.wb-token-estimate__component-label {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+.wb-token-estimate__component-value {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.wb-token-estimate__total {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.wb-token-estimate__limits {
+  color: var(--text-muted);
+}
+
+.wb-token-estimate__notice {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.wb-token-estimate--ok {
+  border-color: var(--accent-success-fill);
+}
+
+.wb-token-estimate--ok .wb-token-estimate__status,
+.wb-token-estimate--ok .wb-token-estimate__meter-fill {
+  color: var(--accent-success-fill);
+}
+
+.wb-token-estimate--warning {
+  border-color: var(--accent-gold-fill);
+}
+
+.wb-token-estimate--warning .wb-token-estimate__status,
+.wb-token-estimate--warning .wb-token-estimate__meter-fill,
+.wb-token-estimate--warning .wb-token-estimate__notice {
+  color: var(--accent-gold-fill);
+}
+
+.wb-token-estimate--danger {
+  border-color: var(--accent-danger-fill);
+}
+
+.wb-token-estimate--danger .wb-token-estimate__status,
+.wb-token-estimate--danger .wb-token-estimate__meter-fill,
+.wb-token-estimate--danger .wb-token-estimate__notice {
+  color: var(--accent-danger-fill);
+}

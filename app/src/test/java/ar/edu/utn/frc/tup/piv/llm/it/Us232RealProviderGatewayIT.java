@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.Par14Thresholds;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -12,14 +13,14 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.RagQueryGuardrail;
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorInteractionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationCaseResultRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationCaseResultPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunProgressPort;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ConversationRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseGoldenSetRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.GoldenSetCasesPort;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.MessageRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EffectiveRubricConfigurationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog.CallRecord;
@@ -49,12 +50,16 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 class Us232RealProviderGatewayIT extends AbstractIntegrationIT {
+  private static final Pattern PROFILE_HASH_PATTERN =
+      Pattern.compile("\\\"profileHash\\\":\\\"([0-9a-f]{64})\\\"");
   private static final ProviderCapabilities CAPABILITIES =
       new ProviderCapabilities(true, true, true, true, true, true, false, true);
 
@@ -133,7 +138,7 @@ class Us232RealProviderGatewayIT extends AbstractIntegrationIT {
 
     assertThatThrownBy(() -> models.invoke(ModelFunction.TUTOR, "system", "¿Cómo empiezo?", Duration.ofSeconds(2)))
         .isInstanceOf(ProviderException.class)
-        .hasMessageContaining("apiKey");
+        .hasMessage("El proveedor no pudo completar la operación");
 
     assertThat(calls).hasValue(0);
     CallRecord record = onlyRecordFor("us232-missing-key");
@@ -256,10 +261,10 @@ class Us232RealProviderGatewayIT extends AbstractIntegrationIT {
     UUID runId = UUID.randomUUID();
     UUID rubricVersion = UUID.randomUUID();
     UUID goldenSet = UUID.randomUUID();
-    var runs = org.mockito.Mockito.mock(CalibrationRunRepository.class);
+    var runs = org.mockito.Mockito.mock(CalibrationRunProgressPort.class);
     org.mockito.Mockito.when(runs.findById(runId)).thenReturn(Optional.of(new CalibrationRun(runId, "RUNNING",
         0, rubricVersion, goldenSet, UUID.randomUUID(), null, null, "MANUAL", null, null)));
-    var rubrics = org.mockito.Mockito.mock(RubricVersionRepository.class);
+    var rubrics = org.mockito.Mockito.mock(EffectiveRubricConfigurationPort.class);
     org.mockito.Mockito.when(rubrics.weightsAndPrompts(rubricVersion)).thenReturn(
         java.util.Arrays.stream(ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension.values())
             .map(dimension -> new ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.DimensionInput(
@@ -270,7 +275,7 @@ class Us232RealProviderGatewayIT extends AbstractIntegrationIT {
                     new ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.Anchor("alto", 90, "alto")),
                 java.math.BigDecimal.valueOf(20)))
             .toList());
-    var goldenSets = org.mockito.Mockito.mock(CourseGoldenSetRepository.class);
+    var goldenSets = org.mockito.Mockito.mock(GoldenSetCasesPort.class);
     org.mockito.Mockito.when(goldenSets.casesOf(goldenSet)).thenReturn(List.of(
         new ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseDetail(UUID.randomUUID(),
             mapper.readTree("[{\"role\":\"alumno\",\"content\":\"caso sintético\"}]"),
@@ -281,13 +286,14 @@ class Us232RealProviderGatewayIT extends AbstractIntegrationIT {
         new CalibrationEvaluationRunner(
             new CalibrationEvaluationRunner.Repositories(
                 runs,
-                org.mockito.Mockito.mock(CalibrationCaseResultRepository.class),
+                org.mockito.Mockito.mock(CalibrationCaseResultPort.class),
                 rubrics,
                 goldenSets),
             models,
             workflow,
             mapper,
-            2000);
+            2000,
+            new Par14Thresholds());
 
     runner.run(runId);
 
@@ -299,13 +305,15 @@ class Us232RealProviderGatewayIT extends AbstractIntegrationIT {
   private void chat(HttpExchange exchange) throws IOException {
     calls.incrementAndGet();
     String request = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+    var requestJson = mapper.readTree(request);
+    String prompt = requestJson.path("messages").path(0).path("content").asText();
     if (request.contains("us232-slow")) {
       sleep(250);
     }
     String content = request.contains("us232-invalid")
         ? ""
         : request.contains("us232-consumer-evaluator")
-            ? "{\"autonomy\":80,\"clarity\":80,\"progression\":80,\"compliance\":80,\"efficiency\":80}"
+            ? evaluatorEnvelope(prompt)
             : "Pensá primero en el caso mínimo y después en el borde que rompe tu solución.";
     byte[] body = ("""
         {"choices":[{"message":{"content":%s}}],"usage":{"prompt_tokens":3,"completion_tokens":4}}
@@ -314,6 +322,21 @@ class Us232RealProviderGatewayIT extends AbstractIntegrationIT {
     exchange.sendResponseHeaders(200, body.length);
     exchange.getResponseBody().write(body);
     exchange.close();
+  }
+
+  private String evaluatorEnvelope(String prompt) {
+    Matcher matcher = PROFILE_HASH_PATTERN.matcher(prompt);
+    if (!matcher.find()) {
+      throw new IllegalArgumentException("El prompt EVALUATOR debe incluir el profileHash WP10-B");
+    }
+    var envelope = mapper.createObjectNode();
+    envelope.put("schemaVersion", "1.0");
+    envelope.put("profileHash", matcher.group(1));
+    var scores = envelope.putArray("scores");
+    for (String dimension : List.of("autonomy", "clarity", "progression", "compliance", "efficiency")) {
+      scores.addObject().put("unitId", dimension).put("score", 80);
+    }
+    return envelope.toString();
   }
 
   private void assignTutorToOpenAiCompatible(String modelId, String secrets) {

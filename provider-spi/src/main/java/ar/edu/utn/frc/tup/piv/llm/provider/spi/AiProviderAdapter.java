@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.provider.spi;
 
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 
 /** Límite de estrategia para un módulo proveedor: la app depende solo de este
@@ -8,6 +9,13 @@ import java.util.function.Consumer;
 public interface AiProviderAdapter {
   /** @return metadatos estáticos del proveedor (clave, nombre, versión, capacidades) */
   ProviderDescriptor descriptor();
+
+  /** Declaración del motor efectivo, nunca deducida de una URL o tarifa ausente.
+   * @param modelId modelo realmente cargado
+   * @return true solo para cómputo en proceso sin factura externa */
+  default boolean isNonBillableLocalModel(String modelId) {
+    return false;
+  }
 
   /** @param credential material de credencial a validar
    * @throws ProviderException si el proveedor rechaza la credencial */
@@ -21,6 +29,17 @@ public interface AiProviderAdapter {
    * @param invocation parámetros de la invocación (modelo, mensajes, etc.)
    * @return respuesta completa del proveedor */
   ProviderReply invoke(ProviderCredentialMaterial credential, ProviderInvocation invocation);
+
+  /** Por defecto ignora el formato y delega en la invocación sin esquema; solo
+   * los adapters que lo soportan lo sobrescriben.
+   * @param credential credencial a usar
+   * @param invocation parámetros de la invocación
+   * @param format esquema que debe respetar la salida, o {@code null}
+   * @return respuesta completa del proveedor */
+  default ProviderReply invoke(
+      ProviderCredentialMaterial credential, ProviderInvocation invocation, ResponseFormat format) {
+    return invoke(credential, invocation);
+  }
 
   /** Por defecto delega en {@link #invoke} y entrega el texto completo como un
    * único delta, para proveedores sin streaming real.
@@ -47,5 +66,30 @@ public interface AiProviderAdapter {
       ProviderCredentialMaterial credential, ProviderEmbeddingRequest request) {
     throw new ProviderException(
         "UNSUPPORTED_OPERATION", "El proveedor " + descriptor().key() + " no genera embeddings");
+  }
+
+  /** Por defecto todos los modelos tienen las capacidades del proveedor; los
+   * adapters cuyos modelos difieren (p. ej. de razonamiento) lo sobrescriben.
+   * @param modelId modelo a invocar
+   * @return parámetros de inferencia que ese modelo realmente admite */
+  default ProviderCapabilities capabilitiesFor(String modelId) {
+    return descriptor().capabilities();
+  }
+
+  /** Por defecto se puede registrar cualquier modelo; los adapters que limitan
+   * el descubrimiento a una lista fija rechazan los de chat que no están en ella.
+   * @param configuration configuración de la credencial, sin secretos
+   * @param modelId modelo de chat a registrar
+   * @return {@code true} si el modelo se puede registrar con esa credencial */
+  default boolean isRegistrable(Map<String, String> configuration, String modelId) {
+    return true;
+  }
+
+  /** Por defecto una credencial puede registrar modelos de embeddings; los
+   * adapters con hosts reservados a otro uso los rechazan.
+   * @param configuration configuración de la credencial, sin secretos
+   * @return {@code true} si la credencial puede registrar embeddings */
+  default boolean registersEmbeddings(Map<String, String> configuration) {
+    return true;
   }
 }

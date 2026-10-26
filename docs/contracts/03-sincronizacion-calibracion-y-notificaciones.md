@@ -78,6 +78,19 @@ la vista previa.
 **Decisión de Producto:** el docente recibe recordatorios sobre borradores de
 subcalibración pendientes antes del vencimiento del desafío asociado.
 
+> **Actualización vigente — 2026-10-10.** Esta actualización sustituye las decisiones D-79,
+> D-81 a D-85 y D-95 a D-99 en lo relativo al registro de recursos y al requisito de
+> calibración. LLM no recibe ni mantiene un catálogo de cursos/desafíos, no procesa
+> `requiresCalibration` y no determina si corresponde calibrar. El microservicio dueño del flujo
+> solicita explícitamente una corrida para el recurso que corresponda con el scope
+> `llm.calibration.manage`. Las rutas de listado/sincronización que representaban ese registro se
+> conservan sólo como compatibilidad deprecada en OpenAPI; no habilitan decisiones nuevas.
+>
+> La información de curso/cohorte que LLM necesite para autorizar una operación humana se consulta
+> puntualmente a `course-service` mediante su contrato de membresía. El cierre de cohorte continúa
+> siendo un evento independiente para tratar trabajos pendientes, no una señal de requisito de
+> calibración.
+
 ### D-79 — Alcance de conocimiento de `llm-service`
 
 **Decisión de Producto:** `llm-service` no conoce el catálogo completo de
@@ -454,19 +467,19 @@ los eventos de dominio de abajo, igual que cualquier otro consumidor, y decide
 él mismo destinatarios y severidad — no le pre-calculamos un
 `recipientScope`, porque esa es una decisión de su dominio, no del nuestro.
 
-**Eventos de LLM propuestos para acuerdo:**
+**Eventos de LLM publicados; falta acordar el consumo de Notificaciones:**
 
-| Topic propuesto | `event_type` | Hecho | `payload` mínimo | Consumidor previsto |
+| Topic | `event_type` | Hecho | `payload` mínimo | Consumidor previsto |
 |---|---|---|---|---|
-| `llm.events` | `CALIBRATION_ACTIVATED` | Una activación fue creada o reemplazó la previa. | `activationId`, `scope`, `course_id`, `challenge_id` opcional, `calibrationRunId`, `occurred_at`. | Servicios que consultan o proyectan disponibilidad; por confirmar. |
-| `llm.events` | `CALIBRATION_SUSPENDED` | Una activación deja de ser apta (recalibración requerida o suspensión de seguridad). | `activationId`, `scope`, `course_id`, `challenge_id` opcional, `reason_code` (`RECALIBRATION_REQUIRED` \| `SECURITY_SUSPENDED`), `occurred_at`. | Consumidores de estado y `notification-service` (suscripción directa); por confirmar. |
+| `llm.events` | `CALIBRATION_ACTIVATED` | Una activación fue creada o reemplazó la previa. | `activation_id`, `scope`, `course_id`, `challenge_id` nullable, `calibration_run_id`, `occurred_at`. | Servicios que consultan o proyectan disponibilidad; `notification-service`. |
+| `llm.events` | `CALIBRATION_SUSPENDED` | Una activación dejó de ser apta por cambio de rúbrica, Golden Set, skills o vencimiento. | `activation_id`, `scope`, `course_id`, `challenge_id` nullable, `reason_code` (`NEW_RUBRIC_VERSION` \| `NEW_GOLDEN_SET_VERSION` \| `TIME_LIMIT_EXCEEDED` \| `SKILLS_CHANGED`), `occurred_at`. | Consumidores de estado y `notification-service` (suscripción directa). |
 | `llm.events` | `SCORE_CALCULATED` | Se completó el único score de un intento. | Ya definido en el AsyncAPI: `attempt_id`, `course_cohort_id`, `learner_id`, `rubric_version_id`, `rubric_kind`, `score`, `dimensions` (mapa de enteros 0-100 para N dimensiones) y `evaluator` (US #368). | `practice-service`. |
 | `llm.events` | `SCORE_DEFERRED` | Un score pasa a diferido o cambia su causa. | Ya definido en el AsyncAPI actual: `attempt_id`, `course_cohort_id`, `learner_id`, `reason`, `retry_from`. | `practice-service` y quien controla el cierre; por confirmar. |
 | `llm.events` | `SCORE_DEFERRED_RETRY_EXHAUSTED` | Un pendiente alcanza el límite de reintentos. | `evaluationId`, `course_id`, `challenge_id`, `attempt_id`, `attempt_count`, `occurred_at`. | `notification-service` (suscripción directa) y operación; por confirmar. |
 | `llm.events` | `EVALUATOR_UNAVAILABLE` / `EVALUATOR_RECOVERED` | Se abre o recupera una indisponibilidad total del evaluador. | `incident_id`, `deployment_id`, `reason_code`, `affectedCourseIds` sólo si se acuerda, `occurred_at`. | `notification-service` (suscripción directa); por confirmar. |
 
-`CALIBRATION_APPROVED` y `CALIBRATION_OUT_OF_TOLERANCE` (ya definidos en el
-AsyncAPI actual, topic `llm.events`) no equivalen a
+`CALIBRATION_APPROVED` y `CALIBRATION_OUT_OF_TOLERANCE` (definidos e
+implementados en el AsyncAPI 9.9.0, topic `llm.events`) no equivalen a
 `CALIBRATION_ACTIVATED`: los primeros confirman PAR-14 de una corrida; el
 segundo cambia el puntero de activación efectiva. Tampoco una suspensión
 equivale a una falla técnica de corrida. Los cuatro se mantienen como
@@ -474,7 +487,18 @@ equivale a una falla técnica de corrida. Los cuatro se mantienen como
 consumir (igual que ya se hace en `llm.events` con `SCORE_CALCULATED` /
 `SCORE_DEFERRED`).
 
-Falta acordar con Notificaciones: la creación de `llm.events` en el broker, `reason_code`
-enumerados, y su propio tratamiento de severidad/destinatarios/DLQ a partir de
-estos eventos de dominio.
+Cada `CALIBRATION_ACTIVATED` y `CALIBRATION_SUSPENDED` lleva un `event_id` UUID
+determinista por `(activation_id, event_type)`. `activation_id` es una identidad durable distinta: la suspensión
+reutiliza la identidad de la activación y una reactivación histórica crea una
+nueva. Los consumidores afectados son los servicios que proyectan disponibilidad
+y `notification-service` (suscripción directa); deben deduplicar por `event_id`,
+no por curso y corrida. Los eventos históricos ya entregados no se reemiten; las
+activaciones vigentes reciben un `activation_id` al aplicar V133 y los consumidores
+reconcilian ese estado consultando la API. Las filas pendientes del formato previo
+conservan topic, payload y `event_id` antiguos: deben agotarse antes de activar
+consumidores del contrato nuevo o estos deben tolerar explícitamente el formato legado.
+
+Con Notificaciones falta confirmar la suscripción a estos eventos y su tratamiento
+de severidad, destinatarios y DLQ. El topic `llm.events` y los `reason_code` están
+definidos en el AsyncAPI vigente.
 

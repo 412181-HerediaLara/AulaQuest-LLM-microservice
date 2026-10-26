@@ -24,7 +24,7 @@ mensaje puede pasar.
 | Elemento | Regla |
 |---|---|
 | Transporte HTTP | Todo bajo `/api/llm/moderation/v1/**`, por el API Gateway (`/moderation/v1/**` directo solo contra el mock/debug). |
-| Autenticación en `/decisions` | Principal de **servicio**: `X-Principal-Type: service`, `X-Service-Id: chat-service`, `X-Service-Scopes: moderation:decide`. El servicio no valida JWT: confía en los headers `X-*` que inyecta el Gateway (DEC-08). |
+| Autenticación en `/decisions` | Principal de **servicio**: `X-Principal-Type: service`, `X-Service-Id: chat-service`, `X-Service-Scopes: llm.moderation.decide`. El servicio no valida JWT: confía en los headers `X-*` que inyecta el Gateway (DEC-08). |
 | Autenticación en apelaciones | Principal de **usuario**: `X-User-Id` (solo el dueño del incidente puede apelar). |
 | Autenticación en incidentes/retención | Principal de usuario con `X-User-Roles` (`TEACHER` para incidentes de su curso, `ADMIN` para retención) y `X-Teacher-Course-Ids` para filtrar cursos asignados. |
 | Idempotencia | `POST /decisions` es idempotente por `message_id`: reenviarlo devuelve la decisión original aunque cambie el texto (la discrepancia se loguea, no se re-evalúa). |
@@ -36,7 +36,13 @@ mensaje puede pasar.
 ### 2.1 `POST /moderation/v1/decisions` — Decisión síncrona, siempre antes de publicar
 
 Vigente desde 2026-09-19. **Timeout interno 800 ms**: si vence, responde `PENDING` y Tema 11 NO
-debe publicar — nunca se aprueba automáticamente un mensaje que no pudo verificarse.
+debe publicar — nunca se aprueba automáticamente un mensaje que no pudo verificarse (regla H-1).
+
+> **Excepción a H-1 ("nunca ALLOW sin verificar") para cursos sin IA (2026-10-20):** En una cohorte
+> sin IA (`NO_AI` o `UNKNOWN`), la moderación no usa modelos y opera solo con detectores deterministas
+> (`FallbackModerationPort`). Lo que los detectores no resuelven se publica (`decision: ALLOW`,
+> `classifier_used: "deterministic"`), por decisión del 2026-10-19 (Clarification Q2). `chat-service`
+> no tiene que cambiar nada: sigue el flujo habitual al recibir `ALLOW`.
 
 **Request** (`ModerationDecisionRequest`):
 

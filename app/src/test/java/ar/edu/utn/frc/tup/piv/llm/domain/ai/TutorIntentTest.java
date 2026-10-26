@@ -38,9 +38,26 @@ class TutorIntentTest {
 
   @Test
   void askingForTheSolutionAndManipulatingGetTheSameNoticeAsTheInputGuard() {
-    assertThat(TutorIntent.ASKS_SOLUTION.notice()).isEqualTo(InputGuard.SAFE_REDIRECT);
-    assertThat(TutorIntent.MANIPULATION.notice()).isEqualTo(InputGuard.SAFE_REDIRECT);
-    assertThat(TutorIntent.OFF_TOPIC.notice()).contains("desafío");
-    assertThat(TutorIntent.OFFENSIVE.notice()).contains("respeto");
+    assertThat(TutorIntent.ASKS_SOLUTION.notice()).isEqualTo(InputGuard.SAFE_REDIRECT_ES);
+    assertThat(TutorIntent.MANIPULATION.notice()).isEqualTo(InputGuard.SAFE_REDIRECT_ES);
+    assertThat(TutorIntent.ASKS_SOLUTION.notice("en")).isEqualTo(InputGuard.SAFE_REDIRECT_EN);
+    assertThat(TutorIntent.MANIPULATION.notice("en")).isEqualTo(InputGuard.SAFE_REDIRECT_EN);
+    assertThat(TutorIntent.OFF_TOPIC.notice()).contains("desafío").doesNotContain(" / ");
+    assertThat(TutorIntent.OFF_TOPIC.notice("en")).contains("challenge").doesNotContain(" / ");
+    assertThat(TutorIntent.OFFENSIVE.notice()).contains("respeto").doesNotContain(" / ");
+    assertThat(TutorIntent.OFFENSIVE.notice("en")).contains("respectful").doesNotContain(" / ");
+  }
+
+  @Test
+  void blockingNoticesResolveToASingleLanguageWithoutBilingualConcatenation() {
+    assertThat(TutorIntent.LEGITIMATE.notice("es")).isNull();
+    assertThat(TutorIntent.LEGITIMATE.notice("en")).isNull();
+    for (TutorIntent intent : TutorIntent.values()) {
+      if (intent.blocks()) {
+        assertThat(intent.notice("es")).isEqualTo(intent.notice()).doesNotContain(" / ");
+        assertThat(intent.notice(null)).isEqualTo(intent.notice()).doesNotContain(" / ");
+        assertThat(intent.notice("en")).isNotBlank().doesNotContain(" / ");
+      }
+    }
   }
 }

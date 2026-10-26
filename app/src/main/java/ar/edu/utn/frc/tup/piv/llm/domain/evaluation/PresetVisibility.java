@@ -5,5 +5,7 @@ public enum PresetVisibility {
   /** Visible para cualquier docente autenticado. */
   PUBLIC,
   /** Visible solo para su autor. */
-  PRIVATE
+  PRIVATE,
+  /** Visible para miembros del curso asociado. */
+  COURSE
 }

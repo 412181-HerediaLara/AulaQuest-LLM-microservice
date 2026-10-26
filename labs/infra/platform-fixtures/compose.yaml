@@ -1,0 +1,42 @@
+# Laboratorio del simulador de datos externos. No publica puertos al host:
+# la red es interna, así que solo es alcanzable desde contenedores que se unan a ella
+# (por ejemplo, el simulador de Gateway del laboratorio).
+name: lab-platform-fixtures
+
+services:
+  fixtures-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: fixtures
+      POSTGRES_USER: fixtures
+      POSTGRES_PASSWORD: ${FIXTURES_DB_PASSWORD:-fixtures-local}
+    volumes:
+      - fixtures-db-data:/var/lib/postgresql/data
+    networks:
+      - fixtures-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fixtures -d fixtures"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  platform-fixtures:
+    build:
+      context: .
+    environment:
+      FIXTURES_DB_URL: jdbc:postgresql://fixtures-db:5432/fixtures
+      FIXTURES_DB_USER: fixtures
+      FIXTURES_DB_PASSWORD: ${FIXTURES_DB_PASSWORD:-fixtures-local}
+      FIXTURES_M2M_CLIENT_SECRET: ${FIXTURES_M2M_CLIENT_SECRET:-fixture-llm-service-secret}
+    depends_on:
+      fixtures-db:
+        condition: service_healthy
+    networks:
+      - fixtures-net
+
+networks:
+  fixtures-net:
+    internal: true
+
+volumes:
+  fixtures-db-data:

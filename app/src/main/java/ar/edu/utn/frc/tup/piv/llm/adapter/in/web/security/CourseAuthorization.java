@@ -1,18 +1,21 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseResourceAuthorizationPort;
+import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Authorizes course-scoped teacher operations against the owner: courses-service. */
 @Component
-public class CourseAuthorization {
+public class CourseAuthorization implements CourseResourceAuthorizationPort {
   /** Registro de la configuración con la que arranca el control. */
   private static final Logger LOG = LoggerFactory.getLogger(CourseAuthorization.class);
 
@@ -23,9 +26,19 @@ public class CourseAuthorization {
   private final boolean requireMembership;
 
   /**
+   * Constructor que exige la membresía de la cohorte (comportamiento por defecto).
+   *
+   * @param membershipsParam puerto de consulta de membresías de curso.
+   */
+  public CourseAuthorization(CourseMembershipPort membershipsParam) {
+    this(membershipsParam, true);
+  }
+
+  /**
    * @param membershipsParam puerto de consulta de membresías de curso.
    * @param requireMembershipParam si el usuario debe ser docente de la cohorte.
    */
+  @org.springframework.beans.factory.annotation.Autowired
   public CourseAuthorization(
       CourseMembershipPort membershipsParam,
       @Value("${llm.generator.require-membership:true}") boolean requireMembershipParam) {
@@ -38,31 +51,83 @@ public class CourseAuthorization {
     }
   }
 
-  /**
-   * Exige que el actor sea docente activo del curso.
-   *
+  /** Leer la IA del curso: ADMIN, o docente activo con los roles de Cursos
+   * (PROFESSOR, GESTOR, solo lectura); antes solo TEACHER/DOCENTE (HU 10108).
+   * @param courseId curso sobre el que se exige el rol.
+   * @param serviceRule autorización vigente para servicios.
+   * @return la identidad del llamador autorizado. */
+  public CallerIdentity requireCourseManager(UUID courseId, Supplier<CallerIdentity> serviceRule) {
+    Optional<CallerIdentity> user = GatewayUserSupport.gatewayUser();
+    if (user.isPresent() && GatewayUserSupport.callerIsAdmin()) {
+      return user.get();
+    }
+    CallerIdentity actor = user.orElseGet(serviceRule);
+    requireCourseTeacher(courseId, actor);
+    return actor;
+  }
+
+  /** Cambiar la IA del curso (keys, modelos, asignaciones): ADMIN, o docente
+   * activo con escritura en Cursos; el de solo lectura no cambia (HU 10108).
+   * @param courseId curso sobre el que se exige el permiso.
+   * @param serviceRule autorización vigente para servicios.
+   * @return la identidad del llamador autorizado. */
+  public CallerIdentity requireCourseEditor(UUID courseId, Supplier<CallerIdentity> serviceRule) {
+    Optional<CallerIdentity> user = GatewayUserSupport.gatewayUser();
+    if (user.isPresent() && GatewayUserSupport.callerIsAdmin()) {
+      return user.get();
+    }
+    CallerIdentity actor = user.orElseGet(serviceRule);
+    requireCourseMutation(courseId, actor);
+    return actor;
+  }
+
+  /** Cambiar la IA del sistema de un curso: solo un usuario ADMIN (decisión
+   * del 2026-10-21); un servicio conserva la regla que tenía.
+   * @param courseId curso sobre el que se exige el permiso.
+   * @param serviceRule autorización vigente para servicios.
+   * @return la identidad del llamador autorizado. */
+  public CallerIdentity requireCourseAiAdmin(UUID courseId, Supplier<CallerIdentity> serviceRule) {
+    Optional<CallerIdentity> user = GatewayUserSupport.gatewayUser();
+    if (user.isEmpty()) {
+      CallerIdentity actor = serviceRule.get();
+      requireCourseMutation(courseId, actor);
+      return actor;
+    }
+    if (!GatewayUserSupport.callerIsAdmin()) {
+      throw LlmErrorCode.FORBIDDEN.exception(
+          "Solo un ADMIN cambia la IA de la plataforma en un curso", courseParams(courseId));
+    }
+    return user.get();
+  }
+
+  /** Exige docente activo con los roles reales (PROFESSOR, GESTOR, lectura).
+   * El ADMIN del Gateway con su sesión opera cualquier curso.
    * @param courseId curso sobre el que se exige el rol.
    * @param actor identidad del llamador.
-   * @throws ResponseStatusException 403 si el actor no es docente activo del curso.
-   */
-  public void requireTeacher(UUID courseId, CallerIdentity actor) {
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
+   *     403 si el actor no es docente activo del curso. */
+  @Override
+  public void requireCourseTeacher(UUID courseId, CallerIdentity actor) {
+    if (courseId != null && isGatewayAdmin(actor)) {
+      return;
+    }
     if (courseId == null
         || actor == null
         || actor.delegatedUserId() == null
-        || !memberships.membership(courseId, actor.delegatedUserId(), actor).isActiveTeacher()) {
-      throw new ResponseStatusException(
-          HttpStatus.FORBIDDEN, "El actor no puede administrar este curso");
+        || !memberships
+            .membership(courseId, actor.delegatedUserId(), actor)
+            .isActiveCourseTeacher()) {
+      throw LlmErrorCode.LLM_COURSE_NOT_TEACHER.exception(
+          "El actor no puede administrar este curso", courseParams(courseId));
     }
   }
 
-  /**
-   * Exige que el actor opere el generador: docente activo, no de solo lectura.
+  /** Exige que el actor opere el generador: docente activo, no de solo lectura.
    * Al usuario del Gateway solo se lo exime con require-membership=false.
-   *
    * @param courseId curso sobre el que se exige el rol.
    * @param actor identidad del llamador.
-   * @throws ResponseStatusException 403 si el actor no puede operar el generador.
-   */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
+   *     403 si el actor no puede operar el generador. */
   public void requireGenerationTeacher(UUID courseId, CallerIdentity actor) {
     if (!requireMembership && actor != null && actor.user()) {
       return;
@@ -73,8 +138,58 @@ public class CourseAuthorization {
         || !memberships
             .membership(courseId, actor.delegatedUserId(), actor)
             .isActiveGenerationTeacher()) {
-      throw new ResponseStatusException(
-          HttpStatus.FORBIDDEN, "El actor no puede administrar este curso");
+      throw LlmErrorCode.LLM_COURSE_NOT_TEACHER.exception(
+          "El actor no puede administrar este curso", courseParams(courseId));
     }
+  }
+
+  /** Exige que el actor sea docente activo y tenga permiso de escritura.
+   * El ADMIN del Gateway con su sesión también escribe en cualquier curso.
+   * @param courseId curso sobre el que se exige el permiso.
+   * @param actor identidad del llamador.
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
+   *     403 si el actor no puede mutar el curso. */
+  @Override
+  public void requireCourseMutation(UUID courseId, CallerIdentity actor) {
+    if (courseId != null && isGatewayAdmin(actor)) {
+      return;
+    }
+    if (courseId == null
+        || actor == null
+        || actor.delegatedUserId() == null
+        || !memberships.membership(courseId, actor.delegatedUserId(), actor).canMutate()) {
+      throw LlmErrorCode.FORBIDDEN.exception(
+          "El actor no tiene permisos de escritura en este curso", courseParams(courseId));
+    }
+  }
+
+  private static Map<String, Object> courseParams(UUID courseId) {
+    return courseId == null ? Map.of() : Map.of("courseId", courseId.toString());
+  }
+
+  /** Autoriza chat, sin abrir administración documental a estudiantes.
+   * @param courseId cohorte consultada
+   * @param learnerId sujeto del chat
+   * @param actor identidad ya autenticada
+   * @return true únicamente para un estudiante activo que consulta por sí mismo */
+  public boolean requireRagParticipant(UUID courseId, UUID learnerId, CallerIdentity actor) {
+    return RagParticipantAuthorization.require(courseId, learnerId, actor, memberships, isGatewayAdmin(actor));
+  }
+
+  /**
+   * Solo cuenta el ADMIN del request en curso: el actor tiene que ser ese
+   * mismo usuario del Gateway, así un worker o un servicio no hereda el rol.
+   *
+   * @param actor identidad del llamador.
+   * @return si el actor es el usuario ADMIN que hace el request.
+   */
+  private static boolean isGatewayAdmin(CallerIdentity actor) {
+    if (actor == null || !actor.user() || actor.delegatedUserId() == null) {
+      return false;
+    }
+    return GatewayUserSupport.callerIsAdmin()
+        && GatewayUserSupport.gatewayUser()
+            .map(user -> actor.delegatedUserId().equals(user.delegatedUserId()))
+            .orElse(false);
   }
 }

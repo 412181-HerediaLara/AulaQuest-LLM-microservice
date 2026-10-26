@@ -1,5 +1,10 @@
 # Adenda BORRADOR — Menciones al @agente desde el chat (Tema 07 ↔ Tema 11)
 
+> **Reemplazada el 2026-10-22:** las menciones del canal del curso pasan a eventos
+> (`CHAT_AGENT_MENTIONED` en `chat.events` → `AGENT_MENTION_RESOLVED` en `llm.events`, AsyncAPI 9.11.1). Ver
+> [registro](../../registro/2026-10-22-agente-chat-y-foros.md). Este borrador queda como antecedente del
+> camino HTTP, que sigue por compatibilidad.
+
 > **Estado: BORRADOR para la sesión con Tema 11 (`chat-service`). No es contrato.** No modifica el
 > [OpenAPI](../llm-service.openapi.yaml) ni el [AsyncAPI](../llm-service.asyncapi.yaml) publicados,
 > ni el [contrato con Tema 11](tema-11-chat.md). `POST /api/llm/v1/agent/mentions` sigue en el
@@ -13,7 +18,28 @@
 
 ## 1. Identidad de quien menciona (#4060)
 
-Hoy `llm-service` confía en el `sender_role` del cuerpo: cualquier servicio con un token válido
+### Ampliación económica opt-in (2026-10-21; pendiente de integración con Tema 11)
+
+No se transforma esta adenda en un contrato acordado ni se agrega una ruta nueva a OpenAPI.
+En cohortes ENFORCE con AGENT_MENTION explícito, la asistencia del alumno exige servicio confiable,
+scope, UUID funcional real y membresía de Courses. La delegación, si existe, debe coincidir.
+Workbench y la identidad tolerante histórica no acreditan un pagador financiero.
+La exención docente exige pertenencia docente activa verificable por Courses antes del replay,
+incluso si el control legacy global sigue en observación. Cambiar solo sender_role no permite
+evitar el saldo del alumno. Esto no amplía roles/scopes ni habilita la identidad de workbench.
+
+La admisión precede a embeddings y generación; la moderación de seguridad queda fuera del saldo
+del alumno. El replay financiero verifica servicio, alumno, cohorte y fingerprint íntegro;
+identidad cambiada o fila histórica ambigua responde 409 operation_unavailable sin nuevo despacho.
+Un rechazo económico persistido no es la cuota operativa que se renueva al día siguiente.
+
+Errores financieros: 429 ai_balance_exhausted; 503 ai_pricing_unavailable/dependency_unavailable;
+409 operation_unavailable. Son ProblemDetail con campo error, distintos del 429 LOOP_SUSPECTED.
+No convertirlos en respuesta pedagógica exitosa. Activación requiere coordinación del consumidor;
+OFF conserva el recorrido previo descrito abajo, sin afirmar que sus reglas históricas son financieras.
+
+Fuera del recorrido económico opt-in, `llm-service` confía en el `sender_role` del cuerpo:
+cualquier servicio con un token válido
 puede declarar `"student"` por un bot. Ya está construido el control, **apagado**
 (`LLM_AGENT_ENFORCE_GATEWAY_IDENTITY=false`: solo deja un WARN con la discrepancia). Para
 encenderlo hace falta acordar:
@@ -21,7 +47,7 @@ encenderlo hace falta acordar:
 | # | Propuesta | Estado |
 |---|---|---|
 | A-1 | `chat-service` llama como principal de **servicio**: `X-Principal-Type: service`, `X-Service-Id: chat-service`. | (a confirmar con Tema 11) |
-| A-2 | Scope nuevo **`llm.agent.mention`** en `X-Service-Scopes`, distinto de `moderation:decide`. | (a confirmar con Tema 11 y Tema 01) |
+| A-2 | Scope nuevo **`llm.agent.mention`** en `X-Service-Scopes`, distinto de `llm.moderation.decide`. | (a confirmar con Tema 11 y Tema 01) |
 | A-3 | El usuario real que escribió el mensaje va en **`X-Delegated-User`** (UUID) y su rol de plataforma en **`X-User-Roles`** (`STUDENT`/`ALUMNO` o `TEACHER`/`DOCENTE`/`PROFESSOR`). | (a confirmar con Tema 11 y Tema 01) |
 | A-5 | `cohort_id` viaja en el cuerpo y `llm-service` no puede verificar que el usuario real pertenezca a esa cohorte (#4043: el RAG ya filtra por cohorte; falta saber que es la del usuario). ¿`chat-service` garantiza que el hilo es de esa cohorte, o el Gateway propaga las cohortes del usuario? | (a confirmar con Tema 11 y Tema 02) |
 | A-4 | Con el control encendido: llamador que no es `chat-service` con el scope → `401`; `sender_role` que no coincide con el rol real, o sin `X-Delegated-User` → `204` (descarte silencioso, igual que un bot). | Propuesta de Tema 07 |

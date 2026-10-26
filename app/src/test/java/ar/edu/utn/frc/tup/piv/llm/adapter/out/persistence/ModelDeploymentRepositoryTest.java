@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -41,6 +42,45 @@ class ModelDeploymentRepositoryTest {
     assertThat(items.get(0).id()).isEqualTo(id);
     assertThat(items.get(0).provider()).isEqualTo("openai");
     assertThat(items.get(0).state()).isEqualTo("ENABLED");
+  }
+
+  @Test
+  void theKeyOfAModelIsReadOnceBecauseItNeverChanges() {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new ModelDeploymentRepository(jdbc);
+    UUID deployment = UUID.randomUUID();
+    UUID key = UUID.randomUUID();
+    when(jdbc.queryForList(contains("credential_id"), eq(UUID.class), eq(deployment))).thenReturn(List.of(key));
+
+    assertThat(repository.credentialOf(deployment)).contains(key);
+    assertThat(repository.credentialOf(deployment)).contains(key);
+    assertThat(repository.credentialOf(null)).isEmpty();
+
+    org.mockito.Mockito.verify(jdbc, org.mockito.Mockito.times(1))
+        .queryForList(anyString(), eq(UUID.class), eq(deployment));
+  }
+
+  @Test
+  void anUnknownModelHasNoKeyAndIsAskedAgainLater() {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new ModelDeploymentRepository(jdbc);
+    UUID deployment = UUID.randomUUID();
+    when(jdbc.queryForList(anyString(), eq(UUID.class), eq(deployment))).thenReturn(List.of());
+
+    assertThat(repository.credentialOf(deployment)).isEmpty();
+    assertThat(repository.credentialOf(deployment)).isEmpty();
+
+    org.mockito.Mockito.verify(jdbc, org.mockito.Mockito.times(2))
+        .queryForList(anyString(), eq(UUID.class), eq(deployment));
+  }
+
+  @Test
+  void aFailedKeyLookupNeverBreaksTheCall() {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new ModelDeploymentRepository(jdbc);
+    when(jdbc.queryForList(anyString(), eq(UUID.class), any())).thenThrow(new RuntimeException("base caída"));
+
+    assertThat(repository.credentialOf(UUID.randomUUID())).isEmpty();
   }
 
   @Test

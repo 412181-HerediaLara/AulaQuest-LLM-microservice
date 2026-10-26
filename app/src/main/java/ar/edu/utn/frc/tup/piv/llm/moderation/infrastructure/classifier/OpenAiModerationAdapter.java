@@ -5,9 +5,9 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationResult;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassifierInput;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationReasonCode;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ProviderConfig;
-import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationClassifierPort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.client.ModerationApiRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.client.ModerationApiResponse;
+import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.client.ModerationResponseParser;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.client.ModerationResultItem;
 import java.util.List;
 import java.util.Locale;
@@ -23,10 +23,10 @@ import org.springframework.web.client.RestClient;
  * violencia aunque no esté marcado; sobre él se calibra (H05-05). Un fallo se
  * relanza para que el Round Robin pruebe el siguiente. Marcado por omni con
  * score bajo nuestra media queda BAJA a propósito (ver SeverityClassifier).
- * TODO(MOD-H08): llama directo a OpenAI, excepción a AGENTS §3.3 hasta M1. */
+ * La fábrica M1 aporta resiliencia y sesión física al transporte. */
 @Component
 @Profile("!demo")
-public class OpenAiModerationAdapter implements ModerationClassifierPort {
+public class OpenAiModerationAdapter implements MeteredClassifier {
 
   /** Id del proveedor (claves de severidad y breaker). */
   public static final String PROVIDER = "omni-moderation";
@@ -60,29 +60,34 @@ public class OpenAiModerationAdapter implements ModerationClassifierPort {
     this.model = modelParam;
   }
 
-  /** No pensado para extensión.
+  /** omni no informa tokens: el gateway estima la entrada.
+   * No pensado para extensión.
    * @param request candidato y contexto
-   * @return score mayor de las categorías y si omni lo marcó */
+   * @return score mayor de las categorías, si omni lo marcó y sin uso */
   @Override
-  public ClassificationResult classify(ClassificationRequest request) {
-    ModerationApiResponse response =
+  public Metered classifyMetered(ClassificationRequest request) {
+    String response =
         ClassifierHttp.call(
-            PROVIDER,
+            PROVIDER, model,
             () ->
                 restClient
                     .post()
                     .uri("/v1/moderations")
                     .body(new ModerationApiRequest(ClassifierInput.render(request), model))
                     .retrieve()
-                    .body(ModerationApiResponse.class));
+                    .body(String.class));
+    ClassifierHttp.usage(null, null);
+    return ClassifierHttp.parsed(() -> classifyResponse(ModerationResponseParser.parse(response)));
+  }
 
-    if (response == null || response.results() == null || response.results().isEmpty()) {
-      throw new IllegalStateException(PROVIDER + " returned no result");
-    }
-    ModerationResultItem item = response.results().get(0);
+  private static Metered classifyResponse(ModerationApiResponse response) {
+    ModerationResultItem item = response.results().getFirst();
     Map<String, Double> scores = item.categoryScores() != null ? item.categoryScores() : Map.of();
 
     boolean flagged = Boolean.TRUE.equals(item.flagged());
+    if (!flagged && !markedCategories(item).isEmpty()) {
+      throw new IllegalStateException(PROVIDER + " returned contradictory evidence");
+    }
     Top top = highest(scores, SCORED_CATEGORIES);
     if (flagged) {
       // Una categoría marcada fuera de las calibradas (self-harm,
@@ -99,14 +104,14 @@ public class OpenAiModerationAdapter implements ModerationClassifierPort {
         if (marked.isEmpty()) {
           throw new IllegalStateException(PROVIDER + " flagged without a category");
         }
-        top = new Top(marked.get(0), 0.0);
+        throw new IllegalStateException(PROVIDER + " flagged without usable scores");
       }
     }
     String category =
         flagged
             ? top.category().toUpperCase(Locale.ROOT).replace('/', '_')
             : ModerationReasonCode.CLEAN;
-    return new ClassificationResult(top.score(), flagged, category, PROVIDER);
+    return new Metered(new ClassificationResult(top.score(), flagged, category, PROVIDER), null);
   }
 
   /** No pensado para extensión.

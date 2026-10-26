@@ -1,0 +1,115 @@
+<section class="model-mgmt-page">
+  <header class="page-header">
+    <div class="header-text">
+      <h2>Modelos y Modo Shadow</h2>
+      <p class="subtitle">Administración de modelos de lenguaje, designación del objetivo de calibración y roles de plataforma.</p>
+    </div>
+  </header>
+
+  <generic-card class="quick-action-banner">
+    <div class="quick-action-text">
+      <span class="quick-action-icon" aria-hidden="true">🔑</span>
+      <div>
+        <h3>¿Necesitás un modelo nuevo?</h3>
+        <p>Registrá el proveedor, la API Key y el modelo para usarlo en calibración y en modo shadow.</p>
+      </div>
+    </div>
+
+    <div class="quick-action-buttons">
+      <generic-button type="button" (click)="openRegisterDialog()">
+        + Registrar Proveedor / Modelo / API Key
+      </generic-button>
+      <generic-button type="button" (click)="onNavigateToShadowRuns()">
+        Ver Corridas Shadow →
+      </generic-button>
+      <generic-button type="button" (click)="onNavigateToAdminCalibration()">
+        ⚙️ Admin Calibración →
+      </generic-button>
+    </div>
+  </generic-card>
+
+  @if (error(); as message) {
+    <generic-callout tone="danger">
+      <span>⚠️ {{ message }}</span>
+    </generic-callout>
+  }
+
+  @if (credentialNotice(); as notice) {
+    <generic-callout tone="info">
+      <span>ℹ️ {{ notice }}</span>
+      <button
+        genericButton
+        action
+        variant="ghost"
+        size="sm"
+        type="button"
+        aria-label="Cerrar aviso"
+        (click)="credentialNotice.set(null)"
+      >
+        ✕
+      </button>
+    </generic-callout>
+  }
+
+  @if (showRegisterDialog()) {
+    <wb-register-credential-dialog
+      (closed)="closeRegisterDialog($event)"
+      (credentialCreated)="onCredentialCreated($event)"
+      (registered)="onModelRegistered()"
+    />
+  }
+
+  <div class="panels-grid">
+    <wb-calibration-target-selector
+      [models]="models()"
+      [currentTarget]="target()"
+      [loading]="loading()"
+      (targetSelected)="onSelectTarget($event)"
+      (registerRequested)="openRegisterDialog()"
+    />
+
+    <wb-function-assignments-panel
+      [models]="models()"
+      [evaluatorAssignment]="evaluatorAssignment()"
+      [tutorAssignment]="tutorAssignment()"
+      (saveAssignment)="onSaveAssignment($event)"
+    />
+  </div>
+
+  <div class="models-catalog-section">
+    <h3>Despliegues de Modelos Registrados</h3>
+
+    @if (loading() && models().length === 0) {
+      <p class="loading-hint">Cargando modelos...</p>
+    } @else if (models().length === 0) {
+      <p class="empty-hint">No hay modelos registrados en el catálogo.</p>
+    } @else {
+      <generic-table
+        [columns]="modelColumns"
+        [rows]="modelRows()"
+        [searchable]="false"
+        [pageSize]="modelRows().length || 1"
+        emptyMessage="No hay modelos registrados en el catálogo."
+      >
+        <ng-template genericTableCell="provider" let-row>
+          <generic-badge tone="neutral" appearance="soft">{{ row['provider'] }}</generic-badge>
+        </ng-template>
+        <ng-template genericTableCell="modelId" let-row>
+          <strong>{{ row['modelId'] }}</strong>
+        </ng-template>
+        <ng-template genericTableCell="evaluator" let-row>
+          <generic-badge [tone]="row['evaluator'] === 'ACTIVE' ? 'success' : 'neutral'">
+            {{ row['evaluator'] }}
+          </generic-badge>
+        </ng-template>
+        <ng-template genericTableCell="target" let-row>
+          @if (row['target']) {
+            <generic-badge tone="primary">★ OBJETIVO</generic-badge>
+          } @else {
+            <span class="muted">-</span>
+          }
+        </ng-template>
+      </generic-table>
+    }
+  </div>
+</section>

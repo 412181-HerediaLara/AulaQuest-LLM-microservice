@@ -1,31 +1,29 @@
 package ar.edu.utn.frc.tup.piv.llm.application;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ChallengeCalibrationAssignmentRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ChallengeCalibrationAssignmentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ChallengeEnablementPort;
 import java.util.UUID;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Mock replacement for challenges-service until its event/HTTP contract is
- * available. */
+/** Mock replacement for the owning challenge service in dev and test only.
+ * The external enablement contract is not available yet. */
 @Component
-@Profile({"default", "dev", "test"})
+@Profile({"dev", "test"})
 public class MockChallengeEnablementAdapter implements ChallengeEnablementPort {
-  /** Repositorio de asignaciones calibración↔desafío usado para habilitar el
-   * desafío. */
-  private final ChallengeCalibrationAssignmentRepository assignments;
+  /** Calibration-to-challenge assignment repository used by the mock. */
+  private final ChallengeCalibrationAssignmentPort assignments;
 
-  /** @param a repositorio de asignaciones de calibración a desafíos */
-  public MockChallengeEnablementAdapter(ChallengeCalibrationAssignmentRepository a) {
+  /** @param a calibration-to-challenge assignment repository */
+  public MockChallengeEnablementAdapter(ChallengeCalibrationAssignmentPort a) {
     assignments = a;
   }
 
-  /** Habilita un desafío para un curso asignándole su calibración activa
-   * vigente.
-   * @param challenge id del desafío a habilitar
-   * @param course id del curso/cohorte
-   * @throws IllegalStateException si el curso no tiene calibración activa */
+  /** Enables a challenge by assigning its active calibration.
+   * @param challenge id of the challenge to enable
+   * @param course id of the course/cohort
+   * @throws IllegalStateException if the course has no active calibration */
   @Override
   @Transactional
   public void enable(UUID challenge, UUID course) {

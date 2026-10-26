@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.api.agent;
 
+import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationServiceTestFactory;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.hasSize;
@@ -133,7 +134,7 @@ class AgentMentionControllerIT {
         new RagQueryService(ragDocumentRepository, embeddingService, vectorStore);
 
     ModelInvocationService modelService =
-        new ModelInvocationService(configRepository, deploymentRepository, modelAdapter);
+        ModelInvocationServiceTestFactory.create(configRepository, deploymentRepository, modelAdapter);
 
     MentionSenderValidator senderValidator = new MentionSenderValidator();
     MentionLoopCircuitBreaker circuitBreaker = new MentionLoopCircuitBreaker();
@@ -537,6 +538,18 @@ class AgentMentionControllerIT {
       return matched.subList(0, Math.min(topK, matched.size()));
     }
 
+    // El @agente no acota por unidad (HU 11990): solo lo usa el tutor.
+    @Override
+    public List<DocumentChunk> searchTopKUpToUnit(
+        UUID courseCohortId,
+        List<UUID> documentIds,
+        float[] queryVector,
+        int topK,
+        boolean excludeInstructionSuspect,
+        int maxUnitOrder) {
+      throw new UnsupportedOperationException("el agente no acota por unidad");
+    }
+
     @Override
     public List<DocumentChunk> getChunks(UUID documentId) {
       return List.of();
@@ -623,6 +636,12 @@ class AgentMentionControllerIT {
     @Override
     public Optional<Config> find(ModelFunction function) {
       return Optional.of(new Config(DEPLOYMENT_SIMULADO, true));
+    }
+
+    // ADR-027: sin personalizaciones por curso en este escenario, rige la global.
+    @Override
+    public Optional<Config> find(ModelFunction function, UUID courseCohortId) {
+      return find(function);
     }
   }
 

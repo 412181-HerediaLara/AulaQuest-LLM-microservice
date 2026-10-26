@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import ar.edu.utn.frc.tup.piv.llm.application.model.FunctionModelConfiguration;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -96,11 +97,11 @@ class Us4925FailoverBddTest {
     var chains = mock(ModelCandidateChainPort.class);
     var eligibility = mock(CandidateEligibilityService.class);
     var adapter = new ScriptedModelInvocationPort().thenThrow(failure(ProviderFailureCategory.PROVIDER_FAILURE));
-    when(configs.find(ModelFunction.EVALUATOR)).thenReturn(java.util.Optional.of(
-        new FunctionModelConfigRepository.Config(deployment, true)));
+    when(configs.findConfiguration(ModelFunction.EVALUATOR)).thenReturn(java.util.Optional.of(
+        new FunctionModelConfiguration(deployment, true)));
     when(deployments.byId(deployment)).thenReturn(java.util.Optional.of(new ModelDeploymentSummary(
         deployment, "evaluator-provider", "evaluator-A", "1", "ENABLED")));
-    var service = new ModelInvocationService(configs, deployments, List.of(adapter),
+    var service = ModelInvocationServiceTestFactory.create(configs, deployments, List.of(adapter),
         GatewayExecutor.disabled(), chains, eligibility);
 
     assertThatThrownBy(() -> service.invoke(ModelFunction.EVALUATOR, "system", "input", Duration.ofSeconds(1)))
@@ -124,7 +125,7 @@ class Us4925FailoverBddTest {
     when(chains.loadRuntime(ModelFunction.TUTOR)).thenReturn(
         new ModelCandidateChainPort.RuntimeChain(ModelFunction.TUTOR, true, candidates));
     when(eligibility.isEligible(any(ModelCandidateChainPort.ModelCandidate.class))).thenReturn(true);
-    var service = new ModelInvocationService(mock(FunctionModelConfigRepository.class),
+    var service = ModelInvocationServiceTestFactory.create(mock(FunctionModelConfigRepository.class),
         mock(ModelDeploymentRepository.class), List.of(adapter), GatewayExecutor.disabled(),
         new TutorRoutingDependencies(chains, eligibility,
             new RoutingObservability(audit, new RoutingMetrics(null))));

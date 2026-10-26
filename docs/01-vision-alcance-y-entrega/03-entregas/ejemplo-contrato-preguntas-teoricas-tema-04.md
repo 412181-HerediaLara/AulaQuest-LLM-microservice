@@ -14,7 +14,7 @@
 
 Este ejemplo lo vigila una prueba automática: `ContractExampleTest` lee
 [`theory-question-set.example.json`](../../../app/src/test/resources/contract-example/theory-question-set.example.json)
-y comprueba que cada pregunta pasa la validación real y que están los cuatro tipos. Si se agrega un
+y comprueba que cada pregunta pasa la validación real y que están todos los tipos de `QuestionType`. Si se agrega un
 tipo en `QuestionType` y no se actualiza el ejemplo, la prueba falla.
 
 ---
@@ -26,7 +26,7 @@ tipo en `QuestionType` y no se actualiza el ejemplo, la prueba falla.
   "contract_version": "1.0-EJEMPLO",
   "evaluation_id": "b1e2c3d4-0100-4a00-8000-000000000100",
   "course_cohort_id": "b1e2c3d4-0003-4a00-8000-000000000003",
-  "generation": { "prompt_version": "generator-theory-v1", "model": "fake-gen-v1" },
+  "generation": { "prompt_version": "generator-theory-v3", "model": "fake-gen-v1" },
   "questions": [ "...ver sección 3..." ]
 }
 ```
@@ -48,8 +48,13 @@ Campos comunes: `question_id`, `type`, `statement` (10 a 500 caracteres), `diffi
 |---|---|---|
 | `MULTIPLE_CHOICE` | `options`, `correct_option_index` | exactamente 4 opciones distintas de hasta 200 caracteres; el índice (desde 0) apunta a una sola correcta |
 | `TRUE_FALSE` | `correct_answer` (booleano) | sin opciones |
-| `SINGLE_WORD` | `correct_answer` (texto) | una sola palabra, sin espacios, hasta 40 caracteres; tiene que aparecer en `source.text` |
-| `ESSAY` | `expected_answer` | respuesta guía de 20 a 1000 caracteres; la corrige el docente |
+| `SHORT_ANSWER` | `correct_answer` (texto) | una sola palabra, sin espacios, hasta 40 caracteres; tiene que aparecer en `source.text` |
+| `OPEN_ANSWER` | `expected_answer` | respuesta guía de 20 a 1000 caracteres; la corrige el docente |
+| `MATCHING` | `pairs` (lista de `{ left, right }`) | entre 2 y 8 pares; los elementos de cada lado, distintos entre sí |
+| `ORDERING` | `ordered_items` | entre 3 y 8 elementos distintos, en el orden correcto |
+| `MISSING_WORD` | `text`, `gaps` (lista de `{ options, correct_index }`) | un `___` en `text` por hueco; entre 1 y 5 huecos; entre 2 y 4 opciones distintas por hueco |
+| `NUMERIC` | `expected_value`, `tolerance` (números) | `tolerance` mayor o igual a 0; `expected_value` tiene que aparecer en `source.text` (con coma o punto decimal) |
+| `CLOZE` | `text`, `blanks` (lista de `{ type, points, ... }`) | un `___` en `text` por hueco; entre 2 y 5 huecos; cada hueco es `MULTIPLE_CHOICE`, `SHORT_ANSWER` o `NUMERIC`, con los campos y las reglas de ese tipo; `points` mayor que 0 (1 por defecto) |
 
 `source` lleva `document_id`, `document_name`, `page_number`, `chunk_index` y `text` (copia del
 fragmento usado, que es lo que ve el docente al revisar).
@@ -57,14 +62,14 @@ fragmento usado, que es lo que ve el docente al revisar).
 Los límites son configurables en el servicio (`llm.generator.*`); los valores de arriba son los
 predeterminados.
 
-## 3. Ejemplo completo (los cuatro tipos)
+## 3. Ejemplo completo (los nueve tipos)
 
 ```json
 {
   "contract_version": "1.0-EJEMPLO",
   "evaluation_id": "b1e2c3d4-0100-4a00-8000-000000000100",
   "course_cohort_id": "b1e2c3d4-0003-4a00-8000-000000000003",
-  "generation": { "prompt_version": "generator-theory-v1", "model": "fake-gen-v1" },
+  "generation": { "prompt_version": "generator-theory-v3", "model": "fake-gen-v1" },
   "questions": [
     {
       "question_id": "b1e2c3d4-0101-4a00-8000-000000000101",
@@ -91,7 +96,7 @@ predeterminados.
     },
     {
       "question_id": "b1e2c3d4-0103-4a00-8000-000000000103",
-      "type": "SINGLE_WORD",
+      "type": "SHORT_ANSWER",
       "statement": "¿Cómo se llama la situación en que dos claves caen en la misma posición de una tabla hash?",
       "correct_answer": "colisión",
       "difficulty": "MEDIUM",
@@ -99,10 +104,61 @@ predeterminados.
     },
     {
       "question_id": "b1e2c3d4-0104-4a00-8000-000000000104",
-      "type": "ESSAY",
+      "type": "OPEN_ANSWER",
       "statement": "Explicá cómo el encadenamiento resuelve las colisiones en una tabla hash.",
       "expected_answer": "Debe decir que cada posición guarda una lista con todas las claves que comparten el mismo valor hash.",
       "difficulty": "HARD",
+      "source": { "...": "mismo formato que arriba" }
+    },
+    {
+      "question_id": "b1e2c3d4-0105-4a00-8000-000000000105",
+      "type": "MATCHING",
+      "statement": "Uní cada estructura con la política o el acceso que la caracteriza.",
+      "pairs": [
+        { "left": "Pila", "right": "El último en entrar es el primero en salir" },
+        { "left": "Cola", "right": "El primero en entrar es el primero en salir" },
+        { "left": "Lista enlazada", "right": "Acceso por posición lineal" }
+      ],
+      "difficulty": "EASY",
+      "source": { "...": "mismo formato que arriba" }
+    },
+    {
+      "question_id": "b1e2c3d4-0106-4a00-8000-000000000106",
+      "type": "ORDERING",
+      "statement": "Ordená los pasos para insertar una clave en una tabla hash con encadenamiento.",
+      "ordered_items": ["Calcular el valor hash de la clave", "Ubicar la posición que corresponde a ese valor", "Agregar la clave a la lista de esa posición"],
+      "difficulty": "MEDIUM",
+      "source": { "...": "mismo formato que arriba" }
+    },
+    {
+      "question_id": "b1e2c3d4-0107-4a00-8000-000000000107",
+      "type": "MISSING_WORD",
+      "statement": "Completá con la operación que corresponde.",
+      "text": "Las operaciones básicas de una pila son apilar y ___.",
+      "gaps": [{ "options": ["desapilar", "encolar", "ordenar"], "correct_index": 0 }],
+      "difficulty": "EASY",
+      "source": { "...": "mismo formato que arriba" }
+    },
+    {
+      "question_id": "b1e2c3d4-0108-4a00-8000-000000000108",
+      "type": "NUMERIC",
+      "statement": "¿Cuántos hijos tiene como máximo cada nodo de un árbol binario?",
+      "expected_value": 2,
+      "tolerance": 0,
+      "difficulty": "EASY",
+      "source": { "...": "mismo formato que arriba" }
+    },
+    {
+      "question_id": "b1e2c3d4-0109-4a00-8000-000000000109",
+      "type": "CLOZE",
+      "statement": "Completá el texto sobre tablas hash.",
+      "text": "Una tabla hash se ___ cuando el factor de carga supera ___; para resolver colisiones puede usar ___.",
+      "blanks": [
+        { "type": "SHORT_ANSWER", "points": 1, "correct_answer": "redimensiona" },
+        { "type": "NUMERIC", "points": 1, "expected_value": 0.75, "tolerance": 0 },
+        { "type": "MULTIPLE_CHOICE", "points": 1, "options": ["encadenamiento", "recursión", "ordenamiento", "herencia"], "correct_option_index": 0 }
+      ],
+      "difficulty": "MEDIUM",
       "source": { "...": "mismo formato que arriba" }
     }
   ]
@@ -125,7 +181,7 @@ Para que Tema 04 pueda construir sobre el contrato sin temor a que se rompa:
 ## 5. Tipos que podrían sumarse después
 
 La lista completa de tipos pedidos y su estado está en
-[`04-esquema-preguntas-teoricas.md`](../../03-capacidades-de-ia/04-esquema-preguntas-teoricas.md#tipos-posibles-a-futuro-no-implementados).
+[`04-esquema-preguntas-teoricas.md`](../../03-capacidades-de-ia/04-esquema-preguntas-teoricas.md#tipos-de-pregunta-implementados-y-posibles).
 Sumar uno es un cambio de versión menor según la sección 4, siempre que Tema 04 ignore los tipos que
 todavía no soporta.
 

@@ -25,22 +25,27 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.EncryptedSecretService.Encrypte
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderInvocationGateway;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRegistry;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.Credential;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.CredentialIdentity;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.CredentialSecrets;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.CredentialStatus;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.Credential;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.CredentialIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.CredentialSecrets;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.CredentialStatus;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.Deployment;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.DeploymentIdentity;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.DeploymentStatus;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.Usage;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.AiProviderAdapter;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderDescriptor;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -66,7 +71,8 @@ class ProviderCredentialControllerCoverageTest {
       ProviderInvocationGateway gateway,
       GoldenSetAuthorization auth,
       EvaluatorModelEvents events,
-      ObjectMapper json) {
+      ObjectMapper json,
+      ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService adminService) {
     static Harness build() {
       return build(new ObjectMapper());
     }
@@ -78,16 +84,28 @@ class ProviderCredentialControllerCoverageTest {
       ProviderInvocationGateway gateway = mock(ProviderInvocationGateway.class);
       GoldenSetAuthorization auth = mock(GoldenSetAuthorization.class);
       EvaluatorModelEvents events = mock(EvaluatorModelEvents.class);
+      var admin = mock(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialAdminRepository.class);
+      var adminService = mock(ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService.class);
       when(auth.require())
           .thenReturn(new CallerIdentity("admin-service", UUID.randomUUID(), "req-1", null));
       var controller =
           new ProviderCredentialController(
-              new ProviderCredentialController.ProviderStack(repository, crypto, registry, gateway),
+              new ProviderCredentialController.ProviderStack(
+                  repository,
+                  new ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialService(
+                      repository,
+                      admin,
+                      new ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.LocalEncryptedSecretStore(crypto, json),
+                      registry),
+                  registry,
+                  gateway,
+                  adminService),
               auth,
               events,
-              json);
+              ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor.disabled(),
+              mock(ar.edu.utn.frc.tup.piv.llm.application.service.AiCredentialFundsService.class));
       return new Harness(
-          controller, repository, crypto, registry, gateway, auth, events, json);
+          controller, repository, crypto, registry, gateway, auth, events, json, adminService);
     }
   }
 
@@ -130,6 +148,18 @@ class ProviderCredentialControllerCoverageTest {
   }
 
   @Test
+  void providersServesTheHumanAdminWithTheHumanRuleInsteadOfTheServiceOne() {
+    var h = Harness.build();
+    when(h.auth().isHumanCaller()).thenReturn(true);
+    when(h.registry().descriptors()).thenReturn(List.of());
+
+    h.controller().providers();
+
+    verify(h.auth()).requireHumanAdmin();
+    verify(h.auth(), never()).require();
+  }
+
+  @Test
   void providersReturnsRegistryDescriptors() {
     var h = Harness.build();
     when(h.registry().descriptors())
@@ -147,7 +177,7 @@ class ProviderCredentialControllerCoverageTest {
     var h = Harness.build();
     var summary =
         new ProviderCredentialRepository.CredentialSummary(
-            new ProviderCredentialRepository.CredentialIdentity(UUID.randomUUID(), "openai", "API OpenAI"),
+            new ProviderCredentialPort.CredentialIdentity(UUID.randomUUID(), "openai", "API OpenAI"),
             new ProviderCredentialRepository.CredentialSummaryDetails(
                 Map.of("baseUrl", "x"), "•••• total", "ACTIVE", Instant.now()));
     when(h.repository().list()).thenReturn(List.of(summary));
@@ -167,7 +197,7 @@ class ProviderCredentialControllerCoverageTest {
     when(h.registry().required("openai")).thenReturn(provider);
     when(h.crypto().encrypt(anyString()))
         .thenReturn(new EncryptedSecret("enc".getBytes(), new byte[] {7}));
-    when(h.repository().create(any(ProviderCredentialRepository.NewCredential.class), any()))
+    when(h.repository().create(any(ProviderCredentialPort.StoredCredential.class), any()))
         .thenReturn(saved);
 
     var result =
@@ -180,7 +210,13 @@ class ProviderCredentialControllerCoverageTest {
     assertThat(result.state()).isEqualTo("ACTIVE");
     assertThat(result.mask()).isEqualTo("•••• total");
     verify(h.repository())
-        .create(any(ProviderCredentialRepository.NewCredential.class), any());
+        .create(
+            org.mockito.ArgumentMatchers.argThat(
+                (ProviderCredentialPort.StoredCredential row) ->
+                    row.secret() instanceof ar.edu.utn.frc.tup.piv.llm.application.port.out
+                            .ProviderSecretStorePort.LocalSecret
+                        && row.courseCohortId() == null),
+            any());
   }
 
   @Test
@@ -190,17 +226,17 @@ class ProviderCredentialControllerCoverageTest {
     when(h.registry().required("openai")).thenReturn(provider);
     when(h.crypto().encrypt(anyString()))
         .thenReturn(new EncryptedSecret("".getBytes(), new byte[] {}));
-    when(h.repository().create(any(ProviderCredentialRepository.NewCredential.class), any()))
+    when(h.repository().create(any(ProviderCredentialPort.StoredCredential.class), any()))
         .thenAnswer(
             invocation -> {
               String displayName =
-                  invocation.<ProviderCredentialRepository.NewCredential>getArgument(0).name();
-              return new ProviderCredentialRepository.Credential(
-                  new ProviderCredentialRepository.CredentialIdentity(
+                  invocation.<ProviderCredentialPort.StoredCredential>getArgument(0).name();
+              return new ProviderCredentialPort.Credential(
+                  new ProviderCredentialPort.CredentialIdentity(
                       UUID.randomUUID(), "openai", displayName),
-                  new ProviderCredentialRepository.CredentialSecrets(
+                  new ProviderCredentialPort.CredentialSecrets(
                       new byte[] {1}, new byte[] {2}, "•••• total"),
-                  new ProviderCredentialRepository.CredentialStatus(
+                  new ProviderCredentialPort.CredentialStatus(
                       Map.of(), "ACTIVE", Instant.now()));
             });
 
@@ -234,7 +270,8 @@ class ProviderCredentialControllerCoverageTest {
 
     h.controller().disable(id);
 
-    verify(h.repository()).disable(id);
+    // ADR-027: quitar pasa por la regla de uso y borra la key del Vault.
+    verify(h.adminService()).remove(null, id);
   }
 
   @Test
@@ -247,12 +284,32 @@ class ProviderCredentialControllerCoverageTest {
     when(h.registry().required("openai")).thenReturn(provider);
     when(h.gateway().material(credential))
         .thenReturn(new ProviderCredentialMaterial("openai", Map.of(), Map.of()));
-    when(provider.discoverModels(any()))
-        .thenReturn(List.of(new ModelDescriptor("m1", "M1", "r1", capabilities(), Map.of())));
+    when(provider.discoverModels(any())).thenReturn(List.of(
+        new ModelDescriptor("m1", "M1", "r1", capabilities(), Map.of()),
+        new ModelDescriptor("m2", "M2", "r1", capabilities(), Map.of())));
+    when(h.adminService().discoverable("m1")).thenReturn(true);
 
     var page = h.controller().discover(id);
 
     assertThat(page.items()).extracting(ModelDescriptorResponse::modelId).containsExactly("m1");
+  }
+
+  @Test
+  void discoverRedactsUnexpectedProviderRuntimeFailures() {
+    var h = Harness.build();
+    UUID id = UUID.randomUUID();
+    Credential credential = activeCredential();
+    AiProviderAdapter provider = adapter("openai");
+    when(h.repository().get(id)).thenReturn(Optional.of(credential));
+    when(h.registry().required("openai")).thenReturn(provider);
+    when(h.gateway().material(credential))
+        .thenReturn(new ProviderCredentialMaterial("openai", Map.of(), Map.of()));
+    when(provider.discoverModels(any())).thenThrow(new IllegalStateException("Authorization: secret"));
+
+    assertThatThrownBy(() -> h.controller().discover(id))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException.class)
+        .hasMessage("El proveedor no pudo completar la operación")
+        .hasMessageNotContaining("secret");
   }
 
   @Test
@@ -262,7 +319,7 @@ class ProviderCredentialControllerCoverageTest {
     when(h.repository().get(id)).thenReturn(Optional.empty());
 
     assertThatThrownBy(() -> h.controller().discover(id))
-        .isInstanceOf(IllegalStateException.class)
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value()).isEqualTo("LLM_CREDENTIAL_NOT_ACTIVE:409"))
         .hasMessageContaining("no está activa");
 
     when(h.repository().get(id))
@@ -274,7 +331,7 @@ class ProviderCredentialControllerCoverageTest {
         new CredentialStatus(Map.of(), "DISABLED", Instant.now()))));
 
     assertThatThrownBy(() -> h.controller().discover(id))
-        .isInstanceOf(IllegalStateException.class)
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value()).isEqualTo("LLM_CREDENTIAL_NOT_ACTIVE:409"))
         .hasMessageContaining("no está activa");
   }
 
@@ -284,7 +341,7 @@ class ProviderCredentialControllerCoverageTest {
     UUID id = UUID.randomUUID();
     Credential credential = activeCredential();
     when(h.repository().get(id)).thenReturn(Optional.of(credential));
-    when(h.gateway().invoke(any(), any(), any(), any(), any()))
+    when(h.gateway().administrativeProbe(any(), any(), any()))
         .thenReturn(new ProviderReply("resp", 7, 3, "fp"));
 
     var response = h.controller().testModel(id, new CreateDeployment("model-1", 1));
@@ -292,6 +349,50 @@ class ProviderCredentialControllerCoverageTest {
     assertThat(response.text()).isEqualTo("resp");
     assertThat(response.inputTokens()).isEqualTo(7);
     assertThat(response.outputTokens()).isEqualTo(3);
+  }
+
+  @Test
+  void testModelRedactsUnexpectedProviderRuntimeFailures() {
+    var h = Harness.build();
+    UUID id = UUID.randomUUID();
+    Credential credential = activeCredential();
+    when(h.repository().get(id)).thenReturn(Optional.of(credential));
+    when(h.gateway().administrativeProbe(any(), any(), any()))
+        .thenThrow(new IllegalStateException("Authorization: secret"));
+
+    assertThatThrownBy(() -> h.controller().testModel(id, new CreateDeployment("model-1", 1)))
+        .hasMessageNotContaining("secret");
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void aProviderTimeoutOnTheAdminTestIsAModelUnavailableFailure() {
+    var h = Harness.build();
+    UUID id = UUID.randomUUID();
+    Credential credential = activeCredential();
+    when(h.repository().get(id)).thenReturn(Optional.of(credential));
+    var executor = mock(GatewayExecutor.class);
+    var specs = ArgumentCaptor.forClass(GatewayExecutor.Spec.class);
+    when(executor.run(specs.capture())).thenThrow(new IllegalStateException("capturado"));
+    var controller =
+        new ProviderCredentialController(
+            new ProviderCredentialController.ProviderStack(
+                h.repository(),
+                mock(ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialService.class),
+                h.registry(),
+                h.gateway(),
+                h.adminService()),
+            h.auth(),
+            h.events(),
+            executor,
+            mock(ar.edu.utn.frc.tup.piv.llm.application.service.AiCredentialFundsService.class));
+
+    assertThatThrownBy(() -> controller.testModel(id, new CreateDeployment("model-1", 1)))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException.class);
+
+    Throwable timeout = (Throwable) specs.getValue().timeoutFactory().apply("El proveedor no respondió a tiempo");
+    assertThat(timeout).isInstanceOf(ModelUnavailableException.class)
+        .hasMessage("El proveedor no respondió a tiempo");
   }
 
   @Test
@@ -357,7 +458,7 @@ class ProviderCredentialControllerCoverageTest {
     Deployment deployment = activeDeployment(credential.id());
     when(h.repository().deployment(id)).thenReturn(Optional.of(deployment));
     when(h.repository().get(credential.id())).thenReturn(Optional.of(credential));
-    when(h.gateway().invoke(any(), eq("gpt-4o-mini"), any(), any(), any()))
+    when(h.gateway().invoke(eq(id), any(), any(ProviderInvocation.class)))
         .thenReturn(new ProviderReply("resp", 10, 20, "fp"));
 
     var response = h.controller().chat(id, new ChatRequest("hola"));
@@ -387,17 +488,17 @@ class ProviderCredentialControllerCoverageTest {
     when(h.repository().get(credential.id())).thenReturn(Optional.of(credential));
     doAnswer(
         invocation -> {
-          Consumer<String> onDelta = invocation.getArgument(2);
+          Consumer<String> onDelta = invocation.getArgument(3);
           onDelta.accept("tick");
           return new ProviderReply("resp", 10, 20, "fp");
         })
         .when(h.gateway())
-        .stream(any(), any(), any());
+        .stream(eq(id), any(), any(), any());
 
     SseEmitter emitter = h.controller().streamChat(id, new ChatRequest("hola"));
 
     assertThat(emitter).isNotNull();
-    verify(h.gateway(), timeout(2000)).stream(any(), any(), any());
+    verify(h.gateway(), timeout(2000)).stream(eq(id), any(), any(), any());
     verify(h.repository(), timeout(2000)).recordUsage(eq(id), eq("ADMIN_TEST"), eq(10), eq(20));
     verify(h.repository(), timeout(2000)).markChatVerified(id);
   }
@@ -410,14 +511,53 @@ class ProviderCredentialControllerCoverageTest {
     Deployment deployment = activeDeployment(credential.id());
     when(h.repository().deployment(id)).thenReturn(Optional.of(deployment));
     when(h.repository().get(credential.id())).thenReturn(Optional.of(credential));
-    doThrow(new RuntimeException("boom")).when(h.gateway()).stream(any(), any(), any());
+    doThrow(new RuntimeException("boom")).when(h.gateway()).stream(eq(id), any(), any(), any());
 
     SseEmitter emitter = h.controller().streamChat(id, new ChatRequest("hola"));
 
     assertThat(emitter).isNotNull();
-    verify(h.gateway(), timeout(2000)).stream(any(), any(), any());
+    verify(h.gateway(), timeout(2000)).stream(eq(id), any(), any(), any());
     verify(h.repository(), never()).markChatVerified(eq(id));
     verify(h.repository(), never()).recordUsage(eq(id), eq("ADMIN_TEST"), eq(10), eq(20));
+  }
+
+  @Test
+  void streamingWorkerPreservesAttributionPhysicalOperationAndCorrelation() {
+    var h = Harness.build();
+    UUID id = UUID.randomUUID();
+    var credential = activeCredential();
+    when(h.repository().deployment(id)).thenReturn(Optional.of(activeDeployment(credential.id())));
+    when(h.repository().get(credential.id())).thenReturn(Optional.of(credential));
+    var captured = new java.util.concurrent.atomic.AtomicReference<List<Object>>();
+    doAnswer(invocation -> {
+      captured.set(List.of(
+          ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope.current(),
+          ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalScope.currentOperation().id(),
+          org.slf4j.MDC.get("requestId"), org.slf4j.MDC.get("traceparent")));
+      return new ProviderReply("resp", 10, 20, "fp");
+    }).when(h.gateway()).stream(eq(id), any(), any(), any());
+    var attribution = new ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution(
+        ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain.PLATFORM, UUID.randomUUID(), UUID.randomUUID());
+    var previous = org.slf4j.MDC.getCopyOfContextMap();
+    try {
+      org.slf4j.MDC.put("requestId", "stream-request");
+      org.slf4j.MDC.put("traceparent", "stream-trace");
+      ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope.with(attribution, () ->
+          ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalScope.operation(() -> {
+            UUID operation = ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalScope
+                .currentOperation().id();
+            h.controller().streamChat(id, new ChatRequest("hola"));
+            verify(h.repository(), timeout(2000)).markChatVerified(id);
+            assertThat(captured.get()).containsExactly(attribution, operation, "stream-request", "stream-trace");
+            return null;
+          }));
+    } finally {
+      if (previous == null) {
+        org.slf4j.MDC.clear();
+      } else {
+        org.slf4j.MDC.setContextMap(previous);
+      }
+    }
   }
 
   @Test

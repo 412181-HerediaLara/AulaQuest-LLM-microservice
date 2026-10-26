@@ -32,6 +32,14 @@ final class TutorIntentGate {
    * @param timeout plazo total para responderle
    * @return el corte, si lo hay, y el plazo que le queda al modelo del tutor */
   Decision decide(String message, Duration timeout) {
+    return decide(message, timeout, "es");
+  }
+
+  /** @param message mensaje del alumno
+   * @param timeout plazo total para responderle
+   * @param language idioma de la plataforma ("es" o "en")
+   * @return el corte en el idioma indicado, si lo hay, y el plazo restante */
+  Decision decide(String message, Duration timeout, String language) {
     var classification = classifier.classify(message, timeout);
     if (classifier.isEnabled()) {
       metrics.recordIntent(classification.intent());
@@ -43,12 +51,16 @@ final class TutorIntentGate {
       return new Decision(null, null, remaining);
     }
     var intent = classification.intent();
+    String promptVersion =
+        classification.promptVersion() != null
+            ? classification.promptVersion()
+            : classifier.promptVersion();
     var blocked =
         new Blocked(
-            intent.notice(),
+            intent.notice(language),
             intent.incident(),
             classification.model(),
-            classifier.promptVersion(),
+            promptVersion,
             classification.latencyMs());
     return new Decision(blocked, Guardrail.forIntent(intent), remaining);
   }
@@ -68,9 +80,10 @@ final class TutorIntentGate {
   record Blocked(
       String notice, String incident, String model, String promptVersion, long latencyMs) {
 
-    /** @return el corte del guardarraíl de entrada (capa 1), sin modelo */
-    static Blocked jailbreak() {
-      return new Blocked(InputGuard.SAFE_REDIRECT, Message.INCIDENTE_JAILBREAK, null, null, 0L);
+    /** @param language idioma de la respuesta ("es" o "en")
+     * @return el corte del guardarraíl de entrada (capa 1) en el idioma indicado */
+    static Blocked jailbreak(String language) {
+      return new Blocked(InputGuard.safeRedirect(language), Message.INCIDENTE_JAILBREAK, null, null, 0L);
     }
 
     /** Origen "guardrail_input": no entran al historial ni al tope por desafío.

@@ -1,0 +1,168 @@
+<header>
+  <p class="eyebrow">EP-08 · CONSOLA DE VALIDACIÓN</p>
+  <h1>Moderador: chat simulado <span class="badge-sim" title="Los proveedores de esta demo son falsos: no llaman a ninguna IA real">SIMULADO</span></h1>
+  <p>
+    Esta pantalla hace de chat: manda un mensaje sospechoso con su contexto al moderador de <code>llm-service</code>
+    y muestra qué decidió. Funciona con el perfil <code>demo</code> (proveedores falsos, sin API keys) y
+    habla solo con <code>llm-service</code> (<code>/api/llm/moderation</code>, y <code>/api/llm/admin/moderation</code> desde las pestañas Corpus y Política): nunca con notificaciones.
+  </p>
+</header>
+
+<app-console-tabs [tabs]="tabs" [active]="tab()" (selected)="select($event)" />
+
+@switch (tab()) {
+@case ('console') {
+<div role="tabpanel" id="panel-console" aria-labelledby="tab-console">
+@if (error(); as message) {
+  <div class="alert alert-danger" role="alert">
+    <span>{{ message }}</span>
+    <button type="button" class="small" (click)="error.set(null)">Descartar</button>
+  </div>
+}
+@if (notice(); as message) {
+  <div class="alert alert-info" role="status"><span>{{ message }}</span></div>
+}
+
+<div class="layout">
+  <section class="card" aria-labelledby="cases-heading">
+    <h2 id="cases-heading">1 · Los 7 casos de la definición</h2>
+    <p class="hint">Cada botón carga el caso, deja los proveedores como el caso los necesita y lo envía.</p>
+    <ol class="cases">
+      @for (testCase of cases; track testCase.id) {
+        <li>
+          <button type="button" class="case" [disabled]="sending()" (click)="runCase(testCase)">
+            <span class="case-id">{{ testCase.id }}</span>
+            <span class="case-body">
+              <strong>{{ testCase.title }}</strong>
+              <small>"{{ testCase.candidate }}"</small>
+            </span>
+            <span class="case-expected">
+              @if (testCase.expected.decision; as decision) {
+                {{ decision }} {{ testCase.expected.severity ?? '' }}
+              } @else {
+                no se envía
+              }
+            </span>
+          </button>
+        </li>
+      }
+    </ol>
+  </section>
+
+  <section class="card" aria-labelledby="form-heading">
+    <h2 id="form-heading">2 · Mensaje con contexto</h2>
+    <form (submit)="$event.preventDefault(); sendForm()" novalidate>
+      <label>Mensaje -2 <small>(opcional)</small>
+        <input type="text" maxlength="512" [value]="contextMinus2()" (input)="contextMinus2.set($any($event.target).value)" />
+      </label>
+      <label>Mensaje -1 <small>(opcional)</small>
+        <input type="text" maxlength="512" [value]="contextMinus1()" (input)="contextMinus1.set($any($event.target).value)" />
+      </label>
+      <label class="candidate">Candidato (el mensaje que se juzga) *
+        <input type="text" maxlength="4096" required [value]="candidate()" (input)="candidate.set($any($event.target).value)" />
+      </label>
+      <label>Mensaje +1 <small>(opcional, el que vino después)</small>
+        <input type="text" maxlength="512" [value]="contextPlus1()" (input)="contextPlus1.set($any($event.target).value)" />
+      </label>
+      <button type="submit" class="btn-primary" [disabled]="sending()">{{ sending() ? 'Enviando…' : 'Enviar al moderador' }}</button>
+    </form>
+
+    @if (result(); as sent) {
+      <div class="verdict" [class]="'verdict verdict-' + sent.response.decision.toLowerCase()" role="status" aria-live="polite">
+        <p class="verdict-main">{{ sent.response.decision }} {{ sent.response.severity ?? '' }}</p>
+        <dl>
+          <dt>Categoría</dt><dd>{{ sent.response.category ?? '—' }}</dd>
+          <dt>Proveedor</dt><dd>{{ sent.response.classifier_used ?? 'ninguno (caído)' }}</dd>
+          <dt>Latencia</dt><dd>{{ sent.response.latency_ms }} ms</dd>
+          <dt>decision_id</dt><dd><code>{{ shortId(sent.response.decision_id) }}</code></dd>
+          <dt>idempotency_key</dt><dd><code>{{ shortId(sent.key) }}</code></dd>
+        </dl>
+        @if (sent.testCase; as testCase) {
+          <p class="check" [class.ok]="sent.matches" [class.ko]="!sent.matches">
+            {{ sent.matches ? '✓ Coincide' : '✗ No coincide' }} con el caso {{ testCase.id }}: {{ testCase.expected.note }}
+          </p>
+        }
+      </div>
+    }
+  </section>
+
+  <section class="card wide" aria-labelledby="providers-heading">
+    <h2 id="providers-heading">3 · Proveedores y Round Robin</h2>
+    <p class="hint">Simulá una caída: el candidato queda <code>PENDING</code>. Al levantarlos, la cola lo resuelve sola.</p>
+    <div class="actions">
+      <button type="button" class="btn-danger" (click)="toggleOutage(true)">Simular caída de todos</button>
+      <button type="button" class="secondary" [disabled]="!anyDown()" (click)="toggleOutage(false)">Levantar todos</button>
+    </div>
+    @if (panel(); as panel) {
+      <p class="routing">
+        Modo de ruteo: <strong>{{ panel.routing_mode === 'ROUND_ROBIN' ? 'Round Robin (se turnan)' : 'Prioridad (decide el primero)' }}</strong>
+        <span class="badge-sim">SIMULADO</span>
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Proveedor</th><th scope="col">Orden</th><th scope="col">Timeout</th><th scope="col">Estado</th>
+            <th scope="col">Llamadas</th><th scope="col">Breaker</th><th scope="col"></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (provider of panel.providers; track provider.provider) {
+            <tr>
+              <td><code>{{ provider.provider }}</code></td>
+              <td>{{ place(provider.position) }}</td>
+              <td>{{ timeout(provider.timeout_ms) }}</td>
+              <td>{{ provider.down ? '🔴 caído' : '🟢 arriba' }}</td>
+              <td>{{ provider.calls }}</td>
+              <td><span class="breaker" [class]="'breaker breaker-' + provider.breaker.toLowerCase()">{{ provider.breaker }}</span></td>
+              <td>
+                <button type="button" class="small" (click)="toggleOutage(!provider.down, provider.provider)">
+                  {{ provider.down ? 'Levantar' : 'Tirar' }}
+                </button>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+      <p class="queue">En la cola de re-moderación: <strong>{{ panel.queue_pending }}</strong></p>
+    } @else if (state.error()) {
+      <p class="hint">No hay datos: ¿está levantado llm-service con el perfil <code>demo</code>?</p>
+    }
+  </section>
+
+  <section class="card wide" aria-labelledby="history-heading">
+    <h2 id="history-heading">4 · Historial de decisiones</h2>
+    <p class="hint">Sin el texto de los alumnos: solo lo que el moderador guarda. Un <code>PENDING</code> resuelto aparece dos veces: la fila final "reemplaza a" la pendiente.</p>
+    @if (rows().length) {
+      <table>
+        <thead>
+          <tr><th scope="col">Hora</th><th scope="col">Clave</th><th scope="col">Decisión</th><th scope="col">Severidad</th><th scope="col">Categoría</th><th scope="col">Proveedor</th><th scope="col">Latencia</th><th scope="col">Reemplaza a</th></tr>
+        </thead>
+        <tbody>
+          @for (row of rows(); track row.id) {
+            <tr>
+              <td>{{ time(row.created_at) }}</td>
+              <td><code>{{ shortId(row.idempotency_key) }}</code></td>
+              <td><span [class]="'tag tag-' + row.decision.toLowerCase()">{{ row.decision }}</span></td>
+              <td>{{ row.severity ?? '—' }}</td>
+              <td>{{ row.category ?? '—' }}</td>
+              <td>{{ row.classifier_used }}</td>
+              <td>{{ row.latency_ms }} ms</td>
+              <td><code>{{ shortId(row.supersedes_id) }}</code></td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    } @else {
+      <p class="hint">Todavía no hay decisiones.</p>
+    }
+  </section>
+</div>
+</div>
+}
+@case ('corpus') {
+<div role="tabpanel" id="panel-corpus" aria-labelledby="tab-corpus"><app-corpus-tab /></div>
+}
+@case ('policy') {
+<div role="tabpanel" id="panel-policy" aria-labelledby="tab-policy"><app-policy-tab /></div>
+}
+}

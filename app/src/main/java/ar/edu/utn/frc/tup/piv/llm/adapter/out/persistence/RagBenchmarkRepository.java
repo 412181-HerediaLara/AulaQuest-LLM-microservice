@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagBenchmarkCase;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagBenchmarkRun;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagBenchmarkPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagCaseResult;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -20,7 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
  * queries van al esquema {@code llm}.
  */
 @Repository
-public class RagBenchmarkRepository {
+public class RagBenchmarkRepository implements RagBenchmarkPort {
   /** Prefijo común de los SELECT de este repositorio. */
   private static final String SELECT = "select ";
 
@@ -49,6 +50,7 @@ public class RagBenchmarkRepository {
 
   /** @param item caso de prueba a persistir
    * @return el mismo caso persistido */
+  @Override
   public RagBenchmarkCase saveCase(RagBenchmarkCase item) {
     jdbc.update(
         "insert into llm.rag_benchmark_cases (id, course_cohort_id, query_text,"
@@ -68,6 +70,7 @@ public class RagBenchmarkRepository {
   /** @param courseCohortId cohorte a consultar
    * @return los casos activos de la cohorte, más recientes primero y desempatando
    *     por id para que el orden sea determinista */
+  @Override
   public List<RagBenchmarkCase> findActiveCases(UUID courseCohortId) {
     return jdbc.query(
         SELECT + CASE_COLUMNS + " from llm.rag_benchmark_cases where course_cohort_id = ? and"
@@ -89,13 +92,16 @@ public class RagBenchmarkRepository {
   }
 
   /** Persiste una corrida completa (cabecera + detalle) en una transacción.
-   * @param run corrida a persistir */
+   * @param run corrida a persistir
+   * @param idempotencyKey clave de idempotencia de la corrida, o {@code null} */
   @Transactional
-  public void saveRun(RagBenchmarkRun run) {
+  @Override
+  public void saveRun(RagBenchmarkRun run, String idempotencyKey) {
     jdbc.update(
         "insert into llm.rag_benchmark_runs (id, course_cohort_id, executed_at, total_cases,"
             + " successful_cases, recall_at_3, citation_rate, abstention_rate,"
-            + " cross_cohort_violations, kpi_achieved) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            + " cross_cohort_violations, kpi_achieved, idempotency_key)"
+            + " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         run.id(),
         run.courseCohortId(),
         run.executedAt(),
@@ -105,7 +111,8 @@ public class RagBenchmarkRepository {
         run.citationRate(),
         run.abstentionRate(),
         run.crossCohortViolations(),
-        run.kpiAchieved());
+        run.kpiAchieved(),
+        idempotencyKey);
     for (int order = 0; order < run.details().size(); order++) {
       RagCaseResult detail = run.details().get(order);
       int position = order;
@@ -134,39 +141,57 @@ public class RagBenchmarkRepository {
 
   /** @param id corrida a buscar
    * @return la corrida con su detalle si existe */
+  @Override
   public Optional<RagBenchmarkRun> findRunById(UUID id) {
-    Optional<RagBenchmarkRun> header =
-        jdbc
-            .query(
-                SELECT + RUN_COLUMNS + " from llm.rag_benchmark_runs where id = ?",
-                (rs, rowNum) -> runRow(rs),
-                id)
-            .stream()
-            .findFirst();
-    if (header.isEmpty()) {
+    return jdbc
+        .query(
+            SELECT + RUN_COLUMNS + " from llm.rag_benchmark_runs where id = ?",
+            (rs, rowNum) -> runRow(rs),
+            id)
+        .stream()
+        .findFirst()
+        .map(this::withDetails);
+  }
+
+  /** @param idempotencyKey clave de idempotencia de una corrida
+   * @return la corrida persistida con esa clave, si existe */
+  @Override
+  public Optional<RagBenchmarkRun> findRunByIdempotencyKey(String idempotencyKey) {
+    if (idempotencyKey == null || idempotencyKey.isBlank()) {
       return Optional.empty();
     }
-    RagBenchmarkRun base = header.get();
+    return jdbc
+        .query(
+            SELECT + RUN_COLUMNS + " from llm.rag_benchmark_runs where idempotency_key = ?",
+            (rs, rowNum) -> runRow(rs),
+            idempotencyKey)
+        .stream()
+        .findFirst()
+        .map(this::withDetails);
+  }
+
+  /** @param base cabecera de la corrida
+   * @return la corrida con su detalle por caso */
+  private RagBenchmarkRun withDetails(RagBenchmarkRun base) {
     List<RagCaseResult> details =
         jdbc.query(
             SELECT + DETAIL_COLUMNS
                 + " from llm.rag_benchmark_case_results where run_id = ? order by position,"
                 + " case_id",
             (rs, rowNum) -> detailRow(rs),
-            id);
-    return Optional.of(
-        new RagBenchmarkRun(
-            base.id(),
-            base.courseCohortId(),
-            base.executedAt(),
-            base.totalCases(),
-            base.successfulCases(),
-            base.recallAt3(),
-            base.citationRate(),
-            base.abstentionRate(),
-            base.crossCohortViolations(),
-            base.kpiAchieved(),
-            details));
+            base.id());
+    return new RagBenchmarkRun(
+        base.id(),
+        base.courseCohortId(),
+        base.executedAt(),
+        base.totalCases(),
+        base.successfulCases(),
+        base.recallAt3(),
+        base.citationRate(),
+        base.abstentionRate(),
+        base.crossCohortViolations(),
+        base.kpiAchieved(),
+        details);
   }
 
   private static RagBenchmarkCase caseRow(ResultSet rs) throws SQLException {

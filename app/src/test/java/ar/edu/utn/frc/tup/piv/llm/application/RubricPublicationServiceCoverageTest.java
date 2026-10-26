@@ -1,12 +1,13 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import static ar.edu.utn.frc.tup.piv.llm.application.service.CodedAssertions.assertCoded;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RubricPublicationAuditPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RubricVersionManagementPort;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.Anchor;
@@ -17,33 +18,37 @@ import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import ar.edu.utn.frc.tup.piv.llm.domain.RubricValidator.DimensionDefinition;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 
 class RubricPublicationServiceCoverageTest {
+  private static final Map<String, Object> ANCHORS_PARAMS = Map.of("dimensionKey", "AUTONOMY");
   private final CallerIdentity actor =
       new CallerIdentity("admin-service", UUID.randomUUID(), null, null);
 
   @Test
   void refusesPublishWithoutDimensions() {
-    var rubrics = mock(RubricVersionRepository.class);
+    var rubrics = mock(RubricVersionManagementPort.class);
     var service =
         new RubricPublicationService(
-            rubrics, mock(AuditRepository.class), mock(CalibrationExpirationService.class));
+            rubrics, mock(RubricPublicationAuditPort.class), mock(CalibrationExpirationService.class));
     UUID course = UUID.randomUUID(), version = UUID.randomUUID();
     when(rubrics.dimensionsOfDraft(course, version)).thenReturn(List.of());
     assertThatThrownBy(() -> service.publish(course, version, actor))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessage("La rúbrica no existe en el curso o ya no es un borrador");
+        .hasMessage("La rúbrica no existe en el curso o ya no es un borrador")
+        .satisfies(error -> assertCoded(
+            error, "LLM_RESOURCE_NOT_DRAFT", HttpStatus.CONFLICT, Map.of("resourceType", "rubric")));
   }
 
   @Test
   void refusesPublishWhenVersionIsMissing() {
-    var rubrics = mock(RubricVersionRepository.class);
+    var rubrics = mock(RubricVersionManagementPort.class);
     var service =
         new RubricPublicationService(
-            rubrics, mock(AuditRepository.class), mock(CalibrationExpirationService.class));
+            rubrics, mock(RubricPublicationAuditPort.class), mock(CalibrationExpirationService.class));
     UUID course = UUID.randomUUID(), version = UUID.randomUUID();
     when(rubrics.dimensionsOfDraft(course, version)).thenReturn(validDefinitions());
     when(rubrics.find(course, version)).thenReturn(Optional.empty());
@@ -54,8 +59,8 @@ class RubricPublicationServiceCoverageTest {
 
   @Test
   void publishesDraftExpiringCalibrationsAndAuditing() {
-    var rubrics = mock(RubricVersionRepository.class);
-    var audit = mock(AuditRepository.class);
+    var rubrics = mock(RubricVersionManagementPort.class);
+    var audit = mock(RubricPublicationAuditPort.class);
     var expirations = mock(CalibrationExpirationService.class);
     var service = new RubricPublicationService(rubrics, audit, expirations);
     UUID course = UUID.randomUUID(), version = UUID.randomUUID(), family = UUID.randomUUID();
@@ -75,23 +80,50 @@ class RubricPublicationServiceCoverageTest {
 
   @Test
   void rejectsPublishWhenDraftChangedConcurrently() {
-    var rubrics = mock(RubricVersionRepository.class);
+    var rubrics = mock(RubricVersionManagementPort.class);
     var service =
         new RubricPublicationService(
-            rubrics, mock(AuditRepository.class), mock(CalibrationExpirationService.class));
+            rubrics, mock(RubricPublicationAuditPort.class), mock(CalibrationExpirationService.class));
     UUID course = UUID.randomUUID(), version = UUID.randomUUID(), family = UUID.randomUUID();
     when(rubrics.dimensionsOfDraft(course, version)).thenReturn(validDefinitions());
     when(rubrics.find(course, version)).thenReturn(Optional.of(versionWith(family, version)));
     when(rubrics.publishDraft(course, version)).thenReturn(false);
     assertThatThrownBy(() -> service.publish(course, version, actor))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessage("La rúbrica fue modificada mientras se publicaba");
+        .hasMessage("La rúbrica fue modificada mientras se publicaba")
+        .satisfies(error -> assertCoded(
+            error,
+            "LLM_RESOURCE_MODIFIED_DURING_PUBLISH",
+            HttpStatus.CONFLICT,
+            Map.of("resourceType", "rubric")));
+  }
+
+  @Test
+  void answersCodedWeightsInvalidWhenTheDraftWeightsDoNotTotalOneHundred() {
+    var rubrics = mock(RubricVersionManagementPort.class);
+    var service =
+        new RubricPublicationService(
+            rubrics, mock(RubricPublicationAuditPort.class), mock(CalibrationExpirationService.class));
+    UUID course = UUID.randomUUID(), version = UUID.randomUUID();
+    when(rubrics.dimensionsOfDraft(course, version))
+        .thenReturn(
+            List.of(
+                def(Dimension.AUTONOMY, 30),
+                def(Dimension.CLARITY, 25),
+                def(Dimension.PROGRESSION, 20),
+                def(Dimension.COMPLIANCE, 15),
+                def(Dimension.EFFICIENCY, 9)));
+    assertThatThrownBy(() -> service.publish(course, version, actor))
+        .satisfies(error -> assertCoded(
+            error,
+            "LLM_RUBRIC_WEIGHTS_INVALID",
+            HttpStatus.UNPROCESSABLE_ENTITY,
+            Map.of("expectedSum", 100)));
   }
 
   @Test
   void requiresAnchorsForEveryDimension() {
     assertThatThrownBy(() -> RubricPublicationService.validateAnchors(List.of(dimensionWith(null))))
-        .isInstanceOf(IllegalArgumentException.class)
+        .satisfies(error -> assertCoded(error, "LLM_RUBRIC_ANCHORS_INVALID", HttpStatus.UNPROCESSABLE_ENTITY, ANCHORS_PARAMS))
         .hasMessage("Cada dimensión debe definir anclas baja, media y alta completas");
   }
 
@@ -101,7 +133,7 @@ class RubricPublicationServiceCoverageTest {
             () ->
                 RubricPublicationService.validateAnchors(
                     List.of(dimensionWith(anchs(null, med(), high())))))
-        .isInstanceOf(IllegalArgumentException.class);
+        .satisfies(error -> assertCoded(error, "LLM_RUBRIC_ANCHORS_INVALID", HttpStatus.UNPROCESSABLE_ENTITY, ANCHORS_PARAMS));
   }
 
   @Test
@@ -110,7 +142,7 @@ class RubricPublicationServiceCoverageTest {
             () ->
                 RubricPublicationService.validateAnchors(
                     List.of(dimensionWith(anchs(new Anchor(null, 25, "ejemplo"), med(), high())))))
-        .isInstanceOf(IllegalArgumentException.class);
+        .satisfies(error -> assertCoded(error, "LLM_RUBRIC_ANCHORS_INVALID", HttpStatus.UNPROCESSABLE_ENTITY, ANCHORS_PARAMS));
   }
 
   @Test
@@ -119,7 +151,7 @@ class RubricPublicationServiceCoverageTest {
             () ->
                 RubricPublicationService.validateAnchors(
                     List.of(dimensionWith(anchs(new Anchor(" ", 25, "ejemplo"), med(), high())))))
-        .isInstanceOf(IllegalArgumentException.class);
+        .satisfies(error -> assertCoded(error, "LLM_RUBRIC_ANCHORS_INVALID", HttpStatus.UNPROCESSABLE_ENTITY, ANCHORS_PARAMS));
   }
 
   @Test
@@ -128,7 +160,7 @@ class RubricPublicationServiceCoverageTest {
             () ->
                 RubricPublicationService.validateAnchors(
                     List.of(dimensionWith(anchs(new Anchor("bajo", 25, null), med(), high())))))
-        .isInstanceOf(IllegalArgumentException.class);
+        .satisfies(error -> assertCoded(error, "LLM_RUBRIC_ANCHORS_INVALID", HttpStatus.UNPROCESSABLE_ENTITY, ANCHORS_PARAMS));
   }
 
   @Test
@@ -137,7 +169,7 @@ class RubricPublicationServiceCoverageTest {
             () ->
                 RubricPublicationService.validateAnchors(
                     List.of(dimensionWith(anchs(new Anchor("bajo", 25, " "), med(), high())))))
-        .isInstanceOf(IllegalArgumentException.class);
+        .satisfies(error -> assertCoded(error, "LLM_RUBRIC_ANCHORS_INVALID", HttpStatus.UNPROCESSABLE_ENTITY, ANCHORS_PARAMS));
   }
 
   @Test
@@ -147,7 +179,7 @@ class RubricPublicationServiceCoverageTest {
                 RubricPublicationService.validateAnchors(
                     List.of(
                         dimensionWith(anchs(new Anchor("bajo", null, "ejemplo"), med(), high())))))
-        .isInstanceOf(IllegalArgumentException.class);
+        .satisfies(error -> assertCoded(error, "LLM_RUBRIC_ANCHORS_INVALID", HttpStatus.UNPROCESSABLE_ENTITY, ANCHORS_PARAMS));
   }
 
   @Test
@@ -157,7 +189,7 @@ class RubricPublicationServiceCoverageTest {
                 RubricPublicationService.validateAnchors(
                     List.of(
                         dimensionWith(anchs(new Anchor("bajo", -1, "ejemplo"), med(), high())))))
-        .isInstanceOf(IllegalArgumentException.class);
+        .satisfies(error -> assertCoded(error, "LLM_RUBRIC_ANCHORS_INVALID", HttpStatus.UNPROCESSABLE_ENTITY, ANCHORS_PARAMS));
   }
 
   @Test
@@ -167,7 +199,7 @@ class RubricPublicationServiceCoverageTest {
                 RubricPublicationService.validateAnchors(
                     List.of(
                         dimensionWith(anchs(new Anchor("bajo", 101, "ejemplo"), med(), high())))))
-        .isInstanceOf(IllegalArgumentException.class);
+        .satisfies(error -> assertCoded(error, "LLM_RUBRIC_ANCHORS_INVALID", HttpStatus.UNPROCESSABLE_ENTITY, ANCHORS_PARAMS));
   }
 
   @Test
@@ -177,7 +209,7 @@ class RubricPublicationServiceCoverageTest {
                 RubricPublicationService.validateAnchors(
                     List.of(
                         dimensionWith(anchs(new Anchor("bajo", 90, "ejemplo"), med(), high())))))
-        .isInstanceOf(IllegalArgumentException.class)
+        .satisfies(error -> assertCoded(error, "LLM_RUBRIC_ANCHORS_INVALID", HttpStatus.UNPROCESSABLE_ENTITY, ANCHORS_PARAMS))
         .hasMessage("Los puntajes de ancla deben ser crecientes: bajo, medio y alto");
   }
 

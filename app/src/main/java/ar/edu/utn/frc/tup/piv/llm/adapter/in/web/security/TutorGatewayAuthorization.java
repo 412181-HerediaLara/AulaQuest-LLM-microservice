@@ -31,7 +31,7 @@ public class TutorGatewayAuthorization {
 
   /** Valida servicio/scope y resuelve la identidad delegada.
    * @return la identidad delegada resuelta.
-   * @throws org.springframework.web.server.ResponseStatusException 401/403
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403
    *     según falte el permiso o la identidad delegada sea inválida */
   public CallerIdentity require() {
     return GatewayIdentitySupport.requireServiceAndScope(trustedService, requiredScope);
@@ -40,10 +40,18 @@ public class TutorGatewayAuthorization {
   /** Resuelve al alumno: el delegado si llega, si no {@code learnerId}.
    * @param learnerId alumno declarado en el cuerpo de la interacción.
    * @return la identidad del alumno que interactúa.
-   * @throws org.springframework.web.server.ResponseStatusException 401/403 */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403 */
   public CallerIdentity requireLearner(java.util.UUID learnerId) {
     return GatewayIdentitySupport.requireServiceAndScopeForLearner(
         trustedService, requiredScope, learnerId);
+  }
+
+  /** Flujo humano docente: principal {@code user} con rol docente o ADMIN. La
+   * membresía en el curso la valida el llamador con {@code CourseAuthorization}.
+   * @return actor humano resuelto. */
+  public CallerIdentity requireHumanTeacher() {
+    return HumanPrincipalSupport.requireUserWithRole(
+        "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE", "ADMIN");
   }
 
   /** @return si el llamador actual tiene rol docente en el contexto de seguridad */

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -12,7 +13,13 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagMaterialDocumentPort.MaterialMetadata;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingConfigurationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
@@ -54,6 +61,21 @@ class RagMaterialIndexerTest {
           transactionManager,
           8000L);
 
+  @org.junit.jupiter.api.BeforeEach
+  void ownsClaimByDefault() {
+    when(jobs.lockClaim(any())).thenReturn(true);
+  }
+
+  @Test
+  void staleClaimCannotReuseAnActiveVersion() {
+    var job = job(SourceType.LINK, "https://example.com", 1);
+    when(jobs.lockClaim(job)).thenReturn(false);
+    assertThatThrownBy(() -> indexer.ingestText(job, List.of(new ExtractedPage(1, "texto"))))
+        .isInstanceOf(RagMaterialIndexer.MaterialRemovedException.class);
+    verify(documents, never()).linkMaterial(any(), any(), any(), org.mockito.ArgumentMatchers.anyBoolean(), any());
+    verify(embeddings, never()).embedBatch(anyList(), any());
+  }
+
   private RagIngestionJob job(SourceType sourceType, String url, int version) {
     return new RagIngestionJob(
         new RagIngestionJob.Identity(UUID.randomUUID(), UUID.randomUUID()),
@@ -69,6 +91,31 @@ class RagMaterialIndexerTest {
   }
 
   @Test
+  void embeddingEachMaterialUsesItsCourseWithoutInheritingTheCallersStudent() {
+    var caller = new AiCallAttribution(AiCallDomain.TUTOR, UUID.randomUUID(), UUID.randomUUID());
+    var materials = List.of(job(SourceType.LINK, "http://example.com/one", 1),
+        job(SourceType.LINK, "http://example.com/two", 1));
+    for (RagIngestionJob material : materials) {
+      stubFullIngestion(material, false);
+    }
+    var courses = materials.stream().map(RagIngestionJob::courseCohortId).iterator();
+    when(embeddings.embedBatch(anyList(), any())).thenAnswer(invocation -> {
+      assertThat(AiCallScope.current())
+          .isEqualTo(new AiCallAttribution(AiCallDomain.RAG, courses.next(), null));
+      return List.of(new EmbeddingResult(new float[768], "m", "d"));
+    });
+    for (RagIngestionJob material : materials) {
+      AiCallScope.with(caller, () -> {
+        indexer.ingestText(material, List.of(new ExtractedPage(1, "contenido del curso")));
+        assertThat(AiCallScope.current()).isEqualTo(caller);
+        return null;
+      });
+      assertThat(AiCallScope.current()).isEqualTo(AiCallAttribution.NONE);
+    }
+    assertThat(courses.hasNext()).isFalse();
+  }
+
+  @Test
   void reIngestingAnIdenticalFileReturnsTheExistingVersionWithoutReprocessing() {
     RagIngestionJob job = job(SourceType.FILE, "http://example.com/f.pdf", 2);
     byte[] bytes = "%PDF-1.7 mismo contenido".getBytes(StandardCharsets.UTF_8);
@@ -76,7 +123,7 @@ class RagMaterialIndexerTest {
     RagDocument alreadyIndexed = existing(job, 2);
     when(documents.activeVersion(job.courseCohortId(), job.contentId()))
         .thenReturn(Optional.empty());
-    when(documents.findByContentAndHash(job.courseCohortId(), job.contentId(), hash))
+    when(documents.findNotRetiredByCourseAndHash(job.courseCohortId(), hash))
         .thenReturn(Optional.of(alreadyIndexed));
 
     RagDocument result = indexer.ingestText(job, List.of(new ExtractedPage(1, "texto")), bytes)
@@ -89,6 +136,50 @@ class RagMaterialIndexerTest {
   }
 
   @Test
+  void reusingIdenticalContentDoesNotWriteUnitOrTopic() {
+    // Contrato 1.6.0: unit y topic quedaron deprecated y no se aplican al RAG.
+    RagIngestionJob job = jobWithMetadata("Pradera.pdf", "Unidad I", "Pradera");
+    byte[] bytes = "%PDF-1.7 mismo contenido".getBytes(StandardCharsets.UTF_8);
+    String hash = sha256(bytes);
+    RagDocument alreadyIndexed = existing(job, 2);
+    when(documents.activeVersion(job.courseCohortId(), job.contentId()))
+        .thenReturn(Optional.empty());
+    when(documents.findNotRetiredByCourseAndHash(job.courseCohortId(), hash))
+        .thenReturn(Optional.of(alreadyIndexed));
+
+    indexer.ingestText(job, List.of(new ExtractedPage(1, "texto")), bytes);
+
+    verify(documents)
+        .switchActiveDocument(
+            job.courseCohortId(),
+            job.contentId(),
+            alreadyIndexed.id(),
+            new MaterialMetadata("Pradera.pdf", null, null));
+    verify(embeddings, never()).embedBatch(anyList(), any());
+  }
+
+  private RagIngestionJob jobWithMetadata(String fileName, String unit, String topic) {
+    return new RagIngestionJob(
+        new RagIngestionJob.Identity(UUID.randomUUID(), UUID.randomUUID()),
+        new RagIngestionJob.Source(
+            "cnt-1",
+            SourceType.FILE,
+            "http://example.com/f.pdf",
+            null,
+            2,
+            null,
+            null,
+            null,
+            null,
+            fileName,
+            null,
+            unit,
+            topic,
+            null, null, null, null, null),
+        new RagIngestionJob.Progress(RagJobState.RUNNING, 1, null, null));
+  }
+
+  @Test
   void reIngestingIdenticalWebTextReturnsTheExistingVersionWithoutReprocessing() {
     RagIngestionJob job = job(SourceType.LINK, "http://example.com/material", 2);
     List<ExtractedPage> pages = List.of(new ExtractedPage(1, "material web"));
@@ -96,7 +187,7 @@ class RagMaterialIndexerTest {
     RagDocument alreadyIndexed = existing(job, 1);
     when(documents.activeVersion(job.courseCohortId(), job.contentId()))
         .thenReturn(Optional.empty());
-    when(documents.findByContentAndHash(job.courseCohortId(), job.contentId(), hash))
+    when(documents.findNotRetiredByCourseAndHash(job.courseCohortId(), hash))
         .thenReturn(Optional.of(alreadyIndexed));
 
     RagDocument result = indexer.ingestText(job, pages).document();
@@ -116,7 +207,7 @@ class RagMaterialIndexerTest {
     RagDocument storedV1 = existing(job, 5);
     when(documents.activeVersion(job.courseCohortId(), job.contentId()))
         .thenReturn(Optional.empty());
-    when(documents.findByContentAndHash(job.courseCohortId(), job.contentId(), hash))
+    when(documents.findNotRetiredByCourseAndHash(job.courseCohortId(), hash))
         .thenReturn(Optional.of(storedV1));
 
     RagMaterialIndexer.Indexed result = indexer.ingestText(job, pages, null);
@@ -149,6 +240,53 @@ class RagMaterialIndexerTest {
     verify(documents, never()).saveMaterial(any(), any(), any());
   }
 
+  @Test
+  void asyncIngestionAttributesEmbeddingsToTheRagScopeOfTheJob() {
+    RagIngestionJob job = job(SourceType.LINK, "http://example.com/material", 1);
+    List<ExtractedPage> pages =
+        List.of(new ExtractedPage(1, "contenido suficientemente largo del material"));
+    stubFullIngestion(job, false);
+    var seen = new java.util.concurrent.atomic.AtomicReference<AiCallAttribution>();
+    when(embeddings.embedBatch(anyList(), any()))
+        .thenAnswer(
+            invocation -> {
+              seen.set(AiCallScope.current());
+              return List.of(new EmbeddingResult(new float[768], "m", "d"));
+            });
+
+    indexer.ingestText(job, pages);
+
+    assertThat(seen.get().domain()).isEqualTo(AiCallDomain.RAG);
+    assertThat(seen.get().courseCohortId()).isEqualTo(job.courseCohortId());
+  }
+
+  @Test
+  void aPermanentEmbeddingFailurePropagatesInsteadOfLeavingChunksPending() {
+    RagIngestionJob job = job(SourceType.LINK, "http://example.com/material", 1);
+    List<ExtractedPage> pages =
+        List.of(new ExtractedPage(1, "contenido suficientemente largo del material"));
+    stubFullIngestion(job, false);
+    when(embeddings.embedBatch(anyList(), any()))
+        .thenThrow(new EmbeddingConfigurationException("La función embedding está deshabilitada"));
+
+    assertThatThrownBy(() -> indexer.ingestText(job, pages))
+        .isInstanceOf(EmbeddingConfigurationException.class);
+  }
+
+  @Test
+  void aTransientEmbeddingFailureLeavesTheChunksPendingForReindex() {
+    RagIngestionJob job = job(SourceType.LINK, "http://example.com/material", 1);
+    List<ExtractedPage> pages =
+        List.of(new ExtractedPage(1, "contenido suficientemente largo del material"));
+    stubFullIngestion(job, false);
+    when(embeddings.embedBatch(anyList(), any()))
+        .thenThrow(new EmbeddingTimeoutException("el proveedor no responde"));
+
+    RagDocument result = indexer.ingestText(job, pages).document();
+
+    assertThat(result.chunkCount()).isEqualTo(1);
+  }
+
   private void stubFullIngestion(RagIngestionJob job, boolean replacing) {
     when(documents.activeVersion(job.courseCohortId(), job.contentId())).thenReturn(Optional.empty());
     when(documents.findActiveByContent(job.courseCohortId(), job.contentId()))
@@ -161,13 +299,33 @@ class RagMaterialIndexerTest {
                         new RagDocument.Metadata("m.pdf", 10, 1, 1, "preview"),
                         new RagDocument.Lifecycle(true)))
                 : List.of());
-    when(documents.findByContentAndHash(any(), any(), any())).thenReturn(Optional.empty());
+    when(documents.findNotRetiredByCourseAndHash(any(), any())).thenReturn(Optional.empty());
     when(pageClassification.classify(anyList())).thenReturn(List.of());
     when(embeddings.embedBatch(anyList(), any()))
         .thenReturn(List.of(new EmbeddingResult(new float[768], "m", "d")));
-    when(jobs.isRunning(job.id())).thenReturn(true);
+    when(jobs.lockClaim(job)).thenReturn(true);
     when(documents.saveMaterial(any(), any(), any()))
         .thenAnswer(invocation -> invocation.getArgument(0));
+  }
+
+  @Test
+  void theIndexerDelegatesImageClassificationForImageMaterials() {
+    RagIngestionJob job = imageJob();
+    byte[] bytes = {(byte) 0x89, 'P', 'N', 'G'};
+    stubFullIngestion(job, false);
+
+    indexer.ingestText(job, List.of(new ExtractedPage(1, "texto reconocido de la imagen")), bytes);
+
+    verify(visualIndexer).classifyImageChunks(any(), eq("image/png"), eq(bytes), anyList());
+  }
+
+  private RagIngestionJob imageJob() {
+    return new RagIngestionJob(
+        new RagIngestionJob.Identity(UUID.randomUUID(), UUID.randomUUID()),
+        new RagIngestionJob.Source(
+            "cnt-img", SourceType.FILE, "http://example.com/f.png", null, 1, null,
+            null, null, "image/png", "f.png", 4L, null, null, null, null, null, null, null),
+        new RagIngestionJob.Progress(RagJobState.RUNNING, 1, null, null));
   }
 
   @Test
@@ -202,6 +360,48 @@ class RagMaterialIndexerTest {
     verify(documents).saveMaterial(any(), any(), any());
   }
 
+  private RagIngestionJob fileJob(String mediaType, String fileName) {
+    return new RagIngestionJob(
+        new RagIngestionJob.Identity(UUID.randomUUID(), UUID.randomUUID()),
+        new RagIngestionJob.Source(
+            "cnt-1", SourceType.FILE, "https://storage/obj?sig=1", null, 1, null,
+            "course-materials/cohorts/x/" + fileName, "a".repeat(64), mediaType, fileName, 10L,
+            null, null, null, null, null, null, null),
+        new RagIngestionJob.Progress(RagJobState.RUNNING, 1, null, null));
+  }
+
+  @Test
+  void aNonPdfMaterialSkipsThePdfOnlyDiagramTableAndOcrSteps() {
+    // Un .docx (contrato v1.3.0): PDFBox no lo abre, así que no se le buscan
+    // diagramas, tablas ni páginas escaneadas.
+    RagIngestionJob job =
+        fileJob(
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "resumen.docx");
+    stubFullIngestion(job, false);
+    byte[] docx = "PK\u0003\u0004word".getBytes(StandardCharsets.ISO_8859_1);
+
+    indexer.ingestText(
+        job, List.of(new ExtractedPage(1, "contenido suficientemente largo del resumen")), docx);
+
+    verify(visualIndexer, never()).appendDiagramChunks(any(), any(), any(), any(), anyList());
+    verify(visualIndexer, never()).appendTableChunks(any(), any(), any(), any(), anyList());
+    verify(visualIndexer, never()).appendOcrChunks(any(), any(), anyList(), anyList());
+  }
+
+  @Test
+  void aPdfMaterialStillRunsTheDiagramAndTableSteps() {
+    RagIngestionJob job = fileJob("application/pdf", "apunte.pdf");
+    stubFullIngestion(job, false);
+    byte[] pdf = "%PDF-1.7 apunte".getBytes(StandardCharsets.ISO_8859_1);
+
+    indexer.ingestText(
+        job, List.of(new ExtractedPage(1, "contenido suficientemente largo del apunte")), pdf);
+
+    verify(visualIndexer).appendDiagramChunks(any(), any(), any(), eq(pdf), anyList());
+    verify(visualIndexer).appendTableChunks(any(), any(), any(), eq(pdf), anyList());
+  }
+
   @Test
   void emptyMaterialWithoutBytesSkipsContentHashLookup() {
     RagIngestionJob job = job(SourceType.LINK, "http://example.com/material", 1);
@@ -210,7 +410,7 @@ class RagMaterialIndexerTest {
 
     indexer.ingestText(job, pages);
 
-    verify(documents, never()).findByContentAndHash(any(), any(), any());
+    verify(documents, never()).findNotRetiredByCourseAndHash(any(), any());
   }
 
   /** Descriptor de referencia (FILE) con fileName visible y URL prefirmada. */
@@ -219,7 +419,7 @@ class RagMaterialIndexerTest {
         new RagIngestionJob.Identity(UUID.randomUUID(), UUID.randomUUID()),
         new RagIngestionJob.Source(
             "cnt-1", SourceType.FILE, url, null, 1, null, "course-materials/cohorts/x/f.pdf",
-            "a".repeat(64), "application/pdf", fileName, 2048L, null, null, null),
+            "a".repeat(64), "application/pdf", fileName, 2048L, null, null, null, null, null, null, null),
         new RagIngestionJob.Progress(RagJobState.RUNNING, 1, null, null));
   }
 
@@ -257,7 +457,7 @@ class RagMaterialIndexerTest {
     RagIngestionJob job = job(SourceType.LINK, "http://example.com/material", 2);
     when(documents.activeVersion(job.courseCohortId(), job.contentId()))
         .thenReturn(Optional.empty(), Optional.of(1));
-    when(jobs.isRunning(job.id())).thenReturn(true);
+    when(jobs.lockClaim(job)).thenReturn(true);
     when(documents.saveMaterial(any(), any(), any())).thenThrow(ONE_ACTIVE_COLLISION).thenReturn(null);
 
     RagDocument result = indexer.ingestText(job, List.of(new ExtractedPage(1, "material v2")))
@@ -278,7 +478,7 @@ class RagMaterialIndexerTest {
         .thenReturn(Optional.empty(), Optional.of(2));
     when(documents.findActiveByContent(job.courseCohortId(), job.contentId()))
         .thenReturn(List.of(), List.of(winner));
-    when(jobs.isRunning(job.id())).thenReturn(true);
+    when(jobs.lockClaim(job)).thenReturn(true);
     when(documents.saveMaterial(any(), any(), any())).thenThrow(ONE_ACTIVE_COLLISION);
 
     RagDocument result = indexer.ingestText(job, List.of(new ExtractedPage(1, "material v1")))
@@ -293,7 +493,7 @@ class RagMaterialIndexerTest {
   void anotherDuplicateKeyIsNotTreatedAsAVersionRace() {
     RagIngestionJob job = job(SourceType.LINK, "http://example.com/material", 1);
     when(documents.activeVersion(job.courseCohortId(), job.contentId())).thenReturn(Optional.empty());
-    when(jobs.isRunning(job.id())).thenReturn(true);
+    when(jobs.lockClaim(job)).thenReturn(true);
     when(documents.saveMaterial(any(), any(), any()))
         .thenThrow(new DuplicateKeyException("duplicate key value violates \"rag_chunks_pkey\""));
 

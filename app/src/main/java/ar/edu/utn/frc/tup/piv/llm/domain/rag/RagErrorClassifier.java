@@ -1,7 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.rag;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingConfigurationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidEmbeddingException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
@@ -20,6 +22,9 @@ public final class RagErrorClassifier {
 
   /** Objeto inexistente en el almacenamiento (404 / NoSuchKey). */
   private static final int NOT_FOUND = 404;
+
+  /** Rate limit del proveedor: se recupera esperando. */
+  private static final int TOO_MANY_REQUESTS = 429;
 
   /** Umbral de error de servidor aplicado por esta instancia. */
   private final int serverErrorStatus;
@@ -54,8 +59,15 @@ public final class RagErrorClassifier {
       // Documento cifrado, tipo no permitido, firma inválida o transcripción
       // ausente: reintentar devuelve exactamente el mismo resultado.
       case TranscriptNotFoundException ignored -> Boolean.FALSE;
+      // El proveedor de captions limitó o bloqueó la petición (cuerpo vacío,
+      // 429): es saturación, no un fallo del material, así que se reintenta.
+      case TranscriptBlockedException ignored -> Boolean.TRUE;
       case InvalidDocumentSourceException ignored -> Boolean.FALSE;
       case MaterialRejectionException ignored -> Boolean.FALSE;
+      case RepositoryExtractionException repository ->
+          repository.httpStatus() == 0
+              || repository.httpStatus() == TOO_MANY_REQUESTS
+              || repository.httpStatus() >= SERVER_ERROR;
       case HtmlExtractionException html -> isTransientHttpStatus(html.httpStatus());
       case CourseContentException content -> isTransientHttpStatus(content.httpStatus());
       // Un 404 del almacenamiento puede ser una réplica que todavía no tiene el
@@ -66,6 +78,11 @@ public final class RagErrorClassifier {
       // El proveedor no respondió a tiempo: es saturación, no un fallo del material.
       case SocketTimeoutException ignored -> Boolean.TRUE;
       case EmbeddingTimeoutException ignored -> Boolean.TRUE;
+      // Configuración inválida del modelo de embeddings o vector de dimensión
+      // incorrecta: reintentar devuelve lo mismo hasta corregir la configuración.
+      case EmbeddingConfigurationException ignored -> Boolean.FALSE;
+      case InvalidEmbeddingException ignored -> Boolean.FALSE;
+      case OcrTimeoutException ignored -> Boolean.TRUE;
       // El AI Gateway (M1) ya distinguió caída del proveedor y timeout de modelo.
       // ProviderException es final y estas dos no la extienden, así que sin este
       // caso caían al default y mandaban el trabajo a DLQ en el primer intento.

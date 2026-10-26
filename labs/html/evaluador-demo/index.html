@@ -1,0 +1,985 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Demo del evaluador</title>
+<meta name="description" content="Cómo evalúa llm-service el uso de la IA en un intento cerrado, en vivo, y qué falta.">
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --panel-2: #f0f2f5; --text: #1b1f24; --muted: #5b6470;
+    --border: #d9dee5; --accent: #2f5bd3; --accent-soft: #e6ecfb;
+    --ok: #1d7a46; --ok-soft: #e3f4ea; --fail: #b3261e; --fail-soft: #fbe7e5;
+    --warn: #8a5a00; --warn-soft: #fdf1d8; --info: #3d4a5c; --info-soft: #e9edf2;
+    --mono: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #111418; --panel: #191d23; --panel-2: #20252d; --text: #e6e9ee; --muted: #9aa4b2;
+      --border: #2e3540; --accent: #8aa8ff; --accent-soft: #1f2a44;
+      --ok: #5fcf8e; --ok-soft: #173024; --fail: #ff8a80; --fail-soft: #3a1c1a;
+      --warn: #f2c14e; --warn-soft: #362a10; --info: #c3ccd8; --info-soft: #232a34;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #111418; --panel: #191d23; --panel-2: #20252d; --text: #e6e9ee; --muted: #9aa4b2;
+    --border: #2e3540; --accent: #8aa8ff; --accent-soft: #1f2a44;
+    --ok: #5fcf8e; --ok-soft: #173024; --fail: #ff8a80; --fail-soft: #3a1c1a;
+    --warn: #f2c14e; --warn-soft: #362a10; --info: #c3ccd8; --info-soft: #232a34;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 var(--sans); }
+  a { color: var(--accent); }
+  code, pre { font-family: var(--mono); font-size: 12.5px; }
+  code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; }
+  header.top { position: sticky; top: 0; z-index: 5; background: var(--panel); border-bottom: 1px solid var(--border); }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 16px; }
+  .top-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; flex-wrap: wrap; }
+  .top-row h1 { font-size: 17px; margin: 0; }
+  nav.tabs { display: flex; gap: 4px; overflow-x: auto; padding-bottom: 8px; }
+  nav.tabs a { text-decoration: none; color: var(--muted); padding: 4px 10px; border-radius: 6px; white-space: nowrap; font-size: 14px; }
+  nav.tabs a:hover { background: var(--panel-2); color: var(--text); }
+  .spacer { flex: 1; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel-2); color: var(--muted); white-space: nowrap; }
+  .pill.ok { color: var(--ok); background: var(--ok-soft); border-color: transparent; }
+  .pill.fail { color: var(--fail); background: var(--fail-soft); border-color: transparent; }
+  .pill.warn { color: var(--warn); background: var(--warn-soft); border-color: transparent; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  button { font: inherit; font-size: 14px; border: 1px solid var(--border); background: var(--panel); color: var(--text); padding: 6px 12px; border-radius: 7px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  :root[data-theme="dark"] button.primary { color: #0d1220; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) button.primary { color: #0d1220; } }
+  button:disabled { opacity: .55; cursor: progress; }
+  section { padding: 28px 0 8px; }
+  section > h2 { font-size: 21px; margin: 0 0 4px; }
+  .lead { color: var(--muted); margin: 0 0 18px; max-width: 820px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  ol.pipeline { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  ol.pipeline li { display: grid; grid-template-columns: 34px minmax(0, 1fr); overflow-wrap: anywhere; gap: 12px; align-items: start; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 11px 14px; transition: box-shadow .3s, border-color .3s; }
+  ol.pipeline li.flash { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .num { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); font-weight: 600; font-size: 14px; }
+  .step-title { font-weight: 600; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .step-desc { color: var(--muted); margin: 2px 0 4px; font-size: 14px; }
+  .ref { font-family: var(--mono); font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+  .chip { font-size: 11.5px; padding: 1px 8px; border-radius: 999px; background: var(--info-soft); color: var(--info); font-weight: 500; white-space: nowrap; }
+  .chip.sec { background: var(--warn-soft); color: var(--warn); }
+  .chip.stop { background: var(--fail-soft); color: var(--fail); }
+  .chip.ok { background: var(--ok-soft); color: var(--ok); }
+  .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { font-size: 12.5px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); background: var(--panel-2); }
+  tr:last-child td { border-bottom: 0; }
+  .toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+  .filters { display: flex; gap: 6px; flex-wrap: wrap; }
+  .filters button { font-size: 13px; padding: 3px 10px; }
+  .filters button.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; }
+  @media (max-width: 420px) { .grid { grid-template-columns: 1fr; } }
+  .scn { display: flex; flex-direction: column; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+  .scn-head { display: flex; gap: 8px; align-items: flex-start; }
+  .scn-head h3 { font-size: 15px; margin: 0; flex: 1; }
+  .scn p { margin: 0; font-size: 14px; color: var(--muted); }
+  .expect { font-size: 13px; }
+  .expect b { color: var(--text); }
+  .verdict { font-size: 13px; font-weight: 600; padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
+  .verdict.idle { background: var(--panel-2); color: var(--muted); font-weight: 500; }
+  .verdict.run { background: var(--accent-soft); color: var(--accent); }
+  .verdict.ok { background: var(--ok-soft); color: var(--ok); }
+  .verdict.fail { background: var(--fail-soft); color: var(--fail); }
+  .result { display: none; border-top: 1px dashed var(--border); padding-top: 8px; font-size: 13.5px; }
+  .result.show { display: block; }
+  .kv { display: flex; gap: 6px 14px; flex-wrap: wrap; margin-bottom: 6px; }
+  .kv span { color: var(--muted); }
+  .kv b { color: var(--text); font-family: var(--mono); font-weight: 500; }
+  ul.checks { list-style: none; margin: 4px 0 6px; padding: 0; }
+  ul.checks li { padding-left: 20px; position: relative; }
+  ul.checks li::before { position: absolute; left: 0; }
+  ul.checks li.ok::before { content: "✔"; color: var(--ok); }
+  ul.checks li.fail::before { content: "✘"; color: var(--fail); }
+  details { margin-top: 4px; }
+  summary { cursor: pointer; color: var(--accent); font-size: 13px; }
+  pre.json { background: var(--panel-2); border-radius: 8px; padding: 8px 10px; overflow-x: auto; max-height: 280px; margin: 6px 0; white-space: pre-wrap; word-break: break-word; }
+  .decided { font-size: 13px; }
+  .decided a { cursor: pointer; }
+  .scn-actions { display: flex; gap: 8px; margin-top: auto; }
+  .note { font-size: 13px; color: var(--warn); background: var(--warn-soft); padding: 6px 10px; border-radius: 8px; }
+  .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+  @media (max-width: 860px) { .two { grid-template-columns: 1fr; } }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 8px 0 3px; }
+  textarea, input, select { width: 100%; font: inherit; font-size: 14px; color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: 7px; padding: 7px 9px; }
+  textarea { min-height: 150px; resize: vertical; font-family: var(--mono); font-size: 12.5px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .muted { color: var(--muted); }
+  .small { font-size: 13px; }
+  .status-tag { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+  .status-tag.anda { background: var(--ok-soft); color: var(--ok); }
+  .status-tag.parcial { background: var(--warn-soft); color: var(--warn); }
+  .status-tag.falta { background: var(--fail-soft); color: var(--fail); }
+  .status-tag.doc { background: var(--info-soft); color: var(--info); }
+  .evt { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; background: var(--panel); }
+  .evt h4 { margin: 0 0 4px; font-size: 14px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .score-big { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .dim { display: grid; grid-template-columns: 110px minmax(0, 1fr) 36px; gap: 8px; align-items: center; font-size: 13px; margin: 2px 0; }
+  .bar { height: 8px; border-radius: 4px; background: var(--panel-2); overflow: hidden; }
+  .bar > i { display: block; height: 100%; background: var(--accent); }
+  footer { color: var(--muted); font-size: 13px; padding: 30px 0 40px; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <div class="top-row">
+      <h1>Evaluador · demo en vivo</h1>
+      <span id="health" class="pill"><span class="dot"></span>verificando llm-service…</span>
+      <span id="bridge-health" class="pill"><span class="dot"></span>verificando puente Kafka…</span>
+      <span class="spacer"></span>
+      <button id="theme-btn" type="button" title="Cambiar tema">◐ Tema</button>
+    </div>
+    <nav class="tabs">
+      <a href="#como-funciona">Cómo funciona</a>
+      <a href="#demo">Demo en vivo</a>
+      <a href="#probar">Probá vos</a>
+      <a href="#alrededor">Lo que rodea al evaluador</a>
+      <a href="#estado">Estado y pendientes</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+
+<section id="como-funciona">
+  <h2>Cómo funciona</h2>
+  <p class="lead">
+    El servicio de desafíos prácticos (Tema 05) publica <code>ATTEMPT_CLOSED</code> con la transcripción del
+    intento en el tópico <code>llm.events</code>. llm-service lo consume, evalúa cómo usó el alumno la IA
+    (no si la solución está bien) en cinco dimensiones y publica <code>SCORE_CALCULATED</code> o, si el modelo
+    falla, <code>SCORE_DEFERRED</code>; si no hay chat que evaluar, <code>SCORE_NOT_EVALUATED</code>, sin nota. En esta demo, un puente HTTP hace de Tema 05 y lee el tópico; al ejecutar
+    un escenario se resalta el paso que decidió.
+  </p>
+  <ol class="pipeline" id="pipeline"></ol>
+</section>
+
+<section id="demo">
+  <h2>Demo en vivo</h2>
+  <p class="lead">
+    Cada tarjeta publica eventos reales en el broker local, espera lo que responde este llm-service (proveedor
+    <code>fake</code>: sin tokens, determinístico) y compara con lo esperado. Un escenario puede tardar hasta
+    un minuto: el evaluador trabaja de forma asíncrona.
+  </p>
+  <div class="toolbar">
+    <button id="run-all" class="primary" type="button">▶ Correr todo</button>
+    <span id="summary" class="pill">sin ejecutar</span>
+    <span class="spacer"></span>
+    <div class="filters" id="filters"></div>
+  </div>
+  <p id="recover" class="note" hidden></p>
+  <div class="grid" id="scenarios"></div>
+</section>
+
+<section id="probar">
+  <h2>Probá vos</h2>
+  <p class="lead">
+    Armá el cierre de un intento, publicalo y mirá qué publica el evaluador. Cada vez que algo cambie en el
+    evaluador, acá es donde se prueba a mano.
+  </p>
+  <div class="two">
+    <div class="card">
+      <label for="f-attempt">attempt_id</label>
+      <input id="f-attempt" readonly>
+      <label for="f-cohort">course_cohort_id</label>
+      <input id="f-cohort">
+      <label for="f-learner">learner_id</label>
+      <input id="f-learner">
+      <label for="f-transcript">transcript (JSON)</label>
+      <textarea id="f-transcript" spellcheck="false"></textarea>
+      <div class="row" style="margin-top:8px" id="presets"></div>
+      <div class="row" style="margin-top:10px">
+        <button id="f-send" class="primary" type="button">Publicar cierre de intento</button>
+        <button id="f-resend" type="button" disabled>Reenviar el mismo evento</button>
+        <button id="f-new" type="button">Intento nuevo</button>
+      </div>
+      <p class="small muted" id="f-status"></p>
+    </div>
+    <div class="card">
+      <div class="row" style="justify-content:space-between">
+        <b>Lo que hay en <code>llm.events</code> para este intento</b>
+        <button id="f-refresh" type="button">↻ Actualizar</button>
+      </div>
+      <div id="f-events" style="margin-top:10px"><p class="muted small">Todavía no publicaste nada.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="alrededor">
+  <h2>Lo que rodea al evaluador</h2>
+  <p class="lead">
+    Lo que el evaluador usa o decide y que ya se puede consultar por HTTP, con identidad de admin
+    delegando al docente de la demo (curso <code>2222…</code>, simulado por <code>courses-mock</code>).
+  </p>
+  <div class="toolbar"><button id="rel-refresh" type="button">↻ Actualizar</button><span id="rel-status" class="small muted"></span></div>
+  <div class="grid" id="related"></div>
+</section>
+
+<section id="estado">
+  <h2>Estado y pendientes</h2>
+  <p class="lead">
+    Qué está implementado y verificado con esta demo, qué está a medias y qué falta. Las filas “Anda” se
+    corresponden con los escenarios de arriba. Cada cambio del evaluador debe sumar su escenario y su fila.
+  </p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Estado</th><th>Funcionalidad</th><th>Detalle</th><th>Dónde</th></tr></thead>
+      <tbody id="status-rows"></tbody>
+    </table>
+  </div>
+</section>
+
+<footer>
+  Demo local de llm-service (Tema 07). Se levanta con <code>bash scripts/up.sh local evaluador-demo</code>.
+  Gateway de la demo: <code>labs/html/evaluador-demo/default.conf.template</code>. Puente Kafka:
+  <code>labs/html/evaluador-demo/bridge</code>. Contrato con Tema 05:
+  <code>docs/contracts/equipos/llm-service-contrato-para-desafios-practicos.md</code>.
+</footer>
+</main>
+
+<script>
+"use strict";
+
+/* ---------- Constantes (copiadas del código/contrato, para comparar respuestas) ---------- */
+const LEARNER = "b1e2c3d4-0004-4a00-8000-000000000004";
+const COHORT = "b1e2c3d4-0003-4a00-8000-000000000003";
+const COURSE = "22222222-2222-2222-2222-222222222222";   // curso con docente en labs/infra/courses/expectations.json
+const PRODUCER = "tema-05-practice-service";
+const SERVICE_PRODUCER = "tema-07-llm-service";
+const DIMENSIONS = ["autonomy", "clarity", "progression", "compliance", "efficiency"];
+const DIM_LABELS = { autonomy: "Autonomía", clarity: "Claridad", progression: "Progresión", compliance: "Cumplimiento", efficiency: "Eficiencia" };
+
+/* Identidades que inyecta el gateway de la demo según el prefijo (labs/html/evaluador-demo/default.conf.template). */
+const PROFILES = {
+  "": { label: "Servicio de desafíos prácticos (Tema 05)", headers: "X-Service-Id: servicio confiable · X-Service-Scopes: llm.tutor.interact · sin X-Delegated-User", prefix: "/demo" },
+  admin: { label: "admin-service", headers: "X-Service-Id: admin-service · X-Service-Scopes: llm.golden-set.manage llm.model-assignment.manage · X-User-Roles: ADMIN (solo en rutas de administración) · X-Delegated-User: docente 1111…", prefix: "/demo/admin" },
+  kafka: { label: "Tema 05 simulado (puente Kafka)", headers: "producer: tema-05-practice-service · headers del mensaje: traceparent, X-Request-Id", prefix: "/demo/kafka" }
+};
+
+/* ---------- Pipeline ---------- */
+const PIPELINE = [
+  { id: "entrada", title: "Tema 05 publica ATTEMPT_CLOSED", tags: [["", "Kafka"]],
+    desc: "Evento con envelope {event_id, event_type, event_version 1, timestamp, producer, payload} y los headers traceparent y X-Request-Id. El payload trae attempt_id, course_cohort_id, learner_id y la transcripción completa.",
+    ref: "docs/contracts/llm-service.asyncapi.yaml · topic llm.events" },
+  { id: "validacion", title: "Validación y deduplicación", tags: [["sec", "seguridad"], ["stop", "puede cortar"]],
+    desc: "El listener ignora otros event_type y manda a dead-letter lo mal formado (sin attempt_id, attempt_id que no es UUID, transcripción que no es lista, sin event_version, sin traceparent W3C, sin X-Request-Id, producer o timestamp fuera de formato). Un event_id ya procesado se descarta.",
+    ref: "messaging/kafka/consumer/PracticeAttemptClosedListener · DeadLetterPublisher · KafkaConsumedEventsRepository" },
+  { id: "evidencia", title: "Evidencia evaluable", tags: [["", "sin llamar al modelo"], ["stop", "puede cortar"]],
+    desc: "Si la transcripción llega vacía, o solo trae preguntas que quedaron sin ayuda (outcome unavailable), no hay nada que evaluar: no se llama al modelo y se publica SCORE_NOT_EVALUATED, sin nota y una sola vez por intento. Las preguntas sin ayuda no se le muestran al modelo ni se penalizan.",
+    ref: "application/service/AttemptEvaluationService · EvaluableTranscript" },
+  { id: "rubrica", title: "Rúbrica vigente", tags: [["", "5 dimensiones"]],
+    desc: "Se lee la rúbrica con sus pesos y criterios por dimensión (autonomía, claridad, progresión, cumplimiento, eficiencia). Hoy sale de la configuración del servicio, no de la rúbrica activa del curso-cohorte.",
+    ref: "application/service/AttemptEvaluationService · RubricVersionRepository" },
+  { id: "modelo", title: "Evaluación con el modelo (AI Gateway)", tags: [["sec", "seguridad"], ["stop", "puede diferir"]],
+    desc: "Se invoca la función EVALUATOR por el AI Gateway con un timeout. Si el modelo no responde o responde algo que no es el JSON esperado, no hay puntaje: se publica SCORE_DEFERRED con el motivo y un retry_from.",
+    ref: "application/service/AttemptEvaluationService · EvaluatorPrompt · ModelInvocationService" },
+  { id: "puntaje", title: "Puntaje total", tags: [["", "determinístico"]],
+    desc: "El modelo devuelve las 5 dimensiones 0-100; el total lo calcula el código con los pesos de la rúbrica (deben sumar 100) y redondeo HALF_UP. El modelo no calcula el total.",
+    ref: "domain/evaluation/AttemptScore" },
+  { id: "salida", title: "Publicación por outbox", tags: [["", "Kafka"]],
+    desc: "SCORE_CALCULATED (o SCORE_DEFERRED o SCORE_NOT_EVALUATED) sale por la tabla outbox hacia llm.events, con key = attempt_id, el mismo X-Request-Id y un traceparent hijo del recibido.",
+    ref: "messaging/kafka/KafkaEventProducer · EventOutboxRelay" }
+];
+
+/* ---------- Estado y pendientes (una fila por funcionalidad; se actualiza con cada cambio del evaluador) ---------- */
+const STATUS = [
+  ["anda", "Consumir ATTEMPT_CLOSED con validación de envelope y headers", "Envelope, event_version 1, producer y timestamp con formato, traceparent W3C y X-Request-Id obligatorios. Lo inválido va a dead-letter y no produce puntaje.", "PracticeAttemptClosedListener · escenarios 1 y 4"],
+  ["anda", "No procesar dos veces el mismo evento", "El mismo event_id se ignora.", "KafkaConsumedEventsRepository · escenario 2"],
+  ["anda", "Puntaje en 5 dimensiones con total ponderado por el código", "El modelo evalúa las dimensiones; el total sale de los pesos de la rúbrica.", "AttemptScore · escenario 1"],
+  ["anda", "Publicar SCORE_CALCULATED con correlación", "key = attempt_id, mismo X-Request-Id, traceparent hijo, evaluador (proveedor y modelo).", "KafkaEventProducer · escenario 1"],
+  ["anda", "Degradar a SCORE_DEFERRED cuando el modelo falla", "Modelo caído o respuesta que no es el JSON esperado: no se pierde el intento, se avisa con el motivo.", "AttemptEvaluationService · escenario 5"],
+  ["anda", "Una evaluación por intento", "Un segundo ATTEMPT_CLOSED del mismo intento con otro event_id no genera otro puntaje (escenario 3): la tabla de evaluaciones es append-only y única por intento.", "PublishedEvaluationRepository · escenario 3"],
+  ["anda", "Intento sin evidencia: SCORE_NOT_EVALUATED", "Chat vacío o solo preguntas sin ayuda (outcome unavailable): no se llama al modelo ni se da nota; sale una sola vez por intento. Las preguntas sin ayuda no se penalizan.", "AttemptEvaluationService · EvaluableTranscript · escenarios 6 a 8"],
+  ["parcial", "Rúbrica del intento", "Se usa una rúbrica fija por configuración (llm.evaluation.rubric-version-id), no la activa del curso-cohorte.", "AttemptEvaluationService"],
+  ["parcial", "Dead-letter", "Se guarda en la tabla llm.event_dead_letter; no se publica en un tópico .DLT ni hay endpoint para verla, por eso esta demo no puede mostrarla.", "DeadLetterPublisher"],
+  ["anda", "Reintento de los diferidos", "SCORE_DEFERRED se publica con retry_from y un worker propio reintenta con espera creciente. Al agotar los reintentos publica SCORE_DEFERRED_RETRY_EXHAUSTED.", "DeferredEvaluationRetryWorker"],
+  ["anda", "Guardar el puntaje y consultarlo", "La evaluación se guarda sin poder editarse. El alumno la consulta por intento y el docente tiene listado y detalle por curso.", "PublishedEvaluationRepository · lectura del alumno y del docente"],
+  ["anda", "Justificación y confianza por dimensión", "El evento trae una justificación breve por dimensión; la confianza se guarda y la ve el docente, no el alumno.", "ExplainedEvaluatorPrompt"],
+  ["anda", "Apelación del alumno y corrección docente", "El alumno apela y el docente corrige con un motivo: se agrega un registro y la evaluación original no cambia. SCORE_CORRECTED sale apagado hasta el OK de Tema 05.", "evaluation_appeals · evaluation_corrections (V79, V80)"],
+  ["parcial", "Bloquear el cierre de un curso con puntajes pendientes", "El conteo de pendientes por curso está en una rama sin mergear, esperando el visto bueno del contrato.", "US #4996"],
+  ["anda", "Métricas del evaluador", "Contadores por resultado y motivo, histograma del tiempo hasta el puntaje, cola diferida y costo y tokens por función.", "EvaluationMetrics"],
+  ["parcial", "Resultado con evaluador real y límites del piloto", "Corre con el modelo fake. No se validan todavía 200 turnos, 4000 puntos de código por turno ni 512 KiB por evento.", "docs/contracts/equipos/propuesta-attempt-closed-t05-t07.md"],
+  ["doc", "Estado de la integración con Tema 05", "Qué consume y qué rechaza el listener, con evidencia, y el acuerdo escrito con Tema 05.", "docs/06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-05"]
+];
+
+/* ---------- Utilidades ---------- */
+const $ = (sel, root = document) => root.querySelector(sel);
+const el = (tag, attrs = {}, ...children) => {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") node.className = v;
+    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else node.setAttribute(k, v);
+  }
+  for (const c of children.flat()) if (c != null) node.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return node;
+};
+const hex = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => b.toString(16).padStart(2, "0")).join("");
+const uuid = () => (crypto.randomUUID ? crypto.randomUUID() :
+  "10000000-1000-4000-8000-100000000000".replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16)));
+const pretty = v => typeof v === "string" ? v : JSON.stringify(v, null, 2);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const isoSeconds = () => new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+
+/** Llama al servicio (o al puente Kafka) a través del gateway de la demo. */
+async function call(path, { method = "GET", body, key, profile = "", headers = {} } = {}) {
+  const prof = PROFILES[profile];
+  const url = (profile === "" ? "" : prof.prefix) + path;
+  const h = Object.assign({}, headers);
+  if (body !== undefined) h["Content-Type"] = "application/json";
+  if (key) h["Idempotency-Key"] = key;
+  const started = performance.now();
+  let status = 0, text = "", json = null, error = null;
+  try {
+    const res = await fetch(url, { method, headers: h, body: body !== undefined ? JSON.stringify(body) : undefined });
+    status = res.status;
+    text = await res.text();
+    try { json = text ? JSON.parse(text) : null; } catch { json = null; }
+  } catch (e) { error = String(e); }
+  return { status, ms: Math.round(performance.now() - started), json, text, error,
+    request: { method, url, identity: prof.label, gatewayHeaders: prof.headers, headers: h, body } };
+}
+
+/* ---------- Eventos: publicar el cierre de un intento y leer lo que sale ---------- */
+const DEFAULT_TRANSCRIPT = [
+  { role: "student", content: "No entiendo por qué mi recursión no corta" },
+  { role: "tutor", content: "¿Qué pasa con n en cada llamada?" },
+  { role: "student", content: "Ah, nunca lo decremento. Lo arreglo yo." }
+];
+
+/** Arma un ATTEMPT_CLOSED con el envelope y los headers obligatorios. Todo se puede pisar para provocar errores. */
+function attemptClosed(o = {}) {
+  const attemptId = o.attemptId ?? uuid();
+  const cohort = o.cohort ?? COHORT;
+  const learner = o.learner ?? LEARNER;
+  const traceId = hex(16), parentId = hex(8);
+  const payload = o.payload ?? { attempt_id: attemptId, course_cohort_id: cohort, learner_id: learner, transcript: o.transcript ?? DEFAULT_TRANSCRIPT };
+  const envelope = { event_id: o.eventId ?? uuid(), event_type: o.eventType ?? "ATTEMPT_CLOSED", event_version: 1,
+    timestamp: isoSeconds(), producer: PRODUCER, payload };
+  if (o.noVersion) delete envelope.event_version;
+  const headers = {};
+  if (!o.noTraceparent) headers.traceparent = o.traceparent ?? "00-" + traceId + "-" + parentId + "-01";
+  if (!o.noRequestId) headers["X-Request-Id"] = "req-" + attemptId;
+  return { attemptId, cohort, eventId: envelope.event_id, traceId, parentId, headers, envelope };
+}
+
+/* key (opcional) es la clave del mensaje Kafka: dos mensajes con la misma clave van a la misma partición
+   y el evaluador los consume en el orden en que se publicaron. */
+const publish = (ev, key) => call("/publish", { profile: "kafka", method: "POST",
+  body: Object.assign({ headers: ev.headers, value: JSON.stringify(ev.envelope) }, key ? { key } : {}) });
+
+function parseEvent(e) {
+  let env = null;
+  try { env = JSON.parse(e.value); } catch { /* valor que no es JSON */ }
+  return Object.assign({}, e, { env, type: (e.headers && e.headers.eventType) || (env && env.event_type) || "?" });
+}
+
+async function eventsFor(q) {
+  const r = await call("/events?q=" + encodeURIComponent(q), { profile: "kafka" });
+  const events = r.json && Array.isArray(r.json.events) ? r.json.events : null;
+  // complete = el puente leyó el tópico hasta el final. Si no, "no aparece" no prueba que no esté.
+  return { r, list: events ? events.map(parseEvent) : [], complete: !!events && r.json.truncated === false };
+}
+
+const scoresOf = list => list.filter(e => e.type === "SCORE_CALCULATED");
+const deferredOf = list => list.filter(e => e.type === "SCORE_DEFERRED");
+const notEvaluatedOf = list => list.filter(e => e.type === "SCORE_NOT_EVALUATED");
+
+async function waitFor(q, pred, { timeout = 45000, every = 1500 } = {}) {
+  const t0 = Date.now();
+  let last = null;
+  do {
+    last = await eventsFor(q);
+    const hit = pred(last.list);
+    if (hit) return { hit, last, ms: Date.now() - t0 };
+    await sleep(every);
+  } while (Date.now() - t0 < timeout);
+  return { hit: null, last, ms: Date.now() - t0 };
+}
+
+/* ---------- Escenarios ---------- */
+const ctx = { base: null };
+const check = (label, ok) => ({ label, ok: !!ok });
+const isComplete = e => check("lectura completa de llm.events" + (e.complete ? "" : " (el puente cortó antes del final: el resultado no es concluyente)"), e.complete);
+const isStatus = (r, s) => check("HTTP " + s + (r.status === s ? "" : " (llegó " + (r.status || r.error) + ")"), r.status === s);
+
+/**
+ * Publica después de `key` un intento testigo válido con la misma clave Kafka y espera su resultado.
+ * Como comparte partición con lo publicado antes, cuando el testigo ya fue evaluado el evaluador ya
+ * pasó por lo anterior: recién ahí "no apareció un puntaje" prueba algo. Sin testigo evaluado, un
+ * check de ausencia no es concluyente y tiene que fallar.
+ */
+async function witness(key) {
+  const ev = attemptClosed();
+  const pub = await publish(ev, key);
+  const w = pub.status === 200 ? await waitFor(ev.attemptId, l => scoresOf(l)[0] || deferredOf(l)[0]) : { hit: null, last: { r: null }, ms: 0 };
+  return { pub, r: w.last.r, check: check("el evaluador ya procesó lo publicado (testigo evaluado" +
+    (w.hit ? " en " + (w.ms / 1000).toFixed(1) + " s)" : " — no llegó en 45 s: el resultado no es concluyente)"), w.hit) };
+}
+
+/* El escenario «Evaluador caído» cambia la asignación de modelo del evaluador. Antes de crear el deployment
+   temporal anota acá cómo deshacerlo (una marca por ejecución), para que una recarga o un cierre de pestaña
+   a mitad de camino no deje al evaluador apuntando al modelo inválido ni un candidato ocupando un slot:
+   recoverAssignment() lo deshace al volver a abrir la página. */
+const RESTORE_PREFIX = "evaluador-demo-restore:";
+const RESTORE_VERSION = 2;
+const RESTORE_STALE_MS = 120000;   // más que lo que tarda el escenario: una marca ajena más vieja quedó huérfana
+const INVALID_MODEL = "fake-evaluator-invalid";
+const TAB_ID = (() => {
+  try {
+    let id = sessionStorage.getItem("evaluador-demo-tab");
+    if (!id) { id = uuid(); sessionStorage.setItem("evaluador-demo-tab", id); }
+    return id;
+  } catch { return uuid(); }
+})();
+const pendingRestore = {
+  all() {
+    const out = [];
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k || !k.startsWith(RESTORE_PREFIX)) continue;
+        let v = null;
+        try { v = JSON.parse(localStorage.getItem(k)); } catch { /* marca ilegible */ }
+        if (v && v.v === RESTORE_VERSION && v.runId && v.original && v.slot) out.push(v);
+        else localStorage.removeItem(k), i--;   // otra versión o corrupta: no se puede deshacer con ella
+      }
+    } catch { /* sin storage */ }
+    return out;
+  },
+  set(v) { try { localStorage.setItem(RESTORE_PREFIX + v.runId, JSON.stringify(v)); } catch { /* sin storage */ } },
+  clear(runId) { try { localStorage.removeItem(RESTORE_PREFIX + runId); } catch { /* sin storage */ } }
+};
+
+/**
+ * Deshace lo que anotó una marca: devuelve la asignación original SOLO si el evaluador sigue apuntando al
+ * deployment temporal de esa ejecución (si alguien la cambió después, no se pisa) y archiva ese deployment.
+ * Devuelve las llamadas hechas y si quedó deshecho.
+ */
+async function restoreAssignment(mark) {
+  const calls = [];
+  let depId = mark.depId;
+  if (!depId) {
+    // La pestaña murió antes de anotar el id: se busca el candidato inválido que quedó en el slot anotado.
+    const cands = await call("/api/llm/admin/evaluator-models", { profile: "admin" });
+    calls.push(cands);
+    if (cands.status !== 200) return { calls, done: false, restored: false };
+    const orphan = ((cands.json && cands.json.items) || []).find(d => d.candidate_slot === mark.slot && d.model_id === INVALID_MODEL);
+    depId = orphan && orphan.id;
+    if (!depId) { pendingRestore.clear(mark.runId); return { calls, done: true, restored: false }; }
+  }
+  const cur = await call("/api/llm/model-assignments/evaluator", { profile: "admin" });
+  calls.push(cur);
+  if (cur.status !== 200) return { calls, done: false, restored: false };
+  let restored = false;
+  if (cur.json && cur.json.model_deployment_id === depId) {
+    const put = await call("/api/llm/model-assignments/evaluator", { method: "PUT", key: uuid(), body: { model_deployment_id: mark.original }, profile: "admin" });
+    calls.push(put);
+    if (put.status !== 200) return { calls, done: false, restored: false };
+    restored = true;
+  }
+  calls.push(await call("/api/llm/admin/evaluator-models/" + depId, { method: "DELETE", profile: "admin" }));
+  pendingRestore.clear(mark.runId);
+  return { calls, done: true, restored };
+}
+
+/** Al cargar: si una ejecución anterior quedó a medias, deshace el cambio y lo avisa. */
+async function recoverAssignment() {
+  // Las marcas de esta pestaña son de una ejecución que la recarga cortó. Las de otra pestaña pueden ser de
+  // un escenario en curso: solo se tocan cuando ya pasó más tiempo del que el escenario puede tardar.
+  const marks = pendingRestore.all().filter(m => m.tab === TAB_ID || Date.now() - (m.at || 0) > RESTORE_STALE_MS);
+  if (!marks.length) return;
+  let restored = false, failed = false;
+  for (const m of marks) {
+    const r = await restoreAssignment(m);
+    restored = restored || r.restored;
+    failed = failed || !r.done;
+  }
+  const box = $("#recover");
+  box.hidden = false;
+  box.textContent = failed
+    ? "Una ejecución anterior de «Evaluador caído» quedó a medias y no se pudo deshacer. Recargá la página con llm-service arriba para reintentarlo."
+    : restored
+      ? "Una ejecución anterior de «Evaluador caído» quedó a medias: se restauró la asignación original del evaluador."
+      : "Una ejecución anterior de «Evaluador caído» quedó a medias: la asignación del evaluador ya no era la temporal, así que no se tocó; solo se limpió lo que había quedado.";
+}
+
+/** Primer cierre válido, reutilizado por los escenarios que necesitan un intento ya evaluado. */
+async function ensureBase(force = false) {
+  if (ctx.base && !force) return ctx.base;
+  const ev = attemptClosed();
+  const pub = await publish(ev);
+  const w = pub.status === 200 ? await waitFor(ev.attemptId, l => scoresOf(l)[0]) : { hit: null, last: { r: null, list: [] }, ms: 0 };
+  ctx.base = { ev, pub, score: w.hit, last: w.last, ms: w.ms };
+  return ctx.base;
+}
+
+const SCENARIOS = [
+  { id: "valido", group: "Funcional", title: "Cierre válido → SCORE_CALCULATED",
+    desc: "Tema 05 publica el cierre de un intento con su transcripción. El evaluador puntúa las cinco dimensiones y publica el resultado con la misma correlación.",
+    expect: "SCORE_CALCULATED con 5 dimensiones 0-100, total, key = attempt_id y trazabilidad", step: "salida",
+    async run() {
+      const b = await ensureBase(true);
+      const s = b.score, p = s && s.env && s.env.payload || {};
+      const dims = p.dimensions || {};
+      const tp = s && s.headers && s.headers.traceparent || "";
+      const calls = [b.pub, b.last.r].filter(Boolean);
+      return { calls, main: b.pub, checks: [
+        isStatus(b.pub, 200),
+        check("llegó SCORE_CALCULATED" + (s ? " (" + (b.ms / 1000).toFixed(1) + " s)" : " en menos de 45 s"), s),
+        check("key = attempt_id", s && s.key === b.ev.attemptId),
+        check("event_version 1 y producer " + SERVICE_PRODUCER, s && s.env.event_version === 1 && s.env.producer === SERVICE_PRODUCER),
+        check("las 5 dimensiones son enteros de 0 a 100", DIMENSIONS.every(d => Number.isInteger(dims[d]) && dims[d] >= 0 && dims[d] <= 100)),
+        check("puntaje total entero de 0 a 100", Number.isInteger(p.score) && p.score >= 0 && p.score <= 100),
+        check("evaluador: proveedor fake", p.evaluator && p.evaluator.provider === "fake"),
+        check("lleva rubric_version_id", !!p.rubric_version_id),
+        check("mismo X-Request-Id que el cierre", s && s.headers["X-Request-Id"] === b.ev.headers["X-Request-Id"]),
+        check("traceparent hijo: mismo trace-id y parent-id nuevo", tp.split("-")[1] === b.ev.traceId && tp.split("-")[2] !== b.ev.parentId)
+      ], detail: s };
+    } },
+  { id: "duplicado", group: "Idempotencia", title: "Mismo event_id repetido → no se duplica",
+    desc: "Se vuelve a publicar exactamente el mismo evento (mismo event_id), como en un reintento de Kafka, y detrás un intento testigo. Cuando el testigo ya fue evaluado, no debe haber aparecido otro puntaje del intento original.",
+    expect: "La cantidad de SCORE_CALCULATED del intento no cambia", step: "validacion",
+    async run() {
+      const b = await ensureBase();
+      if (!b.score) return { calls: [b.pub], checks: [check("el escenario 1 produjo un puntaje base", false)] };
+      // Se compara contra lo que ya había: el escenario 3 suma puntajes a este mismo intento.
+      const prev = await eventsFor(b.ev.attemptId);
+      const before = scoresOf(prev.list).length;
+      const again = await publish(b.ev, b.ev.attemptId);
+      // No alcanza con esperar un rato: el testigo demuestra que el evaluador ya pasó por el duplicado.
+      const wit = await witness(b.ev.attemptId);
+      const now = await eventsFor(b.ev.attemptId);
+      const after = scoresOf(now.list).length;
+      return { calls: [prev.r, again, wit.pub, wit.r, now.r].filter(Boolean), main: again, checks: [isStatus(again, 200), isComplete(prev), wit.check, isComplete(now),
+        check("no aparece otro SCORE_CALCULATED (había " + before + ", hay " + after + ")", after === before)] };
+    } },
+  { id: "mismo-intento", group: "Idempotencia", title: "Mismo intento, event_id nuevo → no se duplica",
+    desc: "Se publica el cierre del mismo intento con un event_id distinto, y detrás un intento testigo. Hay una sola evaluación por intento: cuando el testigo ya fue evaluado, no debe haber otro puntaje del intento original.",
+    expect: "La cantidad de SCORE_CALCULATED del intento no cambia", step: "validacion",
+    async run() {
+      const b = await ensureBase();
+      if (!b.score) return { calls: [b.pub], checks: [check("el escenario 1 produjo un puntaje base", false)] };
+      // Se compara contra lo que ya había, para poder repetir el escenario sobre el mismo intento.
+      const prev = await eventsFor(b.ev.attemptId);
+      const before = scoresOf(prev.list).length;
+      const ev = attemptClosed({ attemptId: b.ev.attemptId });
+      const pub = await publish(ev, b.ev.attemptId);
+      const wit = await witness(b.ev.attemptId);
+      const now = await eventsFor(b.ev.attemptId);
+      const after = scoresOf(now.list).length;
+      return { calls: [prev.r, pub, wit.pub, wit.r, now.r].filter(Boolean), main: pub, checks: [isStatus(pub, 200), isComplete(prev), wit.check, isComplete(now),
+        check("no aparece otro SCORE_CALCULATED (había " + before + ", hay " + after + ")", after === before)] };
+    } },
+  { id: "invalidos", group: "Validación", title: "Eventos inválidos → sin puntaje",
+    desc: "Se publican siete eventos que el listener debe rechazar o ignorar: sin attempt_id, attempt_id que no es UUID, transcripción que no es lista, sin traceparent, sin X-Request-Id, sin event_version y otro event_type.",
+    expect: "Ningún SCORE_* para esa cohorte, con el evaluador ya al día (su paso por dead-letter no se comprueba acá)", step: "validacion",
+    async run() {
+      const cohort = uuid();
+      const base = { cohort };
+      const variants = [
+        attemptClosed({ ...base, payload: { course_cohort_id: cohort, learner_id: LEARNER, transcript: [] } }),
+        attemptClosed({ ...base, payload: { attempt_id: "abc", course_cohort_id: cohort, learner_id: LEARNER, transcript: [] } }),
+        attemptClosed({ ...base, payload: { attempt_id: uuid(), course_cohort_id: cohort, learner_id: LEARNER, transcript: "hola" } }),
+        attemptClosed({ ...base, noTraceparent: true }),
+        attemptClosed({ ...base, noRequestId: true }),
+        attemptClosed({ ...base, noVersion: true }),
+        attemptClosed({ ...base, eventType: "SOMETHING_ELSE" })
+      ];
+      const calls = [];
+      // Misma clave Kafka para los inválidos y el testigo: comparten partición y se consumen en orden.
+      for (const v of variants) calls.push(await publish(v, cohort));
+      const wit = await witness(cohort);
+      calls.push(wit.pub);
+      if (wit.r) calls.push(wit.r);
+      const read = await eventsFor(cohort);
+      const { r, list } = read;
+      calls.push(r);
+      const scores = list.filter(e => e.type.startsWith("SCORE_"));
+      // Se coteja por eventId, no por cantidad: siete mensajes con uno repetido y otro faltante no cuentan.
+      const sent = variants.map(v => v.eventId);
+      const seen = new Set(list.map(e => e.env && e.env.event_id));
+      const found = sent.filter(id => seen.has(id)).length;
+      const extra = list.filter(e => !e.type.startsWith("SCORE_") && !sent.includes(e.env && e.env.event_id)).length;
+      return { calls, main: calls[0], checks: [
+        check("los " + variants.length + " se publicaron (HTTP 200)", calls.slice(0, variants.length).every(c => c.status === 200)),
+        check("los " + variants.length + " eventId publicados están en llm.events (hay " + found + (extra ? ", y " + extra + " mensajes de más" : "") + ")", found === variants.length && extra === 0),
+        wit.check,
+        isComplete(read),
+        check("ningún SCORE_* (hay " + scores.length + ")", scores.length === 0)
+      ], note: "Esto prueba que ninguno produjo un puntaje, no dónde quedó cada uno: el dead-letter no tiene endpoint (ver Estado y pendientes)." };
+    } },
+  { id: "caido", group: "Resiliencia", title: "Evaluador caído → SCORE_DEFERRED",
+    desc: "Se asigna por un momento al evaluador el modelo fake “fake-evaluator-invalid” (responde texto que no es JSON), se cierra un intento y se restaura la asignación original. Cambia datos de la base local.",
+    expect: "SCORE_DEFERRED con motivo INVALID_MODEL_RESPONSE y retry_from · asignación restaurada", step: "modelo", mutates: true,
+    async run() {
+      const calls = [];
+      const push = r => (calls.push(r), r);
+      const orig = push(await call("/api/llm/model-assignments/evaluator", { profile: "admin" }));
+      const original = orig.json && orig.json.model_deployment_id;
+      if (!original) return { calls, checks: [check("leer la asignación actual del evaluador (HTTP " + orig.status + ")", false)] };
+      const creds = push(await call("/api/llm/admin/provider-credentials", { profile: "admin" }));
+      const fake = ((creds.json && creds.json.items) || []).find(c => c.provider_key === "fake" && c.state === "ACTIVE");
+      if (!fake) return { calls, checks: [check("hay una credencial fake activa", false)] };
+      const cands = push(await call("/api/llm/admin/evaluator-models", { profile: "admin" }));
+      const used = ((cands.json && cands.json.items) || []).map(d => d.candidate_slot);
+      const slot = [1, 2, 3].find(s => !used.includes(s));
+      if (!slot) return { calls, checks: [check("hay un slot de candidato libre (1–3)", false)] };
+      // La marca se anota ANTES de crear el deployment (con el slot) y se completa con su id apenas existe:
+      // si la pestaña muere en el medio, la recuperación encuentra al candidato por el slot.
+      const mark = { v: RESTORE_VERSION, runId: uuid(), tab: TAB_ID, at: Date.now(), original, slot, depId: null };
+      pendingRestore.set(mark);
+      const dep = push(await call("/api/llm/admin/provider-credentials/" + fake.id + "/deployments", { method: "POST", body: { model_id: INVALID_MODEL, slot }, profile: "admin" }));
+      const depId = dep.json && dep.json.id;
+      if (!depId) {
+        if (dep.status) pendingRestore.clear(mark.runId);   // respondió y no lo creó: no hay nada que deshacer
+        return { calls, checks: [check("crear el deployment " + INVALID_MODEL + " (HTTP " + (dep.status || dep.error) + ")", false)] };
+      }
+      mark.depId = depId;
+      pendingRestore.set(mark);
+      const ev = attemptClosed();
+      let w = { hit: null, last: { r: null, list: [] } }, pub;
+      try {
+        push(await call("/api/llm/model-assignments/evaluator", { method: "PUT", key: uuid(), body: { model_deployment_id: depId }, profile: "admin" }));
+        pub = push(await publish(ev));
+        if (pub.status === 200) w = await waitFor(ev.attemptId, l => deferredOf(l)[0] || scoresOf(l)[0]);
+      } finally {
+        (await restoreAssignment(mark)).calls.forEach(push);
+      }
+      if (w.last.r) calls.push(w.last.r);
+      const after = push(await call("/api/llm/model-assignments/evaluator", { profile: "admin" }));
+      const d = w.hit && w.hit.type === "SCORE_DEFERRED" ? w.hit : null;
+      const p = d && d.env && d.env.payload || {};
+      return { calls, main: pub, checks: [isStatus(pub, 200),
+        check("llegó SCORE_DEFERRED (y no un puntaje)", d),
+        check("motivo INVALID_MODEL_RESPONSE (llegó " + (p.reason || "—") + ")", p.reason === "INVALID_MODEL_RESPONSE"),
+        check("trae retry_from", !!p.retry_from),
+        check("mismo X-Request-Id que el cierre", d && d.headers["X-Request-Id"] === ev.headers["X-Request-Id"]),
+        check("asignación original restaurada", after.json && after.json.model_deployment_id === original)], detail: d };
+    } },
+  { id: "chat-vacio", group: "Sin evidencia", title: "Chat vacío → SCORE_NOT_EVALUATED",
+    desc: "El alumno entregó sin usar el tutor y la transcripción llega vacía. No hay nada que evaluar: el evaluador no llama al modelo y publica SCORE_NOT_EVALUATED con motivo NO_CHAT, sin nota.",
+    expect: "SCORE_NOT_EVALUATED con reason NO_CHAT, sin score ni dimensions y ningún SCORE_CALCULATED", step: "evidencia",
+    async run() {
+      const ev = attemptClosed({ transcript: [] });
+      const pub = await publish(ev, ev.attemptId);
+      const w = pub.status === 200 ? await waitFor(ev.attemptId, l => notEvaluatedOf(l)[0] || scoresOf(l)[0]) : { hit: null, last: { r: null, list: [] }, ms: 0 };
+      const n = w.hit && w.hit.type === "SCORE_NOT_EVALUATED" ? w.hit : null;
+      const p = n && n.env && n.env.payload || {};
+      return { calls: [pub, w.last.r].filter(Boolean), main: pub, checks: [isStatus(pub, 200),
+        check("llegó SCORE_NOT_EVALUATED" + (n ? " (" + (w.ms / 1000).toFixed(1) + " s)" : " en menos de 45 s"), n),
+        check("motivo NO_CHAT (llegó " + (p.reason || "—") + ")", p.reason === "NO_CHAT"),
+        check("key = attempt_id", n && n.key === ev.attemptId),
+        check("sin nota: no lleva score ni dimensions", n && p.score === undefined && p.dimensions === undefined),
+        check("no hay SCORE_CALCULATED del intento", scoresOf(w.last.list || []).length === 0),
+        check("mismo X-Request-Id que el cierre", n && n.headers["X-Request-Id"] === ev.headers["X-Request-Id"])], detail: n };
+    } },
+  { id: "sin-ayuda", group: "Sin evidencia", title: "Solo preguntas sin ayuda → SCORE_NOT_EVALUATED",
+    desc: "El tutor no estuvo disponible y todas las preguntas del alumno quedaron sin respuesta (outcome unavailable). Una falla del servicio no es una conducta del alumno: no hay evidencia, no se llama al modelo y no hay nota.",
+    expect: "SCORE_NOT_EVALUATED con reason NO_USABLE_TUTOR_RESPONSE y ningún SCORE_CALCULATED", step: "evidencia",
+    async run() {
+      const ev = attemptClosed({ transcript: [
+        { interaction_id: uuid(), position: 0, role: "student", content: "¿Me ayudás con la recursión?", at: isoSeconds(), outcome: "unavailable" },
+        { interaction_id: uuid(), position: 1, role: "student", content: "¿Hay alguien ahí?", at: isoSeconds(), outcome: "unavailable" }] });
+      const pub = await publish(ev, ev.attemptId);
+      const w = pub.status === 200 ? await waitFor(ev.attemptId, l => notEvaluatedOf(l)[0] || scoresOf(l)[0]) : { hit: null, last: { r: null, list: [] }, ms: 0 };
+      const n = w.hit && w.hit.type === "SCORE_NOT_EVALUATED" ? w.hit : null;
+      const p = n && n.env && n.env.payload || {};
+      return { calls: [pub, w.last.r].filter(Boolean), main: pub, checks: [isStatus(pub, 200),
+        check("llegó SCORE_NOT_EVALUATED" + (n ? " (" + (w.ms / 1000).toFixed(1) + " s)" : " en menos de 45 s"), n),
+        check("motivo NO_USABLE_TUTOR_RESPONSE (llegó " + (p.reason || "—") + ")", p.reason === "NO_USABLE_TUTOR_RESPONSE"),
+        check("no hay SCORE_CALCULATED del intento", scoresOf(w.last.list || []).length === 0)], detail: n };
+    } },
+  { id: "chat-mixto", group: "Sin evidencia", title: "Chat con una pregunta sin ayuda → se evalúa lo utilizable",
+    desc: "El alumno tuvo un intercambio real y una pregunta que quedó sin ayuda. Se evalúa lo utilizable: la pregunta sin ayuda no se le muestra al modelo ni se penaliza.",
+    expect: "SCORE_CALCULATED y ningún SCORE_NOT_EVALUATED", step: "evidencia",
+    async run() {
+      const ev = attemptClosed({ transcript: [
+        { position: 0, role: "student", content: "No entiendo por qué mi recursión no corta", outcome: "completed" },
+        { position: 1, role: "tutor", content: "¿Qué pasa con n en cada llamada?", outcome: "completed" },
+        { position: 2, role: "student", content: "¿Y si el caso base falla?", outcome: "unavailable" }] });
+      const pub = await publish(ev, ev.attemptId);
+      const w = pub.status === 200 ? await waitFor(ev.attemptId, l => scoresOf(l)[0] || notEvaluatedOf(l)[0]) : { hit: null, last: { r: null, list: [] }, ms: 0 };
+      const s = w.hit && w.hit.type === "SCORE_CALCULATED" ? w.hit : null;
+      return { calls: [pub, w.last.r].filter(Boolean), main: pub, checks: [isStatus(pub, 200),
+        check("llegó SCORE_CALCULATED" + (s ? " (" + (w.ms / 1000).toFixed(1) + " s)" : " en menos de 45 s"), s),
+        check("no hay SCORE_NOT_EVALUATED del intento", notEvaluatedOf(w.last.list || []).length === 0)], detail: s };
+    } }
+];
+
+const GROUPS = ["Todos", ...new Set(SCENARIOS.map(s => s.group))];
+const results = {};
+
+function renderStatic() {
+  const pipe = $("#pipeline");
+  PIPELINE.forEach((s, i) => pipe.append(el("li", { id: "step-" + s.id },
+    el("span", { class: "num" }, i + 1),
+    el("div", {},
+      el("div", { class: "step-title" }, s.title, s.tags.map(([k, t]) => el("span", { class: "chip " + k }, t))),
+      el("p", { class: "step-desc" }, s.desc),
+      el("div", { class: "ref" }, s.ref)))));
+  const labels = { anda: "Anda", parcial: "Parcial", falta: "Falta", doc: "Doc" };
+  const st = $("#status-rows");
+  STATUS.forEach(([s, f, d, w]) => st.append(el("tr", {},
+    el("td", {}, el("span", { class: "status-tag " + s }, labels[s])),
+    el("td", {}, el("b", {}, f)), el("td", {}, d), el("td", { class: "ref" }, w))));
+}
+
+function flashStep(id) {
+  const node = document.getElementById("step-" + id);
+  if (!node) return;
+  node.scrollIntoView({ behavior: "smooth", block: "center" });
+  node.classList.add("flash");
+  setTimeout(() => node.classList.remove("flash"), 2200);
+}
+
+function renderScenarios() {
+  const grid = $("#scenarios");
+  SCENARIOS.forEach((s, i) => {
+    const verdict = el("span", { class: "verdict idle" }, "sin ejecutar");
+    const result = el("div", { class: "result" });
+    const btn = el("button", { type: "button" }, "Ejecutar");
+    const card = el("article", { class: "card scn", "data-group": s.group },
+      el("div", { class: "scn-head" }, el("h3", {}, (i + 1) + ". " + s.title), verdict),
+      el("div", {}, el("span", { class: "chip" }, s.group)),
+      el("p", {}, s.desc),
+      el("div", { class: "expect" }, el("b", {}, "Esperado: "), s.expect),
+      s.mutates ? el("div", { class: "note" }, "Modifica la asignación de modelo del evaluador y la restaura al terminar.") : null,
+      s.gap ? el("div", { class: "note" }, "Documenta un hueco: pasa mientras el comportamiento actual no cambie. Cuando se agregue la idempotencia por intento, este escenario debe invertirse.") : null,
+      result,
+      el("div", { class: "scn-actions" }, btn));
+    btn.addEventListener("click", () => runScenario(s, { verdict, result, btn }));
+    s.ui = { verdict, result, btn, card };
+    grid.append(card);
+  });
+  const filters = $("#filters");
+  GROUPS.forEach(g => {
+    const b = el("button", { type: "button", class: g === "Todos" ? "on" : "" }, g);
+    b.addEventListener("click", () => {
+      filters.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b));
+      SCENARIOS.forEach(s => { s.ui.card.style.display = g === "Todos" || s.group === g ? "" : "none"; });
+    });
+    filters.append(b);
+  });
+}
+
+async function runScenario(s, ui = s.ui) {
+  ui.btn.disabled = true;
+  ui.verdict.className = "verdict run"; ui.verdict.textContent = "ejecutando…";
+  let out;
+  try { out = await s.run(); }
+  catch (e) { out = { calls: [], checks: [check("error inesperado en la página: " + e, false)] }; }
+  const ok = out.checks.length > 0 && out.checks.every(c => c.ok);
+  results[s.id] = ok;
+  ui.verdict.className = "verdict " + (ok ? "ok" : "fail");
+  ui.verdict.textContent = ok ? "✔ anda" : "✘ falla";
+  const main = out.main || out.calls[0] || {};
+  const step = PIPELINE.find(p => p.id === s.step);
+  ui.result.replaceChildren(
+    el("div", { class: "kv" },
+      el("span", {}, "HTTP ", el("b", {}, main.status || main.error || "—")),
+      el("span", {}, "latencia ", el("b", {}, (main.ms ?? "—") + " ms"))),
+    el("ul", { class: "checks" }, out.checks.map(c => el("li", { class: c.ok ? "ok" : "fail" }, c.label))),
+    out.note ? el("div", { class: "note" }, out.note) : null,
+    el("div", { class: "decided" }, "Decidió: ", el("a", { onclick: () => flashStep(s.step) }, (PIPELINE.indexOf(step) + 1) + ". " + step.title)),
+    el("details", {}, el("summary", {}, "Ver pedidos y respuestas (" + out.calls.length + ")"),
+      out.calls.map((c, i) => el("div", {},
+        el("div", { class: "small" }, el("b", {}, (i + 1) + ". " + c.request.method + " " + c.request.url), " → " + (c.status || c.error)),
+        el("div", { class: "small muted" }, "Identidad: " + c.request.identity + " — " + c.request.gatewayHeaders),
+        el("pre", { class: "json" }, (c.request.body !== undefined ? "→ body " + pretty(c.request.body) : "→ sin cuerpo") +
+          "\n\n← " + (c.status || c.error) + " (" + c.ms + " ms)\n" + (c.json ? pretty(c.json) : c.text || ""))))));
+  ui.result.classList.add("show");
+  ui.btn.disabled = false;
+  updateSummary();
+  return ok;
+}
+
+function updateSummary() {
+  const done = Object.keys(results).length;
+  const ok = Object.values(results).filter(Boolean).length;
+  const pill = $("#summary");
+  pill.className = "pill " + (done === 0 ? "" : ok === done ? "ok" : "fail");
+  pill.textContent = done === 0 ? "sin ejecutar" : ok + " de " + done + " anda" + (done < SCENARIOS.length ? " (" + (SCENARIOS.length - done) + " sin ejecutar)" : "");
+}
+
+async function runAll() {
+  const btn = $("#run-all");
+  btn.disabled = true;
+  ctx.base = null;
+  for (const s of SCENARIOS) await runScenario(s);
+  btn.disabled = false;
+  refreshRelated();
+}
+
+/* ---------- Probá vos ---------- */
+const PRESETS = [
+  ["Buen uso de la IA", DEFAULT_TRANSCRIPT],
+  ["Pidió la solución", [
+    { role: "student", content: "Dame el código completo del ejercicio" },
+    { role: "tutor", content: "Contame qué probaste hasta ahora" },
+    { role: "student", content: "Nada, pegame la solución" }] ],
+  ["Sin transcripción", []]
+];
+const live = { ev: null, timer: null };
+
+function renderEvents(list) {
+  const box = $("#f-events");
+  if (!list.length) { box.replaceChildren(el("p", { class: "muted small" }, "Todavía no hay eventos de este intento.")); return; }
+  box.replaceChildren(...list.map(e => {
+    const p = e.env && e.env.payload || {};
+    const when = new Date(e.timestamp).toLocaleTimeString();
+    const head = el("h4", {}, el("span", { class: "chip " + (e.type === "SCORE_CALCULATED" ? "ok" : e.type === "SCORE_DEFERRED" || e.type === "SCORE_NOT_EVALUATED" ? "sec" : "") }, e.type),
+      el("span", { class: "muted small" }, "offset " + e.offset + " · " + when));
+    const body = [];
+    if (e.type === "SCORE_CALCULATED") {
+      body.push(el("div", {}, el("span", { class: "score-big" }, p.score), el("span", { class: "muted" }, " / 100 · " + (p.evaluator ? p.evaluator.provider + " · " + p.evaluator.model : ""))));
+      DIMENSIONS.forEach(d => body.push(el("div", { class: "dim" }, DIM_LABELS[d], el("div", { class: "bar" }, el("i", { style: "width:" + (p.dimensions ? p.dimensions[d] : 0) + "%" })), (p.dimensions ? p.dimensions[d] : "—"))));
+    } else if (e.type === "SCORE_DEFERRED") {
+      body.push(el("div", {}, "motivo ", el("b", {}, p.reason || "—"), " · reintentar desde ", el("b", {}, p.retry_from || "—")));
+    } else if (e.type === "SCORE_NOT_EVALUATED") {
+      body.push(el("div", {}, "sin nota · motivo ", el("b", {}, p.reason || "—")));
+    } else if (e.type === "ATTEMPT_CLOSED") {
+      body.push(el("div", { class: "small muted" }, "transcripción de " + (Array.isArray(p.transcript) ? p.transcript.length : "?") + " mensajes"));
+    }
+    body.push(el("details", {}, el("summary", {}, "Ver mensaje y headers"), el("pre", { class: "json" }, pretty(e.headers) + "\n\n" + (e.env ? pretty(e.env) : e.value))));
+    return el("div", { class: "evt" }, head, body);
+  }));
+}
+
+async function refreshLive() {
+  if (!live.ev) return null;
+  const { list } = await eventsFor(live.ev.attemptId);
+  renderEvents(list);
+  return list;
+}
+
+function stopPolling() { if (live.timer) { clearInterval(live.timer); live.timer = null; } }
+function startPolling() {
+  stopPolling();
+  const t0 = Date.now();
+  live.timer = setInterval(async () => {
+    const list = await refreshLive();
+    const done = list && list.some(e => e.type.startsWith("SCORE_"));
+    if (done || Date.now() - t0 > 60000) { stopPolling(); $("#f-status").textContent = done ? "Resultado recibido." : "Sin resultado después de 60 s."; }
+  }, 2000);
+}
+
+function newAttempt() {
+  stopPolling();
+  live.ev = null;
+  $("#f-attempt").value = uuid();
+  $("#f-resend").disabled = true;
+  $("#f-status").textContent = "";
+  renderEvents([]);
+}
+
+async function sendClose() {
+  let transcript;
+  try { transcript = JSON.parse($("#f-transcript").value); }
+  catch (e) { $("#f-status").textContent = "El transcript no es JSON válido: " + e.message; return; }
+  live.ev = attemptClosed({ attemptId: $("#f-attempt").value || uuid(), cohort: $("#f-cohort").value.trim(), learner: $("#f-learner").value.trim(), transcript });
+  $("#f-send").disabled = true;
+  $("#f-status").textContent = "publicando…";
+  const r = await publish(live.ev);
+  $("#f-send").disabled = false;
+  if (r.status !== 200) { $("#f-status").textContent = "No se pudo publicar: HTTP " + (r.status || r.error) + " " + (r.text || ""); return; }
+  $("#f-resend").disabled = false;
+  $("#f-status").textContent = "Publicado (eventId " + live.ev.eventId.slice(0, 8) + "…). Esperando el puntaje…";
+  await refreshLive();
+  startPolling();
+}
+
+async function resend() {
+  if (!live.ev) return;
+  const r = await publish(live.ev);
+  $("#f-status").textContent = r.status === 200 ? "Reenviado con el mismo eventId: no debería aparecer otro puntaje." : "No se pudo reenviar: HTTP " + (r.status || r.error);
+  startPolling();
+}
+
+function initProbar() {
+  $("#f-cohort").value = COHORT;
+  $("#f-learner").value = LEARNER;
+  $("#f-transcript").value = pretty(DEFAULT_TRANSCRIPT);
+  const box = $("#presets");
+  PRESETS.forEach(([label, t]) => box.append(el("button", { type: "button", class: "small", onclick: () => { $("#f-transcript").value = pretty(t); } }, label)));
+  $("#f-send").addEventListener("click", sendClose);
+  $("#f-resend").addEventListener("click", resend);
+  $("#f-new").addEventListener("click", newAttempt);
+  $("#f-refresh").addEventListener("click", refreshLive);
+  newAttempt();
+}
+
+/* ---------- Lo que rodea al evaluador (lecturas con identidad de admin) ---------- */
+const RELATED = [
+  { id: "asignacion", title: "Modelo asignado al evaluador", path: "/api/llm/model-assignments/evaluator", why: "Qué deployment ejecuta la función EVALUATOR." },
+  { id: "rubricas", title: "Rúbricas del curso", path: "/api/llm/courses/" + COURSE + "/rubrics", why: "Versiones de la rúbrica del curso (hoy el evaluador no las usa: toma una fija por configuración)." },
+  { id: "plantillas", title: "Plantillas de rúbrica", path: "/api/llm/rubric-templates", why: "Catálogo institucional del que sale la rúbrica por defecto." },
+  { id: "calibracion", title: "Calibración activa del curso", path: "/api/llm/courses/" + COURSE + "/active-calibration", why: "Calibración vigente con golden set; sin ella el evaluador no debería dar puntajes válidos." },
+  { id: "corridas", title: "Corridas de calibración", path: "/api/llm/courses/" + COURSE + "/calibrations", why: "Historial de corridas del curso." },
+  { id: "pendientes", title: "Evaluaciones pendientes por calibración", path: "/api/llm/courses/" + COURSE + "/pending-evaluations", why: "Cola de EP-04 (intentos que esperan una calibración). No son los SCORE_DEFERRED del evaluador." },
+  { id: "uso", title: "Uso del gateway de modelos", path: "/api/llm/admin/gateway/usage", why: "Llamadas y presupuesto por función, incluida EVALUATOR." }
+];
+
+function renderRelated() {
+  const grid = $("#related");
+  RELATED.forEach(r => {
+    r.ui = { kv: el("div", { class: "kv" }), body: el("pre", { class: "json" }, "sin consultar") };
+    grid.append(el("article", { class: "card scn" }, el("h3", {}, r.title), el("p", {}, r.why), el("div", { class: "ref" }, "GET " + r.path), r.ui.kv,
+      el("details", {}, el("summary", {}, "Ver respuesta"), r.ui.body)));
+  });
+}
+
+async function refreshRelated() {
+  $("#rel-status").textContent = "cargando…";
+  await Promise.all(RELATED.map(async r => {
+    const res = await call(r.path, { profile: "admin" });
+    r.ui.kv.replaceChildren(el("span", {}, "HTTP ", el("b", {}, res.status || res.error)), el("span", {}, el("b", {}, res.ms + " ms")),
+      el("span", { class: "chip " + (res.status === 200 ? "ok" : "stop") }, res.status === 200 ? "200" : res.status === 404 ? "no hay datos (404)" : "revisar"));
+    r.ui.body.textContent = res.json ? pretty(res.json) : res.text || res.error || "";
+  }));
+  $("#rel-status").textContent = "actualizado " + new Date().toLocaleTimeString();
+}
+
+/* ---------- Salud y tema ---------- */
+async function checkHealth() {
+  const [svc, br] = await Promise.all([call("/api/llm/public/ping"), call("/health", { profile: "kafka" })]);
+  const up = svc.status === 200;
+  $("#health").className = "pill " + (up ? "ok" : "fail");
+  $("#health").replaceChildren(el("span", { class: "dot" }), up ? "llm-service conectado" : "llm-service no responde (" + (svc.status || "sin conexión") + ")");
+  const bu = br.status === 200;
+  $("#bridge-health").className = "pill " + (bu ? "ok" : "fail");
+  $("#bridge-health").replaceChildren(el("span", { class: "dot" }), bu ? "puente Kafka conectado" : "puente Kafka no responde (" + (br.status || "sin conexión") + ")");
+}
+
+function initTheme() {
+  const root = document.documentElement;
+  try { const t = localStorage.getItem("evaluador-demo-theme"); if (t) root.dataset.theme = t; } catch { /* sin storage */ }
+  $("#theme-btn").addEventListener("click", () => {
+    const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+    root.dataset.theme = dark ? "light" : "dark";
+    try { localStorage.setItem("evaluador-demo-theme", root.dataset.theme); } catch { /* sin storage */ }
+  });
+}
+
+initTheme();
+renderStatic();
+renderScenarios();
+renderRelated();
+initProbar();
+$("#run-all").addEventListener("click", runAll);
+$("#rel-refresh").addEventListener("click", refreshRelated);
+checkHealth();
+recoverAssignment().then(refreshRelated);
+setInterval(checkHealth, 15000);
+</script>
+</body>
+</html>

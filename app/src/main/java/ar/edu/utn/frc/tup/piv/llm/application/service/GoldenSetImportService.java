@@ -1,12 +1,16 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.GoldenSetImportRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.model.GoldenSetImportRequest;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditRecordPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.GoldenSetImportPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.ImportBatch;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -18,12 +22,12 @@ public class GoldenSetImportService {
   /** Puntaje máximo aceptado para una dimensión de referencia. */
   private static final int MAX_REFERENCE_SCORE = 100;
   /** Repositorio de lotes de importación de golden set. */
-  private final GoldenSetImportRepository imports;
+  private final GoldenSetImportPort imports;
   /** Mapper Jackson usado para parsear las filas al validar el lote. */
   private final ObjectMapper mapper;
   /** Registro de auditoría de commits de importación; puede ser {@code null} en
    * tests. */
-  private final AuditRepository audit;
+  private final AuditRecordPort audit;
 
   /** @param course curso propietario
    * @param version versión de golden set
@@ -44,7 +48,7 @@ public class GoldenSetImportService {
    * @param auditParam registro de auditoría de commits de importación */
   @Autowired
   public GoldenSetImportService(
-      GoldenSetImportRepository importsParam, ObjectMapper mapperParam, AuditRepository auditParam) {
+      GoldenSetImportPort importsParam, ObjectMapper mapperParam, AuditRecordPort auditParam) {
     this.imports = importsParam;
     this.mapper = mapperParam;
     this.audit = auditParam;
@@ -53,7 +57,7 @@ public class GoldenSetImportService {
   /** Constructor de conveniencia sin auditoría (para tests).
    * @param importsParam repositorio de lotes de importación
    * @param mapperParam mapper Jackson para parsear filas */
-  public GoldenSetImportService(GoldenSetImportRepository importsParam, ObjectMapper mapperParam) {
+  public GoldenSetImportService(GoldenSetImportPort importsParam, ObjectMapper mapperParam) {
     this(importsParam, mapperParam, null);
   }
 
@@ -69,32 +73,43 @@ public class GoldenSetImportService {
     UUID key = request.key();
     UUID actor = request.actor();
     if (!"JSON".equals(format) && !"CSV".equals(format)) {
-      throw new IllegalArgumentException("Formato de importación inválido");
+      throw CatalogCodes.unprocessable(
+          "Formato de importación inválido",
+          "format",
+          CatalogCodes.VALIDATION_INVALID_VALUE,
+          Map.of("allowed", List.of("JSON", "CSV")));
     }
     if (rows == null || rows.isEmpty()) {
-      throw new IllegalArgumentException("El lote debe tener filas");
+      throw CatalogCodes.unprocessable(
+          "El lote debe tener filas", "rows", CatalogCodes.VALIDATION_REQUIRED, Map.of());
     }
     return imports
         .create(
-            new GoldenSetImportRepository.CreateRequest(
+            new GoldenSetImportRequest(
                 course,
                 version,
                 format,
                 key,
                 actor,
                 rows.stream().map(RealCaseAnonymizer::anonymize).toList()))
-        .orElseThrow(() -> new IllegalStateException("El Golden Set no es un borrador del curso"));
+        .orElseThrow(
+            () ->
+                CatalogCodes.resourceConflict(
+                    CatalogCodes.LLM_RESOURCE_NOT_DRAFT,
+                    "El Golden Set no es un borrador del curso",
+                    "goldenSet"));
   }
 
   /** @param course id del curso/cohorte
    * @param batch id del lote de importación
    * @param row número de fila a reemplazar
    * @param payload nuevo contenido de la fila (se anonimiza antes de guardar)
-   * @throws IllegalStateException si la fila no puede modificarse (lote */
+   * @throws CodedException si la fila no puede modificarse (lote */
   @Transactional
   public void replaceRow(UUID course, UUID batch, int row, JsonNode payload) {
     if (!imports.replaceRow(course, batch, row, RealCaseAnonymizer.anonymize(payload))) {
-      throw new IllegalStateException("La fila no puede modificarse");
+      throw new CodedException(
+          CatalogCodes.LLM_IMPORT_ROW_NOT_EDITABLE, "La fila no puede modificarse");
     }
   }
 
@@ -103,11 +118,12 @@ public class GoldenSetImportService {
    * @param course id del curso/cohorte
    * @param batch id del lote a validar
    * @return el lote con su estado de validación resultante
-   * @throws IllegalStateException si el lote no puede validarse */
+   * @throws CodedException si el lote no puede validarse */
   @Transactional
   public ImportBatch validate(UUID course, UUID batch) {
     if (!imports.beginValidation(course, batch)) {
-      throw new IllegalStateException("El lote no puede validarse");
+      throw new CodedException(
+          CatalogCodes.LLM_IMPORT_BATCH_NOT_VALIDATABLE, "El lote no puede validarse");
     }
     boolean all = true;
     for (var row : imports.rows(course, batch)) {
@@ -129,7 +145,7 @@ public class GoldenSetImportService {
    * @param course id del curso/cohorte
    * @param batch id del lote a confirmar
    * @param actor docente que confirma el lote
-   * @throws IllegalStateException si no está READY con filas válidas */
+   * @throws CodedException si no está READY con filas válidas */
   @Transactional
   public void commit(UUID course, UUID batch, CallerIdentity actor) {
     UUID version =
@@ -137,7 +153,8 @@ public class GoldenSetImportService {
             .claimReady(course, batch)
             .orElseThrow(
                 () ->
-                    new IllegalStateException(
+                    new CodedException(
+                        CatalogCodes.LLM_IMPORT_BATCH_NOT_READY,
                         "El lote debe estar READY y todas sus filas deben ser válidas"));
     imports.insertCases(batch, version);
     imports.complete(batch);
@@ -154,7 +171,7 @@ public class GoldenSetImportService {
   /** Punto de entrada compatible para llamados internos sin actor.
    * @param course id del curso/cohorte
    * @param batch id del lote a confirmar
-   * @throws IllegalStateException si no está READY con filas válidas */
+   * @throws CodedException si no está READY con filas válidas */
   @Transactional
   public void commit(UUID course, UUID batch) {
     commit(course, batch, null);

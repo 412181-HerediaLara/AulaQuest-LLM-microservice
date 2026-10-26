@@ -1,6 +1,12 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationConflictException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.HistoricalCalibrationPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunExecutionPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunQueuePort;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -17,7 +23,14 @@ import org.springframework.stereotype.Repository;
 /** Durable PAR-14 executions; provider traffic intentionally stays outside this
  * adapter. */
 @Repository
-public class CalibrationRunRepository {
+public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunHistoryPort,
+    ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunFailurePort,
+    ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunTargetsPort,
+    ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunDeploymentPort,
+    CalibrationRunQueuePort, CalibrationRunExecutionPort,
+    ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunProgressPort {
+  /** Expected affected row count for a single-run update. */
+  private static final int EXPECTED_SINGLE_ROW_UPDATE = 1;
   /** Escala decimal usada para el error promedio por dimensión. */
   private static final int DIMENSION_ERROR_SCALE = 4;
   /** Prefijo repetido de los `insert into` de este repositorio. */
@@ -44,6 +57,36 @@ public class CalibrationRunRepository {
     this.jdbc = jdbcParam;
     this.json = jsonParam;
   }
+
+  /** Links the compiled effective profile to one immutable calibration run.
+   * @param runId calibration run
+   * @param profileSnapshotId compiled profile snapshot
+   */
+  public void bindEffectiveProfile(UUID runId, UUID profileSnapshotId) {
+    int updated = jdbc.update("update llm.calibration_runs set profile_snapshot_id=? where id=?",
+        profileSnapshotId, runId);
+    if (updated != EXPECTED_SINGLE_ROW_UPDATE) {
+      throw new IllegalStateException("CALIBRATION_RUN_PROFILE_LINK_FAILED");
+    }
+  }
+
+  /** Loads the compiled profile captured for one run.
+   * @param runId calibration run
+   * @return immutable hash and canonical profile, if linked
+   */
+  public Optional<EffectiveProfileSnapshot> effectiveProfile(UUID runId) {
+    return jdbc.query("select s.profile_hash,s.profile_content::text as profile_content "
+        + "from llm.calibration_runs r join llm.evaluation_profile_snapshots s "
+        + "on s.id=r.profile_snapshot_id where r.id=?",
+        (rs, row) -> new EffectiveProfileSnapshot(rs.getString("profile_hash"),
+            rs.getString("profile_content")), runId).stream().findFirst();
+  }
+
+  /** Compiled profile attached to a run.
+   * @param profileHash canonical profile digest
+   * @param canonicalContent serialized immutable profile
+   */
+  public record EffectiveProfileSnapshot(String profileHash, String canonicalContent) { }
 
   /** Qué calibrar: rúbrica, golden set y modelo candidato.
    * @param rubric versión de rúbrica a calibrar
@@ -79,7 +122,7 @@ public class CalibrationRunRepository {
                 + "reason,created_by_user_id,idempotency_key,stage) select ?,?,?,?,?,"
                 + " 'MANUAL',?,?,'COURSE' where exists(select 1 from llm.rubric_version_v2 v join"
                 + " llm.rubric_families f on f.id=v.family_id where v.id=? and v.state='PUBLISHED'"
-                + " and f.scope='COURSE' and f.course_id=?) and exists(select 1 from"
+                + " and f.scope='COURSE' and f.deleted_at is null and f.course_id=?) and exists(select 1 from"
                 + " llm.golden_set_versions v join llm.golden_set_families f on f.id=v.family_id"
                 + " where v.id=? and v.state='PUBLISHED' and f.scope='COURSE' and f.course_id=?)",
             id,
@@ -94,17 +137,72 @@ public class CalibrationRunRepository {
             target.golden(),
             course);
     if (n == 0) {
-      throw new IllegalStateException("Las versiones publicadas no pertenecen al curso");
+      throw new CalibrationConflictException(
+          "CALIBRATION_VERSIONS_NOT_PUBLISHED", "Las versiones publicadas no pertenecen al curso");
     }
     return byId(id).orElseThrow();
   }
 
-  /** @param course curso propietario del grupo.
-   * @param target rúbrica, golden set y modelo candidato a calibrar.
-   * @param key clave de idempotencia del grupo.
-   * @param actor usuario que encola el grupo.
-   * @param seeds semillas de cada corrida del grupo.
-   * @return las corridas del grupo, en orden. */
+  /** @param course course owning the draft
+   * @param draftId validated draft identifier
+   * @param target rubric, golden set, and model
+   * @param key idempotency key
+   * @param actor enqueuing user
+   * @return created or existing draft run */
+  public Run createDraftRun(UUID course, UUID draftId, CalibrationTarget target, UUID key, UUID actor) {
+    Optional<Run> existing = jdbc.query(base() + " where r.course_id=? and r.calibration_draft_id=?",
+        (rs, row) -> row(rs), course, draftId).stream().findFirst();
+    if (existing.isPresent()) {
+      return existing.get();
+    }
+    UUID id = UUID.randomUUID();
+    int inserted = jdbc.update(INSERT_INTO
+        + " llm.calibration_runs(id,course_id,rubric_version_id,golden_set_version_id,model_deployment_id,"
+        + "reason,created_by_user_id,idempotency_key,stage,calibration_draft_id) select ?,?,?,?,?,"
+        + "'MANUAL',?,?,'COURSE',? where exists(select 1 from llm.rubric_version_v2 v join"
+        + " llm.rubric_families f on f.id=v.family_id where v.id=? and v.state='PUBLISHED'"
+        + " and f.scope='COURSE' and f.deleted_at is null and f.course_id=?) and exists(select 1 from llm.golden_set_versions v"
+        + " join llm.golden_set_families f on f.id=v.family_id where v.id=? and v.state='PUBLISHED'"
+        + " and f.scope='COURSE' and f.course_id=?)", id, course, target.rubric(), target.golden(),
+        target.deployment(), actor, key, draftId, target.rubric(), course, target.golden(), course);
+    if (inserted == 0) {
+      throw CatalogCodes.calibrationConflict(
+          CatalogCodes.CALIBRATION_RESOURCE_NOT_ELIGIBLE,
+          Map.of("courseId", course, "draftId", draftId));
+    }
+    return byId(id).orElseThrow();
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Optional<ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunTargets> findTargets(
+      UUID courseId, UUID runId) {
+    return find(courseId, runId).map(run ->
+        new ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunTargets(
+            run.rubricVersionId(), run.goldenSetVersionId()));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Optional<UUID> deployment(UUID courseId, UUID runId) {
+    return find(courseId, runId).map(run -> run.targets().modelDeploymentId());
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public boolean hasPassedBaseCalibration(UUID deploymentId) {
+    return Boolean.TRUE.equals(jdbc.queryForObject(
+        "select exists(select 1 from llm.calibration_runs where stage='PLATFORM' and course_id is null"
+            + " and model_deployment_id=? and state='PASSED')",
+        Boolean.class, deploymentId));
+  }
+
+  /** @param course course owning the group
+   * @param target rubric, golden set, and model
+   * @param key idempotency key
+   * @param actor enqueuing user
+   * @param seeds seed for each run
+   * @return group runs in order */
   public List<Run> createStability(
       UUID course, CalibrationTarget target, UUID key, UUID actor, List<Long> seeds) {
     var existing =
@@ -132,7 +230,7 @@ public class CalibrationRunRepository {
                     + " select ?,?,?,?,?, 'MANUAL',?,?,'COURSE',?,?,? where exists(select 1 from"
                     + " llm.rubric_version_v2 v join llm.rubric_families f on f.id=v.family_id"
                     + " where v.id=? and v.state='PUBLISHED' and f.scope='COURSE' and"
-                    + " f.course_id=?) and exists(select 1 from llm.golden_set_versions v join"
+                    + " f.deleted_at is null and f.course_id=?) and exists(select 1 from llm.golden_set_versions v join"
                     + " llm.golden_set_families f on f.id=v.family_id where v.id=? and"
                     + " v.state='PUBLISHED' and f.scope='COURSE' and f.course_id=?)",
                 id,
@@ -150,7 +248,8 @@ public class CalibrationRunRepository {
                 target.golden(),
                 course);
         if (n == 0) {
-          throw new IllegalStateException("Las versiones publicadas no pertenecen al curso");
+          throw new CalibrationConflictException(
+          "CALIBRATION_VERSIONS_NOT_PUBLISHED", "Las versiones publicadas no pertenecen al curso");
         }
       }
     }
@@ -172,7 +271,7 @@ public class CalibrationRunRepository {
    * @param key clave de idempotencia, o {@code null}.
    * @param actor usuario que encola la corrida.
    * @return la corrida creada o la ya existente con esa clave.
-   * @throws IllegalStateException si no son institucionales publicados */
+   * @throws CodedException si no son institucionales publicados (409) */
   public Run createPlatform(CalibrationTarget target, UUID key, UUID actor) {
     if (key != null) {
       var existing =
@@ -208,7 +307,8 @@ public class CalibrationRunRepository {
             target.rubric(),
             target.golden());
     if (n == 0) {
-      throw new IllegalStateException(
+      throw new CodedException(
+          CatalogCodes.LLM_INSTITUTIONAL_RESOURCES_NOT_PUBLISHED,
           "El perfil institucional requiere versiones PLATFORM publicadas");
     }
     return byId(id).orElseThrow();
@@ -227,10 +327,17 @@ public class CalibrationRunRepository {
                 + " r.id,r.course_id,r.stage::text,r.state::text,r.progress,r.rubric_version_id,"
                 + "r.golden_set_version_id,r.model_deployment_id,"
                 + "r.mae_final,r.max_individual_error,r.reason,r.created_at,r.finished_at,"
-                + "r.failure_code,r.failure_detail,r.expiration_reason",
+                + "r.failure_code,r.failure_detail,r.expiration_reason,r.provider_fingerprint",
             (rs, row) -> row(rs))
         .stream()
         .findFirst();
+  }
+
+  /** Claims the next queued calibration run for a worker.
+   * @return claimed run identifier when a run is available */
+  @Override
+  public Optional<UUID> claimNextQueuedRunId() {
+    return claimNextQueued().map(Run::id);
   }
 
   /** Busca una corrida de un curso por id.
@@ -244,6 +351,25 @@ public class CalibrationRunRepository {
         .findFirst();
   }
 
+  /** Projects only the fields required by historical calibration reactivation.
+   * @param course course scope
+   * @param id run identifier
+   * @return historical run facts, if the run belongs to the course */
+  public Optional<HistoricalCalibrationPort.HistoricalRun> findHistoricalRun(UUID course, UUID id) {
+    return find(course, id).map(run -> new HistoricalCalibrationPort.HistoricalRun(
+        run.id(), run.courseId(), run.state(), run.modelDeploymentId(), run.providerFingerprint()));
+  }
+
+  /** Returns the run linked to the course scoped draft, if present.
+   * @param course course/cohort scope
+   * @param draftId private draft identifier
+   * @return linked run
+   */
+  public Optional<Run> findByCourseAndDraft(UUID course, UUID draftId) {
+    return jdbc.query(base() + " where r.course_id=? and r.calibration_draft_id=?",
+        (rs, row) -> row(rs), course, draftId).stream().findFirst();
+  }
+
   /** Busca una corrida por id, sin restricción de curso.
    * @param id corrida a buscar.
    * @return la corrida si existe. */
@@ -251,9 +377,64 @@ public class CalibrationRunRepository {
     return jdbc.query(base() + " where r.id=?", (rs, row) -> row(rs), id).stream().findFirst();
   }
 
-  /** Lista las corridas de un curso.
+  /**
+   * Finds runs for a course and maps them to history summaries.
+   * @param courseId curso a consultar.
+   * @return el resumen de las corridas del curso.
+   */
+  @Override
+  public List<ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort.CalibrationRunSummary>
+      findByCourse(UUID courseId) {
+    return list(courseId).stream().map(CalibrationRunRepository::summary).toList();
+  }
+
+  /** Reads a course run window directly from PostgreSQL.
+   * @param courseId course scope
+   * @param limit maximum result count
+   * @param offset zero-based result offset
+   * @return ordered run summaries */
+  @Override
+  public List<ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort.CalibrationRunSummary>
+      findByCourse(UUID courseId, int limit, long offset) {
+    return jdbc.query(base() + " where r.course_id=? order by r.created_at desc limit ? offset ?",
+        (rs, row) -> summary(row(rs)), courseId, limit, offset);
+  }
+
+  /** Counts all runs in a course.
+   * @param courseId course scope
+   * @return total run count */
+  @Override
+  public long countByCourse(UUID courseId) {
+    Long count = jdbc.queryForObject("select count(*) from llm.calibration_runs where course_id=?",
+        Long.class, courseId);
+    return count == null ? 0 : count;
+  }
+
+  /**
+   * Finds one course run and maps it to a history summary.
+   * @param courseId curso propietario de la corrida.
+   * @param runId corrida a consultar.
+   * @return el resumen si la corrida existe en el curso.
+   */
+  @Override
+  public Optional<ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort.CalibrationRunSummary>
+      findByCourseAndRun(UUID courseId, UUID runId) {
+    return find(courseId, runId).map(CalibrationRunRepository::summary);
+  }
+
+  private static ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort.CalibrationRunSummary
+      summary(Run run) {
+    return new ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort.CalibrationRunSummary(
+        run.id(), run.state(), run.stage(), run.rubricVersionId(), run.goldenSetVersionId(),
+        run.progress(), run.maeFinal(), run.maxIndividualError(), run.failureCode(),
+        run.createdAt(), run.finishedAt());
+  }
+
+  /**
+   * Lists a course's runs from newest to oldest.
    * @param course curso a consultar.
-   * @return las corridas del curso, más recientes primero. */
+   * @return las corridas del curso, más recientes primero.
+   */
   public List<Run> list(UUID course) {
     return jdbc.query(
         base() + " where r.course_id=? order by r.created_at desc", (rs, row) -> row(rs), course);
@@ -358,7 +539,7 @@ public class CalibrationRunRepository {
    * @param golden versión de golden set institucional a usar.
    * @param rubric versión de rúbrica institucional a usar.
    * @param actor usuario que configura el perfil.
-   * @throws IllegalStateException si alguna versión no es institucional */
+   * @throws CodedException si alguna versión no es institucional (409) */
   public void profile(UUID golden, UUID rubric, UUID actor) {
     Integer valid =
         jdbc.queryForObject(
@@ -371,7 +552,8 @@ public class CalibrationRunRepository {
             golden,
             rubric);
     if (valid == null || valid != 1) {
-      throw new IllegalStateException(
+      throw new CodedException(
+          CatalogCodes.LLM_INSTITUTIONAL_RESOURCES_NOT_PUBLISHED,
           "El perfil requiere Golden Set y rúbrica institucionales publicados");
     }
     jdbc.update(
@@ -413,10 +595,13 @@ public class CalibrationRunRepository {
             .findFirst()
             .orElseThrow(
                 () -> new IllegalStateException("El candidato no tiene credencial activa"));
+    // Las instrucciones del evaluador son el prompt detallado que aprobó el docente
+    // (V172) o, si no aprobó ninguno, su prompt crudo.
     var rubricMeta =
         jdbc
             .query(
-                "select rubric_kind, user_prompt from llm.rubric_version_v2 where id=?",
+                "select rubric_kind, coalesce(detailed_prompt, user_prompt) as user_prompt"
+                    + " from llm.rubric_version_v2 where id=?",
                 (rs, row) ->
                     Map.entry(
                         rs.getString("rubric_kind") != null
@@ -430,7 +615,7 @@ public class CalibrationRunRepository {
     String rubricKind = rubricMeta.getKey();
     String userPrompt = rubricMeta.getValue();
     Map<Dimension, Integer> weights = new EnumMap<>(Dimension.class);
-    Map<String, Integer> dynamicWeights = new java.util.LinkedHashMap<>();
+    Map<String, BigDecimal> dynamicWeights = new java.util.LinkedHashMap<>();
     List<String> dimensionKeys = new java.util.ArrayList<>();
     StringBuilder rubric = new StringBuilder(RUBRIC_TEXT_INITIAL_CAPACITY);
     if (MODULAR_CUSTOM.equalsIgnoreCase(rubricKind)) {
@@ -440,7 +625,7 @@ public class CalibrationRunRepository {
               + " dimension_key",
           rs -> {
             String key = rs.getString("dimension_key");
-            int weight = rs.getBigDecimal(WEIGHT).intValueExact();
+            BigDecimal weight = rs.getBigDecimal(WEIGHT);
             dynamicWeights.put(key, weight);
             dimensionKeys.add(key);
             rubric
@@ -463,7 +648,7 @@ public class CalibrationRunRepository {
           rs -> {
             var dimension = Dimension.valueOf(rs.getString("dimension_key"));
             weights.put(dimension, rs.getBigDecimal(WEIGHT).intValueExact());
-            dynamicWeights.put(dimension.name(), rs.getBigDecimal(WEIGHT).intValueExact());
+            dynamicWeights.put(dimension.name(), rs.getBigDecimal(WEIGHT));
             dimensionKeys.add(dimension.name());
             rubric
                 .append(dimension)
@@ -518,6 +703,56 @@ public class CalibrationRunRepository {
         new ExecutionSample(List.copyOf(cases), seed));
   }
 
+  /** {@inheritDoc} */
+  @Override
+  public ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution loadExecution(UUID id) {
+    Execution execution = execution(id);
+    Run run = execution.run();
+    Deployment deployment = execution.deployment();
+    return new ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution(
+        new ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution.RunContext(
+            new ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution.CalibrationRun(
+                run.id(), run.courseId(), run.stage()),
+            new ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution.CalibrationDeployment(
+                deployment.id(), deployment.credentialId(), deployment.providerKey(), deployment.modelId())),
+        new ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution.Content(
+            execution.rubric(), execution.rubricKind(), execution.userPrompt(), execution.dimensionKeys(),
+            execution.cases().stream().map(item ->
+                new ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution.CalibrationCase(
+                    item.id(), item.transcript(), item.challengeContext(), item.humanScores(),
+                    item.dynamicHumanScores())).toList()),
+        new ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution.Scoring(
+            execution.weights(), execution.dynamicWeights()),
+        new ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution.Inference(execution.seed()));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Optional<ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution.EffectiveProfile>
+      loadEffectiveProfile(UUID runId) {
+    return effectiveProfile(runId).map(profile ->
+        new ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution.EffectiveProfile(
+            profile.profileHash(), profile.canonicalContent()));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public void saveCase(UUID runId,
+      ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution.CalibrationCase item,
+      Map<Dimension, Integer> scores, Map<Dimension, Integer> weights) {
+    saveCase(runId, new Case(item.id(), item.transcript(), item.challengeContext(),
+        item.humanScores(), item.dynamicHumanScores()), scores, weights);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public void saveCaseModular(UUID runId,
+      ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution.CalibrationCase item,
+      Map<String, Integer> scores, Map<String, BigDecimal> weights) {
+    saveCaseModular(runId, new Case(item.id(), item.transcript(), item.challengeContext(),
+        item.humanScores(), item.dynamicHumanScores()), scores, weights);
+  }
+
   /** Guarda el resultado de evaluar un caso (rúbrica estándar) contra
    * comparándolo con el puntaje humano.
    * @param run corrida a la que pertenece el resultado.
@@ -555,7 +790,7 @@ public class CalibrationRunRepository {
    * @param model puntajes asignados por el modelo, por clave de dimensión
    * @param weights pesos de cada dimensión custom. */
   public void saveCaseModular(
-      UUID run, Case c, Map<String, Integer> model, Map<String, Integer> weights) {
+      UUID run, Case c, Map<String, Integer> model, Map<String, BigDecimal> weights) {
     BigDecimal human = finalScoreModular(c.dynamicHumanScores(), weights);
     BigDecimal calculated = finalScoreModular(model, weights);
     Map<String, Integer> errors = new java.util.LinkedHashMap<>();
@@ -587,6 +822,7 @@ public class CalibrationRunRepository {
   /** Actualiza el porcentaje de avance de una corrida en ejecución.
    * @param id corrida a actualizar.
    * @param value porcentaje de avance. */
+  @Override
   public void progress(UUID id, int value) {
     jdbc.update(
         "update llm.calibration_runs set progress=? where id=? and state='RUNNING'", value, id);
@@ -597,6 +833,7 @@ public class CalibrationRunRepository {
    * @param id corrida a actualizar.
    * @param policy política de inferencia efectiva, en JSON.
    * @param fingerprint fingerprint reportado por el proveedor. */
+  @Override
   public void recordInference(UUID id, String policy, String fingerprint) {
     jdbc.update(
         "update llm.calibration_runs set inference_policy=cast(? as jsonb),provider_fingerprint=?"
@@ -610,35 +847,54 @@ public class CalibrationRunRepository {
    * @param id corrida a cerrar.
    * @param pass si la corrida pasó el umbral de aprobación.
    * @param mae error absoluto medio final.
-   * @param max error individual máximo observado. */
-  public void finish(UUID id, boolean pass, BigDecimal mae, int max) {
-    jdbc.update(
+   * @param max error individual máximo observado.
+   * @return si la corrida seguía en ejecución y quedó cerrada. */
+  @Override
+  public boolean finish(UUID id, boolean pass, BigDecimal mae, int max) {
+    return jdbc.update(
         "update llm.calibration_runs set state=cast(? as"
             + " llm.calibration_state),progress=100,mae_final=?,max_individual_error=?,finished_at=now()"
             + " where id=? and state='RUNNING'",
         pass ? "PASSED" : "FAILED",
         mae,
         max,
+        id) == 1;
+  }
+
+  /** Deja el veredicto de una corrida que terminó sin cumplir PAR-14.
+   * @param id corrida ya marcada como fallida.
+   * @param code código del veredicto.
+   * @param detail explicación para el usuario. */
+  @Override
+  public void recordVerdict(UUID id, String code, String detail) {
+    jdbc.update(
+        "update llm.calibration_runs set failure_code=?,failure_detail=? where id=? and"
+            + " state='FAILED'",
+        code,
+        detail,
         id);
   }
 
   /** Marca una corrida en ejecución como fallida.
    * @param id corrida a marcar.
    * @param code código de la falla.
-   * @param detail detalle de la falla. */
-  public void fail(UUID id, String code, String detail) {
-    jdbc.update(
+   * @param detail detalle de la falla.
+   * @return si la corrida seguía en ejecución y quedó fallida. */
+  @Override
+  public boolean fail(UUID id, String code, String detail) {
+    return jdbc.update(
         "update llm.calibration_runs set"
             + " state='FAILED',failure_code=?,failure_detail=?,finished_at=now() where id=? and"
             + " state='RUNNING'",
         code,
         detail,
-        id);
+        id) == 1;
   }
 
   /** Marca una corrida como expirada.
    * @param id corrida a marcar.
    * @param reason motivo de la expiración. */
+  @Override
   public void expire(UUID id, String reason) {
     jdbc.update(
         "update llm.calibration_runs set state='EXPIRED', expiration_reason=? where id=?",
@@ -650,6 +906,7 @@ public class CalibrationRunRepository {
    * alguna corrida del grupo falló, pasa a estable si las 3 corridas terminaron
    * y su dispersión de MAE es aceptable.
    * @param runId corrida cuyo grupo de estabilidad se recalcula. */
+  @Override
   public void refreshStability(UUID runId) {
     jdbc.update(
         "update llm.calibration_stability_groups g set state=case when exists(select 1 from"
@@ -686,7 +943,7 @@ public class CalibrationRunRepository {
         + " r.id,r.course_id,r.stage::text,r.state::text,r.progress,r.rubric_version_id,"
         + "r.golden_set_version_id,r.model_deployment_id,"
         + "r.mae_final,r.max_individual_error,r.reason,r.created_at,r.finished_at,"
-        + "r.failure_code,r.failure_detail,r.expiration_reason"
+        + "r.failure_code,r.failure_detail,r.expiration_reason,r.provider_fingerprint"
         + " from llm.calibration_runs r";
   }
 
@@ -718,7 +975,8 @@ public class CalibrationRunRepository {
             rs.getTimestamp(FINISHED_AT) == null ? null : rs.getTimestamp(FINISHED_AT).toInstant(),
             rs.getString("failure_code"),
             rs.getString("failure_detail"),
-            rs.getString("expiration_reason")));
+            rs.getString("expiration_reason")),
+        rs.getString("provider_fingerprint"));
   }
 
   private JsonNode parse(String s) {
@@ -749,7 +1007,7 @@ public class CalibrationRunRepository {
     return result;
   }
 
-  private BigDecimal finalScoreModular(Map<String, Integer> scores, Map<String, Integer> weights) {
+  private BigDecimal finalScoreModular(Map<String, Integer> scores, Map<String, BigDecimal> weights) {
     BigDecimal result = BigDecimal.ZERO;
     if (weights == null || weights.isEmpty()) {
       return result;
@@ -759,7 +1017,7 @@ public class CalibrationRunRepository {
       result =
           result.add(
               BigDecimal.valueOf(s)
-                  .multiply(BigDecimal.valueOf(entry.getValue()))
+                  .multiply(entry.getValue())
                   .movePointLeft(2));
     }
     return result;
@@ -818,13 +1076,25 @@ public class CalibrationRunRepository {
    * @param runProgress estado y porcentaje de avance
    * @param targets rúbrica, golden set y modelo candidato calibrados
    * @param metrics error absoluto medio y error individual máximo
-   * @param audit motivo, fechas y datos de falla/expiración */
+   * @param audit motivo, fechas y datos de falla/expiración
+   * @param providerFingerprint fingerprint reportado durante la corrida */
   public record Run(
       @JsonUnwrapped RunIdentity identity,
       @JsonUnwrapped RunProgress runProgress,
       @JsonUnwrapped RunTargets targets,
       @JsonUnwrapped RunMetrics metrics,
-      @JsonUnwrapped RunAudit audit) {
+      @JsonUnwrapped RunAudit audit,
+      String providerFingerprint) {
+    /** Constructor retenido para proyecciones ligeras y llamadas existentes.
+     * @param identityParam identidad de la corrida
+     * @param progressParam estado y avance de la corrida
+     * @param targetsParam objetivos de calibración
+     * @param metricsParam métricas finales
+     * @param auditParam auditoría de la corrida */
+    public Run(RunIdentity identityParam, RunProgress progressParam, RunTargets targetsParam,
+        RunMetrics metricsParam, RunAudit auditParam) {
+      this(identityParam, progressParam, targetsParam, metricsParam, auditParam, null);
+    }
     /** Construye una corrida mínima, para casos de test/compatibilidad.
      * @param idParam id de la corrida.
      * @param stateParam estado de la corrida.
@@ -984,7 +1254,7 @@ public class CalibrationRunRepository {
 
   /** @param weights pesos por dimensión estándar (vacío si es modular)
    * @param dynamicWeights pesos por clave de dimensión (estándar o modular) */
-  public record ExecutionScoring(Map<Dimension, Integer> weights, Map<String, Integer> dynamicWeights) { }
+  public record ExecutionScoring(Map<Dimension, Integer> weights, Map<String, BigDecimal> dynamicWeights) { }
 
   /** @param cases casos del golden set a evaluar
    * @param seed semilla de calibración de la corrida, o {@code null} */
@@ -1068,7 +1338,7 @@ public class CalibrationRunRepository {
     }
 
     /** @return pesos por clave de dimensión (estándar o modular) */
-    public Map<String, Integer> dynamicWeights() {
+    public Map<String, BigDecimal> dynamicWeights() {
       return scoring.dynamicWeights();
     }
 
@@ -1083,6 +1353,7 @@ public class CalibrationRunRepository {
    * #byId(UUID)} sigue devolviendo la fila cruda del adaptador.
    * @param id corrida a buscar.
    * @return la corrida en formato de dominio, si existe. */
+  @Override
   public Optional<ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationRun> findById(UUID id) {
     return byId(id).map(CalibrationRunRepository::toDomain);
   }
@@ -1108,6 +1379,7 @@ public class CalibrationRunRepository {
    * @param progress porcentaje de avance.
    * @param maeFinal error absoluto medio parcial, o {@code null}.
    * @param maxIndividualError error individual máximo parcial, o null */
+  @Override
   public void recordProgress(UUID id, int progress, Double maeFinal, Integer maxIndividualError) {
     jdbc.update(
         "update llm.calibration_runs set progress=?, mae_final=?, max_individual_error=? where"

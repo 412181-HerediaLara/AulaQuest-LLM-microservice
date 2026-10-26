@@ -1,0 +1,171 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.budget.BudgetCreditResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.budget.CreditTopUpResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.budget.EconomicBalanceResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayUserSupport;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.TutorGatewayAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.HumanPrincipalSupport;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.service.IndividualBudgetService;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.CreditPresentationPolicy;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionParameterException;
+import ar.edu.utn.frc.tup.piv.llm.configuration.IndividualBudgetSettings;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+/** Administración aditiva: ADMIN o pertenencia real del docente, nunca solo su rol. */
+@RestController
+@RequestMapping("/api/llm")
+public final class IndividualBudgetController {
+  /** Prefijo de los recursos de un alumno. */
+  private static final String STUDENT = "/courses/{course_cohort_id}/ai-budget/students/{student_id}";
+  /** Clave pública de cohorte. */
+  private static final String COHORT_ID = "course_cohort_id";
+  /** Clave pública de alumno. */
+  private static final String STUDENT_ID = "student_id";
+  /** Header compartido por los dos contratos de recarga. */
+  private static final String IDEMPOTENCY_KEY = "Idempotency-Key";
+  /** Servicio de aplicación. */
+  private final IndividualBudgetService service;
+  /** Identidad de Gateway. */
+  private final GoldenSetAuthorization authorization;
+  /** Membresía y permisos de escritura. */
+  private final CourseAuthorization courses;
+  /** Compatibilidad M2M de la vista propia. */
+  private final TutorGatewayAuthorization learners;
+
+  /** @param serviceParam casos de uso
+   * @param authorizationParam validación de identidad
+   * @param coursesParam permisos de cohorte
+   * @param learnersParam delegación existente */
+  public IndividualBudgetController(IndividualBudgetService serviceParam, GoldenSetAuthorization authorizationParam,
+      CourseAuthorization coursesParam, TutorGatewayAuthorization learnersParam) {
+    service = serviceParam;
+    authorization = authorizationParam;
+    courses = coursesParam;
+    learners = learnersParam;
+  }
+
+  /** @param courseId cohorte
+   * @return saldo propio; un GET nunca genera crédito */
+  @GetMapping("/me/ai-economic-balance")
+  public EconomicBalanceResponse mine(@RequestParam(COHORT_ID) String courseId) {
+    UUID course = uuid(COHORT_ID, courseId);
+    CallerIdentity actor = authorization.isHumanCaller() ? HumanPrincipalSupport.requireUser() : learners.require();
+    var snapshot = service.mine(course, actor);
+    return EconomicBalanceResponse.from(course, actor.delegatedUserId(), snapshot, mode(course));
+  }
+
+  /** @param courseId cohorte
+   * @param studentId alumno
+   * @return saldo financiero autorizado */
+  @GetMapping(STUDENT + "/balance")
+  public EconomicBalanceResponse balance(@PathVariable(COHORT_ID) String courseId,
+      @PathVariable(STUDENT_ID) String studentId) {
+    UUID course = uuid(COHORT_ID, courseId);
+    UUID student = uuid(STUDENT_ID, studentId);
+    CallerIdentity actor = manager(course, false);
+    var snapshot = service.balance(course, student);
+    service.auditRead(course, student, actor, "AI_ECONOMIC_BALANCE_VIEWED");
+    return EconomicBalanceResponse.from(course, student, snapshot, mode(course));
+  }
+
+  /** @param courseId cohorte
+   * @param studentId alumno
+   * @param key clave del comando
+   * @param body incremento y motivo
+   * @return crédito original en replay */
+  @PostMapping(STUDENT + "/top-ups")
+  public BudgetCreditResponse topUp(@PathVariable(COHORT_ID) String courseId,
+      @PathVariable(STUDENT_ID) String studentId, @RequestHeader(IDEMPOTENCY_KEY) String key,
+      @RequestBody TopUpBody body) {
+    UUID course = uuid(COHORT_ID, courseId);
+    CallerIdentity actor = manager(course, true);
+    var input = new IndividualBudgetService.TopUpInput(body.amountUsd(), body.reason(), uuid(IDEMPOTENCY_KEY, key));
+    return BudgetCreditResponse.from(service.topUp(course, uuid(STUDENT_ID, studentId), input, actor,
+        GatewayUserSupport.callerIsAdmin()));
+  }
+
+  /** Recarga aditiva en Créditos.
+   * @param courseId cohorte autorizada
+   * @param studentId alumno destinatario
+   * @param key clave de operación
+   * @param body incremento positivo en Créditos
+   * @return crédito confirmado sin USD */
+  @PostMapping(STUDENT + "/top-ups/credits")
+  public CreditTopUpResponse topUpCredits(@PathVariable(COHORT_ID) String courseId,
+      @PathVariable(STUDENT_ID) String studentId, @RequestHeader(IDEMPOTENCY_KEY) String key,
+      @RequestBody CreditTopUpBody body) {
+    UUID course = uuid(COHORT_ID, courseId);
+    CallerIdentity actor = manager(course, true);
+    var input = new IndividualBudgetService.TopUpInput(
+        CreditPresentationPolicy.usdForWholeCredits(body == null ? null : body.credits()),
+        body == null ? null : body.reason(), uuid(IDEMPOTENCY_KEY, key));
+    return CreditTopUpResponse.from(service.topUp(course, uuid(STUDENT_ID, studentId), input, actor,
+        GatewayUserSupport.callerIsAdmin()));
+  }
+
+  /** @param courseId cohorte
+   * @param studentId alumno
+   * @param cursor fila anterior, opcional
+   * @param limit máximo 100
+   * @return página de historia, sin datos de otras cohortes */
+  @GetMapping(STUDENT + "/credits")
+  public CreditPage credits(@PathVariable(COHORT_ID) String courseId, @PathVariable(STUDENT_ID) String studentId,
+      @RequestParam(required = false) String cursor, @RequestParam(defaultValue = "20") int limit) {
+    UUID course = uuid(COHORT_ID, courseId);
+    UUID student = uuid(STUDENT_ID, studentId);
+    CallerIdentity actor = manager(course, false);
+    var rows = service.credits(course, student, cursor == null ? null : uuid("cursor", cursor), limit);
+    service.auditRead(course, student, actor, "AI_BUDGET_CREDITS_VIEWED");
+    return new CreditPage(rows.stream().map(BudgetCreditResponse::from).toList(),
+        rows.size() == limit ? rows.getLast().id() : null);
+  }
+
+  private CallerIdentity manager(UUID course, boolean write) {
+    if (GatewayUserSupport.callerIsAdmin()) {
+      return authorization.requireConsumptionAdmin();
+    }
+    return write ? courses.requireCourseEditor(course, authorization::require)
+        : courses.requireCourseManager(course, authorization::require);
+  }
+
+  private String mode(UUID course) {
+    var settings = service.settings();
+    return settings.enforces(course) ? "ENFORCE" : settings.mode() == IndividualBudgetSettings.Mode.OBSERVE ? "OBSERVE" : "OFF";
+  }
+
+  private static UUID uuid(String field, String value) {
+    try {
+      return UUID.fromString(value);
+    } catch (IllegalArgumentException invalid) {
+      throw new InvalidConsumptionParameterException(field, field + " debe ser UUID", invalid);
+    }
+  }
+
+  /** @param amountUsd incremento positivo
+   * @param reason motivo obligatorio */
+  public record TopUpBody(@JsonProperty("amount_usd") String amountUsd, String reason) { }
+
+  /** @param credits incremento entero positivo, múltiplo de diez
+   * @param reason motivo obligatorio */
+  public record CreditTopUpBody(String credits, String reason) { }
+
+  /** @param items página
+   * @param nextCursor última fila si puede haber otra página */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  public record CreditPage(List<BudgetCreditResponse> items, @JsonProperty("next_cursor") UUID nextCursor) { }
+}

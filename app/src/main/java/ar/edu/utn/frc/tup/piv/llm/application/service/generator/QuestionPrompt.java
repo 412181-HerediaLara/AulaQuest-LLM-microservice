@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
 public final class QuestionPrompt {
 
   /** Versión del prompt; se registra con cada generación. */
-  public static final String VERSION = "generator-theory-v1";
+  public static final String VERSION = "generator-theory-v3";
 
   /** Etiquetas del prompt y tokens de rol de chat, que no pueden aparecer en el dato. */
   private static final Pattern RESERVED_TAGS =
@@ -105,7 +105,7 @@ public final class QuestionPrompt {
     return current.trim();
   }
 
-  // Con 4 opciones el texto es el de generator-theory-v1.
+  // Los cuatro tipos de generator-theory-v1 conservan su texto.
   private static String shape(QuestionType type, int choiceOptions) {
     return switch (type) {
       case MULTIPLE_CHOICE ->
@@ -115,12 +115,38 @@ public final class QuestionPrompt {
               + " opciones distintas y una sola correcta (índice desde 0)";
       case TRUE_FALSE ->
           "{\"type\":\"TRUE_FALSE\",\"statement\":\"afirmación\",\"correctAnswer\":true}";
-      case SINGLE_WORD ->
-          "{\"type\":\"SINGLE_WORD\",\"statement\":\"...\",\"correctAnswer\":\"palabra\"} con una "
+      case SHORT_ANSWER ->
+          "{\"type\":\"SHORT_ANSWER\",\"statement\":\"...\",\"correctAnswer\":\"palabra\"} con una "
               + "sola palabra, tal como aparece en el fragmento";
-      case ESSAY ->
-          "{\"type\":\"ESSAY\",\"statement\":\"...\",\"expectedAnswer\":\"respuesta guía para el "
+      case OPEN_ANSWER ->
+          "{\"type\":\"OPEN_ANSWER\",\"statement\":\"...\",\"expectedAnswer\":\"respuesta guía para el "
               + "docente\"}";
+      case MATCHING ->
+          "{\"type\":\"MATCHING\",\"statement\":\"consigna\",\"pairs\":[{\"left\":\"concepto\","
+              + "\"right\":\"definición\"}]} con entre 3 y 6 pares correctos; cada elemento aparece una sola"
+              + " vez en cada lado";
+      case ORDERING ->
+          "{\"type\":\"ORDERING\",\"statement\":\"consigna\",\"orderedItems\":[\"primero\",\"segundo\","
+              + "\"tercero\"]} con entre 3 y 6 elementos distintos, en el orden correcto";
+      case MISSING_WORD ->
+          "{\"type\":\"MISSING_WORD\",\"statement\":\"consigna\",\"text\":\"texto con ___ en cada "
+              + "hueco\",\"gaps\":[{\"options\":[\"...\",\"...\",\"...\"],\"correctIndex\":0}]} con entre 1 y 3"
+              + " huecos; un ___ por hueco, en el mismo orden que gaps, y entre 2 y " + choiceOptions
+              + " opciones distintas por hueco, una sola correcta (índice desde 0)";
+      case NUMERIC ->
+          "{\"type\":\"NUMERIC\",\"statement\":\"...\",\"expectedValue\":0,\"tolerance\":0} con el "
+              + "valor como número JSON, tal como aparece en el fragmento, y el margen aceptado (0 si el"
+              + " valor es exacto)";
+      case CLOZE ->
+          "{\"type\":\"CLOZE\",\"statement\":\"consigna\",\"text\":\"texto con ___ en cada hueco\","
+              + "\"blanks\":[{\"type\":\"MULTIPLE_CHOICE\",\"options\":["
+              + String.join(",", Collections.nCopies(choiceOptions, "\"...\""))
+              + "],\"correctOptionIndex\":0},{\"type\":\"SHORT_ANSWER\",\"correctAnswer\":\"palabra\"},"
+              + "{\"type\":\"NUMERIC\",\"expectedValue\":0,\"tolerance\":0}]} con entre 2 y 3 huecos; un"
+              + " ___ por hueco, en el mismo orden que blanks. Cada hueco es MULTIPLE_CHOICE (con "
+              + choiceOptions + " opciones distintas y una sola correcta), SHORT_ANSWER (una sola palabra"
+              + " tal como aparece en el fragmento) o NUMERIC (un número que aparece en el fragmento y"
+              + " su margen)";
     };
   }
 }

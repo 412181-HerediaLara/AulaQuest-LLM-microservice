@@ -1,0 +1,155 @@
+package ar.edu.utn.frc.tup.piv.llm.domain.rag;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+
+/** Cobertura de los métodos {@code default} y de las fachadas estáticas de los
+ * puertos del dominio RAG. */
+class RagPortDefaultMethodsTest {
+
+  private static final UUID ID = UUID.randomUUID();
+
+  private static VectorStorePort recordingStore(List<String> calls) {
+    return new VectorStorePort() {
+      @Override
+      public void indexChunks(
+          UUID documentId, List<DocumentChunk> chunks, List<EmbeddingResult> embeddings) {
+        calls.add("index");
+      }
+
+      @Override
+      public void addChunk(DocumentChunk chunk, EmbeddingResult embedding) {
+        calls.add("add");
+      }
+
+      @Override
+      public List<DocumentChunk> searchTopK(
+          UUID courseCohortId, List<UUID> documentIds, float[] queryVector, int topK) {
+        calls.add("search");
+        return List.of();
+      }
+
+      @Override
+      public List<DocumentChunk> searchTopKUpToUnit(
+          UUID courseCohortId,
+          List<UUID> documentIds,
+          float[] queryVector,
+          int topK,
+          boolean excludeInstructionSuspect,
+          int maxUnitOrder) {
+        throw new UnsupportedOperationException("sin alcance por unidad");
+      }
+
+      @Override
+      public List<DocumentChunk> getChunks(UUID documentId) {
+        calls.add("get");
+        return List.of();
+      }
+
+      @Override
+      public void deleteChunks(UUID documentId) {
+        calls.add("delete");
+      }
+    };
+  }
+
+  @Test
+  void vectorStoreDefaultsDelegateToTheBaseSearchAndDropTheSuspectIds() {
+    List<String> calls = new ArrayList<>();
+    VectorStorePort store = recordingStore(calls);
+
+    store.indexChunks(ID, List.of(), List.of(), Set.of(ID));
+    assertThat(store.searchTopKExcludingSuspects(ID, List.of(ID), new float[] {0f}, 3)).isEmpty();
+
+    assertThat(calls).containsExactly("index", "search");
+  }
+
+  @Test
+  void objectStorageNoopPersistsNothing() {
+    assertThat(ObjectStoragePort.noop().put(new byte[] {1, 2}, "clave")).isEmpty();
+  }
+
+  @Test
+  void documentExtractionDefaultsToNoDetectedMediaType() {
+    DocumentExtractionPort port = bytes -> new ExtractedDocument(0, List.of(), "");
+    assertThat(port.detectMediaType(new byte[] {1})).isNull();
+  }
+
+  @Test
+  void ocrDefaultsReportTheEngineAsEnabledAndCapabilitiesUnknown() {
+    OcrPort ocr =
+        new OcrPort() {
+          @Override
+          public Optional<String> recognize(byte[] pdfBytes, int pageNumber, Duration budget) {
+            return Optional.empty();
+          }
+
+          @Override
+          public Optional<String> recognizeImage(byte[] imageBytes, Duration budget) {
+            return Optional.empty();
+          }
+        };
+
+    assertThat(ocr.recognize(new byte[] {1}, 1)).isEmpty();
+    assertThat(ocr.recognizeImage(new byte[] {1})).isEmpty();
+    assertThat(ocr.isEnabled()).isTrue();
+    assertThat(ocr.available()).isTrue();
+    assertThat(ocr.unavailableReason()).isNull();
+  }
+
+  @Test
+  void materialIndexDefaultDelegationDropsTheSuspectIds() {
+    List<String> calls = new ArrayList<>();
+    MaterialIndexPort port =
+        new MaterialIndexPort() {
+          @Override
+          public boolean vectorsEnabled() {
+            return true;
+          }
+
+          @Override
+          public void indexChunks(
+              UUID documentId, List<DocumentChunk> chunks, List<EmbeddingResult> embeddings) {
+            calls.add("index");
+          }
+
+          @Override
+          public void addChunk(DocumentChunk chunk, EmbeddingResult embedding) {
+            calls.add("add");
+          }
+
+          @Override
+          public void deleteChunks(UUID documentId) {
+            calls.add("delete");
+          }
+
+          @Override
+          public List<DocumentChunk> getChunks(UUID documentId) {
+            return List.of();
+          }
+        };
+
+    port.indexChunks(ID, List.of(), List.of(), Set.of(ID));
+
+    assertThat(calls).containsExactly("index");
+  }
+
+  @Test
+  void vectorsOnlyFacadeDelegatesDeletionsToTheStore() {
+    List<String> calls = new ArrayList<>();
+    MaterialIndexPort facade = MaterialIndexPort.vectorsOnly(recordingStore(calls));
+
+    facade.deleteChunks(ID);
+
+    assertThat(facade.vectorsEnabled()).isTrue();
+    assertThat(calls).containsExactly("delete");
+  }
+}

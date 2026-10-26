@@ -221,4 +221,40 @@ class OutputAntiLeakGuardCoverageTest {
   void matchesTheExpectedSolutionNormalizingCaseAndWhitespace() {
     assertThat(guard.containsLeak("la clave es\n  USAR UN HASHMAP", "usar un hashmap")).isTrue();
   }
+
+  @Test
+  void safeReplacementAndHiddenCodeResolvePerLanguageWithoutBilingualConcatenation() {
+    assertThat(OutputAntiLeakGuard.safeReplacement("es"))
+        .contains("¿Podrías intentar explicar cómo estructurarías el algoritmo con tus propias palabras")
+        .doesNotContain(" / ");
+    assertThat(OutputAntiLeakGuard.safeReplacement("en"))
+        .contains("Could you try explaining how you would structure the algorithm in your own words")
+        .doesNotContain(" / ");
+    assertThat(OutputAntiLeakGuard.safeReplacement(null))
+        .isEqualTo(OutputAntiLeakGuard.safeReplacement("es"));
+
+    assertThat(OutputAntiLeakGuard.hiddenCode("es"))
+        .contains("Código oculto: intentá escribirlo vos")
+        .doesNotContain(" / ");
+    assertThat(OutputAntiLeakGuard.hiddenCode("en"))
+        .contains("Hidden code: try writing it yourself")
+        .doesNotContain(" / ");
+    assertThat(OutputAntiLeakGuard.hiddenCode(null))
+        .isEqualTo(OutputAntiLeakGuard.hiddenCode("es"));
+  }
+
+  @Test
+  void reviewLocalizesReplacementAndHiddenCodeByLanguage() {
+    String code = "```java\nint a = 1;\nint b = 2;\nint c = 3;\nint d = 4;\n```";
+    String withExplanation = "Think about each element.\n" + code;
+
+    var englishLeak = guard.review(code, null, "high", null, "en");
+    assertThat(englishLeak.message()).isEqualTo(OutputAntiLeakGuard.SAFE_REPLACEMENT_EN);
+
+    var englishHidden = guard.review(withExplanation, null, "medium", null, "en");
+    assertThat(englishHidden.message())
+        .contains("Think about each element.")
+        .contains(OutputAntiLeakGuard.HIDDEN_CODE_EN)
+        .doesNotContain(OutputAntiLeakGuard.HIDDEN_CODE_ES);
+  }
 }

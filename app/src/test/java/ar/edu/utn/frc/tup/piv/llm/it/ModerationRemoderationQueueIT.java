@@ -122,8 +122,9 @@ class ModerationRemoderationQueueIT extends AbstractIntegrationIT {
     repository.enqueue(new RemoderationWorkItem(0, key, new RemoderationWorkItem.Origin("curso-42", "alumno-1"), "cuidate", List.of(), 0));
     long id = repository.claimNext(100).stream().filter(w -> w.messageId().equals(key)).findFirst().orElseThrow().id();
 
-    for (int i = 0; i < 7; i++) {
+    for (int i = 0; i < 6; i++) {
       repository.scheduleRetry(id, 0);
+      repository.claimNext(100).stream().filter(w -> w.messageId().equals(key)).findFirst().orElseThrow();
     }
 
     assertThat(jdbc.queryForObject("SELECT status FROM llm.moderation_remoderation_queue WHERE id = ?", String.class, id))
@@ -132,6 +133,54 @@ class ModerationRemoderationQueueIT extends AbstractIntegrationIT {
         .isEqualTo(7);
     assertThat(jdbc.queryForObject("SELECT candidate FROM llm.moderation_remoderation_queue WHERE id = ?", String.class, id))
         .isEqualTo("cuidate");
+  }
+
+  /** MOD-H14: la posible autolesión (prioridad 1) se re-modera antes que lo encolado antes con prioridad 0. */
+  @Test
+  void claimsHigherPriorityFirst() {
+    drainDueJobs();
+    String normal = "it-prio-normal-" + System.nanoTime();
+    String urgent = "it-prio-urgent-" + System.nanoTime();
+    repository.enqueue(new RemoderationWorkItem(0, normal, new RemoderationWorkItem.Origin("curso-42", "alumno-1"), "hola", List.of(), 0));
+    repository.enqueue(new RemoderationWorkItem(0, urgent, new RemoderationWorkItem.Origin("curso-42", "alumno-1"), "me quiero matar", List.of(), 0), 1);
+
+    assertThat(repository.claimNext(1)).extracting(RemoderationWorkItem::messageId).containsExactly(urgent);
+  }
+
+  /** MOD-H14: a igual prioridad se mantiene el orden de llegada (lo más viejo primero). */
+  @Test
+  void samePriorityKeepsArrivalOrder() {
+    drainDueJobs();
+    String first = "it-prio-first-" + System.nanoTime();
+    String second = "it-prio-second-" + System.nanoTime();
+    repository.enqueue(new RemoderationWorkItem(0, first, new RemoderationWorkItem.Origin("curso-42", "alumno-1"), "hola", List.of(), 0));
+    repository.enqueue(new RemoderationWorkItem(0, second, new RemoderationWorkItem.Origin("curso-42", "alumno-1"), "chau", List.of(), 0));
+
+    assertThat(repository.claimNext(1)).extracting(RemoderationWorkItem::messageId).containsExactly(first);
+  }
+
+  /**
+   * MOD-H14 (revisión #229): con igual prioridad y el mismo enqueued_at, el id desempata. La fila del id
+   * menor se reescribe para que quede después en el heap: sin desempate, Postgres la devolvería segunda.
+   */
+  @Test
+  void sameArrivalIsBrokenByIdNotByStorageOrder() {
+    drainDueJobs();
+    String first = "it-tie-first-" + System.nanoTime();
+    String second = "it-tie-second-" + System.nanoTime();
+    repository.enqueue(new RemoderationWorkItem(0, first, new RemoderationWorkItem.Origin("curso-42", "alumno-1"), "hola", List.of(), 0));
+    repository.enqueue(new RemoderationWorkItem(0, second, new RemoderationWorkItem.Origin("curso-42", "alumno-1"), "chau", List.of(), 0));
+    jdbc.update("UPDATE llm.moderation_remoderation_queue SET enqueued_at = '2020-01-01T00:00:00Z' WHERE message_id IN (?, ?)",
+        first, second);
+    jdbc.update("UPDATE llm.moderation_remoderation_queue SET id = (SELECT min(id) - 1000 FROM llm.moderation_remoderation_queue)"
+        + " WHERE message_id = ?", second);
+
+    assertThat(repository.claimNext(1)).extracting(RemoderationWorkItem::messageId).containsExactly(second);
+  }
+
+  /** Reclama lo que dejaron otros tests: queda con lease y deja de estar vencido. */
+  private void drainDueJobs() {
+    repository.claimNext(10_000);
   }
 
   private long countFor(String key) {
@@ -160,6 +209,19 @@ class ModerationRemoderationQueueIT extends AbstractIntegrationIT {
     assertThat(jdbc.queryForObject("SELECT status FROM llm.moderation_remoderation_queue WHERE message_id = ?", String.class, freshKey)).isEqualTo("PENDING");
   }
 
+  @Test
+  void schedulingTheSameRetryNeverCountsAnotherClaim() {
+    String key = "it-retry-count-" + System.nanoTime();
+    repository.enqueue(new RemoderationWorkItem(0, key,
+        new RemoderationWorkItem.Origin("curso-42", "sender"), "candidate", List.of(), 0));
+    long id = repository.claimNext(100).stream().filter(w -> w.messageId().equals(key)).findFirst().orElseThrow().id();
+    for (int repeat = 0; repeat < 7; repeat++) {
+      repository.scheduleRetry(id, 0);
+    }
+    assertThat(jdbc.queryForObject("SELECT attempts FROM llm.moderation_remoderation_queue WHERE id = ?",
+        Integer.class, id)).isEqualTo(1);
+  }
+
   /** A job already closed (FAILED) must stay closed: late markers from a slow worker change nothing. */
   @Test
   void aClosedJobIsNotReopenedNorRecountedByLateMarkers() {
@@ -172,6 +234,6 @@ class ModerationRemoderationQueueIT extends AbstractIntegrationIT {
     repository.scheduleRetry(id, 0);
 
     assertThat(jdbc.queryForObject("SELECT status FROM llm.moderation_remoderation_queue WHERE id = ?", String.class, id)).isEqualTo("FAILED");
-    assertThat(jdbc.queryForObject("SELECT attempts FROM llm.moderation_remoderation_queue WHERE id = ?", Integer.class, id)).isZero();
+    assertThat(jdbc.queryForObject("SELECT attempts FROM llm.moderation_remoderation_queue WHERE id = ?", Integer.class, id)).isEqualTo(1);
   }
 }

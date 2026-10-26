@@ -48,12 +48,12 @@ Todos los campos están **(a confirmar con Tema 02)**: nombres, tipos y obligato
 | `content_hash.algorithm` | `SHA-256` | Sí | Algoritmo del hash. |
 | `content_hash.value` | hex (64) | Sí | Verificamos el archivo descargado contra este valor; distinto → `HASH_MISMATCH` y no se indexa. También detecta re-publicaciones sin cambios. |
 | `size_bytes` | entero | Sí | Rechazo temprano si supera el tope (§7). |
-| `media_type` | string | Sí | Hoy solo `application/pdf` (validamos además la firma `%PDF-`). DOCX/PPTX: ver T02-7. |
+| `media_type` | string | Sí | **Cerrado en el contrato v1.3.0 (2026-10-15):** enum de 12 tipos (PDF, Office, CSV, TXT, PNG, JPG, WEBP); se valida la firma del tipo declarado. T02-7 resuelto. |
 | `file_name` | string | Sí | Se muestra en las citas ("Fuente: … Pág. …"). |
 | `courseTemplateId` | UUID | **B-7** | Clave si el material cuelga del template (recomendación de Tema 07). |
 | `course_cohort_id` | UUID | **B-7** | Clave si el material cuelga de la cohorte, o material específico de una cohorte. |
 | `unit` / `topic` | string | No (recomendado) | Habilita el retrieval por cobertura del generador (doc 12 §12: "el campo que más duele si falta"). |
-| `visibility` | `STUDENT` \| `TEACHER` | Sí | Las soluciones **no** se indexan junto con la teoría: material `TEACHER` nunca llega al tutor del alumno (doc 12 §12). |
+| `visibility` | `STUDENT` \| `TEACHER` | Sí (fuera del contrato v1.3.0: queda interno de Tema 07) | Las soluciones **no** se indexan junto con la teoría: material `TEACHER` nunca llega al tutor del alumno (doc 12 §12). |
 | `language` | ISO 639-1 | No | RF-NFR-08; default `es`. |
 | `ownership.uploadedBy` | UUID | Sí | Docente que publicó el material (auditoría). |
 | `ownership.ownerService` | string | Sí | `courses-service` (o el `producer` del evento). |
@@ -143,24 +143,24 @@ broker compartido. **A** queda como alternativa si Tema 02 no va a tener product
 |---|---|---|
 | Nueva versión del material | `COURSE_MATERIAL_PUBLISHED` (o `POST`) con `version` mayor | Indexa la nueva y retira la anterior de la búsqueda **sin borrar** su historial (demo S16: "nueva versión sustituye resultados"). |
 | Material retirado por el docente | **`COURSE_MATERIAL_RETIRED`** `{materialId, version?, retired_by, retiredAt}` (a confirmar), o `DELETE /api/llm/rag/material-ingestions/...` en la alternativa A | Retiro lógico: deja de participar de la búsqueda y conserva fila y chunks para auditoría (hoy `RagDocumentRepository.deactivate()`, sin `DELETE`). |
-| Cohorte archivada | `COURSE_ARCHIVED` (ya **propuesto** en el AsyncAPI, con payload pendiente; ver el punto 2 del contrato consolidado) | Cancela las ingestas pendientes de esa cohorte. Si el material cuelga del **template** (B-7), archivar una cohorte **no** retira el material del template: solo lo hace el retiro explícito. A confirmar (T02-8). |
+| Cohorte archivada | `COURSE_ARCHIVED` (payload **confirmado**, ver §6.1; consumido por llm-service) | Cancela las ingestas pendientes de esa cohorte y retira su material. Si el material cuelga del **template** (B-7), archivar una cohorte **no** retira el material del template: solo lo hace el retiro explícito. A confirmar (T02-8). |
 
-### 6.1 Propuesta de payload para `COURSE_ARCHIVED` (#3985)
+### 6.1 Payload de `COURSE_ARCHIVED` (confirmado, #3985)
 
-El AsyncAPI ya nombra `COURSE_ARCHIVED` en `courses.events`, pero sin payload ("lo define el
-productor"). Tema 07 ya tiene el caso de uso que lo atendería
+`COURSE_ARCHIVED` viaja en `courses.events`. Tema 07 lo consume con
 (`RagMaterialRetirementService.retireCourse`): descarta los trabajos de ingesta abiertos de la
 cohorte (`QUEUED`, `RUNNING` y `FAILED`), retira cada versión no retirada y deja la transición en la
-auditoría append-only (`llm.rag_version_transitions`). **El consumidor no se implementa hasta que
-Tema 02 acuerde el payload.** Propuesta, todo **(a confirmar con Tema 02)**:
+auditoría append-only (`llm.rag_version_transitions`). **Payload confirmado con Tema 02 (2026-10-12)
+e implementado por llm-service.** Los campos van en snake_case, como el resto de los eventos de
+material:
 
 | Campo | Tipo | Obligatorio | Para qué lo usa Tema 07 |
 |---|---|---:|---|
 | `course_cohort_id` | UUID | Sí | Cohorte cuyo material se retira. También es la key del mensaje. |
 | `course_id` | UUID | No | Trazabilidad del curso académico. |
-| `archivedAt` | date-time ISO-8601 | Sí | Instante del archivo; queda en los logs del retiro. |
-| `archivedBy` | UUID | No | Usuario que archivó; si viene, es el actor de la auditoría. |
-| `finalState` | `ARCHIVED` \| `CLOSED` | Sí | Distingue archivo de cierre; Tema 07 retira el material en ambos. |
+| `archived_at` | date-time ISO-8601 | Sí | Instante del archivo; queda en los logs del retiro. |
+| `archived_by` | UUID | No | Usuario que archivó; si viene, es el actor de la auditoría. |
+| `final_state` | `ARCHIVED` \| `CLOSED` | Sí | Distingue archivo de cierre; Tema 07 retira el material en ambos. |
 
 Envelope estándar (`event_id`, `event_type`, `event_version: 1`, `timestamp`, `producer`) con
 `traceparent` y `X-Request-Id` en headers; Tema 07 deduplica por `event_id` igual que los eventos
@@ -173,7 +173,7 @@ trabajos pendientes.
 | Regla | Valor | Hoy en el código |
 |---|---|---|
 | Tamaño máximo | **25 MB** (26.214.400 bytes) | `llm.rag.max-upload-bytes` + `spring.servlet.multipart.max-file-size: 25MB`. Se aplica sobre `size_bytes` declarado **y** sobre lo descargado. |
-| Tipo | `application/pdf` + firma `%PDF-` | `PdfUploadValidator` ya detecta un `.docx` renombrado. |
+| Tipo | Uno de los 12 del contrato v1.3.0 + firma del tipo declarado | `DocumentUploadValidator.validateDocumentSignature`; CSV/TXT sin firma (los protege el SHA-256). |
 | Integridad | SHA-256 del objeto descargado = `content_hash.value` | Nuevo. Si no coincide → `HASH_MISMATCH`, no se indexa. |
 | Calidad de ingesta | Umbrales de doc 12 §11 (caracteres por página, no imprimibles, páginas sin chunks) | Parcial. Un material que no los supera queda `FAILED` / `QUALITY_CHECK_FAILED`. |
 

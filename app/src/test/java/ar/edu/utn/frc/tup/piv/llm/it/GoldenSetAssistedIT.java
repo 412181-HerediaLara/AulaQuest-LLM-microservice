@@ -1,0 +1,78 @@
+package ar.edu.utn.frc.tup.piv.llm.it;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.AuthoringJobRunner;
+import ar.edu.utn.frc.tup.piv.llm.provider.fake.FakeProviderAdapter;
+import com.fasterxml.jackson.databind.JsonNode;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.TestPropertySource;
+
+/** Golden set asistido de punta a punta: la IA propone casos con notas
+ * sugeridas y el docente carga uno con el flujo de siempre (DRAFT). */
+@TestPropertySource(properties = {
+    "llm.evaluation.detailed-prompt.enabled=true",
+    "llm.evaluation.detailed-prompt.poll-delay-ms=3600000"})
+class GoldenSetAssistedIT extends AbstractIntegrationIT {
+  private static final String ANCHORS = "\"anchors\":{\"low\":{\"behavior\":\"bajo\",\"reference_score\":20},"
+      + "\"medium\":{\"behavior\":\"medio\",\"reference_score\":55},\"high\":{\"behavior\":\"alto\",\"reference_score\":90}}";
+  private static final String BODY = "{\"count\":3,\"teacher_prompt\":\"Mirá la autonomía\","
+      + "\"challenge_context\":{\"external_challenge_id\":\"ch-suma\",\"statement\":\"Sumá los elementos de una lista\"},"
+      + "\"dimensions\":[{\"key\":\"autonomia\",\"name\":\"Autonomía\",\"weight\":60,\"description\":\"Intenta antes\","
+      + ANCHORS + "},{\"key\":\"claridad\",\"name\":\"Claridad\",\"weight\":40,\"description\":\"Explica\"," + ANCHORS + "}]}";
+
+  @Autowired private AuthoringJobRunner runner;
+
+  @BeforeEach
+  void authoringModel() {
+    seedFakeFunctionAssignment("generator", FakeProviderAdapter.EVALUATOR_AUTHORING_MODEL_ID);
+  }
+
+  @Test
+  void theTeacherLoadsAnAssistedCaseWithTheSuggestedScores() throws Exception {
+    UUID course = UUID.randomUUID();
+    String base = "/api/llm/courses/" + course + "/synthetic-golden-set-cases";
+    var accepted = body(mvc.perform(asHumanTeacher(post(base), course).content(BODY)).andExpect(status().isAccepted()));
+    assertThat(accepted.path("state").asText()).isEqualTo("QUEUED");
+
+    while (runner.runNext()) {
+      // Corre lo encolado por este y otros tests del mismo contexto.
+    }
+
+    var proposal = body(mvc.perform(asHumanTeacher(get(base + "/" + accepted.path("id").asText()), course))
+        .andExpect(status().isOk()));
+    assertThat(proposal.path("state").asText()).isEqualTo("COMPLETED");
+    assertThat(proposal.path("items")).hasSize(3);
+    JsonNode high = proposal.path("items").get(2);
+    assertThat(high.path("review_state").asText()).isEqualTo("DRAFT");
+    assertThat(high.path("suggestion").path("target_level").asText()).isEqualTo("HIGH");
+    assertThat(high.path("suggestion").path("reference_scores").path("autonomia").asInt()).isEqualTo(90);
+
+    String goldenSets = "/api/llm/courses/" + course + "/golden-sets";
+    String version = body(mvc.perform(asHumanTeacher(post(goldenSets), course).content("{\"name\":\"Asistido\"}"))
+        .andExpect(status().isCreated())).path("id").asText();
+    var caseBody = json.createObjectNode();
+    caseBody.set("transcript", high.path("transcript"));
+    caseBody.set("challengeContext", high.path("challengeContext"));
+    caseBody.set("reference_scores", high.path("suggestion").path("reference_scores"));
+    caseBody.set("score_justifications", high.path("suggestion").path("score_justifications"));
+    mvc.perform(asHumanTeacher(post(goldenSets + "/" + version + "/cases"), course).content(caseBody.toString()))
+        .andExpect(status().isCreated());
+  }
+
+  @Test
+  void withoutARubricTheSameRouteKeepsTheTemplates() throws Exception {
+    UUID course = UUID.randomUUID();
+    var templates = body(mvc.perform(asHumanTeacher(post("/api/llm/courses/" + course + "/synthetic-golden-set-cases"),
+        course).content("{\"count\":2}")).andExpect(status().isAccepted()));
+
+    assertThat(templates.path("items")).hasSize(2);
+    assertThat(templates.path("items").get(0).has("suggestion")).isFalse();
+  }
+}

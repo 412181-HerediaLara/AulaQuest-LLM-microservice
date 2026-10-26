@@ -20,6 +20,10 @@ calibración y el alcance posterior de RAG.
    rúbricas, Golden Set, calibración y evaluación.
 7. [Protección contra inyección en el generador](07-proteccion-contra-inyeccion.md): qué detectores del
    guardarraíl del tutor se reutilizan para el texto del docente y para el material, y por qué.
+8. [Modo IA por curso](09-modo-ia-por-curso.md): de dónde sale `ai_enabled`, qué hace cada dominio
+   con una cohorte sin IA y qué falta para cumplir la regla «sin IA no se consume nada».
+9. [Copiloto de autoría: operación](10-copiloto-authoring-operacion.md): cola durable, límites por
+   cohorte, timeout, reintentos, presupuesto reutilizado y la regla de que aceptar no ejecuta Git.
 
 ## Cómo leerla
 

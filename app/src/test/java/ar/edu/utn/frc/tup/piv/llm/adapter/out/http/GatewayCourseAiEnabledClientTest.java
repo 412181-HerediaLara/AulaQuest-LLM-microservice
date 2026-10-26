@@ -4,10 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseServiceTokenProvider;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
@@ -52,12 +54,19 @@ class GatewayCourseAiEnabledClientTest {
   }
 
   private static Object cohort(Boolean aiEnabled) throws Exception {
+    return cohort(aiEnabled, null, null);
+  }
+
+  private static Object cohort(
+      Boolean aiEnabled, String calibrationStatus, java.time.OffsetDateTime aiRequestedAt)
+      throws Exception {
     Class<?> type =
         Class.forName(
             "ar.edu.utn.frc.tup.piv.llm.adapter.out.http.GatewayCourseAiEnabledClient$CohortResponse");
-    Constructor<?> constructor = type.getDeclaredConstructor(Boolean.class);
+    Constructor<?> constructor =
+        type.getDeclaredConstructor(Boolean.class, String.class, java.time.OffsetDateTime.class);
     constructor.setAccessible(true);
-    return constructor.newInstance(aiEnabled);
+    return constructor.newInstance(aiEnabled, calibrationStatus, aiRequestedAt);
   }
 
   private static final class MutableClock extends Clock {
@@ -90,6 +99,10 @@ class GatewayCourseAiEnabledClientTest {
       RestClient.ResponseSpec responseSpec) { }
 
   private static Chain chain() {
+    return chain("service-token", null);
+  }
+
+  private static Chain chain(String serviceToken, CourseServiceTokenProvider provider) {
     RestClient client = mock(RestClient.class);
     RestClient.Builder builder = mock(RestClient.Builder.class);
     @SuppressWarnings("rawtypes")
@@ -109,7 +122,12 @@ class GatewayCourseAiEnabledClientTest {
     MutableClock clock = new MutableClock();
     return new Chain(
         new GatewayCourseAiEnabledClient(
-            builder, "http://gateway", "service-token", 60, 1500, clock),
+            builder,
+            "http://gateway",
+            new CourseServiceBearerToken(serviceToken, provider),
+            60,
+            1500,
+            clock),
         clock,
         headersSpec,
         responseSpec);
@@ -237,7 +255,12 @@ class GatewayCourseAiEnabledClientTest {
     when(builder.build()).thenReturn(mock(RestClient.class));
 
     new GatewayCourseAiEnabledClient(
-        builder, "http://gateway", "service-token", 60, 1500, new MutableClock());
+        builder,
+        "http://gateway",
+        new CourseServiceBearerToken("service-token", null),
+        60,
+        1500,
+        new MutableClock());
 
     ArgumentCaptor<ClientHttpRequestFactory> factory =
         ArgumentCaptor.forClass(ClientHttpRequestFactory.class);
@@ -350,6 +373,58 @@ class GatewayCourseAiEnabledClientTest {
     assertThat(sent.getFirst("X-Request-Id")).isEqualTo("req-9");
     assertThat(sent.getFirst("traceparent"))
         .isEqualTo("00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01");
+  }
+
+  @SuppressWarnings("unchecked")
+  private static String sentAuthorization(Chain chain) {
+    ArgumentCaptor<Consumer<HttpHeaders>> captor = ArgumentCaptor.forClass(Consumer.class);
+    verify(chain.headersSpec()).headers(captor.capture());
+    HttpHeaders sent = new HttpHeaders();
+    captor.getValue().accept(sent);
+    return sent.getFirst(HttpHeaders.AUTHORIZATION);
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void usesTheRenewableTokenWhenThereIsNoStaticToken() throws Exception {
+    CourseServiceTokenProvider provider = mock(CourseServiceTokenProvider.class);
+    when(provider.getAccessToken()).thenReturn("renewable-token");
+    Chain chain = chain("", provider);
+    when(chain.responseSpec().body(any(Class.class))).thenAnswer(inv -> cohort(true));
+
+    assertThat(chain.client().findAiEnabled(COHORT)).contains(true);
+    assertThat(sentAuthorization(chain)).isEqualTo("Bearer renewable-token");
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void prefersTheStaticTokenOverTheRenewableOne() throws Exception {
+    CourseServiceTokenProvider provider = mock(CourseServiceTokenProvider.class);
+    Chain chain = chain("service-token", provider);
+    when(chain.responseSpec().body(any(Class.class))).thenAnswer(inv -> cohort(false));
+
+    assertThat(chain.client().findAiEnabled(COHORT)).contains(false);
+    assertThat(sentAuthorization(chain)).isEqualTo("Bearer service-token");
+    verify(provider, never()).getAccessToken();
+  }
+
+  @Test
+  void aFailingTokenIssuerYieldsNoDataAndBacksOff() {
+    CourseServiceTokenProvider provider = mock(CourseServiceTokenProvider.class);
+    when(provider.getAccessToken())
+        .thenThrow(new IllegalStateException("Users no emitió el token"));
+    Chain chain = chain(null, provider);
+    when(chain.headersSpec().headers(any()))
+        .thenAnswer(
+            inv -> {
+              Consumer<HttpHeaders> consumer = inv.getArgument(0);
+              consumer.accept(new HttpHeaders());
+              return chain.headersSpec();
+            });
+
+    assertThat(chain.client().findAiEnabled(COHORT)).isEmpty();
+    assertThat(chain.client().findAiEnabled(COHORT)).isEmpty();
+    verify(provider, times(1)).getAccessToken();
   }
 
   @Test

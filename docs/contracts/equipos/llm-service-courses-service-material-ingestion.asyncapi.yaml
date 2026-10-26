@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service and Courses Service — Material Ingestion
-  version: 1.1.0
+  version: 1.8.0
   description: >
     Contrato de ingesta de material del curso entre courses-service (Tema 02, dueño del material)
     y llm-service (Tema 07, dueño del índice RAG).
@@ -15,14 +15,69 @@ info:
     como headers Kafka, nunca dentro del payload. Message key: `course_cohort_id` al publicar material
     y `material_id` al devolver el resultado.
 
-    El archivo es de Tema 02 y se lee por URL prefirmada de solo lectura; llm-service no guarda copia:
-    persiste referencia, hash SHA-256 declarado y chunks. La comparación del hash declarado contra los
-    bytes descargados todavía no está implementada.
+    ESTADO POR TIPO DE ORIGEN (v1.7.0). `source_type` es opcional y vale FILE por defecto:
 
-    ESTADO: COURSE_MATERIAL_PUBLISHED y COURSE_MATERIAL_RETIRED están implementados en llm-service.
-    MATERIAL_INDEXED y MATERIAL_INDEXING_FAILED siguen propuestos: no se publican todavía, por lo que
-    sus garantías de resultado terminal, clasificación de errores y outbox canónico no describen el
-    comportamiento productivo actual.
+    - FILE: IMPLEMENTADO de punta a punta. El archivo es de Tema 02 y se lee por URL prefirmada de
+      solo lectura. llm-service lo descarga apenas recibe el evento, mientras la URL sigue vigente, y
+      guarda una copia temporal hasta indexarlo; al terminar la borra y persiste solo referencia,
+      hash SHA-256 declarado y chunks. La comparación del hash declarado contra los bytes descargados
+      está implementada (T7606): si difiere, el material queda fallido con HASH_MISMATCH.
+    - LINK y VIDEO: IMPLEMENTADOS (v1.5.0). llm-service los ingesta de punta a punta y publica su
+      resultado terminal (`MATERIAL_INDEXED`/`MATERIAL_INDEXING_FAILED`) como cualquier material del
+      contrato. Los flags `llm.rag.sources.link-enabled` y `llm.rag.sources.video-enabled` están en
+      `true` por defecto; ponerlos en `false` manda LINK/VIDEO a dead-letter. Cambio de versión de
+      contrato confirmado por Tema 02 el 2026-10-18.
+    - REPOSITORY: IMPLEMENTADO (v1.6.0, acordado con Tema 02 el 2026-10-24). Representa un repositorio
+      público de GitHub, opcionalmente un subdirectorio. `url` es la URL canónica de GitHub y
+      `repository` declara provider, owner, repo, ref y commit_sha. Cursos resuelve y congela el commit
+      al crear el material; llm-service usa `commit_sha` como revisión y no re-resuelve `ref`. No lleva
+      `object`, `content_hash`, `size_bytes`, `media_type` ni `file_name`. Solo se admiten repositorios
+      públicos: Cursos rechaza los privados en el alta. La estructura de carpetas no bloquea la
+      publicación: qué archivos se indexan es una política interna de llm-service (README de la raíz,
+      `docs/**` y luego el resto por ruta; hasta 200 archivos, 10 MB de texto y 5 MB por archivo). El
+      refresh de Cursos a un commit nuevo publica `version` n+1 sobre el mismo `material_id`; un
+      refresh al mismo commit no reindexa.
+
+    FORMATOS FILE (v1.7.0). `media_type` admite PDF, Word, Excel y PowerPoint (formatos legacy y OOXML),
+    CSV, TXT, Markdown, HTML, PNG, JPG y WEBP, todos con el mismo tope de 20 MB. Las imágenes se indexan
+    por OCR; una imagen sin texto reconocible termina en MATERIAL_INDEXING_FAILED con
+    QUALITY_CHECK_FAILED. Un HTML se indexa por su texto principal, sin ejecutar scripts ni resolver
+    recursos, partido en secciones citables por sus encabezados; si no queda texto útil termina en
+    MATERIAL_INDEXING_FAILED con QUALITY_CHECK_FAILED. El filtro de `display:none`/`visibility:hidden`
+    inline es best-effort: no evalúa hojas de estilo externas ni clases CSS.
+
+    LINK. Representa una página web externa. llm-service descarga el HTML y extrae su texto;
+    no aplica `object` (no hay objeto en el storage de Cursos), ni `content_hash`, `size_bytes`,
+    `media_type` o `file_name`. `url` debe ser `http`/`https` y resolver a una dirección pública; un
+    destino interno, loopback o reservado se rechaza como origen no admitido (protección SSRF). No hay
+    hash de la página: la única identidad de la versión es `material_id` + `version`.
+
+    VIDEO. Representa un video externo. llm-service no descarga el video: indexa su
+    transcripción. Si viene `transcript_url`, la lee; si falta, intenta obtener los subtítulos del
+    proveedor a partir de `url`. Tampoco aplica `object`, `content_hash`, `size_bytes`, `media_type` o
+    `file_name`. Una transcripción ilegible o ausente y el video deshabilitado por configuración se
+    reportan hoy como INVALID_FILE (ver MaterialIndexingFailedEvent).
+
+    SEGURIDAD. `object.uri`, `url` y `transcript_url` son secretos operativos: no se registran en logs
+    ni se devuelven al alumno. `object.uri` es una URL prefirmada de lectura de 30 minutos. Para LINK y
+    VIDEO, `url`/`transcript_url` deben ser absolutas, `http`/`https` y de destino público.
+
+    ESTADO DE LOS EVENTOS: los cuatro eventos están implementados en llm-service. COURSE_MATERIAL_PUBLISHED
+    y COURSE_MATERIAL_RETIRED se consumen de `courses.events`; MATERIAL_INDEXED y MATERIAL_INDEXING_FAILED
+    se publican por el outbox en `llm.events`, con resultado terminal, clasificación de errores y key
+    `material_id`.
+
+    UBICACIÓN DEL MATERIAL (v1.8.0, opcional). `course_section_id`, `unit_section_id` y `unit_order`
+    dicen en qué sección y en qué unidad de primer nivel está el material, y el orden de esa unidad.
+    llm-service los guarda por material para que el tutor use solo el material de la unidad del
+    desafío y de las anteriores. Sin ellos, el material es visible para cualquier unidad (como hasta
+    la 1.7.0). Un valor inválido (no uuid, o un orden negativo o no entero) se toma como ausente, no
+    rechaza el material.
+
+    Un evento con `course_section_id` (aunque sea `null`) trae la ubicación completa: llm-service
+    reemplaza los tres campos juntos, y la unidad o el orden que no vienen se borran. Así, mover un
+    material a la raíz del curso (sin sección, sin unidad) lo vuelve visible para todas las
+    unidades. Un evento sin `course_section_id` no cambia la ubicación guardada.
 defaultContentType: application/json
 servers:
   eventBus:
@@ -70,13 +125,13 @@ operations:
   publishMaterialIndexed:
     action: send
     channel: { $ref: '#/channels/llm.events' }
-    x-implementation-status: proposed
+    x-implementation-status: implemented
     x-producer: tema-07-llm-service
     x-message-key: material_id
   publishMaterialIndexingFailed:
     action: send
     channel: { $ref: '#/channels/llm.events' }
-    x-implementation-status: proposed
+    x-implementation-status: implemented
     x-producer: tema-07-llm-service
     x-message-key: material_id
 components:
@@ -127,8 +182,9 @@ components:
     MaterialObject:
       type: object
       description: >
-        Referencia al objeto en el almacenamiento compartido. `uri` es una URL prefirmada de solo
-        lectura, válida 30 minutos, y es un secreto: nunca se registra ni se devuelve al alumno.
+        Referencia al objeto en el almacenamiento compartido. Solo aplica a FILE: LINK y VIDEO no
+        tienen objeto en el storage de Cursos. `uri` es una URL prefirmada de solo lectura, válida
+        30 minutos, y es un secreto: nunca se registra ni se devuelve al alumno.
       required: [bucket, key, uri]
       properties:
         bucket: { type: string, default: course-materials, description: "Bucket de Tema 02." }
@@ -139,7 +195,10 @@ components:
         uri: { type: string, format: uri, description: "URL prefirmada de lectura, 30 minutos." }
     ContentHash:
       type: object
-      description: "Huella declarada del objeto. Su comparación contra los bytes descargados está pendiente."
+      description: >
+        Huella declarada del objeto; se compara contra los bytes descargados (HASH_MISMATCH si difiere).
+        Solo aplica a FILE: un LINK o VIDEO no declara hash y su única identidad de versión es
+        `material_id` + `version`.
       required: [algorithm, value]
       properties:
         algorithm: { type: string, const: SHA-256 }
@@ -152,8 +211,16 @@ components:
         owner_service: { type: string, const: courses-service }
     CourseMaterialPublishedEvent:
       description: >
-        Un contenido PDF pasó a READY. Key `course_cohort_id`. Tema 07 valida la forma del hash declarado
-        y lee el archivo por `object.uri`.
+        Un contenido pasó a READY. Key `course_cohort_id`. `source_type` es opcional y ausente significa
+        FILE (eventos v1.2.0 incluidos). Un FILE exige `object`, `content_hash`, `size_bytes`,
+        `media_type` y `file_name`; Tema 07 valida la forma del hash declarado y lee el archivo por
+        `object.uri`. Un LINK o VIDEO exige `url` y no lleva campos
+        de archivo.
+      x-source-types:
+        FILE: implemented
+        LINK: implemented
+        VIDEO: implemented
+        REPOSITORY: implemented
       allOf:
         - $ref: '#/components/schemas/Envelope'
         - type: object
@@ -164,28 +231,209 @@ components:
               required:
                 - material_id
                 - version
-                - object
-                - content_hash
-                - size_bytes
-                - media_type
-                - file_name
                 - course_cohort_id
                 - ownership
                 - published_at
+              allOf:
+                - if:
+                    properties: { source_type: { const: FILE } }
+                  then:
+                    required: [object, content_hash, size_bytes, media_type, file_name]
+                    not:
+                      anyOf:
+                        - required: [repository]
+                - if:
+                    not: { required: [source_type] }
+                  then:
+                    required: [object, content_hash, size_bytes, media_type, file_name]
+                    not:
+                      anyOf:
+                        - required: [repository]
+                - if:
+                    required: [source_type]
+                    properties: { source_type: { enum: [LINK, VIDEO] } }
+                  then:
+                    required: [url]
+                    not:
+                      anyOf:
+                        - required: [object]
+                        - required: [content_hash]
+                        - required: [size_bytes]
+                        - required: [media_type]
+                        - required: [file_name]
+                        - required: [repository]
+                # IMP-09: un VIDEO solo puede ser un link de YouTube; llm-service
+                # rechaza temprano cualquier otro host antes de intentar extraer
+                # la transcripción de los captions.
+                - if:
+                    required: [source_type]
+                    properties: { source_type: { const: VIDEO } }
+                  then:
+                    properties:
+                      url:
+                        type: string
+                        pattern: '^https?://([A-Za-z0-9-]+\.)*(youtube\.com|youtu\.be)([:/?#].*)?$'
+                - if:
+                    required: [source_type]
+                    properties: { source_type: { const: REPOSITORY } }
+                  then:
+                    required: [url, repository]
+                    properties:
+                      url:
+                        type: string
+                        pattern: '^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(/.*)?$'
+                    not:
+                      anyOf:
+                        - required: [object]
+                        - required: [content_hash]
+                        - required: [size_bytes]
+                        - required: [media_type]
+                        - required: [file_name]
               properties:
                 material_id: { type: string, format: uuid, description: "Id estable del contenido en Cursos." }
-                version: { type: integer, minimum: 1, description: "En esta etapa siempre 1." }
+                version:
+                  type: integer
+                  minimum: 1
+                  description: >
+                    Versión del material. Para FILE, LINK y VIDEO, en esta etapa siempre 1. Para
+                    REPOSITORY es monotónica: 1 en el alta y n+1 cuando Cursos refresca el material a
+                    un commit nuevo; un refresh al mismo commit no emite una versión nueva.
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  description: >
+                    Nombre legible del material para la cita. Opcional; Cursos lo envía siempre en el
+                    alta de un contenido. Si falta, llm-service deriva `owner/repo` o el nombre del
+                    archivo.
+                source_type:
+                  type: string
+                  enum: [FILE, LINK, VIDEO, REPOSITORY]
+                  default: FILE
+                  description: >
+                    Tipo de fuente. Opcional; si falta, FILE. FILE, LINK (página web), VIDEO
+                    (transcripción de un link de YouTube) y REPOSITORY (repositorio público de GitHub)
+                    están implementados. Los flags `llm.rag.sources.link-enabled`,
+                    `llm.rag.sources.video-enabled` y `llm.rag.sources.repository-enabled` habilitan
+                    cada origen externo; ponerlos en `false` lo manda a dead-letter.
                 object: { $ref: '#/components/schemas/MaterialObject' }
                 content_hash: { $ref: '#/components/schemas/ContentHash' }
-                size_bytes: { type: integer, minimum: 1, maximum: 20971520, description: "Tope efectivo 20 MB." }
-                media_type: { type: string, const: application/pdf }
+                size_bytes:
+                  type: integer
+                  minimum: 1
+                  maximum: 20971520
+                  description: "Solo FILE. Tope efectivo 20 MB; no aplica a LINK, VIDEO ni REPOSITORY."
+                media_type:
+                  type: string
+                  description: >
+                    Solo FILE. Tipo MIME declarado. Cursos lo envía en minúsculas, igual que en esta
+                    lista (un validador estricto rechaza otra capitalización); llm-service además tolera
+                    mayúsculas. CSV, TXT, Markdown y HTML no tienen firma binaria: su integridad la da
+                    `content_hash`. LINK, VIDEO y REPOSITORY no declaran `media_type`: el tipo de
+                    extracción lo decide `source_type`.
+                  enum:
+                    - application/pdf
+                    - application/msword
+                    - application/vnd.openxmlformats-officedocument.wordprocessingml.document
+                    - application/vnd.ms-excel
+                    - application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+                    - application/vnd.ms-powerpoint
+                    - application/vnd.openxmlformats-officedocument.presentationml.presentation
+                    - text/csv
+                    - text/plain
+                    - text/markdown
+                    - text/html
+                    - image/png
+                    - image/jpeg
+                    - image/webp
+                repository:
+                  type: object
+                  description: >
+                    Solo REPOSITORY. Referencia estructurada al repositorio de GitHub; `url` sigue
+                    siendo la URL canónica para mostrar y citar. `url` y `repository` deben coincidir
+                    en owner, repo y path.
+                  required: [provider, owner, repo, ref, commit_sha]
+                  properties:
+                    provider: {type: string, enum: [GITHUB]}
+                    owner: {type: string, pattern: '^[A-Za-z0-9_.-]+$'}
+                    repo: {type: string, pattern: '^[A-Za-z0-9_.-]+$'}
+                    ref:
+                      type: string
+                      description: >
+                        Rama, tag o SHA solicitado al crear el material. Es informativa: la revisión
+                        que se indexa es `commit_sha`.
+                    commit_sha:
+                      type: string
+                      pattern: '^[0-9a-fA-F]{40}$'
+                      description: >
+                        Commit inmutable resuelto y congelado por Cursos. Obligatorio: llm-service lo
+                        usa como revisión y no re-resuelve `ref`. Si `url` trae un SHA, debe coincidir.
+                    path: {type: string, description: 'Subdirectorio; vacío o ausente = raíz.'}
+                    license:
+                      type: string
+                      description: >
+                        Licencia SPDX declarada, opcional. Si falta, llm-service usa la que informe la
+                        API de GitHub. La ausencia de licencia no bloquea la indexación.
+                url:
+                  type: string
+                  format: uri
+                  pattern: '^https?://'
+                  maxLength: 2048
+                  description: >
+                    LINK: página web a extraer. VIDEO: página del video en YouTube. REPOSITORY: URL
+                    canónica de GitHub, `https://github.com/{owner}/{repo}/tree/{commit_sha}`. Para
+                    LINK y VIDEO debe ser absoluta, `http`/`https` y resolver a una dirección pública;
+                    un destino interno, loopback o reservado se rechaza y termina en
+                    MATERIAL_INDEXING_FAILED. Para VIDEO el host debe ser `youtube.com` (o subdominio)
+                    o `youtu.be`: llm-service rechaza cualquier otro antes de extraer la transcripción.
+                    Un LINK cuyo host sea `github.com` se rechaza: un repositorio se publica como
+                    REPOSITORY. No se registra en logs.
+                transcript_url:
+                  type: string
+                  format: uri
+                  pattern: '^https?://'
+                  maxLength: 2048
+                  description: >
+                    PROPUESTO. VIDEO: URL de la transcripción publicada por Cursos (opcional; si falta,
+                    llm-service intenta obtener los subtítulos del proveedor a partir de `url`). Debe
+                    cumplir las mismas reglas de destino público que `url`. No se registra en logs.
+                  x-status: proposed
                 file_name:
                   type: string
                   pattern: '^[^/\\]+$'
-                  description: "Nombre para mostrar; sin separadores de ruta."
+                  description: "Solo FILE. Nombre para mostrar; sin separadores de ruta."
                 course_cohort_id: { type: string, format: uuid, description: "Clave de partición y de auditoría." }
-                unit: { type: string, description: "Título de la sección; se omite si cuelga directo de la cohorte." }
-                topic: { type: string, description: "Título del contenido." }
+                unit:
+                  type: string
+                  deprecated: true
+                  description: >
+                    Aceptado por compatibilidad. No se aplica al RAG: no participa de filtros ni de
+                    la cita. La unidad pedagógica se resuelve en Cursos con su sección del curso.
+                topic:
+                  type: string
+                  deprecated: true
+                  description: >
+                    Aceptado por compatibilidad. No se aplica al RAG: no participa de filtros ni de
+                    la cita.
+                course_section_id:
+                  type: string
+                  format: uuid
+                  description: >
+                    Opcional (v1.8.0). Sección de Cursos donde está el material (unidad o sub-unidad).
+                    Se omite si el material cuelga directo de la cohorte. Cursos ya lo envía.
+                unit_section_id:
+                  type: string
+                  format: uuid
+                  description: >
+                    Opcional (v1.8.0). Sección de primer nivel (unidad) del material: la propia, o la
+                    sección padre si el material está en una sub-unidad. Se omite sin sección.
+                unit_order:
+                  type: integer
+                  minimum: 0
+                  description: >
+                    Opcional (v1.8.0). `order_index` de la sección de primer nivel (`unit_section_id`).
+                    Si se reordena una unidad o cambia el padre de una sección, Cursos republica el
+                    material afectado. Se omite sin sección.
                 language: { type: string, pattern: '^[a-z]{2}$', default: es, description: "ISO 639-1; por defecto es." }
                 ownership: { $ref: '#/components/schemas/Ownership' }
                 published_at: { type: string, format: date-time, pattern: 'Z$' }
@@ -206,7 +454,7 @@ components:
                 retired_by: { type: string, format: uuid }
                 retired_at: { type: string, format: date-time, pattern: 'Z$' }
     MaterialIndexedEvent:
-      description: "PROPUESTO — resultado aún no emitido por llm-service. Key `material_id`."
+      description: "Resultado terminal exitoso de la ingesta, publicado por el outbox. Key `material_id`."
       allOf:
         - $ref: '#/components/schemas/Envelope'
         - type: object
@@ -222,8 +470,8 @@ components:
                 chunk_count: { type: integer, minimum: 0 }
     MaterialIndexingFailedEvent:
       description: >
-        PROPUESTO — fallo terminal aún no emitido por llm-service. Key `material_id`. El registro
-        previsto guarda el motivo, nunca el contenido.
+        Fallo terminal de la ingesta, publicado por el outbox. Key `material_id`. El registro
+        guarda el motivo, nunca el contenido.
       allOf:
         - $ref: '#/components/schemas/Envelope'
         - type: object
@@ -238,6 +486,23 @@ components:
                 course_cohort_id: { type: string, format: uuid }
                 failure_reason:
                   type: string
+                  description: >
+                    Código cerrado y estable; nunca contiene la URL, el transcript ni el mensaje de la
+                    excepción. UNSUPPORTED_MEDIA_TYPE también se emite para una imagen (PNG, JPEG o WEBP)
+                    cuando el entorno de llm-service no tiene OCR habilitado: el tipo está en el contrato,
+                    pero ese entorno no puede indexarlo. Se puede republicar cuando el OCR esté activo.
+
+                    LINK/VIDEO (propuestos) se clasifican con el mismo enum y por eso el origen externo no
+                    se distingue del archivo: una URL inalcanzable o vencida termina en OBJECT_NOT_FOUND;
+                    un destino rechazado (no público, esquema inválido o respuesta no admitida) en
+                    OBJECT_ACCESS_DENIED; y una transcripción ausente o ilegible, o un VIDEO deshabilitado
+                    por configuración, en INVALID_FILE. Si Tema 02 necesita distinguirlos, hay que agregar
+                    códigos nuevos (p. ej. TRANSCRIPT_UNAVAILABLE) y es un cambio de contrato.
+
+                    Un bloqueo del proveedor de subtítulos al obtener los captions de un VIDEO (límite de
+                    tasa, PO Token, respuesta vacía) es transitorio: se reintenta con backoff y, si agota
+                    los intentos, se publica EMBEDDING_UNAVAILABLE (republicable), no INVALID_FILE.
+                    Distinguirlo requeriría un código nuevo.
                   enum:
                     - OBJECT_NOT_FOUND
                     - OBJECT_ACCESS_DENIED
@@ -247,3 +512,49 @@ components:
                     - INVALID_FILE
                     - EMBEDDING_UNAVAILABLE
                     - QUALITY_CHECK_FAILED
+
+# Historial de versiones
+
+# - **v1.8.0 (2026-10-25):** campos opcionales de ubicación del material en
+#   `COURSE_MATERIAL_PUBLISHED`: `course_section_id` (uuid, ya enviado por Tema 02), `unit_section_id`
+#   (uuid de la unidad de primer nivel) y `unit_order` (entero ≥ 0, `order_index` de esa unidad).
+#   llm-service los persiste por material y el tutor los usa para no mostrar material de unidades
+#   posteriores a la del desafío (HU 11990). Aditivo: sin ellos todo sigue como en la v1.7.0, y un
+#   valor inválido se ignora sin dead-letter. Sin cambios en canales, keys, envelope ni eventos
+#   de resultado. La adopción por Tema 02 se pide por issue.
+# - **v1.7.0 (2026-10-25):** se agrega `text/html` al enum de `media_type` para un `.html`/`.htm`
+#   subido como FILE, acordado con Tema 02 (issue #230). HTML no tiene firma binaria: su integridad la
+#   da `content_hash`. llm-service extrae el texto principal sin ejecutar scripts ni resolver recursos,
+#   descarta el contenido oculto y parte el resultado en secciones citables por encabezados. Un HTML
+#   sin texto útil termina en MATERIAL_INDEXING_FAILED con QUALITY_CHECK_FAILED. Sin campos nuevos,
+#   sin cambios en canales, keys, envelope ni en el enum de `failure_reason`; compatible hacia atrás.
+# - **v1.6.0 (2026-10-24):** se agrega el origen **REPOSITORY** para repositorios públicos de GitHub,
+#   acordado con Tema 02 (issue #220): `source_type` suma el valor, `url` pasa a ser obligatorio y
+#   acotado a `https://github.com/...`, y se agrega el objeto `repository` con provider, owner, repo,
+#   ref, `commit_sha` obligatorio, path y license opcional. Se agrega `title` opcional. `version` pasa
+#   a ser monotónica solo para REPOSITORY (n+1 al refrescar a un commit nuevo); FILE/LINK/VIDEO siguen
+#   en 1. `unit` y `topic` quedan marcados `deprecated`: se aceptan por compatibilidad y no se aplican
+#   al RAG. Se mantiene `text/markdown` en el enum, sin semántica de editor. Se descarta el editor de
+#   Markdown, la nomenclatura obligatoria, el preflight y el modo LEGACY (decisión de Tema 02). Sin
+#   cambios en canales, keys, envelope ni en el enum de `failure_reason`; compatible hacia atrás.
+# - **v1.5.0 (2026-10-18):** LINK y VIDEO pasan de PROPUESTOS a **IMPLEMENTADOS**. llm-service los
+#   ingesta de punta a punta y publica su resultado terminal (`MATERIAL_INDEXED`/`MATERIAL_INDEXING_FAILED`)
+#   igual que FILE. Los flags `llm.rag.sources.link-enabled`/`video-enabled` quedan en `true` por
+#   defecto (en `false` mandan LINK/VIDEO a dead-letter). Se quitan `x-status: proposed` de `url` y
+#   `x-proposed-values`; `x-source-types` marca los tres tipos como `implemented`. Sin cambios de
+#   esquema (mismos campos, eventos y enum de `failure_reason`) ni en canales/keys/envelope; es un
+#   cambio de estado del contrato que **Tema 02 confirmó** el 2026-10-18.
+# - **v1.4.0 (2026-10-17):** se explicita el estado por tipo de origen. FILE queda declarado
+#   implementado de punta a punta; LINK y VIDEO quedan PROPUESTOS con `x-source-types`, `x-status`
+#   y la aclaración de que llm-service los manda a dead-letter mientras
+#   `llm.rag.sources.link-enabled` / `llm.rag.sources.video-enabled` estén en `false` (hoy habilitados por defecto).
+#   Se documenta la extracción de LINK (texto del HTML) y VIDEO (transcripción, sin descargar el
+#   video), la regla de destino público http/https, el no-logging de `url`/`transcript_url`, que
+#   `object`/`content_hash`/`size_bytes`/`media_type`/`file_name` son exclusivos de FILE (ahora
+#   exigido con `not` condicional) y el mapeo actual de fallos de origen externo a los ocho códigos
+#   existentes. Sin cambios en canales, keys, envelope ni en el enum de `failure_reason`:
+#   compatible hacia atrás para FILE.
+# - **v1.3.0 (2026-10-15):** multiformato. `source_type` opcional con `default: FILE`, `media_type`
+#   pasa a 12 tipos (PDF, Word, Excel, PowerPoint legacy/OOXML, CSV, TXT, PNG, JPG, WEBP) con tope
+#   de 20 MB y OCR para imágenes; se agregan los campos propuestos `url` y `transcript_url` con
+#   requisitos condicionales para LINK/VIDEO.

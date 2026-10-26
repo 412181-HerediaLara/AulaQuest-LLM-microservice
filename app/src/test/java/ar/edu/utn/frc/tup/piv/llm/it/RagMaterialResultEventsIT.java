@@ -21,6 +21,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.security.MessageDigest;
+import java.time.OffsetDateTime;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -35,7 +36,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -48,12 +48,6 @@ import org.springframework.test.util.ReflectionTestUtils;
  * <p>Mismas propiedades y beans que {@link RagIngestionRetryFlowIT}, para que reutilicen el
  * contexto de Spring: cada contexto extra abre su propio pool de Postgres.
  */
-@SpringBootTest(
-    properties = {
-      // El worker se dispara a mano: el scheduler no debe robarle el job al test.
-      "llm.rag.worker-delay-ms=3600000",
-      "llm.rag.worker-initial-delay-ms=3600000"
-    })
 @DisplayName("RAG · #3964 — Eventos de resultado de la ingesta por referencia")
 class RagMaterialResultEventsIT extends AbstractIntegrationIT {
 
@@ -131,6 +125,41 @@ class RagMaterialResultEventsIT extends AbstractIntegrationIT {
   }
 
   @Test
+  @DisplayName("Un media_type en mayúsculas se indexa igual y no cae en UNSUPPORTED_MEDIA_TYPE")
+  void aMixedCaseMediaTypeIsIndexed() throws Exception {
+    byte[] pdf = pdf(LINE, 40);
+    RagIngestionJob job = enqueued(pdf, sha256(pdf), "Application/PDF");
+    when(objectDownload.download(any(), any(), any()))
+        .thenReturn(new DownloadedObject(pdf, sha256(pdf)));
+
+    worker.processNext();
+
+    assertThat(jobs.findById(job.id()).orElseThrow().state()).isEqualTo(RagJobState.SUCCEEDED);
+    assertThat(outbox("MATERIAL_INDEXED")).hasSize(1);
+    assertThat(outbox("MATERIAL_INDEXING_FAILED")).isEmpty();
+  }
+
+  @Test
+  @DisplayName("El monitor distingue un resultado en outbox de un resultado ausente")
+  void observationUsesOutboxEvidenceBeforeDeclaringAResultMissing() throws Exception {
+    byte[] pdf = pdf(LINE, 40);
+    RagIngestionJob job = enqueued(pdf, sha256(pdf));
+    when(objectDownload.download(any(), any(), any()))
+        .thenReturn(new DownloadedObject(pdf, sha256(pdf)));
+
+    worker.processNext();
+
+    OffsetDateTime now = OffsetDateTime.now();
+    assertThat(jobs.observeMaterialResults(now.minusHours(1), now.plusMinutes(1)).missing()).isEmpty();
+    jdbc.update(
+        "delete from llm.event_outbox where message_key = ? and event_type = 'MATERIAL_INDEXED'",
+        materialId);
+    assertThat(jobs.observeMaterialResults(now.minusHours(1), now.plusMinutes(1)).missing())
+        .extracting(RagIngestionJob::id)
+        .containsExactly(job.id());
+  }
+
+  @Test
   @DisplayName("Una falla de calidad terminal publica MATERIAL_INDEXING_FAILED QUALITY_CHECK_FAILED")
   void aTerminalQualityFailurePublishesQualityCheckFailed() throws Exception {
     byte[] pdf = pdf("Poco texto.", 1);
@@ -148,6 +177,45 @@ class RagMaterialResultEventsIT extends AbstractIntegrationIT {
     assertThat(json.readTree(String.valueOf(failed.get(0).get("payload")))
             .path("failure_reason").asText())
         .isEqualTo("QUALITY_CHECK_FAILED");
+  }
+
+  @Test
+  @DisplayName("Reprocesar el mismo material y versión no inserta un segundo MATERIAL_INDEXED (#7611)")
+  void reprocessingTheSameVersionDoesNotPublishASecondResult() throws Exception {
+    byte[] pdf = pdf(LINE, 40);
+    RagIngestionJob first = enqueued(pdf, sha256(pdf));
+    when(objectDownload.download(any(), any(), any()))
+        .thenReturn(new DownloadedObject(pdf, sha256(pdf)));
+
+    worker.processNext();
+    assertThat(jobs.findById(first.id()).orElseThrow().state()).isEqualTo(RagJobState.SUCCEEDED);
+
+    // Cursos republica el mismo material y versión: se encola un job nuevo que
+    // vuelve a indexar, pero el resultado ya emitido no se duplica.
+    RagIngestionJob second = enqueued(pdf, sha256(pdf));
+    worker.processNext();
+
+    assertThat(jobs.findById(second.id()).orElseThrow().state()).isEqualTo(RagJobState.SUCCEEDED);
+    assertThat(outbox("MATERIAL_INDEXED")).hasSize(1);
+  }
+
+  @Test
+  @DisplayName("Reprocesar un fallo del mismo material y versión publica un solo fallo (#7611)")
+  void reprocessingTheSameFailedVersionDoesNotPublishASecondFailure() throws Exception {
+    byte[] pdf = pdf("Poco texto.", 1);
+    RagIngestionJob first = enqueued(pdf, sha256(pdf));
+    when(objectDownload.download(any(), any(), any()))
+        .thenReturn(new DownloadedObject(pdf, sha256(pdf)));
+
+    worker.processNext();
+    assertThat(jobs.findById(first.id()).orElseThrow().state()).isEqualTo(RagJobState.FAILED);
+    assertThat(outbox("MATERIAL_INDEXING_FAILED")).hasSize(1);
+
+    RagIngestionJob second = enqueued(pdf, sha256(pdf));
+    worker.processNext();
+
+    assertThat(jobs.findById(second.id()).orElseThrow().state()).isEqualTo(RagJobState.FAILED);
+    assertThat(outbox("MATERIAL_INDEXING_FAILED")).hasSize(1);
   }
 
   @Test
@@ -237,6 +305,10 @@ class RagMaterialResultEventsIT extends AbstractIntegrationIT {
   }
 
   private RagIngestionJob enqueued(byte[] pdf, String declaredHash) {
+    return enqueued(pdf, declaredHash, "application/pdf");
+  }
+
+  private RagIngestionJob enqueued(byte[] pdf, String declaredHash, String mediaType) {
     return jobs.enqueue(
             cohortId,
             new RagIngestionJob.Source(
@@ -248,12 +320,12 @@ class RagMaterialResultEventsIT extends AbstractIntegrationIT {
                 new RagIngestionJob.Correlation(TRACEPARENT, "req-" + materialId),
                 "course-materials/cohorts/" + cohortId + "/apunte.pdf",
                 declaredHash,
-                "application/pdf",
+                mediaType,
                 "apunte.pdf",
                 (long) pdf.length,
                 null,
                 null,
-                null))
+                null, null, null, null, null))
         .orElseThrow();
   }
 

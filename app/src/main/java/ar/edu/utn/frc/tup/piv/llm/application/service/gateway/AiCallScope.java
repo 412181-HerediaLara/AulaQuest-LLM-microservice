@@ -2,6 +2,9 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.gateway;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import java.util.function.Supplier;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.ProviderCostScope;
+import org.slf4j.MDC;
 
 /** Alcance en el que las llamadas de IA se atribuyen a un dominio, curso y
  * usuario. Quien invoca abre el alcance alrededor de su llamada y el servicio
@@ -24,7 +27,7 @@ public final class AiCallScope {
     AiCallAttribution previous = ACTIVE_SCOPE.get();
     ACTIVE_SCOPE.set(attribution);
     try {
-      return body.get();
+      return institutional(attribution) ? ProviderCostScope.with(null, body) : body.get();
     } finally {
       if (previous == null) {
         ACTIVE_SCOPE.remove();
@@ -32,6 +35,44 @@ public final class AiCallScope {
         ACTIVE_SCOPE.set(previous);
       }
     }
+  }
+
+  private static boolean institutional(AiCallAttribution attribution) {
+    if (attribution == null || attribution.domain() == null) {
+      return false;
+    }
+    return switch (attribution.domain()) {
+      case PLATFORM, MODERATION, EVALUATOR, GENERATOR, AUTHORING, OPEN_ANSWER_GRADER,
+          PRACTICAL_GRADER -> true;
+      default -> false;
+    };
+  }
+
+  /** Captura atribución, correlación física y trazas para un worker explícito.
+   * @param <T> resultado
+   * @param body trabajo del worker
+   * @return trabajo con restauración de todos los contextos */
+  public static <T> Supplier<T> propagate(Supplier<T> body) {
+    AiCallAttribution attribution = current();
+    var trace = MDC.getCopyOfContextMap();
+    Supplier<T> physical = ProviderCostScope.propagate(ProviderDispatchScope.propagate(GatewayPhysicalScope.propagate(body)));
+    return () -> {
+      var previous = MDC.getCopyOfContextMap();
+      if (trace == null) {
+        MDC.clear();
+      } else {
+        MDC.setContextMap(trace);
+      }
+      try {
+        return with(attribution, physical);
+      } finally {
+        if (previous == null) {
+          MDC.clear();
+        } else {
+          MDC.setContextMap(previous);
+        }
+      }
+    };
   }
 
   /** @return la atribucion vigente, o {@link AiCallAttribution#NONE} */

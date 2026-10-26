@@ -34,13 +34,41 @@ public record DocumentChunk(
     }
   }
 
-  /** Ubicación textual del fragmento dentro de un documento. El nombre del
-   * documento puede ser nulo: al recuperar chunks del vector store no siempre
-   * está disponible (#669), y el código que los cita lo tolera.
-   * @param documentName nombre del documento fuente, o {@code null}
-   * @param pageNumber página de origen
-   * @param chunkIndex índice secuencial del fragmento */
-  public record Location(String documentName, int pageNumber, int chunkIndex) { }
+  /** @param documentName documento fuente
+   * @param pageNumber página
+   * @param chunkIndex índice
+   * @param sectionTitle sección
+   * @param sourcePath ruta en el repositorio
+   * @param sourceRevision commit SHA */
+  public record Location(
+      String documentName,
+      int pageNumber,
+      int chunkIndex,
+      String sectionTitle,
+      String sourcePath,
+      String sourceRevision) {
+
+    /** Compatibilidad: ubicación sin título de sección (LLM-EP09-H10 previo).
+     * @param documentNameParam nombre del documento fuente
+     * @param pageNumberParam página de origen
+     * @param chunkIndexParam índice secuencial del fragmento */
+    public Location(String documentNameParam, int pageNumberParam, int chunkIndexParam) {
+      this(documentNameParam, pageNumberParam, chunkIndexParam, null, null, null);
+    }
+
+    /** Compatibilidad: ubicación sin metadata de repositorio.
+     * @param documentNameParam nombre del documento fuente
+     * @param pageNumberParam página de origen
+     * @param chunkIndexParam índice secuencial del fragmento
+     * @param sectionTitleParam título de la sección */
+    public Location(
+        String documentNameParam,
+        int pageNumberParam,
+        int chunkIndexParam,
+        String sectionTitleParam) {
+      this(documentNameParam, pageNumberParam, chunkIndexParam, sectionTitleParam, null, null);
+    }
+  }
 
   /** Contenido vectorizable y puntaje de similitud. El texto puede ser nulo:
    * un chunk recuperado sin contenido se cita como extracto vacío.
@@ -81,6 +109,37 @@ public record DocumentChunk(
       UUID courseCohortId, UUID documentId, String documentName, int pageNumber, int chunkIndex, String content) {
     return of(new Identity(UUID.randomUUID(), courseCohortId, documentId),
         new Location(documentName, pageNumber, chunkIndex), new Content(content, 0.0));
+  }
+
+  /** @param sectionTitle título de la sección de origen, o {@code null}
+   * @return una copia de este fragmento con su sección (LLM-EP09-H10) */
+  public DocumentChunk conSeccion(String sectionTitle) {
+    return new DocumentChunk(
+        identity,
+        new Location(
+            location.documentName(),
+            location.pageNumber(),
+            location.chunkIndex(),
+            sectionTitle,
+            location.sourcePath(),
+            location.sourceRevision()),
+        content);
+  }
+
+  /** @param sourcePath ruta del archivo dentro del repositorio, o {@code null}
+   * @param sourceRevision commit SHA del repositorio, o {@code null}
+   * @return una copia de este fragmento con su origen en el repositorio */
+  public DocumentChunk conFuente(String sourcePath, String sourceRevision) {
+    return new DocumentChunk(
+        identity,
+        new Location(
+            location.documentName(),
+            location.pageNumber(),
+            location.chunkIndex(),
+            location.sectionTitle(),
+            sourcePath,
+            sourceRevision),
+        content);
   }
 
   /** @param score similitud calculada contra una consulta
@@ -138,6 +197,21 @@ public record DocumentChunk(
   /** @return el índice secuencial del fragmento dentro del documento */
   public int chunkIndex() {
     return location.chunkIndex();
+  }
+
+  /** @return el título de la sección de origen, o {@code null} (LLM-EP09-H10) */
+  public String sectionTitle() {
+    return location.sectionTitle();
+  }
+
+  /** @return la ruta del archivo dentro del repositorio, o {@code null} */
+  public String sourcePath() {
+    return location.sourcePath();
+  }
+
+  /** @return el commit SHA del repositorio, o {@code null} */
+  public String sourceRevision() {
+    return location.sourceRevision();
   }
 
   /** @return el texto indexado del fragmento, o {@code null} si no se conservó */

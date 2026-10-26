@@ -1,8 +1,16 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidDocumentSourceException;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagDocumentIngestionPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InputGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDecodeResult;
@@ -15,9 +23,11 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityEvaluator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.QualityReport;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialFileName;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagFailureReason;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialIndexPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -34,16 +44,16 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
+import org.springframework.transaction.PlatformTransactionManager;
 
 /** Casos de uso de `/api/llm/rag/documents/**` (EP-09): sube y procesa un
  * documento (texto, chunking, detección/decodificación de diagramas, embeddings)
@@ -68,6 +78,8 @@ public class RagIngestionService {
   private static final String SAMPLE_PDF_FOLDER = "fuentes";
   /** Etiqueta de origen usada en las métricas de ingesta de archivos. */
   private static final String METRIC_SOURCE_FILE = "file";
+  /** Estado histórico de indexar un diagrama de una fuente inexistente. */
+  private static final int HTTP_UNPROCESSABLE = 422;
 
   /** Extrae texto y páginas del documento subido. */
   private final DocumentExtractionPort textExtractor;
@@ -75,17 +87,17 @@ public class RagIngestionService {
   private final DiagramDetectionPort diagramDetector;
   /** Construye los chunks visuales: diagramas, tablas y OCR (HU #3989). */
   private final RagVisualIndexer visualIndexer;
-  /** Almacén vectorial donde se indexan los chunks del documento. */
-  private final VectorStorePort vectorStore;
+  /** Almacén de indexación configurable (vectores y/o léxico). */
+  private final MaterialIndexPort materialIndex;
   /** Mismas reglas que la consulta del alumno, aplicadas al material para
    * marcar fragmentos con patrones de instrucción (#3960). */
   private final InputGuard inputGuard = new InputGuard();
   /** Repositorio de documentos RAG. */
-  private final RagDocumentRepository documents;
+  private final RagDocumentIngestionPort documents;
   /** Vectorización de los chunks del documento. */
   private final EmbeddingInvocationService embeddings;
   /** Repositorio de idempotencia, para no duplicar la subida en reintentos. */
-  private final IdempotencyRepository idempotency;
+  private final VerificationIdempotencyPort idempotency;
   /** Mapper Jackson usado para persistir/leer el payload idempotente. */
   private final ObjectMapper mapper;
   /** Divide el texto extraído en fragmentos indexables. */
@@ -102,6 +114,10 @@ public class RagIngestionService {
   private final long maxUploadBytes;
   /** Timeout aplicado a la generación de embeddings de los chunks. */
   private final Duration embeddingTimeout;
+  /** Guarda de modo de IA por cohorte. */
+  private final CourseAiGuard guard;
+  /** Fases cortas y replay durable de la subida. */
+  private final RagUploadExecution execution;
 
   /** @param textExtractor extrae texto y páginas del documento
    * @param diagramDetector detecta y decodifica diagramas/imágenes del documento
@@ -125,19 +141,38 @@ public class RagIngestionService {
    * siempre usados juntos.
    * @param idempotency repositorio de idempotencia
    * @param mapper mapper Jackson para el payload idempotente */
-  public record IdempotentUpload(IdempotencyRepository idempotency, ObjectMapper mapper) { }
+  public record IdempotentUpload(VerificationIdempotencyPort idempotency, ObjectMapper mapper) { }
 
-  /** @param vectorStore almacén vectorial de indexación
+  /** @param materialIndex indexación configurable (vectores y/o léxico)
    * @param documents repositorio de documentos RAG
    * @param embeddings vectorización de los chunks
    * @param chunker divide el texto extraído en fragmentos indexables
    * @param postProcessing clasificación de páginas y calidad */
   public record Indexing(
-      VectorStorePort vectorStore,
-      RagDocumentRepository documents,
+      MaterialIndexPort materialIndex,
+      RagDocumentIngestionPort documents,
       EmbeddingInvocationService embeddings,
       TextChunker chunker,
       PostProcessing postProcessing) {
+
+    /** @param vectorStoreParam almacén vectorial de indexación
+     * @param documentsParam repositorio de documentos RAG
+     * @param embeddingsParam vectorización de los chunks
+     * @param chunkerParam divide el texto extraído en fragmentos indexables
+     * @param postProcessingParam clasificación de páginas y calidad */
+    public Indexing(
+        VectorStorePort vectorStoreParam,
+        RagDocumentIngestionPort documentsParam,
+        EmbeddingInvocationService embeddingsParam,
+        TextChunker chunkerParam,
+        PostProcessing postProcessingParam) {
+      this(
+          MaterialIndexPort.vectorsOnly(vectorStoreParam),
+          documentsParam,
+          embeddingsParam,
+          chunkerParam,
+          postProcessingParam);
+    }
 
     /** @param vectorStoreParam almacén vectorial de indexación
      * @param documentsParam repositorio de documentos RAG
@@ -147,13 +182,13 @@ public class RagIngestionService {
      * @param qualityParam evalúa y persiste la calidad */
     public Indexing(
         VectorStorePort vectorStoreParam,
-        RagDocumentRepository documentsParam,
+        RagDocumentIngestionPort documentsParam,
         EmbeddingInvocationService embeddingsParam,
         TextChunker chunkerParam,
         PageClassificationService pageClassificationParam,
         RagQualityService qualityParam) {
       this(
-          vectorStoreParam,
+          MaterialIndexPort.vectorsOnly(vectorStoreParam),
           documentsParam,
           embeddingsParam,
           chunkerParam,
@@ -182,15 +217,29 @@ public class RagIngestionService {
   /** @param documentProcessing extracción de texto y detección de diagramas
    * @param indexing colaboradores de indexación de fragmentos
    * @param idempotentUpload repositorio de idempotencia y su mapper
-   * @param limits límites de tamaño de subida y timeout de embeddings */
+   * @param limits límites de tamaño de subida y timeout de embeddings
+   * @param guardParam guarda de modo de IA por cohorte */
   public RagIngestionService(
       DocumentProcessing documentProcessing,
       Indexing indexing,
       IdempotentUpload idempotentUpload,
-      Limits limits) {
+      Limits limits,
+      CourseAiGuard guardParam) {
+    this(documentProcessing, indexing, idempotentUpload, limits, guardParam, null);
+  }
+
+  /** @param documentProcessing extracción local y visual
+   * @param indexing indexación
+   * @param idempotentUpload identidad del pedido
+   * @param limits límites vigentes
+   * @param guardParam modo del curso
+   * @param manager transacciones de las fases de persistencia */
+  @org.springframework.beans.factory.annotation.Autowired
+  public RagIngestionService(DocumentProcessing documentProcessing, Indexing indexing,
+      IdempotentUpload idempotentUpload, Limits limits, CourseAiGuard guardParam, PlatformTransactionManager manager) {
     this.textExtractor = documentProcessing.textExtractor();
     this.diagramDetector = documentProcessing.diagramDetector();
-    this.vectorStore = indexing.vectorStore();
+    this.materialIndex = indexing.materialIndex();
     this.documents = indexing.documents();
     this.embeddings = indexing.embeddings();
     this.idempotency = idempotentUpload.idempotency();
@@ -214,6 +263,20 @@ public class RagIngestionService {
             new RagVisualIndexer.Timeouts(
                 this.embeddingTimeout, Duration.ofMillis(limits.maxProcessingMs())),
             this.metrics);
+    this.guard = guardParam;
+    this.execution = new RagUploadExecution(manager, mapper);
+  }
+
+  /** @param documentProcessing extracción de texto y detección de diagramas
+   * @param indexing colaboradores de indexación de fragmentos
+   * @param idempotentUpload repositorio de idempotencia y su mapper
+   * @param limits límites de tamaño de subida y timeout de embeddings */
+  public RagIngestionService(
+      DocumentProcessing documentProcessing,
+      Indexing indexing,
+      IdempotentUpload idempotentUpload,
+      Limits limits) {
+    this(documentProcessing, indexing, idempotentUpload, limits, null);
   }
 
   /** @param courseCohortId cohorte propietaria
@@ -222,22 +285,78 @@ public class RagIngestionService {
    * @param idempotencyKey clave de idempotencia
    * @param actor identidad solicitante
    * @return documento indexado */
-  @Transactional(rollbackFor = Exception.class)
   public RagDocument upload(
       UUID courseCohortId, String fileName, byte[] bytes, UUID idempotencyKey, CallerIdentity actor)
       throws IOException {
+    execution.requireOutside();
     if (courseCohortId == null) {
       throw new IllegalArgumentException("courseCohortId es obligatorio");
     }
 
-    uploadValidator.validateContent(bytes, fileName);
-
-    String hash = hash(courseCohortId, fileName, bytes);
-    Optional<JsonNode> replay = idempotency.replay(OPERATION, actor, idempotencyKey, hash);
-    if (replay.isPresent()) {
-      return parse(replay.get());
+    if (guard != null) {
+      guard.requireRag(courseCohortId);
     }
 
+    uploadValidator.validateContent(bytes, fileName);
+
+    // Se acota ANTES del hash y de la vectorización: la columna es VARCHAR(255),
+    // y persistir un nombre más largo fallaba con 500 después de pagar el
+    // proveedor. Mismo criterio que la ingesta asíncrona.
+    String materialName = MaterialFileName.truncate(fileName);
+
+    UUID userId = actor != null ? actor.delegatedUserId() : null;
+    AiCallAttribution attribution = new AiCallAttribution(AiCallDomain.RAG, courseCohortId, userId);
+    AtomicReference<IOException> failure = new AtomicReference<>();
+    RagDocument saved =
+        AiCallScope.with(
+            attribution,
+            () -> {
+              try {
+                return doUpload(courseCohortId, materialName, bytes, idempotencyKey, actor);
+              } catch (IOException e) {
+                failure.set(e);
+                return null;
+              }
+            });
+    if (failure.get() != null) {
+      throw failure.get();
+    }
+    return saved;
+  }
+
+  private RagDocument doUpload(
+      UUID courseCohortId, String fileName, byte[] bytes, UUID idempotencyKey, CallerIdentity actor)
+      throws IOException {
+    String hash = hash(courseCohortId, fileName, bytes);
+    Optional<JsonNode> replay = execution.local(() -> idempotency.replay(OPERATION, actor, idempotencyKey, hash));
+    if (replay.isPresent()) {
+      return execution.parse(replay.get());
+    }
+    // La reserva ya confirmó. Un rechazo definitivo (archivo inválido, calidad
+    // insuficiente, curso sin IA) la libera: si no, la clave respondería "en
+    // curso" para siempre en vez del 422. Una falla incierta, posterior a un
+    // pago al proveedor, conserva la reserva para no pagar dos veces.
+    try {
+      return indexNew(courseCohortId, fileName, bytes, idempotencyKey, actor);
+    } catch (RuntimeException failure) {
+      if (definitiveRejection(failure)) {
+        execution.releaseQuietly(() -> idempotency.release(OPERATION, actor, idempotencyKey), failure);
+      }
+      throw failure;
+    }
+  }
+
+  private static boolean definitiveRejection(RuntimeException failure) {
+    return failure instanceof IngestionQualityBelowThresholdException
+        || failure instanceof InvalidDocumentSourceException
+        || failure instanceof CourseAiDisabledException
+        || failure instanceof CodedException coded
+            && CatalogCodes.LLM_RAG_INVALID_SOURCE_FILE.equals(coded.code());
+  }
+
+  private RagDocument indexNew(
+      UUID courseCohortId, String fileName, byte[] bytes, UUID idempotencyKey, CallerIdentity actor)
+      throws IOException {
     UUID documentId = UUID.randomUUID();
     long start = System.nanoTime();
     ExtractedDocument extracted;
@@ -250,8 +369,8 @@ public class RagIngestionService {
       // fuente creada (CA3 de LLM-EP09-H01); sin este mapeo escapaba como
       // 500. La InvalidDocumentSourceException (cifrado, tipo no permitido) se
       // propaga tal cual para que ApiExceptionHandler no pierda su motivo.
-      throw new ResponseStatusException(
-          HttpStatus.UNPROCESSABLE_ENTITY,
+      throw new CodedException(
+          CatalogCodes.LLM_RAG_INVALID_SOURCE_FILE,
           "El archivo no es un documento válido o está dañado",
           exception);
     }
@@ -292,58 +411,51 @@ public class RagIngestionService {
                 null),
             new RagDocument.Lifecycle(true));
 
-    // El documento se guarda primero: rag_chunks.document_id tiene FK
-    // contra rag_documents.
-    RagDocument saved = documents.save(document, bytes);
-    pageClassification.persist(saved.id(), classified);
     // La calidad se evalúa sobre el texto realmente indexado (texto + OCR,
     // tablas y diagramas) y antes de pagar los embeddings: un material que no
     // pasa el umbral se rechaza sin vectorizar.
     List<ExtractedPage> indexed =
         IngestionQualityEvaluator.withIndexedText(extracted.pages(), chunks);
-    if (ocrTruncated) {
-      quality.evaluateAndPersistIncomplete(saved.id(), courseCohortId, null, 1, indexed);
-    } else {
-      quality.evaluateAndPersist(saved.id(), courseCohortId, null, 1, indexed);
-    }
+    var report = quality.assess(document.id(), courseCohortId, null, 1, indexed, ocrTruncated);
 
     List<String> chunkTexts = chunks.stream().map(DocumentChunk::contentText).toList();
-    List<EmbeddingResult> chunkEmbeddings = embedInLots(chunkTexts, documentId, actor);
+    // En modo léxico no se invoca al proveedor de embeddings (LLM-EP09-H10, CA2):
+    // la fila igual se escribe y materializa el tsvector.
+    List<EmbeddingResult> chunkEmbeddings =
+        RagEmbeddingPolicy.whenEnabled(
+            materialIndex.vectorsEnabled(), () -> embedInLots(chunkTexts, documentId, actor));
     Set<UUID> suspects = instructionSuspects(chunks);
+    RagDocument saved;
     try {
-      if (suspects.isEmpty()) {
-        vectorStore.indexChunks(documentId, chunks, chunkEmbeddings);
-      } else {
-        LOG.warn(
-            "Material con patrones de instrucción [documentId={}, courseCohortId={},"
-                + " fragmentosMarcados={}, traceparent={}, requestId={}]",
-            documentId,
-            courseCohortId,
-            suspects.size(),
-            actor.traceparent(),
-            actor.requestId());
-        vectorStore.indexChunks(documentId, chunks, chunkEmbeddings, suspects);
-      }
+      saved = execution.local(() -> {
+        RagDocument committed = documents.save(document, bytes);
+        pageClassification.persist(committed.id(), classified);
+        quality.save(report);
+        if (suspects.isEmpty()) {
+          materialIndex.indexChunks(documentId, chunks, chunkEmbeddings);
+        } else {
+          LOG.warn(
+              "Material con patrones de instrucción [documentId={}, courseCohortId={},"
+                  + " fragmentosMarcados={}, traceparent={}, requestId={}]",
+              documentId,
+              courseCohortId,
+              suspects.size(),
+              actor.traceparent(),
+              actor.requestId());
+          materialIndex.indexChunks(documentId, chunks, chunkEmbeddings, suspects);
+        }
+        idempotency.complete(OPERATION, actor, idempotencyKey, committed.id(), mapper.valueToTree(committed));
+        return committed;
+      });
     } catch (RuntimeException failure) {
       metrics.recordIngestionDuration(Duration.ofNanos(System.nanoTime() - start), METRIC_SOURCE_FILE, "failure");
       metrics.recordIngestionFailure(METRIC_SOURCE_FILE, RagFailureReason.STORAGE_ERROR);
-      documents.deactivate(documentId); // no dejar un documento activo sin fragmentos
       throw failure;
     }
     metrics.recordPagesExtracted(extracted.totalPages(), METRIC_SOURCE_FILE, "text");
     metrics.recordChunksCreated(chunks.size(), METRIC_SOURCE_FILE);
     metrics.recordIngestionDuration(Duration.ofNanos(System.nanoTime() - start), METRIC_SOURCE_FILE, "success");
-    idempotency.complete(OPERATION, actor, idempotencyKey, saved.id(), mapper.valueToTree(saved));
     return saved;
-  }
-
-  private RagDocument parse(JsonNode node) {
-    try {
-      return mapper.treeToValue(node, RagDocument.class);
-    } catch (Exception exception) {
-      throw new IllegalStateException(
-          "No se pudo leer la respuesta idempotente de la fuente", exception);
-    }
   }
 
   /** Vectoriza por lotes; si uno falla pese a la resiliencia del Gateway, sus
@@ -443,7 +555,7 @@ public class RagIngestionService {
   /** @param id id del documento
    * @return chunks indexados del documento */
   public List<DocumentChunk> getChunks(UUID id) {
-    return vectorStore.getChunks(id);
+    return materialIndex.getChunks(id);
   }
 
   /** @param id id del documento
@@ -474,18 +586,29 @@ public class RagIngestionService {
     RagDocument document =
         documents
             .findById(documentId)
-            .orElseThrow(() -> new IllegalArgumentException("Fuente no encontrada: " + documentId));
+            .orElseThrow(() -> new CodedException(
+                CatalogCodes.LLM_RAG_DOCUMENT_NOT_FOUND, "Fuente no encontrada: " + documentId,
+                Map.of("documentId", documentId.toString())).withHttpStatus(HTTP_UNPROCESSABLE));
+
+    UUID cohortId = document.courseCohortId();
+    if (guard != null) {
+      guard.requireRag(cohortId);
+    }
 
     String content = visualIndexer.diagramChunkContent(document.fileName(), result);
     DocumentChunk chunk =
         DocumentChunk.nuevo(
-            document.courseCohortId(),
+            cohortId,
             documentId,
             document.fileName(),
             result.pageNumber(),
             document.chunkCount() + 1,
             content);
-    vectorStore.addChunk(chunk, visualIndexer.embedSafely(content));
+    materialIndex.addChunk(
+        chunk,
+        materialIndex.vectorsEnabled()
+            ? visualIndexer.embedSafely(cohortId, content)
+            : null);
   }
 
   /** Carga y auto-indexa el PDF de demostración PRD en la base de datos.

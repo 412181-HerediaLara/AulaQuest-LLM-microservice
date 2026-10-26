@@ -1,0 +1,25 @@
+<header class="tpi-topbar topbar">
+  <a class="tpi-brand brand" [routerLink]="homePath()" aria-label="Inicio del Workbench">WB</a>
+
+  <p class="title">Workbench LLM · Calibración y evaluación</p>
+
+  <div class="actions">
+    <generic-segmented
+      size="sm"
+      label="Apariencia"
+      [options]="appearanceOptions()"
+      [value]="appearance()"
+      (valueChange)="setAppearance($event)"
+    />
+    <button
+      genericIconButton
+      type="button"
+      [attr.aria-label]="theme() === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'"
+      (click)="toggleTheme()"
+    >
+      <svg class="tpi-icon" aria-hidden="true" focusable="false">
+        <use [attr.href]="theme() === 'dark' ? '#nav-sun' : '#nav-moon'" />
+      </svg>
+    </button>
+  </div>
+</header>

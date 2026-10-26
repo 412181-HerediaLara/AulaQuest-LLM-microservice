@@ -93,6 +93,21 @@ Reglas de este recorrido:
    depende del contexto, y el mismo texto con otro contexto puede dar otro veredicto.
 5. **Los mensajes de ADMIN y docentes también se moderan.** No distinguimos roles.
 6. **Idioma:** se calibra para español rioplatense. Otros idiomas no están garantizados en la v1.
+7. **El diccionario es un filtro de recall alto, no un juez (D-8).** Su trabajo es no dejar pasar nada que
+   *pueda* ser un problema; la precisión la ponemos nosotros con el contexto. Por eso:
+   - **Los insultos y groserías comunes son `SUSPECT`**, incluidas las exclamaciones de frustración
+     ("boludo", "pelotudo", "forro", "mierda", "la puta madre", "lpm"). En el rioplatense se usan en
+     broma o para quejarse, y solo el contexto dice si son una agresión.
+   - **También son `SUSPECT`** las frases de amenaza y acoso (D-2), las de autolesión ("me quiero morir",
+     "no quiero vivir") y los verbos violentos con sus conjugaciones, no solo el infinitivo.
+   - **`BLOCKED_LOCAL` queda para una lista corta acordada con G03**: discriminación grave, contenido
+     sexual explícito, spam y enlaces, filtración de soluciones, Base64 y evasión. Un término nuevo en
+     esa lista se avisa a G03 antes de publicarlo.
+8. **El corpus de G03 es la prueba de aceptación del diccionario (D-9).** G03 publica la parte compartida
+   del corpus en `docs/contracts/moderacion-corpus/` y un script que la corre contra un volcado del
+   diccionario. Las metas son **0 casos dañinos que el diccionario deja pasar** y **0 casos inocentes
+   bloqueados en forma local**. Chat no arma la lista copiando el corpus: lo usa solo para medir. G03 se
+   reserva una parte del corpus que no comparte, para detectar listas armadas a medida.
 
 ---
 
@@ -104,8 +119,12 @@ Reglas de este recorrido:
   sin el prefijo `/api/llm`.
 - Llamada **síncrona**, hecha **antes** de publicar el mensaje.
 - Identidad: principal de **servicio**. El Gateway inyecta `X-Principal-Type: service`,
-  `X-Service-Id: chat-service` y `X-Service-Scopes: moderation:decide`. Este servicio no valida JWT.
+  `X-Service-Id: chat-service` y `X-Service-Scopes: llm.moderation.decide`. Este servicio no valida JWT.
   Sin identidad o sin el scope, la respuesta es `401`.
+- **Esos headers los pone el Gateway, no chat.** Chat pide un token de servicio a la plataforma con el scope
+  `llm.moderation.decide` y lo manda como `Authorization: Bearer`. Los `X-*` que arme el llamador se descartan
+  en el Gateway (anti-spoofing). El `X-Service-Id` que llega es el del cliente registrado en la plataforma
+  (hoy `notifications-service`); este endpoint autoriza por el scope, no por ese valor.
 - Trazabilidad: chat envía `traceparent` (W3C) y `X-Request-Id`, como exige la plataforma. Hoy no
   rechazamos el pedido si faltan, pero los propagamos a logs y eventos cuando llegan.
 
@@ -186,6 +205,27 @@ allá de `classifier_used`. **No existe `BLOCK` con severidad `LOW`** ni `ALLOW`
 Un candidato que un proveedor marca con puntaje bajo (por debajo de nuestro umbral `MEDIUM`) termina en
 `ALLOW`/`LOW`. La decisión la manda la severidad que calculamos nosotros, no la marca del proveedor.
 
+> **Excepción a H-1 ("nunca ALLOW sin verificar") para cursos sin IA (2026-10-20):** En una cohorte
+> sin IA (`NO_AI` o `UNKNOWN`), la moderación no usa modelos y opera solo con detectores deterministas
+> (`FallbackModerationPort`). Lo que los detectores no resuelven se publica (`ALLOW deterministic`), por
+> decisión del 2026-10-19 (Clarification Q2). `chat-service` no tiene que cambiar nada: sigue el flujo
+> estándar al recibir `ALLOW`. La marca "no verificado por IA" se preserva internamente en `llm-service`
+> para auditoría.
+>
+> **Ampliación (2026-10-23, pendiente de conformidad de G02): la misma excepción vale sin cuota.** Si la
+> moderación se queda **sin cuota** (presupuesto del día agotado), los detectores deterministas deciden **en el
+> momento**, igual que en un curso sin IA: amenaza ⇒ `BLOCK`/`HIGH`, insulto ⇒ `BLOCK`/`MEDIUM`, lo que no
+> marcan ⇒ `ALLOW`/`LOW`, siempre con `classifier_used = "deterministic"`. La posible **autolesión** no se publica:
+> queda `PENDING` y sale **enseguida** el evento `MODERATION_DECISION_EXPIRED`, así chat la manda a revisión del
+> docente (§4.3, punto 5). Esto último vale también para los cursos sin IA.
+>
+> **No** cuentan como "sin cuota", y siguen `PENDING` + cola: un corte pasajero (proveedor lento, error suelto),
+> todos los proveedores con el *breaker* abierto (un breaker se abre también por errores pasajeros) y la
+> falta de proveedores configurados (error de configuración: falla del lado seguro). Un proveedor sin saldo
+> abre su breaker, así que entra por la cola: a los 5 reintentos decide el determinista (§4.1). Si los
+> detectores deterministas están apagados (`LLM_MODERATION_FALLBACK_ENABLED=false`), nunca se publica sin IA.
+> Chat no cambia nada: los valores ya existen en la v1.
+
 ### 3.4 Errores
 
 Formato RFC 7807 (`application/problem+json`) con `error` (código corto) y `request_id`.
@@ -193,9 +233,9 @@ Formato RFC 7807 (`application/problem+json`) con `error` (código corto) y `req
 | HTTP | `error` | Cuándo | Qué hace chat |
 |---|---|---|---|
 | `400` | `validation_error` | Pedido inválido (falta un campo, excede un tope, posición repetida) | Es un bug de chat. Tratar el mensaje como `PENDING` y registrar el error. No reintentar igual |
-| `401` | — | Sin identidad o sin el scope `moderation:decide` | Bug de configuración. Tratar como `PENDING` |
+| `401` | — | Sin identidad o sin el scope `llm.moderation.decide` | Bug de configuración. Tratar como `PENDING` |
 | `422` | `idempotency_key_reused` | Misma clave con otro `candidate` | Bug de chat: debía usar un `message_id` nuevo |
-| `5xx`, `429`, timeout de red | — | Falla de infraestructura (base de datos, Gateway). **Un proveedor caído no genera error**: devolvemos `PENDING` | Tratar como `PENDING` y reintentar (§4.3) |
+| `5xx`, `429`, timeout de red | — | Falla de infraestructura (base de datos, Gateway). **Un proveedor caído o sin cuota no genera error**: devolvemos `PENDING`, o la decisión determinista si la moderación está sin cuota (§3.3) | Tratar como `PENDING` y reintentar (§4.3) |
 
 ---
 
@@ -210,7 +250,11 @@ POST /decisions ─┬─► ALLOW / LOW                        (final; chat pub
                                                          └─► evento MODERATION_DECISION_EXPIRED   (nadie pudo resolverlo)
 ```
 
-- **Nunca hay `ALLOW` automático** para algo que el diccionario ya marcó y no pudimos verificar.
+- **Nunca hay `ALLOW` automático** para algo que el diccionario ya marcó y no pudimos verificar, salvo la
+  excepción de §3.3 (curso sin IA o moderación sin cuota), donde decide el determinista.
+- Si la cola agota sus reintentos, **decide el determinista** antes de rendirse: lo que resuelve sale como
+  `MODERATION_DECISION_RESOLVED` (`ALLOW` o `BLOCK`); solo lo que no resuelve (posible autolesión, o detectores
+  apagados) sale como `MODERATION_DECISION_EXPIRED`. El vencimiento por 24 h no cambia.
 - Una decisión final **no se modifica**. La decisión final de un `PENDING` es una fila nueva que lo reemplaza
   (solo-agregar). Si chat repite el `POST` con la misma clave después del veredicto, recibe la decisión
   vigente, **aunque el docente ya haya revertido el bloqueo** en chat. La reversión es asunto de chat.
@@ -241,6 +285,8 @@ con tope de 24 h.
 4. **Mostrar "en revisión"** al emisor mientras el mensaje esté `PENDING`.
 5. Al recibir `MODERATION_DECISION_EXPIRED`, **mandar el mensaje a revisión manual del docente**. Nunca
    publicarlo solo.
+6. **Retener el mensaje `PENDING` más tiempo que nuestra cola** (más de 24 h; por ejemplo 25 h). Si chat
+   lo descarta antes, un `RESOLVED` válido que llega tarde se pierde.
 
 ---
 
@@ -310,8 +356,9 @@ con tope de 24 h.
 
 ### 5.3 Evento que emite chat (`producer`: `tema-11-chat`, tópico `chat.events`)
 
-> El sobre de este evento sigue en `camelCase` en el ejemplo hasta que el consumidor de llm-service migre
-> a `snake_case` (rama aparte, coordinada con chat).
+> El sobre va en `snake_case`, igual que los eventos de `llm.events`: así lo publica chat y así lo lee el
+> consumidor de llm-service (2026-10-15). El mensaje lleva los headers `traceparent` y `X-Request-Id`
+> (§5.1) y `producer` `tema-11-chat`; un evento sin headers o de otro productor va a `event_dead_letter`.
 
 **`MODERATION_DECISION_REVERSED`** — un docente o ADMIN revirtió un bloqueo nuestro (aceptó una apelación o
 liberó el mensaje).
@@ -437,8 +484,9 @@ y agrega por su lado las que detecta su diccionario (`SPAM_NON_ACADEMIC`, `ACADE
 
 | Escenario | Qué pasa | Quién actúa |
 |---|---|---|
-| Un proveedor falla o su *breaker* está abierto | Se prueba el siguiente en el orden de prioridad (máx. 2 intentos, 2,1 s en total) | `llm-service` |
-| Ningún proveedor responde en 2,1 s | Respuesta `PENDING` + cola | `llm-service` |
+| Un proveedor falla o su *breaker* está abierto | Se prueba el siguiente en el orden de prioridad (máx. 2 intentos, 2,1 s en total); si ninguno responde, `PENDING` + cola | `llm-service` |
+| Ningún proveedor responde en 2,1 s (corte pasajero) | Respuesta `PENDING` + cola | `llm-service` |
+| Moderación sin cuota del día | Decide el determinista en el momento (§3.3); la posible autolesión queda `PENDING` y sale `EXPIRED` enseguida | `llm-service` |
 | `llm-service` caído o `5xx` o `429` en el Gateway | Chat lo trata como `PENDING` y reintenta (§4.3). El chat **no se cae**, porque los no-candidatos no nos usan | chat |
 | Timeout de chat antes de que guardemos algo | Reintento con la misma clave. No hay duplicados: es idempotente | chat |
 | Kafka caído al resolver un `PENDING` | La decisión queda guardada y el evento sale por el outbox cuando vuelve (al menos una vez) | `llm-service` |
@@ -446,7 +494,8 @@ y agrega por su lado las que detecta su diccionario (`SPAM_NON_ACADEMIC`, `ACADE
 | El evento llega antes que la respuesta HTTP | Válido: chat persistió antes de llamar y el evento es autoritativo | chat |
 | Mensaje editado | Mensaje nuevo, `message_id` nuevo (§3.2) | chat |
 | La misma clave con otro texto | `422`; no se hereda el veredicto del texto anterior | chat (bug) |
-| `PENDING` sin resolver tras 5 intentos o 24 h | Evento `EXPIRED`; revisión manual del docente | `llm-service` y chat |
+| `PENDING` sin resolver tras 5 intentos | Decide el determinista (`RESOLVED`); si no puede, evento `EXPIRED` y revisión manual del docente | `llm-service` y chat |
+| `PENDING` sin resolver tras 24 h | Evento `EXPIRED`; revisión manual del docente | `llm-service` y chat |
 | Docente revierte un bloqueo | Chat publica el mensaje y manda `REVERSED`. Nuestra decisión **no cambia** | chat |
 | Chat 1:1 de staff (sin curso) | Se omite `course_cohort_id` | chat |
 | Reinicio de chat con mensajes `PENDING` | Siguen esperando el evento (persistió antes de llamar) | chat |
@@ -497,6 +546,14 @@ y agrega por su lado las que detecta su diccionario (`SPAM_NON_ACADEMIC`, `ACADE
 
 - **OpenAPI** pasa de `2.0.0` a **`3.0.0`** (cambio incompatible: severidad en inglés, `category` nueva,
   `course_cohort_id` obligatorio, `sender_role` eliminado). Nadie integró todavía el borrador 1.2.0.
+- **OpenAPI `4.1.0` (2026-10-23, pendiente de conformidad de G02):** el cable no cambia. Excepción a H-1 ampliada
+  a "sin cuota" y a los `PENDING` que agotan los reintentos (§3.3, §4.1); breakers abiertos y sin proveedores
+  siguen `PENDING`. Ejemplo nuevo `allowWithoutQuota`. Hay que avisarle a chat por escrito (§10).
+- **OpenAPI `4.0.1` (2026-10-15):** solo texto: el corte interno es 2,1 s (decía 800 ms) y el llamador registrado es `notifications-service`. No cambia el cable.
+- **OpenAPI `4.0.0`:** el scope pasa de `moderation:decide` a **`llm.moderation.decide`**. El registro de la
+  plataforma solo admite scopes `segmento.recurso.verbo` y rechazaba el nombre anterior, así que nunca se pudo
+  emitir un token con él. No cambia el pedido ni la respuesta. Al 2026-10-13 no había ninguna decisión en
+  producción, por eso no rompe a nadie.
 - **AsyncAPI** sube su versión mayor: `severity` pasa a `LOW/MEDIUM/HIGH` en `MODERATION_DECISION_RESOLVED`,
   se agrega `category` y se suman `MODERATION_DECISION_EXPIRED` y `MODERATION_DECISION_REVERSED`. El valor
   de severidad cambia antes de que exista un consumidor real (`INT-03` pendiente), por eso no rompe a nadie.
@@ -513,7 +570,7 @@ y agrega por su lado las que detecta su diccionario (`SPAM_NON_ACADEMIC`, `ACADE
 
 ## 11. Plan de trabajo y estado de implementación
 
-**Estado de `llm-service` frente a este contrato** (2026-10-06):
+**Estado de `llm-service` frente a este contrato** (filas 1-10 al 2026-10-06; 8 y 11-14 al 2026-10-15):
 
 | # | Qué pide el contrato | Tarea | Estado |
 |--:|---|---|---|
@@ -524,24 +581,45 @@ y agrega por su lado las que detecta su diccionario (`SPAM_NON_ACADEMIC`, `ACADE
 | 5 | Payload de `RESOLVED` en `snake_case` | H01-07 | Hecho |
 | 6 | OpenAPI 3.0.0, AsyncAPI 8.0.0, ejemplos del mock y script de validación | H01-07 | Hecho (los ejemplos de Prism falta re-verificarlos con red) |
 | 7 | Hash del YAML de moderación en CI | INT-02 | Mecanismo hecho; el hash definitivo se confirma al firmar |
-| 8 | Consumidor de `MODERATION_DECISION_REVERSED` y métrica de falsos positivos | H05-08 (**hay que reformularla**: hoy dice "sumarlas al set de calibración con texto") | Pendiente |
+| 8 | Consumidor de `MODERATION_DECISION_REVERSED` y métrica de falsos positivos (`llm.moderation.false_positive`) | H05-08 | Hecho (2026-10-15). Exige los headers `traceparent` y `X-Request-Id` del §5.1, que chat todavía no publica |
 | 9 | Retirar `DELETE /decisions/{message_id}` y `MESSAGE_UNBLOCKED` del código y del YAML | INT-06 | Hecho; chat confirmó el 2026-10-07 que no usa el DELETE, ni MESSAGE_UNBLOCKED ni el POST de moderation-events |
-| 10 | Runbook del sprint 4, espejo del Skill Hub, §8 de `snake-case-wire.md` (dice que Kafka queda en `camelCase`) y `tema-11-chat.md` | TEC-02, INT-01 | Pendiente |
+| 10 | Runbook del sprint 4, espejo del Skill Hub, §8 de `snake-case-wire.md` (dice que Kafka queda en `camelCase`) y `tema-11-chat.md` | TEC-02, INT-01 | Parcial: runbook (scope `llm.moderation.decide`), espejo del Skill Hub (v3, PR #196) y §8 de `snake-case-wire.md` (ya en `snake_case`) hechos; falta `tema-11-chat.md` (todavía dice 800 ms y `MESSAGE_UNBLOCKED`) |
+| 11 | Decisiones D-8 y D-9 (§2, reglas 7 y 8) y el script [`scripts/moderacion/medir_diccionario.py`](../../scripts/moderacion/medir_diccionario.py), que mide un volcado del diccionario de chat contra el corpus ([`moderacion-corpus/README.md`](moderacion-corpus/README.md)) | INT-01 | Hecho |
+| 12 | Skill Hub: actualizar `llm-service-chat-service-http-contract` (hoy v5, con `moderation:decide`, `chat-service`, 800 ms y `BAJA/MEDIA/ALTA`) y `llm-service-kafka-contract` (dice que el sobre es camelCase). Es lo que leen los agentes de chat | INT-01 | Pendiente |
+| 13 | Sumar al corpus casos de autolesión (hoy no hay ninguno) y recalibrar con el tráfico que deja pasar el diccionario nuevo de chat | H05-05 | Pendiente, después del diccionario `V40` de chat |
+| 14 | Cerrar `tpi-system-compose#213`: el registro del scope y del cliente ya está en la plataforma 1.33.18 | INT-03 | Pendiente |
 
 **Tareas ya existentes que dependen de este contrato:** INT-01 (firma), INT-02 (CI), INT-03 (evento real),
 INT-05 (punta a punta), INT-06 (circuito humano).
 
-**Trabajo propuesto del lado de chat** (lo decide y lo carga G02; acá no se crea nada en Taiga):
+**Trabajo del lado de chat** (lo decide y lo carga G02; acá no se crea nada en Taiga). Estado verificado el
+2026-10-15 contra `tpi-notifications` `develop` (`ef96253`); el server todavía corre `f42a96d` (13/10):
 
-1. Enviar el pedido de §3.2 y el manejo de errores de §3.4.
-2. Persistir el mensaje como pendiente antes de llamar, y reintentar según §4.3.
-3. Quitar el poller propio de `PENDIENTE_MODERACION` para candidatos de IA y reemplazarlo por el consumo de
-   `RESOLVED` y `EXPIRED`.
-4. Disparar el aviso `HIGH` desde la respuesta y desde `RESOLVED`.
-5. Publicar `MODERATION_DECISION_REVERSED` al aceptar una apelación o liberar un mensaje.
-6. Alinear los nombres de eventos y tópicos de §5.5.
-7. Reescribir el contrato de salida de HU4/6 (hoy describe `moderation_id`, `confidence_score`,
-   `justification_summary`, que no existen) y quitar `origin`.
+| # | Qué falta o qué se hizo | Prioridad | Estado |
+|--:|---|---|---|
+| C-1 | **Token de servicio en JSON y en `snake_case`.** Users (`ClientCredentialsRequest`) espera `application/json` con `{client_id, client_secret, grant_type, scope, audience}`. Primero se mandaba como formulario (`415`); con `21f2df2` va en JSON pero en camelCase (`clientId`…) y Users responde `400` ("client_id: must not be blank", logs del 15/10 04:44). Falta `@JsonProperty` en snake_case en `ServiceTokenRequest`. Afecta también al cliente de directorio de Users | Bloqueante | Pendiente (JSON hecho; falta snake_case) |
+| C-2 | **Desplegar `develop` en el server** después de C-1 | Bloqueante | Pendiente |
+| C-3 | Diccionario `V40` según D-8: pasar a `SUSPECT` `mierda`, `lpm`, `puta`/`puto`, `hdp`, `concha`/`conchudo` (causan los 11 bloqueos indebidos del corpus); agregar autolesión; cubrir amenazas veladas, coerción y odio sin insultos con regex sobre el texto normalizado. Aceptación con el script de la fila 11 (D-9) | Alta | Pendiente (`V39` ya pasó 64 insultos a `SUSPECT` y sumó frases de amenaza: llegan 80 de 160 casos, contra 3 de 160 antes) |
+| C-4 | Headers `traceparent` y `X-Request-Id` en los eventos de `chat.events` (§5.1). `ModerationOutboxWorker` publica sin headers, y sin ellos cada `REVERSED` va a `event_dead_letter` | Alta | Pendiente |
+| C-5 | `traceparent` y `X-Request-Id` también en la llamada HTTP (§3.1) | Media | Pendiente |
+| C-6 | Deduplicar por `event_id` los eventos de `llm.events` (§5.1) | Media | Pendiente |
+| C-7 | Ante un `401` nuestro: renovar el token y reintentar **una** vez en el mismo pedido | Media | Pendiente |
+| C-8 | Cablear `TimeboxedModeration` como bean del `ModerationPort`, o quitarlo | Baja | Pendiente |
+| — | `PENDING` en espera (no bloqueado), curso y emisor reales, retención de 25 h (§4.3.6), aviso `HIGH` también desde `RESOLVED`, `decision_id` guardado y `REVERSED` al aceptar una apelación, listener viejo retirado, grupo propio por listener, consumidor de alertas `HIGH` | — | Hecho en `develop`, sin desplegar |
+
+**Datos que no cambian** (corrigen lo que dicen el documento `soluciones-integracion-moderacion` y el Skill
+Hub viejo):
+
+- El cliente es `notifications-service` y el scope `llm.moderation.decide`, ya provistos en la plataforma.
+  No se crea un cliente `chat-service` ni se usa `moderation:decide`.
+- Tiempos de §4.2: modo prioridad, 1,8 s por proveedor, corte de 2,1 s; **chat espera 2,5 s**. Bajarlo a 1,5 s
+  haría que todo saliera `PENDING`.
+- `llm-service` autoriza por scope, no por `X-Service-Id`.
+- El sobre de Kafka es `snake_case` en los dos lados.
+
+**Orden:** C-1 y C-2 destraban todo; con eso desplegado se hace INT-05 (casos 2, 3, 4, 5 y 7 de §6.3 y la
+caída, por el Gateway). Después C-3 con el script en verde, C-4 antes de probar reversiones, y la fila 13
+recalibra con el diccionario nuevo ya desplegado.
 
 **Puntos que chat confirma al firmar** (son de su lado y no se pueden verificar desde acá):
 
@@ -549,7 +627,7 @@ INT-05 (punta a punta), INT-06 (circuito humano).
 - [ ] Definición exacta de "1:1 de staff" (único caso sin curso).
 - [ ] El tópico `chat.events` existe en el broker y la clave de `MODERATION_DECISION_REVERSED` es `message_id`.
 - [ ] `producer` `tema-11-chat` y el nombre de su consumer group.
-- [ ] Aceptan D-1, D-2, D-3, D-4 y D-7 (§2 y §3.3).
+- [ ] Aceptan D-1, D-2, D-3, D-4, D-7, D-8 y D-9 (§2 y §3.3).
 
 ---
 
@@ -594,12 +672,15 @@ INT-05 (punta a punta), INT-06 (circuito humano).
 | D-3 | El circuito humano es de chat | Equipo G03 (E-7); firma chat |
 | D-4 | El aviso `HIGH` lo dispara chat | G03; firma chat |
 | D-7 | `context +1` es opcional | G03; firma chat |
+| D-8 | El diccionario es un filtro de recall alto: insultos, amenazas, autolesión y verbos violentos son `SUSPECT`; `BLOCKED_LOCAL` es una lista corta acordada con G03 (§2, regla 7). Motivo: con el diccionario desplegado al 2026-10-15, solo 3 de los 160 casos del corpus llegaban a `llm-service` (ver `moderacion-corpus/README.md`) | G03 (2026-10-15); firma chat |
+| D-9 | El corpus de G03 es la prueba de aceptación del diccionario: 0 dañinos que se escapan y 0 inocentes bloqueados en forma local (§2, regla 8) | G03 (2026-10-15); firma chat |
 | 2026-10-06 | Transporte HTTP síncrono; Kafka solo para diferido, vencimiento y reversión | Julieta Disca |
 | 2026-10-06 | Severidad en inglés en API y Kafka | Julieta Disca |
 | 2026-10-06 | `category` de 7 valores, solo para docente/ADMIN | Julieta Disca |
 | 2026-10-06 | Reversión sin texto, solo métrica | Julieta Disca |
 | 2026-10-06 | Regla de proyecto (no es decisión de G02 ni de G03): `snake_case` en HTTP **y** en payloads Kafka; el sobre de 6 campos, los headers y los enums no cambian. Aplica a ambos equipos | Nivel proyecto |
 | 2026-10-06 | Evento `EXPIRED`; chat reintenta con la misma clave (≤ 3 veces, ≤ 10 s); `course_cohort_id` y `sender_id` obligatorios; sin `language` ni `origin` en la v1 | Julieta Disca |
+| 2026-10-23 | Excepción a H-1 ampliada a la moderación sin cuota (revisión de la PR #285: breakers abiertos y sin proveedores siguen `PENDING`): decide el determinista en el momento; la posible autolesión va al docente enseguida (`EXPIRED`), también en cursos sin IA; al agotar los 5 reintentos de la cola decide el determinista y solo lo que no resuelve vence. Un corte pasajero sigue `PENDING`. Sin cambios de cable (§3.3) | Julieta Disca; falta avisar a G02 |
 
 ### Anexo D — Glosario mínimo
 
@@ -634,4 +715,9 @@ cambia, hay que subir su versión y actualizar esta fila en el mismo cambio, y a
 
 | Archivo | Versión | SHA-256 |
 |---|---|---|
-| `llm-service-v1-moderacion.openapi.yaml` | 3.0.0 | `06c4336bf8e7c34a4fe54ea88fcdecaf50dc4f3209464033621a7565c7745652` |
+| `llm-service-v1-moderacion.openapi.yaml` | 4.2.0 | `179ca6693b9d6322e9e8a4064e2147549af1bd4a3eef78429aa35b1972ac00f7` |
+
+
+### Adenda de robustez G03 — 2026-10-24
+
+Diagnóstico opcional en REST y eventos, sin cambios obligatorios para consumidores anteriores. NO_AI y cuota interna mantienen la política explícita. UNKNOWN y agotamiento técnico sin evidencia no generan ALLOW; se conserva PENDING y EXPIRED. Esta adenda sustituye las referencias históricas al ALLOW por agotamiento técnico. Ver [handoff](equipos/moderacion-robustez-handoff.md).

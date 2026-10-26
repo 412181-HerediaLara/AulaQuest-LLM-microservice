@@ -2,7 +2,7 @@
 
 > **Qué es esta carpeta.** El tablero de **qué se está "quemando"**: cruza cada historia de
 > [`docs/historias/`](../../07-planificacion-y-trabajo-equipo/09-epicas-historias-tareas-sprints/historias/README.md) (y cada pieza de código que **todavía no tiene
-> ficha**) contra lo que hay hoy en `llm-service/` y `llm-workbench/`. Mismo patrón de carpetas
+> ficha**) contra lo que hay hoy en `llm-service/` y `labs/angular/llm-workbench/`. Mismo patrón de carpetas
 > que `docs/historias/`: este `README.md` + una subcarpeta por épica con un `.md` por historia (o
 > por subsistema, cuando no hay ficha).
 >
@@ -19,7 +19,7 @@
 > [`decision-605f381.md`](../../01-vision-alcance-y-entrega/03-entregas/decision-605f381.md)) ni el detalle exhaustivo, ítem por
 > ítem, de las auditorías fuente (ver tabla de abajo). Este tablero **resume y organiza por
 > historia**, con link a la fuente para el detalle.
-> No se tocó código de `llm-service/`, `llm-workbench/` ni `codigo-ejemplo/` para armarlo
+> No se tocó código de `llm-service/`, `labs/angular/llm-workbench/` ni `codigo-ejemplo/` para armarlo
 > ([[no-tocar-codigo-ajeno]]): es lectura + documentación.
 >
 > **Fuentes que consolida** (no las repite línea por línea, referencia lo puntual):

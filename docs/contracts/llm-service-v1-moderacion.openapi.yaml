@@ -1,13 +1,27 @@
 openapi: 3.0.3
 info:
   title: llm-service — Moderación de chat (EP-08)
-  version: 3.0.0
+  version: 4.2.0
   description: |
+    Adenda 4.2.0: diagnostic_code opcional, sin modificar campos, enums, rutas ni permisos existentes.
+    NO_AI y cuota interna conservan el respaldo determinista. UNKNOWN y agotamiento técnico
+    sin evidencia no autorizan contenido: usan PENDING y el evento EXPIRED existente.
+    Esta corrección sustituye las referencias históricas al ALLOW por agotamiento técnico.
+
     Contrato del API de moderación implementado en `llm-service` (EP-08). Reemplaza al borrador
     `llm-service-v1-moderacion-borrador.yaml` (que describía `/ai/moderador`, ya inexistente).
 
     **Fuente de comportamiento:** `docs/contracts/CONTRATO-MODERACION-LLM-CHAT.md`. Este YAML es su forma exacta
     (campos y tipos); ante una diferencia es un defecto que se corrige en el mismo cambio.
+
+    **Cambios de la 4.1.0 (el cable no cambia; cambia cuándo puede llegar `ALLOW`, pendiente de conformidad de G02):**
+    excepción a H-1 ampliada (contrato §3.3). Sin cuota del día, o con un `PENDING` que agotó los 5 reintentos,
+    decide el respaldo determinista y lo que no marca puede salir `ALLOW`/`LOW` con `classifier_used: deterministic`.
+    Breakers abiertos y falta de proveedores siguen siendo `PENDING`. Nuevo ejemplo `allowWithoutQuota`.
+
+    **Cambios de la 4.0.1 (solo texto, el cable no cambia):** el corte interno es de 2,1 s en modo prioridad (el
+    proveedor principal decide primero y el de respaldo solo si falla, 1,8 s cada uno) y chat espera 2,5 s; antes
+    decía 800 ms. El llamador registrado en la plataforma es `notifications-service`, no `chat-service`.
 
     **Cambios de la 3.0.0 (rompe compatibilidad; nadie había integrado el borrador 1.2.0):**
 
@@ -50,7 +64,7 @@ info:
     `MODERATION_DECISION_EXPIRED` lo llevan como `message_id`. El `decision_id` puede cambiar entre el `PENDING` y el veredicto final: se
     correlacionan por `idempotency_key`.
 
-    **Seguridad:** principal de **servicio** con scope `moderation:decide`; sin identidad → `401`.
+    **Seguridad:** principal de **servicio** con scope `llm.moderation.decide`; sin identidad → `401`.
     `llm-service` NO guarda el texto del candidato ni el historial en la decisión: solo la decisión
     (severidad, proveedor, latencia). Únicamente mientras el veredicto está `PENDING` retiene el candidato
     y su contexto en la cola de re-moderación, hasta 24 h (TTL); al resolverse o vencer, el texto se borra. El veredicto nunca revela término, categoría, regla ni proveedor
@@ -81,11 +95,20 @@ paths:
       operationId: decidirModeracion
       summary: Verifica un candidato sospechoso y devuelve veredicto + severidad (chat-service)
       description: |
-        Requiere principal de **servicio** con scope `moderation:decide`. Idempotente por `idempotency_key`:
-        reenviarlo devuelve la última decisión sin volver a llamar al proveedor. Timeout interno 800 ms:
-        si vence (o todos los proveedores están caídos) responde `PENDING` y chat NO debe publicar; el
+        Requiere principal de **servicio** con scope `llm.moderation.decide`. Idempotente por `idempotency_key`:
+        reenviarlo devuelve la última decisión sin volver a llamar al proveedor. Corte interno de 2,1 s (modo
+        prioridad, 1,8 s por proveedor; chat espera 2,5 s): si vence, o todos los proveedores están caídos o con
+        el breaker abierto, o no hay ninguno configurado, responde `PENDING` y chat NO debe publicar; el
         veredicto final llega después por evento `MODERATION_DECISION_RESOLVED`, o `MODERATION_DECISION_EXPIRED` si nadie
-        pudo resolverlo (5 reintentos o 24 h). Nunca se aprueba automáticamente un candidato que no pudo verificarse.
+        pudo resolverlo.
+
+        **Excepción a H-1 (contrato §3.3, política explícita).** Solo en dos casos decide el respaldo
+        determinista (`classifier_used: deterministic`) y lo que no marca puede salir `ALLOW`/`LOW`: (1) la
+        moderación se quedó **sin cuota interna del día**, y (2) el curso confirmó `NO_AI`.
+        Agotar reintentos técnicos sin evidencia no autoriza contenido: conserva `PENDING` y emite
+        `MODERATION_DECISION_EXPIRED`. Amenaza ⇒ `BLOCK`/`HIGH`, insulto ⇒
+        `BLOCK`/`MEDIUM`. Una posible autolesión nunca se publica: queda `PENDING` y sale `MODERATION_DECISION_EXPIRED`.
+        Con los detectores apagados nunca se publica sin IA. Un curso sin IA usa siempre ese respaldo.
       parameters:
         - $ref: '#/components/parameters/PrincipalType'
         - $ref: '#/components/parameters/ServiceId'
@@ -145,8 +168,11 @@ paths:
                   summary: Veiled threat -> BLOCK / HIGH (chat holds it and notifications alerts the teacher)
                   value: { decision: BLOCK, severity: HIGH, category: THREAT, decision_id: c7d8e9f0-1a2b-4c3d-8e4f-5a6b7c8d9e0f, classifier_used: omni-moderation, latency_ms: 118 }
                 pending:
-                  summary: Every provider down or 800 ms exceeded -> PENDING (chat holds it until MODERATION_DECISION_RESOLVED)
+                  summary: Every provider down (or breaker open) or the 2.1 s cut exceeded -> PENDING (chat holds it until MODERATION_DECISION_RESOLVED)
                   value: { decision: PENDING, severity: null, category: null, decision_id: 5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9, classifier_used: null, latency_ms: 801 }
+                allowWithoutQuota:
+                  summary: Moderation out of daily quota and the deterministic detectors flag nothing -> ALLOW / LOW deterministic (H-1 exception, contract 3.3)
+                  value: { decision: ALLOW, severity: LOW, category: null, decision_id: 9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d, classifier_used: deterministic, latency_ms: 12 }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '422': { $ref: '#/components/responses/IdempotencyKeyReused' }
@@ -158,11 +184,11 @@ components:
       name: X-Principal-Type
       description: |
         Headers inyectados por el API Gateway. Servicio: `X-Principal-Type: service`, `X-Service-Id`,
-        `X-Service-Scopes: moderation:decide`. Sin headers: 401.
+        `X-Service-Scopes: llm.moderation.decide`. Sin headers: 401.
   parameters:
     PrincipalType: { name: X-Principal-Type, in: header, required: true, schema: { type: string, enum: [service, user] } }
-    ServiceId: { name: X-Service-Id, in: header, required: true, schema: { type: string, example: chat-service } }
-    ServiceScopes: { name: X-Service-Scopes, in: header, required: true, schema: { type: string, example: 'moderation:decide' } }
+    ServiceId: { name: X-Service-Id, in: header, required: true, schema: { type: string, example: notifications-service } }
+    ServiceScopes: { name: X-Service-Scopes, in: header, required: true, schema: { type: string, example: 'llm.moderation.decide' } }
   responses:
     BadRequest:
       description: Payload inválido
@@ -177,7 +203,7 @@ components:
           schema: { $ref: '#/components/schemas/Problem' }
           examples:
             sinHeaders: { value: { type: 'https://tpi.utn.frc/errors/no-autenticado', title: No autenticado, status: 401, detail: El request no trae headers de identidad validados. } }
-            scopeFaltante: { value: { type: about:blank, title: Unauthorized, status: 401, detail: 'Missing scope: moderation:decide' } }
+            scopeFaltante: { value: { type: about:blank, title: Unauthorized, status: 401, detail: 'Missing scope: llm.moderation.decide' } }
     IdempotencyKeyReused:
       description: 'La misma idempotency_key llegó con otro candidate: no se hereda el veredicto del texto anterior y no se llama al proveedor.'
       content:
@@ -223,6 +249,11 @@ components:
         decision_id: { type: string, format: uuid, description: 'Id of the stored decision (append-only). It is the public id of the decision (not the internal id of the row), a generated UUID also for ALLOW. It does not point to an incident: no incident is opened for a BLOCK while the human loop is chat-owned (addendum section 7). It can change between PENDING and the final verdict: correlate by idempotency_key.' }
         classifier_used: { type: string, nullable: true, example: omni-moderation, description: 'Provider that answered (the only provider detail exposed). null when PENDING.' }
         latency_ms: { type: integer, format: int64 }
+        diagnostic_code:
+          type: string
+          nullable: true
+          description: Diagnóstico opcional seguro. Ignorarlo conserva la integración anterior; no reemplaza decision.
+          example: PROVIDER_UNAVAILABLE
     Problem:
       type: object
       properties:

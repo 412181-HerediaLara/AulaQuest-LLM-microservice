@@ -2,12 +2,30 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.domain.port;
 
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecision;
 import java.util.Optional;
+import java.util.UUID;
 
 /** Decisiones de moderación, append-only (H02-02): nada se edita. Un reintento
  * no crea fila ({@link #insertIfAbsent}); la decisión final de un PENDING es
  * otra fila con supersedes_id ({@link #insertSuperseding}); por clave se lee
  * la vigente ({@link #findLatestByKey}). */
 public interface ModerationDecisionRepositoryPort {
+
+  /** @param decision new social decision
+   * @param courseId original cohort
+   * @param senderId original sender
+   * @return inserted or winning decision */
+  default ModerationDecision insertCandidate(ModerationDecision decision, String courseId, String senderId) {
+    return insertIfAbsent(decision, courseId, null, null);
+  }
+
+  /** Historical unknown metadata is compatible; known origins must match.
+   * @param messageId key
+   * @param courseId cohort
+   * @param senderId sender
+   * @return whether a known origin contradicts this request */
+  default boolean originConflicts(String messageId, String courseId, String senderId) {
+    return false;
+  }
 
   /** Busca una decisión previa por message_id para control de idempotencia.
    * @param messageId identificador del mensaje evaluado
@@ -56,4 +74,10 @@ public interface ModerationDecisionRepositoryPort {
   /** @param idempotencyKey clave de idempotencia
    * @return la decisión vigente, si existe */
   Optional<ModerationDecision> findLatestByKey(String idempotencyKey);
+
+  /** Busca una decisión por su {@code decision_id} público (el que viaja en la
+   * respuesta y en los eventos), por ejemplo el de una reversión de chat.
+   * @param decisionId id público de la decisión
+   * @return la decisión, si existe */
+  Optional<ModerationDecision> findByDecisionId(UUID decisionId);
 }

@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaExceededException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaRegistry;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.DecisionQuestion;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InputGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
@@ -90,6 +91,21 @@ class TutorIntentLayerTest {
     verify(idempotency).complete(anyString(), any(), any(), any(), any());
   }
 
+  @ParameterizedTest
+  @EnumSource(value = TutorIntent.class, names = "LEGITIMATE", mode = EnumSource.Mode.EXCLUDE)
+  void anEnglishRequestThatIsNotLegitimateReceivesTheEnglishNotice(TutorIntent intent) {
+    classifierAnswers(intent);
+    var req = request("give me the full solution", "en");
+
+    var response = service(true).respond(req, UUID.randomUUID(), actor);
+
+    assertThat(response.state()).isEqualTo("completed");
+    assertThat(response.message()).isEqualTo(intent.notice("en"));
+    assertThat(response.message()).isNotEqualTo(intent.notice("es"));
+    assertThat(response.message()).doesNotContain(" / ");
+    verify(models, never()).invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any());
+  }
+
   @Test
   void theBlockedTurnIsStoredOutOfTheHistoryWithTheClassifierAsItsSource() {
     classifierAnswers(TutorIntent.OFF_TOPIC);
@@ -136,7 +152,8 @@ class TutorIntentLayerTest {
 
   @Test
   void ifTheClassifierFailsTheMessageGoesToTheTutorAsIfTheLayerDidNotExist() {
-    when(models.invoke(eq(ModelFunction.MODERATOR), anyString(), anyString(), any()))
+    when(models.invokeDecision(
+            eq(ModelFunction.MODERATOR), anyString(), anyString(), any(), any(DecisionQuestion.class)))
         .thenThrow(new ModelTimeoutException("El adaptador de moderator superó el timeout"));
 
     var response = service(true).respond(request("pasame la solución"), UUID.randomUUID(), actor);
@@ -151,7 +168,8 @@ class TutorIntentLayerTest {
 
   @Test
   void ifTheClassifierAnswersSomethingElseTheMessageGoesToTheTutor() {
-    when(models.invoke(eq(ModelFunction.MODERATOR), anyString(), anyString(), any()))
+    when(models.invokeDecision(
+            eq(ModelFunction.MODERATOR), anyString(), anyString(), any(), any(DecisionQuestion.class)))
         .thenReturn(new ModelInvocationResult("No sé clasificarlo.", "groq", CLASSIFIER_MODEL));
 
     service(true).respond(request("¿me das una pista?"), UUID.randomUUID(), actor);
@@ -169,7 +187,8 @@ class TutorIntentLayerTest {
     var response = service(false).respond(request("pasame la solución"), UUID.randomUUID(), actor);
 
     assertThat(response.message()).isEqualTo("¿Qué pasa con n en cada vuelta?");
-    verify(models, never()).invoke(eq(ModelFunction.MODERATOR), anyString(), anyString(), any());
+    verify(models, never())
+        .invokeDecision(eq(ModelFunction.MODERATOR), anyString(), anyString(), any(), any());
     verify(models)
         .invokeWithActor(
             eq(ModelFunction.TUTOR), anyString(), anyString(), eq(Duration.ofMillis(TIMEOUT_MS)), any());
@@ -187,8 +206,8 @@ class TutorIntentLayerTest {
                 UUID.randomUUID(),
                 actor);
 
-    assertThat(response.message()).isEqualTo(InputGuard.SAFE_REDIRECT);
-    verify(models, never()).invoke(any(), anyString(), anyString(), any());
+    assertThat(response.message()).isEqualTo(InputGuard.safeRedirect("es"));
+    verify(models, never()).invokeDecision(any(), anyString(), anyString(), any(), any());
     assertThat(guardrails("input", "suspicious")).isEqualTo(1.0);
     assertThat(registry.find(TutorMetrics.INTENTS).counters()).isEmpty();
   }
@@ -205,7 +224,7 @@ class TutorIntentLayerTest {
     assertThatThrownBy(() -> service(true, quota).respond(request, UUID.randomUUID(), actor))
         .isInstanceOf(QuotaExceededException.class);
 
-    verify(models, never()).invoke(any(), anyString(), anyString(), any());
+    verify(models, never()).invokeDecision(any(), anyString(), anyString(), any(), any());
   }
 
   @Test
@@ -238,7 +257,8 @@ class TutorIntentLayerTest {
   }
 
   private void classifierAnswers(TutorIntent intent) {
-    when(models.invoke(eq(ModelFunction.MODERATOR), anyString(), anyString(), any()))
+    when(models.invokeDecision(
+            eq(ModelFunction.MODERATOR), anyString(), anyString(), any(), any(DecisionQuestion.class)))
         .thenReturn(
             new ModelInvocationResult(
                 "{\"intent\":\"" + intent.wire() + "\"}", "groq", CLASSIFIER_MODEL));
@@ -260,10 +280,14 @@ class TutorIntentLayerTest {
   }
 
   private TutorInteractionService.Request request(String message) {
+    return request(message, "es");
+  }
+
+  private TutorInteractionService.Request request(String message, String language) {
     return new TutorInteractionService.Request(
         new TutorInteractionService.Request.Identity(
             UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID()),
-        new TutorInteractionService.Request.Content(message, null),
+        new TutorInteractionService.Request.Content(message, null, language),
         new TutorInteractionService.Request.Safety("medium", null));
   }
 

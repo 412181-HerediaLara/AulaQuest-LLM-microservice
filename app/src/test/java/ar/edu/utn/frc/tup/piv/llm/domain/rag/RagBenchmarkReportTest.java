@@ -101,6 +101,11 @@ class RagBenchmarkReportTest {
   }
 
   @Test
+  void aRunWithoutDetailsHasNoCiteOrAbstainRate() {
+    assertThat(RagBenchmarkReport.citedOrAbstained(List.of())).isEqualTo(BigDecimal.ZERO);
+  }
+
+  @Test
   void aResultWithoutItsCaseFallsBackToTheRetrievalReason() {
     RagBenchmarkCase item = answer("x");
     assertThat(RagBenchmarkReport.reason(result(item, false, 0, false, false), null))

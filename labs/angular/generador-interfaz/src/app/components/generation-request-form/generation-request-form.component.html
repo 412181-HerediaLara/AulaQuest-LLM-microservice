@@ -1,0 +1,216 @@
+<generic-card [tone]="'neutral'" [padding]="'md'">
+  <div class="form-container">
+    <div class="header">
+      <h2>2 · Pedir una evaluación teórica</h2>
+      <p class="description">
+        El pedido se encola en <code>llm-service</code> y responde con HTTP 202 Accepted.
+        El trabajo asíncrono procesa la solicitud usando el modelo del generador y guarda el borrador.
+      </p>
+    </div>
+
+    <form (ngSubmit)="onSubmit()" class="form-body">
+      <!-- Cohorte -->
+      <div class="field-group">
+        <label for="cohort-input">Cohorte del curso (courseCohortId)</label>
+        <input
+          id="cohort-input"
+          type="text"
+          class="tpi-input"
+          [value]="cohortId()"
+          (input)="cohortId.set($any($event.target).value)"
+          placeholder="UUID de la cohorte"
+          required
+        />
+      </div>
+
+      <!-- Total preguntas y Tema de foco -->
+      <div class="two-columns">
+        <div class="field-group">
+          <label for="total-questions-input">Cantidad de preguntas (total_questions: 1–30)</label>
+          <input
+            id="total-questions-input"
+            type="number"
+            min="1"
+            max="30"
+            class="tpi-input"
+            [value]="totalQuestions()"
+            (input)="totalQuestions.set(+$any($event.target).value)"
+            required
+          />
+        </div>
+
+        <div class="field-group">
+          <label for="focus-topic-input">Tema de foco (focus_topic, opcional)</label>
+          <input
+            id="focus-topic-input"
+            type="text"
+            class="tpi-input"
+            [value]="focusTopic()"
+            (input)="focusTopic.set($any($event.target).value)"
+            placeholder="p. ej. Algoritmos de ordenamiento"
+          />
+        </div>
+      </div>
+
+      <!-- Distribución por Tipo de Pregunta -->
+      <div class="section-box">
+        <div class="section-header">
+          <span class="section-title">Distribución por Tipo de Pregunta (%)</span>
+          <generic-badge
+            [tone]="isTypeSumValid() ? 'green' : 'red'"
+            [text]="'Suma: ' + typeSum() + '% (Debe ser 100%)'"
+          />
+        </div>
+        <div class="grid-four">
+          <div class="field-group">
+            <label for="type-mc">MULTIPLE_CHOICE</label>
+            <input
+              id="type-mc"
+              type="number"
+              min="0"
+              max="100"
+              class="tpi-input"
+              [value]="typeMultipleChoice()"
+              (input)="typeMultipleChoice.set(+$any($event.target).value)"
+            />
+          </div>
+          <div class="field-group">
+            <label for="type-tf">TRUE_FALSE</label>
+            <input
+              id="type-tf"
+              type="number"
+              min="0"
+              max="100"
+              class="tpi-input"
+              [value]="typeTrueFalse()"
+              (input)="typeTrueFalse.set(+$any($event.target).value)"
+            />
+          </div>
+          <div class="field-group">
+            <label for="type-short">SHORT_ANSWER</label>
+            <input
+              id="type-short"
+              type="number"
+              min="0"
+              max="100"
+              class="tpi-input"
+              [value]="typeShortAnswer()"
+              (input)="typeShortAnswer.set(+$any($event.target).value)"
+            />
+          </div>
+          <div class="field-group">
+            <label for="type-open">OPEN_ANSWER</label>
+            <input
+              id="type-open"
+              type="number"
+              min="0"
+              max="100"
+              class="tpi-input"
+              [value]="typeOpenAnswer()"
+              (input)="typeOpenAnswer.set(+$any($event.target).value)"
+            />
+          </div>
+        </div>
+      </div>
+
+      <!-- Distribución por Dificultad -->
+      <div class="section-box">
+        <div class="section-header">
+          <span class="section-title">Distribución por Dificultad (%)</span>
+          <generic-badge
+            [tone]="isDiffSumValid() ? 'green' : 'red'"
+            [text]="'Suma: ' + diffSum() + '% (Debe ser 100%)'"
+          />
+        </div>
+        <div class="grid-three">
+          <div class="field-group">
+            <label for="diff-easy">EASY</label>
+            <input
+              id="diff-easy"
+              type="number"
+              min="0"
+              max="100"
+              class="tpi-input"
+              [value]="diffEasy()"
+              (input)="diffEasy.set(+$any($event.target).value)"
+            />
+          </div>
+          <div class="field-group">
+            <label for="diff-med">MEDIUM</label>
+            <input
+              id="diff-med"
+              type="number"
+              min="0"
+              max="100"
+              class="tpi-input"
+              [value]="diffMedium()"
+              (input)="diffMedium.set(+$any($event.target).value)"
+            />
+          </div>
+          <div class="field-group">
+            <label for="diff-hard">HARD</label>
+            <input
+              id="diff-hard"
+              type="number"
+              min="0"
+              max="100"
+              class="tpi-input"
+              [value]="diffHard()"
+              (input)="diffHard.set(+$any($event.target).value)"
+            />
+          </div>
+        </div>
+      </div>
+
+      <!-- Documentos del material -->
+      <div class="field-group">
+        <label for="docs-input">
+          Documentos fuente activos (documents: <code>document_id</code> o <code>document_id, pag_desde, pag_hasta</code> por línea)
+        </label>
+        <textarea
+          id="docs-input"
+          class="tpi-textarea"
+          rows="3"
+          [value]="documentsText()"
+          (input)="documentsText.set($any($event.target).value)"
+          placeholder="p. ej. a1000000-0000-0000-0000-000000000001, 1, 5"
+        ></textarea>
+        <span class="hint">
+          Documentos interpretados: <strong>{{ parsedDocuments().length }}</strong>
+        </span>
+      </div>
+
+      <!-- Instrucciones libres -->
+      <div class="field-group">
+        <label for="instr-input">Instrucciones complementarias (instructions, opcional)</label>
+        <textarea
+          id="instr-input"
+          class="tpi-textarea"
+          rows="2"
+          [value]="instructions()"
+          (input)="instructions.set($any($event.target).value)"
+          placeholder="Indicaciones para orientar la redacción o el contexto"
+        ></textarea>
+      </div>
+
+      <!-- Botones de Acción -->
+      <div class="actions-row">
+        <generic-button
+          [variant]="'cyan'"
+          [disabled]="!isFormValid() || loading()"
+          (click)="onSubmit()"
+        >
+          {{ loading() ? 'Enviando pedido…' : 'Pedir generación' }}
+        </generic-button>
+
+        <generic-button
+          [variant]="'red'"
+          [disabled]="loading()"
+          (click)="onSendInvalid()"
+        >
+          Pedido inválido (esperado 400)
+        </generic-button>
+      </div>
+    </form>
+  </div>
+</generic-card>

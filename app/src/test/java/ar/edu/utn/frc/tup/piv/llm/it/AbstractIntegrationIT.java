@@ -8,6 +8,15 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
+
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
+import ar.edu.utn.frc.tup.piv.llm.support.GatewayHeaders;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+
 /**
  * Base de los tests de integración: app completa contra un PostgreSQL (pgvector) real con todas las
  * migraciones Flyway. El contenedor es único por JVM y se comparte entre clases (arranca una vez).
@@ -16,11 +25,17 @@ import org.testcontainers.utility.DockerImageName;
 @SpringBootTest(
     properties = {
       "llm.credentials.master-key=MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=",
+      "llm.scheduling.enabled=false",
       "app.jwks-refresh-ms=3600000",
       "spring.task.scheduling.enabled=false",
       // spring.task.scheduling.enabled no apaga @Scheduled: espaciamos los workers para que no le
       // roben corridas/evaluaciones en cola a los tests que las manejan a mano.
       "llm.calibrations.dispatch-delay-ms=3600000",
+      // Los IT de verificación reclaman y completan ventanas con su worker manual.
+      "llm.calibrations.verification-poll-ms=3600000",
+      // fixedDelay no evita la primera pasada al arrancar el contexto: sin esto el scheduler le
+      // gana la ventana al worker manual de PeriodicVerificationWindowConcurrencyIT.
+      "llm.calibrations.verification-initial-delay-ms=3600000",
       "llm.evaluations.resume-delay-ms=3600000",
       // El reintento de intentos diferidos (US #369) lo maneja a mano su IT.
       "llm.evaluation.deferred-retry.delay-ms=3600000",
@@ -30,6 +45,8 @@ import org.testcontainers.utility.DockerImageName;
       "llm.shadow.dispatch-delay-ms=3600000",
       // El worker de ingesta RAG tampoco debe levantar los jobs que cada IT arma a mano.
       "llm.rag.worker-delay-ms=3600000",
+      // El heartbeat no debe renovar jobs RUNNING que los IT de recuperación fuerzan como viejos.
+      "llm.rag.worker-heartbeat-ms=3600000",
       // fixedDelay no evita la primera pasada al arrancar el contexto: sin esto el scheduler le roba
       // el job a los ITs que manejan el worker a mano (RagIngestionRetryFlowIT).
       "llm.rag.worker-initial-delay-ms=3600000",
@@ -41,7 +58,9 @@ import org.testcontainers.utility.DockerImageName;
       "llm.moderation.policy.refresh-enabled=false",
       "llm.provider.fake.enabled=true",
       // El registro de llamadas de IA se escribe en el mismo hilo para que los ITs lo lean ya.
-      "llm.consumption.async-persist=false"
+      "llm.consumption.async-persist=false",
+      // Each IT drives the authoring worker manually; otherwise it would steal requests.
+      "llm.authoring.poll-delay-ms=3600000"
     })
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
@@ -62,7 +81,19 @@ public abstract class AbstractIntegrationIT {
   @org.springframework.beans.factory.annotation.Autowired
   protected ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.EncryptedSecretService crypto;
 
-  private static final java.util.UUID FAKE_CREDENTIAL =
+  @MockitoBean
+  protected CourseAiModePort modes;
+
+  /**
+   * En el entorno de test Courses no está levantado (o no tiene la cohorte); por defecto todos los
+   * ITs asumen modo AI_ENABLED salvo que la prueba configure explícitamente otro valor en {@link #modes}.
+   */
+  @BeforeEach
+  void defaultCourseAiMode() {
+    lenient().when(modes.modeOf(any())).thenReturn(CourseAiMode.AI_ENABLED);
+  }
+
+  protected static final java.util.UUID FAKE_CREDENTIAL =
       java.util.UUID.nameUUIDFromBytes(
           "it-fake-credential".getBytes(java.nio.charset.StandardCharsets.UTF_8));
 
@@ -73,7 +104,7 @@ public abstract class AbstractIntegrationIT {
    * con proveedor `fake`, resuelto por el provider runtime fake del SPI, y se asignan por función.
    * El upsert es idempotente para todos los métodos.
    */
-  @org.junit.jupiter.api.BeforeEach
+  @BeforeEach
   void seedFakeFunctionAssignments() {
     var encrypted = crypto.encrypt("{}");
     jdbc.update(
@@ -91,8 +122,9 @@ public abstract class AbstractIntegrationIT {
           "evaluator".equals(function) ? "fake-evaluator-v1" : "fake-" + function;
       jdbc.update(
           "insert into llm.model_deployments (id, credential_id, provider_key, adapter_version,"
-              + " model_id, model_version, capabilities, evaluator_state) values (?, ?, 'fake',"
-              + " '1', ?, 'v1', '{}'::jsonb, 'CANDIDATE') on conflict (id) do nothing",
+              + " model_id, model_version, capabilities, evaluator_state, state) values (?, ?, 'fake',"
+              + " '1', ?, 'v1', '{}'::jsonb, 'CANDIDATE', 'ENABLED') on conflict (id) do update set"
+              + " state='ENABLED'",
           deployment,
           FAKE_CREDENTIAL,
           modelId);
@@ -153,9 +185,8 @@ public abstract class AbstractIntegrationIT {
           java.util.UUID courseId) {
     // Reemplaza, no acumula: `asTeacher(request, X)` declara la matrícula de ESE request, igual que
     // hacía el header `X-Teacher-Course-Ids`. Así los casos de "otro curso" siguen dando 403.
-    CURSOS_DEL_DOCENTE.clear();
+    resetIdentityStubs();
     CURSOS_DEL_DOCENTE.add(courseId);
-    CURSOS_CON_PROFESSOR.clear();
     return request
         .header("X-Principal-Type", "service")
         .header("X-Service-Id", "backoffice-service")
@@ -170,9 +201,43 @@ public abstract class AbstractIntegrationIT {
         .contentType(org.springframework.http.MediaType.APPLICATION_JSON);
   }
 
+  /**
+   * Identidad humana de docente (principal {@code user}, sin {@code X-Service-*}): el UUID de
+   * {@code X-User-Id} es el actor. Mismo efecto sobre cohortes que {@link #asTeacher}.
+   */
+  protected static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder
+      asHumanTeacher(
+          org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request,
+          java.util.UUID courseId) {
+    resetIdentityStubs();
+    CURSOS_DEL_DOCENTE.add(courseId);
+    return GatewayHeaders.humanAs(TEACHER, "PROFESSOR").apply(request)
+        .header("X-Teacher-Course-Ids", courseId.toString())
+        .contentType(org.springframework.http.MediaType.APPLICATION_JSON);
+  }
+
+  /** Identidad humana de docente sin declarar cohorte (principal {@code user}, rol TEACHER). */
+  protected static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder
+      humanTeacher(
+          org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request) {
+    resetIdentityStubs();
+    return GatewayHeaders.humanAs(TEACHER, "TEACHER").apply(request)
+        .contentType(org.springframework.http.MediaType.APPLICATION_JSON);
+  }
+
+  /** Identidad humana de administrador (principal {@code user} con rol ADMIN). */
+  protected static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder
+      asHumanAdmin(org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request) {
+    resetIdentityStubs();
+    USUARIOS_ADMIN.add(TEACHER.toString());
+    return GatewayHeaders.humanAs(TEACHER, "ADMIN").apply(request)
+        .contentType(org.springframework.http.MediaType.APPLICATION_JSON);
+  }
+
   /** Identidad de administrador institucional. */
   protected static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder
       asAdmin(org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request) {
+    resetIdentityStubs();
     return request
         .header("X-Principal-Type", "service")
         .header("X-Service-Id", "backoffice-service")
@@ -181,6 +246,10 @@ public abstract class AbstractIntegrationIT {
         .header("X-Actor-Id", TEACHER.toString())
         .header("X-User-Roles", "ADMIN")
         .contentType(org.springframework.http.MediaType.APPLICATION_JSON);
+  }
+
+  private static void resetIdentityStubs() {
+    IntegrationIdentityStubState.reset();
   }
 
   protected com.fasterxml.jackson.databind.JsonNode body(
@@ -202,11 +271,11 @@ public abstract class AbstractIntegrationIT {
    * `X-Teacher-Course-Ids`.
    */
   static final java.util.Set<java.util.UUID> CURSOS_DEL_DOCENTE =
-      java.util.concurrent.ConcurrentHashMap.newKeySet();
+      IntegrationIdentityStubState.COURSES;
 
   /** Cohortes donde el docente de prueba tiene el rol PROFESSOR, el que acepta el generador. */
   static final java.util.Set<java.util.UUID> CURSOS_CON_PROFESSOR =
-      java.util.concurrent.ConcurrentHashMap.newKeySet();
+      IntegrationIdentityStubState.PROFESSOR_COURSES;
 
   /**
    * Stub de courses-service. Desde la integración main↔dev la autorización de curso ya no se
@@ -215,6 +284,10 @@ public abstract class AbstractIntegrationIT {
    * matrícula solo en las cohortes que el test declaró, para que los casos de "otro curso" sigan
    * dando 403.
    */
+  /** Usuarios que el stub de users-service reporta como ADMIN. */
+  static final java.util.Set<String> USUARIOS_ADMIN =
+      IntegrationIdentityStubState.ADMIN_USERS;
+
   static final com.sun.net.httpserver.HttpServer COURSES_STUB;
 
   static {
@@ -225,6 +298,20 @@ public abstract class AbstractIntegrationIT {
           exchange -> {
             String[] partes = exchange.getRequestURI().getPath().split("/");
             // /api/course/course-cohorts/{courseCohortId}/membership?user_id={userId}
+            boolean listaDeCursos = exchange.getRequestURI().getPath()
+                .equals("/api/courses/memberships/active-teacher");
+            if (listaDeCursos) {
+              String body = "{\"courseCohortIds\":" + CURSOS_DEL_DOCENTE.stream()
+                  .map(id -> "\"" + id + "\"")
+                  .collect(java.util.stream.Collectors.joining(",", "[", "]")) + "}";
+              byte[] courseIds = body.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+              exchange.getResponseHeaders().add("Content-Type", "application/json");
+              exchange.sendResponseHeaders(200, courseIds.length);
+              exchange.getResponseBody().write(courseIds);
+              exchange.close();
+              return;
+            }
+            // /api/courses/{courseCohortId}/members/{userId}
             boolean matriculado = false;
             String cohorte = null;
             if (partes.length >= 6 && "membership".equals(partes[5])) {
@@ -248,6 +335,29 @@ public abstract class AbstractIntegrationIT {
             exchange.getResponseBody().write(cuerpo);
             exchange.close();
           });
+      // La matrícula por cohorte (/api/course/course-cohorts/{id}/membership) la atiende el
+      // contexto anterior, como en develop: devuelve PROFESSOR para las cohortes declaradas.
+      // Users-service: token M2M del cliente de Courses y consulta de ADMIN (`/{id}/admin`).
+      COURSES_STUB.createContext(
+          "/api/users/",
+          exchange -> {
+            String path = exchange.getRequestURI().getPath();
+            byte[] cuerpo;
+            if (path.endsWith("/public/auth/token")) {
+              cuerpo = ("{\"access_token\":\"it-m2m-token\",\"token_type\":\"Bearer\","
+                  + "\"expires_in\":3600}").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            } else {
+              String[] partes = path.split("/");
+              boolean admin = partes.length >= 5
+                  && USUARIOS_ADMIN.contains(partes[3]);
+              cuerpo = ("{\"admin\":" + admin + "}")
+                  .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            }
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, cuerpo.length);
+            exchange.getResponseBody().write(cuerpo);
+            exchange.close();
+          });
       COURSES_STUB.start();
     } catch (java.io.IOException error) {
       throw new IllegalStateException("No se pudo levantar el stub de courses-service", error);
@@ -261,5 +371,7 @@ public abstract class AbstractIntegrationIT {
     registry.add("spring.datasource.password", POSTGRES::getPassword);
     registry.add(
         "llm.courses.base-url", () -> "http://localhost:" + COURSES_STUB.getAddress().getPort());
+    registry.add(
+        "llm.users.base-url", () -> "http://localhost:" + COURSES_STUB.getAddress().getPort());
   }
 }

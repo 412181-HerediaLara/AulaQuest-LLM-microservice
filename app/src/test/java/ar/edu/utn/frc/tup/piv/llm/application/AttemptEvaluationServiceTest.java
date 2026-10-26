@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application;
 
+import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationServiceTestFactory;
+import ar.edu.utn.frc.tup.piv.llm.application.model.FunctionModelConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -10,7 +12,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorSkillDirectivePort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluatorSkillDirectives;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.PromptSources;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.FakeModelAdapter;
@@ -24,9 +26,9 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.C
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationConfig;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ScoreCalculated;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ScoreDeferred;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository.DeferredAttempt;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorIncidentRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.model.DeferredRetryAttempt;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.DeferredEvaluationPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorIncidentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationMetrics;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationOutcomeRecorder;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
@@ -59,7 +61,7 @@ import org.mockito.ArgumentCaptor;
 class AttemptEvaluationServiceTest {
   /** Sin skills: el prompt queda igual que antes de la US #7638. */
   private static final EvaluatorSkillDirectives NO_SKILLS =
-      new EvaluatorSkillDirectives(mock(EvaluatorSkillRepository.class), false, 500, 2000);
+      new EvaluatorSkillDirectives(mock(EvaluatorSkillDirectivePort.class), false, 500, 2000);
   private final ObjectMapper mapper = new ObjectMapper();
   private final UUID rubricVersionId = UUID.randomUUID();
   private final ClosedAttempt attempt =
@@ -79,9 +81,9 @@ class AttemptEvaluationServiceTest {
   private final RubricVersionRepository rubrics = mock(RubricVersionRepository.class);
   private final ModelInvocationService models = mock(ModelInvocationService.class);
   private final KafkaEventProducer events = mock(KafkaEventProducer.class);
-  private final ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository published = mock(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.class);
-  private final DeferredEvaluationRepository deferredQueue = mock(DeferredEvaluationRepository.class);
-  private final EvaluatorIncidentRepository incidents = mock(EvaluatorIncidentRepository.class);
+  private final ar.edu.utn.frc.tup.piv.llm.application.port.out.AttemptEvaluationPublicationPort published = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.AttemptEvaluationPublicationPort.class);
+  private final DeferredEvaluationPort deferredQueue = mock(DeferredEvaluationPort.class);
+  private final EvaluatorIncidentPort incidents = mock(EvaluatorIncidentPort.class);
   private final EvaluationAvailabilityService availability =
       mock(EvaluationAvailabilityService.class);
   private final EvaluationOutcomeRecorder outcomes =
@@ -114,12 +116,7 @@ class AttemptEvaluationServiceTest {
 
   @Test
   void aRetryOfAnAttemptResolvedMeanwhileIsNotQueuedForCalibration() {
-    when(published.findByAttempt(attempt.attemptId()))
-        .thenReturn(
-            java.util.Optional.of(
-                mock(
-                    ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository
-                        .EvaluationRow.class)));
+    when(published.alreadyEvaluated(attempt.attemptId())).thenReturn(true);
     when(availability.queueWhenUnavailable(any(), any(), any())).thenReturn(true);
 
     var outcome = service.retry(attempt);
@@ -292,6 +289,22 @@ class AttemptEvaluationServiceTest {
     assertThat(deferred().reason()).isEqualTo("INVALID_MODEL_RESPONSE");
   }
 
+  // El gateway rechaza el JSON cortado por el tope (ModelInvocationServiceTruncationTest): acá
+  // se difiere como inválido y no se publica nada.
+  @Test
+  void aTruncatedResponseRejectedByTheGatewayIsDeferredAsInvalid() {
+    when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
+    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
+        .thenThrow(new ar.edu.utn.frc.tup.piv.llm.domain.ai.TruncatedModelResponseException());
+
+    var outcome = service.evaluate(attempt);
+
+    assertThat(outcome).isEqualTo(AttemptEvaluationService.EvaluationOutcome.DEFERRED);
+    assertThat(deferred().reason()).isEqualTo("INVALID_MODEL_RESPONSE");
+    verify(published, never()).publish(any(ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluation.class),
+        any(ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationExplanation.class));
+  }
+
   @Test
   void aRubricWithoutDimensionsIsDeferredWithoutCallingTheModel() {
     when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(List.of());
@@ -319,11 +332,11 @@ class AttemptEvaluationServiceTest {
     var configs = mock(FunctionModelConfigRepository.class);
     var deployments = mock(ModelDeploymentRepository.class);
     var cfg1 = asignado(deployments, "fake", "fake-evaluator-v1", "1", true);
-    when(configs.find(ModelFunction.EVALUATOR)).thenReturn(Optional.of(cfg1));
+    when(configs.findConfiguration(ModelFunction.EVALUATOR)).thenReturn(Optional.of(cfg1));
     var withFake =
         new AttemptEvaluationService(
             new PromptSources(rubrics, NO_SKILLS),
-            new ModelInvocationService(configs, deployments, new FakeModelAdapter()),
+            ModelInvocationServiceTestFactory.create(configs, deployments, new FakeModelAdapter()),
             published,
           mapper,
           new EvaluationConfig(rubricVersionId, Duration.ofMillis(1000), Duration.ofMinutes(30), true, 40),
@@ -386,7 +399,7 @@ class AttemptEvaluationServiceTest {
    * leen de {@code ModelDeploymentRepository}. Registra el despliegue en el mock y devuelve el
    * Config correspondiente.
    */
-  private static FunctionModelConfigRepository.Config asignado(
+  private static FunctionModelConfiguration asignado(
       ModelDeploymentRepository deployments,
       String provider,
       String modelId,
@@ -401,7 +414,7 @@ class AttemptEvaluationServiceTest {
                     deploymentId, provider, modelId, modelVersion, "ENABLED")))
         .when(deployments)
         .byId(deploymentId);
-    return new FunctionModelConfigRepository.Config(deploymentId, enabled);
+    return new FunctionModelConfiguration(deploymentId, enabled);
   }
   @Test
   void aSuccessfulEvaluationIsPersistedAsAHeaderRowPlusOneRowPerDimension() {
@@ -411,8 +424,8 @@ class AttemptEvaluationServiceTest {
 
     service.evaluate(attempt);
 
-    var evaluationCaptor = ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationRow.class);
-    verify(published).append(evaluationCaptor.capture(), any());
+    var evaluationCaptor = ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluation.class);
+    verify(published).publish(evaluationCaptor.capture(), any());
     var row = evaluationCaptor.getValue();
 
     assertThat(row.attemptId()).isEqualTo(attempt.attemptId());
@@ -439,8 +452,8 @@ class AttemptEvaluationServiceTest {
 
     service.evaluate(attempt);
 
-    var evaluationCaptor = ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationRow.class);
-    verify(published).append(evaluationCaptor.capture(), any());
+    var evaluationCaptor = ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluation.class);
+    verify(published).publish(evaluationCaptor.capture(), any());
     var row = evaluationCaptor.getValue();
 
     assertThat(row.dimensions().get(0).displayOrder()).isEqualTo(1);
@@ -459,8 +472,8 @@ class AttemptEvaluationServiceTest {
 
     service.evaluate(attempt);
 
-    var evaluationCaptor = ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationRow.class);
-    verify(published).append(evaluationCaptor.capture(), any());
+    var evaluationCaptor = ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluation.class);
+    verify(published).publish(evaluationCaptor.capture(), any());
     var row = evaluationCaptor.getValue();
 
     String expectedHash = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(attempt.transcript().toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
@@ -480,8 +493,8 @@ class AttemptEvaluationServiceTest {
 
     service.evaluate(attempt);
 
-    var evaluationCaptor = ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationRow.class);
-    verify(published).append(evaluationCaptor.capture(), any());
+    var evaluationCaptor = ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluation.class);
+    verify(published).publish(evaluationCaptor.capture(), any());
     var row = evaluationCaptor.getValue();
 
     assertThat(row.dimensions().get(0).weight()).isEqualByComparingTo(new BigDecimal("33.33"));
@@ -492,7 +505,7 @@ class AttemptEvaluationServiceTest {
   @Test
   void aDuplicateAttemptDoesNotInvokeTheModelAgain() {
     when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
-    when(published.findByAttempt(attempt.attemptId())).thenReturn(java.util.Optional.of(mock(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationRow.class)));
+    when(published.alreadyEvaluated(attempt.attemptId())).thenReturn(true);
 
     service.evaluate(attempt);
 
@@ -508,7 +521,7 @@ class AttemptEvaluationServiceTest {
 
     service.evaluate(attempt);
 
-    verify(published, never()).append(any(), any());
+    verify(published, never()).publish(any(ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluation.class), any(ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationExplanation.class));
   }
 
   @Test
@@ -520,13 +533,15 @@ class AttemptEvaluationServiceTest {
     service.evaluate(attempt);
 
     var order = org.mockito.Mockito.inOrder(published, events);
-    order.verify(published).append(any(), any());
+    order.verify(published).publish(
+        any(ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluation.class),
+        any(ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationExplanation.class));
     order.verify(events).enqueue(any(), anyString(), eq("SCORE_CALCULATED"), any());
   }
 
   @BeforeEach
   void appendInsertsByDefault() {
-    when(published.append(any(), any())).thenReturn(Optional.of(UUID.randomUUID()));
+    when(published.publish(any(ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluation.class), any(ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationExplanation.class))).thenReturn(Optional.of(UUID.randomUUID()));
   }
 
   @Test
@@ -534,7 +549,7 @@ class AttemptEvaluationServiceTest {
     when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
     when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
         .thenReturn(new ModelInvocationResult(withExplanation("{\"autonomy\":80,\"clarity\":60,\"progression\":40,\"compliance\":100,\"efficiency\":20}"), "fake", "fake-evaluator-v1"));
-    when(published.append(any(), any())).thenReturn(Optional.empty());
+    when(published.publish(any(ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluation.class), any(ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationExplanation.class))).thenReturn(Optional.empty());
 
     service.evaluate(attempt);
 
@@ -602,7 +617,7 @@ class AttemptEvaluationServiceTest {
     service.evaluate(attempt);
 
     assertThat(deferred().reason()).isEqualTo("RUBRIC_UNAVAILABLE");
-    verify(published, never()).append(any(), any());
+    verify(published, never()).publish(any(ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluation.class), any(ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationExplanation.class));
   }
 
   /** Agrega a una respuesta de puntajes la justificación por dimensión y la confianza (US #4423). */
@@ -646,9 +661,9 @@ class AttemptEvaluationServiceTest {
 
     service.evaluate(attempt);
 
-    var row = ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationRow.class);
-    var explanation = ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationExplanation.class);
-    verify(published).append(row.capture(), explanation.capture());
+    var row = ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluation.class);
+    var explanation = ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationExplanation.class);
+    verify(published).publish(row.capture(), explanation.capture());
     assertThat(explanation.getValue().confidence()).isEqualByComparingTo("0.80");
     assertThat(explanation.getValue().effectivePrompt()).isEqualTo(systemPrompt.getValue()).contains("\"justification\"");
     assertThat(explanation.getValue().justifications()).hasSize(5).containsEntry("efficiency", "Justificación de efficiency");
@@ -672,7 +687,7 @@ class AttemptEvaluationServiceTest {
     service.evaluate(attempt);
 
     assertThat(deferred().reason()).isEqualTo("INVALID_MODEL_RESPONSE");
-    verify(published, never()).append(any(), any());
+    verify(published, never()).publish(any(ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluation.class), any(ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationExplanation.class));
   }
 
   @Test
@@ -703,8 +718,8 @@ class AttemptEvaluationServiceTest {
       org.slf4j.MDC.clear();
     }
 
-    var explanation = ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationExplanation.class);
-    verify(published).append(any(), explanation.capture());
+    var explanation = ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationExplanation.class);
+    verify(published).publish(any(), explanation.capture());
     assertThat(explanation.getValue().trace().requestId()).isEqualTo("req-4423");
     assertThat(explanation.getValue().trace().traceparent()).isEqualTo(traceparent);
   }
@@ -730,7 +745,7 @@ class AttemptEvaluationServiceTest {
     var outcome = service.evaluate(attempt);
 
     assertThat(outcome).isEqualTo(AttemptEvaluationService.EvaluationOutcome.DEFERRED);
-    var queued = ArgumentCaptor.forClass(DeferredAttempt.class);
+    var queued = ArgumentCaptor.forClass(DeferredRetryAttempt.class);
     var retryFrom = ArgumentCaptor.forClass(java.time.Instant.class);
     verify(deferredQueue).enqueue(queued.capture(), eq("MODEL_UNAVAILABLE"), retryFrom.capture());
     assertThat(queued.getValue().attemptId()).isEqualTo(attempt.attemptId());
@@ -757,8 +772,8 @@ class AttemptEvaluationServiceTest {
 
   @Test
   void anAlreadyEvaluatedAttemptClosesItsDeferredRowWithoutEvaluatingAgain() {
-    when(published.findByAttempt(attempt.attemptId()))
-        .thenReturn(Optional.of(mock(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationRow.class)));
+    when(published.alreadyEvaluated(attempt.attemptId()))
+        .thenReturn(true);
 
     var outcome = service.evaluate(attempt);
 
@@ -807,7 +822,7 @@ class AttemptEvaluationServiceTest {
     assertThat(deferred().reason()).isEqualTo("RUBRIC_UNAVAILABLE");
     verify(models, never()).invoke(any(), anyString(), anyString(), any(), any());
     verify(events, never()).enqueue(any(), anyString(), eq("SCORE_CALCULATED"), any());
-    verify(published, never()).append(any(), any());
+    verify(published, never()).publish(any(ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluation.class), any(ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationExplanation.class));
   }
 
   @Test

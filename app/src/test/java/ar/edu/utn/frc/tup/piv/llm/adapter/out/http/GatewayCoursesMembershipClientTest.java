@@ -9,8 +9,11 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort.Membership;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseServiceTokenProvider;
 import java.lang.reflect.Constructor;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
@@ -18,11 +21,11 @@ import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.http.HttpHeaders;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
-import org.springframework.web.server.ResponseStatusException;
 
 class GatewayCoursesMembershipClientTest {
 
@@ -72,13 +75,28 @@ class GatewayCoursesMembershipClientTest {
   void membershipReturnsTheActiveTeacherStatus() throws Exception {
     Chain chain = chain();
     when(chain.responseSpec().body(any(Class.class)))
-        .thenAnswer(inv -> membershipResponse("TEACHER"));
+        .thenAnswer(inv -> membershipResponse("PROFESSOR"));
 
     Membership membership = chain.client().membership(COURSE, USER, CALLER);
 
-    assertThat(membership.isActiveTeacher()).isTrue();
-    assertThat(membership.role()).isEqualTo("TEACHER");
+    assertThat(membership.isActiveCourseTeacher()).isTrue();
+    assertThat(membership.role()).isEqualTo("PROFESSOR");
     assertCorrelation(chain, "service-token", "req-1", "tp-1");
+  }
+
+  @Test
+  void membershipAsksTheProviderForATokenWhenTheStaticOneIsBlank() throws Exception {
+    RestClient.Builder builder = mock(RestClient.Builder.class);
+    when(builder.baseUrl(anyString())).thenReturn(builder);
+    when(builder.build()).thenReturn(mock(RestClient.class));
+    CourseServiceTokenProvider provider = mock(CourseServiceTokenProvider.class);
+    when(provider.getAccessToken()).thenReturn("issued-token");
+    GatewayCoursesMembershipClient client =
+        new GatewayCoursesMembershipClient(builder, "http://gateway", "  ", provider);
+    HttpHeaders sent = new HttpHeaders();
+    ReflectionTestUtils.invokeMethod(client, "propagateCorrelation", sent, CALLER);
+
+    assertThat(sent.getFirst(HttpHeaders.AUTHORIZATION)).isEqualTo("Bearer issued-token");
   }
 
   @Test
@@ -132,7 +150,7 @@ class GatewayCoursesMembershipClientTest {
     Membership membership = chain.client().membership(COURSE, USER, CALLER);
 
     assertThat(membership.role()).isNull();
-    assertThat(membership.isActiveTeacher()).isFalse();
+    assertThat(membership.isActiveCourseTeacher()).isFalse();
   }
 
   @Test
@@ -238,16 +256,16 @@ class GatewayCoursesMembershipClientTest {
       org.assertj.core.api.ThrowableAssert.ThrowingCallable callable) {
     assertThatThrownBy(callable)
         .isInstanceOfSatisfying(
-            ResponseStatusException.class,
-            exception -> assertThat(exception.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+            CodedException.class,
+            exception -> assertThat(LlmErrorCode.statusOf(exception)).isEqualTo(HttpStatus.FORBIDDEN));
   }
 
   private static void assertUnavailable(
       org.assertj.core.api.ThrowableAssert.ThrowingCallable callable) {
     assertThatThrownBy(callable)
         .isInstanceOfSatisfying(
-            ResponseStatusException.class,
+            CodedException.class,
             exception ->
-                assertThat(exception.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
+                assertThat(LlmErrorCode.statusOf(exception)).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
   }
 }

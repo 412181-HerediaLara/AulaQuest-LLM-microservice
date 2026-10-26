@@ -23,7 +23,6 @@ import dev.langchain4j.exception.ModelNotFoundException;
 import dev.langchain4j.exception.RateLimitException;
 import dev.langchain4j.exception.TimeoutException;
 import dev.langchain4j.exception.UnresolvedModelServerException;
-import dev.langchain4j.model.anthropic.AnthropicChatModel;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -31,6 +30,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 /** Adapter para el proveedor Anthropic (Claude), vía LangChain4j + HTTP directo
  * para el descubrimiento de modelos. */
@@ -50,12 +50,19 @@ final class AnthropicProviderAdapter implements AiProviderAdapter {
   private static final int HTTP_SUCCESS_UPPER_BOUND_EXCLUSIVE = 300;
   /** Serializador JSON para armar/parsear payloads de la API de Anthropic. */
   private final ObjectMapper json;
+  /** Transporte HTTP sustituible para pruebas de respuestas del proveedor. */
+  private final Function<HttpRequest, String> responseTransport;
   /** Cliente HTTP usado para las llamadas que no pasan por el SDK de LangChain4j. */
   private final HttpClient http =
       HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(CONNECT_TIMEOUT_SECONDS)).build();
 
   AnthropicProviderAdapter(ObjectMapper jsonParam) {
+    this(jsonParam, null);
+  }
+
+  AnthropicProviderAdapter(ObjectMapper jsonParam, Function<HttpRequest, String> transport) {
     this.json = jsonParam;
+    this.responseTransport = transport == null ? this::send : transport;
   }
 
   @Override
@@ -105,27 +112,25 @@ final class AnthropicProviderAdapter implements AiProviderAdapter {
     validate(credential);
     try {
       InferenceSettings settings = invocation.settings();
-      var builder =
-          AnthropicChatModel.builder()
-              .apiKey(credential.secret(API_KEY_FIELD))
-              .modelName(invocation.modelId())
-              .maxTokens(settings.maxOutputTokens())
-              .timeout(invocation.effectiveTimeout())
-              .logRequests(false)
-              .logResponses(false);
+      var payload = json.createObjectNode();
+      payload.put("model", invocation.modelId());
+      payload.put("max_tokens", settings.maxOutputTokens());
+      payload.putArray("messages").addObject().put("role", "user").put("content", invocation.prompt());
       if (settings.temperature() != null) {
-        builder.temperature(settings.temperature());
+        payload.put("temperature", settings.temperature());
       }
       if (settings.topP() != null) {
-        builder.topP(settings.topP());
+        payload.put("top_p", settings.topP());
       }
       if (settings.topK() != null) {
-        builder.topK(settings.topK());
+        payload.put("top_k", settings.topK());
       }
-      if (!invocation.providerRetriesAllowed()) {
-        builder.maxRetries(0);
-      }
-      return new ProviderReply(builder.build().chat(invocation.prompt()), 0, 0, null);
+      HttpRequest request = HttpRequest.newBuilder(URI.create("https://api.anthropic.com/v1/messages"))
+          .timeout(invocation.effectiveTimeout())
+          .headers("x-api-key", credential.secret(API_KEY_FIELD), "anthropic-version", "2023-06-01",
+              "content-type", "application/json")
+          .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(payload))).build();
+      return ChatReplyMapper.map(json.readTree(responseTransport.apply(request)));
     } catch (Exception exception) {
       throw ProviderFailureNormalizer.normalize(
           "Anthropic no pudo responder", exception, AnthropicProviderAdapter::sdkSignal);
@@ -134,6 +139,7 @@ final class AnthropicProviderAdapter implements AiProviderAdapter {
 
   private static ProviderFailure sdkSignal(Throwable cause) {
     return switch (cause) {
+      case ProviderException provider -> provider.metadata();
       case HttpException http -> ProviderFailure.http(http.statusCode());
       case AuthenticationException access -> ProviderFailure.of(ProviderFailureCategory.ACCESS_DENIED);
       case ModelNotFoundException missing -> ProviderFailure.of(ProviderFailureCategory.RESOURCE_NOT_FOUND);
@@ -153,7 +159,8 @@ final class AnthropicProviderAdapter implements AiProviderAdapter {
           || response.statusCode() >= HTTP_SUCCESS_UPPER_BOUND_EXCLUSIVE) {
         throw new ProviderException(
             "PROVIDER_HTTP_" + response.statusCode(),
-            "El proveedor respondió HTTP " + response.statusCode());
+            "El proveedor respondió HTTP " + response.statusCode(), null,
+            ProviderFailure.http(response.statusCode()));
       }
       return response.body();
     } catch (java.io.IOException exception) {

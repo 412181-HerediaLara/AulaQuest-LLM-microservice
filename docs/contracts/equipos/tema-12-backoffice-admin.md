@@ -17,10 +17,20 @@
 
 ## 1. Reglas generales
 
+**Aclaración de consumo (#215, preservada):** el frontend llama directamente al Gateway con
+sesión humana ADMIN; consumo, fondos por key y PUT de bolsa usan requireConsumptionAdmin.
+No se exigen simultáneamente principal humano y servicio. El camino M2M histórico conserva
+sus requisitos. GET /admin/gateway/usage y calls aún son M2M mediante require(): el acceso
+humano S1 fue descartado de la integración de consumos y no se publica. Esto no cambia otras rutas de esta
+tabla. Ver [matriz operativa por endpoint](tema-12-consumo-ia-pantallas.md#9-matriz-operativa-verificada--base-e66a29a57-2026-10-18)
+y [guía E2E segura con Franco y Lucho](tema-12-consumo-ia-pantallas.md#10-guía-e2e-con-franco-y-lucho).
+El slice de consumo es de Back Office, no una entrega frontend pendiente de LLM. La validación
+local de permisos no acredita validación JWT ni sanitización de headers del Gateway real.
+
 | Elemento | Regla |
 |---|---|
 | Transporte HTTP | Todo bajo `/api/llm/**`, exclusivamente por el API Gateway. |
-| Autenticación | Back Office llama por el API Gateway con token M2M y el Gateway lo marca como servicio **`backoffice-service`** (`X-Service-Id`); agrega `X-Delegated-User` (UUID del administrador) y **no** inyecta `X-User-Roles` en tokens de servicio. Nunca se envían ni se confían los headers `X-*`. Scope estándar `llm.golden-set.manage` para rúbricas de curso, Golden Sets, calibración, evidencia, credenciales y despliegues; `llm.rubric-template.manage` para plantillas institucionales; `llm.institutional-calibration.manage` para la calibración institucional; `llm.model-assignment.manage` para las asignaciones de modelo. `traceparent` y `X-Request-Id` obligatorios. Ver §1.1 para el rol ADMIN. |
+| Autenticación | Back Office llama por el API Gateway con token M2M y el Gateway lo marca como servicio **`backoffice-service`** (`X-Service-Id`); agrega `X-Delegated-User` (UUID del administrador) y **no** inyecta `X-User-Roles` en tokens de servicio. Nunca se envían ni se confían los headers `X-*`. Scope estándar `llm.golden-set.manage` para rúbricas de curso, Golden Sets, calibración, evidencia, credenciales, despliegues y observabilidad del AI Gateway (`GET /admin/gateway/usage` y `/admin/gateway/calls`); `llm.rubric-template.manage` para plantillas institucionales; `llm.institutional-calibration.manage` para la calibración institucional; `llm.model-assignment.manage` para las asignaciones de modelo. `traceparent` y `X-Request-Id` obligatorios. Ver §1.1 para el rol ADMIN. |
 | Idempotencia | Toda escritura que el OpenAPI declara con `Idempotency-Key` (UUID) la exige: misma clave + mismo payload → mismo resultado; misma clave + payload distinto → `409`. Las asignaciones de modelo exigen el header por compatibilidad administrativa, pero todavía no implementan replay ni deduplicación persistente. |
 | Errores | RFC 7807. `404` recurso inexistente, `409` conflicto de estado/idempotencia (p. ej. preview vencido), `422` entrada inválida. |
 | Secretos | Credenciales de proveedor son `writeOnly` en el request y vienen enmascaradas en toda respuesta; nunca se filtran en eventos ni en logs. |
@@ -45,8 +55,8 @@
   (`llm.gateway.trusted-service`). El generador, el tutor, RAG y el resto de los dominios mantienen
   su propio servicio confiable.
 - **Credenciales (payload vigente):** `provider_key`, `display_name`, `configuration` y
-  `secrets.apiKey` (`writeOnly`). La referencia a vault (`secret_ref`) es de una etapa posterior:
-  ver [`tema-12-adenda-secretos-por-referencia-borrador.md`](tema-12-adenda-secretos-por-referencia-borrador.md).
+  `secrets.apiKey` (`writeOnly`). El servicio guarda el secreto en Vault y administra su referencia
+  internamente; el frontend no debe enviar una ruta secret_ref siguiendo un borrador anterior.
 
 ## 2. Qué nos llama Tema 12 (operando la API de Tema 07)
 
@@ -125,13 +135,36 @@ incompatible con el estado actual devuelve `409`.
 | Candidato | `POST .../{deploymentId}/chat`; `POST .../chat/stream`; `POST .../activate`; `POST .../select-for-calibration`; `GET .../usage`; `GET/DELETE .../{deploymentId}`. |
 | Asignación | `GET/PUT /model-assignments/{function}`. El `PUT` legacy reemplaza el principal, habilita la función y elimina los respaldos TUTOR existentes. Para TUTOR, `GET/PUT /model-assignments/TUTOR/candidates` administra principal y hasta dos respaldos ordenados. La configuración A/B/C no activa failover productivo hasta #4932. |
 
+Desde OpenAPI 4.16.0, `GET /model-assignments/{function}` responde `200` con
+`{"model_deployment_id": null}` cuando la función no tiene modelo asignado; el `503` queda solo
+para una falla real de persistencia. El consumidor (`backoffice-service`) tiene que tolerar `null`
+y no asumir que el campo siempre trae un UUID. `GET /model-assignments/{function}/candidates`
+responde `404` con `error: model_not_assigned` en ese caso.
+
 **Ejemplo — registrar una credencial** (`secrets` es `writeOnly`, nunca vuelve en la respuesta):
 
 ```json
 { "provider_key": "groq", "display_name": "Groq producción", "configuration": { "baseUrl": "https://api.groq.com/openai/v1" }, "secrets": { "apiKey": "gsk_..." } }
 ```
 
-### 2.4 Skills y calibración jerárquica — propuesto, no ejecutable todavía
+Las respuestas administrativas están tipadas en OpenAPI 3.13.0: `/admin/providers` devuelve
+`ProviderPage` con descriptores, campos de credencial y capacidades; los endpoints de
+`provider-credentials` usan `CredentialPage`, `CredentialSummary`, `ModelPage` o `Deployment`
+según la operación. Los despliegues incluyen `candidate_slot`, `chat_verified_at`, los datos de
+credencial y `capabilities`. El uso devuelve `input_tokens`, `output_tokens`, `admin_tests` y
+`evaluations`. El perfil institucional y sus corridas usan `InstitutionalProfile`, `CalibrationPage`
+y `InstitutionalRunDetail`; `CalibrationRun` documenta también motivo, detalle de fallo y
+`expiration_reason`. Los grupos de estabilidad se describen por `StabilityPage` y sus corridas.
+
+### 2.4 Observabilidad del AI Gateway
+
+El servicio Back Office consulta `GET /admin/gateway/usage` para el resumen por función y el estado de cuotas, y `GET /admin/gateway/calls?limit=50` para llamadas recientes. Ambas operaciones requieren principal de servicio con el scope estándar `llm.golden-set.manage`; `limit` acepta de 1 a 200. La configuración versionada de políticas (`GET /admin/gateway/budget-policies` y `PUT /admin/gateway/budget-policies/{functionKey}`) sigue siendo humana ADMIN.
+
+### Reproceso administrativo de incidentes de skills
+
+`POST /api/llm/admin/skill-incidents/{incidentId}/reprocess` es una operación manual exclusiva de una sesión humana con rol ADMIN. Requiere `Idempotency-Key`, `X-Request-Id` y `traceparent`, y recibe `origin_skill_version_id`, `target_attempt_id`, `reason` y `target_skill_version_id` opcional. Responde `202` con `reprocessing_run_id` y `status`; un intento `RETRY_EXHAUSTED` queda `AWAITING_ORIGIN_RESEND`, porque solo el servicio de origen puede reenviar la transcripción descartada. Errores: `400`, `401`, `403`, `404` y `409` si el incidente no está resuelto o ya tiene una corrida abierta.
+
+### 2.5 Skills y calibración jerárquica — propuesto, no ejecutable todavía
 
 Las rutas de Skills, borradores de calibración jerárquica y verificación/reanudación
 administrativa están **propuestas**, no en el OpenAPI vigente. Detalle completo en
@@ -183,16 +216,16 @@ endpoints/eventos, Tema 12 no tiene forma de demostrar una calibración de punta
 
 | # | Punto | Estado |
 |---|---|---|
-| 1 | Payload de `MODEL_CHANGED` (alcance plataforma vs. curso). | 🔴 Sin acordar |
-| 2 | Payload de `CALIBRATION_APPROVED` / `CALIBRATION_OUT_OF_TOLERANCE`. | 🔴 Sin acordar |
-| 3 | Evento distinto para "corrida no pudo ejecutarse" vs. "corrida no pasó PAR-14". | 🟡 A confirmar |
+| 1 | Payload de `MODEL_CHANGED` (alcance plataforma vs. curso). | 🟡 Payload entrante definido (AsyncAPI 9.9.0); sin consumidor ni emisor |
+| 2 | Payload de `CALIBRATION_APPROVED` / `CALIBRATION_OUT_OF_TOLERANCE`. | 🟢 Acordado e implementado (AsyncAPI 9.9.0) |
+| 3 | Evento distinto para "corrida no pudo ejecutarse" vs. "corrida no pasó PAR-14". | 🟢 Implementado: `CALIBRATION_RUN_FAILED` (AsyncAPI 9.9.0); `reason` lleva el código estable de la falla |
 | 4 | Endpoints de Skills y calibración jerárquica. | 🟡 Propuestos, no en OpenAPI |
 | 5 | Quién es dueño de la pantalla de límites de uso de IA por alumno (tensión con la privacidad del panel agregado de costos). | 🟡 Propuesto, sin resolver |
 | 6 | Tópicos: `administration.events` (entrada, ya existe) y `llm.events` (salida, asignado en `contratos-kafka`, falta que Notificaciones lo cree). | 🔴 Pendiente de Notificaciones, no de Tema 12 |
 
 ## 7. Alineación de auditoría Kafka (2026-09-26)
 
-`MODEL_CHANGED`, `CALIBRATION_APPROVED`, `CALIBRATION_OUT_OF_TOLERANCE` y `JAILBREAK_INCIDENT_DETECTED` son operaciones **proposed** en AsyncAPI: no existe listener o publicador que las implemente. Los seis campos del envelope (con `event_version: 1`) y los headers `traceparent` / `X-Request-Id` siguen siendo obligatorios por contrato; las brechas de validación y propagación identificadas por la auditoría requieren una corrección de código y pruebas posterior.
+`MODEL_CHANGED`, `LLM_BUDGET_ALERT` y `JAILBREAK_INCIDENT_DETECTED` son operaciones **proposed** en AsyncAPI (v9.9.0): no existe listener o publicador que las implemente. `CALIBRATION_APPROVED`, `CALIBRATION_OUT_OF_TOLERANCE` y `CALIBRATION_RUN_FAILED` ya están implementados (v9.9.0). Los seis campos del envelope (con `event_version: 1`) y los headers `traceparent` / `X-Request-Id` siguen siendo obligatorios por contrato; las brechas de validación y propagación identificadas por la auditoría requieren una corrección de código y pruebas posterior.
 
 ## 8. Cómo seguir
 

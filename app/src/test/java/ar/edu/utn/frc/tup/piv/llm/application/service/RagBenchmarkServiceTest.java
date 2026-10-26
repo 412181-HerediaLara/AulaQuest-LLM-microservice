@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -14,12 +15,17 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagBenchmarkRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidEmbeddingException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagBenchmarkCase;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagBenchmarkRun;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagModality;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicyPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
@@ -27,11 +33,15 @@ import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.HttpStatus;
 
 /** Runner de evaluación del benchmark RAG, con los colaboradores simulados. */
 class RagBenchmarkServiceTest {
@@ -57,7 +67,7 @@ class RagBenchmarkServiceTest {
             embeddings, vectorStore, supportPolicies, documents, repository, 8000L);
     when(supportPolicies.current()).thenReturn(PERMISSIVE);
     when(documents.findActiveByCourse(COHORT)).thenReturn(List.of(document()));
-    when(embeddings.embed(any(), any()))
+    when(embeddings.embedWithCourseModel(any(), any(), any()))
         .thenReturn(new EmbeddingResult(new float[] {1f, 0f}, "fake", "fake-embedding"));
   }
 
@@ -99,7 +109,98 @@ class RagBenchmarkServiceTest {
     assertThat(run.details().get(0).rankFound()).isEqualTo(1);
     assertThat(run.details().get(0).success()).isTrue();
     assertThat(run.details().get(0).retrievedChunkIds()).hasSize(1);
-    verify(repository).saveRun(run);
+    verify(repository).saveRun(run, null);
+  }
+
+  @Test
+  void theBenchmarkAttributesTheQueryEmbeddingToThePlatformScope() {
+    RagBenchmarkCase item = answerCase();
+    UUID documentId = UUID.randomUUID();
+    RagBenchmarkCase named =
+        new RagBenchmarkCase(
+            item.id(), COHORT, item.queryText(), documentId, null, null, false, true);
+    when(repository.findActiveCases(COHORT)).thenReturn(List.of(named));
+    when(vectorStore.searchTopK(eq(COHORT), anyList(), any(), anyInt()))
+        .thenReturn(List.of(chunkAt(documentId, 1)));
+    var seen = new java.util.concurrent.atomic.AtomicReference<AiCallAttribution>();
+    when(embeddings.embedWithCourseModel(any(), any(), any()))
+        .thenAnswer(
+            invocation -> {
+              seen.set(AiCallScope.current());
+              return new EmbeddingResult(new float[] {1f, 0f}, "fake", "fake-embedding");
+            });
+
+    service.execute(COHORT, null);
+
+    // Medición de plataforma: no descuenta de la bolsa del curso medido.
+    assertThat(seen.get().domain()).isEqualTo(AiCallDomain.PLATFORM);
+    assertThat(seen.get().courseCohortId()).isNull();
+  }
+
+  private static RagBenchmarkRun persistedRun() {
+    return new RagBenchmarkRun(
+        UUID.randomUUID(),
+        COHORT,
+        OffsetDateTime.now(),
+        1,
+        1,
+        BigDecimal.ONE,
+        BigDecimal.ONE,
+        BigDecimal.ZERO,
+        0,
+        true,
+        List.of());
+  }
+
+  private void stubOneSuccessfulCase() {
+    RagBenchmarkCase item = answerCase();
+    UUID documentId = UUID.randomUUID();
+    RagBenchmarkCase named =
+        new RagBenchmarkCase(
+            item.id(), COHORT, item.queryText(), documentId, null, null, false, true);
+    when(repository.findActiveCases(COHORT)).thenReturn(List.of(named));
+    when(vectorStore.searchTopK(eq(COHORT), anyList(), any(), anyInt()))
+        .thenReturn(List.of(chunkAt(documentId, 1)));
+  }
+
+  @Test
+  void aRepeatedIdempotencyKeyReturnsTheExistingRunWithoutRecomputing() {
+    RagBenchmarkRun existing = persistedRun();
+    when(repository.findRunByIdempotencyKey("key-1")).thenReturn(Optional.of(existing));
+
+    RagBenchmarkRun result = service.execute(COHORT, null, RagModality.CON_IA, "key-1");
+
+    assertThat(result).isSameAs(existing);
+    verify(repository, never()).saveRun(any(), any());
+    verify(embeddings, never()).embed(any(), any());
+  }
+
+  @Test
+  void aConcurrentDuplicateKeyReturnsTheRunPersistedByTheWinner() {
+    stubOneSuccessfulCase();
+    RagBenchmarkRun winner = persistedRun();
+    when(repository.findRunByIdempotencyKey("key-2"))
+        .thenReturn(Optional.empty())
+        .thenReturn(Optional.of(winner));
+    doThrow(new DuplicateKeyException("clave en uso")).when(repository).saveRun(any(), eq("key-2"));
+
+    RagBenchmarkRun result = service.execute(COHORT, null, RagModality.CON_IA, "key-2");
+
+    assertThat(result).isSameAs(winner);
+  }
+
+  @Test
+  void anOverlongIdempotencyKeyIsRejectedBeforeRunning() {
+    String tooLong = "k".repeat(201);
+
+    assertThatThrownBy(() -> service.execute(COHORT, null, RagModality.CON_IA, tooLong))
+        .satisfies(error -> assertThat(CodedAssertions.assertCoded(
+                error, "VALIDATION_ERROR", HttpStatus.UNPROCESSABLE_ENTITY).errors())
+            .containsExactly(Map.of(
+                "field", "idempotencyKey", "code", "VALIDATION_TOO_LONG",
+                "params", Map.of("max", 200))))
+        .hasMessageContaining("Idempotency-Key");
+    verify(repository, never()).saveRun(any(), any());
   }
 
   @Test
@@ -201,18 +302,49 @@ class RagBenchmarkServiceTest {
     assertThatThrownBy(() -> service.execute(COHORT, null))
         .isInstanceOf(RagBenchmarkService.NoActiveDocumentsException.class)
         .hasMessageContaining("documentos activos");
-    verify(repository, never()).saveRun(any());
+    verify(repository, never()).saveRun(any(), any());
   }
 
   @Test
   void anEmbeddingFailureAbortsTheRun() {
     RagBenchmarkCase answer = answerCase();
     when(repository.findActiveCases(COHORT)).thenReturn(List.of(answer));
-    when(embeddings.embed(any(), any())).thenThrow(new InvalidEmbeddingException("boom"));
+    when(embeddings.embedWithCourseModel(any(), any(), any())).thenThrow(new InvalidEmbeddingException("boom"));
 
     assertThatThrownBy(() -> service.execute(COHORT, null))
         .isInstanceOf(RagBenchmarkService.BenchmarkEmbeddingException.class)
         .hasMessageContaining("embeddings");
+  }
+
+  @Test
+  void anEmbeddingModelThatCannotAnswerAbortsTheRunLikeAnyOtherEmbeddingFailure() {
+    when(repository.findActiveCases(COHORT)).thenReturn(List.of(answerCase()));
+    when(embeddings.embedWithCourseModel(any(), any(), any()))
+        .thenThrow(new ModelUnavailableException("La credencial del deployment no está activa"));
+
+    assertThatThrownBy(() -> service.execute(COHORT, null))
+        .isInstanceOf(RagBenchmarkService.BenchmarkEmbeddingException.class)
+        .hasMessageContaining("embeddings");
+  }
+
+  // El benchmark mide la plataforma: sus embeddings no descuentan de la bolsa del curso medido.
+  @Test
+  void theQueryEmbeddingIsAttributedToThePlatformWithoutACourse() {
+    var seen = new AtomicReference<AiCallAttribution>();
+    when(repository.findActiveCases(COHORT)).thenReturn(List.of(answerCase()));
+    when(embeddings.embedWithCourseModel(any(), any(), any()))
+        .thenAnswer(
+            invocation -> {
+              seen.set(AiCallScope.current());
+              throw new InvalidEmbeddingException("boom");
+            });
+
+    assertThatThrownBy(() -> service.execute(COHORT, null))
+        .isInstanceOf(RagBenchmarkService.BenchmarkEmbeddingException.class);
+
+    assertThat(seen.get().domain()).isEqualTo(AiCallDomain.PLATFORM);
+    assertThat(seen.get().courseCohortId()).isNull();
+    assertThat(AiCallScope.current()).isEqualTo(AiCallAttribution.NONE);
   }
 
   @Test

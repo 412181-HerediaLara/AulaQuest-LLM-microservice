@@ -27,7 +27,7 @@ class RagAlertsRulesTest {
 
   @Test
   @SuppressWarnings("unchecked")
-  void declaresTheThreeRequiredRulesOverTheRealMetrics() throws IOException {
+  void declaresTheRequiredRulesOverTheRealMetrics() throws IOException {
     Map<String, Object> document = load(repoRoot().resolve(ALERTS));
     List<Map<String, Object>> groups = (List<Map<String, Object>>) document.get("groups");
     assertThat(groups).hasSize(1);
@@ -44,12 +44,25 @@ class RagAlertsRulesTest {
 
     assertThat(expressions)
         .containsKeys(
-            "RagHighIngestionFailureRate", "RagRetrievalHighLatency", "RagWorkerStalled");
+            "RagHighIngestionFailureRate", "RagCoursesEventsRejectedForTraceparent",
+            "RagCoursesEventsDeadLettered",
+            "RagRetrievalHighLatency", "RagWorkerStalled",
+            "RagMaterialMetricDetailSaturated", "RagMaterialIndexingFailed",
+            "RagMaterialResultMissing", "RagMaterialResultOutboxDelayed",
+            "RagIngestionObservationUnhealthy");
 
     assertThat(expressions.get("RagHighIngestionFailureRate"))
         .contains(
             prometheusName(RagMetrics.INGESTION_FAILURES) + "_total",
-            prometheusName(RagMetrics.INGESTION_JOBS) + "_total");
+            prometheusName(RagMetrics.INGESTION_JOB_TRANSITIONS) + "_total");
+    assertThat(expressions.get("RagCoursesEventsRejectedForTraceparent"))
+        .contains(
+            "increase(" + prometheusName(RagMetrics.EVENTS_REJECTED) + "_total",
+            "reason=\"traceparent\"");
+    assertThat(expressions.get("RagCoursesEventsDeadLettered"))
+        .contains(
+            "increase(" + prometheusName(RagMetrics.EVENTS_REJECTED) + "_total",
+            "reason!=\"traceparent\"");
     assertThat(expressions.get("RagRetrievalHighLatency"))
         .contains(prometheusName(RagMetrics.RETRIEVAL_DURATION) + "_seconds_bucket");
     // El stall exige trabajo RUNNING Y ausencia de transiciones terminales: una cola
@@ -57,8 +70,20 @@ class RagAlertsRulesTest {
     assertThat(expressions.get("RagWorkerStalled"))
         .contains(
             prometheusName(RagMetrics.INGESTION_RUNNING) + " > 0",
-            "increase(" + prometheusName(RagMetrics.INGESTION_JOBS) + "_total",
+            "increase(" + prometheusName(RagMetrics.INGESTION_JOB_TRANSITIONS) + "_total",
             "or vector(0)");
+    assertThat(expressions.get("RagMaterialMetricDetailSaturated"))
+        .contains(
+            "increase(" + prometheusName(RagMetrics.MATERIAL_DETAIL_OMITTED) + "_total",
+            "reason=\"capacity\"");
+    assertThat(expressions.get("RagMaterialIndexingFailed"))
+        .contains(prometheusName(RagMetrics.MATERIAL_RESULTS) + "_total", "failure_reason");
+    assertThat(expressions.get("RagMaterialResultMissing"))
+        .contains(prometheusName(RagMetrics.OBSERVATION_MISSING));
+    assertThat(expressions.get("RagMaterialResultOutboxDelayed"))
+        .contains(prometheusName(RagMetrics.OBSERVATION_OUTBOX_DELAYED));
+    assertThat(expressions.get("RagIngestionObservationUnhealthy"))
+        .contains(prometheusName(RagMetrics.OBSERVATION_HEALTH));
   }
 
   @SuppressWarnings("unchecked")

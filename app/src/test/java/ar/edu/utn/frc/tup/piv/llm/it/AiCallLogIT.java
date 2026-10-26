@@ -13,6 +13,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -23,6 +25,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 
 /** HU N (Fase 1 de consumo de IA) con Postgres real (V82): registro persistente sin texto, costo exacto,
  * precios por modelo y reconstrucción de contadores tras un reinicio. */
@@ -139,6 +143,53 @@ class AiCallLogIT extends AbstractIntegrationIT {
     assertThat(current.get().usdPer1kOutput()).isEqualByComparingTo("0.003");
     assertThat(prices.findEffective("acme", "otro", now)).isEmpty();
     assertThat(prices.findEffective("acme", "m1", now.minus(2, ChronoUnit.DAYS))).isEmpty();
+  }
+
+  @Test
+  void verifiedPriceScriptIsRepeatableAndAuditsOnlyCurrentlyEffectivePrices() throws Exception {
+    Path script = Path.of("..", "scripts", "sql", "ai-model-price-verificados.sql");
+    for (String model : List.of("current", "future-only", "no-price")) {
+      jdbc.update("insert into llm.ai_call_log (occurred_at,function_key,provider,model,domain,"
+          + "input_tokens,output_tokens,cost_usd,latency_ms,outcome,attempts)"
+          + " values (now(),'EMBEDDING','acme',?,'rag',1,0,0,1,'OK',1)", model);
+    }
+    jdbc.update("insert into llm.ai_model_price(provider,model,usd_per_1k_input,usd_per_1k_output,"
+        + "effective_from) values ('acme','current',0.001,0.003,now() - interval '1 day'),"
+        + "('acme','current',0.01,0.03,now() + interval '1 day'),"
+        + "('acme','future-only',0.01,0.03,now() + interval '1 day')");
+    var populator = new ResourceDatabasePopulator(new FileSystemResource(script));
+    populator.execute(jdbc.getDataSource());
+    populator.execute(jdbc.getDataSource());
+
+    // Sin fijar cuántas tarifas trae el script: la segunda corrida no falla contra el índice único
+    // (ON CONFLICT DO NOTHING), carga sus tarifas y no toca las del test.
+    assertThat(jdbc.queryForObject("select count(*) from llm.ai_model_price where provider='acme'",
+        Integer.class)).isEqualTo(3);
+    assertThat(jdbc.queryForObject("select count(*) from llm.ai_model_price where provider<>'acme'",
+        Integer.class)).isPositive();
+    assertThat(jdbc.queryForObject("select count(*) from llm.ai_model_price where provider='gemini'",
+        Integer.class)).isZero();
+    // T09: el safeguard deja de caer en PROVIDER_FALLBACK en chat, lotes y cola.
+    for (String key : List.of("groq-moderation", "groq-moderation-batch", "groq-moderation-queue")) {
+      var safeguard = prices.findEffective(key, "openai/gpt-oss-safeguard-20b", Instant.now())
+          .orElseThrow();
+      assertThat(safeguard.usdPer1kInput()).isEqualByComparingTo("0.000075");
+      assertThat(safeguard.usdPer1kOutput()).isEqualByComparingTo("0.000300");
+    }
+    assertThat(prices.findEffective("acme", "current", Instant.now()).orElseThrow().usdPer1kInput())
+        .isEqualByComparingTo("0.001");
+    assertThat(prices.findEffective("acme", "future-only", Instant.now())).isEmpty();
+    String sql = Files.readString(script);
+    String audit = sql.substring(sql.lastIndexOf("SELECT DISTINCT"));
+    assertThat(jdbc.query(audit, (rs, row) -> rs.getString("model")))
+        .containsExactly("future-only", "no-price");
+
+    // DO NOTHING no reemplaza una tarifa administrada con la misma clave/vigencia.
+    jdbc.update("update llm.ai_model_price set usd_per_1k_input=0.123456"
+        + " where provider='openai-compatible' and model='openai/gpt-oss-120b'");
+    populator.execute(jdbc.getDataSource());
+    assertThat(prices.findEffective("openai-compatible", "openai/gpt-oss-120b", Instant.now())
+        .orElseThrow().usdPer1kInput()).isEqualByComparingTo("0.123456");
   }
 
   @Test

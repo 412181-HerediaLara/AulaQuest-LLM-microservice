@@ -1,0 +1,160 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy;
+
+import ar.edu.utn.frc.tup.piv.llm.application.model.FunctionModelConfiguration;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiModelPricePort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort.CredentialAttribution;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort.Target;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelDeploymentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.CredentialEconomicAvailability;
+import ar.edu.utn.frc.tup.piv.llm.configuration.IndividualBudgetSettings;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.PriceSnapshot;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+class ProviderCostQuotesTest {
+  private final UUID course = UUID.randomUUID();
+  private final UUID deployment = UUID.randomUUID();
+  private final UUID credentialId = UUID.randomUUID();
+  private final String source = "ai_model_price:" + UUID.randomUUID();
+  private final Map<String, String> config = Map.of("baseUrl", "https://synthetic.invalid");
+  private final String hash = ProviderCostQuotes.configurationFingerprint(config);
+  private final AiModelPricePort prices = mock(AiModelPricePort.class);
+  private final FunctionModelAssignmentPort assignments = mock(FunctionModelAssignmentPort.class);
+  private final ModelDeploymentPort deployments = mock(ModelDeploymentPort.class);
+  private final ProviderCredentialPort credentials = mock(ProviderCredentialPort.class);
+  private final ProviderCredentialPort.Credential credential = mock(ProviderCredentialPort.Credential.class);
+  private final PriceSnapshot price = new PriceSnapshot(new BigDecimal("0.000001"), new BigDecimal("0.000002"), source, Instant.EPOCH);
+  private ProviderCostQuotes quotes;
+  private IndividualBudgetSettings settings;
+  private Target target;
+
+  @BeforeEach
+  void fixture() {
+    var binding = new IndividualBudgetSettings.PriceBinding(
+        deployment,
+        credentialId,
+        hash,
+        source,
+        new IndividualBudgetSettings.TokenLimits(1000, 512, "BYTE_BPE"));
+    settings = new IndividualBudgetSettings(
+        IndividualBudgetSettings.Mode.ENFORCE,
+        BigDecimal.ONE,
+        BigDecimal.ZERO,
+        new IndividualBudgetSettings.Activation(Instant.EPOCH, "synthetic-activation", Set.of(course)),
+        List.of(binding));
+    quotes = new ProviderCostQuotes(settings, prices, assignments, deployments, credentials);
+    target = new Target("openai-compatible", "synthetic-model", deployment, new CredentialAttribution(credentialId, "USER"));
+    when(credentials.get(credentialId)).thenReturn(Optional.of(credential));
+    when(credential.id()).thenReturn(credentialId);
+    when(credential.providerKey()).thenReturn("openai-compatible");
+    when(credential.scopeName()).thenReturn("USER");
+    when(credential.configuration()).thenReturn(config);
+    when(deployments.credentialOf(deployment)).thenReturn(Optional.of(credentialId));
+    when(deployments.byId(deployment)).thenReturn(Optional.of(
+        new ModelDeploymentSummary(deployment, "openai-compatible", "synthetic-model", "1", "ENABLED")));
+    when(assignments.findConfiguration(ModelFunction.TUTOR, course))
+        .thenReturn(Optional.of(new FunctionModelConfiguration(deployment, true)));
+    when(prices.findSnapshot(eq("openai-compatible"), eq("synthetic-model"), any())).thenReturn(Optional.of(price));
+  }
+
+  @Test
+  void multidomainOnlyQuotesConfiguredLivePricedAndEconomicallyAvailableCandidates() {
+    var chains = mock(ModelCandidateChainPort.class);
+    var availability = mock(CredentialEconomicAvailability.class);
+    var candidate = new ModelCandidateChainPort.ModelCandidate(0, deployments.byId(deployment).orElseThrow(), credentialId);
+    when(chains.loadRuntime(ModelFunction.TUTOR, course))
+        .thenReturn(new ModelCandidateChainPort.RuntimeChain(ModelFunction.TUTOR, true, List.of(candidate)));
+    when(chains.readLive(deployment)).thenReturn(new ModelCandidateChainPort.LiveCandidateState(
+        true, "ENABLED", credentialId, "openai-compatible", "synthetic-model", true, "ACTIVE", "openai-compatible"));
+    quotes = new ProviderCostQuotes(settings, prices, assignments, deployments, credentials, new EconomicCandidates(chains, availability, null));
+    assertThrows(EconomicFailure.class, () -> quotes.multidomainEnvelope(course, List.of(ModelFunction.TUTOR)));
+    when(availability.permits(credentialId)).thenReturn(true);
+    assertTrue(quotes.eligible(deployment));
+    assertEquals(quotes.envelope(course, List.of(ModelFunction.TUTOR)), quotes.multidomainEnvelope(course, List.of(ModelFunction.TUTOR)));
+    assertThrows(EconomicFailure.class,
+        () -> quotes.multidomainEnvelope(course, List.of(ModelFunction.TUTOR), BigDecimal.ZERO));
+    when(prices.findSnapshot(any(), any(), any())).thenReturn(Optional.empty());
+    assertFalse(quotes.eligible(deployment));
+    assertThrows(EconomicFailure.class, () -> quotes.multidomainEnvelope(course, List.of(ModelFunction.TUTOR)));
+  }
+
+  @Test
+  void quoteRoundsReservationUpWithoutLosingTinyCosts() {
+    var bounds = new ProviderCostQuotes.DispatchBounds(900, 512, hash);
+    assertEquals(new BigDecimal("0.00000203"), quotes.quote(target, price, bounds));
+    assertEquals(new BigDecimal("0.00000406"), quotes.envelope(course, List.of(ModelFunction.TUTOR, ModelFunction.TUTOR)));
+  }
+
+  @Test
+  void onlyTheInstalledLocalEngineCanExcludeAnEmbeddingFromTheEnvelope() {
+    var providers = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAvailabilityPort.class);
+    quotes = new ProviderCostQuotes(settings, prices, assignments, deployments, credentials,
+        new EconomicCandidates(null, null, providers));
+    when(assignments.findConfiguration(ModelFunction.EMBEDDING, course))
+        .thenReturn(Optional.of(new FunctionModelConfiguration(deployment, true)));
+    when(deployments.byId(deployment)).thenReturn(Optional.of(
+        new ModelDeploymentSummary(deployment, "onnx-local", "loaded-model", "1", "ENABLED")));
+    when(credential.providerKey()).thenReturn("onnx-local");
+    when(prices.findSnapshot(any(), any(), any())).thenReturn(Optional.empty());
+    assertThrows(EconomicFailure.class, () -> quotes.envelope(course, List.of(ModelFunction.EMBEDDING)));
+    when(providers.isNonBillableLocalModel("onnx-local", "loaded-model")).thenReturn(true);
+    assertEquals(new BigDecimal("0.00000000"), quotes.envelope(course, List.of(ModelFunction.EMBEDDING)));
+    var local = new Target("onnx-local", "loaded-model", deployment, new CredentialAttribution(credentialId, "GLOBAL"));
+    assertTrue(quotes.nonBillableLocal(local));
+    assertFalse(quotes.nonBillableLocal(new Target("onnx-local", "another-model", deployment, local.credential())));
+    assertFalse(quotes.nonBillableLocal(new Target("onnx-local", "loaded-model", deployment,
+        new CredentialAttribution(UUID.randomUUID(), "GLOBAL"))));
+    when(credential.providerKey()).thenReturn("openai-compatible");
+    assertFalse(quotes.nonBillableLocal(local));
+    assertThrows(EconomicFailure.class, () -> quotes.envelope(course, List.of(ModelFunction.EMBEDDING)));
+  }
+
+  @Test
+  void absentFallbackWrongDestinationAndChangedConfigurationNeverAuthorize() {
+    assertThrows(EconomicFailure.class, () -> quotes.quote(target, null, new ProviderCostQuotes.DispatchBounds(1, 1, hash)));
+    var fallback = new PriceSnapshot(BigDecimal.ONE, BigDecimal.ONE, "provider-fallback", Instant.EPOCH);
+    assertThrows(EconomicFailure.class, () -> quotes.quote(target, fallback, new ProviderCostQuotes.DispatchBounds(1, 1, hash)));
+    assertThrows(EconomicFailure.class, () -> quotes.quote(target, price, new ProviderCostQuotes.DispatchBounds(1, 1, "b".repeat(64))));
+    when(credential.configuration()).thenReturn(Map.of("baseUrl", "https://another.invalid"));
+    assertThrows(EconomicFailure.class, () -> quotes.quote(target, price, new ProviderCostQuotes.DispatchBounds(1, 1, hash)));
+  }
+
+  @Test
+  void actualPayloadMustFitTheCertifiedBounds() {
+    assertThrows(EconomicFailure.class, () -> quotes.quote(target, price, null));
+    assertThrows(EconomicFailure.class, () -> quotes.quote(target, price, new ProviderCostQuotes.DispatchBounds(1001, 1, hash)));
+    assertThrows(EconomicFailure.class, () -> quotes.quote(target, price, new ProviderCostQuotes.DispatchBounds(1, 513, hash)));
+    when(prices.findSnapshot(any(), any(), any())).thenReturn(Optional.empty());
+    assertThrows(EconomicFailure.class, () -> quotes.envelope(course, List.of(ModelFunction.TUTOR)));
+  }
+
+  @Test
+  void fingerprintIsOrderIndependentButNotAmbiguousConcatenation() {
+    assertEquals(ProviderCostQuotes.configurationFingerprint(Map.of("a", "b", "c", "d")),
+        ProviderCostQuotes.configurationFingerprint(Map.of("c", "d", "a", "b")));
+    assertNotEquals(ProviderCostQuotes.configurationFingerprint(Map.of("a", "bc")),
+        ProviderCostQuotes.configurationFingerprint(Map.of("ab", "c")));
+  }
+}

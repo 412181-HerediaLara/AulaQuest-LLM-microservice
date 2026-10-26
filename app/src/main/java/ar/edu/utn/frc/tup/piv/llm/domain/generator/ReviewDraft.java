@@ -229,7 +229,7 @@ public record ReviewDraft(
     }
 
     if (approvedCount() == 0) {
-      throw new IllegalStateException("Debe haber al menos una pregunta aprobada");
+      throw new NoApprovedQuestionsException();
     }
 
     if (activeDocs != null) {

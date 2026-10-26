@@ -85,7 +85,7 @@ class ModerationCandidateScenariosTest {
         repository = mock(ModerationDecisionRepositoryPort.class);
         queue = mock(ModerationRemoderationQueuePort.class);
         when(repository.findLatestByKey(anyString())).thenReturn(Optional.empty());
-        when(repository.insertIfAbsent(any(), any(), any(), any())).thenAnswer(inv -> inv.getArgument(0));
+        when(repository.insertCandidate(any(), any(), any())).thenAnswer(inv -> inv.getArgument(0));
 
         // Same provisional values as application.yml (H03-02 / H03-03).
         SeverityClassifier severity = new SeverityClassifier(
@@ -101,7 +101,7 @@ class ModerationCandidateScenariosTest {
         GatewayIdentityFilter identityFilter = new GatewayIdentityFilter();
         identityFilter.setTrustUnsignedBearer(true);
         mvc = MockMvcBuilders.standaloneSetup(new ModerationDecisionController(
-                        new ModerationGatewayAuthorization("chat-service", "moderation:decide", false),
+                        new ModerationGatewayAuthorization("chat-service", "llm.moderation.decide", false),
                         service, mock(ModerationDecisionUseCase.class)))
                 .addFilters(identityFilter)
                 .setControllerAdvice(new ApiExceptionHandler())
@@ -277,7 +277,7 @@ class ModerationCandidateScenariosTest {
         GatewayIdentityFilter identityFilter = new GatewayIdentityFilter();
         identityFilter.setTrustUnsignedBearer(true);
         return MockMvcBuilders.standaloneSetup(new ModerationDecisionController(
-                        new ModerationGatewayAuthorization("chat-service", "moderation:decide", false),
+                        new ModerationGatewayAuthorization("chat-service", "llm.moderation.decide", false),
                         service, mock(ModerationDecisionUseCase.class)))
                 .addFilters(identityFilter)
                 .build();
@@ -305,7 +305,7 @@ class ModerationCandidateScenariosTest {
     private static String jwt() {
         Base64.Encoder encoder = Base64.getUrlEncoder().withoutPadding();
         return encoder.encodeToString("{\"alg\":\"none\",\"typ\":\"JWT\"}".getBytes(StandardCharsets.UTF_8)) + "."
-                + encoder.encodeToString("{\"sub\":\"chat-service\",\"scope\":\"moderation:decide\"}".getBytes(StandardCharsets.UTF_8))
+                + encoder.encodeToString("{\"sub\":\"chat-service\",\"scope\":\"llm.moderation.decide\"}".getBytes(StandardCharsets.UTF_8))
                 + ".mock-sig";
     }
 }

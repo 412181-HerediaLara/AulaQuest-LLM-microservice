@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -14,7 +15,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.web.server.ResponseStatusException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 
 class GoldenSetAuthorizationTest {
 
@@ -58,12 +59,33 @@ class GoldenSetAuthorizationTest {
   }
 
   @Test
+  void teacherRouteCanUseTrustedServiceWithDelegatedTeacher() {
+    UUID delegatedTeacher = UUID.randomUUID();
+    authenticateAs("gateway-service", "llm:admin", delegatedTeacher.toString());
+
+    var identity = authorization.requireHumanTeacherOrService();
+
+    assertThat(identity.serviceId()).isEqualTo("gateway-service");
+    assertThat(identity.delegatedUserId()).isEqualTo(delegatedTeacher);
+  }
+
+  @Test
   void allowsTemplateManagersWithTheirOwnScope() {
     authenticateAs("gateway-service", "llm:templates", UUID.randomUUID().toString());
 
     var identity = authorization.requireTemplateManager();
 
     assertThat(identity.serviceId()).isEqualTo("gateway-service");
+  }
+
+  @Test
+  void templateRouteCanUseTrustedServiceWithItsDedicatedScope() {
+    UUID delegatedAdmin = UUID.randomUUID();
+    authenticateAs("gateway-service", "llm:templates", delegatedAdmin.toString());
+
+    var identity = authorization.requireHumanAdminOrTemplateManager();
+
+    assertThat(identity.delegatedUserId()).isEqualTo(delegatedAdmin);
   }
 
   @Test
@@ -139,6 +161,16 @@ class GoldenSetAuthorizationTest {
   }
 
   @Test
+  void institutionalRouteCanUseDelegatingServiceWithItsDedicatedScope() {
+    UUID delegatedAdmin = UUID.randomUUID();
+    authenticateAs("backoffice-service", "llm.institutional-calibration.manage", delegatedAdmin.toString());
+
+    var identity = delegating.requireHumanAdminOrInstitutionalManager();
+
+    assertThat(identity.delegatedUserId()).isEqualTo(delegatedAdmin);
+  }
+
+  @Test
   void aServiceOutsideTheDelegatingListKeepsTheAdminRequirement() {
     authenticateAs(
         "other-service", "llm.institutional-calibration.manage", UUID.randomUUID().toString());
@@ -206,15 +238,15 @@ class GoldenSetAuthorizationTest {
       org.assertj.core.api.ThrowableAssert.ThrowingCallable callable) {
     assertThatThrownBy(callable)
         .isInstanceOfSatisfying(
-            ResponseStatusException.class,
-            exception -> assertThat(exception.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED));
+            CodedException.class,
+            exception -> assertThat(LlmErrorCode.statusOf(exception)).isEqualTo(HttpStatus.UNAUTHORIZED));
   }
 
   private static void assertForbidden(
       org.assertj.core.api.ThrowableAssert.ThrowingCallable callable) {
     assertThatThrownBy(callable)
         .isInstanceOfSatisfying(
-            ResponseStatusException.class,
-            exception -> assertThat(exception.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+            CodedException.class,
+            exception -> assertThat(LlmErrorCode.statusOf(exception)).isEqualTo(HttpStatus.FORBIDDEN));
   }
 }

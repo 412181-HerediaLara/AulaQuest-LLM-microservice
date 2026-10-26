@@ -11,6 +11,7 @@ import java.util.EnumMap;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /** Presupuesto diario por función de IA (EP-02, restricción "presupuesto y
@@ -40,8 +41,36 @@ public class GatewayBudget {
   private static final int GENERATOR_MAX_CALLS = 500;
   /** Tope diario de costo (USD) para la función GENERATOR. */
   private static final BigDecimal GENERATOR_MAX_COST_USD = BigDecimal.valueOf(5);
+  /** Daily call cap for the authoring copilot. */
+  private static final int AUTHORING_MAX_CALLS = 500;
+  /** Daily cost cap (USD) for the authoring copilot. */
+  private static final BigDecimal AUTHORING_MAX_COST_USD = BigDecimal.valueOf(5);
   /** Tope diario de llamadas para la función EMBEDDING. */
   private static final int EMBEDDING_MAX_CALLS = 10000;
+  /** Tope diario de llamadas de la moderación social en vivo y en cola. Es
+   * alto a propósito: al agotarse, ningún mensaje se modera hasta el día
+   * siguiente. Se ajusta con llm.gateway.budget.limits.*/
+  private static final int SOCIAL_MODERATION_MAX_CALLS = 100_000;
+  /** Tope diario de costo (USD) de la moderación social en vivo y en cola. */
+  private static final BigDecimal SOCIAL_MODERATION_MAX_COST_USD = BigDecimal.valueOf(100);
+  /** Tope diario de llamadas de la moderación social en lote. */
+  private static final int SOCIAL_MODERATION_BATCH_MAX_CALLS = 5000;
+  /** Tope diario de costo (USD) de la moderación social en lote. */
+  private static final BigDecimal SOCIAL_MODERATION_BATCH_MAX_COST_USD = BigDecimal.valueOf(5);
+  /** Tope diario de llamadas del corrector de preguntas abiertas: los dos
+   * embeddings y el juez de cada corrección. Al agotarse, el corrector cae al
+   * resultado sin IA. Se ajusta con llm.gateway.budget.limits.*/
+  private static final int OPEN_ANSWER_GRADER_MAX_CALLS = 6000;
+  /** Tope diario de costo (USD) del corrector de preguntas abiertas. */
+  private static final BigDecimal OPEN_ANSWER_GRADER_MAX_COST_USD = BigDecimal.valueOf(5);
+  /** Tope diario de llamadas del evaluador de desafíos prácticos. */
+  private static final int PRACTICAL_GRADER_MAX_CALLS = 2000;
+  /** Tope diario de costo (USD) del evaluador de desafíos prácticos. */
+  private static final BigDecimal PRACTICAL_GRADER_MAX_COST_USD = BigDecimal.valueOf(20);
+  /** Tope diario de llamadas del agente cuando usa su función propia. */
+  private static final int AGENT_MAX_CALLS = 2000;
+  /** Tope diario de costo (USD) del agente cuando usa su función propia. */
+  private static final BigDecimal AGENT_MAX_COST_USD = BigDecimal.valueOf(5);
   /** Plantilla clonada por función para su contador de llamadas en cero. */
   private static final int[] EMPTY_CALL_COUNTER = new int[1];
   /** Fracción del tope de costo a partir de la cual se alerta. */
@@ -67,6 +96,13 @@ public class GatewayBudget {
     this(Clock.systemUTC());
   }
 
+  /** @param properties límites configurados que pisan los de por defecto */
+  @Autowired
+  public GatewayBudget(GatewayBudgetProperties properties) {
+    this(Clock.systemUTC());
+    properties.overrides().forEach(limits::put);
+  }
+
   GatewayBudget(Clock clockParam) {
     this.clock = clockParam;
     this.period = LocalDate.now(clockParam.withZone(ZoneOffset.UTC));
@@ -74,7 +110,24 @@ public class GatewayBudget {
     limits.put(ModelFunction.EVALUATOR, new Limit(EVALUATOR_MAX_CALLS, EVALUATOR_MAX_COST_USD));
     limits.put(ModelFunction.MODERATOR, new Limit(MODERATOR_MAX_CALLS, MODERATOR_MAX_COST_USD));
     limits.put(ModelFunction.GENERATOR, new Limit(GENERATOR_MAX_CALLS, GENERATOR_MAX_COST_USD));
+    limits.put(ModelFunction.AUTHORING, new Limit(AUTHORING_MAX_CALLS, AUTHORING_MAX_COST_USD));
     limits.put(ModelFunction.EMBEDDING, new Limit(EMBEDDING_MAX_CALLS, BigDecimal.valueOf(2)));
+    limits.put(
+        ModelFunction.SOCIAL_MODERATION,
+        new Limit(SOCIAL_MODERATION_MAX_CALLS, SOCIAL_MODERATION_MAX_COST_USD));
+    limits.put(
+        ModelFunction.SOCIAL_MODERATION_QUEUE,
+        new Limit(SOCIAL_MODERATION_MAX_CALLS, SOCIAL_MODERATION_MAX_COST_USD));
+    limits.put(
+        ModelFunction.SOCIAL_MODERATION_BATCH,
+        new Limit(SOCIAL_MODERATION_BATCH_MAX_CALLS, SOCIAL_MODERATION_BATCH_MAX_COST_USD));
+    limits.put(
+        ModelFunction.OPEN_ANSWER_GRADER,
+        new Limit(OPEN_ANSWER_GRADER_MAX_CALLS, OPEN_ANSWER_GRADER_MAX_COST_USD));
+    limits.put(
+        ModelFunction.PRACTICAL_GRADER,
+        new Limit(PRACTICAL_GRADER_MAX_CALLS, PRACTICAL_GRADER_MAX_COST_USD));
+    limits.put(ModelFunction.AGENT, new Limit(AGENT_MAX_CALLS, AGENT_MAX_COST_USD));
     for (ModelFunction f : ModelFunction.values()) {
       calls.put(f, EMPTY_CALL_COUNTER.clone());
       cost.put(f, BigDecimal.ZERO);
@@ -106,6 +159,11 @@ public class GatewayBudget {
    * @param function función de IA a verificar antes de invocar al proveedor
    * @throws BudgetExceededException si la función ya alcanzó su tope */
   public synchronized void check(ModelFunction function) {
+    // Los topes protegen la plata de la plataforma: la key personal y los
+    // proveedores en proceso no cuentan.
+    if (PersonalKeyCall.active() || LocalProviderCall.active()) {
+      return;
+    }
     rollover();
     Limit limit = limits.get(function);
     if (calls.get(function)[0] >= limit.maxCalls() || cost.get(function).compareTo(limit.maxCostUsd()) >= 0) {
@@ -120,6 +178,9 @@ public class GatewayBudget {
    * @param function función de IA que consumió presupuesto
    * @param costUsd costo (USD) de la llamada realizada */
   public synchronized void record(ModelFunction function, BigDecimal costUsd) {
+    if (PersonalKeyCall.active() || LocalProviderCall.active()) {
+      return;
+    }
     rollover();
     calls.get(function)[0]++;
     cost.merge(function, costUsd, BigDecimal::add);

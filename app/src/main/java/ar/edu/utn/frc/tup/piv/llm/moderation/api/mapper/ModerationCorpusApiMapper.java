@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.api.mapper;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProblemDetailsFactory;
 import ar.edu.utn.frc.tup.piv.llm.moderation.api.dto.ContextMessageRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.api.dto.ModerationCorpusCasePatchRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.api.dto.ModerationCorpusCaseRequest;
@@ -20,8 +22,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Traduce entre los DTO del corpus (snake_case, LOW/MEDIUM/HIGH) y el
  * dominio (BAJA/MEDIA/ALTA). */
@@ -31,7 +31,8 @@ public final class ModerationCorpusApiMapper {
 
   /** @param wire LOW, MEDIUM o HIGH; {@code null} si no se filtra
    * @return la severidad, o {@code null}
-   * @throws ResponseStatusException 400 si no es una severidad del cable */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
+   *     400 si no es una severidad del cable */
   public static ModerationSeverity severity(String wire) {
     if (wire == null) {
       return null;
@@ -41,13 +42,17 @@ public final class ModerationCorpusApiMapper {
         return severity;
       }
     }
-    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-        "severity must be LOW, MEDIUM or HIGH");
+    throw ProblemDetailsFactory.invalidFields(
+        "severity must be LOW, MEDIUM or HIGH",
+        List.of(
+            ProblemDetailsFactory.validationError(
+                "severity", LlmErrorCode.VALIDATION_INVALID_VALUE)));
   }
 
   /** @param name CALIBRATION o GOLDEN; {@code null} si no se filtra
    * @return el set, o {@code null}
-   * @throws ResponseStatusException 400 si no es un set del corpus */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
+   *     400 si no es un set del corpus */
   public static CorpusDataset dataset(String name) {
     if (name == null) {
       return null;
@@ -55,8 +60,12 @@ public final class ModerationCorpusApiMapper {
     try {
       return CorpusDataset.valueOf(name);
     } catch (IllegalArgumentException e) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-          "dataset must be CALIBRATION or GOLDEN", e);
+      throw ProblemDetailsFactory.invalidFields(
+          "dataset must be CALIBRATION or GOLDEN",
+          List.of(
+              ProblemDetailsFactory.validationError(
+                  "dataset", LlmErrorCode.VALIDATION_INVALID_VALUE)),
+          e);
     }
   }
 

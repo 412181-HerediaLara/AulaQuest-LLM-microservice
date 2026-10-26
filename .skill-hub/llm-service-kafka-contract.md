@@ -7,7 +7,7 @@ when_to_use: 'Use when consuming llm-service scores or moderation events, or pub
 stack: shared
 type: contract
 owning_team: Evaluación LLM
-version: 13
+version: 14
 tags:
 - asyncapi
 - calibration
@@ -83,7 +83,7 @@ no Kafka schema, topic or key is active. The integration decision remains open w
 - **Automatic retry of deferred evaluations inside llm-service.** Until it exists, re-evaluation is practice-service resending `ATTEMPT_CLOSED` with a new `eventId`.
 - **Retries-exhausted signal.** No event exists for "a deferred attempt hit the retry limit"; no `eventType` assigned. Do not use `score_diferido_reintentos_agotados.v1`, that name is retired.
 - **Administrative resumption.** `POST /api/llm/admin/deferred-evaluations/{evaluationId}/resumptions` (D-118) is not in the current OpenAPI. Proposed shape only: requires `reason`, idempotent.
-- **Alerts toward the notifications team** (not owned by llm-service). `LLM_BUDGET_ALERT` — proposed payload `percentage`, `threshold`, `remainingUsd`, `monthlyCapUsd`, `date`, requested by the Backoffice team. `CALIBRATION_SUSPENDED` — listed by contratos-kafka for `llm.events`; payload not agreed yet; open question whether it replaces `ALERTA_DESVIACION_IA` / `CALIBRATION_OUT_OF_TOLERANCE`.
+- **Alerts toward the notifications team.** `LLM_BUDGET_ALERT` — proposed payload `percentage`, `threshold`, `remainingUsd`, `monthlyCapUsd`, `date`, requested by the Backoffice team. `CALIBRATION_APPROVED` / `CALIBRATION_OUT_OF_TOLERANCE` are now implemented on `llm.events` (key `course_id`; snake_case payload `calibration_run_id`, `course_id`, `deviation_metric`, `dimension_deviations`, `occurred_at`). `CALIBRATION_SUSPENDED` stays as activation expiry, not a PAR-14 deviation; the name `ALERTA_DESVIACION_IA` is retired.
 
 ## Reasoning
 

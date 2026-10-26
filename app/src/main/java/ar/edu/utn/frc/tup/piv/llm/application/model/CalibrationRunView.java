@@ -1,0 +1,139 @@
+package ar.edu.utn.frc.tup.piv.llm.application.model;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.UUID;
+
+/** Calibration run view consumed by course calibration queries.
+ * @param identity run identity
+ * @param runProgress run state and progress
+ * @param targets selected rubric, Golden Set and deployment
+ * @param metrics final metrics
+ * @param audit run audit fields */
+public record CalibrationRunView(
+    Identity identity,
+    Progress runProgress,
+    Targets targets,
+    Metrics metrics,
+    Audit audit) {
+
+  /** @param id run identifier
+   * @param courseId owning course, or null
+   * @param stage COURSE or PLATFORM */
+  public record Identity(UUID id, UUID courseId, String stage) { }
+
+  /** @param state run state
+   * @param progress completion percentage */
+  public record Progress(String state, int progress) { }
+
+  /** @param rubricVersionId calibrated rubric
+   * @param goldenSetVersionId calibrated Golden Set
+   * @param modelDeploymentId calibrated deployment */
+  public record Targets(UUID rubricVersionId, UUID goldenSetVersionId, UUID modelDeploymentId) { }
+
+  /** @param maeFinal final mean absolute error, or null
+   * @param maxIndividualError maximum individual error, or null */
+  public record Metrics(BigDecimal maeFinal, Integer maxIndividualError) { }
+
+  /** @param reason run reason
+   * @param createdAt creation moment
+   * @param finishedAt completion moment, or null
+   * @param failureCode failure code, or null
+   * @param failureDetail failure detail, or null
+   * @param expirationReason expiration reason, or null */
+  public record Audit(
+      String reason, Instant createdAt, Instant finishedAt, String failureCode,
+      String failureDetail, String expirationReason) { }
+
+  /** @param idParam run identifier
+   * @param stateParam run state
+   * @param progressParam completion percentage */
+  public CalibrationRunView(UUID idParam, String stateParam, int progressParam) {
+    this(
+        new Identity(idParam, null, "COURSE"),
+        new Progress(stateParam, progressParam),
+        new Targets(null, null, null),
+        new Metrics(null, null),
+        new Audit("MANUAL", Instant.now(), null, null, null, null));
+  }
+
+  /** @return run identifier */
+  public UUID id() {
+    return identity.id();
+  }
+
+  /** @return owning course, or null */
+  public UUID courseId() {
+    return identity.courseId();
+  }
+
+  /** @return COURSE or PLATFORM */
+  public String stage() {
+    return identity.stage();
+  }
+
+  /** @return run state */
+  public String state() {
+    return runProgress.state();
+  }
+
+  /** @return completion percentage */
+  public int progress() {
+    return runProgress.progress();
+  }
+
+  /** @return calibrated rubric */
+  public UUID rubricVersionId() {
+    return targets.rubricVersionId();
+  }
+
+  /** @return calibrated Golden Set */
+  public UUID goldenSetVersionId() {
+    return targets.goldenSetVersionId();
+  }
+
+  /** @return calibrated deployment */
+  public UUID modelDeploymentId() {
+    return targets.modelDeploymentId();
+  }
+
+  /** @return final mean absolute error, or null */
+  public BigDecimal maeFinal() {
+    return metrics.maeFinal();
+  }
+
+  /** @return maximum individual error, or null */
+  public Integer maxIndividualError() {
+    return metrics.maxIndividualError();
+  }
+
+  /** @return run reason */
+  public String reason() {
+    return audit.reason();
+  }
+
+  /** @return creation moment */
+  public Instant createdAt() {
+    return audit.createdAt();
+  }
+
+  /** @return completion moment, or null */
+  public Instant finishedAt() {
+    return audit.finishedAt();
+  }
+
+  /** @return failure code, or null */
+  public String failureCode() {
+    return audit.failureCode();
+  }
+
+  /** @return failure detail, or null */
+  public String failureDetail() {
+    return audit.failureDetail();
+  }
+
+  /** @return expiration reason, or null */
+  public String expirationReason() {
+    return audit.expirationReason();
+  }
+}

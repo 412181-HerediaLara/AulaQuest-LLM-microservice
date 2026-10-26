@@ -121,6 +121,11 @@ flowchart TB
 **Los dos existen y no compiten.** La cola con workers (Postgres o Redis) es cómo resolvemos
 internamente el trabajo diferido; el bus (Kafka) es cómo le contamos al mundo que terminamos.
 
+El recorrido de código vigente del módulo M1 se documenta en
+[AI Gateway interno y economía durable](15-ai-gateway-y-economia-durable.md), con sus
+interfaces y límites de integración. Los diagramas históricos de esta página describen
+la plataforma; no acreditan activación económica ni cobertura de todos los consumidores.
+
 ### Tres cosas se llaman «gateway» — no confundirlas
 
 La [U1 de Front End](02-sincronizacion-arquitectura-y-despliegue.md) enseña **Nginx como gateway** de

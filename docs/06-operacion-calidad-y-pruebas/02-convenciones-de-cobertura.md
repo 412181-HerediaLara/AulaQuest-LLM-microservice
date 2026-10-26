@@ -7,7 +7,10 @@
 | Área | Herramienta de referencia | Métrica obligatoria | Mínimo |
 |---|---|---:|---:|
 | Backend Java | JaCoCo | Instrucciones cubiertas | **95%** |
+| Backend Java — dominio RAG (`ar.edu.utn.frc.tup.piv.llm.domain.rag`) | JaCoCo | Instrucciones cubiertas | **97%** |
 | Frontend Angular | Vitest con proveedor V8 o Istanbul | Sentencias cubiertas | **95%** |
+
+El dominio RAG tiene un piso reforzado de **97%** de instrucciones, por encima del mínimo general, exigido por la regla `PACKAGE` de `maven-jacoco-plugin` en `app/pom.xml`.
 
 El frontend no expone una métrica JVM de instrucciones. Por eso se usa la cobertura de **sentencias** como equivalente verificable de instrucciones ejecutables.
 
@@ -16,13 +19,13 @@ La medición se realiza sobre todo el código de producción de cada aplicación
 ## Alcance de la medición
 
 - Backend: `llm-service/src/main/java/**`.
-- Frontend: `llm-workbench/src/**/*.ts` y, cuando se incorpore, el frontend Angular compartido.
+- Frontend: `labs/angular/llm-workbench/src/**/*.ts` y, cuando se incorpore, el frontend Angular compartido.
 - Se excluye únicamente código generado automáticamente por una herramienta. La exclusión requiere que el archivo o patrón esté documentado en la configuración de cobertura y que el PR indique su motivo.
 - No se excluyen controllers, servicios, repositorios, guards, interceptores, componentes, configuraciones ni ramas de manejo de errores sólo para aumentar la cifra.
 
 ## Ejecución y evidencia
 
-El pipeline debe ejecutar las pruebas y publicar los reportes HTML/XML de cobertura. Debe fallar si alguno de los dos umbrales queda por debajo de 95%.
+El pipeline debe ejecutar las pruebas y publicar los reportes HTML/XML de cobertura. Debe fallar si alguno de los umbrales queda por debajo de su mínimo (95% general de backend, 97% en el dominio RAG).
 
 | Aplicación | Comando esperado | Evidencia |
 |---|---|---|

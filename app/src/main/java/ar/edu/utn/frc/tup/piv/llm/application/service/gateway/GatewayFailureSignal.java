@@ -1,5 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.gateway;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.SecretStoreUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
+
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.InvocationFailurePolicy.Signal;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
@@ -53,6 +56,9 @@ public record GatewayFailureSignal(Signal signal, ProviderFailure failure) {
 
   private static Signal gatewaySignal(Throwable cause) {
     return switch (cause) {
+      case SecretStoreUnavailableException ignored ->
+          Signal.SECRET_STORE_UNAVAILABLE;
+      case EconomicFailure ignored -> Signal.GUARDRAIL;
       case InterruptedException ignored -> Signal.CANCELLED;
       case CancellationException ignored -> Signal.CANCELLED;
       case BudgetExceededException ignored -> Signal.BUDGET_EXHAUSTED;

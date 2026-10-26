@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.EncryptedSecretService;
@@ -30,7 +31,12 @@ class ProviderChatIT extends AbstractIntegrationIT {
   void start() throws Exception {
     server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext(
-        "/v1/models", ex -> reply(ex, 200, "{\"data\":[{\"id\":\"m1\"},{\"id\":\"m2\"}]}"));
+        "/v1/models",
+        ex ->
+            reply(
+                ex,
+                200,
+                "{\"data\":[{\"id\":\"openai/gpt-oss-120b\"},{\"id\":\"openai/gpt-oss-20b\"}]}"));
     server.createContext(
         "/v1/chat/completions",
         ex -> {
@@ -102,7 +108,7 @@ class ProviderChatIT extends AbstractIntegrationIT {
                     asTeacher(
                             post(ADMIN + "/provider-credentials/" + credentialId + "/test-model"),
                             course)
-                        .content("{\"model_id\":\"m1\"}"))
+                        .content("{\"model_id\":\"openai/gpt-oss-120b\"}"))
                 .andExpect(status().isOk()));
     assertThat(tested.path("text").asText()).isEqualTo("hola");
 
@@ -127,7 +133,9 @@ class ProviderChatIT extends AbstractIntegrationIT {
     mvc.perform(
             asTeacher(post(ADMIN + "/evaluator-models/" + deploymentId + "/chat"), course)
                 .content("{\"message\":\"caido\"}"))
-        .andExpect(status().is4xxClientError());
+        .andExpect(status().isServiceUnavailable())
+        .andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"))
+        .andExpect(jsonPath("$.params.dependency").value("llm-provider"));
   }
 
   @Test

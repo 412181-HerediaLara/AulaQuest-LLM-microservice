@@ -1,13 +1,16 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.http;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiEnabledPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseCalibrationPermissionPort;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.net.http.HttpClient;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -16,6 +19,7 @@ import java.util.concurrent.locks.ReentrantLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpHeaders;
@@ -28,15 +32,15 @@ import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
-/** Lee {@code ai_enabled} de la cohorte en Courses por el Gateway
- * (LLM-EP02-H04), con caché corta en memoria. Ante falla usa el último
- * valor cacheado y, si no hay, no informa dato: nunca asume «con IA».
- * Corre en el camino de cada llamada de IA, por eso tiene timeout corto,
- * una espera tras fallar y una sola consulta en vuelo por cohorte.
- * Reemplaza a la propiedad global provisional. */
+/** Lee ai_enabled, calibration_status y ai_requested_at de la cohorte en
+ * Courses por el Gateway, con caché corta. Ante falla, ai_enabled usa el
+ * último valor conocido; el permiso de calibración nunca reutiliza un valor
+ * viejo: informa UNAVAILABLE. Tiene timeout corto, una espera tras fallar y
+ * una sola consulta en vuelo por cohorte. */
 @Primary
 @Component
-public class GatewayCourseAiEnabledClient implements CourseAiEnabledPort {
+public class GatewayCourseAiEnabledClient
+    implements CourseAiEnabledPort, CourseCalibrationPermissionPort {
   /** Espera antes de volver a consultar tras una falla. */
   private static final Duration FAILURE_BACKOFF = Duration.ofSeconds(10);
 
@@ -46,6 +50,13 @@ public class GatewayCourseAiEnabledClient implements CourseAiEnabledPort {
   /** Cantidad de candados: cohortes distintas pueden compartir uno. */
   private static final int LOCK_STRIPES = 64;
 
+  /** Estado de Cursos que habilita un pedido de IA. */
+  private static final String STATUS_PENDING = "PENDING";
+
+  /** Vigencia del permiso de calibración por defecto: corta para ver el pedido
+   * recién registrado sin consultar a Cursos en cada caso de la corrida. */
+  private static final long DEFAULT_CALIBRATION_TTL_SECONDS = 3;
+
   /** Registro de fallos al consultar a Courses. */
   private static final Logger LOG =
       LoggerFactory.getLogger(GatewayCourseAiEnabledClient.class);
@@ -53,11 +64,14 @@ public class GatewayCourseAiEnabledClient implements CourseAiEnabledPort {
   /** Cliente HTTP hacia courses-service, vía el API Gateway. */
   private final RestClient client;
 
-  /** Token de servicio M2M usado para autenticarse ante el Gateway. */
-  private final String serviceToken;
+  /** Token M2M para Courses: estático o renovable. */
+  private final CourseServiceBearerToken serviceToken;
 
-  /** Vigencia del valor cacheado. */
+  /** Vigencia del valor de {@code ai_enabled} cacheado. */
   private final Duration ttl;
+
+  /** Vigencia del permiso de calibración cacheado. */
+  private final Duration calibrationTtl;
 
   /** Reloj inyectable, para probar el vencimiento. */
   private final Clock clock;
@@ -71,16 +85,30 @@ public class GatewayCourseAiEnabledClient implements CourseAiEnabledPort {
 
   /** @param builder builder de {@link RestClient}
    * @param gatewayBaseUrl URL base del Gateway
-   * @param serviceTokenParam token de servicio M2M
-   * @param ttlSeconds vigencia de la caché, en segundos
+   * @param serviceTokenParam token M2M para Courses, estático o renovable
+   * @param ttlSeconds vigencia de la caché de {@code ai_enabled}, en segundos
    * @param timeoutMs timeout de conexión y de lectura, en ms
    * @param clockParam reloj del servicio */
   public GatewayCourseAiEnabledClient(
       RestClient.Builder builder,
       @Value("${llm.courses.base-url}") String gatewayBaseUrl,
-      @Value("${llm.courses.service-token}") String serviceTokenParam,
-      @Value("${llm.courses.ai-enabled-cache-ttl-seconds:60}") long ttlSeconds,
+      CourseServiceBearerToken serviceTokenParam,
+      @Value("${llm.courses.ai-enabled-cache-ttl-seconds:10}") long ttlSeconds,
       @Value("${llm.courses.ai-enabled-timeout-ms:1500}") long timeoutMs,
+      Clock clockParam) {
+    this(builder, gatewayBaseUrl, serviceTokenParam, ttlSeconds, timeoutMs,
+        DEFAULT_CALIBRATION_TTL_SECONDS, clockParam);
+  }
+
+  @Autowired
+  GatewayCourseAiEnabledClient(
+      RestClient.Builder builder,
+      @Value("${llm.courses.base-url}") String gatewayBaseUrl,
+      CourseServiceBearerToken serviceTokenParam,
+      @Value("${llm.courses.ai-enabled-cache-ttl-seconds:10}") long ttlSeconds,
+      @Value("${llm.courses.ai-enabled-timeout-ms:1500}") long timeoutMs,
+      @Value("${llm.courses.calibration-permission-cache-ttl-seconds:3}")
+          long calibrationTtlSeconds,
       Clock clockParam) {
     this.client =
         builder
@@ -89,6 +117,7 @@ public class GatewayCourseAiEnabledClient implements CourseAiEnabledPort {
             .build();
     this.serviceToken = serviceTokenParam;
     this.ttl = Duration.ofSeconds(ttlSeconds);
+    this.calibrationTtl = Duration.ofSeconds(calibrationTtlSeconds);
     this.clock = clockParam;
     for (int i = 0; i < LOCK_STRIPES; i++) {
       locks[i] = new ReentrantLock();
@@ -117,7 +146,7 @@ public class GatewayCourseAiEnabledClient implements CourseAiEnabledPort {
       return Optional.empty();
     }
     CachedValue current = cache.get(courseCohortId);
-    if (isFresh(current)) {
+    if (isAiEnabledFresh(current)) {
       return Optional.ofNullable(current.aiEnabled());
     }
     ReentrantLock lock = lockFor(courseCohortId);
@@ -125,10 +154,33 @@ public class GatewayCourseAiEnabledClient implements CourseAiEnabledPort {
     try {
       // Otro hilo pudo refrescar el valor mientras este esperaba el candado.
       current = cache.get(courseCohortId);
-      if (isFresh(current)) {
+      if (isAiEnabledFresh(current)) {
         return Optional.ofNullable(current.aiEnabled());
       }
-      return refresh(courseCohortId, current);
+      return Optional.ofNullable(refresh(courseCohortId, current).aiEnabled());
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public CalibrationPermission permissionOf(UUID courseCohortId) {
+    if (courseCohortId == null) {
+      return CalibrationPermission.UNAVAILABLE;
+    }
+    CachedValue current = cache.get(courseCohortId);
+    if (isCalibrationFresh(current)) {
+      return permissionFrom(current);
+    }
+    ReentrantLock lock = lockFor(courseCohortId);
+    lock.lock();
+    try {
+      current = cache.get(courseCohortId);
+      if (isCalibrationFresh(current)) {
+        return permissionFrom(current);
+      }
+      return permissionFrom(refresh(courseCohortId, current));
     } finally {
       lock.unlock();
     }
@@ -143,16 +195,38 @@ public class GatewayCourseAiEnabledClient implements CourseAiEnabledPort {
     return locks[Math.floorMod(courseCohortId.hashCode(), LOCK_STRIPES)];
   }
 
-  private boolean isFresh(CachedValue value) {
-    return value != null && clock.instant().isBefore(value.expiresAt());
+  private boolean isAiEnabledFresh(CachedValue value) {
+    return value != null && clock.instant().isBefore(value.aiEnabledExpiresAt());
+  }
+
+  private boolean isCalibrationFresh(CachedValue value) {
+    return value != null && clock.instant().isBefore(value.calibrationExpiresAt());
+  }
+
+  /** @param value estado cacheado
+   * @return permiso derivado del estado; una consulta fallida nunca habilita */
+  private static CalibrationPermission permissionFrom(CachedValue value) {
+    if (value.notFound()) {
+      return CalibrationPermission.NOT_FOUND;
+    }
+    if (value.failed()) {
+      return CalibrationPermission.UNAVAILABLE;
+    }
+    if (Boolean.TRUE.equals(value.aiEnabled())) {
+      return CalibrationPermission.ALLOWED;
+    }
+    if (STATUS_PENDING.equals(value.calibrationStatus())
+        && value.aiRequestedAt() != null) {
+      return CalibrationPermission.ALLOWED;
+    }
+    return CalibrationPermission.DENIED;
   }
 
   /** Consulta a Courses y deja el resultado en la caché.
    * @param courseCohortId cohorte consultada
    * @param stale valor vencido de la cohorte, o {@code null}
-   * @return el dato informado, el último conocido o vacío */
-  private Optional<Boolean> refresh(UUID courseCohortId, CachedValue stale) {
-    Boolean lastKnown = stale == null ? null : stale.aiEnabled();
+   * @return el estado informado, el último conocido o una entrada fallida */
+  private CachedValue refresh(UUID courseCohortId, CachedValue stale) {
     Instant now = clock.instant();
     try {
       CohortResponse response =
@@ -164,22 +238,29 @@ public class GatewayCourseAiEnabledClient implements CourseAiEnabledPort {
               .retrieve()
               .body(CohortResponse.class);
       if (response == null || response.aiEnabled() == null) {
-        return backOff(courseCohortId, lastKnown, now);
+        return backOff(courseCohortId, stale, now, false);
       }
-      store(
-          courseCohortId,
-          new CachedValue(response.aiEnabled(), now.plus(ttl), false));
-      return Optional.of(response.aiEnabled());
+      CachedValue fresh =
+          new CachedValue(
+              response.aiEnabled(),
+              response.calibrationStatus(),
+              response.aiRequestedAt(),
+              now.plus(ttl),
+              now.plus(calibrationTtl),
+              false,
+              false);
+      store(courseCohortId, fresh);
+      return fresh;
     } catch (RestClientResponseException exception) {
       if (HttpStatus.NOT_FOUND.isSameCodeAs(exception.getStatusCode())) {
         // Sin cohorte: no se asume «con IA» ni se reutiliza lo cacheado.
-        return backOff(courseCohortId, null, now);
+        return backOff(courseCohortId, null, now, true);
       }
       logFailure(stale, "HTTP " + exception.getStatusCode().value());
-      return backOff(courseCohortId, lastKnown, now);
+      return backOff(courseCohortId, stale, now, false);
     } catch (RuntimeException exception) {
       logFailure(stale, exception.getClass().getSimpleName());
-      return backOff(courseCohortId, lastKnown, now);
+      return backOff(courseCohortId, stale, now, false);
     }
   }
 
@@ -189,24 +270,31 @@ public class GatewayCourseAiEnabledClient implements CourseAiEnabledPort {
    * @param reason causa resumida de la falla */
   private static void logFailure(CachedValue stale, String reason) {
     if (stale != null && stale.failed()) {
-      LOG.debug("Courses sigue sin responder ai_enabled: {}", reason);
+      LOG.debug("Courses sigue sin responder el estado de la cohorte: {}", reason);
     } else {
-      LOG.warn("No se pudo consultar ai_enabled a Courses: {}", reason);
+      LOG.warn("No se pudo consultar el estado de la cohorte a Courses: {}", reason);
     }
   }
 
-  /** Guarda el último valor conocido (o ninguno) por un lapso corto, para no
-   * volver a llamar a Courses en cada invocación mientras falla.
+  /** Guarda el último valor conocido para no reintentar mientras falla.
    * @param courseCohortId cohorte consultada
-   * @param lastKnown último valor conocido, o {@code null}
+   * @param lastKnown estado anterior, o {@code null}
    * @param now instante de la consulta
-   * @return el último valor conocido, o vacío si no hay */
-  private Optional<Boolean> backOff(
-      UUID courseCohortId, Boolean lastKnown, Instant now) {
-    store(
-        courseCohortId,
-        new CachedValue(lastKnown, now.plus(FAILURE_BACKOFF), true));
-    return Optional.ofNullable(lastKnown);
+   * @param notFound true si Courses informó que la cohorte no existe
+   * @return la entrada fallida guardada */
+  private CachedValue backOff(
+      UUID courseCohortId, CachedValue lastKnown, Instant now, boolean notFound) {
+    CachedValue value =
+        new CachedValue(
+            lastKnown == null ? null : lastKnown.aiEnabled(),
+            lastKnown == null ? null : lastKnown.calibrationStatus(),
+            lastKnown == null ? null : lastKnown.aiRequestedAt(),
+            now.plus(FAILURE_BACKOFF),
+            now.plus(FAILURE_BACKOFF),
+            true,
+            notFound);
+    store(courseCohortId, value);
+    return value;
   }
 
   /** Guarda un valor respetando el tope de la caché.
@@ -215,7 +303,8 @@ public class GatewayCourseAiEnabledClient implements CourseAiEnabledPort {
   private void store(UUID courseCohortId, CachedValue value) {
     if (cache.size() >= MAX_CACHED_COHORTS && !cache.containsKey(courseCohortId)) {
       Instant now = clock.instant();
-      cache.values().removeIf(entry -> !now.isBefore(entry.expiresAt()));
+      cache.values().removeIf(entry -> !now.isBefore(entry.aiEnabledExpiresAt())
+          && !now.isBefore(entry.calibrationExpiresAt()));
       if (cache.size() >= MAX_CACHED_COHORTS) {
         cache.keySet().stream().findFirst().ifPresent(cache::remove);
       }
@@ -224,7 +313,8 @@ public class GatewayCourseAiEnabledClient implements CourseAiEnabledPort {
   }
 
   private void propagateCorrelation(MultiValueMap<String, String> headers) {
-    headers.set(HttpHeaders.AUTHORIZATION, "Bearer " + serviceToken);
+    // Si el emisor falla, la excepción cae en refresh() y se aplica la espera.
+    headers.set(HttpHeaders.AUTHORIZATION, "Bearer " + serviceToken.value());
     String requestId = MDC.get(TraceContext.REQUEST_ID_MDC_KEY);
     headers.set(
         "X-Request-Id",
@@ -238,8 +328,17 @@ public class GatewayCourseAiEnabledClient implements CourseAiEnabledPort {
   }
 
   private record CachedValue(
-      Boolean aiEnabled, Instant expiresAt, boolean failed) { }
+      Boolean aiEnabled,
+      String calibrationStatus,
+      OffsetDateTime aiRequestedAt,
+      Instant aiEnabledExpiresAt,
+      Instant calibrationExpiresAt,
+      boolean failed,
+      boolean notFound) { }
 
   @JsonIgnoreProperties(ignoreUnknown = true)
-  private record CohortResponse(@JsonProperty("ai_enabled") Boolean aiEnabled) { }
+  private record CohortResponse(
+      @JsonProperty("ai_enabled") Boolean aiEnabled,
+      @JsonProperty("calibration_status") String calibrationStatus,
+      @JsonProperty("ai_requested_at") OffsetDateTime aiRequestedAt) { }
 }

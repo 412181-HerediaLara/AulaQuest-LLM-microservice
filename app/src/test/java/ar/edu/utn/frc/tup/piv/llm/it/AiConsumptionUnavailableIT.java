@@ -42,7 +42,9 @@ class AiConsumptionUnavailableIT extends AbstractIntegrationIT {
     when(queries.latency(any(), any())).thenThrow(failure);
     when(queries.timeseries(any())).thenThrow(failure);
     when(queries.consumedByProvider(anyBoolean())).thenThrow(failure);
-    when(queries.users(any())).thenThrow(failure);
+    when(queries.consumedByCredentialSince(any(), any(), anyBoolean())).thenThrow(failure);
+    when(queries.consumedWithoutCredential(anyBoolean())).thenThrow(failure);
+    when(queries.userCandidates(any())).thenThrow(failure);
     jdbc.update("delete from llm.ai_provider_funds");
   }
 

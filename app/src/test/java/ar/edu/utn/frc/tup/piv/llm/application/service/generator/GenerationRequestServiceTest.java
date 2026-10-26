@@ -73,7 +73,7 @@ class GenerationRequestServiceTest {
         Map.of(
             QuestionType.MULTIPLE_CHOICE, 60,
             QuestionType.TRUE_FALSE, 20,
-            QuestionType.ESSAY, 20),
+            QuestionType.OPEN_ANSWER, 20),
         Map.of(Difficulty.MEDIUM, 100),
         List.of(documents),
         "  listas  ",
@@ -299,7 +299,7 @@ class GenerationRequestServiceTest {
             e -> {
               assertThat(e.getFunctionKey()).isEqualTo("generator");
               assertThat(e.getRetryAfterSeconds()).isEqualTo(8 * 3600 + 30 * 60);
-              assertThat(e.getReason()).contains("3 pedidos");
+              assertThat(e.getMessage()).contains("3 pedidos");
             });
     verify(store, never()).saveIfAbsent(any());
   }

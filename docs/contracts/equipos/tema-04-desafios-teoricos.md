@@ -8,8 +8,8 @@
 > **Base:** código de `2026-P4-BE/tpi-llm` en `4aa9a448`
 > (`GenerationRequestController`, `GenerationDraftController`, `ApiExceptionHandler`).
 > **Lo nuevo de Tema 07** (opción A, rol `PROFESSOR`, consulta a cursos y listado de material, E10)
-> llega con la rama `feature/generador-acceso-docente-y-material`; hasta que esté en `develop`, la
-> sección 5.6 y el rol de la sección 3 describen lo acordado, no lo desplegado.
+> ya está en `develop`: llegó con la rama `feature/generador-acceso-docente-y-material` (PR #128).
+> Desde el 2026-10-15 el estado del pedido también devuelve `parameters` (sección 5.2).
 > Las secciones marcadas con 🟡 dependen de algo que sigue abierto.
 
 ---
@@ -25,13 +25,15 @@
 
 - Es una función **opcional** para el profesor: le ahorra pensar preguntas y respuestas. Las preguntas
   importadas se usan igual que las cargadas a mano.
-- Tema 04 **no usa componentes ni código de front de Tema 07** (`labs/generador-interfaz`). Solo consume
+- Tema 04 **no usa componentes ni código de front de Tema 07** (`labs/angular/generador-interfaz`). Solo consume
   endpoints HTTP.
 - **Fuera de este contrato:**
-  - corrección con IA (decisión P-01 del PO);
+  - la corrección de respuestas abiertas, que tiene su propio contrato:
+    [`tema-04-corrector-preguntas-abiertas-propuesta.md`](tema-04-corrector-preguntas-abiertas-propuesta.md)
+    (P-01 quedó superada el 2026-10-15);
   - la entrega de servicio a servicio del conjunto aprobado (historia ref 4620), que con este diseño
     Tema 04 no necesita;
-  - tipos de pregunta que no sean los cuatro del generador.
+  - tipos de pregunta que no sean los del generador (hoy siete, ver `04-esquema-preguntas-teoricas.md`).
 
 ---
 
@@ -180,7 +182,7 @@ Las rutas son relativas a la base de la sección 4.
 | E9 | `POST /{generation_request_id}/draft/versions` | Abrir una versión nueva a partir de una aprobada | `201` + `Location` |
 | E10 | `GET /api/llm/v1/courses/{course_cohort_id}/generation-material/documents` | Listar el material que el profesor puede elegir | `200` |
 
-E10 es nuevo (respuesta de Tema 07 a la duda 4). Está en su rama, todavía no en `develop`.
+E10 es nuevo (respuesta de Tema 07 a la duda 4). Ya está en `develop` (PR #128).
 
 ### 5.1 E1: pedir una generación
 
@@ -190,7 +192,7 @@ Headers: `Idempotency-Key: <uuid>`, `Content-Type: application/json`.
 {
   "kind": "THEORY",
   "total_questions": 10,
-  "type_percent": { "multiple_choice": 50, "true_false": 20, "single_word": 10, "essay": 20 },
+  "type_percent": { "multiple_choice": 50, "true_false": 20, "short_answer": 10, "open_answer": 20 },
   "difficulty_percent": { "easy": 30, "medium": 50, "hard": 20 },
   "documents": [
     { "document_id": "…", "page_from": 1, "page_to": 12 },
@@ -230,9 +232,30 @@ validación final es la del servicio:
   "finished_at": "2026-10-10T10:01:30Z",
   "attempts": 3,
   "failure_code": "INSUFFICIENT_MATERIAL",
-  "failure_detail": "…"
+  "failure_detail": "…",
+  "parameters": {
+    "type_percent": { "multiple_choice": 50, "true_false": 20, "short_answer": 10, "open_answer": 20 },
+    "difficulty_percent": { "easy": 30, "medium": 50, "hard": 20 },
+    "documents": [
+      { "document_id": "…", "page_from": 1, "page_to": 12 },
+      { "document_id": "…" }
+    ],
+    "focus_topic": "normalización",
+    "instructions": "Preguntas cortas, sin código."
+  }
 }
 ```
+
+- **`parameters` (nuevo, aditivo, 2026-10-15):** objeto opcional con lo que se pidió, para reintentar
+  cualquier pedido, fallido o no, con los mismos parámetros. Viene en E1, E2 y E3.
+  - Tiene el mismo formato que acepta E1 (sección 5.1), sin `kind` ni `total_questions`, que ya están
+    en el estado. Para reintentar, el front arma el cuerpo con `kind`, `total_questions` y los campos
+    de `parameters`, y lo manda con un `Idempotency-Key` nuevo. Pasa por la misma validación que
+    cualquier pedido y crea un pedido nuevo.
+  - Las claves de `type_percent` y `difficulty_percent` van en snake_case y minúscula. Lo opcional
+    que no se pidió (`page_from`, `page_to`, `focus_topic`, `instructions`) no se envía.
+  - Solo lo ve el docente que hizo el pedido. Otro docente de la cohorte recibe `404` en E3 y no lo
+    ve en E2, así que sus `instructions` no llegan a nadie más. El front tampoco debe registrarlas.
 
 - E2 devuelve `{ "items": [ <estado>, … ] }`, del más nuevo al más viejo. Trae solo los pedidos del
   docente que consulta, con un tope de 100 y sin paginar.
@@ -310,8 +333,15 @@ validación final es la del servicio:
 |---|---|---|
 | `MULTIPLE_CHOICE` | `options`, `correct_option_index` | 4 opciones distintas de hasta 200 caracteres; índice desde 0, una sola correcta |
 | `TRUE_FALSE` | `correct_answer` (booleano) | sin opciones |
-| `SINGLE_WORD` | `expected_answer` (texto) | una palabra, sin espacios, hasta 40 caracteres, presente en `source.text` |
-| `ESSAY` | `expected_answer` (texto) | respuesta guía de 20 a 1000 caracteres; la corrige el docente |
+| `SHORT_ANSWER` | `expected_answer` (texto) | una palabra, sin espacios, hasta 40 caracteres, presente en `source.text` |
+| `OPEN_ANSWER` | `expected_answer` (texto) | respuesta guía de 20 a 1000 caracteres; la corrige el docente |
+| `MATCHING` | `pairs` (lista de `{ left, right }`) | entre 2 y 8 pares; los elementos de cada lado, distintos entre sí |
+| `ORDERING` | `ordered_items` (lista de textos) | entre 3 y 8 elementos distintos, en el orden correcto |
+| `MISSING_WORD` | `text`, `gaps` (lista de `{ options, correct_index }`) | un `___` en `text` por hueco; entre 1 y 5 huecos; entre 2 y 4 opciones distintas por hueco y un índice existente |
+| `NUMERIC` | `expected_value`, `tolerance` (números) | `tolerance` mayor o igual a 0 (0 si el valor es exacto); al generar, `expected_value` tiene que aparecer en `source.text` |
+| `CLOZE` | `text`, `blanks` (lista de `{ type, points, … }`) | un `___` en `text` por hueco; entre 2 y 5 huecos; cada hueco es `MULTIPLE_CHOICE` (`options`, `correct_option_index`), `SHORT_ANSWER` (`expected_answer`) o `NUMERIC` (`expected_value`, `tolerance`), con las reglas de ese tipo; `points` mayor que 0 (el generador pone 1) |
+
+> Los nombres son los del banco de teóricos (`ItemType`). Antes el generador usaba `SINGLE_WORD` y `ESSAY`; ver [`unificacion-tipos-generador.md`](unificacion-tipos-generador.md).
 
 **Campos comunes:**
 
@@ -332,7 +362,10 @@ validación final es la del servicio:
 { "statement": "…", "options": ["…", "…", "…", "…"], "correct_option_index": 0 }
 ```
 
-- Para `TRUE_FALSE` va `correct_answer`; para `SINGLE_WORD` y `ESSAY`, `expected_answer`.
+- Para `TRUE_FALSE` va `correct_answer`; para `SHORT_ANSWER` y `OPEN_ANSWER`, `expected_answer`; para `MATCHING`,
+  `pairs`; para `ORDERING`, `ordered_items`; para `MISSING_WORD`, `text` y `gaps`; para `NUMERIC`,
+  `expected_value` y `tolerance`; para `CLOZE`, `text` y `blanks` (la lista completa, con `type` y `points`
+  de cada hueco; el tipo de un hueco se puede cambiar).
 - Editar una pregunta aprobada o descartada la vuelve a `PENDING`.
 
 **E6, revisar:**
@@ -354,7 +387,7 @@ validación final es la del servicio:
 - Material real: el generador lee los PDF del RAG cuando Tema 07 enciende
   `LLM_GENERATOR_MATERIAL_SOURCE=rag` (historia ref 5362). Nunca usa documentos retirados ni fragmentos
   marcados como sospechosos de traer instrucciones.
-- Mientras E10 no esté en `develop`, se prueba con los ids de `lab/generador-demo/material.json`.
+- Sin el material real del RAG, se prueba con los ids de `labs/html/generador-demo/material.json`.
 
 ---
 
@@ -404,7 +437,7 @@ validación final es la del servicio:
 - **Desarrollo local:** con la demo de Tema 07 (`scripts/up.sh local generador-demo`), confirmado por
   Tema 07:
   - productor `real` con el modelo de prueba `fake-generator` (no gasta tokens);
-  - material cargado desde `lab/generador-demo/material.json`;
+  - material cargado desde `labs/html/generador-demo/material.json`;
   - cohorte de la demo: **`77777777-7777-7777-7777-777777777777`** (antes `2222…`; Tema 07 la cambió
     para que conviva con la demo del evaluador).
 - **Servidor compartido:** Tema 07 define al desplegar si lo enciende, con qué productor y quién asigna
@@ -427,16 +460,26 @@ El front da de alta cada pregunta aprobada con `POST /api/theoretical-challenge/
 |---|---|---|---|
 | `MULTIPLE_CHOICE` | `MULTIPLE_CHOICE` | `{ "options": [<options>] }` | `{ "correct_index": <correct_option_index> }` |
 | `TRUE_FALSE` | `TRUE_FALSE` | `{}` | `{ "correct_value": <correct_answer> }` |
-| `SINGLE_WORD` | `SHORT_ANSWER` | `{}` | `{ "answers": [<expected_answer>] }` |
-| `ESSAY` | `OPEN_ANSWER` | `{ "instructions": <statement> }` | `{ "rubric": <expected_answer> }` |
+| `SHORT_ANSWER` | `SHORT_ANSWER` | `{}` | `{ "answers": [<expected_answer>] }` |
+| `OPEN_ANSWER` | `OPEN_ANSWER` | `{ "instructions": <statement> }` | `{ "rubric": <expected_answer> }` |
+| `MATCHING` | `MATCHING` | `{ "left": [<cada left>], "right": [<cada right, en otro orden>] }` | `{ "pairs": [<pairs>] }` |
+| `ORDERING` | `ORDERING` | `{ "items": [<ordered_items, en otro orden>] }` | `{ "order": [<ordered_items>] }` |
+| `MISSING_WORD` | `MISSING_WORD` | `{ "text": <text>, "gaps": [{ "options": [<options>] }] }` | `{ "gaps": [{ "correct_index": <correct_index> }] }` |
+| `NUMERIC` | `NUMERIC` | `{}` | `{ "expected_value": <expected_value>, "tolerance": <tolerance> }` |
+| `CLOZE` | `CLOZE` | `{ "text": <text>, "blanks": [{ "payload": <payload del hueco> }] }` | `{ "total_points": <suma de points>, "blanks": [{ "type": <type>, "points": <points>, "criterion": <criterion del hueco> }] }` |
 
-- `statement` pasa igual en los cuatro tipos.
+- `statement` pasa igual en todos los tipos.
 - **Lo que no se importa:**
   - `difficulty`, porque el ítem no tiene ese campo;
   - `source`, que fue solo para la revisión;
   - los datos de la revisión.
-- **`ESSAY`:** `OPEN_ANSWER` exige una consigna (`payload.instructions`). Como el generador solo da el
+- **`OPEN_ANSWER`:** exige una consigna (`payload.instructions`). Como el generador solo da el
   enunciado, se usa el enunciado como consigna, y la respuesta guía queda como rúbrica del profesor.
+- **`CLOZE`:** el `payload` y el `criterion` de cada hueco salen de la fila de su tipo en esta misma
+  tabla (`MULTIPLE_CHOICE`, `SHORT_ANSWER` o `NUMERIC`). `total_points` no viaja en el borrador: es la
+  suma de los `points`, y el banco exige que coincidan. El banco no controla que haya un `___` por hueco;
+  el generador sí.
+
 ### 9.1 Importación sin duplicados
 
 > Es un cambio del back de Tema 04 (pendiente, con HU propia). No cambia nada del lado de Tema 07.

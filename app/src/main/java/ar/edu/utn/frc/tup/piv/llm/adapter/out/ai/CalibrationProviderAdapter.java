@@ -1,0 +1,286 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.out.ai;
+
+import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationModelCapabilities;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationCredential;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationProviderInvocation;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationProviderReply;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationProviderPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalAccounting;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.PhysicalEvidence;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
+import java.time.Duration;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+
+/** Adapts the internal provider gateway and registry for calibration. */
+@Component
+public final class CalibrationProviderAdapter implements CalibrationProviderPort {
+  /** HTTP status of a provider rate limit. */
+  private static final int RATE_LIMITED = 429;
+  /** Longest single wait between retries. */
+  private static final Duration MAX_WAIT = Duration.ofSeconds(60);
+  /** Default rate limit retries per case. */
+  private static final int DEFAULT_RETRIES = 3;
+  /** Default first wait. */
+  private static final Duration DEFAULT_FIRST_WAIT = Duration.ofSeconds(15);
+  /** Doublings after which the wait is already capped (keeps the shift small). */
+  private static final int MAX_DOUBLINGS = 10;
+  /** Retries and waits, without secrets or prompts. */
+  private static final Logger LOG = LoggerFactory.getLogger(CalibrationProviderAdapter.class);
+  /** Gateway for provider invocations. */
+  private final ProviderInvocationGateway gateway;
+  /** Registry for provider model capabilities. */
+  private final ProviderRegistry registry;
+  /** Stored credentials, with where their secret lives (Vault or local). */
+  private final ProviderCredentialPort credentials;
+  /** Rate limit retries per case. */
+  private final int maxRetries;
+  /** First wait; it doubles on each retry up to a minute. */
+  private final Duration firstWait;
+  /** How the adapter waits; replaced in tests. */
+  private final Pause pause;
+  /** Physical observation only; never reserves calibration quota or logical funds. */
+  private final GatewayPhysicalAccounting physical;
+  /** Guarda de IA por curso; nula en compatibilidad. */
+  private final CourseAiGuard guard;
+  /** Si la guarda por curso está activa. */
+  private boolean enforce = true;
+
+  /** Creates the provider adapter with three retries starting at 15 s.
+   * @param gatewayParam provider invocation gateway
+   * @param registryParam provider registry
+   * @param credentialsParam stored credentials
+   */
+  public CalibrationProviderAdapter(ProviderInvocationGateway gatewayParam,
+      ProviderRegistry registryParam, ProviderCredentialPort credentialsParam) {
+    this(gatewayParam, registryParam, credentialsParam, new Retries(DEFAULT_RETRIES, DEFAULT_FIRST_WAIT), Thread::sleep);
+  }
+
+  /** @param gatewayParam provider invocation gateway
+   * @param registryParam provider registry
+   * @param credentialsParam stored credentials
+   * @param maxRetriesParam rate limit retries per case; 0 turns them off
+   * @param firstWaitMsParam first wait in milliseconds */
+  public CalibrationProviderAdapter(ProviderInvocationGateway gatewayParam,
+      ProviderRegistry registryParam, ProviderCredentialPort credentialsParam,
+      int maxRetriesParam, long firstWaitMsParam) {
+    this(gatewayParam, registryParam, credentialsParam,
+        new Retries(maxRetriesParam, Duration.ofMillis(firstWaitMsParam)), Thread::sleep);
+  }
+
+  /** @param gatewayParam provider boundary
+   * @param registryParam capabilities
+   * @param credentialsParam stored key
+   * @param maxRetriesParam existing retry policy
+   * @param firstWaitMsParam existing initial wait
+   * @param physicalParam observation without another reservation */
+  public CalibrationProviderAdapter(ProviderInvocationGateway gatewayParam, ProviderRegistry registryParam,
+      ProviderCredentialPort credentialsParam,
+      int maxRetriesParam, long firstWaitMsParam,
+      GatewayPhysicalAccounting physicalParam) {
+    this(gatewayParam, registryParam, credentialsParam,
+        new Retries(maxRetriesParam, Duration.ofMillis(firstWaitMsParam)), Thread::sleep, physicalParam,
+        null);
+  }
+
+  @Autowired
+  CalibrationProviderAdapter(ProviderInvocationGateway gatewayParam, ProviderRegistry registryParam,
+      ProviderCredentialPort credentialsParam,
+      @Value("${llm.calibrations.rate-limit.max-retries:3}") int maxRetriesParam,
+      @Value("${llm.calibrations.rate-limit.first-wait-ms:15000}") long firstWaitMsParam,
+      GatewayPhysicalAccounting physicalParam,
+      CourseAiGuard guardParam) {
+    this(gatewayParam, registryParam, credentialsParam,
+        new Retries(maxRetriesParam, Duration.ofMillis(firstWaitMsParam)), Thread::sleep, physicalParam,
+        guardParam);
+  }
+
+  /** @param gatewayParam provider boundary
+   * @param registryParam capabilities
+   * @param credentialsParam stored key
+   * @param guardParam guarda de acceso por curso */
+  public CalibrationProviderAdapter(ProviderInvocationGateway gatewayParam,
+      ProviderRegistry registryParam, ProviderCredentialPort credentialsParam,
+      CourseAiGuard guardParam) {
+    this(gatewayParam, registryParam, credentialsParam,
+        new Retries(DEFAULT_RETRIES, DEFAULT_FIRST_WAIT), Thread::sleep, null, guardParam);
+  }
+
+  /** @param gatewayParam provider boundary
+   * @param registryParam capabilities
+   * @param credentialsParam stored key
+   * @param guardParam guarda de acceso por curso
+   * @param enforceParam si se activa la verificación por curso */
+  public CalibrationProviderAdapter(ProviderInvocationGateway gatewayParam,
+      ProviderRegistry registryParam, ProviderCredentialPort credentialsParam,
+      CourseAiGuard guardParam, boolean enforceParam) {
+    this(gatewayParam, registryParam, credentialsParam,
+        new Retries(DEFAULT_RETRIES, DEFAULT_FIRST_WAIT), Thread::sleep, null, guardParam);
+    this.enforce = enforceParam;
+  }
+
+  /** @param gatewayParam provider invocation gateway
+   * @param registryParam provider registry
+   * @param credentialsParam stored credentials
+   * @param retries rate limit retries and first wait
+   * @param pauseParam how to wait */
+  CalibrationProviderAdapter(ProviderInvocationGateway gatewayParam, ProviderRegistry registryParam,
+      ProviderCredentialPort credentialsParam, Retries retries, Pause pauseParam) {
+    this(gatewayParam, registryParam, credentialsParam, retries, pauseParam, null, null);
+  }
+
+  CalibrationProviderAdapter(ProviderInvocationGateway gatewayParam, ProviderRegistry registryParam,
+      ProviderCredentialPort credentialsParam, Retries retries, Pause pauseParam, GatewayPhysicalAccounting physicalParam) {
+    this(gatewayParam, registryParam, credentialsParam, retries, pauseParam, physicalParam, null);
+  }
+
+  CalibrationProviderAdapter(ProviderInvocationGateway gatewayParam, ProviderRegistry registryParam,
+      ProviderCredentialPort credentialsParam, Retries retries, Pause pauseParam,
+      GatewayPhysicalAccounting physicalParam, CourseAiGuard guardParam) {
+    this.gateway = gatewayParam;
+    this.registry = registryParam;
+    this.credentials = credentialsParam;
+    this.maxRetries = Math.max(0, retries.max());
+    this.firstWait = retries.firstWait();
+    this.pause = pauseParam;
+    this.physical = physicalParam;
+    this.guard = guardParam;
+  }
+
+  @Override
+  public CalibrationProviderReply invoke(UUID deploymentId,
+      CalibrationCredential credential,
+      CalibrationProviderInvocation invocation) {
+    checkCourseAiGuard();
+    // The stored credential knows where its secret lives. Rebuilding it from
+    // the calibration copy lost the Vault reference, and since every key moved
+    // to the Vault (ADR-027) each run failed with INVALID_CREDENTIAL before
+    // reaching the provider.
+    var persistenceCredential = credentials.get(credential.identity().id())
+        .orElseGet(() -> rebuilt(credential));
+    var request = new ProviderInvocation(invocation.modelId(), invocation.prompt(), invocation.settings(),
+        invocation.timeout());
+    return physical == null || !physical.enabled()
+        ? invokeWithRetries(deploymentId, persistenceCredential, request)
+        : GatewayPhysicalScope.operation(() -> invokeWithRetries(deploymentId, persistenceCredential, request));
+  }
+
+  /** Corta la invocación si Cursos retiró el permiso de calibración durante la
+   * corrida. El permiso completo (incluida la dependencia disponible) ya lo
+   * exigió {@code RealCalibrationExecutor} al empezar. */
+  private void checkCourseAiGuard() {
+    if (!enforce || guard == null) {
+      return;
+    }
+    AiCallAttribution scope = AiCallScope.current();
+    UUID courseCohortId = scope.courseCohortId();
+    if (courseCohortId != null) {
+      guard.requireCalibrationNotRevoked(courseCohortId, scope.domain());
+    }
+  }
+
+  // With a free account (Groq) a few cases in a row exceed the per minute
+  // quota and the provider answers 429: waiting lets the run finish instead of
+  // failing on the last case. Any other failure goes up as before.
+  private CalibrationProviderReply invokeWithRetries(UUID deploymentId, ProviderCredentialPort.Credential credential,
+      ProviderInvocation request) {
+    for (int attempt = 0; ; attempt++) {
+      try {
+        return invokeAttempt(deploymentId, credential, request);
+      } catch (ProviderException failure) {
+        if (!rateLimited(failure) || attempt >= maxRetries || !waited(request.modelId(), attempt)) {
+          throw failure;
+        }
+      }
+    }
+  }
+
+  private CalibrationProviderReply invokeAttempt(UUID deploymentId, ProviderCredentialPort.Credential credential,
+      ProviderInvocation request) {
+    if (physical == null || !physical.enabled()) {
+      return reply(gateway.invoke(deploymentId, credential, request), null);
+    }
+    return physical.execute(ModelFunction.EVALUATOR, AiCallScope.current(), request.timeout(), session -> {
+      var reply = gateway.invoke(deploymentId, credential, request);
+      // Rubric parsing happens later in RealCalibrationExecutor, not at this boundary.
+      GatewayPhysicalAccounting.finish(session, PhysicalEvidence.Outcome.UNKNOWN);
+      return reply(reply, session);
+    });
+  }
+
+  private static CalibrationProviderReply reply(ProviderReply reply, GatewayPhysicalAccounting.Session session) {
+    return new CalibrationProviderReply(reply.text(), reply.inputTokens(), reply.outputTokens(), reply.providerFingerprint(),
+        session == null ? null : valid -> session.finish(valid ? PhysicalEvidence.Outcome.VALID : PhysicalEvidence.Outcome.INVALID));
+  }
+
+  // False when the run was stopped while waiting: the case fails with the 429.
+  private boolean waited(String modelId, int attempt) {
+    Duration wait = waitFor(attempt);
+    LOG.warn("El proveedor limitó la calibración de {}: reintento {} de {} en {} s",
+        modelId, attempt + 1, maxRetries, wait.toSeconds());
+    try {
+      pause.sleep(wait.toMillis());
+      return true;
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      return false;
+    }
+  }
+
+  private Duration waitFor(int attempt) {
+    Duration wait = firstWait.multipliedBy(1L << Math.min(attempt, MAX_DOUBLINGS));
+    return wait.compareTo(MAX_WAIT) > 0 ? MAX_WAIT : wait;
+  }
+
+  private static boolean rateLimited(ProviderException failure) {
+    var metadata = failure.metadata();
+    return metadata != null && (Integer.valueOf(RATE_LIMITED).equals(metadata.httpStatus())
+        || metadata.category() == ProviderFailureCategory.CAPACITY_LIMITED);
+  }
+
+  private static ProviderCredentialPort.Credential rebuilt(
+      CalibrationCredential credential) {
+    return new ProviderCredentialPort.Credential(
+        new ProviderCredentialPort.CredentialIdentity(
+            credential.identity().id(), credential.identity().providerKey(), credential.identity().displayName()),
+        new ProviderCredentialPort.CredentialSecrets(
+            credential.secrets().encryptedSecrets(), credential.secrets().nonce(), credential.secrets().mask()),
+        new ProviderCredentialPort.CredentialStatus(
+            credential.status().configuration(), credential.status().state(), credential.status().createdAt()));
+  }
+
+  @Override
+  public CalibrationModelCapabilities capabilitiesFor(String providerKey, String modelId) {
+    var capabilities = registry.required(providerKey).capabilitiesFor(modelId);
+    return new CalibrationModelCapabilities(
+        new CalibrationModelCapabilities.Inference(capabilities.seed(), capabilities.temperature(),
+            capabilities.topP(), capabilities.topK()),
+        new CalibrationModelCapabilities.Features(capabilities.modelDiscovery(), capabilities.streaming(),
+            capabilities.structuredJson(), capabilities.providerFingerprint()));
+  }
+
+  /** @param max rate limit retries per case
+   * @param firstWait first wait */
+  record Retries(int max, Duration firstWait) { }
+
+  /** Waits between retries. */
+  @FunctionalInterface
+  interface Pause {
+    /** @param millis how long to wait
+     * @throws InterruptedException if the run is stopped */
+    void sleep(long millis) throws InterruptedException;
+  }
+}

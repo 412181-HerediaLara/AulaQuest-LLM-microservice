@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 
@@ -27,7 +28,6 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
@@ -39,12 +39,6 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
  * <p>El extractor es un mock porque lo que se prueba es la máquina de estados de la cola y la
  * outbox, no el HTTP de salida. El broker ya lo cubre {@code EventOutboxKafkaFlowIT}.
  */
-@SpringBootTest(
-    properties = {
-      // El worker se dispara a mano: el scheduler no debe robarle el job al test.
-      "llm.rag.worker-delay-ms=3600000",
-      "llm.rag.worker-initial-delay-ms=3600000"
-    })
 class RagIngestionRetryFlowIT extends AbstractIntegrationIT {
 
   /** Traceparent W3C del material que encoló el trabajo (versión-traceid-parentid-flags).
@@ -218,6 +212,42 @@ class RagIngestionRetryFlowIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void aWorkerInterruptedDeadLetterKeepsItsUrlAndCanBeRetriedToIndex() {
+    RagIngestionJob job = enqueued();
+    // Worker que murió con el trabajo tomado y ya consumió los cuatro intentos.
+    jdbc.update(
+        "update llm.rag_ingestion_jobs set state = 'RUNNING', attempts = 4,"
+            + " updated_at = now() - interval '2 hours' where id = ?",
+        job.id());
+
+    tick();
+
+    RagIngestionJob dead = jobs.findById(job.id()).orElseThrow();
+    assertThat(dead.state()).isEqualTo(RagJobState.DEAD_LETTER);
+    assertThat(dead.lastError()).contains("WORKER_INTERRUPTED");
+    assertThat(dead.source().url())
+        .as("la URL se conserva para que el reintento pueda reanudar la descarga")
+        .isEqualTo("https://x");
+
+    assertThat(jobs.retryFailed(job.id())).isTrue();
+    RagIngestionJob queued = jobs.findById(job.id()).orElseThrow();
+    assertThat(queued.state()).isEqualTo(RagJobState.QUEUED);
+    assertThat(queued.source().url()).isEqualTo("https://x");
+
+    doReturn(
+            "Contenido del material reanudado con longitud suficiente para superar el mínimo "
+                + "de fragmentación y quedar indexado correctamente.")
+        .when(urlExtraction)
+        .extractMainText(any());
+
+    tick();
+
+    RagIngestionJob finished = jobs.findById(job.id()).orElseThrow();
+    assertThat(finished.state()).isEqualTo(RagJobState.SUCCEEDED);
+    assertThat(finished.documentId()).isNotNull();
+  }
+
+  @Test
   void anOrphanedJobWithAttemptsLeftGoesBackToTheQueueWithoutAnyEvent() {
     RagIngestionJob job = enqueued();
     jdbc.update(
@@ -283,7 +313,7 @@ class RagIngestionRetryFlowIT extends AbstractIntegrationIT {
         .extractMainText(any());
     doThrow(new IllegalStateException("outbox caído"))
         .when(eventProducer)
-        .enqueue(any(), any(), any(), any());
+        .enqueueResult(any(), any(), any(), any());
 
     assertThatThrownBy(this::tick).isInstanceOf(IllegalStateException.class);
 

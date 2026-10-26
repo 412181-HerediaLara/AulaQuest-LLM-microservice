@@ -15,7 +15,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 
 class AttemptEvaluationControllerTest {
   private final LearnerEvaluationQueryService evaluations = mock(LearnerEvaluationQueryService.class);
@@ -49,9 +49,11 @@ class AttemptEvaluationControllerTest {
     when(evaluations.findForLearner(attemptId, learner)).thenReturn(Optional.empty());
 
     assertThatThrownBy(() -> controller.evaluation(attemptId))
-        .isInstanceOfSatisfying(ResponseStatusException.class, e -> {
-          assertThat(e.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-          assertThat(e.getReason()).isEqualTo(AttemptEvaluationController.NOT_FOUND);
+        .isInstanceOfSatisfying(CodedException.class, e -> {
+          assertThat(LlmErrorCode.statusOf(e)).isEqualTo(HttpStatus.NOT_FOUND);
+          assertThat(e.getMessage()).isEqualTo(AttemptEvaluationController.NOT_FOUND);
+          assertThat(e.code()).isEqualTo("LLM_EVALUATION_NOT_FOUND");
+          assertThat(e.params()).containsEntry("attemptId", attemptId.toString());
         });
   }
 
@@ -60,7 +62,10 @@ class AttemptEvaluationControllerTest {
     when(authorization.require()).thenReturn(new CallerIdentity("practice-service", null, "r", "t"));
 
     assertThatThrownBy(() -> controller.evaluation(attemptId))
-        .isInstanceOfSatisfying(ResponseStatusException.class,
-            e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED));
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> {
+              assertThat(LlmErrorCode.statusOf(e)).isEqualTo(HttpStatus.UNAUTHORIZED);
+              assertThat(e.code()).isEqualTo("LLM_DELEGATED_IDENTITY_INVALID");
+            });
   }
 }

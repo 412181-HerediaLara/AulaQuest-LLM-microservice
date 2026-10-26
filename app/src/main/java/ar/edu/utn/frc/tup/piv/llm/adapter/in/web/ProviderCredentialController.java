@@ -1,26 +1,42 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.KeyFundsResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.CredentialSummaryResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.DeploymentResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.ModelDescriptorResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.ProviderDescriptorResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.UsageResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.EncryptedSecretService;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderInvocationGateway;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRegistry;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.AiCredentialFundsService.KeyAccess;
+import ar.edu.utn.frc.tup.piv.llm.application.service.AiCredentialFundsService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.DecisionModels;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -65,8 +81,8 @@ public class ProviderCredentialController {
   /** Credenciales y modelos desplegados por proveedor. */
   private final ProviderCredentialRepository repository;
 
-  /** Cifra los secretos de las credenciales antes de persistirlos. */
-  private final EncryptedSecretService crypto;
+  /** Alta de credenciales: la API key va al Vault. */
+  private final ProviderCredentialService credentialService;
 
   /** Catálogo de adaptadores de proveedor instalados. */
   private final ProviderRegistry registry;
@@ -81,59 +97,49 @@ public class ProviderCredentialController {
   /** Difunde por SSE los cambios de modelo activo. */
   private final EvaluatorModelEvents events;
 
-  /** Serializa los secretos de credenciales antes de cifrarlos. */
-  private final ObjectMapper json;
+  /** Saldo aproximado de cada key. */
+  private final AiCredentialFundsService funds;
 
   /** Aplica presupuesto, circuit breaker y registro de uso a las llamadas de
    * prueba. */
   private final GatewayExecutor executor;
 
-  /** Colaboradores de infraestructura de proveedores, agrupados para no inflar
-   * el constructor.
-   * @param repository credenciales y modelos desplegados por proveedor.
-   * @param crypto cifrado de secretos de credenciales.
+  /** Usos, modelos y baja de proveedores (ADR-027). */
+  private final ProviderCredentialAdminService adminService;
+
+  /** @param repository credenciales y modelos desplegados por proveedor.
+   * @param credentials alta de credenciales con la key en el Vault.
    * @param registry catálogo de adaptadores de proveedor instalados.
-   * @param gateway invocación de modelos de proveedor para pruebas */
+   * @param gateway invocación de modelos de proveedor para pruebas
+   * @param admin usos, modelos y baja de proveedores (ADR-027) */
   public record ProviderStack(
       ProviderCredentialRepository repository,
-      EncryptedSecretService crypto,
+      ProviderCredentialService credentials,
       ProviderRegistry registry,
-      ProviderInvocationGateway gateway) { }
+      ProviderInvocationGateway gateway,
+      ProviderCredentialAdminService admin) { }
 
   /** @param providers colaboradores de infraestructura de proveedores.
    * @param authorizationParam resolución de identidad del llamador.
    * @param eventsParam difusión SSE de cambios de modelo activo.
-   * @param jsonParam serializador usado para cifrar secretos.
-   * @param executorParam ejecutor de gateway */
+   * @param executorParam ejecutor de gateway
+   * @param fundsParam saldo aproximado de cada key */
   @org.springframework.beans.factory.annotation.Autowired
   public ProviderCredentialController(
       ProviderStack providers,
       GoldenSetAuthorization authorizationParam,
       EvaluatorModelEvents eventsParam,
-      ObjectMapper jsonParam,
-      GatewayExecutor executorParam) {
+      GatewayExecutor executorParam,
+      AiCredentialFundsService fundsParam) {
     this.repository = providers.repository();
     this.executor = executorParam;
-    this.crypto = providers.crypto();
+    this.credentialService = providers.credentials();
+    this.adminService = providers.admin();
     this.registry = providers.registry();
     this.gateway = providers.gateway();
     this.authorization = authorizationParam;
     this.events = eventsParam;
-    this.json = jsonParam;
-  }
-
-  /** Compatibilidad: sin gateway efectivo (presupuesto, breaker y registro de
-   * uso desactivados).
-   * @param providers colaboradores de infraestructura de proveedores.
-   * @param authorizationParam resolución de identidad del llamador.
-   * @param eventsParam difusión SSE de cambios de modelo activo.
-   * @param jsonParam serializador usado para cifrar secretos. */
-  public ProviderCredentialController(
-      ProviderStack providers,
-      GoldenSetAuthorization authorizationParam,
-      EvaluatorModelEvents eventsParam,
-      ObjectMapper jsonParam) {
-    this(providers, authorizationParam, eventsParam, jsonParam, GatewayExecutor.disabled());
+    this.funds = fundsParam;
   }
 
   /** @param providerKey clave del proveedor a probar.
@@ -161,15 +167,25 @@ public class ProviderCredentialController {
             new GatewayExecutor.FailurePolicy(
                 "El proveedor no respondió a tiempo",
                 "El proveedor no pudo responder la prueba",
-                IllegalStateException::new,
-                false)));
+                ModelUnavailableException::new,
+                false),
+            // La prueba del ADMIN es consumo de plataforma, sin curso.
+            new AiCallAttribution(AiCallDomain.PLATFORM, null, null)));
+  }
+
+  /** Admin humano con su regla; los servicios conservan la de develop.
+   * @return la identidad resuelta del llamador. */
+  private CallerIdentity authorize() {
+    return authorization.isHumanCaller()
+        ? authorization.requireHumanAdmin()
+        : authorization.require();
   }
 
   /** Lista los adaptadores de proveedor instalados.
    * @return página con los proveedores disponibles. */
   @GetMapping("/providers")
   public ProviderPage providers() {
-    authorization.require();
+    authorize();
     return new ProviderPage(
         registry.descriptors().stream().map(ProviderDescriptorResponse::from).toList());
   }
@@ -178,9 +194,10 @@ public class ProviderCredentialController {
    * @return página con las credenciales configuradas. */
   @GetMapping("/provider-credentials")
   public CredentialPage credentials() {
-    authorization.require();
-    return new CredentialPage(
-        repository.list().stream().map(ProviderCredentialController::toSummary).toList());
+    authorize();
+    Map<UUID, KeyFundsResponse> balances = KeyFundsResponse.byKey(funds.balances(KeyAccess.admin(), false));
+    return new CredentialPage(repository.list().stream()
+        .map(summary -> toSummary(summary, balances.get(summary.id()))).toList());
   }
 
   /** Crea una nueva credencial de proveedor, validándola contra el adaptador
@@ -191,30 +208,27 @@ public class ProviderCredentialController {
   @PostMapping("/provider-credentials")
   public CredentialSummaryResponse create(
       @Valid @RequestBody CreateCredential request) {
-    var actor = authorization.require();
+    var actor = authorize();
     var adapter = registry.required(request.providerKey());
     Map<String, String> configuration =
         request.configuration() == null ? Map.of() : Map.copyOf(request.configuration());
     Map<String, String> secrets =
         request.secrets() == null ? Map.of() : Map.copyOf(request.secrets());
-    var material =
-        new ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial(
-            adapter.descriptor().key(), configuration, secrets);
-    adapter.validate(material);
-    String encrypted;
+    var material = new ProviderCredentialMaterial(
+        adapter.descriptor().key(), configuration, secrets);
     try {
-      encrypted = json.writeValueAsString(secrets);
-    } catch (Exception exception) {
-      throw new IllegalArgumentException("secrets inválidos", exception);
+      adapter.validate(material);
+    } catch (ProviderException failure) {
+      throw ProviderInvocationGateway.redacted(failure, material);
     }
     var saved =
-        repository.create(
-            new ProviderCredentialRepository.NewCredential(
-                adapter.descriptor().key(),
-                request.displayName().trim(),
-                configuration,
-                crypto.encrypt(encrypted),
-                "•••• configurada"),
+        credentialService.create(
+            new ProviderCredentialService.NewCredentialCommand(
+                request.providerKey(),
+                request.displayName(),
+                request.configuration() == null ? Map.of() : request.configuration(),
+                request.secrets() == null ? Map.of() : request.secrets(),
+                null),
             actor.delegatedUserId());
     return new CredentialSummaryResponse(
         saved.id(),
@@ -223,31 +237,42 @@ public class ProviderCredentialController {
         saved.configuration(),
         saved.mask(),
         saved.state(),
-        saved.createdAt());
+        saved.createdAt(),
+        null,
+        List.of(),
+        List.of(),
+        null);
   }
 
-  /** Deshabilita una credencial de proveedor.
-   * @param id credencial a deshabilitar.
+  /** Quita un proveedor que ninguna función usa (409 si alguna lo usa): borra
+   * su key del Vault, archiva sus modelos y lo deshabilita (ADR-027).
+   * @param id proveedor a quitar.
    */
   @DeleteMapping("/provider-credentials/{id}")
   public void disable(@PathVariable UUID id) {
-    authorization.require();
-    repository.disable(id);
+    authorize();
+    adminService.remove(null, id);
   }
 
   /** Consulta al proveedor qué modelos están disponibles con la credencial.
    * @param id credencial activa a usar.
-   * @return los modelos descubiertos.
+   * @return los modelos descubiertos que el servidor permite registrar.
    * @throws IllegalStateException si la credencial no está activa. */
   @PostMapping("/provider-credentials/{id}/discover-models")
   public ModelPage discover(@PathVariable UUID id) {
-    authorization.require();
+    authorize();
     var credential = credential(id);
-    return new ModelPage(
-        registry.required(credential.providerKey()).discoverModels(gateway.material(credential))
-            .stream()
-            .map(ModelDescriptorResponse::from)
-            .toList());
+    var material = gateway.material(credential);
+    try {
+      return new ModelPage(
+          registry.required(credential.providerKey()).discoverModels(material).stream()
+              // La misma lista que "Probar conexión": lo que no se puede registrar no se ofrece.
+              .filter(m -> adminService.discoverable(m.modelId()))
+              .map(ModelDescriptorResponse::from)
+              .toList());
+    } catch (RuntimeException failure) {
+      throw ProviderInvocationGateway.redacted(failure, material);
+    }
   }
 
   /** Prueba la conexión con un modelo candidato enviándole un mensaje fijo.
@@ -259,22 +284,29 @@ public class ProviderCredentialController {
   public ChatResponse testModel(
       @PathVariable UUID id,
       @Valid @RequestBody CreateDeployment request) {
-    authorization.require();
+    var actor = authorize();
     var credential = credential(id);
+    if (DecisionModels.isDecision(request.modelId())) {
+      throw new CodedException(
+          CatalogCodes.LLM_DEPLOYMENT_KIND_MISMATCH,
+          "Jev es un modelo de decisiones y no responde chat: probalo con «Probar conexión» o asignándolo al clasificador",
+          Map.of("modelId", request.modelId().trim(), "expectedKind", "chat"));
+    }
     String prueba = "Respondé únicamente: conexión operativa.";
-    var reply =
-        viaGateway(
-            credential.providerKey(),
-            request.modelId().trim(),
-            prueba,
-            TEST_MODEL_TIMEOUT_SECONDS,
-            () ->
-                gateway.invoke(
-                    credential,
-                    request.modelId().trim(),
-                    prueba,
-                    defaults(),
-                    Duration.ofSeconds(TEST_MODEL_TIMEOUT_SECONDS)));
+    var material = gateway.material(credential);
+    ProviderReply reply;
+    try {
+      reply = viaGateway(
+          credential.providerKey(),
+          request.modelId().trim(),
+          prueba,
+          TEST_MODEL_TIMEOUT_SECONDS,
+          () -> gateway.administrativeProbe(credential,
+              new ProviderInvocation(request.modelId().trim(), prueba,
+                  defaults(), Duration.ofSeconds(TEST_MODEL_TIMEOUT_SECONDS)), actor));
+    } catch (RuntimeException failure) {
+      throw ProviderInvocationGateway.redacted(failure, material);
+    }
     return new ChatResponse(reply.text(), reply.inputTokens(), reply.outputTokens());
   }
 
@@ -287,7 +319,7 @@ public class ProviderCredentialController {
   public DeploymentResponse deployment(
       @PathVariable UUID id,
       @Valid @RequestBody CreateDeployment request) {
-    authorization.require();
+    authorize();
     var credential = credential(id);
     var adapter = registry.required(credential.providerKey());
     var model =
@@ -304,7 +336,7 @@ public class ProviderCredentialController {
    * @return página con los modelos candidatos. */
   @GetMapping("/evaluator-models")
   public DeploymentPage deployments() {
-    authorization.require();
+    authorize();
     return new DeploymentPage(
         repository.deployments().stream().map(ProviderCredentialController::toDeployment).toList());
   }
@@ -313,16 +345,18 @@ public class ProviderCredentialController {
    * @return 200 con el modelo activo, o con cuerpo nulo si no hay ninguno. */
   @GetMapping("/evaluator-models/active")
   public ResponseEntity<DeploymentResponse> active() {
-    authorization.require();
+    authorize();
     return ResponseEntity.ok(
         repository.active().map(ProviderCredentialController::toDeployment).orElse(null));
   }
 
   /** Obtiene el modelo actualmente seleccionado como objetivo de calibración.
+   * Los docentes pueden leerlo para calcular y ejecutar la calibración de su
+   * curso; la administración del modelo conserva la autorización de ADMIN.
    * @return 200 con el modelo objetivo, o con cuerpo nulo si no hay ninguno. */
   @GetMapping("/evaluator-models/calibration-target")
   public ResponseEntity<DeploymentResponse> calibrationTarget() {
-    authorization.require();
+    authorization.requireHumanTeacherOrService();
     return ResponseEntity.ok(
         repository.calibrationTarget().map(ProviderCredentialController::toDeployment).orElse(null));
   }
@@ -332,7 +366,7 @@ public class ProviderCredentialController {
    * @return el emitter suscrito. */
   @GetMapping(value = "/evaluator-models/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
   public SseEmitter subscribeToEvents() {
-    authorization.require();
+    authorize();
     return events.subscribe();
   }
 
@@ -345,7 +379,7 @@ public class ProviderCredentialController {
   public ChatResponse chat(
       @PathVariable UUID id,
       @Valid @RequestBody ChatRequest request) {
-    authorization.require();
+    authorize();
     var deployment =
         repository
             .deployment(id)
@@ -357,12 +391,10 @@ public class ProviderCredentialController {
             request.message().trim(),
             CHAT_TIMEOUT_SECONDS,
             () ->
-                gateway.invoke(
-                    credential(deployment.credentialId()),
-                    deployment.modelId(),
-                    request.message().trim(),
-                    defaults(),
-                    Duration.ofSeconds(CHAT_TIMEOUT_SECONDS)));
+                gateway.invoke(id, credential(deployment.credentialId()),
+                    new ProviderInvocation(
+                        deployment.modelId(), request.message().trim(), defaults(),
+                        Duration.ofSeconds(CHAT_TIMEOUT_SECONDS))));
     repository.recordUsage(id, "ADMIN_TEST", reply.inputTokens(), reply.outputTokens());
     return new ChatResponse(reply.text(), reply.inputTokens(), reply.outputTokens());
   }
@@ -378,41 +410,36 @@ public class ProviderCredentialController {
   public SseEmitter streamChat(
       @PathVariable UUID id,
       @Valid @RequestBody ChatRequest request) {
-    authorization.require();
+    authorize();
     var deployment =
         repository
             .deployment(id)
             .orElseThrow(() -> new ResourceNotFoundException("El modelo no existe"));
     var emitter = new SseEmitter(STREAM_CHAT_EMITTER_TIMEOUT_MS);
-    Thread.ofVirtual()
-        .start(
-            () -> {
-              try {
-                var reply =
-                    viaGateway(
-                        deployment.providerKey(),
-                        deployment.modelId(),
-                        request.message().trim(),
-                        STREAM_CHAT_TIMEOUT_LABEL_SECONDS,
-                        () ->
-                            gateway.stream(
-                                credential(deployment.credentialId()),
-                                new ProviderInvocationGateway.StreamInvocation(
-                                    deployment.modelId(),
-                                    request.message().trim(),
-                                    defaults(),
-                                    Duration.ofSeconds(CHAT_TIMEOUT_SECONDS)),
-                                delta -> send(emitter, "delta", delta)));
-                repository.recordUsage(id, "ADMIN_TEST", reply.inputTokens(), reply.outputTokens());
-                repository.markChatVerified(id);
-                emitter.send(SseEmitter.event().name("done").data(""));
-                emitter.complete();
-              } catch (Exception exception) {
-                send(emitter, "error", "No se pudo completar la respuesta del proveedor.");
-                emitter.complete();
-              }
-            });
+    var contextual = AiCallScope.propagate(
+        () -> {
+          streamChat(id, deployment, request, emitter);
+          return null;
+        });
+    Thread.ofVirtual().start(contextual::get);
     return emitter;
+  }
+
+  private void streamChat(UUID id, ProviderCredentialRepository.Deployment deployment,
+      ChatRequest request, SseEmitter emitter) {
+    try {
+      var reply = viaGateway(deployment.providerKey(), deployment.modelId(), request.message().trim(),
+          STREAM_CHAT_TIMEOUT_LABEL_SECONDS, () -> gateway.stream(id, credential(deployment.credentialId()),
+              new ProviderInvocationGateway.StreamInvocation(deployment.modelId(), request.message().trim(),
+                  defaults(), Duration.ofSeconds(CHAT_TIMEOUT_SECONDS)), delta -> send(emitter, "delta", delta)));
+      repository.recordUsage(id, "ADMIN_TEST", reply.inputTokens(), reply.outputTokens());
+      repository.markChatVerified(id);
+      emitter.send(SseEmitter.event().name("done").data(""));
+      emitter.complete();
+    } catch (Exception exception) {
+      send(emitter, "error", "No se pudo completar la respuesta del proveedor.");
+      emitter.complete();
+    }
   }
 
   /** Activa un modelo candidato como el evaluador vigente y notifica el cambio
@@ -422,7 +449,7 @@ public class ProviderCredentialController {
   @PostMapping("/evaluator-models/{id}/activate")
   public DeploymentResponse activate(
       @PathVariable UUID id) {
-    authorization.require();
+    authorize();
     repository.activate(id);
     var active = repository.deployment(id).orElseThrow();
     DeploymentResponse response = toDeployment(active);
@@ -435,7 +462,7 @@ public class ProviderCredentialController {
    */
   @DeleteMapping("/evaluator-models/{id}")
   public void archiveCandidate(@PathVariable UUID id) {
-    authorization.require();
+    authorize();
     repository.archiveCandidate(id);
   }
 
@@ -445,7 +472,7 @@ public class ProviderCredentialController {
   @PostMapping("/evaluator-models/{id}/select-for-calibration")
   public DeploymentResponse selectForCalibration(
       @PathVariable UUID id) {
-    authorization.require();
+    authorize();
     repository.selectForCalibration(id);
     return toDeployment(repository.deployment(id).orElseThrow());
   }
@@ -456,12 +483,12 @@ public class ProviderCredentialController {
   @GetMapping("/evaluator-models/{id}/usage")
   public UsageResponse usage(
       @PathVariable UUID id) {
-    authorization.require();
+    authorize();
     return toUsage(repository.usage(id));
   }
 
-  private static CredentialSummaryResponse toSummary(
-      ProviderCredentialRepository.CredentialSummary summary) {
+  private CredentialSummaryResponse toSummary(ProviderCredentialRepository.CredentialSummary summary,
+      KeyFundsResponse keyFunds) {
     return new CredentialSummaryResponse(
         summary.id(),
         summary.providerKey(),
@@ -469,7 +496,15 @@ public class ProviderCredentialController {
         summary.configuration(),
         summary.mask(),
         summary.state(),
-        summary.createdAt());
+        summary.createdAt(),
+        summary.rotatedAt(),
+        adminService.models(summary.id()).stream()
+            .map(m -> new CredentialSummaryResponse.Model(m.id(), m.modelId(), m.kind())).toList(),
+        adminService.usages(summary.id()).stream()
+            .map(u -> new CredentialSummaryResponse.Usage(
+                u.function(), u.role(), u.deploymentId(), u.modelId(), u.courseCohortId()))
+            .toList(),
+        keyFunds);
   }
 
   private static DeploymentResponse toDeployment(
@@ -492,11 +527,12 @@ public class ProviderCredentialController {
         usage.inputTokens(), usage.outputTokens(), usage.adminTests(), usage.evaluations());
   }
 
-  private ProviderCredentialRepository.Credential credential(UUID id) {
+  private ProviderCredentialPort.Credential credential(UUID id) {
     return repository
         .get(id)
         .filter(value -> "ACTIVE".equals(value.state()))
-        .orElseThrow(() -> new IllegalStateException("La credencial no está activa"));
+        .orElseThrow(() -> LlmErrorCode.LLM_CREDENTIAL_NOT_ACTIVE.exception(
+            "La credencial no está activa", Map.of("credentialId", id)));
   }
 
   private InferenceSettings defaults() {
@@ -507,7 +543,7 @@ public class ProviderCredentialController {
   private void send(SseEmitter emitter, String event, String data) {
     try {
       emitter.send(SseEmitter.event().name(event).data(data));
-    } catch (java.io.IOException exception) {
+    } catch (IOException exception) {
       throw new IllegalStateException("El cliente cerró el chat", exception);
     }
   }

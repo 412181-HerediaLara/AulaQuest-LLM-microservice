@@ -15,6 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionModelFailureException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -190,22 +191,67 @@ class GatewayQuestionModelTest {
   }
 
   @Test
+  void aProviderFailureAfterTheRetriesIsAQuestionModelFailureWithItsCause() {
+    var model =
+        model(
+            enabled(),
+            Optional.of(DEPLOYMENT),
+            port(
+                invocation -> {
+                  throw new IllegalStateException("boom");
+                }));
+
+    assertThatThrownBy(() -> model.ask("s", "u"))
+        .isInstanceOf(QuestionModelFailureException.class)
+        .hasMessage(GatewayQuestionModel.PROVIDER_FAILURE_MESSAGE)
+        .hasRootCauseMessage("boom");
+  }
+
+  @Test
+  void anotherGatewayRejectionKeepsItsOwnTypeAndMessage() {
+    var executor = mock(GatewayExecutor.class);
+    when(executor.run(any())).thenThrow(new IllegalStateException("presupuesto agotado"));
+    var model =
+        new GatewayQuestionModel(
+            configs(enabled()),
+            deployments(Optional.of(DEPLOYMENT)),
+            port(invocation -> null),
+            executor,
+            Duration.ofSeconds(2));
+
+    assertThatThrownBy(() -> model.ask("s", "u"))
+        .isExactlyInstanceOf(IllegalStateException.class)
+        .hasMessage("presupuesto agotado");
+  }
+
+  @Test
   void theDefaultTimeoutIsOneMinute() {
     assertThat(GatewayQuestionModel.DEFAULT_TIMEOUT).isEqualTo(Duration.ofSeconds(60));
   }
 
   @Test
-  void convenienceConstructorUsesDefaultTimeout() {
-    var model =
-        new GatewayQuestionModel(
-            configs(enabled()),
-            deployments(Optional.of(DEPLOYMENT)),
-            port(invocation -> new ModelInvocationResult("{}", "fake", "fake-gen-v1", 12, 3)),
-            GatewayExecutor.disabled());
+  void usesTheCourseGeneratorWhenTheScopeCarriesACohort() {
+    UUID course = UUID.randomUUID();
+    var configs = mock(FunctionModelConfigRepository.class);
+    var own = UUID.randomUUID();
+    when(configs.find(ModelFunction.GENERATOR, course))
+        .thenReturn(Optional.of(new FunctionModelConfigRepository.Config(own, true)));
+    var deployments = mock(ModelDeploymentRepository.class);
+    when(deployments.byId(own)).thenReturn(Optional.of(
+        new ModelDeploymentSummary(own, "Fake", "fake-course-gen", "1", "enabled")));
+    var model = new GatewayQuestionModel(
+        configs,
+        deployments,
+        port(invocation -> new ModelInvocationResult("{}", "fake", "fake-course-gen", 1, 1)),
+        GatewayExecutor.disabled(),
+        Duration.ofSeconds(2));
 
-    var result = model.ask("sistema", "usuario");
+    var result = ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope.with(
+        new ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution(
+            ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain.GENERATOR, course, null),
+        () -> model.ask("sistema", "usuario"));
 
     assertThat(result.text()).isEqualTo("{}");
-    assertThat(received.get(0).request().timeout()).isEqualTo(GatewayQuestionModel.DEFAULT_TIMEOUT);
+    assertThat(received.get(0).deployment().id()).isEqualTo(own);
   }
 }

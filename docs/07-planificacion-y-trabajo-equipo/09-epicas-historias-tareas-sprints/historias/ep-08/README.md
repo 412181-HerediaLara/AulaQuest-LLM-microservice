@@ -20,6 +20,32 @@
 
 **Total:** 239 h · 49 tasks — Disca 137 h (29) · Chachagua 102 h (20).
 
+## Admin-configurable moderator (S2, merged in `develop`)
+
+These stories were planned on 2026-10-10 and have no story file here: their design lives in
+`02-arquitectura-y-plataforma/` and their tracking in Taiga. The entry point is the
+[moderation overview](../../../../02-arquitectura-y-plataforma/15-moderacion-vista-general.md).
+
+| ID | Title | Taiga | PR | Design |
+|---|---|---|---|---|
+| MOD-H11 | Common provider verdict (`ProviderVerdict`) | #7954 | #125, #127 | [10](../../../../02-arquitectura-y-plataforma/10-moderacion-traduccion-por-proveedor.md) |
+| MOD-H09 | Corpus editable by the ADMIN | #7992 | #139 | [11](../../../../02-arquitectura-y-plataforma/11-moderacion-corpus-editable.md) |
+| MOD-H12 | Golden set coherent with the corpus | #8187 | #142 | [12](../../../../02-arquitectura-y-plataforma/12-moderacion-golden-coherente.md) |
+| MOD-H10a | Policy versions: save, activate and roll back | #8225 | #163 | [16](../../../../02-arquitectura-y-plataforma/16-moderacion-politica-versionada.md) |
+| MOD-H10b | Calibrate, preview and examine the policy | #8226 | #163 | [16](../../../../02-arquitectura-y-plataforma/16-moderacion-politica-versionada.md) |
+| MOD-H13a | Demo panel: console and providers | #8260 | #169 | [13](../../../../02-arquitectura-y-plataforma/13-moderacion-guion-demo-panel.md) |
+| MOD-H13b | Demo panel: Corpus and Policy tabs | #8309 | #169 | [13](../../../../02-arquitectura-y-plataforma/13-moderacion-guion-demo-panel.md) |
+
+## Fallback without AI (S3, in progress)
+
+| ID | Title | Taiga | PR | Design |
+|---|---|---|---|---|
+| [MOD-H14](mod-h14.md) | Block what is clear when no AI can moderate | #10553 | — | [20](../../../../02-arquitectura-y-plataforma/20-moderacion-respaldo-sin-ia.md) |
+| [MOD-H15](mod-h15.md) | Alert a possible self-harm even with no AI (blocked by chat's signature) | #10558 | — | [20](../../../../02-arquitectura-y-plataforma/20-moderacion-respaldo-sin-ia.md) §7 |
+
+MOD-H08 is a separate proposal (AI Gateway) and is not part of this group. Chat reversals counted as false
+positives and the chat dictionary measurement script came later, in PR #184, outside the stories above.
+
 ## Built stories (loaded **closed** in Taiga, with their real authors — E-4)
 
 "Closed" means *no more work on it*, not *current*. Any change to this code is a new task above (E-5).

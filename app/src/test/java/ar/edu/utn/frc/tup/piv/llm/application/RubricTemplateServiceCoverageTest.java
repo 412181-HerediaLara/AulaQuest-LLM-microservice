@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import static ar.edu.utn.frc.tup.piv.llm.application.service.CodedAssertions.assertCoded;
+import static ar.edu.utn.frc.tup.piv.llm.application.service.CodedAssertions.assertFieldRequired;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
@@ -7,7 +9,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RubricVersionManagementPort;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.Anchor;
@@ -18,12 +20,14 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.RubricV
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 
 class RubricTemplateServiceCoverageTest {
-  private final RubricVersionRepository repository = mock(RubricVersionRepository.class);
+  private final RubricVersionManagementPort repository = mock(RubricVersionManagementPort.class);
   private final RubricTemplateService service = new RubricTemplateService(repository);
   private final CallerIdentity actor =
       new CallerIdentity("admin-service", UUID.randomUUID(), null, null);
@@ -52,10 +56,10 @@ class RubricTemplateServiceCoverageTest {
   @Test
   void rejectsBlankTemplateNames() {
     assertThatThrownBy(() -> service.create(new RubricInput(null, templates()), actor))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("La plantilla debe incluir nombre y las cinco dimensiones");
+        .hasMessage("La plantilla debe incluir nombre y las cinco dimensiones")
+        .satisfies(error -> assertFieldRequired(error, "name"));
     assertThatThrownBy(() -> service.create(new RubricInput("  ", templates()), actor))
-        .isInstanceOf(IllegalArgumentException.class);
+        .satisfies(error -> assertFieldRequired(error, "name"));
     verify(repository, never())
         .createTemplateDraft(
             org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
@@ -64,11 +68,13 @@ class RubricTemplateServiceCoverageTest {
   @Test
   void rejectsMalformedTemplateDimensions() {
     assertThatThrownBy(() -> service.create(new RubricInput("Plantilla", null), actor))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("La plantilla debe incluir nombre y las cinco dimensiones");
+        .hasMessage("La plantilla debe incluir nombre y las cinco dimensiones")
+        .satisfies(error -> assertCoded(
+            error, "LLM_RUBRIC_DIMENSIONS_INVALID", HttpStatus.UNPROCESSABLE_ENTITY, Map.of("expected", 5)));
     assertThatThrownBy(
             () -> service.create(new RubricInput("Plantilla", templates().subList(0, 4)), actor))
-        .isInstanceOf(IllegalArgumentException.class);
+        .satisfies(error -> assertCoded(
+            error, "LLM_RUBRIC_DIMENSIONS_INVALID", HttpStatus.UNPROCESSABLE_ENTITY, Map.of("expected", 5)));
   }
 
   @Test
@@ -118,8 +124,12 @@ class RubricTemplateServiceCoverageTest {
     UUID id = UUID.randomUUID();
     when(repository.findTemplate(id)).thenReturn(Optional.of(version("Plantilla", "PUBLISHED")));
     assertThatThrownBy(() -> service.publish(id))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessage("Sólo se publica un borrador");
+        .hasMessage("Sólo se publica un borrador")
+        .satisfies(error -> assertCoded(
+            error,
+            "LLM_RESOURCE_NOT_DRAFT",
+            HttpStatus.CONFLICT,
+            Map.of("resourceType", "rubricTemplate")));
   }
 
   @Test
@@ -148,8 +158,12 @@ class RubricTemplateServiceCoverageTest {
                 new RubricVersion(
                     id, UUID.randomUUID(), 1, input.name(), "DRAFT", 1, null, input.dimensions())));
     assertThatThrownBy(() -> service.publish(id))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("Rubric weights must total 100");
+        .hasMessage("Rubric weights must total 100")
+        .satisfies(error -> assertCoded(
+            error,
+            "LLM_RUBRIC_WEIGHTS_INVALID",
+            HttpStatus.UNPROCESSABLE_ENTITY,
+            Map.of("expectedSum", 100)));
   }
 
   @Test
@@ -167,8 +181,12 @@ class RubricTemplateServiceCoverageTest {
     when(repository.findTemplate(id)).thenReturn(Optional.of(version("Plantilla", "DRAFT")));
     when(repository.publishTemplateDraft(id)).thenReturn(false);
     assertThatThrownBy(() -> service.publish(id))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessage("La plantilla fue modificada durante la publicación");
+        .hasMessage("La plantilla fue modificada durante la publicación")
+        .satisfies(error -> assertCoded(
+            error,
+            "LLM_RESOURCE_MODIFIED_DURING_PUBLISH",
+            HttpStatus.CONFLICT,
+            Map.of("resourceType", "rubricTemplate")));
   }
 
   @Test
@@ -194,8 +212,12 @@ class RubricTemplateServiceCoverageTest {
     when(repository.createNextTemplateDraft(UUID.randomUUID(), actor.delegatedUserId()))
         .thenReturn(Optional.empty());
     assertThatThrownBy(() -> service.next(UUID.randomUUID(), actor))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessage("Sólo una plantilla publicada puede versionarse");
+        .hasMessage("Sólo una plantilla publicada puede versionarse")
+        .satisfies(error -> assertCoded(
+            error,
+            "LLM_VERSION_SOURCE_NOT_PUBLISHED",
+            HttpStatus.CONFLICT,
+            Map.of("resourceType", "rubricTemplate")));
   }
 
   private RubricVersion version(String name) {

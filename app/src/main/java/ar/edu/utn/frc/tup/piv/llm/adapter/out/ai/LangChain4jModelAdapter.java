@@ -3,19 +3,44 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.ai;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.DecisionModels;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.domain.inference.ModelRun;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.DecisionRequest;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InvocationDeadlineExceededException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ResponseFormat;
 import java.time.Duration;
 import java.util.function.Supplier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /** Implementación del puerto runtime delegada al registro Strategy de proveedores. */
 @Component
 public class LangChain4jModelAdapter implements ModelInvocationPort {
-  /** Tokens de salida máximos por defecto para invocaciones de runtime. */
+  /** Tope por defecto; EVALUATOR, PRACTICAL_GRADER y GENERATOR usan el suyo. */
   private static final int DEFAULT_MAX_OUTPUT_TOKENS = 512;
+
+  /** Tope mínimo admitido para los topes configurables. */
+  private static final int MIN_OUTPUT_TOKENS = 1;
+  /** Tope del agente por defecto, igual al de {@code llm.agent.max-output-tokens}. */
+  private static final int DEFAULT_AGENT_MAX_OUTPUT_TOKENS = 1024;
+
+  /** Tope del evaluador: holgura para el razonamiento de modelos como gpt-oss. */
+  private final int evaluatorMaxOutputTokens;
+
+  /** Tope del generador: con 512, gpt-oss razonaba y la pregunta llegaba vacía. */
+  private final int generatorMaxOutputTokens;
+
+  /** AUTHORING cap: it returns complete files, not a short question. */
+  private final int authoringMaxOutputTokens;
+
+  /** Tope del agente cuando usa su función propia. */
+  private final int agentMaxOutputTokens;
 
   /** Modelos desplegados y sus credenciales. */
   private final ProviderCredentialRepository deployments;
@@ -23,34 +48,75 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
   /** Invoca al proveedor seleccionado. */
   private final ProviderInvocationGateway gateway;
 
-  /** @param deploymentsParam repositorio de modelos desplegados y credenciales.
-   * @param gatewayParam gateway de invocación de proveedores. */
+  /** @param deploymentsParam deployed models and credentials.
+   * @param gatewayParam provider invocation gateway.
+   * @param evaluatorTokensParam EVALUATOR output-token cap.
+   * @param generatorTokensParam GENERATOR output-token cap.
+   * @param authoringTokensParam AUTHORING output-token cap.
+   * @param agentTokensParam AGENT output-token cap. */
+  @org.springframework.beans.factory.annotation.Autowired
   public LangChain4jModelAdapter(
       ProviderCredentialRepository deploymentsParam,
-      ProviderInvocationGateway gatewayParam) {
+      ProviderInvocationGateway gatewayParam,
+      @Value("${llm.evaluation.max-output-tokens:2048}") int evaluatorTokensParam,
+      @Value("${llm.generator.max-output-tokens:2048}") int generatorTokensParam,
+      @Value("${llm.authoring.max-output-tokens:8192}") int authoringTokensParam,
+      @Value("${llm.agent.max-output-tokens:1024}") int agentTokensParam) {
+    if (evaluatorTokensParam < MIN_OUTPUT_TOKENS) {
+      throw new IllegalArgumentException("llm.evaluation.max-output-tokens debe ser positivo");
+    }
+    if (generatorTokensParam < MIN_OUTPUT_TOKENS) {
+      throw new IllegalArgumentException("llm.generator.max-output-tokens debe ser positivo");
+    }
+    if (authoringTokensParam < MIN_OUTPUT_TOKENS) {
+      throw new IllegalArgumentException("llm.authoring.max-output-tokens must be positive");
+    }
+    if (agentTokensParam < MIN_OUTPUT_TOKENS) {
+      throw new IllegalArgumentException("llm.agent.max-output-tokens debe ser positivo");
+    }
     this.deployments = deploymentsParam;
     this.gateway = gatewayParam;
+    this.evaluatorMaxOutputTokens = evaluatorTokensParam;
+    this.generatorMaxOutputTokens = generatorTokensParam;
+    this.authoringMaxOutputTokens = authoringTokensParam;
+    this.agentMaxOutputTokens = agentTokensParam;
+  }
+
+  /** Constructor de compatibilidad para tests.
+   * @param deploymentsParam deployed models and credentials.
+   * @param gatewayParam provider invocation gateway.
+   * @param evaluatorTokensParam EVALUATOR output-token cap.
+   * @param generatorTokensParam GENERATOR output-token cap.
+   * @param authoringTokensParam AUTHORING output-token cap. */
+  public LangChain4jModelAdapter(
+      ProviderCredentialRepository deploymentsParam,
+      ProviderInvocationGateway gatewayParam,
+      int evaluatorTokensParam,
+      int generatorTokensParam,
+      int authoringTokensParam) {
+    this(deploymentsParam, gatewayParam, evaluatorTokensParam, generatorTokensParam,
+        authoringTokensParam, DEFAULT_AGENT_MAX_OUTPUT_TOKENS);
   }
 
   /** Invoca el deployment que ya resolvió la capa de aplicación.
    * @param invocation solicitud neutral con el deployment resuelto.
    * @return el resultado de la invocación.
-   * @throws IllegalStateException si faltan el deployment o su credencial */
+   * @throws ModelUnavailableException si faltan el deployment o su credencial */
   @Override
   public ModelInvocationResult invoke(ResolvedModelInvocation invocation) {
     var request = invocation.request();
     var deployment =
-        (request.function() == ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction.TUTOR
+        (request.function() == ModelFunction.TUTOR
             ? deployments.runtimeDeployment(invocation.deployment().id())
             : deployments.forId(invocation.deployment().id()))
             .orElseThrow(
-                () -> new IllegalStateException("El deployment resuelto no está disponible"));
+                () -> new ModelUnavailableException("El deployment resuelto no está disponible"));
     var credential =
         deployments
             .get(deployment.credentialId())
             .filter(value -> "ACTIVE".equals(value.state()))
             .orElseThrow(
-                () -> new IllegalStateException("La credencial del deployment no está activa"));
+                () -> new ModelUnavailableException("La credencial del deployment no está activa"));
     Supplier<Duration> remaining = invocation.operation() == null
         ? null : invocation.operation()::remaining;
     Duration timeout = remaining == null ? request.timeout() : remaining.get();
@@ -58,13 +124,57 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
       throw new InvocationDeadlineExceededException();
     }
     String prompt = request.systemPrompt() + "\n\n" + request.userPrompt();
+    // El evaluador y el corrector de prácticos esperan un objeto JSON; el resto
+    // responde en prosa.
+    boolean structuredJson = request.function() == ModelFunction.EVALUATOR
+        || request.function() == ModelFunction.PRACTICAL_GRADER;
     var settings = new InferenceSettings(
-        "runtime-v2", null, null, null, null, false, DEFAULT_MAX_OUTPUT_TOKENS);
-    var reply = remaining == null
-        ? gateway.invoke(credential, deployment.modelId(), prompt, settings, timeout)
-        : gateway.invoke(credential, new ProviderInvocation(deployment.modelId(), prompt,
-            settings, timeout, remaining, request.providerRetriesAllowed()));
-    return new ModelInvocationResult(reply.text(), deployment.providerKey(), deployment.modelId());
+        "runtime-v2", null, null, null, null, structuredJson,
+        outputTokens(request.function(), invocation.maxOutputTokens(), invocation.outputCapOverride()));
+    ProviderInvocation providerInvocation = new ProviderInvocation(deployment.modelId(), prompt, settings, timeout,
+        remaining, request.providerRetriesAllowed());
+    if (request.decision() != null && DecisionModels.isDecision(deployment.modelId())) {
+      var question = request.decision();
+      providerInvocation = providerInvocation.withDecision(new DecisionRequest(
+          question.state(), question.key(), question.instructions(), question.criteria()));
+    }
+    var reply = invocation.responseSchema() == null
+        ? gateway.invoke(deployment.id(), credential, providerInvocation)
+        : gateway.invoke(deployment.id(), credential, providerInvocation,
+            new ResponseFormat("response", invocation.responseSchema()));
+    return new ModelInvocationResult(reply.text(), deployment.providerKey(), deployment.modelId(),
+        reply.reportedUsage().inputTokens(), reply.reportedUsage().outputTokens())
+        .withCompletion(new ModelInvocationResult.Completion(
+            finish(reply.finishReason()), reply.reportedUsage().reasoningTokens()));
+  }
+
+  /** @param reason motivo normalizado por el proveedor
+   * @return el motivo de dominio, o {@code null} si no se conoce */
+  private static ModelRun.FinishReason finish(ProviderReply.FinishReason reason) {
+    return switch (reason) {
+      case STOP -> ModelRun.FinishReason.STOP;
+      case LENGTH -> ModelRun.FinishReason.LENGTH;
+      case BLOCKED -> ModelRun.FinishReason.CONTENT_FILTER;
+      case UNKNOWN -> null;
+    };
+  }
+
+  /** @param function función
+   * @param requested tope pedido, o {@code null}
+   * @param override tope explícito, o {@code null}
+   * @return el override o el menor entre pedido y función */
+  private int outputTokens(ModelFunction function, Integer requested, Integer override) {
+    if (override != null) {
+      return override;
+    }
+    int cap = switch (function) {
+      case EVALUATOR, PRACTICAL_GRADER -> evaluatorMaxOutputTokens;
+      case GENERATOR -> generatorMaxOutputTokens;
+      case AUTHORING -> authoringMaxOutputTokens;
+      case AGENT -> agentMaxOutputTokens;
+      default -> DEFAULT_MAX_OUTPUT_TOKENS;
+    };
+    return requested == null ? cap : Math.min(requested, cap);
   }
 
   /** @return "deployment-selected": el proveedor real se resuelve por función */

@@ -1,13 +1,20 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.agent;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagActiveDocumentQueryPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.StudentBudgetRejected;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,7 +39,7 @@ public class RagQueryService {
   private static final long DEFAULT_TIMEOUT_MS = 8000L;
 
   /** Repositorio de documentos RAG, para filtrar los activos de la cohorte. */
-  private final RagDocumentRepository documents;
+  private final RagActiveDocumentQueryPort documents;
   /** Genera el embedding de la consulta del alumno. */
   private final EmbeddingInvocationService embeddings;
   /** Almacén vectorial donde se busca la similitud entre consulta. */
@@ -42,24 +49,43 @@ public class RagQueryService {
   /** Score mínimo de similitud para considerar un fragmento como respaldo
    * suficiente. */
   private final double minScoreThreshold;
+  /** Guarda de modo de IA por cohorte. */
+  private final CourseAiGuard guard;
+
+  /** @param documentsParam repositorio de documentos RAG
+   * @param embeddingsParam generación de embeddings de la consulta
+   * @param vectorStoreParam almacén vectorial de búsqueda por similitud
+   * @param timeoutMs timeout de generación del embedding, en milisegundos
+   * @param minScoreThresholdParam score mínimo de similitud para considerar
+   * @param guardParam guarda de modo de IA por cohorte */
+  @Autowired
+  public RagQueryService(
+      RagActiveDocumentQueryPort documentsParam,
+      EmbeddingInvocationService embeddingsParam,
+      VectorStorePort vectorStoreParam,
+      @Value("${llm.rag.embedding-timeout-ms:8000}") long timeoutMs,
+      @Value("${llm.rag.min-score-threshold:0.30}") double minScoreThresholdParam,
+      CourseAiGuard guardParam) {
+    this.documents = documentsParam;
+    this.embeddings = embeddingsParam;
+    this.vectorStore = vectorStoreParam;
+    this.timeout = Duration.ofMillis(timeoutMs);
+    this.minScoreThreshold = minScoreThresholdParam;
+    this.guard = guardParam;
+  }
 
   /** @param documentsParam repositorio de documentos RAG
    * @param embeddingsParam generación de embeddings de la consulta
    * @param vectorStoreParam almacén vectorial de búsqueda por similitud
    * @param timeoutMs timeout de generación del embedding, en milisegundos
    * @param minScoreThresholdParam score mínimo de similitud para considerar */
-  @Autowired
   public RagQueryService(
-      RagDocumentRepository documentsParam,
+      RagActiveDocumentQueryPort documentsParam,
       EmbeddingInvocationService embeddingsParam,
       VectorStorePort vectorStoreParam,
-      @Value("${llm.rag.embedding-timeout-ms:8000}") long timeoutMs,
-      @Value("${llm.rag.min-score-threshold:0.30}") double minScoreThresholdParam) {
-    this.documents = documentsParam;
-    this.embeddings = embeddingsParam;
-    this.vectorStore = vectorStoreParam;
-    this.timeout = Duration.ofMillis(timeoutMs);
-    this.minScoreThreshold = minScoreThresholdParam;
+      long timeoutMs,
+      double minScoreThresholdParam) {
+    this(documentsParam, embeddingsParam, vectorStoreParam, timeoutMs, minScoreThresholdParam, null);
   }
 
   /** Constructor de conveniencia con timeout y umbral de score por defecto.
@@ -67,10 +93,10 @@ public class RagQueryService {
    * @param embeddingsParam generación de embeddings de la consulta
    * @param vectorStoreParam almacén vectorial de búsqueda por similitud */
   public RagQueryService(
-      RagDocumentRepository documentsParam,
+      RagActiveDocumentQueryPort documentsParam,
       EmbeddingInvocationService embeddingsParam,
       VectorStorePort vectorStoreParam) {
-    this(documentsParam, embeddingsParam, vectorStoreParam, DEFAULT_TIMEOUT_MS, DEFAULT_MIN_SCORE);
+    this(documentsParam, embeddingsParam, vectorStoreParam, DEFAULT_TIMEOUT_MS, DEFAULT_MIN_SCORE, null);
   }
 
   /** Recupera fragmentos activos de la cohorte indicada; retorna vacío si no
@@ -107,8 +133,50 @@ public class RagQueryService {
    * @return por similitud; vacía si no hay material o falló el embedding */
   public List<DocumentChunk> retrieveCohortContext(
       UUID cohortId, String queryText, int topK, boolean excludeInstructionSuspect) {
+    return retrieve(cohortId, queryText, topK, excludeInstructionSuspect, null, null);
+  }
+
+  /** @param cohortId id de la cohorte a la que se restringe la búsqueda
+   * @param queryText texto de la consulta, a vectorizar
+   * @param topK cantidad máxima a recuperar (debe ser positiva)
+   * @param excludeInstructionSuspect si se excluyen los fragmentos marcados
+   * @param allowedDocuments documentos permitidos, o {@code null} para todos
+   * @return como la de cuatro parámetros, solo de los documentos permitidos */
+  public List<DocumentChunk> retrieveCohortContext(
+      UUID cohortId, String queryText, int topK, boolean excludeInstructionSuspect,
+      Set<UUID> allowedDocuments) {
+    return retrieve(cohortId, queryText, topK, excludeInstructionSuspect, allowedDocuments, null);
+  }
+
+  /** @param cohortId id de la cohorte a la que se restringe la búsqueda
+   * @param queryText texto de la consulta, a vectorizar
+   * @param topK cantidad máxima a recuperar
+   * @param excludeInstructionSuspect si se excluyen sospechosos
+   * @param maxUnitOrder tope de orden de unidad, o {@code null} para no acotar
+   * @return fragmentos similares acotados por unidad */
+  public List<DocumentChunk> retrieveCohortContextUpToUnit(
+      UUID cohortId,
+      String queryText,
+      int topK,
+      boolean excludeInstructionSuspect,
+      Integer maxUnitOrder) {
+    return retrieve(cohortId, queryText, topK, excludeInstructionSuspect, null, maxUnitOrder);
+  }
+
+  private List<DocumentChunk> retrieve(
+      UUID cohortId,
+      String queryText,
+      int topK,
+      boolean excludeInstructionSuspect,
+      Set<UUID> allowedDocuments,
+      Integer maxUnitOrder) {
     // Mismo aislamiento por cohorte y documentos activos que queryCohortContext.
     if (cohortId == null || queryText == null || queryText.isBlank() || topK <= 0) {
+      return List.of();
+    }
+
+    if (guard != null && !guard.allows(cohortId)) {
+      LOG.debug("Cohorte '{}' sin IA habilitada: retornando contexto vacío", cohortId);
       return List.of();
     }
 
@@ -119,13 +187,27 @@ public class RagQueryService {
       return List.of();
     }
 
-    List<UUID> authorizedDocIds = activeDocs.stream().map(RagDocument::id).toList();
+    List<UUID> authorizedDocIds = activeDocs.stream()
+        .map(RagDocument::id)
+        .filter(id -> allowedDocuments == null || allowedDocuments.contains(id))
+        .toList();
+    if (authorizedDocIds.isEmpty()) {
+      LOG.debug("Ningún documento permitido para la consulta de la cohorte '{}'", cohortId);
+      return List.of();
+    }
 
     // 2. Vectorizar la consulta
     float[] queryVector;
     try {
-      EmbeddingResult embeddingResult = embeddings.embed(queryText, timeout);
+      // ADR-027: la consulta se vectoriza con el modelo de embeddings del curso.
+      var current = AiCallScope.current();
+      var attribution = cohortId.equals(current.courseCohortId()) ? current
+          : new AiCallAttribution(AiCallDomain.AGENT, cohortId, null);
+      EmbeddingResult embeddingResult = AiCallScope.with(attribution, () -> embeddings.embed(queryText, timeout));
       queryVector = embeddingResult.vector();
+    } catch (StudentBudgetRejected | EconomicFailure financial) {
+      LOG.debug("Admisión económica rechazada en retrieval de cohorte '{}': sin fallback", cohortId);
+      throw financial;
     } catch (Exception e) {
       LOG.warn(
           "Falla al generar embedding para consulta de cohorte '{}': {}", cohortId, e.getMessage());
@@ -134,9 +216,24 @@ public class RagQueryService {
 
     // 3. Búsqueda vectorial multi-documento en el espacio de la cohorte
     List<DocumentChunk> chunks =
-        excludeInstructionSuspect
-            ? vectorStore.searchTopKExcludingSuspects(cohortId, authorizedDocIds, queryVector, topK)
-            : vectorStore.searchTopK(cohortId, authorizedDocIds, queryVector, topK);
+        search(cohortId, authorizedDocIds, queryVector, topK, excludeInstructionSuspect, maxUnitOrder);
     return chunks == null ? List.of() : chunks;
+  }
+
+  // Búsqueda vectorial, acotada por orden de unidad si se pidió (HU 11990).
+  private List<DocumentChunk> search(
+      UUID cohortId,
+      List<UUID> documentIds,
+      float[] queryVector,
+      int topK,
+      boolean excludeInstructionSuspect,
+      Integer maxUnitOrder) {
+    if (maxUnitOrder != null) {
+      return vectorStore.searchTopKUpToUnit(
+          cohortId, documentIds, queryVector, topK, excludeInstructionSuspect, maxUnitOrder);
+    }
+    return excludeInstructionSuspect
+        ? vectorStore.searchTopKExcludingSuspects(cohortId, documentIds, queryVector, topK)
+        : vectorStore.searchTopK(cohortId, documentIds, queryVector, topK);
   }
 }

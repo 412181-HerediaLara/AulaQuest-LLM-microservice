@@ -1,9 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagDocumentRetirementPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagMaterialRetirementQueuePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseRetirement;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
+import java.util.List;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -20,9 +22,9 @@ public class RagMaterialRetirementService {
   private static final Logger LOG = LoggerFactory.getLogger(RagMaterialRetirementService.class);
 
   /** Versiones del material a retirar. */
-  private final RagDocumentRepository documents;
+  private final RagDocumentRetirementPort documents;
   /** Cola de ingesta, para descartar lo pendiente. */
-  private final RagIngestionJobRepository jobs;
+  private final RagMaterialRetirementQueuePort jobs;
   /** Retiro auditado de cada versión. */
   private final RagVersionActivationService versions;
 
@@ -30,12 +32,26 @@ public class RagMaterialRetirementService {
    * @param jobsParam cola de ingesta
    * @param versionsParam retiro auditado de versiones */
   public RagMaterialRetirementService(
-      RagDocumentRepository documentsParam,
-      RagIngestionJobRepository jobsParam,
+      RagDocumentRetirementPort documentsParam,
+      RagMaterialRetirementQueuePort jobsParam,
       RagVersionActivationService versionsParam) {
     this.documents = documentsParam;
     this.jobs = jobsParam;
     this.versions = versionsParam;
+  }
+
+  /**
+   * @param cohort cohorte propietaria
+   * @param material material retirado
+   * @param version versión declarada por Cursos
+   * @param actor identidad y correlación
+   * @param reason motivo auditado
+   * @return versiones retiradas */
+  @Transactional
+  public int retireMaterial(UUID cohort, String material, int version,
+      RagVersionAuditPort.Actor actor, String reason) {
+    jobs.recordRetirement(cohort, material, version);
+    return retireMaterial(cohort, material, actor, reason);
   }
 
   /** Descarta los trabajos abiertos (volverían a indexarlo) y retira todo.
@@ -48,10 +64,15 @@ public class RagMaterialRetirementService {
   public int retireMaterial(
       UUID courseCohortId, String contentId, RagVersionAuditPort.Actor actor, String reason) {
     int cancelled = jobs.cancelOpenFor(courseCohortId, contentId);
-    int retired =
-        versions.retireAll(
-            documents.findNotRetiredByContent(courseCohortId, contentId), courseCohortId, actor,
-            reason);
+    // Dedup de contenido (Fase 2/C3): se toma el candado del contenido (mismo key
+    // que el indexador) antes de decidir el retiro, para no correr contra una
+    // dedup/activación concurrente. Los documentos compartidos por otro material
+    // activo no se retiran.
+    documents.contentHashesForContent(courseCohortId, contentId)
+        .forEach(hash -> documents.lockContentHash(courseCohortId, hash));
+    List<RagDocument> own = documents.findRetireableByContent(courseCohortId, contentId);
+    documents.removeLinksForContent(courseCohortId, contentId);
+    int retired = versions.retireAll(own, courseCohortId, actor, reason);
     LOG.info(
         "Material retirado [contentId={}, versiones={}, jobsDescartados={}]",
         contentId,
@@ -76,6 +97,7 @@ public class RagMaterialRetirementService {
     int retired =
         versions.retireAll(
             documents.findNotRetiredByCourse(courseCohortId), courseCohortId, actor, reason);
+    documents.removeLinksForCourse(courseCohortId);
     LOG.info(
         "Material del curso retirado [cohorte={}, versiones={}, jobsDescartados={}]",
         courseCohortId,

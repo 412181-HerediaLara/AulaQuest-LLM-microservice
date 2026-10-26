@@ -10,4 +10,4 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
-      - ./labs/ai-gateway-failover-demo/nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./labs/angular/ai-gateway-failover-demo/nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro

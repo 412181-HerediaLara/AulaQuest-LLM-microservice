@@ -34,7 +34,17 @@ configurado (B4).
 | `llm.rag.max-processing-ms` | `300000` | Presupuesto de OCR por documento. |
 | `llm.rag.ocr.enabled` | `false` | Interruptor del OCR. |
 | `llm.rag.ocr.language` | `spa+eng` | Idiomas de Tesseract. |
+| `llm.rag.ocr.data-path` | `TESSDATA_PREFIX` | Directorio tessdata con los `<lang>.traineddata`. Si falta, el OCR no invoca el nativo. |
+| `llm.rag.ocr.fail-fast` | `true` | Si el OCR está habilitado y el data-path no es válido, aborta el arranque. |
 | `llm.rag.ocr.max-pixels` | `25000000` | Acota el render de la página (baja el DPI si hace falta). |
+
+**tessdata y fallo nativo (HU OCR).** Tesseract no falla con una excepción Java si no encuentra los
+idiomas: hace `SIGSEGV` en `recog_all_words` y **mata la JVM** (no es atrapable). Por eso el
+adaptador comprueba, antes de invocar el nativo, que el data-path exista y que cada idioma
+configurado tenga su `<lang>.traineddata`: sin eso devuelve "sin texto" (y las imágenes se rechazan
+con `UNSUPPORTED_MEDIA_TYPE`), y el arranque aborta con `fail-fast=true`. La imagen define
+`TESSDATA_PREFIX=/usr/share/tesseract-ocr/5/tessdata`. Ver el
+[runbook de OCR](runbook-ocr.md).
 
 El presupuesto de OCR se chequea **entre** páginas y **dentro** de la página (B2): la página se
 acota con el tiempo restante; al agotarse, las escaneadas restantes quedan sin texto y se registra

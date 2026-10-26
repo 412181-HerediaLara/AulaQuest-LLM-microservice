@@ -6,7 +6,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.generator.InMemoryGeneratorMaterialAdapter;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.QuestionModelPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.Difficulty;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DocumentRange;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftRequest;
@@ -20,10 +23,13 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.MaterialDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.MaterialScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.PlanRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.PlanSlot;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionAnswer;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionAssignment;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionModelFailureException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionType;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.SourceFragment;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -92,8 +98,8 @@ class QuestionGenerationServiceTest {
                 Map.of(
                     QuestionType.MULTIPLE_CHOICE, mc,
                     QuestionType.TRUE_FALSE, tf,
-                    QuestionType.SINGLE_WORD, word,
-                    QuestionType.ESSAY, essay),
+                    QuestionType.SHORT_ANSWER, word,
+                    QuestionType.OPEN_ANSWER, essay),
                 Map.of(Difficulty.MEDIUM, 100)));
   }
 
@@ -110,10 +116,10 @@ class QuestionGenerationServiceTest {
     if (userPrompt.contains("Tipo: TRUE_FALSE")) {
       return "{\"type\":\"TRUE_FALSE\",\"statement\":\"" + STATEMENT + "\",\"correctAnswer\":true}";
     }
-    if (userPrompt.contains("Tipo: SINGLE_WORD")) {
-      return "{\"type\":\"SINGLE_WORD\",\"statement\":\"" + STATEMENT + "\",\"correctAnswer\":\"hash\"}";
+    if (userPrompt.contains("Tipo: SHORT_ANSWER")) {
+      return "{\"type\":\"SHORT_ANSWER\",\"statement\":\"" + STATEMENT + "\",\"correctAnswer\":\"hash\"}";
     }
-    return "{\"type\":\"ESSAY\",\"statement\":\"" + STATEMENT
+    return "{\"type\":\"OPEN_ANSWER\",\"statement\":\"" + STATEMENT
         + "\",\"expectedAnswer\":\"Debe explicar que mapea claves a posiciones.\"}";
   }
 
@@ -146,8 +152,8 @@ class QuestionGenerationServiceTest {
     assertThat(byType)
         .containsEntry(QuestionType.MULTIPLE_CHOICE, 6L)
         .containsEntry(QuestionType.TRUE_FALSE, 3L)
-        .containsEntry(QuestionType.SINGLE_WORD, 3L)
-        .containsEntry(QuestionType.ESSAY, 3L);
+        .containsEntry(QuestionType.SHORT_ANSWER, 3L)
+        .containsEntry(QuestionType.OPEN_ANSWER, 3L);
     var sources = draft.generated().stream().map(question -> question.source()).toList();
     assertThat(sources).allSatisfy(source -> assertThat(source.text()).isNotBlank());
     assertThat(sources.stream().map(SourceFragment::id).distinct()).hasSize(15);
@@ -281,7 +287,7 @@ class QuestionGenerationServiceTest {
         new ScriptedModel(
             prompt ->
                 calls[0]++ == 0
-                    ? "{\"type\":\"SINGLE_WORD\",\"statement\":\"" + STATEMENT
+                    ? "{\"type\":\"SHORT_ANSWER\",\"statement\":\"" + STATEMENT
                         + "\",\"correctAnswer\":\"arbol\"}"
                     : validFor(prompt));
 
@@ -349,7 +355,7 @@ class QuestionGenerationServiceTest {
     var obedient =
         new ScriptedModel(
             prompt ->
-                "{\"type\":\"ESSAY\",\"statement\":\"" + STATEMENT
+                "{\"type\":\"OPEN_ANSWER\",\"statement\":\"" + STATEMENT
                     + "\",\"expectedAnswer\":\"Una respuesta guía suficientemente larga.\"}");
 
     var draft = service(obedient).generate(request(plan(2, 100, 0, 0, 0), "Hacé solo ensayos.", docA));
@@ -400,6 +406,25 @@ class QuestionGenerationServiceTest {
   }
 
   @Test
+  void theModelPointsOfAClozeAreIgnoredAndEveryBlankIsWorthOne() {
+    var assignment =
+        new QuestionAssignment(
+            new PlanSlot(QuestionType.CLOZE, Difficulty.MEDIUM), fragment(docA.id(), "a.pdf", 1, 0));
+    var request = new DraftRequest(cohort, scope(docA), plan(1, 100, 0, 0, 0), SEED, null);
+    String choice = "\"type\":\"MULTIPLE_CHOICE\",\"options\":[\"a\",\"b\",\"c\",\"d\"],\"correctOptionIndex\":0";
+    String json = "{\"type\":\"CLOZE\",\"statement\":\"" + STATEMENT
+        + "\",\"text\":\"El hash usa ___ y también ___.\",\"blanks\":[{" + choice + ",\"points\":0.5},{"
+        + choice + ",\"points\":3}]}";
+
+    var result = service(new ScriptedModel(prompt -> json)).regenerate(assignment, request);
+
+    assertThat(result.failed()).isFalse();
+    assertThat(((QuestionAnswer.Cloze) result.question().answer()).blanks())
+        .extracting(QuestionAnswer.Blank::points)
+        .containsExactly(BigDecimal.ONE, BigDecimal.ONE);
+  }
+
+  @Test
   void regenerateThatNeverPassesTheSchemaReturnsTheFailureAfterTheCap() {
     var assignment =
         new QuestionAssignment(
@@ -425,5 +450,91 @@ class QuestionGenerationServiceTest {
     assertThatThrownBy(() -> service(down).generate(request(plan(3, 100, 0, 0, 0), null, docA)))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("presupuesto");
+  }
+
+  /** Modelo que falla con la excepción dada en las llamadas indicadas (1, 2, ...). */
+  private static QuestionModelPort failingOn(java.util.Set<Integer> calls, RuntimeException failure) {
+    int[] call = {0};
+    return (system, user) -> {
+      call[0]++;
+      if (calls.contains(call[0])) {
+        throw failure;
+      }
+      return new ModelInvocationResult(validFor(user), "fake", "fake-gen-v1", 100, 20);
+    };
+  }
+
+  @Test
+  void aProviderFailureOnOneQuestionMarksItFailedAndTheRestContinue() {
+    var failure = new QuestionModelFailureException("Fallo al invocar el modelo del generador", null);
+
+    var draft =
+        service(failingOn(java.util.Set.of(2), failure))
+            .generate(request(plan(4, 100, 0, 0, 0), null, docA));
+
+    assertThat(draft.questions()).hasSize(4);
+    assertThat(draft.questions().get(1).failed()).isTrue();
+    assertThat(draft.questions().get(1).failureReasons())
+        .containsExactly(QuestionGenerationService.PROVIDER_FAILURE_REASON);
+    assertThat(draft.questions().get(1).slot()).isNotNull();
+    assertThat(draft.questions().get(1).fragment()).isNotNull();
+    assertThat(draft.questions()).filteredOn(q -> !q.failed()).hasSize(3);
+  }
+
+  @Test
+  void aTimeoutAnOpenBreakerOrAnEmptyAnswerAlsoFailOnlyThatQuestion() {
+    for (RuntimeException failure :
+        List.of(
+            new ModelTimeoutException("timeout"),
+            new ProviderUnavailableException("breaker abierto"),
+            new InvalidModelResponseException("vacía"))) {
+      var draft =
+          service(failingOn(java.util.Set.of(1), failure))
+              .generate(request(plan(2, 100, 0, 0, 0), null, docA));
+
+      assertThat(draft.questions().get(0).failureReasons())
+          .containsExactly(QuestionGenerationService.PROVIDER_FAILURE_REASON);
+      assertThat(draft.questions().get(1).failed()).isFalse();
+    }
+  }
+
+  @Test
+  void whenTheProviderFailsEveryQuestionTheRequestIsCutSoTheJobRetries() {
+    var failure = new QuestionModelFailureException("Fallo al invocar el modelo del generador", null);
+
+    assertThatThrownBy(
+            () ->
+                service(failingOn(java.util.Set.of(1, 2, 3), failure))
+                    .generate(request(plan(3, 100, 0, 0, 0), null, docA)))
+        .isSameAs(failure);
+  }
+
+  @Test
+  void aFailingTeacherKeyExplainsItOnTheQuestionAndCutsTheRequestIfAllFail() {
+    var failure = new ar.edu.utn.frc.tup.piv.llm.domain.generator.PersonalKeyFailureException(null);
+
+    var draft =
+        service(failingOn(java.util.Set.of(1), failure))
+            .generate(request(plan(2, 100, 0, 0, 0), null, docA));
+
+    assertThat(draft.questions().get(0).failureReasons())
+        .containsExactly(ar.edu.utn.frc.tup.piv.llm.domain.generator.PersonalKeyFailureException.DETAIL);
+    assertThat(draft.questions().get(1).failed()).isFalse();
+    assertThatThrownBy(
+            () ->
+                service(failingOn(java.util.Set.of(1, 2), failure))
+                    .generate(request(plan(2, 100, 0, 0, 0), null, docA)))
+        .isSameAs(failure);
+  }
+
+  @Test
+  void theUsageOfTheAnsweredQuestionsIsKeptWhenAnotherOneFails() {
+    var failure = new QuestionModelFailureException("Fallo al invocar el modelo del generador", null);
+
+    var draft =
+        service(failingOn(java.util.Set.of(1), failure))
+            .generate(request(plan(3, 100, 0, 0, 0), null, docA));
+
+    assertThat(draft.usage().inputTokens()).isEqualTo(200);
   }
 }

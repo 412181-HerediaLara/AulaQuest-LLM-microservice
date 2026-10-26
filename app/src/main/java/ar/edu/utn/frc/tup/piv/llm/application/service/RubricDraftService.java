@@ -1,11 +1,14 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RubricVersionManagementPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,11 +19,15 @@ import org.springframework.transaction.annotation.Transactional;
 public class RubricDraftService {
   /** Cantidad exacta de dimensiones que debe tener toda rúbrica. */
   private static final int REQUIRED_DIMENSION_COUNT = 5;
+  /** Tipo de recurso que se informa en los conflictos de estado. */
+  private static final String RESOURCE_TYPE = "rubric";
+  /** Campo del cuerpo que se señala cuando falta el nombre. */
+  private static final String NAME_FIELD = "name";
   /** Repositorio de versiones de rúbrica. */
-  private final RubricVersionRepository rubrics;
+  private final RubricVersionManagementPort rubrics;
 
   /** @param rubricsParam repositorio de versiones de rúbrica */
-  public RubricDraftService(RubricVersionRepository rubricsParam) {
+  public RubricDraftService(RubricVersionManagementPort rubricsParam) {
     this.rubrics = rubricsParam;
   }
 
@@ -42,7 +49,7 @@ public class RubricDraftService {
         .orElseThrow(() -> new ResourceNotFoundException("La rúbrica no existe en el curso"));
   }
 
-  /** Crea un borrador de rúbrica desde una plantilla institucional publicada.
+  /** Crea un borrador desde una plantilla institucional publicada.
    * @param courseId curso propietario
    * @param templateVersionId versión de plantilla publicada
    * @param name nombre del borrador
@@ -52,21 +59,27 @@ public class RubricDraftService {
   public RubricVersion createFromTemplate(
       UUID courseId, UUID templateVersionId, String name, CallerIdentity actor) {
     if (name == null || name.isBlank()) {
-      throw new IllegalArgumentException("El nombre de la rúbrica es obligatorio");
+      throw CatalogCodes.unprocessable(
+          "El nombre de la rúbrica es obligatorio",
+          NAME_FIELD,
+          CatalogCodes.VALIDATION_REQUIRED,
+          Map.of());
     }
     return rubrics
         .createDraftFromPublishedTemplate(
             courseId, templateVersionId, name.trim(), actor.delegatedUserId())
         .orElseThrow(
-            () -> new IllegalArgumentException("La plantilla institucional publicada no existe"));
+            () ->
+                new CodedException(
+                    CatalogCodes.LLM_RUBRIC_TEMPLATE_NOT_FOUND,
+                    "La plantilla institucional publicada no existe"));
   }
 
   /** @param courseId id del curso/cohorte
    * @param publishedVersionId versión publicada a partir de la cual crear
    * @param actor docente que crea la nueva versión
    * @return el nuevo borrador de rúbrica
-   * @throws IllegalStateException si {@code publishedVersionId} no está
-   *     publicada */
+   * @throws CodedException si {@code publishedVersionId} no está publicada */
   @Transactional
   public RubricVersion createNextVersion(
       UUID courseId, UUID publishedVersionId, CallerIdentity actor) {
@@ -74,8 +87,10 @@ public class RubricDraftService {
         .createNextDraft(courseId, publishedVersionId, actor.delegatedUserId())
         .orElseThrow(
             () ->
-                new IllegalStateException(
-                    "Solo una versión publicada del curso puede originar una nueva versión"));
+                CatalogCodes.resourceConflict(
+                    CatalogCodes.LLM_VERSION_SOURCE_NOT_PUBLISHED,
+                    "Solo una versión publicada del curso puede originar una nueva versión",
+                    RESOURCE_TYPE));
   }
 
   /** @param courseId curso propietario
@@ -102,15 +117,19 @@ public class RubricDraftService {
   }
 
   private void validate(RubricInput input) {
-    if (input == null
-        || input.name() == null
-        || input.name().isBlank()
-        || input.dimensions() == null
+    String detail = "El borrador debe incluir nombre y exactamente las cinco dimensiones";
+    if (input == null || input.name() == null || input.name().isBlank()) {
+      throw CatalogCodes.unprocessable(
+          detail, NAME_FIELD, CatalogCodes.VALIDATION_REQUIRED, Map.of());
+    }
+    if (input.dimensions() == null
         || input.dimensions().size() != REQUIRED_DIMENSION_COUNT
         || input.dimensions().stream().map(DimensionInput::key).distinct().count()
             != REQUIRED_DIMENSION_COUNT) {
-      throw new IllegalArgumentException(
-          "El borrador debe incluir nombre y exactamente las cinco dimensiones");
+      throw new CodedException(
+          CatalogCodes.LLM_RUBRIC_DIMENSIONS_INVALID,
+          detail,
+          Map.of("expected", REQUIRED_DIMENSION_COUNT));
     }
   }
 

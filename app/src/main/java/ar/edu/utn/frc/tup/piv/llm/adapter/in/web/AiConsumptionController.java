@@ -86,7 +86,7 @@ public class AiConsumptionController {
       @RequestParam(name = PARAM_FROM, required = false) String from,
       @RequestParam(name = PARAM_TO, required = false) String to,
       @RequestParam(name = PARAM_INCLUDE_NON_AI, required = false) String includeNonAi) {
-    authorization.requireAdmin();
+    authorization.requireConsumptionAdmin();
     var filter = ConsumptionFilter.parse(from, to, includeNonAi, clock);
     var today = LocalDate.now(clock.withZone(ZoneOffset.UTC));
     return SummaryResponse.of(
@@ -106,18 +106,24 @@ public class AiConsumptionController {
       @RequestParam(name = PARAM_INCLUDE_NON_AI, required = false) String includeNonAi,
       @RequestParam(name = "page", required = false) String page,
       @RequestParam(name = "size", required = false) String size) {
-    CallerIdentity actor = authorization.requireAdmin();
+    CallerIdentity actor = authorization.requireConsumptionAdmin();
     var query = UserQuery.parse(role, courseCohortId, includeNonAi, page, size);
     return UsersResponse.of(query, userConsumption.users(query, actor));
   }
 
-  /** @param includeNonAi si cuenta el consumo de cursos sin IA; por defecto false
-   * @return el saldo de cada proveedor con uso, sin depender de un rango */
+  /** @param from primer dia del gasto, ISO-8601; por defecto el inicio del mes
+   * @param to ultimo dia del gasto, ISO-8601; por defecto hoy
+   * @param includeNonAi si cuenta el consumo de cursos sin IA; por defecto false
+   * @return el saldo de cada proveedor con uso y el gasto de sus keys en el
+   *     periodo; el saldo no depende del periodo */
   @GetMapping("/providers")
   public ProvidersResponse providers(
+      @RequestParam(name = PARAM_FROM, required = false) String from,
+      @RequestParam(name = PARAM_TO, required = false) String to,
       @RequestParam(name = PARAM_INCLUDE_NON_AI, required = false) String includeNonAi) {
-    authorization.requireAdmin();
-    return ProvidersResponse.of(funds.providers(ConsumptionFilter.parseIncludeNonAi(includeNonAi)));
+    authorization.requireConsumptionAdmin();
+    var filter = ConsumptionFilter.parse(from, to, includeNonAi, clock);
+    return ProvidersResponse.of(filter, funds.providersInPeriod(filter));
   }
 
   /** Declara el total aportado vigente de un proveedor. Repetir el pedido con
@@ -131,7 +137,7 @@ public class AiConsumptionController {
       @PathVariable("provider_key") String providerKey,
       @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
       @RequestBody ProviderFundsRequest body) {
-    CallerIdentity actor = authorization.requireAdmin();
+    CallerIdentity actor = authorization.requireConsumptionAdmin();
     var command =
         new DeclareFunds(providerKey, body.amountUsd(), body.reason(), parseKey(idempotencyKey), actor);
     return ProviderItemResponse.from(funds.declareFunds(command));
@@ -155,7 +161,7 @@ public class AiConsumptionController {
       @RequestParam(name = PARAM_FROM, required = false) String from,
       @RequestParam(name = PARAM_TO, required = false) String to,
       @RequestParam(name = PARAM_INCLUDE_NON_AI, required = false) String includeNonAi) {
-    authorization.requireAdmin();
+    authorization.requireConsumptionAdmin();
     var filter = ConsumptionFilter.parse(from, to, includeNonAi, clock);
     return DomainsResponse.of(filter, service.domains(filter));
   }
@@ -173,7 +179,7 @@ public class AiConsumptionController {
       @RequestParam(name = PARAM_FROM, required = false) String from,
       @RequestParam(name = PARAM_TO, required = false) String to,
       @RequestParam(name = PARAM_INCLUDE_NON_AI, required = false) String includeNonAi) {
-    authorization.requireAdmin();
+    authorization.requireConsumptionAdmin();
     var filter = ConsumptionFilter.parse(from, to, includeNonAi, clock);
     var query =
         new TimeseriesQuery(filter, Granularity.parse(granularity), service.optionalDomain(domain));
@@ -192,7 +198,7 @@ public class AiConsumptionController {
       @RequestParam(name = PARAM_FROM, required = false) String from,
       @RequestParam(name = PARAM_TO, required = false) String to,
       @RequestParam(name = PARAM_INCLUDE_NON_AI, required = false) String includeNonAi) {
-    authorization.requireAdmin();
+    authorization.requireConsumptionAdmin();
     var filter = ConsumptionFilter.parse(from, to, includeNonAi, clock);
     return DomainDetailResponse.of(filter, service.domain(filter, domain));
   }

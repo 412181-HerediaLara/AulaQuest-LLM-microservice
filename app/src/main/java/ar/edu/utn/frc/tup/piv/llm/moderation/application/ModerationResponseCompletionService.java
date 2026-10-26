@@ -42,6 +42,8 @@ public class ModerationResponseCompletionService {
       LoggerFactory.getLogger(ModerationResponseCompletionService.class);
   /** Milisegundos en un minuto. */
   private static final double MS_PER_MINUTE = 60_000.0;
+  /** Tope de causas que se recorren al buscar un 429. */
+  private static final int MAX_CAUSE_DEPTH = 10;
   /** Una corrida se detuvo por el límite de pedidos del proveedor. */
   static final String RATE_LIMITED = "RATE_LIMITED";
   /** Una corrida se detuvo porque el proveedor falló. */
@@ -112,9 +114,14 @@ public class ModerationResponseCompletionService {
           "Lo que falta cambió desde que lo viste: volvé a confirmar",
           Map.of("missing_calls", missing.size()));
     }
-    Runnable job = job(classifier, config, missing, acquire(provider));
+    CompletionJob job = job(classifier, config, missing, acquire(provider));
     stopped.remove(provider);
-    runner.submit(job);
+    try {
+      runner.execute(job);
+    } catch (java.util.concurrent.RejectedExecutionException rejected) {
+      job.held().close();
+      throw rejected;
+    }
     return status();
   }
 
@@ -124,18 +131,33 @@ public class ModerationResponseCompletionService {
             "Ya hay una corrida para ese proveedor", Map.of()));
   }
 
-  private Runnable job(
+  private CompletionJob job(
       ModerationClassifierPort classifier,
       ProviderConfig config,
       Map<String, ClassificationRequest> missing,
       ModerationCompletionLockPort.Held held) {
-    return () -> run(classifier, config, missing, held);
+    var captured = ModerationExecutionContext.capture(() -> {
+      run(classifier, config, missing, held);
+      return null;
+    });
+    return new CompletionJob(captured::get, held);
   }
 
   /** Detiene el segundo plano al apagar la aplicación. */
   @PreDestroy
   public void shutdown() {
-    runner.shutdownNow();
+    runner.shutdownNow().stream().filter(CompletionJob.class::isInstance)
+        .map(CompletionJob.class::cast).forEach(job -> job.held().close());
+  }
+
+  /** Queued work owns its lock even when it never starts.
+   * @param body completion body
+   * @param held held lock */
+  private record CompletionJob(Runnable body, ModerationCompletionLockPort.Held held) implements Runnable {
+    @Override
+    public void run() {
+      body.run();
+    }
   }
 
   private ResponsesStatus.ProviderStatus statusOf(ModerationClassifierPort classifier) {
@@ -207,13 +229,21 @@ public class ModerationResponseCompletionService {
   }
 
   /** El mensaje de un HTTP 429 empieza con el código; no se importa el cliente
-   * HTTP a esta capa. El mensaje puede traer texto del proveedor: solo se mira
-   * el prefijo y nunca se registra.
+   * HTTP a esta capa. Con el AI Gateway el 429 llega envuelto, así que se mira
+   * la cadena de causas. El mensaje puede traer texto del proveedor: solo se
+   * mira el prefijo y nunca se registra.
    * @param failure por qué falló la llamada
    * @return RATE_LIMITED si fue un 429, si no PROVIDER_DOWN */
-  private static String reasonOf(RuntimeException failure) {
-    String message = failure.getMessage();
-    return message != null && message.startsWith("429") ? RATE_LIMITED : PROVIDER_DOWN;
+  static String reasonOf(RuntimeException failure) {
+    Throwable current = failure;
+    for (int depth = 0; current != null && depth < MAX_CAUSE_DEPTH; depth++) {
+      String message = current.getMessage();
+      if (message != null && message.startsWith("429")) {
+        return RATE_LIMITED;
+      }
+      current = current.getCause();
+    }
+    return PROVIDER_DOWN;
   }
 
   private static PolicyRuleViolation violation(

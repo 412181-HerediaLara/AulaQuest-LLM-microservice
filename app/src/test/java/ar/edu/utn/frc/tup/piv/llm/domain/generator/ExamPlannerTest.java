@@ -16,8 +16,8 @@ class ExamPlannerTest {
       Map.of(
           QuestionType.MULTIPLE_CHOICE, 40,
           QuestionType.TRUE_FALSE, 20,
-          QuestionType.SINGLE_WORD, 20,
-          QuestionType.ESSAY, 20);
+          QuestionType.SHORT_ANSWER, 20,
+          QuestionType.OPEN_ANSWER, 20);
 
   @Test
   void fifteenQuestionsFortyTwentyTwentyTwentyGiveSixThreeThreeThree() {
@@ -27,8 +27,8 @@ class ExamPlannerTest {
     assertThat(plan.countByType())
         .containsEntry(QuestionType.MULTIPLE_CHOICE, 6)
         .containsEntry(QuestionType.TRUE_FALSE, 3)
-        .containsEntry(QuestionType.SINGLE_WORD, 3)
-        .containsEntry(QuestionType.ESSAY, 3);
+        .containsEntry(QuestionType.SHORT_ANSWER, 3)
+        .containsEntry(QuestionType.OPEN_ANSWER, 3);
     assertThat(plan.slots()).allMatch(slot -> slot.difficulty() == Difficulty.MEDIUM);
   }
 
@@ -68,11 +68,11 @@ class ExamPlannerTest {
     var typeMixes =
         List.of(
             FORTY_TWENTY,
-            Map.of(QuestionType.ESSAY, 100),
+            Map.of(QuestionType.OPEN_ANSWER, 100),
             Map.of(
                 QuestionType.MULTIPLE_CHOICE, 34,
                 QuestionType.TRUE_FALSE, 33,
-                QuestionType.SINGLE_WORD, 33));
+                QuestionType.SHORT_ANSWER, 33));
     var difficulties =
         Map.of(Difficulty.EASY, 30, Difficulty.MEDIUM, 50, Difficulty.HARD, 20);
 
@@ -98,7 +98,7 @@ class ExamPlannerTest {
 
   @Test
   void rejectsInvalidRequestsListingEveryViolation() {
-    var request = new PlanRequest(0, Map.of(QuestionType.ESSAY, 90), Map.of(Difficulty.EASY, 120));
+    var request = new PlanRequest(0, Map.of(QuestionType.OPEN_ANSWER, 90), Map.of(Difficulty.EASY, 120));
 
     assertThatThrownBy(() -> planner.plan(request))
         .isInstanceOfSatisfying(
@@ -134,7 +134,7 @@ class ExamPlannerTest {
     var negative =
         new PlanRequest(
             4,
-            Map.of(QuestionType.ESSAY, 120, QuestionType.TRUE_FALSE, -20),
+            Map.of(QuestionType.OPEN_ANSWER, 120, QuestionType.TRUE_FALSE, -20),
             Map.of(Difficulty.EASY, 100));
     var missing = new PlanRequest(4, null, null);
 

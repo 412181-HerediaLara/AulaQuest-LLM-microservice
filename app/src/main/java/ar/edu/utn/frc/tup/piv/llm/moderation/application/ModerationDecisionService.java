@@ -23,6 +23,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionOperations;
 
 /** Servicio orquestador de moderación de chat: - Garantiza idempotencia estricta
  * por message_id y alerta ante discrepancias de contenido. - Ejecuta la
@@ -52,6 +53,14 @@ public class ModerationDecisionService implements ModerationDecisionUseCase {
   /** Puerto de persistencia de incidentes, usado para abrir incidentes cuando
    * corresponde. */
   private ModerationIncidentRepositoryPort incidentRepository;
+  /** Atomic persistence after classification; inference holds no transaction. */
+  private TransactionOperations transactions = TransactionOperations.withoutTransaction();
+
+  /** @param transactionsParam transaction boundary for decision and incident */
+  @Autowired
+  void setTransactions(TransactionOperations transactionsParam) {
+    transactions = transactionsParam;
+  }
 
   /** Constructor usado por Spring en producción: motor degradado con fallback.
    * @param repositoryParam puerto de persistencia de decisiones
@@ -163,7 +172,8 @@ public class ModerationDecisionService implements ModerationDecisionUseCase {
 
     try {
       decision =
-          CompletableFuture.supplyAsync(() -> classifierEngine.apply(command), virtualExecutor)
+          CompletableFuture.supplyAsync(
+              ModerationExecutionContext.capture(() -> classifierEngine.apply(command)), virtualExecutor)
               .orTimeout(timeoutMs, TimeUnit.MILLISECONDS)
               .join();
     } catch (Exception e) {
@@ -185,9 +195,9 @@ public class ModerationDecisionService implements ModerationDecisionUseCase {
                 ModerationReasonCode.FULL_ENGINE_UNAVAILABLE);
       } else {
         LOG.error(
-            "Falla en el motor de moderación para message_id '{}'. Degradando a PENDING.",
+            "Falla en el motor de moderación para message_id '{}'. Degradando a PENDING: {}.",
             command.messageId(),
-            cause);
+            cause.getClass().getSimpleName());
         decision =
             new ModerationDecision(
                 command.messageId(),
@@ -202,12 +212,15 @@ public class ModerationDecisionService implements ModerationDecisionUseCase {
 
     // 3. Todo mensaje no permitido abre su incidente (base de apelaciones y
     // revisión docente)
-    openIncidentIfNeeded(decision, command);
-
-    // 4. Persistencia de Auditoría con Minimización de Datos
-    repository.save(decision, command.courseId(), command.senderRole(), command.text());
-
-    return decision;
+    ModerationDecision evaluated = decision;
+    return transactions.execute(status -> {
+      repository.save(evaluated, command.courseId(), command.senderRole(), command.text());
+      ModerationDecision stored = repository.findByMessageId(command.messageId()).orElse(evaluated);
+      if (java.util.Objects.equals(stored.getIncidentId(), evaluated.getIncidentId())) {
+        openIncidentIfNeeded(stored, command);
+      }
+      return stored;
+    });
   }
 
   /** BLOCK -> incidente en estado BLOCK (apelable); PENDING/PENDING_REVIEW ->

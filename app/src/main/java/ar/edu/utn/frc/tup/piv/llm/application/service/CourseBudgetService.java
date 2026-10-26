@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.AllocationResult;
 import ar.edu.utn.frc.tup.piv.llm.application.model.AssignAllocation;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
@@ -14,7 +16,9 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.AllocationRules;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.FundsAmount;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionParameterException;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.IdempotencyConflictException;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ReasonText;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.LogicalBalanceGuard;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.math.BigDecimal;
@@ -29,10 +33,10 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.web.server.ResponseStatusException;
+import org.springframework.beans.factory.annotation.Autowired;
 
 /** Bolsa de dinero de IA de un curso y su reparto entre los alumnos.
  * Un lock por curso serializa las escrituras: dos asignaciones simultaneas
@@ -62,6 +66,8 @@ public class CourseBudgetService {
   private final ActiveStudentCheck activeStudents;
   /** Idempotencia, auditoria y transaccion. */
   private final AllocationBookkeeping bookkeeping;
+  /** Protección del ledger, ausente solo en constructores de compatibilidad. */
+  private final LogicalBalanceGuard logicalBalances;
 
   /** @param budgetsParam bolsa y asignaciones
    * @param queriesParam lecturas agregadas del registro de llamadas
@@ -72,10 +78,24 @@ public class CourseBudgetService {
       AiConsumptionQueryPort queriesParam,
       CourseMembershipPort membershipsParam,
       AllocationBookkeeping bookkeepingParam) {
+    this(budgetsParam, queriesParam, membershipsParam, bookkeepingParam, null);
+  }
+
+  /** Constructor runtime con protección lógica opt-in.
+   * @param budgetsParam asignaciones
+   * @param queriesParam consumo físico
+   * @param membershipsParam membresía
+   * @param bookkeepingParam transacción
+   * @param logicalParam mínimos del ledger */
+  @Autowired
+  public CourseBudgetService(CourseBudgetPort budgetsParam, AiConsumptionQueryPort queriesParam,
+      CourseMembershipPort membershipsParam, AllocationBookkeeping bookkeepingParam,
+      LogicalBalanceGuard logicalParam) {
     this.budgets = budgetsParam;
     this.queries = queriesParam;
     this.activeStudents = new ActiveStudentCheck(membershipsParam);
     this.bookkeeping = bookkeepingParam;
+    logicalBalances = logicalParam;
   }
 
   /** Fija el total del curso como una version nueva.
@@ -94,7 +114,7 @@ public class CourseBudgetService {
           budgets.lockCourse(courseCohortId);
           Optional<CourseBudgetEntry> current = budgets.latestBudget(courseCohortId);
           BigDecimal allocated = sum(budgets.latestAllocations(courseCohortId).values());
-          AllocationRules.requireTotalCoversAllocated(total, allocated);
+          AllocationRules.requireTotalCoversAllocated(total, allocated.add(courseFloor(courseCohortId)));
           if (current.isPresent() && current.get().totalUsd().compareTo(total) == 0) {
             return view(courseCohortId, current, allocated, false);
           }
@@ -123,6 +143,18 @@ public class CourseBudgetService {
         includeNonAi);
   }
 
+  /** Auditoría obligatoria previa a lecturas administrativas de bolsa o asignaciones.
+   * @param course cohorte autorizada
+   * @param actor identidad confiable
+   * @param includeNonAi filtro de consumo
+   * @param students si se consulta el reparto individual */
+  public void auditRead(UUID course, CallerIdentity actor, boolean includeNonAi, boolean students) {
+    var details = bookkeeping.newNode().put("course_cohort_id", course.toString())
+        .put("include_non_ai", includeNonAi);
+    bookkeeping.audit(students ? "consumption.allocations.queried" : "consumption.course-budget.queried",
+        "course-ai-budget", course, actor, details);
+  }
+
   /** @param courseCohortId curso-cohorte
    * @param includeNonAi si cuenta el consumo cuando el curso no usa IA
    * @return los alumnos con dinero asignado; el resto del padron lo completa
@@ -139,7 +171,7 @@ public class CourseBudgetService {
   /** @param courseCohortId curso-cohorte
    * @param learner el propio alumno
    * @return lo suyo en ese curso; su consumo real, sin filtrar por IA
-   * @throws ResponseStatusException 403 si no es alumno activo del curso */
+   * @throws CodedException 403 si no es alumno activo del curso */
   public StudentBudgetView mine(UUID courseCohortId, CallerIdentity learner) {
     UUID studentId = requireAuthor(learner);
     activeStudents.require(courseCohortId, studentId, learner);
@@ -162,7 +194,7 @@ public class CourseBudgetService {
     CallerIdentity actor = command.actor();
     UUID author = requireAuthor(actor);
     Optional<JsonNode> replayed =
-        bookkeeping.replay(actor, command.idempotencyKey(), hash(ids, amount, note));
+        replay(command, hash(ids, amount, note));
     if (replayed.isPresent()) {
       return fromStored(replayed.get());
     }
@@ -184,12 +216,20 @@ public class CourseBudgetService {
     Map<UUID, BigDecimal> current = budgets.latestAllocations(course);
     BigDecimal allocated = sum(current.values());
     Map<UUID, BigDecimal> consumed = queries.consumedByUser(course, true);
+    var floors = logicalBalances == null ? Map.<UUID, BigDecimal>of() : logicalBalances.students(course);
     BigDecimal increase = BigDecimal.ZERO;
+    BigDecimal absorbedExcess = BigDecimal.ZERO;
     for (UUID id : ids) {
-      AllocationRules.requireNotBelowConsumed(amount, consumed.getOrDefault(id, BigDecimal.ZERO));
-      increase = increase.add(amount.subtract(current.getOrDefault(id, BigDecimal.ZERO)));
+      BigDecimal before = current.getOrDefault(id, BigDecimal.ZERO);
+      BigDecimal commitment = floors.getOrDefault(id, BigDecimal.ZERO);
+      AllocationRules.requireNotBelowConsumed(amount,
+          consumed.getOrDefault(id, BigDecimal.ZERO).max(commitment));
+      increase = increase.add(amount.subtract(before));
+      absorbedExcess = absorbedExcess.add(commitment.subtract(before).max(BigDecimal.ZERO)
+          .subtract(commitment.subtract(amount).max(BigDecimal.ZERO)));
     }
-    AllocationRules.requireRoom(total, allocated, increase);
+    // Cubrir deuda con asignación no reserva dos veces el exceso.
+    AllocationRules.requireRoom(total, allocated.add(courseFloor(course)).subtract(absorbedExcess), increase);
     budgets.appendAllocations(
         PROFESSOR_ASSIGNMENT,
         ids.stream()
@@ -220,6 +260,21 @@ public class CourseBudgetService {
     return result;
   }
 
+  private Optional<JsonNode> replay(AssignAllocation command, String legacyHash) {
+    String scoped = digest("allocation-v2|" + command.courseCohortId() + "|" + legacyHash);
+    try {
+      return bookkeeping.replay(command.actor(), command.idempotencyKey(), scoped);
+    } catch (IdempotencyConflictException conflict) {
+      // Preserve namespace and history. Legacy hashes require
+      // immutable destination evidence before accepting a replay.
+      if (!budgets.allocationCourses(command.actor().delegatedUserId(), command.idempotencyKey())
+          .equals(Set.of(command.courseCohortId()))) {
+        throw conflict;
+      }
+      return bookkeeping.replay(command.actor(), command.idempotencyKey(), legacyHash);
+    }
+  }
+
   private CourseBudgetView view(
       UUID course, Optional<CourseBudgetEntry> current, BigDecimal allocated, boolean includeNonAi) {
     return new CourseBudgetView(
@@ -233,6 +288,10 @@ public class CourseBudgetService {
 
   private static BigDecimal sum(Collection<BigDecimal> amounts) {
     return amounts.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+  }
+
+  private BigDecimal courseFloor(UUID course) {
+    return logicalBalances == null ? BigDecimal.ZERO : logicalBalances.course(course);
   }
 
   private static List<UUID> distinct(List<UUID> studentIds) {
@@ -250,7 +309,8 @@ public class CourseBudgetService {
 
   private static UUID requireAuthor(CallerIdentity actor) {
     if (actor == null || actor.delegatedUserId() == null) {
-      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Falta la identidad del usuario");
+      throw new CodedException(
+          CatalogCodes.LLM_DELEGATED_IDENTITY_INVALID, "Falta la identidad del usuario");
     }
     return actor.delegatedUserId();
   }
@@ -259,6 +319,10 @@ public class CourseBudgetService {
     String text =
         ids.stream().map(UUID::toString).sorted().reduce("", (a, b) -> a + b + ",")
             + "|" + amount.toPlainString() + "|" + (note == null ? "" : note);
+    return digest(text);
+  }
+
+  private static String digest(String text) {
     try {
       return HexFormat.of()
           .formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)));

@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -126,7 +127,7 @@ class RagIngestionServiceBranchesTest {
   }
 
   @Test
-  void indexingFailureDeactivatesTheSavedDocumentAndRethrows() throws Exception {
+  void indexingFailurePropagatesSoTheFinalTransactionCanRollBackTheWholeDocument() throws Exception {
     stubPdf(LONG_TEXT);
     when(diagrams.detectImages(any())).thenReturn(List.of());
     doThrow(new IllegalStateException("vector store caído"))
@@ -139,11 +140,10 @@ class RagIngestionServiceBranchesTest {
         .isInstanceOf(IllegalStateException.class)
         .hasMessage("vector store caído");
 
-    ArgumentCaptor<UUID> id = ArgumentCaptor.forClass(UUID.class);
-    verify(documents).deactivate(id.capture());
     ArgumentCaptor<RagDocument> saved = ArgumentCaptor.forClass(RagDocument.class);
     verify(documents).save(saved.capture(), any());
-    assertThat(id.getValue()).isEqualTo(saved.getValue().id());
+    assertThat(saved.getValue().id()).isNotNull();
+    verify(documents, never()).deactivate(any());
   }
 
   @Test

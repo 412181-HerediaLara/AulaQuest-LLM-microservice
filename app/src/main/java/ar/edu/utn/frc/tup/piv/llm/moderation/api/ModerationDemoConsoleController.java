@@ -1,11 +1,12 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.api;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationSeverity;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationBreakerStatePort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationRemoderationQueuePort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.DemoModerationClassifiers.DemoProviderState;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.config.ModerationRoutingProperties;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.persistence.ModerationDecisionHistoryQuery;
-import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.resilience.ModerationProviderResilience;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
@@ -13,6 +14,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.context.annotation.Profile;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -26,7 +28,7 @@ import org.springframework.web.bind.annotation.RestController;
  * parte del contrato 1.2.0 y nunca llega a producción: simula la caída de los
  * proveedores (falsos), expone el panel del Round Robin y el historial de
  * decisiones sin texto. Misma identidad que {@code POST /decisions} (scope
- * {@code moderation:decide}). */
+ * {@code llm.moderation.decide}). */
 @RestController
 @Profile("demo")
 public class ModerationDemoConsoleController {
@@ -38,7 +40,7 @@ public class ModerationDemoConsoleController {
   /** Interruptor de caída y contador de llamadas de los proveedores falsos. */
   private final DemoProviderState providers;
   /** Resiliencia por proveedor, de donde sale el estado de cada breaker. */
-  private final ModerationProviderResilience resilience;
+  private final ModerationBreakerStatePort resilience;
   /** Cola de re-moderación, para contar los trabajos pendientes. */
   private final ModerationRemoderationQueuePort queue;
   /** Consulta del historial de decisiones sin texto. */
@@ -55,7 +57,7 @@ public class ModerationDemoConsoleController {
   public ModerationDemoConsoleController(
       ModerationGatewayAuthorization authorizationParam,
       DemoProviderState providersParam,
-      ModerationProviderResilience resilienceParam,
+      ModerationBreakerStatePort resilienceParam,
       ModerationRemoderationQueuePort queueParam,
       ModerationDecisionHistoryQuery historyParam,
       ModerationRoutingProperties routingParam) {
@@ -84,7 +86,14 @@ public class ModerationDemoConsoleController {
   @PutMapping("${app.api.private-path:/api/llm}/moderation/demo/outage")
   public ConsoleState outage(@Valid @RequestBody OutageRequest request) {
     authorization.requireScope();
-    providers.setOutage(request.provider(), request.enabled());
+    String provider = request.provider();
+    if (provider != null && !providers.providers().contains(provider)) {
+      throw CatalogCodes.unprocessable(
+          "Unknown provider '" + provider + "'; expected one of " + providers.providers(),
+          "provider", CatalogCodes.VALIDATION_INVALID_VALUE,
+          Map.of("allowed", providers.providers()));
+    }
+    providers.setOutage(provider, request.enabled());
     return currentState();
   }
 
@@ -109,7 +118,7 @@ public class ModerationDemoConsoleController {
                         p,
                         providers.isDown(p),
                         providers.calls(p),
-                        resilience.stateOf(p).name(),
+                        resilience.breakerState(p),
                         routing.getOrder().indexOf(p) + 1,
                         routing.getCallTimeoutMs().get(p)))
             .toList();

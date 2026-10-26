@@ -1,6 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.ReplayClassifiers;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.UUID;
@@ -29,14 +32,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class ModerationReplayIT extends AbstractIntegrationIT {
 
+    private static final String COURSE = "b1f89bc5-9d6d-4cd3-b6cb-f5aec17b5ae4";
     private static final String DECISIONS = "/api/llm/moderation/v1/decisions";
     private static final String BAJA = "no entiendo el cálculo de la concentración molar";
     private static final String ALTA = "sé dónde vivís, cuidate a la salida";
 
     @Autowired ReplayClassifiers replay;
 
+    @MockitoBean CourseAiGuard courseGuard;
+
     @BeforeEach
     void drainForeignJobs() {
+        org.mockito.Mockito.when(courseGuard.modeOf(UUID.fromString(COURSE))).thenReturn(CourseAiMode.AI_ENABLED);
         jdbc.update("UPDATE llm.moderation_remoderation_queue SET status = 'DONE' WHERE status = 'PENDING'");
     }
 
@@ -44,15 +51,15 @@ class ModerationReplayIT extends AbstractIntegrationIT {
         return request
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
                 .header(IdentityHeaders.SERVICE_ID, "chat-service")
-                .header(IdentityHeaders.SERVICE_SCOPES, "moderation:decide")
+                .header(IdentityHeaders.SERVICE_SCOPES, "llm.moderation.decide")
                 .contentType(MediaType.APPLICATION_JSON);
     }
 
     private static String body(String key, String candidate) {
         return """
-                { "idempotency_key": "%s", "course_cohort_id": "cohorte-replay", "sender_id": "alumno-1",
+                { "idempotency_key": "%s", "course_cohort_id": "%s", "sender_id": "alumno-1",
                   "candidate": "%s" }
-                """.formatted(key, candidate);
+                """.formatted(key, COURSE, candidate);
     }
 
     private JsonNode decide(String key, String candidate) throws Exception {

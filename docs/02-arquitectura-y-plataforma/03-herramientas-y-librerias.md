@@ -188,7 +188,7 @@ Todo vía **Maven** (`./mvnw`, wrapper 3.9.x). Plugins declarados en el `pom.xml
 
 # Parte 4 — Las demos y las presentaciones
 
-## `llm-service/` y `llm-workbench/` — entorno local del equipo
+## `llm-service/` y `labs/angular/llm-workbench/` — entorno local del equipo
 
 | Herramienta | De dónde viene | Para qué |
 | --- | --- | --- |
@@ -196,7 +196,7 @@ Todo vía **Maven** (`./mvnw`, wrapper 3.9.x). Plugins declarados en el `pom.xml
 | **Workbench Compose** | `llm-service/compose.workbench.yaml` | Levanta el frontend Angular 21 en `localhost:4200` con recarga activa |
 | **PostgreSQL 16** | `postgres:16-alpine` | Base de datos relacional para el servicio |
 | **llm-service** | `llm-service/Dockerfile` | Backend Java 21 / Spring Boot 3 con Flyway y endpoints bajo `/api/llm/**` |
-| **llm-workbench** | `llm-workbench/Dockerfile.dev` | Frontend Angular 21 (evaluador de uso de IA, rúbricas, golden set y calibración) |
+| **llm-workbench** | `labs/angular/llm-workbench/Dockerfile.dev` | Frontend Angular 21 (evaluador de uso de IA, rúbricas, golden set y calibración) |
 
 ## `lara-heredia-demo-llm-spring-ai/` — prueba de concepto (🟢 carpeta eliminada el 2026-09-12, tabla preservada como registro)
 

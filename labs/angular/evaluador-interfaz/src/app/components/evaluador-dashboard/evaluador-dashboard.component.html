@@ -1,0 +1,141 @@
+<header class="top">
+  <div class="top-row">
+    <h1>Evaluador · demo en vivo</h1>
+    <app-service-health-bar [checks]="health()" />
+  </div>
+  <nav class="tabs" aria-label="Secciones de la demo">
+    <a href="#como-funciona">Cómo funciona</a>
+    <a href="#demo">Demo en vivo</a>
+    <a href="#probar">Probá vos</a>
+    <a href="#alrededor">Lo que rodea al evaluador</a>
+    <a href="#estado">Estado y pendientes</a>
+  </nav>
+</header>
+
+<main class="wrap">
+  <section id="como-funciona" aria-labelledby="h-como">
+    <h2 id="h-como">Cómo funciona</h2>
+    <p class="lead">
+      El servicio de desafíos prácticos (Tema 05) publica <code>ATTEMPT_CLOSED</code> con la transcripción del intento
+      en el tópico <code>llm.events</code>. llm-service lo consume, evalúa cómo usó el alumno la IA (no si la solución
+      está bien) en cinco dimensiones y publica <code>SCORE_CALCULATED</code> o, si el modelo falla,
+      <code>SCORE_DEFERRED</code>; si no hay chat que evaluar, <code>SCORE_NOT_EVALUATED</code>, sin nota. En esta demo,
+      un puente HTTP hace de Tema 05 y lee el tópico; al ejecutar un escenario se resalta el paso que decidió.
+    </p>
+    <app-evaluation-pipeline [steps]="pipeline" [highlighted]="highlightedStep()" />
+  </section>
+
+  <section id="demo" aria-labelledby="h-demo">
+    <h2 id="h-demo">Demo en vivo</h2>
+    <p class="lead">
+      Cada tarjeta publica eventos reales en el broker local, espera lo que responde este llm-service (proveedor
+      <code>fake</code>: sin tokens, determinístico) y compara con lo esperado. Un escenario puede tardar hasta un
+      minuto: el evaluador trabaja de forma asíncrona.
+    </p>
+    <div class="toolbar">
+      <generic-button [variant]="'cyan'" [disabled]="runningAll()" (click)="runAll()">
+        {{ runningAll() ? 'Corriendo…' : '▶ Correr todo' }}
+      </generic-button>
+      <app-work-status-badge [state]="summary().state" [label]="summary().text" />
+      <span class="spacer"></span>
+      <div class="filters" role="group" aria-label="Filtrar escenarios por grupo">
+        @for (group of groups; track group) {
+          <generic-button
+            [variant]="groupFilter() === group ? 'cyan' : 'ghost'"
+            [size]="'sm'"
+            [attr.aria-pressed]="groupFilter() === group"
+            (click)="groupFilter.set(group)"
+          >{{ group }}</generic-button>
+        }
+      </div>
+    </div>
+    @if (recoverNotice(); as notice) {
+      <generic-callout [tone]="'gold'" [title]="'Recuperación de «Evaluador caído»'">
+        <p role="status">{{ notice }}</p>
+      </generic-callout>
+    }
+    <div class="grid">
+      @for (item of visibleScenarios(); track item.scenario.id) {
+        <app-scenario-card
+          [scenario]="item.scenario"
+          [index]="item.index"
+          [state]="stateOf(item.scenario.id)"
+          [result]="resultOf(item.scenario.id)"
+          [step]="stepOf(item.scenario.step)"
+          [stepNumber]="stepNumberOf(item.scenario.step)"
+          (run)="runScenario(item.scenario.id)"
+          (stepSelected)="showStep($event)"
+        />
+      }
+    </div>
+  </section>
+
+  <section id="probar" aria-labelledby="h-probar">
+    <h2 id="h-probar">Probá vos</h2>
+    <p class="lead">
+      Armá el cierre de un intento, publicalo y mirá qué publica el evaluador. Cada vez que algo cambie en el
+      evaluador, acá es donde se prueba a mano.
+    </p>
+    <div class="two">
+      <app-attempt-close-form
+        [attemptId]="liveAttemptId()"
+        [defaultCohort]="defaultCohort"
+        [defaultLearner]="defaultLearner"
+        [presets]="presets"
+        [submitting]="liveSubmitting()"
+        [canResend]="!!liveMessage()"
+        [statusMessage]="liveStatus()"
+        (publish)="publishAttempt($event)"
+        (resend)="resendAttempt()"
+        (newAttempt)="newAttempt()"
+      />
+      <div class="events">
+        <div class="events-head">
+          <strong>Lo que hay en <code>llm.events</code> para este intento</strong>
+          <generic-button [variant]="'neutral'" [size]="'sm'" (click)="refreshLive()">↻ Actualizar</generic-button>
+        </div>
+        <app-problem-detail-callout [problem]="liveProblem()" (dismiss)="liveProblem.set(null)" />
+        @for (event of liveEvents(); track event.offset) {
+          <app-event-message-card [event]="event" />
+        } @empty {
+          <generic-empty-state
+            title="Sin eventos"
+            [description]="liveMessage() ? 'Todavía no hay eventos de este intento.' : 'Todavía no publicaste nada.'"
+          />
+        }
+      </div>
+    </div>
+  </section>
+
+  <section id="alrededor" aria-labelledby="h-alrededor">
+    <h2 id="h-alrededor">Lo que rodea al evaluador</h2>
+    <p class="lead">
+      Lo que el evaluador usa o decide y que ya se puede consultar por HTTP, con identidad de admin delegando al
+      docente de la demo (curso <code>2222…</code>, simulado por <code>courses-mock</code>).
+    </p>
+    <div class="toolbar">
+      <generic-button [variant]="'neutral'" [size]="'sm'" [disabled]="relatedLoading()" (click)="refreshRelated()">↻ Actualizar</generic-button>
+      <span class="muted" role="status" aria-live="polite">{{ relatedStatus() }}</span>
+    </div>
+    <div class="grid">
+      @for (read of relatedReads; track read.id) {
+        <app-related-read-card [read]="read" [exchange]="relatedExchanges()[read.id] ?? null" />
+      }
+    </div>
+  </section>
+
+  <section id="estado" aria-labelledby="h-estado">
+    <h2 id="h-estado">Estado y pendientes</h2>
+    <p class="lead">
+      Qué está implementado y verificado con esta demo, qué está a medias y qué falta. Las filas «Anda» se
+      corresponden con los escenarios de arriba. Cada cambio del evaluador debe sumar su escenario y su fila.
+    </p>
+    <app-status-table [rows]="statusRows" />
+  </section>
+
+  <footer class="muted">
+    Demo local de llm-service (Tema 07). Levantá el laboratorio con <code>bash scripts/up.sh local evaluador-demo</code>
+    y esta pantalla con <code>npm start</code> en <code>labs/angular/evaluador-interfaz</code>. Contrato con Tema 05:
+    <code>docs/contracts/equipos/llm-service-contrato-para-desafios-practicos.md</code>.
+  </footer>
+</main>

@@ -6,6 +6,8 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.budget.BulkAllocationReques
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.budget.BulkAssignmentResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.budget.CourseBudgetRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.budget.CourseBudgetResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.budget.CreditAssignmentResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.budget.CreditBulkAssignmentResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.budget.MyBudgetResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.budget.StudentBudgetListResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
@@ -14,8 +16,10 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.TutorGatewayAuthorizat
 import ar.edu.utn.frc.tup.piv.llm.application.model.AssignAllocation;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseBudgetService;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.CreditPresentationPolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionParameterException;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -42,6 +46,8 @@ public class CourseBudgetController {
   private static final String INCLUDE_NON_AI = "include_non_ai";
   /** Header de idempotencia del pedido. */
   private static final String IDEMPOTENCY_KEY = "Idempotency-Key";
+  /** Nombre del alumno en la ruta y en errores de validación. */
+  private static final String STUDENT_ID = "student_id";
 
   /** Bolsa y reparto. */
   private final CourseBudgetService service;
@@ -73,7 +79,7 @@ public class CourseBudgetController {
   @PutMapping("/admin/courses/{course_cohort_id}/ai-budget")
   public CourseBudgetResponse fixTotal(
       @PathVariable(COURSE) String courseId, @RequestBody CourseBudgetRequest body) {
-    CallerIdentity actor = authorization.requireAdmin();
+    CallerIdentity actor = authorization.requireConsumptionAdmin();
     return CourseBudgetResponse.from(
         service.fixTotal(uuid(COURSE, courseId), body.totalUsd(), body.reason(), actor));
   }
@@ -86,9 +92,11 @@ public class CourseBudgetController {
       @PathVariable(COURSE) String courseId,
       @RequestParam(name = INCLUDE_NON_AI, required = false) String includeNonAi) {
     UUID course = uuid(COURSE, courseId);
-    courses.requireTeacher(course, authorization.require());
-    return CourseBudgetResponse.from(
-        service.budget(course, ConsumptionFilter.parseIncludeNonAi(includeNonAi)));
+    CallerIdentity actor = authorization.requireHumanTeacherOrService();
+    courses.requireCourseTeacher(course, actor);
+    boolean nonAi = ConsumptionFilter.parseIncludeNonAi(includeNonAi);
+    service.auditRead(course, actor, nonAi, false);
+    return CourseBudgetResponse.from(service.budget(course, nonAi));
   }
 
   /** @param courseId curso-cohorte
@@ -99,8 +107,10 @@ public class CourseBudgetController {
       @PathVariable(COURSE) String courseId,
       @RequestParam(name = INCLUDE_NON_AI, required = false) String includeNonAi) {
     UUID course = uuid(COURSE, courseId);
-    courses.requireTeacher(course, authorization.require());
+    CallerIdentity actor = authorization.requireHumanTeacherOrService();
+    courses.requireCourseTeacher(course, actor);
     boolean nonAi = ConsumptionFilter.parseIncludeNonAi(includeNonAi);
+    service.auditRead(course, actor, nonAi, true);
     return StudentBudgetListResponse.of(course, nonAi, service.students(course, nonAi));
   }
 
@@ -112,21 +122,43 @@ public class CourseBudgetController {
   @PutMapping(BUDGET_PATH + "/students/{student_id}")
   public AssignmentResponse assign(
       @PathVariable(COURSE) String courseId,
-      @PathVariable("student_id") String studentId,
+      @PathVariable(STUDENT_ID) String studentId,
       @RequestHeader(name = IDEMPOTENCY_KEY, required = false) String idempotencyKey,
       @RequestBody AllocationRequest body) {
     UUID course = uuid(COURSE, courseId);
-    CallerIdentity actor = authorization.require();
-    courses.requireTeacher(course, actor);
+    CallerIdentity actor = authorization.requireHumanTeacherOrService();
+    courses.requireCourseMutation(course, actor);
     var command =
         new AssignAllocation(
             course,
-            List.of(uuid("student_id", studentId)),
+            List.of(uuid(STUDENT_ID, studentId)),
             body.allocatedUsd(),
             body.reason(),
             uuid(IDEMPOTENCY_KEY, idempotencyKey),
             actor);
     return AssignmentResponse.from(service.assign(command));
+  }
+
+  /** Escritura aditiva en Créditos; comparte autorización y comando canónico USD.
+   * @param courseId cohorte autorizada
+   * @param studentId alumno destinatario
+   * @param idempotencyKey clave de operación
+   * @param body asignación absoluta en Créditos
+   * @return resultado confirmado sin USD */
+  @PutMapping(BUDGET_PATH + "/students/{student_id}/credit-allocation")
+  public CreditAssignmentResponse assignCredits(
+      @PathVariable(COURSE) String courseId,
+      @PathVariable(STUDENT_ID) String studentId,
+      @RequestHeader(name = IDEMPOTENCY_KEY, required = false) String idempotencyKey,
+      @RequestBody CreditAllocationBody body) {
+    UUID course = uuid(COURSE, courseId);
+    CallerIdentity actor = authorization.requireHumanTeacherOrService();
+    courses.requireCourseMutation(course, actor);
+    var command = new AssignAllocation(course, List.of(uuid(STUDENT_ID, studentId)),
+        CreditPresentationPolicy.usdForWholeCredits(body == null ? null : body.credits()),
+        body == null ? null : body.reason(),
+        uuid(IDEMPOTENCY_KEY, idempotencyKey), actor);
+    return CreditAssignmentResponse.from(course, service.assign(command));
   }
 
   /** @param courseId curso-cohorte
@@ -139,8 +171,8 @@ public class CourseBudgetController {
       @RequestHeader(name = IDEMPOTENCY_KEY, required = false) String idempotencyKey,
       @RequestBody BulkAllocationRequest body) {
     UUID course = uuid(COURSE, courseId);
-    CallerIdentity actor = authorization.require();
-    courses.requireTeacher(course, actor);
+    CallerIdentity actor = authorization.requireHumanTeacherOrService();
+    courses.requireCourseMutation(course, actor);
     List<String> raw = body.studentIds() == null ? List.of() : body.studentIds();
     var command =
         new AssignAllocation(
@@ -151,6 +183,27 @@ public class CourseBudgetController {
             uuid(IDEMPOTENCY_KEY, idempotencyKey),
             actor);
     return BulkAssignmentResponse.from(service.assign(command));
+  }
+
+  /** Reparto atómico en Créditos, con las mismas restricciones del bulk USD.
+   * @param courseId cohorte autorizada
+   * @param idempotencyKey clave de operación
+   * @param body alumnos e importe absoluto en Créditos
+   * @return resultado confirmado sin USD */
+  @PostMapping(BUDGET_PATH + "/students/bulk/credit-allocation")
+  public CreditBulkAssignmentResponse assignBulkCredits(
+      @PathVariable(COURSE) String courseId,
+      @RequestHeader(name = IDEMPOTENCY_KEY, required = false) String idempotencyKey,
+      @RequestBody CreditBulkAllocationBody body) {
+    UUID course = uuid(COURSE, courseId);
+    CallerIdentity actor = authorization.requireHumanTeacherOrService();
+    courses.requireCourseMutation(course, actor);
+    List<String> raw = body == null || body.studentIds() == null ? List.of() : body.studentIds();
+    var command = new AssignAllocation(course, raw.stream().map(id -> uuid("student_ids", id)).toList(),
+        CreditPresentationPolicy.usdForWholeCredits(body == null ? null : body.credits()),
+        body == null ? null : body.reason(),
+        uuid(IDEMPOTENCY_KEY, idempotencyKey), actor);
+    return CreditBulkAssignmentResponse.from(course, service.assign(command));
   }
 
   /** @param courseId curso-cohorte
@@ -171,4 +224,14 @@ public class CourseBudgetController {
           name, name + " es obligatorio y debe ser un UUID", exception);
     }
   }
+
+  /** @param credits asignación absoluta positiva, múltiplo de diez
+   * @param reason motivo opcional */
+  public record CreditAllocationBody(String credits, @JsonProperty("reason") String reason) { }
+
+  /** @param studentIds destinatarios
+   * @param credits asignación absoluta positiva para cada uno
+   * @param reason motivo opcional */
+  public record CreditBulkAllocationBody(@JsonProperty("student_ids") List<String> studentIds,
+      String credits, String reason) { }
 }

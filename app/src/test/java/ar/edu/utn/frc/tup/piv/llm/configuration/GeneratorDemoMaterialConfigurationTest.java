@@ -220,12 +220,12 @@ class GeneratorDemoMaterialConfigurationTest {
   private static Path repoMaterial() {
     Path directory = Path.of("").toAbsolutePath();
     while (directory != null) {
-      Path candidate = directory.resolve("lab").resolve("generador-demo").resolve("material.json");
+      Path candidate = directory.resolve("labs").resolve("html").resolve("generador-demo").resolve("material.json");
       if (Files.isRegularFile(candidate)) {
         return candidate;
       }
       directory = directory.getParent();
     }
-    throw new IllegalStateException("No se encontró lab/generador-demo/material.json");
+    throw new IllegalStateException("No se encontró labs/html/generador-demo/material.json");
   }
 }

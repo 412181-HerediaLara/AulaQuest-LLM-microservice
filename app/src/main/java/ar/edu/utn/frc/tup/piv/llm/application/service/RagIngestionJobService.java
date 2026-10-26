@@ -1,7 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionJobQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -13,11 +14,14 @@ import org.springframework.stereotype.Service;
 @Service
 public class RagIngestionJobService {
 
+  /** Causa registrada por la recuperación de un worker interrumpido. */
+  public static final String WORKER_INTERRUPTED = "WORKER_INTERRUPTED";
+
   /** Cola interna de ingesta sobre PostgreSQL. */
-  private final RagIngestionJobRepository repository;
+  private final RagIngestionJobQueryPort repository;
 
   /** @param repositoryParam cola interna de ingesta */
-  public RagIngestionJobService(RagIngestionJobRepository repositoryParam) {
+  public RagIngestionJobService(RagIngestionJobQueryPort repositoryParam) {
     this.repository = repositoryParam;
   }
 
@@ -37,5 +41,20 @@ public class RagIngestionJobService {
    * @return {@code true} si estaba en FAILED y se reencoló */
   public boolean retryFailed(UUID id) {
     return repository.retryFailed(id);
+  }
+
+  /** Un trabajo es reintentable si falló de forma recuperable o si quedó en
+   * Dead-Letter por una interrupción del worker (fallo de plataforma, no del
+   * material), y conserva una URL para reanudar la descarga. El reintento
+   * siempre es explícito: nunca es automático.
+   * @param job trabajo a evaluar
+   * @return {@code true} si el endpoint de reintento debe aceptarlo */
+  public static boolean canRetry(RagIngestionJob job) {
+    if (job.url() == null) {
+      return false;
+    }
+    return job.state() == RagJobState.FAILED
+        || (job.state() == RagJobState.DEAD_LETTER
+            && WORKER_INTERRUPTED.equals(job.lastError()));
   }
 }

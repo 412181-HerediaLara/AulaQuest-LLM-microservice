@@ -1,0 +1,110 @@
+package ar.edu.utn.frc.tup.piv.llm.it;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.HexFormat;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/** La evaluación real usa el prompt detallado aprobado de la versión publicada
+ * (V172) y lo persiste en el prompt efectivo, con su hash; sin él, no cambia. */
+@TestPropertySource(properties = {
+    "llm.evaluation.detailed-prompt.enabled=true",
+    "llm.evaluation.detailed-prompt.poll-delay-ms=3600000"})
+class EvaluationWithDetailedPromptIT extends AbstractIntegrationIT {
+
+  private static final String APPROVED = "Priorizá que el alumno explique por qué elige cada estructura";
+
+  @Autowired private AttemptEvaluationService evaluation;
+  @Autowired private PlatformTransactionManager transactionManager;
+
+  private UUID originalRubricId;
+
+  @BeforeEach
+  void keepRubric() {
+    originalRubricId = (UUID) ReflectionTestUtils.getField(evaluation, "rubricVersionId");
+    // La rúbrica del docente es modular; ese flag está apagado por defecto.
+    ReflectionTestUtils.setField(evaluation, "modularRubricsEnabled", true);
+  }
+
+  @AfterEach
+  void restoreRubric() {
+    ReflectionTestUtils.setField(evaluation, "rubricVersionId", originalRubricId);
+    ReflectionTestUtils.setField(evaluation, "modularRubricsEnabled", false);
+  }
+
+  @Test
+  void theApprovedPromptOfThePublishedVersionIsSentAndPersisted() throws Exception {
+    UUID course = UUID.randomUUID();
+    UUID version = draftRubric(course);
+    mvc.perform(asHumanTeacher(put("/api/llm/courses/" + course + "/rubrics/" + version + "/detailed-prompt"),
+            course).content("{\"detailed_prompt\":\"" + APPROVED + "\"}"))
+        .andExpect(status().isOk());
+    jdbc.update("update llm.rubric_version_v2 set state = 'PUBLISHED', published_at = now() where id = ?", version);
+
+    Map<String, Object> stored = evaluate(version, course);
+
+    String prompt = (String) stored.get("effective_prompt");
+    assertThat(prompt).contains("\nINSTRUCCIONES DOCENTE:\n" + APPROVED + "\n");
+    assertThat(stored.get("prompt_version")).isEqualTo(sha256(prompt));
+    assertThat(stored.get("rubric_version_id")).isEqualTo(version);
+  }
+
+  @Test
+  void aVersionWithoutApprovedPromptKeepsTheSystemPromptAsToday() {
+    UUID course = UUID.randomUUID();
+    UUID version = draftRubric(course);
+    jdbc.update("update llm.rubric_version_v2 set state = 'PUBLISHED', published_at = now() where id = ?", version);
+
+    Map<String, Object> stored = evaluate(version, course);
+
+    // El user_prompt crudo no entra: producción nunca lo usó.
+    assertThat((String) stored.get("effective_prompt"))
+        .doesNotContain("INSTRUCCIONES DOCENTE", "prompt crudo")
+        .contains("\"justification\"");
+  }
+
+  private UUID draftRubric(UUID course) {
+    UUID family = UUID.randomUUID();
+    UUID version = UUID.randomUUID();
+    jdbc.update("insert into llm.rubric_families (id, scope, course_id, next_version, created_by_user_id)"
+        + " values (?, 'COURSE', ?, 2, ?)", family, course, TEACHER);
+    jdbc.update("insert into llm.rubric_version_v2 (id, family_id, version_no, name, rubric_kind, user_prompt,"
+        + " created_by_user_id) values (?, ?, 1, 'Rúbrica', 'MODULAR_CUSTOM', 'prompt crudo', ?)",
+        version, family, TEACHER);
+    jdbc.update("insert into llm.rubric_custom_dimensions (rubric_version_id, dimension_key, label, criterion,"
+        + " weight, anchors) values (?, 'design', 'Diseño', 'criterio de diseño', 60, '{}'::jsonb),"
+        + " (?, 'tests', 'Testing', 'criterio de testing', 40, '{}'::jsonb)", version, version);
+    return version;
+  }
+
+  private Map<String, Object> evaluate(UUID version, UUID course) {
+    ReflectionTestUtils.setField(evaluation, "rubricVersionId", version);
+    ArrayNode transcript = json.createArrayNode();
+    transcript.addObject().put("role", "user").put("content", "cómo recorro un árbol");
+    var attempt = new ClosedAttempt(UUID.randomUUID(), course, UUID.randomUUID(), UUID.randomUUID(), transcript);
+    evaluation.evaluate(attempt);
+    return jdbc.queryForMap("select rubric_version_id, prompt_version, effective_prompt"
+        + " from llm.published_evaluations where attempt_id = ?", attempt.attemptId());
+  }
+
+  private static String sha256(String text) throws Exception {
+    return HexFormat.of().formatHex(
+        MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)));
+  }
+}

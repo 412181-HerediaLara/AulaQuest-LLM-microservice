@@ -1,7 +1,10 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.generator;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.QuestionModelPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.AnswerGrounding;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GeneratedDraft;
@@ -11,16 +14,18 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.InvalidQuestionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ModelUsage;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionAssignment;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionDraft;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.PersonalKeyFailureException;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionModelFailureException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.PromptLeakCheck;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Arma el borrador de un pedido: un fragmento por lugar del plan y una
- * llamada al modelo por pregunta. Si no cumple el esquema o no se apoya en su
- * fragmento, la regenera con el error hasta {@value #MAX_REGENERATIONS}
- * veces y, pasado el tope, queda fallida sin frenar las demás. Las fallas
- * del gateway cortan el pedido para que el trabajo lo reintente.
+ * Arma el borrador: un fragmento y una llamada al modelo por pregunta. Si no
+ * cumple el esquema o su fragmento, la regenera hasta {@value #MAX_REGENERATIONS}
+ * veces; pasado el tope, o si el proveedor no la responde, queda fallida y el
+ * pedido sigue. Se corta si fallan todas o ante otra falla del gateway
+ * (presupuesto, curso sin IA), para que el trabajo lo reintente.
  */
 public final class QuestionGenerationService {
 
@@ -33,6 +38,13 @@ public final class QuestionGenerationService {
    */
   static final String PROMPT_LEAK_ERROR =
       "La respuesta no debe repetir las instrucciones del sistema";
+
+  /**
+   * Motivo fijo de una pregunta que el proveedor no respondió. Lo ve el
+   * docente: no incluye detalles del proveedor.
+   */
+  static final String PROVIDER_FAILURE_REASON =
+      "El proveedor del modelo no respondió esta pregunta; podés regenerarla";
 
   /** Elección de fragmentos. */
   private final FragmentSelectionService selection;
@@ -74,10 +86,25 @@ public final class QuestionGenerationService {
             request.courseCohortId(), request.scope(), request.plan(), request.seed());
     List<QuestionDraft> drafts = new ArrayList<>();
     ModelUsage usage = ModelUsage.none(QuestionPrompt.VERSION);
+    RuntimeException lastProviderFailure = null;
     for (QuestionAssignment assignment : assignments) {
-      Slot slot = generateOne(assignment, request, usage);
-      drafts.add(slot.draft());
-      usage = slot.usage();
+      try {
+        Slot slot = generateOne(assignment, request, usage);
+        drafts.add(slot.draft());
+        usage = slot.usage();
+      } catch (PersonalKeyFailureException e) {
+        drafts.add(QuestionDraft.failed(assignment, List.of(PersonalKeyFailureException.DETAIL), 1));
+        lastProviderFailure = e;
+      } catch (QuestionModelFailureException
+          | ModelTimeoutException
+          | ProviderUnavailableException
+          | InvalidModelResponseException e) {
+        drafts.add(QuestionDraft.failed(assignment, List.of(PROVIDER_FAILURE_REASON), 1));
+        lastProviderFailure = e;
+      }
+    }
+    if (lastProviderFailure != null && drafts.stream().allMatch(QuestionDraft::failed)) {
+      throw lastProviderFailure;
     }
     return new GeneratedDraft(drafts, usage);
   }

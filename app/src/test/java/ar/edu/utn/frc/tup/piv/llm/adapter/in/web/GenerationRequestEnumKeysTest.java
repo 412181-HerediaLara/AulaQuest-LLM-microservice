@@ -83,8 +83,8 @@ class GenerationRequestEnumKeysTest {
   void snakeCaseKeysAreAcceptedAndReachTheServiceAsEnums() throws Exception {
     mvc.perform(
             asTeacher(
-                "\"type_percent\":{\"multiple_choice\":50,\"true_false\":20,\"single_word\":10,"
-                    + "\"essay\":20},\"difficulty_percent\":{\"easy\":30,\"medium\":50,\"hard\":20}"))
+                "\"type_percent\":{\"multiple_choice\":50,\"true_false\":20,\"short_answer\":10,"
+                    + "\"open_answer\":20},\"difficulty_percent\":{\"easy\":30,\"medium\":50,\"hard\":20}"))
         .andExpect(status().isAccepted());
 
     verify(service)
@@ -94,7 +94,7 @@ class GenerationRequestEnumKeysTest {
                 command ->
                     command.typePercent().size() == 4
                         && command.typePercent().get(QuestionType.MULTIPLE_CHOICE) == 50
-                        && command.typePercent().get(QuestionType.SINGLE_WORD) == 10
+                        && command.typePercent().get(QuestionType.SHORT_ANSWER) == 10
                         && command.difficultyPercent().get(Difficulty.MEDIUM) == 50),
             any(),
             any());

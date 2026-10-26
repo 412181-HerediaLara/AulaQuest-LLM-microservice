@@ -1,19 +1,20 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.api;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProblemDetailsFactory;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayIdentitySupport;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.HashSet;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.util.MultiValueMap;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Validador de autorización por curso para la supervisión docente de moderación
  * (LLM-S12-H02 / T3). Exige rol docente y asignación explícita al course_id
@@ -72,13 +73,13 @@ public class ModerationCourseAuthorization {
   }
 
   /** Valida que el llamador autenticado sea docente del curso especificado. Si
-   * no cumple, lanza ResponseStatusException con 403 FORBIDDEN y detalle
+   * no cumple, lanza CodedException con 403 FORBIDDEN y detalle
    * específico.
    * @param courseId id de curso/cohorte a validar
    * @param headers headers HTTP, de donde se extrae identidad/roles/cursos */
   public void requireTeacherCourse(String courseId, MultiValueMap<String, String> headers) {
     if (courseId == null || courseId.isBlank()) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "course_id es obligatorio");
+      throw ProblemDetailsFactory.requiredField("course_id es obligatorio", "course_id");
     }
 
     if (workbench) {
@@ -87,20 +88,20 @@ public class ModerationCourseAuthorization {
 
     String userId = resolveUserId(headers);
     if (userId == null || userId.isBlank()) {
-      throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Usuario no autenticado");
+      throw LlmErrorCode.UNAUTHENTICATED.exception("Usuario no autenticado");
     }
 
     Set<String> roles = extractRoles(headers);
     boolean isTeacher = roles.stream().anyMatch(this::isTeacherRole);
     if (!isTeacher) {
-      throw new ResponseStatusException(
-          HttpStatus.FORBIDDEN, "No sos docente del curso " + courseId);
+      throw LlmErrorCode.LLM_COURSE_NOT_TEACHER.exception(
+          "No sos docente del curso " + courseId, Map.of("courseId", courseId.trim()));
     }
 
     Set<String> assignedCourses = extractAssignedCourses(headers);
     if (!assignedCourses.contains(courseId.trim())) {
-      throw new ResponseStatusException(
-          HttpStatus.FORBIDDEN, "No sos docente del curso " + courseId);
+      throw LlmErrorCode.LLM_COURSE_NOT_TEACHER.exception(
+          "No sos docente del curso " + courseId, Map.of("courseId", courseId.trim()));
     }
   }
 

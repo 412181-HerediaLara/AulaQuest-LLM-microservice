@@ -34,7 +34,7 @@ class CoverageFragmentSelectorTest {
             List.of(
                 new PlanSlot(QuestionType.MULTIPLE_CHOICE, Difficulty.EASY),
                 new PlanSlot(QuestionType.TRUE_FALSE, Difficulty.MEDIUM),
-                new PlanSlot(QuestionType.ESSAY, Difficulty.HARD)));
+                new PlanSlot(QuestionType.OPEN_ANSWER, Difficulty.HARD)));
 
     var result = CoverageFragmentSelector.select(List.of(candidates), null, plan, SEED);
 
@@ -59,7 +59,7 @@ class CoverageFragmentSelectorTest {
 
     var result = CoverageFragmentSelector.select(List.of(candidates), null, plan(5), SEED);
 
-    assertThat(pages(result)).containsExactlyInAnyOrder(1, 3, 5, 7, 9);
+    assertThat(pages(result)).containsExactlyInAnyOrder(2, 4, 6, 8, 10);
   }
 
   @Test
@@ -77,7 +77,7 @@ class CoverageFragmentSelectorTest {
         CoverageFragmentSelector.select(
             List.of(new DocumentCandidates(docA, all)), "indices", plan(5), SEED);
 
-    assertThat(pages(result)).containsExactlyInAnyOrder(2, 3, 5, 8, 9);
+    assertThat(pages(result)).containsExactlyInAnyOrder(2, 4, 6, 8, 10);
   }
 
   @Test
@@ -106,7 +106,7 @@ class CoverageFragmentSelectorTest {
         CoverageFragmentSelector.select(
             List.of(new DocumentCandidates(docA, all)), "de la", plan(2), SEED);
 
-    assertThat(pages(result)).containsExactlyInAnyOrder(1, 3);
+    assertThat(pages(result)).containsExactlyInAnyOrder(2, 4);
   }
 
   @Test
@@ -169,6 +169,73 @@ class CoverageFragmentSelectorTest {
     assertThat(again).isEqualTo(first);
     assertThat(picked(other)).containsExactlyInAnyOrderElementsOf(picked(first));
     assertThat(other).isNotEqualTo(first);
+  }
+
+  @Test
+  void aCoverPageIsNotUsedWhenThereIsEnoughInformativeMaterial() {
+    var cover = fragment(docA, "a.pdf", 1, 0, "Unidad 4 - Programación");
+    var body = java.util.stream.IntStream.rangeClosed(2, 6)
+        .mapToObj(page -> fragment(docA, "a.pdf", page, 0, informativeText()))
+        .toList();
+    var all = new java.util.ArrayList<SourceFragment>();
+    all.add(cover);
+    all.addAll(body);
+
+    var result =
+        CoverageFragmentSelector.select(
+            List.of(new DocumentCandidates(docA, all)), null, plan(4), SEED,
+            new CoverageFragmentSelector.CoverFilter(true, 25));
+
+    assertThat(pages(result)).doesNotContain(1);
+  }
+
+  @Test
+  void aCoverOnlyDocumentStillProducesThePlanInsteadOfFailing() {
+    var cover = fragment(docA, "a.pdf", 1, 0, "Unidad 4 - Programación");
+
+    var result =
+        CoverageFragmentSelector.select(
+            List.of(new DocumentCandidates(docA, List.of(cover))), null, plan(1), SEED,
+            new CoverageFragmentSelector.CoverFilter(true, 25));
+
+    assertThat(picked(result)).containsExactly(cover);
+  }
+
+  @Test
+  void whenInformativePagesDontCoverThePlanTheLowPagesOnlyFillTheRest() {
+    var cover = fragment(docA, "a.pdf", 1, 0, "Unidad 4 - Programación");
+    var low = fragment(docA, "a.pdf", 2, 0, "Índice");
+    var body = fragment(docA, "a.pdf", 3, 0, informativeText());
+
+    var result =
+        CoverageFragmentSelector.select(
+            List.of(new DocumentCandidates(docA, List.of(cover, low, body))), null,
+            plan(2), SEED, new CoverageFragmentSelector.CoverFilter(true, 25));
+
+    assertThat(pages(result)).doesNotContain(1)
+        .contains(3);
+  }
+
+  @Test
+  void pageOneWithCompleteProseIsNotTreatedAsACover() {
+    var first = fragment(docA, "a.pdf", 1, 0,
+        "Unidad 4. " + informativeText() + ". " + informativeText() + ".");
+
+    assertThat(CoverageFragmentSelector.isLowInformation(first, 25)).isFalse();
+  }
+
+  @Test
+  void aCoverPageWithoutSentencesIsLowInformation() {
+    var cover = fragment(docA, "a.pdf", 1, 0, "Unidad 4 - Programación - 2026");
+
+    assertThat(CoverageFragmentSelector.isLowInformation(cover, 1)).isTrue();
+  }
+
+  private static String informativeText() {
+    return "contenido detalle concepto importante tema ejemplo practica ejercicio codigo programa"
+        + " sistema proceso metodo tecnica teoria modelo estructura funcion variable clase objeto"
+        + " valor resultado analisis diseno desarrollo prueba error solucion algoritmo computadora"
+        + " memoria datos entrada salida archivo red servidor cliente";
   }
 
   private static SourceFragment replaceText(SourceFragment fragment, String text) {

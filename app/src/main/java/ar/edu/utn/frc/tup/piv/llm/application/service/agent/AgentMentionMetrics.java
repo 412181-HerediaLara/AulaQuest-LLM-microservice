@@ -139,11 +139,15 @@ public final class AgentMentionMetrics {
     GUARDRAIL_BLOCKED,
     /** Descartada por rol del remitente (bot, system, desconocido). */
     DROPPED_ROLE,
+    /** Ignorada porque el curso no tiene IA habilitada (FR-011). */
+    AI_DISABLED,
     /** Ignorada porque el curso no tiene el agente habilitado (#4050). */
     COURSE_DISABLED,
     /** Abrió el disyuntor anti-bucle (solo para el registro, #4049; el
      * contador propio es {@code llm.agent.loop.suspected}). */
-    LOOP_SUSPECTED;
+    LOOP_SUSPECTED,
+    /** Llegó por evento y falló sin respuesta: se avisa con FAILED (V179). */
+    FAILED;
 
     /** @return valor de la etiqueta {@code outcome} */
     String tag() {

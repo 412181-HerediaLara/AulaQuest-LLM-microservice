@@ -1,0 +1,15 @@
+# Respaldo sin IA (spec 20, §6.2): insultos -> BLOCK MEDIUM OFFENSIVE solo si van dirigidos.
+# Sin términos discriminatorios: el odio es HIGH y queda PENDING. Una frase literal por renglón.
+# Sin términos ambiguos en un chat de programación («código basura», «es inutil», el apellido Gil).
+forro
+forra
+pelotudo
+pelotuda
+tarado
+tarada
+idiota
+imbecil
+hdp
+hijo de puta
+sorete
+garca

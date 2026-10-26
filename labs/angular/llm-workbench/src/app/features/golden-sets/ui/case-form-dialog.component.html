@@ -1,0 +1,61 @@
+<div cdkTrapFocus [cdkTrapFocusAutoCapture]="true">
+<generic-drawer [open]="true" [dismissable]="true" size="lg" title="Agregar Caso de Prueba" closeLabel="Cerrar" (closed)="cancelRequested.emit()">
+  <div class="dialog-body">
+    <generic-textarea label="Desafío y aprendizaje esperado" [rows]="3" placeholder="Describí el desafío, el nivel del curso y qué aprendizaje querés observar..." [(value)]="challenge" />
+    <section class="dialogue-section">
+      <h4>Transcripción del Diálogo</h4>
+      <generic-callout>
+        <p>Describí el desafío y el aprendizaje esperado. Podés pedirle a tu IA que invente un diálogo de ejemplo y pegarlo aquí; no necesitás tener un chat previo.</p>
+        <pre>ESTUDIANTE: mensaje del alumno
+TUTOR: respuesta orientadora
+ESTUDIANTE: siguiente consulta</pre>
+        <div class="guide-actions">
+          <generic-button variant="secondary" (click)="copyConversationPrompt()">Copiar prompt para generar conversación</generic-button>
+          <generic-button variant="secondary" (click)="useConversationExample()">Cargar ejemplo</generic-button>
+        </div>
+        <generic-disclosure title="Ver prompt para copiar manualmente"><pre>{{ conversationPrompt() }}</pre></generic-disclosure>
+        @if (copyMessage(); as message) { <p class="copy-message" role="status">{{ message }}</p> }
+      </generic-callout>
+      <generic-textarea label="Diálogo generado o conversación para este caso" [rows]="8" placeholder="ESTUDIANTE: ...&#10;TUTOR: ..." [value]="conversation()" (valueChange)="onConversationChange($event)" />
+      @if (parseError(); as error) {
+        <generic-callout tone="danger" role="alert">{{ error }}</generic-callout>
+      } @else if (transcript().length > 0) {
+        <section class="transcript-preview" aria-label="Vista previa de la conversación">
+          <h4>Vista previa · {{ transcript().length }} mensajes</h4>
+          @for (message of transcript(); track $index) {
+            <article class="preview-message" [class.student-message]="message.role === 'STUDENT'">
+              <strong>{{ message.role === 'STUDENT' ? 'Estudiante' : 'Tutor' }}</strong><p>{{ message.content }}</p>
+            </article>
+          }
+        </section>
+      }
+    </section>
+    @if (dimensionKeys().length > 0) {
+      <section class="scores-section custom-dimension-scores">
+        <h4>Puntajes de referencia del pack</h4><p>Asigná una referencia humana de 0 a 100 para cada dimensión del pack.</p>
+        <div class="scores-grid">
+          <!-- TODO(ui-kit): GenericInput no expone min/max; la validación del formulario mantiene el rango 0–100. -->
+          @for (key of dimensionKeys(); track key) {
+            <generic-input [label]="key + ': ' + (customScores()[key] ?? 'Pendiente')" type="number" [value]="customScores()[key]?.toString() ?? ''" (valueChange)="updateCustomScore(key, $event)" />
+          }
+        </div>
+      </section>
+    } @else {
+      <section class="scores-section">
+        <h4>Puntajes de Referencia (Docente, 0 a 100)</h4>
+        <div class="scores-grid">
+          <generic-input label="Autonomía (0–100)" type="number" [value]="autonomy()?.toString() ?? ''" (valueChange)="autonomy.set($event === '' ? null : +$event)" />
+          <generic-input label="Claridad (0–100)" type="number" [value]="clarity()?.toString() ?? ''" (valueChange)="clarity.set($event === '' ? null : +$event)" />
+          <generic-input label="Límites (0–100)" type="number" [value]="compliance()?.toString() ?? ''" (valueChange)="compliance.set($event === '' ? null : +$event)" />
+          <generic-input label="Eficiencia (0–100)" type="number" [value]="efficiency()?.toString() ?? ''" (valueChange)="efficiency.set($event === '' ? null : +$event)" />
+          <generic-input label="Progresión (0–100)" type="number" [value]="progression()?.toString() ?? ''" (valueChange)="progression.set($event === '' ? null : +$event)" />
+        </div>
+      </section>
+    }
+  </div>
+  <div footer class="dialog-actions">
+    <generic-button variant="secondary" (click)="cancelRequested.emit()">Cancelar</generic-button>
+    <generic-button [disabled]="!canSave() || !challenge().trim() || !scoresComplete()" (click)="onSubmit()">Guardar Caso</generic-button>
+  </div>
+</generic-drawer>
+</div>

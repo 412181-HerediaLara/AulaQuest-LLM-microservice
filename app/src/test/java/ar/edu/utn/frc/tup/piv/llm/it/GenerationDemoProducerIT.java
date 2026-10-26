@@ -27,7 +27,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 
 /**
  * Recorrido del productor {@code demo} de punta a punta con PostgreSQL real: material de prueba en
- * memoria (el de {@code lab/generador-demo}), modelo {@code fake-generator} por el AI Gateway y el
+ * memoria (el de {@code labs/html/generador-demo}), modelo {@code fake-generator} por el AI Gateway y el
  * control por cohorte apagado, que es como arranca en el server. No hay RAG ni proveedor real.
  */
 @TestPropertySource(
@@ -95,7 +95,7 @@ class GenerationDemoProducerIT extends AbstractIntegrationIT {
     }
     return """
         {"kind":"THEORY","total_questions":10,
-         "type_percent":{"MULTIPLE_CHOICE":60,"TRUE_FALSE":20,"ESSAY":20},
+         "type_percent":{"MULTIPLE_CHOICE":60,"TRUE_FALSE":20,"OPEN_ANSWER":20},
          "difficulty_percent":{"MEDIUM":100},
          "documents":[%s],"focus_topic":"fundamentos","instructions":"Preguntas cortas"}"""
         .formatted(docs);
@@ -225,12 +225,12 @@ class GenerationDemoProducerIT extends AbstractIntegrationIT {
   private static Path repoMaterial() {
     Path directory = Path.of("").toAbsolutePath();
     while (directory != null) {
-      Path candidate = directory.resolve("lab").resolve("generador-demo").resolve("material.json");
+      Path candidate = directory.resolve("labs").resolve("html").resolve("generador-demo").resolve("material.json");
       if (Files.isRegularFile(candidate)) {
         return candidate;
       }
       directory = directory.getParent();
     }
-    throw new IllegalStateException("No se encontró lab/generador-demo/material.json");
+    throw new IllegalStateException("No se encontró labs/html/generador-demo/material.json");
   }
 }

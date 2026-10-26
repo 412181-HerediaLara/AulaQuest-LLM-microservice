@@ -1,0 +1,355 @@
+<section class="admin-calibration-page">
+  <header class="page-header">
+    <div class="header-left">
+      <generic-button type="button" (click)="goBack()">← Volver a Modelos</generic-button>
+      <h2>Administración de Calibración</h2>
+      <p class="subtitle">
+        Gestión institucional del perfil de calibración, drafts globales y diagnóstico del gateway.
+      </p>
+    </div>
+  </header>
+
+  <nav class="admin-tabs" aria-label="Secciones de administración">
+    <generic-button
+      type="button"
+      [class.active]="activeTab() === 'institutional'"
+      (click)="setTab('institutional')"
+    >
+      🏛️ Calibración Institucional
+    </generic-button>
+    <generic-button
+      type="button"
+      [class.active]="activeTab() === 'drafts'"
+      (click)="setTab('drafts')"
+    >
+      📑 Drafts Globales (Admin)
+    </generic-button>
+    @if (isAdmin()) {
+    <generic-button
+      type="button"
+      [class.active]="activeTab() === 'gateway'"
+      (click)="setTab('gateway')"
+    >
+      ⚡ Gateway Usage
+    </generic-button>
+    <generic-button
+      type="button"
+      [class.active]="activeTab() === 'budget'"
+      (click)="setTab('budget')"
+    >
+      Presupuesto del gateway
+    </generic-button>
+    }
+  </nav>
+
+
+  @if (errorMessage(); as error) {
+    <generic-callout tone="danger">
+      <span>{{ error }}</span>
+    </generic-callout>
+  }
+  @if (successMessage(); as success) {
+    <generic-callout tone="success">
+      <span>{{ success }}</span>
+    </generic-callout>
+  }
+
+  <!-- TAB 1: INSTITUTIONAL -->
+  @if (activeTab() === 'institutional') {
+    <div class="tab-content institutional-section">
+      <generic-card class="profile-panel">
+        <h3>Perfil Institucional Vigente</h3>
+        <p class="card-desc">Define la rúbrica y el golden set oficiales sobre los cuales se calibra el modelo objetivo de plataforma.</p>
+
+        <div class="form-grid">
+          <div class="form-group">
+            <generic-input
+              label="Golden Set Version ID (UUID)"
+              placeholder="e.g. 11111111-1111-1111-1111-111111111111"
+              [value]="profileGoldenSetId()"
+              (valueChange)="profileGoldenSetId.set($event)"
+            />
+          </div>
+          <div class="form-group">
+            <generic-input
+              label="Rubric Version ID (UUID)"
+              placeholder="e.g. 22222222-2222-2222-2222-222222222222"
+              [value]="profileRubricId()"
+              (valueChange)="profileRubricId.set($event)"
+            />
+          </div>
+        </div>
+
+        <div class="card-actions">
+          <generic-button
+            type="button"
+            [disabled]="configuringProfile() || !profileGoldenSetId() || !profileRubricId()"
+            (click)="onConfigureProfile()"
+          >
+            {{ configuringProfile() ? 'Guardando...' : 'Guardar Perfil' }}
+          </generic-button>
+          <generic-button
+            type="button"
+            [disabled]="startingRun() || !profile()"
+            (click)="onStartInstitutionalRun()"
+          >
+            {{ startingRun() ? 'Iniciando Corrida...' : '▶ Iniciar Corrida Institucional' }}
+          </generic-button>
+        </div>
+      </generic-card>
+
+      <generic-card class="runs-list-section">
+        <h3>Corridas Institucionales de Plataforma</h3>
+        @if (loading() && runs().length === 0) {
+          <p class="muted">Cargando corridas...</p>
+        } @else if (runs().length === 0) {
+          <p class="muted">No hay corridas institucionales registradas.</p>
+        } @else {
+          <generic-table
+            [columns]="runColumns"
+            [rows]="runRows()"
+            [searchable]="false"
+            [pageSize]="runRows().length || 1"
+            [actions]="runActions"
+            actionsHeader="Acción"
+            emptyMessage="No hay corridas institucionales registradas."
+            (actionClick)="onRunTableAction($event)"
+          >
+            <ng-template genericTableCell="id" let-row>
+              <code>{{ row['id'] }}</code>
+            </ng-template>
+            <ng-template genericTableCell="state" let-row>
+              <generic-badge [tone]="stateTone(row['state'])">{{ row['state'] }}</generic-badge>
+            </ng-template>
+            <ng-template genericTableCell="createdAt" let-row>
+              {{ row['createdAt'] | date: 'dd/MM/yyyy HH:mm' }}
+            </ng-template>
+          </generic-table>
+        }
+      </generic-card>
+
+      @if (selectedRunDetail(); as detail) {
+        <generic-card class="detail-panel">
+          <div class="card-header-flex">
+            <h4>Detalle de Corrida: <code>{{ detail.run.id }}</code></h4>
+            <generic-button type="button" ariaLabel="Cerrar detalle" (click)="closeRunDetail()">✕</generic-button>
+          </div>
+          <p><strong>Estado:</strong> {{ detail.run.state }} | <strong>Progreso:</strong> {{ detail.run.progress }}%</p>
+          <h5>Errores por Dimensión</h5>
+          @if (detail.dimensionErrors) {
+            <ul class="dimension-errors-list">
+              @for (entry of detail.dimensionErrors | keyvalue; track entry.key) {
+                <li><strong>{{ entry.key }}:</strong> {{ entry.value }}</li>
+              }
+            </ul>
+          } @else {
+            <p class="muted">Sin errores por dimensión disponibles.</p>
+          }
+        </generic-card>
+      }
+    </div>
+  }
+
+  <!-- TAB 2: ADMIN DRAFTS -->
+  @if (activeTab() === 'drafts') {
+    <div class="tab-content drafts-section">
+      <generic-card>
+        <h3>Metadata de Drafts Globales (Administración)</h3>
+        <p class="card-desc">
+          Consulta proyecciones minimizadas de borradores de cursos. Requiere un motivo explícito de auditoría.
+        </p>
+
+        <div class="form-row search-row">
+          <div class="form-group flex-1">
+            <generic-input
+              label="Motivo de Consulta (Obligatorio)"
+              placeholder="e.g. Verificación técnica de auditoría de calibración docente"
+              [value]="draftReason()"
+              (valueChange)="draftReason.set($event)"
+            />
+          </div>
+          <generic-button type="button" (click)="onSearchDrafts(0)">
+            Buscar Drafts
+          </generic-button>
+        </div>
+
+        @if (drafts().length > 0) {
+          <generic-table
+            [columns]="draftColumns"
+            [rows]="draftRows()"
+            [searchable]="false"
+            [pageSize]="draftRows().length || 1"
+            [actions]="draftActions"
+            actionsHeader="Acción"
+            emptyMessage="No hay drafts registrados."
+            (actionClick)="onDraftTableAction($event)"
+          >
+            <ng-template genericTableCell="draftId" let-row>
+              <code>{{ row['draftId'] }}</code>
+            </ng-template>
+            <ng-template genericTableCell="courseId" let-row>
+              <code>{{ row['courseId'] }}</code>
+            </ng-template>
+            <ng-template genericTableCell="state" let-row>
+              <generic-badge [tone]="stateTone(row['state'])">{{ row['state'] }}</generic-badge>
+            </ng-template>
+            <ng-template genericTableCell="updatedAt" let-row>
+              {{ row['updatedAt'] | date: 'dd/MM/yyyy HH:mm' }}
+            </ng-template>
+          </generic-table>
+          <p class="total-hint">Total de drafts registrados: {{ draftTotal() }}</p>
+        }
+      </generic-card>
+
+      @if (selectedDraft(); as draft) {
+        <generic-card class="detail-panel">
+          <div class="card-header-flex">
+            <h4>Metadata de Draft: <code>{{ draft.draftId }}</code></h4>
+            <generic-button type="button" ariaLabel="Cerrar detalle" (click)="closeDraftDetail()">✕</generic-button>
+          </div>
+          <p><strong>Curso:</strong> {{ draft.courseId }} | <strong>Desafío:</strong> {{ draft.challengeId ?? 'Ninguno (Curso completo)' }}</p>
+          <p><strong>Tipo:</strong> {{ draft.targetType }} | <strong>Revisión:</strong> {{ draft.revision }} | <strong>Estado:</strong> {{ draft.state }}</p>
+          <p><strong>Creado:</strong> {{ draft.createdAt | date: 'dd/MM/yyyy HH:mm:ss' }} | <strong>Actualizado:</strong> {{ draft.updatedAt | date: 'dd/MM/yyyy HH:mm:ss' }}</p>
+        </generic-card>
+      }
+    </div>
+  }
+
+  <!-- TAB 3: GATEWAY USAGE & DIAGNOSTICS -->
+  @if (activeTab() === 'gateway') {
+    <div class="tab-content gateway-section">
+      <generic-card class="gateway-header-panel">
+        <div class="card-header-row">
+          <div>
+            <h3>Observabilidad del AI Gateway</h3>
+            <p class="card-desc">
+              Métricas en memoria de llamadas, latencia promedio, errores, consumo de tokens y estado de presupuestos diarios por función.
+            </p>
+          </div>
+          <generic-button
+            type="button"
+            [disabled]="loadingGateway()"
+            (click)="loadGatewayData()"
+          >
+            {{ loadingGateway() ? 'Actualizando...' : '🔄 Refrescar' }}
+          </generic-button>
+        </div>
+      </generic-card>
+
+      <!-- Métricas por Función y Presupuesto -->
+      <generic-card>
+        <h4>Consumo y Presupuesto Diario por Función</h4>
+        @if (gatewayUsage()) {
+          <generic-table
+            [columns]="gatewayUsageColumns"
+            [rows]="gatewayUsageRows()"
+            [searchable]="false"
+            [pageSize]="gatewayUsageRows().length || 1"
+            emptyMessage="No hay métricas registradas en el gateway."
+          >
+            <ng-template genericTableCell="function" let-row>
+              <generic-badge tone="secondary">{{ row['function'] }}</generic-badge>
+            </ng-template>
+            <ng-template genericTableCell="errors" let-row>
+              <span [class.text-danger]="+row['errors'] > 0">{{ row['errors'] }}</span>
+            </ng-template>
+            <ng-template genericTableCell="tokens" let-row>
+              {{ row['inputTokens'] | number }} / {{ row['outputTokens'] | number }}
+            </ng-template>
+            <ng-template genericTableCell="avgLatency" let-row>
+              {{ row['avgLatency'] | number: '1.0-2' }} ms
+            </ng-template>
+            <ng-template genericTableCell="cost" let-row>
+              ${{ row['cost'] | number: '1.4-4' }}
+            </ng-template>
+            <ng-template genericTableCell="limit" let-row>
+              {{ budgetSummary(row['function']) }}
+            </ng-template>
+          </generic-table>
+        } @else if (loadingGateway()) {
+          <p class="empty-hint">Cargando métricas del gateway...</p>
+        } @else {
+          <p class="empty-hint">No hay métricas registradas en el gateway.</p>
+        }
+      </generic-card>
+
+      <!-- Presupuestos de funciones sin llamadas -->
+      @if (gatewayUsage(); as usage) {
+        @if (usage.budgets.length > 0) {
+          <generic-card>
+            <h4>Estado de Cuotas Diarias (Budgets)</h4>
+            <generic-table
+              [columns]="budgetColumns"
+              [rows]="budgetRows()"
+              [searchable]="false"
+              [pageSize]="budgetRows().length || 1"
+              emptyMessage="No hay presupuestos registrados."
+            >
+              <ng-template genericTableCell="function" let-row>
+                <generic-badge tone="secondary">{{ row['function'] }}</generic-badge>
+              </ng-template>
+              <ng-template genericTableCell="cost" let-row>
+                ${{ row['cost'] | number: '1.4-4' }}
+              </ng-template>
+              <ng-template genericTableCell="maxCost" let-row>
+                ${{ row['maxCost'] | number: '1.2-2' }}
+              </ng-template>
+            </generic-table>
+          </generic-card>
+        }
+      }
+
+      <!-- Últimas llamadas registradas -->
+      <generic-card>
+        <div class="card-header-row">
+          <h4>Últimas Llamadas Registradas (Buffer en Memoria)</h4>
+          <span class="total-hint">Total mostradas: {{ gatewayCalls().length }}</span>
+        </div>
+
+        @if (gatewayCalls().length > 0) {
+          <generic-table
+            [columns]="gatewayCallColumns"
+            [rows]="gatewayCallRows()"
+            [searchable]="false"
+            [pageSize]="gatewayCallRows().length || 1"
+            emptyMessage="No hay llamadas recientes registradas en el buffer del gateway."
+          >
+            <ng-template genericTableCell="at" let-row>
+              {{ row['at'] | date: 'dd/MM/yyyy HH:mm:ss' }}
+            </ng-template>
+            <ng-template genericTableCell="function" let-row>
+              <generic-badge tone="secondary">{{ row['function'] }}</generic-badge>
+            </ng-template>
+            <ng-template genericTableCell="providerModel" let-row>
+              <code>{{ row['provider'] }}:{{ row['model'] }}</code>
+            </ng-template>
+            <ng-template genericTableCell="outcome" let-row>
+              <generic-badge [tone]="row['outcome'] === 'OK' ? 'success' : 'danger'">
+                {{ row['outcome'] }}
+              </generic-badge>
+            </ng-template>
+            <ng-template genericTableCell="latency" let-row>
+              {{ row['latency'] }} ms
+            </ng-template>
+            <ng-template genericTableCell="tokens" let-row>
+              {{ row['inputTokens'] }} / {{ row['outputTokens'] }}
+            </ng-template>
+            <ng-template genericTableCell="cost" let-row>
+              ${{ row['cost'] | number: '1.4-4' }}
+            </ng-template>
+          </generic-table>
+        } @else if (loadingGateway()) {
+          <p class="empty-hint">Cargando llamadas recientes...</p>
+        } @else {
+          <p class="empty-hint">No hay llamadas recientes registradas en el buffer del gateway.</p>
+        }
+      </generic-card>
+    </div>
+  }
+
+  @if (activeTab() === 'budget' && isAdmin()) {
+    <div class="tab-content">
+      <wb-gateway-budget-policy-panel />
+    </div>
+  }
+</section>

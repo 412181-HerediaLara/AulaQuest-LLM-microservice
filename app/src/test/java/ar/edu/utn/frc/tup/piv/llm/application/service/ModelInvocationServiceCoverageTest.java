@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import ar.edu.utn.frc.tup.piv.llm.application.model.FunctionModelConfiguration;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -10,8 +11,12 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRep
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.RoutingObservability;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.TutorRoutingDependencies;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import java.time.Duration;
 import java.util.List;
@@ -26,11 +31,11 @@ class ModelInvocationServiceCoverageTest {
     var configs = configs(false);
     Adapter adapter = request -> new ModelInvocationResult("ok", "fake", "fake-socratic-v1");
     var service =
-        new ModelInvocationService(configs, mock(ModelDeploymentRepository.class), adapter);
+        ModelInvocationServiceTestFactory.create(configs, mock(ModelDeploymentRepository.class), adapter);
 
     assertThatThrownBy(
             () -> service.invoke(ModelFunction.TUTOR, "system", "pregunta", Duration.ofSeconds(1)))
-        .isInstanceOf(IllegalStateException.class)
+        .isInstanceOf(ModelUnavailableException.class)
         .hasMessageContaining("deshabilitada");
   }
 
@@ -44,7 +49,7 @@ class ModelInvocationServiceCoverageTest {
 
     assertThatThrownBy(
             () -> service.invoke(ModelFunction.TUTOR, "system", "pregunta", Duration.ofSeconds(1)))
-        .isInstanceOf(IllegalStateException.class)
+        .isInstanceOf(ModelUnavailableException.class)
         .hasMessageContaining("Fallo al invocar el modelo de tutor");
   }
 
@@ -70,7 +75,7 @@ class ModelInvocationServiceCoverageTest {
       assertThatThrownBy(
               () ->
                   service.invoke(ModelFunction.TUTOR, "system", "pregunta", Duration.ofSeconds(5)))
-          .isInstanceOf(IllegalStateException.class)
+          .isInstanceOf(ModelUnavailableException.class)
           .hasMessageContaining("interrumpida");
     } finally {
       Thread.interrupted();
@@ -85,7 +90,7 @@ class ModelInvocationServiceCoverageTest {
                 new ModelInvocationResult(
                     invocation.modelId(), invocation.providerKey(), invocation.modelId()));
     var service =
-        new ModelInvocationService(configs(true), fakeDeployment(), List.of(generic));
+        ModelInvocationServiceTestFactory.create(configs(true), fakeDeployment(), List.of(generic));
 
     var result =
         service.invoke(ModelFunction.TUTOR, "system", "pregunta", Duration.ofSeconds(1));
@@ -98,7 +103,7 @@ class ModelInvocationServiceCoverageTest {
   void failsWhenMoreThanOneRuntimePortIsRegistered() {
     assertThatThrownBy(
             () ->
-                new ModelInvocationService(
+                ModelInvocationServiceTestFactory.create(
                     configs(true),
                     fakeDeployment(),
                     List.of(
@@ -106,6 +111,19 @@ class ModelInvocationServiceCoverageTest {
                         port(invocation -> new ModelInvocationResult("b", "fake", "m")))))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("único ModelInvocationPort runtime");
+  }
+
+  @Test
+  void rejectsIncompleteRoutingWiringAtConstructionTime() {
+    assertThatThrownBy(() -> new ModelInvocationService(
+        configs(true),
+        fakeDeployment(),
+        List.of(port(request -> new ModelInvocationResult("ok", "fake", "m"))),
+        GatewayExecutor.disabled(),
+        Optional.of(new TutorRoutingDependencies(null, null, mock(RoutingObservability.class))),
+        Optional.empty()))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessage("routing.chains");
   }
 
   private static ModelInvocationPort port(Adapter invocation) {
@@ -129,14 +147,14 @@ class ModelInvocationServiceCoverageTest {
 
   private FunctionModelConfigRepository configs(boolean enabled) {
     var configs = mock(FunctionModelConfigRepository.class);
-    when(configs.find(ModelFunction.TUTOR))
+    when(configs.findConfiguration(ModelFunction.TUTOR))
         .thenReturn(
-            Optional.of(new FunctionModelConfigRepository.Config(UUID.randomUUID(), enabled)));
+            Optional.of(new FunctionModelConfiguration(UUID.randomUUID(), enabled)));
     return configs;
   }
 
   private ModelInvocationService serviceWithAdapter(Adapter adapter) {
-    return new ModelInvocationService(configs(true), fakeDeployment(), adapter);
+    return ModelInvocationServiceTestFactory.create(configs(true), fakeDeployment(), adapter);
   }
 
   private ModelDeploymentRepository fakeDeployment() {

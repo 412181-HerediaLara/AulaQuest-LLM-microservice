@@ -11,7 +11,34 @@ public record GoldenSetDetail(
     int version,
     String state,
     UUID basedOnVersionId,
-    List<CaseItem> cases) {
+    List<CaseItem> cases,
+    UUID preparedForRubricVersionId,
+    List<String> preparedDimensionKeys) {
 
-  public record CaseItem(UUID id, int order, JsonNode transcript, JsonNode referenceScores) { }
+  /** Compatibilidad: callers que no conocen la relación con un pack de rúbrica.
+   * @param casesParam casos del golden set
+   */
+  public GoldenSetDetail(UUID idParam, UUID familyIdParam, String nameParam, int versionParam,
+      String stateParam, UUID basedOnVersionIdParam, List<CaseItem> casesParam) {
+    this(idParam, familyIdParam, nameParam, versionParam, stateParam, basedOnVersionIdParam, casesParam,
+        null, List.of());
+  }
+
+  // Caso de una versión con todo lo que se edita en él. Los campos que
+  // siguen a referenceScores quedan nulos en las lecturas que no los traen.
+  public record CaseItem(UUID id, int order, JsonNode transcript, JsonNode referenceScores,
+      JsonNode challengeContext, JsonNode metadata, String author, String reviewState,
+      JsonNode scoreJustifications) {
+
+    /** Compatibilidad: lecturas que solo necesitan la conversación y los puntajes.
+     * @param idParam caso
+     * @param orderParam posición en la versión
+     * @param transcriptParam conversación anonimizada
+     * @param referenceScoresParam puntaje humano por dimensión */
+    public CaseItem(UUID idParam, int orderParam, JsonNode transcriptParam,
+        JsonNode referenceScoresParam) {
+      this(idParam, orderParam, transcriptParam, referenceScoresParam, null, null, null, null,
+          null);
+    }
+  }
 }

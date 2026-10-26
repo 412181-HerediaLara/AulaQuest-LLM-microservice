@@ -19,6 +19,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationAvailabilityService;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
@@ -35,6 +36,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.slf4j.MDC;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 
 class PracticeAttemptClosedListenerTest {
   private static final String TRACEPARENT =
@@ -42,6 +45,7 @@ class PracticeAttemptClosedListenerTest {
   private static final String REQUEST_ID = "req-attempt-1";
   private static final String TIMESTAMP = "\"2026-09-20T15:00:00Z\"";
   private static final String PRODUCER = "\"tema-05-practice-service\"";
+  private static final String REJECTED = AttemptClosedRejectionNotifier.ATTEMPT_CLOSED_REJECTED;
 
   private final UUID eventId = UUID.randomUUID();
   private final UUID attemptId = UUID.randomUUID();
@@ -54,6 +58,7 @@ class PracticeAttemptClosedListenerTest {
   private final AttemptEvaluationService evaluation = mock(AttemptEvaluationService.class);
   private final EvaluationAvailabilityService availability =
       mock(EvaluationAvailabilityService.class);
+  private final KafkaEventProducer events = mock(KafkaEventProducer.class);
   private final PracticeAttemptClosedListener listener;
 
   PracticeAttemptClosedListenerTest() throws SQLException {
@@ -61,14 +66,16 @@ class PracticeAttemptClosedListenerTest {
     Connection connection = mock(Connection.class);
     when(dataSource.getConnection()).thenReturn(connection);
     when(connection.setSavepoint()).thenReturn(mock(Savepoint.class));
+    var manager = mock(PlatformTransactionManager.class);
+    when(manager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
     listener =
         new PracticeAttemptClosedListener(
             consumed,
-            deadLetter,
+            new AttemptClosedRejectionNotifier(deadLetter, events),
             evaluation,
             availability,
             new ObjectMapper(),
-            new AttemptEvaluationGuard(evaluation, new JdbcTemplate(dataSource)));
+            new AttemptEvaluationGuard(), manager);
   }
 
   @Test
@@ -90,6 +97,122 @@ class PracticeAttemptClosedListenerTest {
     assertThat(attempt.getValue().challengeId()).isEqualTo(challengeId);
     assertThat(attempt.getValue().transcript()).hasSize(1);
     verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
+    verify(events, never()).enqueue(anyString(), anyString(), eq(REJECTED), any());
+  }
+
+  @Test
+  void malformedJsonIsDeadLetteredAndAnnouncedWithoutIds() {
+    receive("no es json {");
+
+    verify(deadLetter)
+        .sendRedacted(KafkaTopics.LLM_EVENTS, "key", "no es json {", "JSON malformado");
+    AttemptClosedRejected rejected = announced(AttemptClosedRejection.MALFORMED_JSON, null);
+    assertThat(rejected.attemptId()).isNull();
+    assertThat(rejected.courseCohortId()).isNull();
+    assertThat(rejected.originalEventId()).isNull();
+  }
+
+  @Test
+  void anEventWithoutEventIdIsAnnouncedWithTheAttemptItCouldRead() {
+    receive("{\"event_type\":\"ATTEMPT_CLOSED\",\"payload\":" + validPayload() + "}");
+
+    verify(deadLetter)
+        .sendRedacted(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(), eq("Evento sin event_id"));
+    AttemptClosedRejected rejected =
+        announced(AttemptClosedRejection.INVALID_EVENT_ID, attemptId.toString());
+    assertThat(rejected.attemptId()).isEqualTo(attemptId);
+    assertThat(rejected.courseCohortId()).isEqualTo(cohortId);
+    assertThat(rejected.originalEventId()).isNull();
+  }
+
+  @Test
+  void eachInvalidEnvelopeIsAnnouncedWithItsStableCodeAndStillDeadLettered() {
+    receive(envelope("2", TIMESTAMP, PRODUCER));
+    receive(envelope("1", "\"ayer\"", PRODUCER));
+    receive(envelope("1", TIMESTAMP, "\"practice-service\""));
+    listener.onMessage(
+        attemptClosed("ATTEMPT_CLOSED", validPayload()), "key", headers(null, REQUEST_ID));
+    listener.onMessage(
+        attemptClosed("ATTEMPT_CLOSED", validPayload()), "key", headers(TRACEPARENT, null));
+
+    var payloads = ArgumentCaptor.forClass(Object.class);
+    verify(events, times(5))
+        .enqueue(
+            eq(KafkaTopics.LLM_EVENTS), eq(attemptId.toString()), eq(REJECTED), payloads.capture());
+    assertThat(payloads.getAllValues())
+        .extracting(payload -> ((AttemptClosedRejected) payload).reasonCode())
+        .containsExactly(
+            "INVALID_EVENT_VERSION",
+            "INVALID_TIMESTAMP",
+            "INVALID_PRODUCER",
+            "INVALID_TRACEPARENT",
+            "INVALID_REQUEST_ID");
+    assertThat(payloads.getAllValues())
+        .allSatisfy(
+            payload -> assertThat(((AttemptClosedRejected) payload).originalEventId())
+                .isEqualTo(eventId));
+    verify(deadLetter, times(5))
+        .sendRedacted(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(), anyString());
+  }
+
+  @Test
+  void anInvalidPayloadIsAnnouncedOnceEvenIfTheBusDeliversItTwice() {
+    when(consumed.wasConsumed(eventId)).thenReturn(false, true);
+    when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString()))
+        .thenReturn(true)
+        .thenReturn(false);
+
+    receive(attemptClosed("ATTEMPT_CLOSED", "{}"));
+    receive(attemptClosed("ATTEMPT_CLOSED", "{}"));
+
+    verify(deadLetter, times(1))
+        .sendRedacted(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(), anyString());
+    AttemptClosedRejected rejected =
+        announced(AttemptClosedRejection.INVALID_PAYLOAD, eventId.toString());
+    assertThat(rejected.attemptId()).isNull();
+    assertThat(rejected.originalEventId()).isEqualTo(eventId);
+  }
+
+  @Test
+  void aDuplicatedValidEventAnnouncesNoRejection() {
+    when(consumed.wasConsumed(eventId)).thenReturn(true);
+
+    receive(attemptClosed("ATTEMPT_CLOSED", validPayload()));
+
+    verify(events, never()).enqueue(anyString(), anyString(), anyString(), any());
+    verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
+  }
+
+  @Test
+  void aChallengeWithoutCalibrationIsAnnouncedWithoutTheChallengeOrTheTranscript() {
+    when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(true);
+    when(availability.queueWhenUnavailable(eq(attemptId), eq(challengeId), eq(eventId)))
+        .thenThrow(new CalibrationNotAssignedException(challengeId));
+
+    receive(attemptClosed("ATTEMPT_CLOSED", validPayload()));
+
+    AttemptClosedRejected rejected =
+        announced(AttemptClosedRejection.CALIBRATION_NOT_ASSIGNED, attemptId.toString());
+    assertThat(rejected.attemptId()).isEqualTo(attemptId);
+    assertThat(rejected.reason())
+        .doesNotContain(challengeId.toString())
+        .doesNotContain("student");
+  }
+
+  /** Verifica que se encoló un único rechazo con ese motivo y esa key. */
+  private AttemptClosedRejected announced(AttemptClosedRejection code, String expectedKey) {
+    var key = ArgumentCaptor.forClass(String.class);
+    var payload = ArgumentCaptor.forClass(Object.class);
+    verify(events).enqueue(eq(KafkaTopics.LLM_EVENTS), key.capture(), eq(REJECTED), payload.capture());
+    if (expectedKey != null) {
+      assertThat(key.getValue()).isEqualTo(expectedKey);
+    } else {
+      assertThat(UUID.fromString(key.getValue())).isNotNull();
+    }
+    AttemptClosedRejected rejected = (AttemptClosedRejected) payload.getValue();
+    assertThat(rejected.reasonCode()).isEqualTo(code.name());
+    assertThat(rejected.reason()).isEqualTo(code.reason());
+    return rejected;
   }
 
   @Test
@@ -122,7 +245,7 @@ class PracticeAttemptClosedListenerTest {
 
   @Test
   void aDuplicatedEventIsNotEvaluatedAgain() {
-    when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(false);
+    when(consumed.wasConsumed(eventId)).thenReturn(true);
 
     receive(attemptClosed("ATTEMPT_CLOSED", validPayload()));
 
@@ -136,6 +259,16 @@ class PracticeAttemptClosedListenerTest {
 
     verify(consumed, never()).tryReserve(any(), anyString(), anyString(), anyString());
     verify(evaluation, never()).evaluate(any());
+    verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
+    verify(events, never()).enqueue(anyString(), anyString(), anyString(), any());
+  }
+
+  @Test
+  void ourOwnRejectionEventOnTheTopicIsIgnoredSoItNeverLoops() {
+    receive(attemptClosed(REJECTED, "{\"reason_code\":\"INVALID_PAYLOAD\"}"));
+
+    verify(consumed, never()).tryReserve(any(), anyString(), anyString(), anyString());
+    verify(events, never()).enqueue(anyString(), anyString(), anyString(), any());
     verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
   }
 
@@ -474,6 +607,7 @@ class PracticeAttemptClosedListenerTest {
 
   @Test
   void aMessageReceivedTwiceWithTheSameEventIdIsEvaluatedOnlyOnce() {
+    when(consumed.wasConsumed(eventId)).thenReturn(false, true);
     when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString()))
         .thenReturn(true)
         .thenReturn(false);
@@ -485,26 +619,23 @@ class PracticeAttemptClosedListenerTest {
   }
 
   @Test
-  void anUnexpectedExceptionFromEvaluationQueuesTheAttemptForRetryAndDoesNotRethrow() {
+  void anUnexpectedFailureWithoutADurableOutcomeRequiresRedelivery() {
     when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(true);
     doThrow(new RuntimeException("DB error")).when(evaluation).evaluate(any());
 
-    receive(attemptClosed("ATTEMPT_CLOSED", validPayload()));
+    assertThatThrownBy(() -> receive(attemptClosed("ATTEMPT_CLOSED", validPayload())))
+        .isInstanceOf(RuntimeException.class).hasMessage("DB error");
 
     verify(evaluation).evaluate(any());
-    var queued = ArgumentCaptor.forClass(ClosedAttempt.class);
-    verify(evaluation).deferAfterUnexpectedFailure(queued.capture());
-    assertThat(queued.getValue().attemptId()).isEqualTo(attemptId);
+    verify(evaluation, never()).deferAfterUnexpectedFailure(any());
+    verify(consumed, never()).tryReserve(any(), anyString(), anyString(), anyString());
     verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
   }
 
   @Test
   void ifTheAttemptCannotBeQueuedTheExceptionPropagatesSoTheBusRedelivers() {
     when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(true);
-    doThrow(new RuntimeException("DB error")).when(evaluation).evaluate(any());
-    doThrow(new IllegalStateException("queue down"))
-        .when(evaluation)
-        .deferAfterUnexpectedFailure(any());
+    doThrow(new IllegalStateException("queue down")).when(evaluation).evaluate(any());
 
     assertThatThrownBy(() -> receive(attemptClosed("ATTEMPT_CLOSED", validPayload())))
         .isInstanceOf(IllegalStateException.class)

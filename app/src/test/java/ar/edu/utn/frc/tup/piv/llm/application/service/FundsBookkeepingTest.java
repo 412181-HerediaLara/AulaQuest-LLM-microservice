@@ -10,8 +10,10 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderFundsAuditPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ProviderFundsEntry;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.IdempotencyConflictException;
@@ -34,8 +36,8 @@ class FundsBookkeepingTest {
       new CallerIdentity("backoffice-service", ADMIN, "req-1", "00-abc-def-01");
   private static final String OPERATION = "consumption.provider-funds.declare";
 
-  private final IdempotencyRepository idempotency = mock(IdempotencyRepository.class);
-  private final AuditRepository audit = mock(AuditRepository.class);
+  private final VerificationIdempotencyPort idempotency = mock(VerificationIdempotencyPort.class);
+  private final ProviderFundsAuditPort audit = mock(ProviderFundsAuditPort.class);
   private final TransactionOperations transactions = mock(TransactionOperations.class);
   private final ObjectMapper mapper = new ObjectMapper();
   private final FundsBookkeeping bookkeeping =
@@ -59,9 +61,9 @@ class FundsBookkeepingTest {
   @Test
   void anotherPayloadOrARequestInProgressIsAConflict() {
     when(idempotency.replay(eq(OPERATION), any(), any(), anyString()))
-        .thenThrow(new IllegalArgumentException("otro payload"))
-        .thenThrow(new IllegalStateException("en curso"))
-        .thenThrow(new InvalidDataAccessApiUsageException("traducida", new IllegalArgumentException("otro payload")));
+        .thenThrow(new CodedException(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED, "otro payload"))
+        .thenThrow(new CodedException(CatalogCodes.LLM_REQUEST_IN_PROGRESS, "en curso"))
+        .thenThrow(new CodedException(CatalogCodes.LLM_REQUEST_IN_PROGRESS, "traducida"));
 
     assertThatThrownBy(() -> bookkeeping.replay(ACTOR, KEY, "h"))
         .isInstanceOf(IdempotencyConflictException.class)
@@ -72,6 +74,14 @@ class FundsBookkeepingTest {
     assertThatThrownBy(() -> bookkeeping.replay(ACTOR, KEY, "h"))
         .isInstanceOf(IdempotencyConflictException.class)
         .hasMessage("traducida");
+  }
+
+  @Test
+  void anotherCodedFailureIsNotDisguisedAsAConflict() {
+    var failure = new CodedException(CatalogCodes.FORBIDDEN, "sin permiso");
+    when(idempotency.replay(eq(OPERATION), any(), any(), anyString())).thenThrow(failure);
+
+    assertThatThrownBy(() -> bookkeeping.replay(ACTOR, KEY, "h")).isSameAs(failure);
   }
 
   @Test

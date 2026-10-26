@@ -32,6 +32,10 @@ public final class QuestionJsonReader {
   private final ObjectMapper mapper;
   /** Límites de cada pregunta. */
   private final GeneratorLimits.QuestionLimits limits;
+  /** Lector de emparejar, ordenar y completar. */
+  private final StructuredAnswerReader structured;
+  /** Lector de Cloze. */
+  private final ClozeAnswerReader cloze;
 
   /**
    * Crea el lector.
@@ -42,6 +46,8 @@ public final class QuestionJsonReader {
   public QuestionJsonReader(ObjectMapper mapperParam, GeneratorLimits limitsParam) {
     this.mapper = mapperParam;
     this.limits = limitsParam.question();
+    this.structured = new StructuredAnswerReader(this.limits);
+    this.cloze = new ClozeAnswerReader(this.limits, this::readChoice, this::readSingleWord);
   }
 
   /** @return cantidad exacta de opciones que exige una pregunta de opción múltiple */
@@ -56,6 +62,21 @@ public final class QuestionJsonReader {
    * @param source fragmento del que salió la pregunta
    * @return pregunta validada con la dificultad del plan y su fuente */
   public GeneratedQuestion read(String json, PlanSlot slot, SourceFragment source) {
+    return readQuestion(json, slot, source, false);
+  }
+
+  /** Lee la pregunta editada por el docente con las mismas reglas; solo acá
+   * se respetan los puntos de cada hueco de Cloze.
+   * @param json pregunta editada
+   * @param slot tipo y dificultad de la pregunta
+   * @param source fragmento del que salió la pregunta
+   * @return pregunta validada con los puntos del docente */
+  public GeneratedQuestion readEdition(String json, PlanSlot slot, SourceFragment source) {
+    return readQuestion(json, slot, source, true);
+  }
+
+  private GeneratedQuestion readQuestion(
+      String json, PlanSlot slot, SourceFragment source, boolean teacherPoints) {
     JsonNode root = parse(json);
     List<String> errors = new ArrayList<>();
     if (!slot.type().name().equals(text(root, "type"))) {
@@ -67,8 +88,13 @@ public final class QuestionJsonReader {
         switch (slot.type()) {
           case MULTIPLE_CHOICE -> readChoice(root, errors);
           case TRUE_FALSE -> readTrueFalse(root, errors);
-          case SINGLE_WORD -> readSingleWord(root, errors);
-          case ESSAY -> readEssay(root, errors);
+          case SHORT_ANSWER -> readSingleWord(root, errors);
+          case OPEN_ANSWER -> readEssay(root, errors);
+          case MATCHING -> structured.readMatching(root, errors);
+          case ORDERING -> structured.readOrdering(root, errors);
+          case MISSING_WORD -> structured.readMissingWord(root, errors);
+          case NUMERIC -> ClozeAnswerReader.readNumeric(root, errors);
+          case CLOZE -> cloze.readCloze(root, errors, teacherPoints);
         };
     if (!errors.isEmpty()) {
       throw new InvalidQuestionException(errors);

@@ -1,12 +1,15 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.agent;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentMentionLogPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditLoggingPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TutorRagContextPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagQueryGuardrail;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.ProviderCostScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InputGuard;
@@ -19,20 +22,18 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.application.port.ModerationDecision
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecision;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionEnum;
 import java.nio.charset.StandardCharsets;
-import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Orquestador principal de menciones al @agente (HU LLM-S18-H01). Implementa
  * recuperación RAG aislada por cohorte, abstención explícita BLOCKED_NO_SOURCE,
@@ -55,13 +56,8 @@ public class AgentMentionService {
   /** Espera por defecto del mismo mensaje en proceso (#6686): menor al corte
    * de 3 s del API Gateway. */
   private static final Duration DEFAULT_IN_FLIGHT_WAIT = Duration.ofMillis(2500);
-  /** Intervalo entre lecturas mientras otro pedido procesa el mensaje. */
-  private static final Duration IN_FLIGHT_POLL_INTERVAL = Duration.ofMillis(100);
   /** Cantidad de fragmentos RAG a recuperar por consulta. */
   private static final int RAG_TOP_K = 4;
-  /** Capacidad inicial del prompt con contexto: etiquetas fijas más margen
-   * para las citas y la pregunta. */
-  private static final int PROMPT_WITH_CONTEXT_INITIAL_CAPACITY = 500;
   /** La respuesta generada fue bloqueada por moderación previa. */
   public static final String STATUS_BLOCKED = "BLOCKED";
 
@@ -86,8 +82,13 @@ public class AgentMentionService {
    * {@code null} solo en los constructores de prueba, que usan el umbral
    * propio de {@link RagQueryService}. */
   private final TutorRagContextPort ragContext;
+  /** Documentos citables en público (secciones abiertas); {@code null} busca
+   * en todo el material de la cohorte, como antes. */
+  private final PublicMaterialService publicMaterial;
   /** Invocación al modelo, pasando siempre por el AI Gateway (M1). */
   private final ModelInvocationService modelInvocationService;
+  /** Resolución de la función del agente; por defecto hereda del Tutor. */
+  private AgentModelSelection agentModelSelection = course -> ModelFunction.TUTOR;
   /** Moderación previa síncrona de la respuesta generada. */
   private final ModerationDecisionUseCase moderationDecisionUseCase;
   /** Control de cuotas diarias por alumno y función. */
@@ -101,7 +102,7 @@ public class AgentMentionService {
   private final InputGuard inputGuard = new InputGuard();
   /** Repositorio de auditoría opcional; {@code null} si no está disponible en el
    * contexto. */
-  private final AuditRepository auditRepository;
+  private final AuditLoggingPort auditRepository;
   /** Timeout aplicado a la invocación del modelo. */
   private final Duration modelTimeout;
   /** Métricas de resultado de cada mención, por curso (#4051). */
@@ -110,12 +111,20 @@ public class AgentMentionService {
   private final AgentMentionLogPort mentionLog;
   /** Una sola ejecución por {@code message_id} (#6686); {@code null} si no
    * hay registro. */
-  private final MentionIdempotency idempotency;
+  private final MentionExecution execution;
 
   /** Recuperación del material: RAG por cohorte y contexto con la SupportPolicy.
    * @param ragQueryService recuperación aislada por cohorte
-   * @param ragContext contexto con la SupportPolicy compartida (#4044) */
-  public record Retrieval(RagQueryService ragQueryService, TutorRagContextPort ragContext) { }
+   * @param ragContext contexto con la SupportPolicy compartida (#4044)
+   * @param publicMaterial documentos citables en público, o {@code null} */
+  public record Retrieval(
+      RagQueryService ragQueryService, TutorRagContextPort ragContext, PublicMaterialService publicMaterial) {
+    /** @param ragQueryServiceParam recuperación aislada por cohorte
+     * @param ragContextParam contexto con la SupportPolicy compartida */
+    public Retrieval(RagQueryService ragQueryServiceParam, TutorRagContextPort ragContextParam) {
+      this(ragQueryServiceParam, ragContextParam, null);
+    }
+  }
 
   /** Guardarraíles previos a invocar el modelo: auto-mención y validación de la
    * consulta RAG.
@@ -124,22 +133,33 @@ public class AgentMentionService {
   public record Guardrails(
       AgentSelfMentionSanitizer selfMentionSanitizer, RagQueryGuardrail ragQueryGuardrail) { }
 
-  /** Cuotas, auditoría opcional, métricas y registro al cerrar una mención.
-   * @param quotaRegistry control de cuotas diarias por alumno y función
+  /** @param quotaRegistry control de cuotas diarias por alumno y función
    * @param auditRepository repositorio de auditoría, o {@code null}
    * @param metrics métricas de resultado por curso (#4051)
    * @param mentionLog registro persistente de menciones (#4049), o {@code null}
-   * @param inFlightWait tope de espera por el mismo mensaje en proceso (#6686) */
+   * @param inFlightWait tope de espera por el mismo mensaje en proceso (#6686)
+   * @param finance recorrido monetario opt-in, o null en fixtures */
   public record UsageTracking(
       QuotaRegistry quotaRegistry,
-      AuditRepository auditRepository,
+      AuditLoggingPort auditRepository,
       AgentMentionMetrics metrics,
       AgentMentionLogPort mentionLog,
-      Duration inFlightWait) {
+      Duration inFlightWait,
+      ProtectedMentionExecutor finance) {
+    /** Compatibilidad sin activación financiera.
+     * @param quota cuotas
+     * @param audit auditoría
+     * @param meters métricas
+     * @param log registro
+     * @param wait espera */
+    public UsageTracking(QuotaRegistry quota, AuditLoggingPort audit, AgentMentionMetrics meters,
+        AgentMentionLogPort log, Duration wait) {
+      this(quota, audit, meters, log, wait, null);
+    }
     /** Sin registro de métricas cuenta en uno nulo; sin espera, la default. */
     public UsageTracking {
-      metrics = java.util.Objects.requireNonNullElseGet(metrics, AgentMentionMetrics::new);
-      inFlightWait = java.util.Objects.requireNonNullElse(inFlightWait, DEFAULT_IN_FLIGHT_WAIT);
+      metrics = Objects.requireNonNullElseGet(metrics, AgentMentionMetrics::new);
+      inFlightWait = Objects.requireNonNullElse(inFlightWait, DEFAULT_IN_FLIGHT_WAIT);
     }
 
     /** @param quotaRegistryParam control de cuotas diarias por alumno y función
@@ -148,7 +168,7 @@ public class AgentMentionService {
      * @param mentionLogParam registro persistente de menciones, o {@code null} */
     public UsageTracking(
         QuotaRegistry quotaRegistryParam,
-        AuditRepository auditRepositoryParam,
+        AuditLoggingPort auditRepositoryParam,
         AgentMentionMetrics metricsParam,
         AgentMentionLogPort mentionLogParam) {
       this(quotaRegistryParam, auditRepositoryParam, metricsParam, mentionLogParam, null);
@@ -156,7 +176,8 @@ public class AgentMentionService {
 
     /** @param quotaRegistryParam control de cuotas diarias por alumno y función
      * @param auditRepositoryParam repositorio de auditoría, o {@code null} */
-    public UsageTracking(QuotaRegistry quotaRegistryParam, AuditRepository auditRepositoryParam) {
+    public UsageTracking(
+        QuotaRegistry quotaRegistryParam, AuditLoggingPort auditRepositoryParam) {
       this(quotaRegistryParam, auditRepositoryParam, null, null, null);
     }
   }
@@ -177,6 +198,7 @@ public class AgentMentionService {
       @Value("${llm.tutor.invocation-timeout-ms:8000}") long modelTimeoutMs) {
     this.ragQueryService = retrieval.ragQueryService();
     this.ragContext = retrieval.ragContext();
+    this.publicMaterial = retrieval.publicMaterial();
     this.modelInvocationService = modelInvocationServiceParam;
     this.moderationDecisionUseCase = moderationDecisionUseCaseParam;
     this.quotaRegistry = usageTracking.quotaRegistry();
@@ -185,8 +207,17 @@ public class AgentMentionService {
     this.auditRepository = usageTracking.auditRepository();
     this.metrics = usageTracking.metrics();
     this.mentionLog = usageTracking.mentionLog();
-    this.idempotency = idempotencyFor(usageTracking);
+    this.execution = new MentionExecution(usageTracking);
     this.modelTimeout = Duration.ofMillis(modelTimeoutMs);
+  }
+
+  /** Inyecta la resolución real; los fixtures sin ella heredan del Tutor.
+   * @param selectionParam resolución del modelo del agente */
+  @Autowired(required = false)
+  public void setAgentModelSelection(AgentModelSelection selectionParam) {
+    if (selectionParam != null) {
+      this.agentModelSelection = selectionParam;
+    }
   }
 
   /** @param ragQueryServiceParam recuperación de contexto RAG aislada
@@ -241,24 +272,9 @@ public class AgentMentionService {
    * @param actor identidad del actor, para auditoría (puede ser {@code null})
    * @return respuesta generada, repetida, de abstención o de bloqueo */
   public Optional<Response> processMention(Request request, CallerIdentity actor) {
-    if (idempotency == null) {
-      return process(request, actor);
-    }
-    return idempotency.run(
-        request,
+    return execution.run(request, actor, modelTimeout.multipliedBy(2),
         entry(AgentMentionLogPort.PROCESSING, request, actor, null, List.of()),
         () -> process(request, actor));
-  }
-
-  private static MentionIdempotency idempotencyFor(UsageTracking usageTracking) {
-    if (usageTracking.mentionLog() == null) {
-      return null;
-    }
-    return new MentionIdempotency(
-        usageTracking.mentionLog(),
-        new MentionReplay(usageTracking.quotaRegistry(), Clock.systemUTC()),
-        usageTracking.inFlightWait(),
-        IN_FLIGHT_POLL_INTERVAL);
   }
 
   /** Resultado ya guardado de la mención, sin esperar ni procesar: deja que
@@ -266,7 +282,20 @@ public class AgentMentionService {
    * @param request mención recibida
    * @return la respuesta de la primera vez, o vacía si no hay una repetible */
   public Optional<Response> storedResult(Request request) {
-    return idempotency == null ? Optional.empty() : idempotency.stored(request);
+    return execution.stored(request, null);
+  }
+
+  /** @param request mención
+   * @return si la cohorte exige validar también una exención docente */
+  public boolean requiresBudgetIdentity(Request request) {
+    return execution.controls(request);
+  }
+
+  /** @param request mención
+   * @param actor identidad autenticada antes del replay
+   * @return resultado original */
+  public Optional<Response> storedResult(Request request, CallerIdentity actor) {
+    return execution.stored(request, actor);
   }
 
   /** Procesa la mención al agente una vez validado el remitente y el hilo:
@@ -283,8 +312,8 @@ public class AgentMentionService {
           "Jailbreak detectado en mención de alumno '{}': abortando antes de RAG/LLM.",
           request.studentId());
       finish(AgentMentionMetrics.Outcome.GUARDRAIL_BLOCKED, request, actor, null, List.of());
-      throw new ResponseStatusException(
-          HttpStatus.BAD_REQUEST, "Intento de manipulación bloqueado");
+      throw new CodedException(
+          CatalogCodes.LLM_AGENT_GUARDRAIL_BLOCKED, "Intento de manipulación bloqueado");
     }
 
     if (ragQueryGuardrail != null) {
@@ -292,7 +321,8 @@ public class AgentMentionService {
       if (!guardrailResult.valid()) {
         LOG.warn("Guardarraíl RAG activado en mención: status='{}'", guardrailResult.status());
         finish(AgentMentionMetrics.Outcome.GUARDRAIL_BLOCKED, request, actor, null, List.of());
-        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, guardrailResult.userMessage());
+        throw new CodedException(
+            CatalogCodes.LLM_AGENT_GUARDRAIL_BLOCKED, guardrailResult.userMessage());
       }
     }
 
@@ -319,28 +349,31 @@ public class AgentMentionService {
     for (DocumentChunk chunk : chunks) {
       String docName =
           chunk.documentName() != null ? chunk.documentName() : "Documento de la cátedra";
-      citations.add(new Citation(docName, chunk.pageNumber(), chunk.contentText()));
+      citations.add(new Citation(chunk.documentId(), docName, chunk.pageNumber(), chunk.chunkIndex(),
+          chunk.contentText()));
     }
 
-    // 6. Generación con LLM fundamentada en las fuentes
-    String systemPrompt =
-        "Eres el asistente académico del curso. Responde de manera concisa y clara basándote en el"
-            + " material oficial.";
-    String userPrompt = buildPromptWithContext(citations, request.text());
+    // 6. Generación con LLM fundamentada en las fuentes, para un lugar público
+    String systemPrompt = AgentPromptBuilder.SYSTEM_PROMPT;
+    String userPrompt =
+        AgentPromptBuilder.userPrompt(citations, request.context().background(), request.text());
+    ModelFunction modelFunction = agentModelSelection.functionFor(request.cohortUuid());
     var modelResult =
         AiCallScope.with(
             AiCallAttribution.lenient(
                 AiCallDomain.AGENT, request.cohortId(), request.studentId()),
             () ->
                 modelInvocationService.invokeWithActor(
-                    ModelFunction.TUTOR, systemPrompt, userPrompt, modelTimeout, actor));
+                    modelFunction, systemPrompt, userPrompt, modelTimeout, actor));
     String generatedReply = modelResult != null ? modelResult.text() : "";
 
-    // 7. Sanitización de auto-mención (LLM-S18-H02 · CA3 / T2)
-    String sanitizedReply =
+    // 7. Sanitización de auto-mención (LLM-S18-H02 · CA3 / T2) y largo de la
+    // respuesta: se acota antes de moderar, que es lo que se publica.
+    String sanitizedReply = AgentAnswerLength.shorten(
         selfMentionSanitizer != null
             ? selfMentionSanitizer.sanitizeText(generatedReply)
-            : generatedReply;
+            : generatedReply,
+        AgentMentionLimits.ANSWER_MAX_CHARS);
 
     // 8. Interceptor síncrono de moderación previa (CA3, Escenario 3, T4)
     ModerationDecisionCommand modCommand =
@@ -350,7 +383,7 @@ public class AgentMentionService {
             "system",
             sanitizedReply,
             Map.of("source", "agent-mention"));
-    ModerationDecision decision = moderationDecisionUseCase.decide(modCommand);
+    ModerationDecision decision = ProviderCostScope.with(null, () -> moderationDecisionUseCase.decide(modCommand));
 
     if (decision.getDecision() == ModerationDecisionEnum.BLOCK) {
       LOG.warn(
@@ -432,8 +465,12 @@ public class AgentMentionService {
     if (mentionLog == null) {
       return;
     }
+    var result = entry(outcome.tag(), request, actor, replyText, citations);
+    if (execution.record(result)) {
+      return;
+    }
     try {
-      mentionLog.record(entry(outcome.tag(), request, actor, replyText, citations));
+      mentionLog.record(result);
     } catch (RuntimeException e) {
       // El registro no debe tumbar la mención: se avisa y se sigue.
       LOG.warn("No se pudo registrar la mención al agente: {}", e.getMessage());
@@ -453,11 +490,14 @@ public class AgentMentionService {
             request.threadId(),
             request.senderRole(),
             actor != null ? actor.delegatedUserId() : null,
-            request.text()),
+            request.text(),
+            new AgentMentionLogPort.Place(request.context().source().storedValue(),
+                request.context().type(), request.context().id(), request.context().triggerMessageId())),
         outcome,
         replyText,
         citations.stream()
-            .map(c -> new AgentMentionLogPort.Citation(c.documentName(), c.pageNumber(), c.excerpt()))
+            .map(c -> new AgentMentionLogPort.Citation(
+                c.documentId(), c.documentName(), c.pageNumber(), c.chunkIndex(), c.excerpt()))
             .toList(),
         actor != null ? actor.requestId() : null,
         actor != null ? actor.traceparent() : null);
@@ -470,9 +510,17 @@ public class AgentMentionService {
   private List<DocumentChunk> supportingChunks(Request request) {
     UUID cohortUuid = request.cohortUuid();
     if (ragContext == null) {
+      if (publicMaterial != null) {
+        // Sin TutorRagContextPort no se puede aplicar el filtro de material
+        // público: se abstiene antes que buscar en todo el material del curso.
+        LOG.warn("Sin contexto RAG compartido no se puede filtrar el material público; se abstiene.");
+        return List.of();
+      }
       return ragQueryService.queryCohortContext(cohortUuid, request.text(), RAG_TOP_K);
     }
-    TutorRagContextPort.RagContext context = ragContext.contextFor(cohortUuid, request.text());
+    TutorRagContextPort.RagContext context = publicMaterial == null
+        ? ragContext.contextFor(cohortUuid, request.text())
+        : ragContext.contextFor(cohortUuid, request.text(), publicMaterial.documentsFor(cohortUuid));
     return switch (context.support()) {
       case SupportAssessment.Supported supported -> supported.evidence();
       case SupportAssessment.InsufficientSupport insufficient -> {
@@ -483,21 +531,6 @@ public class AgentMentionService {
         yield List.of();
       }
     };
-  }
-
-  private String buildPromptWithContext(List<Citation> citations, String question) {
-    StringBuilder sb = new StringBuilder(PROMPT_WITH_CONTEXT_INITIAL_CAPACITY);
-    sb.append("<contexto_fuentes>\n");
-    for (Citation c : citations) {
-      sb.append(
-          String.format(
-              "[Fuente: \"%s\" | Página %d]: %s%n%n",
-              c.documentName(), c.pageNumber(), c.excerpt()));
-    }
-    sb.append("</contexto_fuentes>\n<pregunta_alumno>\n")
-        .append(question.trim())
-        .append("\n</pregunta_alumno>");
-    return sb.toString();
   }
 
   private void recordAuditIfAvailable(
@@ -528,7 +561,25 @@ public class AgentMentionService {
       String threadId,
       String senderRole,
       String studentId,
-      String text) {
+      String text,
+      MentionContext context) {
+    /** Sin contexto: llegó por HTTP desde chat. */
+    public Request {
+      context = Objects.requireNonNullElse(context, MentionContext.NONE);
+    }
+
+    /** @param messageIdParam id del mensaje (idempotencia)
+     * @param cohortIdParam cohorte
+     * @param threadIdParam hilo
+     * @param senderRoleParam rol declarado
+     * @param studentIdParam remitente
+     * @param textParam texto de la mención */
+    public Request(String messageIdParam, String cohortIdParam, String threadIdParam,
+        String senderRoleParam, String studentIdParam, String textParam) {
+      this(messageIdParam, cohortIdParam, threadIdParam, senderRoleParam, studentIdParam, textParam,
+          MentionContext.NONE);
+    }
+
     /** @return {@link #cohortId} parseado como UUID, o un UUID determinístico */
     public UUID cohortUuid() {
       if (cohortId == null) {
@@ -551,5 +602,13 @@ public class AgentMentionService {
     }
   }
 
-  public record Citation(String documentName, int pageNumber, String excerpt) { }
+  public record Citation(
+      UUID documentId, String documentName, int pageNumber, Integer chunkIndex, String excerpt) {
+    /** @param documentNameParam documento citado
+     * @param page página
+     * @param excerptParam extracto */
+    public Citation(String documentNameParam, int page, String excerptParam) {
+      this(null, documentNameParam, page, null, excerptParam);
+    }
+  }
 }

@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportedMediaTypes;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -30,7 +31,10 @@ class CourseMaterialIngestionAsyncApiContractTest {
             "media_type",
             "file_name",
             "course_cohort_id",
-            "published_at")
+            "published_at",
+            "course_section_id",
+            "unit_section_id",
+            "unit_order")
         .doesNotContain(
             "materialId",
             "contentHash",
@@ -38,7 +42,10 @@ class CourseMaterialIngestionAsyncApiContractTest {
             "mediaType",
             "fileName",
             "courseCohortId",
-            "publishedAt");
+            "publishedAt",
+            "courseSectionId",
+            "unitSectionId",
+            "unitOrder");
     assertThat(propertyNames(payloadProperties(document, "CourseMaterialRetiredEvent")))
         .contains("material_id", "course_cohort_id", "retired_by", "retired_at")
         .doesNotContain("materialId", "courseCohortId", "retiredBy", "retiredAt");
@@ -48,13 +55,24 @@ class CourseMaterialIngestionAsyncApiContractTest {
   }
 
   @Test
-  void canonicalConsumersAreImplementedWhileTerminalResultsRemainProposed() throws IOException {
+  void primaryAsyncApiMediaTypeEnumMatchesTheSupportedMediaTypes() throws IOException {
+    Map<?, ?> document = readContract(PRIMARY_CONTRACT);
+    Map<?, ?> mediaType =
+        map(payloadProperties(document, "CourseMaterialPublishedEvent").get("media_type"));
+    List<?> values = (List<?>) mediaType.get("enum");
+
+    assertThat(values.stream().map(String::valueOf).toList())
+        .containsExactlyInAnyOrderElementsOf(SupportedMediaTypes.ALL);
+  }
+
+  @Test
+  void canonicalOperationsAreImplemented() throws IOException {
     Map<?, ?> operations = map(readContract().get("operations"));
 
     assertThat(operationStatus(operations, "consumeCourseMaterialPublished")).isEqualTo("implemented");
     assertThat(operationStatus(operations, "consumeCourseMaterialRetired")).isEqualTo("implemented");
-    assertThat(operationStatus(operations, "publishMaterialIndexed")).isEqualTo("proposed");
-    assertThat(operationStatus(operations, "publishMaterialIndexingFailed")).isEqualTo("proposed");
+    assertThat(operationStatus(operations, "publishMaterialIndexed")).isEqualTo("implemented");
+    assertThat(operationStatus(operations, "publishMaterialIndexingFailed")).isEqualTo("implemented");
   }
 
   @Test
@@ -67,8 +85,8 @@ class CourseMaterialIngestionAsyncApiContractTest {
     assertThat(propertyNames(payloadProperties(document, "CourseMaterialPublishedEvent")))
         .contains("material_id", "content_hash", "size_bytes", "course_cohort_id")
         .doesNotContain("materialId", "contentHash", "sizeBytes", "courseCohortId");
-    assertThat(propertyNames(payloadProperties(document, "MaterialIngestionFailedEvent")))
-        .containsExactlyInAnyOrder("course_cohort_id", "content_id", "reason", "details");
+    assertThat(propertyNames(payloadProperties(document, "MaterialIndexingFailedEvent")))
+        .containsExactlyInAnyOrder("material_id", "version", "course_cohort_id", "failure_reason");
     assertThat(propertyNames(schemaProperties(document, "EnvelopeEntrante")))
         .contains("event_id", "event_type", "event_version")
         .doesNotContain("eventId", "eventType", "eventVersion");

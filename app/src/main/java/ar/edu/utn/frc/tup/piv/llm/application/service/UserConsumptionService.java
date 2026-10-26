@@ -1,23 +1,30 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CoursePool;
 import ar.edu.utn.frc.tup.piv.llm.application.model.UserConsumptionPage;
+import ar.edu.utn.frc.tup.piv.llm.application.model.UserConsumption;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseRosterPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionRole;
 import ar.edu.utn.frc.tup.piv.llm.application.model.UserConsumptionResult;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiConsumptionQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseBudgetPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.UserConsumptionAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.UserQuery;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.math.BigDecimal;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Consumo y dinero por profesor y por alumno, solo para el administrador.
  * Devuelve solo UUID y cifras: nunca nombres ni contenido. */
@@ -31,9 +38,11 @@ public class UserConsumptionService {
   /** Bolsa de cada curso. */
   private final CourseBudgetPort budgets;
   /** Bitacora de auditoria ya existente. */
-  private final AuditRepository auditLog;
+  private final UserConsumptionAuditPort auditLog;
   /** Arma el detalle JSON de la auditoria. */
   private final ObjectMapper mapper;
+  /** Rol real de cada participante, por cohorte y en paralelo, de Cursos. */
+  private final CohortRosterLookup roster;
   /** Si la vista esta publicada; apagada hasta firmar la privacidad. */
   private final boolean enabled;
 
@@ -41,17 +50,20 @@ public class UserConsumptionService {
    * @param budgetsParam bolsa de cada curso
    * @param auditParam bitacora de auditoria
    * @param mapperParam serializador JSON
+   * @param rosterParam roles reales de cada cohorte, de Cursos
    * @param enabledParam si la vista por usuario esta publicada */
   public UserConsumptionService(
       AiConsumptionQueryPort queriesParam,
       CourseBudgetPort budgetsParam,
-      AuditRepository auditParam,
+      UserConsumptionAuditPort auditParam,
       ObjectMapper mapperParam,
+      CourseRosterPort rosterParam,
       @Value("${llm.consumption.user-view-enabled:false}") boolean enabledParam) {
     this.queries = queriesParam;
     this.budgets = budgetsParam;
     this.auditLog = auditParam;
     this.mapper = mapperParam;
+    this.roster = new CohortRosterLookup(rosterParam);
     this.enabled = enabledParam;
   }
 
@@ -59,16 +71,27 @@ public class UserConsumptionService {
    * @param query rol, curso opcional y pagina ya validados
    * @param actor administrador que consulta
    * @return la pagina de usuarios y la bolsa de cada curso que aparece
-   * @throws ResponseStatusException 404 si la vista no esta publicada */
+   * @throws CodedException 404 si la vista no esta publicada */
   public UserConsumptionResult users(UserQuery query, CallerIdentity actor) {
     if (!enabled) {
       // Muestra UUID de alumnos: no se publica hasta firmar la decision de
       // privacidad (docs/registro/2026-10-10-decision-vista-por-usuario...).
-      throw new ResponseStatusException(
-          HttpStatus.NOT_FOUND, "La vista de consumo por usuario no esta habilitada");
+      throw new CodedException(
+          CatalogCodes.LLM_CONSUMPTION_VIEW_DISABLED,
+          "La vista de consumo por usuario no esta habilitada");
     }
     audit(query, actor);
-    UserConsumptionPage page = queries.users(query);
+    // Una lectura del roster por cohorte, no una consulta por usuario: el rol
+    // se resuelve antes de contar y paginar porque define la pestaña.
+    List<UserConsumption> candidates = queries.userCandidates(query);
+    Set<UUID> courses = new LinkedHashSet<>();
+    candidates.forEach(item -> courses.add(item.courseCohortId()));
+    Map<UUID, Map<UUID, String>> rosters = roster.rolesOf(courses, actor);
+    List<UserConsumption> matching = candidates.stream()
+        .filter(item -> query.role() == roleOf(rosters.get(item.courseCohortId()).get(item.userId())))
+        .toList();
+    List<UserConsumption> items = matching.stream().skip(query.offset()).limit(query.size()).toList();
+    UserConsumptionPage page = new UserConsumptionPage(items, matching.size());
     Map<UUID, CoursePool> pools = new LinkedHashMap<>();
     page.items().forEach(item -> pools.put(item.courseCohortId(), EMPTY_POOL));
     if (!pools.isEmpty()) {
@@ -76,6 +99,19 @@ public class UserConsumptionService {
       pools.replaceAll((course, empty) -> found.getOrDefault(course, empty));
     }
     return new UserConsumptionResult(page, pools);
+  }
+
+  private static ConsumptionRole roleOf(String role) {
+    if (role == null) {
+      // Fuera del roster (ex-miembro o cohorte inactiva): queda sin pestaña.
+      return null;
+    }
+    // Identidad, no permiso de acceso: el estado de la membresía no la filtra.
+    return switch (role.trim().toUpperCase(Locale.ROOT)) {
+      case "STUDENT", "ALUMNO" -> ConsumptionRole.STUDENT;
+      case "TEACHER", "DOCENTE", "PROFESSOR", "GESTOR", "PROFESSOR_READ_ONLY" -> ConsumptionRole.PROFESSOR;
+      default -> null;
+    };
   }
 
   private void audit(UserQuery query, CallerIdentity actor) {

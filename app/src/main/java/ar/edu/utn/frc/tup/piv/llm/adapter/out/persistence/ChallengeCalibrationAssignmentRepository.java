@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ChallengeCalibrationAssignmentPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.CalibrationMigrationPreview;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationActivationPreviewPort;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -9,7 +11,8 @@ import org.springframework.stereotype.Repository;
 
 /** Persistencia de la asignación de desafíos a una calibración activa. */
 @Repository
-public class ChallengeCalibrationAssignmentRepository {
+public class ChallengeCalibrationAssignmentRepository implements
+    CalibrationActivationPreviewPort, ChallengeCalibrationAssignmentPort {
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate j;
 
@@ -22,6 +25,7 @@ public class ChallengeCalibrationAssignmentRepository {
    * @param challenge desafío a asignar.
    * @param course curso propietario del desafío.
    * @return {@code true} si se creó la asignación (el curso tenía */
+  @Override
   public boolean assignActive(UUID challenge, UUID course) {
     return j.update(
             "insert into"
@@ -57,6 +61,7 @@ public class ChallengeCalibrationAssignmentRepository {
    * @param course curso a consultar.
    * @param next calibración candidata a la que se migraría.
    * @return los desafíos migrables y bloqueados del curso. */
+  @Override
   public CalibrationMigrationPreview preview(UUID course, UUID next) {
     var rows =
         j.query(
@@ -86,24 +91,22 @@ public class ChallengeCalibrationAssignmentRepository {
    * @param run calibración destino.
    * @param challenges desafíos a migrar.
    * @return cantidad de desafíos efectivamente migrados. */
+  @Override
   public int migrate(UUID course, UUID run, Set<UUID> challenges) {
     if (challenges.isEmpty()) {
       return 0;
     }
+    // Un desafío con calibración propia activa no la pierde al recalibrar el curso.
     return j.update(
         "update llm.challenge_calibration_assignments set calibration_run_id=?,assigned_at=now()"
-            + " where course_id=? and locked_at is null and challenge_id = any(?)",
+            + " where course_id=? and locked_at is null and challenge_id = any(?)"
+            + " and not exists (select 1 from llm.challenge_subcalibration_runs s"
+            + " where s.challenge_id = llm.challenge_calibration_assignments.challenge_id and s.active_slot)",
         run,
         course,
-        jdbcArray(challenges));
-  }
-
-  private java.sql.Array jdbcArray(Set<UUID> ids) {
-    try {
-      return j.getDataSource().getConnection().createArrayOf("uuid", ids.toArray());
-    } catch (Exception e) {
-      throw new IllegalStateException(e);
-    }
+        // El driver convierte UUID[] a uuid[]; pedir una conexión aparte para
+        // armar el array la dejaba tomada para siempre y agotaba el pool.
+        challenges.toArray(UUID[]::new));
   }
 
   /** Bloquea la asignación de un desafío en su primer intento calificado,

@@ -1,7 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.application.model.FunctionModelConfiguration;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionModelNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.util.Locale;
 import java.util.Optional;
@@ -39,10 +41,67 @@ public class FunctionModelConfigRepository implements FunctionModelAssignmentPor
         .findFirst();
   }
 
+  /** ADR-027: la del curso si la reemplazó y está activa; si no, la global.
+   * @param function función a consultar
+   * @param courseCohortId curso de la llamada, o {@code null}
+   * @return la configuración que rige para ese curso */
+  public Optional<Config> find(ModelFunction function, UUID courseCohortId) {
+    if (courseCohortId == null) {
+      return find(function);
+    }
+    var course = courseConfig(function, courseCohortId);
+    return course.isPresent() ? course : find(function);
+  }
+
+  // Tarea 10137: con un evaluador nuevo pendiente de calibración rige el
+  // anterior del curso, si tenía uno; si no, la configuración global.
+  private Optional<Config> courseConfig(ModelFunction function, UUID courseCohortId) {
+    return jdbc.query(
+            "select case when activation_state='ACTIVE' then model_deployment_id"
+                + " else previous_model_deployment_id end,enabled from llm.course_function_model_config"
+                + " where course_cohort_id=? and function=?"
+                + " and (activation_state='ACTIVE' or previous_model_deployment_id is not null)",
+            (rs, n) -> new Config(rs.getObject(1, UUID.class), rs.getBoolean(2)),
+            courseCohortId, key(function))
+        .stream()
+        .findFirst();
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public boolean courseOverrides(ModelFunction function, UUID courseCohortId) {
+    return courseCohortId != null && courseConfig(function, courseCohortId).isPresent();
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Optional<UUID> findDeploymentId(ModelFunction function) {
+    return find(function).map(Config::modelDeploymentId);
+  }
+
+  /** Finds the function assignment as an application model.
+   * @param function configured model function
+   * @return configuration when assigned */
+  @Override
+  public Optional<FunctionModelConfiguration> findConfiguration(ModelFunction function) {
+    return find(function)
+        .map(config -> new FunctionModelConfiguration(config.modelDeploymentId(), config.enabled()));
+  }
+
+  /** ADR-027: la del curso si la reemplazó; si no, la global.
+   * @param function función a consultar
+   * @param courseCohortId curso de la llamada, o {@code null}
+   * @return la configuración que rige para ese curso */
+  @Override
+  public Optional<FunctionModelConfiguration> findConfiguration(ModelFunction function, UUID courseCohortId) {
+    return find(function, courseCohortId)
+        .map(config -> new FunctionModelConfiguration(config.modelDeploymentId(), config.enabled()));
+  }
+
   /** {@inheritDoc} */
   @Override
   public boolean enabled(ModelFunction function) {
-    return find(function).orElseThrow(() -> new IllegalStateException("La función no tiene modelo asignado"))
+    return find(function).orElseThrow(() -> new FunctionModelNotAssignedException(function))
         .enabled();
   }
 
@@ -83,6 +142,12 @@ public class FunctionModelConfigRepository implements FunctionModelAssignmentPor
 
   private String key(ModelFunction function) {
     return function.name().toLowerCase(Locale.ROOT);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public void delete(ModelFunction function) {
+    jdbc.update("delete from llm.function_model_config where function=?", key(function));
   }
 
   /**

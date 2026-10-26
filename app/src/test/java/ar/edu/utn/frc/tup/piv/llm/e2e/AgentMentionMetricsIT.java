@@ -2,8 +2,14 @@ package ar.edu.utn.frc.tup.piv.llm.e2e;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
+
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -11,17 +17,14 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.boot.test.web.server.LocalManagementPort;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.boot.testcontainers.context.ImportTestcontainers;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
-import org.testcontainers.containers.KafkaContainer;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.utility.DockerImageName;
 
 /**
  * LLM-S18-H01 #4051 sobre HTTP real: tras mencionar al agente, los contadores de menciones por
@@ -36,21 +39,20 @@ import org.testcontainers.utility.DockerImageName;
     })
 @ActiveProfiles("test")
 @Testcontainers(disabledWithoutDocker = true)
+@ImportTestcontainers(E2eContainers.class)
 @DisplayName("LLM-S18-H01 #4051 — Métricas de menciones en /actuator/prometheus")
 class AgentMentionMetricsIT {
-
-  @Container @ServiceConnection
-  static PostgreSQLContainer<?> postgres =
-      new PostgreSQLContainer<>(
-          DockerImageName.parse("pgvector/pgvector:pg16").asCompatibleSubstituteFor("postgres"));
-
-  @Container @ServiceConnection
-  static KafkaContainer kafka =
-      new KafkaContainer(DockerImageName.parse("confluentinc/cp-kafka:7.6.1"));
 
   @LocalServerPort private int port;
   @LocalManagementPort private int managementPort;
   @Autowired private TestRestTemplate restTemplate;
+  @MockitoBean private CourseAiModePort modes;
+
+  /** Courses no está levantado: por defecto el curso tiene IA, como antes de la guarda. */
+  @BeforeEach
+  void courseWithAi() {
+    lenient().when(modes.modeOf(any())).thenReturn(CourseAiMode.AI_ENABLED);
+  }
 
   private HttpStatus mention(String cohortId, String senderRole) {
     HttpHeaders headers = new HttpHeaders();

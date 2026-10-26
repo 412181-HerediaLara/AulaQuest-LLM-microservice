@@ -51,6 +51,13 @@ public final class UntrustedTextScreen {
     return Optional.empty();
   }
 
+  /** Detecta instrucciones dirigidas al modelo en la respuesta del alumno.
+   * @param text respuesta a evaluar, posiblemente null
+   * @return {@code true} si contiene una frase de evasión */
+  public boolean hasInstructionEvasion(String text) {
+    return text != null && inputGuard.hasInstructionEvasion(canonical(text));
+  }
+
   /** Marca un fragmento del material que contiene instrucciones embebidas
    * según cualquier detector del guardarraíl. Solo sirve para revisión: nunca
    * bloquea el fragmento.

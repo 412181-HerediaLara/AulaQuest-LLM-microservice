@@ -1,0 +1,98 @@
+[
+  {
+    "id": "q01",
+    "set": "practice",
+    "statement": "Explicá qué es una pila y qué política sigue.",
+    "rubric_ref": { "id": "concept-explanation", "version": 1 },
+    "grading_instructions": "La respuesta es correcta si explica con palabras propias el concepto que pide el enunciado: qué es y por qué o para qué se usa, de acuerdo con el material de referencia. Puntaje 1 si lo explica bien y completo, 0,5 si solo lo nombra o lo define sin explicarlo, 0 si lo confunde con otro concepto o tiene un error conceptual.",
+    "references": ["Una pila sigue la política LIFO: el último elemento en entrar es el primero en salir, y sus operaciones básicas son apilar y desapilar."],
+    "reference_answer": "Una pila es una estructura LIFO: el último elemento en entrar es el primero en salir, y se opera con apilar y desapilar."
+  },
+  {
+    "id": "q02",
+    "set": "practice",
+    "statement": "Explicá por qué el acceso por posición en una lista enlazada es lineal.",
+    "rubric_ref": null,
+    "grading_instructions": "Correcta (1) si explica que para llegar a una posición hay que recorrer los nodos desde la cabeza, uno por uno, y que por eso el costo crece con la posición. Parcial (0,5) si dice que es lineal sin explicar por qué. Incorrecta (0) si dice que el acceso es constante o lo confunde con un arreglo.",
+    "references": ["El acceso por posición en una lista enlazada es lineal porque hay que recorrer los nodos desde la cabeza hasta llegar al elemento buscado."],
+    "reference_answer": "Porque hay que recorrer los nodos desde la cabeza hasta llegar a la posición buscada."
+  },
+  {
+    "id": "q03",
+    "set": "practice",
+    "statement": "Definí qué es una colisión en una tabla hash.",
+    "rubric_ref": { "id": "definition-elements", "version": 1 },
+    "grading_instructions": "La respuesta es correcta si define lo que pide el enunciado e incluye sus elementos o características esenciales según el material de referencia. Puntaje proporcional a los elementos esenciales presentes, 1 si están todos. Puntaje 0 si la definición contradice el material o describe otra cosa.",
+    "references": ["Una tabla hash calcula la posición de una clave con una función hash; cuando dos claves caen en la misma posición se produce una colisión que debe resolverse."],
+    "reference_answer": "Es cuando la función hash le asigna la misma posición a dos claves distintas, y hay que resolverla."
+  },
+  {
+    "id": "q04",
+    "set": "exam",
+    "statement": "Dá un ejemplo concreto de uso de una cola y explicá por qué corresponde usar una cola.",
+    "rubric_ref": { "id": "applied-example", "version": 1 },
+    "grading_instructions": "La respuesta es correcta si da un ejemplo o caso concreto en el que el concepto del enunciado se aplica bien y explica por qué el ejemplo corresponde. Puntaje 1 si el ejemplo es correcto y está justificado, 0,5 si es correcto pero no lo justifica, 0 si no corresponde al concepto o solo repite la definición.",
+    "references": ["Una cola sigue la política FIFO: el primer elemento en entrar es el primero en salir, y se usa para modelar turnos y procesos en espera."],
+    "reference_answer": "Por ejemplo, la cola de impresión: los trabajos se atienden en el orden en que llegaron, que es la política FIFO de la cola."
+  },
+  {
+    "id": "q05",
+    "set": "exam",
+    "statement": "Compará una pila y una cola: decí en qué se parecen y en qué se diferencian.",
+    "rubric_ref": { "id": "comparison", "version": 1 },
+    "grading_instructions": "La respuesta es correcta si compara los conceptos que pide el enunciado con al menos una semejanza y una diferencia relevantes y correctas según el material de referencia. Puntaje 1 si da semejanzas y diferencias correctas, 0,5 si solo da semejanzas o solo diferencias, 0 si atribuye a un concepto lo que corresponde al otro o no compara.",
+    "references": [
+      "Una pila sigue la política LIFO: el último elemento en entrar es el primero en salir, y sus operaciones básicas son apilar y desapilar.",
+      "Una cola sigue la política FIFO: el primer elemento en entrar es el primero en salir, y se usa para modelar turnos y procesos en espera."
+    ],
+    "reference_answer": "Las dos guardan elementos y permiten agregarlos y sacarlos de a uno; la pila saca el último que entró (LIFO) y la cola el primero (FIFO)."
+  },
+  {
+    "id": "q06",
+    "set": "exam",
+    "statement": "Explicá por qué la búsqueda en un árbol binario de búsqueda puede hacerse en tiempo logarítmico.",
+    "rubric_ref": null,
+    "grading_instructions": "Correcta (1) si explica que en cada comparación se descarta un subárbol, porque las claves menores están a la izquierda y las mayores a la derecha, y que eso da tiempo logarítmico solo si el árbol está balanceado. Parcial (0,5) si explica cómo se descarta un subárbol pero no menciona el balanceo, o si menciona el balanceo sin explicar la búsqueda. Incorrecta (0) si invierte el orden de las claves o dice que hay que recorrer todos los nodos.",
+    "references": ["Un árbol binario de búsqueda mantiene a la izquierda las claves menores y a la derecha las mayores, lo que permite buscar en tiempo logarítmico si está balanceado."],
+    "reference_answer": "Porque las claves menores quedan a la izquierda y las mayores a la derecha, y en cada paso se descarta un subárbol; si el árbol está balanceado, eso es logarítmico."
+  },
+  {
+    "id": "q07",
+    "set": "exam",
+    "statement": "Describí en orden los pasos del recorrido inorden de un árbol binario de búsqueda y qué resultado produce.",
+    "rubric_ref": { "id": "process-steps", "version": 1 },
+    "grading_instructions": "La respuesta es correcta si describe los pasos del proceso que pide el enunciado en el orden correcto, de acuerdo con el material de referencia. Puntaje proporcional a los pasos correctos y bien ordenados, 1 si están todos. Puntaje 0 si omite los pasos centrales o los ordena de forma que el proceso no funcionaría.",
+    "references": ["El recorrido inorden de un árbol binario de búsqueda visita las claves en orden creciente: primero el subárbol izquierdo, después la raíz y por último el derecho."],
+    "reference_answer": "Primero se recorre el subárbol izquierdo, después se visita la raíz y por último el subárbol derecho; en un árbol binario de búsqueda devuelve las claves en orden creciente."
+  },
+  {
+    "id": "q08",
+    "set": "exam",
+    "statement": "Explicá qué es el encadenamiento en una tabla hash y para qué se usa.",
+    "rubric_ref": { "id": "concept-explanation", "version": 1 },
+    "grading_instructions": "La respuesta es correcta si explica con palabras propias el concepto que pide el enunciado: qué es y por qué o para qué se usa, de acuerdo con el material de referencia. Puntaje 1 si lo explica bien y completo, 0,5 si solo lo nombra o lo define sin explicarlo, 0 si lo confunde con otro concepto o tiene un error conceptual.",
+    "references": [
+      "Una tabla hash calcula la posición de una clave con una función hash; cuando dos claves caen en la misma posición se produce una colisión que debe resolverse.",
+      "El encadenamiento resuelve las colisiones guardando en cada posición una lista con todas las claves que comparten el mismo valor hash."
+    ],
+    "reference_answer": "Es una forma de resolver colisiones: cada posición de la tabla guarda una lista con todas las claves que comparten el mismo valor hash."
+  },
+  {
+    "id": "q09",
+    "set": "exam",
+    "statement": "Explicá por qué insertar al inicio de una lista enlazada cuesta tiempo constante.",
+    "rubric_ref": null,
+    "grading_instructions": "Correcta (1) si explica que insertar al inicio solo crea un nodo nuevo que apunta a la cabeza actual y actualiza la cabeza, sin recorrer la lista, y que por eso no depende del tamaño. Parcial (0,5) si dice que es constante sin explicar por qué. Incorrecta (0) si dice que hay que recorrer la lista o que el costo es lineal.",
+    "references": ["Una lista enlazada es una estructura formada por nodos; cada nodo guarda un dato y una referencia al nodo siguiente, por lo que insertar al inicio cuesta tiempo constante."],
+    "reference_answer": "Porque solo hay que crear un nodo que apunte a la cabeza actual y actualizar la cabeza, sin recorrer la lista."
+  },
+  {
+    "id": "q10",
+    "set": "exam",
+    "statement": "Explicá cómo una tabla hash decide dónde guardar una clave.",
+    "rubric_ref": { "id": "general-criteria", "version": 1 },
+    "grading_instructions": "La respuesta es correcta si responde lo que pide el enunciado, sin errores conceptuales y de acuerdo con el material de referencia. Puntaje 1 si es correcta y completa, entre 0 y 1 si es parcialmente correcta, 0 si es incorrecta, ajena a la pregunta o vacía de contenido.",
+    "references": ["Una tabla hash calcula la posición de una clave con una función hash; cuando dos claves caen en la misma posición se produce una colisión que debe resolverse."],
+    "reference_answer": "Le aplica a la clave una función hash y el resultado es la posición donde se guarda."
+  }
+]

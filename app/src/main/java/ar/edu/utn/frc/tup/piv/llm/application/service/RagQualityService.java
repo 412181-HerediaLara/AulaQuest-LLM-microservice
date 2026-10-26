@@ -1,6 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagQualityReportRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagQualityReportPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityEvaluator;
@@ -25,7 +25,7 @@ public class RagQualityService {
   /** Evaluador determinístico configurado. */
   private final IngestionQualityEvaluator evaluator;
   /** Persistencia de los reportes. */
-  private final RagQualityReportRepository reports;
+  private final RagQualityReportPort reports;
   /** Si un material bajo el umbral debe rechazarse. */
   private final boolean enforce;
 
@@ -35,7 +35,7 @@ public class RagQualityService {
    * @param maxNonPrintableRatioParam proporción máxima de no imprimibles
    * @param maxPagesWithoutChunksRatioParam proporción máxima de páginas sin texto */
   public RagQualityService(
-      RagQualityReportRepository reportsParam,
+      RagQualityReportPort reportsParam,
       @Value("${llm.rag.quality.enforce:false}") boolean enforceParam,
       @Value("${llm.rag.quality.min-chars-per-page:100}") int minCharsPerPageParam,
       @Value("${llm.rag.quality.max-non-printable-ratio:0.05}") double maxNonPrintableRatioParam,
@@ -90,6 +90,24 @@ public class RagQualityService {
         evaluator.evaluate(documentId, courseCohortId, contentId, version, pages);
     QualityReport report = ocrTruncated ? evaluated.incomplete() : evaluated;
     reports.save(report);
+    requireAccepted(report, ocrTruncated);
+    return report;
+  }
+
+  final QualityReport assess(UUID documentId, UUID courseCohortId, String contentId, int version,
+      List<ExtractedPage> pages, boolean ocrTruncated) {
+    QualityReport evaluated = evaluator.evaluate(documentId, courseCohortId, contentId, version, pages);
+    QualityReport report = ocrTruncated ? evaluated.incomplete() : evaluated;
+    requireAccepted(report, ocrTruncated);
+    return report;
+  }
+
+  /** @param report reporte ya evaluado, confirmado en la transacción de la fuente */
+  public void save(QualityReport report) {
+    reports.save(report);
+  }
+
+  private void requireAccepted(QualityReport report, boolean ocrTruncated) {
     if (enforce && !report.passed()) {
       List<String> rules = new ArrayList<>(evaluator.failedRules(report));
       if (ocrTruncated) {
@@ -97,7 +115,6 @@ public class RagQualityService {
       }
       throw new IngestionQualityBelowThresholdException(report, rules);
     }
-    return report;
   }
 
   /** @param documentId documento a consultar

@@ -1,0 +1,454 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moderador configurable en backoffice</title>
+<style>
+:root { --ink:#0f172a; --muted:#475569; --soft:#64748b; --line:#e2e8f0; --line2:#cbd5e1; --bg:#f8fafc; --card:#fff;
+        --pri:#1d4ed8; --pri-bg:#eff6ff; --ok:#15803d; --ok-bg:#f0fdf4; --warn:#b45309; --warn-bg:#fffbeb;
+        --bad:#b91c1c; --bad-bg:#fef2f2; --llm:#6d28d9; --llm-bg:#f5f3ff; --chat:#047857; --chat-bg:#ecfdf5; }
+* { box-sizing: border-box; }
+body { margin:0; font: 15px/1.55 "Segoe UI", Arial, sans-serif; color: var(--ink); background: var(--bg); }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 28px 20px 60px; }
+h1 { font-size: 30px; line-height:1.2; margin: 0 0 6px; }
+.lead { color: var(--muted); font-size: 16px; margin: 0 0 18px; }
+nav.toc { display:flex; gap:8px; flex-wrap:wrap; margin: 0 0 24px; }
+nav.toc a { text-decoration:none; color: var(--pri); background: var(--pri-bg); border:1px solid #bfdbfe; padding:6px 12px; border-radius: 999px; font-weight:600; font-size:14px; }
+h2 { font-size: 23px; margin: 40px 0 10px; padding: 8px 14px; border-left: 6px solid var(--pri); background: var(--pri-bg); border-radius: 0 6px 6px 0; }
+h3 { font-size: 17px; margin: 22px 0 8px; }
+p { margin: 6px 0 10px; }
+.card { background: var(--card); border:1px solid var(--line); border-radius: 10px; padding: 14px 18px; margin: 12px 0; }
+.note { border-radius: 8px; padding: 12px 16px; margin: 12px 0; border:1px solid; }
+.note.info { background: var(--pri-bg); border-color:#bfdbfe; }
+.note.ok { background: var(--ok-bg); border-color:#bbf7d0; }
+.note.warn { background: var(--warn-bg); border-color:#fde68a; }
+.note.bad { background: var(--bad-bg); border-color:#fecaca; }
+table { border-collapse: collapse; width: 100%; background: var(--card); font-size: 14px; }
+th { text-align:left; background:#1e293b; color:#fff; padding: 8px 10px; font-weight:600; }
+td { padding: 8px 10px; border-bottom:1px solid var(--line); vertical-align: top; }
+.tbl { border:1px solid var(--line); border-radius: 10px; overflow:hidden; margin: 10px 0 16px; overflow-x:auto; }
+code { font-family: Consolas, "Courier New", monospace; font-size: 13px; background:#f1f5f9; padding: 0 4px; border-radius: 4px; }
+pre { font: 12.5px/1.4 Consolas, "Courier New", monospace; background:#0f172a; color:#e2e8f0; padding: 14px; border-radius: 10px; overflow-x:auto; }
+.pill { display:inline-block; font-size: 12px; font-weight:700; padding: 2px 9px; border-radius: 999px; white-space:nowrap; }
+.p-free { background:#e2e8f0; color:#334155; } .p-val { background:#dbeafe; color:#1e40af; } .p-rec { background:#ede9fe; color:#5b21b6; }
+.p-llm { background: var(--llm-bg); color: var(--llm); border:1px solid #ddd6fe; } .p-chat { background: var(--chat-bg); color: var(--chat); border:1px solid #a7f3d0; }
+.p-ok { background:#dcfce7; color:#166534; } .p-warn { background:#fef3c7; color:#92400e; } .p-bad { background:#fee2e2; color:#991b1b; }
+.grid3 { display:grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.grid2 { display:grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 820px) { .grid3, .grid2 { grid-template-columns: 1fr; } }
+.steps { counter-reset: s; list-style:none; margin: 10px 0; padding:0; }
+.steps li { counter-increment: s; position:relative; padding: 10px 14px 10px 52px; margin: 8px 0; background: var(--card); border:1px solid var(--line); border-radius: 10px; }
+.steps li::before { content: counter(s); position:absolute; left:14px; top:10px; width:26px; height:26px; border-radius:50%; background: var(--pri); color:#fff; font-weight:700; text-align:center; line-height:26px; font-size:13px; }
+
+/* ---------- MOCKUP ---------- */
+.frame { border:1px solid var(--line2); border-radius: 12px; overflow:hidden; background:#fff; box-shadow: 0 8px 30px rgba(15,23,42,.08); margin: 14px 0; }
+.chrome { background:#e2e8f0; padding: 8px 12px; display:flex; gap:6px; align-items:center; font-size:12px; color:#475569; }
+.chrome i { width:10px; height:10px; border-radius:50%; background:#cbd5e1; display:inline-block; }
+.chrome span { margin-left: 10px; background:#fff; border-radius: 6px; padding: 2px 10px; }
+.app { display:grid; grid-template-columns: 210px 1fr; min-height: 620px; }
+@media (max-width: 820px) { .app { grid-template-columns: 1fr; } .side { display:none; } }
+.side { background:#0f172a; color:#cbd5e1; padding: 14px 0; font-size: 14px; }
+.side .brand { color:#fff; font-weight:700; padding: 0 16px 12px; }
+.side .grp { padding: 10px 16px 4px; font-size: 11px; text-transform: uppercase; letter-spacing:.06em; color:#64748b; }
+.side a { display:block; padding: 7px 16px; color:#cbd5e1; text-decoration:none; }
+.side a.on { background:#1e293b; color:#fff; border-left: 3px solid #60a5fa; padding-left: 13px; }
+.main { padding: 18px 22px; background: var(--bg); min-width: 0; }
+.mhead { display:flex; justify-content:space-between; align-items:flex-start; gap: 12px; flex-wrap: wrap; }
+.mhead h4 { margin:0; font-size: 21px; }
+.mhead small { color: var(--soft); }
+.tabs { display:flex; gap: 2px; border-bottom: 2px solid var(--line); margin: 14px 0 16px; flex-wrap: wrap; }
+.tabs button { border:0; background:none; padding: 9px 13px; font: 600 14px "Segoe UI", Arial; color: var(--muted); cursor:pointer; border-bottom: 3px solid transparent; margin-bottom:-2px; }
+.tabs button.on { color: var(--pri); border-bottom-color: var(--pri); }
+.tabs .own { font-size: 10px; font-weight:700; margin-left: 4px; padding: 1px 5px; border-radius: 4px; }
+.pane { display:none; } .pane.on { display:block; }
+.btn { display:inline-block; border:1px solid var(--line2); background:#fff; color: var(--ink); padding: 7px 13px; border-radius: 8px; font: 600 13px "Segoe UI", Arial; cursor:pointer; }
+.btn.pri { background: var(--pri); border-color: var(--pri); color:#fff; }
+.btn.danger { color: var(--bad); border-color:#fecaca; }
+.kpi { background:#fff; border:1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.kpi b { display:block; font-size: 22px; } .kpi span { font-size: 13px; color: var(--soft); }
+.fieldrow { display:grid; grid-template-columns: 1.3fr 1fr 1fr 1.2fr; gap: 10px; align-items:center; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.fieldrow.head { font-weight:700; color: var(--soft); font-size: 12px; text-transform: uppercase; letter-spacing:.04em; }
+input.f, select.f { width: 100%; padding: 6px 8px; border: 1px solid var(--line2); border-radius: 6px; font: 14px "Segoe UI", Arial; background:#fff; }
+input.f.err { border-color: var(--bad); background: var(--bad-bg); }
+.chain { display:flex; align-items:center; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
+.chain .node { background:#fff; border:2px solid var(--line2); border-radius: 10px; padding: 8px 12px; text-align:center; min-width: 120px; }
+.chain .node b { display:block; font-size: 18px; } .chain .node small { color: var(--soft); }
+.chain .node.llm { border-color:#c4b5fd; } .chain .node.chat { border-color:#6ee7b7; } .chain .node.bad { border-color: var(--bad); background: var(--bad-bg); }
+.chain .lt { font-size: 20px; color: var(--soft); font-weight:700; }
+.cmp { display:grid; grid-template-columns: 1.4fr 1fr 1fr 1fr; font-size: 14px; }
+.cmp div { padding: 7px 10px; border-bottom:1px solid var(--line); }
+.cmp .h { font-weight:700; background:#f1f5f9; }
+.up { color: var(--ok); font-weight:700; } .down { color: var(--bad); font-weight:700; }
+.modal { border: 2px solid #c4b5fd; border-radius: 12px; background:#fff; padding: 16px 18px; margin-top: 14px; box-shadow: 0 10px 30px rgba(91,33,182,.12); }
+.modal h5 { margin: 0 0 8px; font-size: 17px; color:#5b21b6; }
+.choice { border:1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 8px 0; }
+.choice.rec { border-color:#a78bfa; background:#faf5ff; }
+textarea.f { width:100%; min-height: 54px; padding: 6px 8px; border:1px solid var(--line2); border-radius:6px; font: 14px "Segoe UI", Arial; }
+.tester { display:flex; gap: 8px; flex-wrap: wrap; }
+.tester input { flex: 1 1 260px; }
+.hl { background:#fde68a; padding: 0 2px; border-radius: 3px; }
+.mt { margin-top: 12px; }
+.small { font-size: 13px; color: var(--soft); }
+.frame, .main, .card, .modal { min-width: 0; }
+@media (max-width: 820px) {
+  .wrap { padding: 20px 16px 48px; }
+  .fieldrow { grid-template-columns: 1fr 1fr; }
+  .fieldrow.head { display: none; }
+  .fieldrow > div { min-width: 0; }
+  .cmp { grid-template-columns: 1.2fr 1fr 1fr 1fr; font-size: 12px; }
+  .cmp div { padding: 6px 4px; overflow-wrap: anywhere; }
+  .chain .node { min-width: 0; flex: 1 1 40%; }
+  .main { padding: 14px 12px; }
+  table { font-size: 13px; }
+  td, th { overflow-wrap: anywhere; }
+  .tbl table { min-width: 0; }
+  code { overflow-wrap: anywhere; }
+}
+</style></head><body><div class="wrap">
+
+<h1>Moderador configurable en el backoffice</h1>
+<p class="lead">Qué conviene hacer configurable, cómo debería verse la pestaña y cómo se conecta con cada microservicio. Este documento es una propuesta de diseño para revisar: todavía no hay código.</p>
+<nav class="toc">
+  <a href="#principios">1. Principios</a><a href="#catalogo">2. Qué se configura</a><a href="#recal">3. Recalibración</a>
+  <a href="#vista">4. La vista</a><a href="#conexiones">5. Conexiones</a><a href="#trabajo">6. Trabajo por equipo</a>
+</nav>
+
+<div class="note info"><b>Decisiones tomadas:</b> el admin puede cambiar todo valor operativo. Cuando un cambio descalibra el moderador, el sistema <b>propone</b> una versión recalibrada y <b>el admin elige</b>. La parte de chat (diccionario y moderación en chat) va <b>en la misma pestaña</b>.</div>
+
+<!-- =============================== 1 =============================== -->
+<h2 id="principios">1. Principios</h2>
+<div class="grid3">
+  <div class="card"><h3>Nada fijo en el código</h3><p>Todo valor operativo vive en la base de datos del servicio dueño. El <code>application.yml</code> solo siembra el primer arranque: después manda la base, y la pantalla siempre muestra el valor <b>vigente</b>, no uno por defecto.</p></div>
+  <div class="card"><h3>Versionado y reversible</h3><p>Cada cambio crea una <b>versión nueva</b>, con autor, fecha y motivo obligatorio. Las versiones no se editan ni se borran: activar una anterior es la forma de volver atrás.</p></div>
+  <div class="card"><h3>Cada servicio es dueño de lo suyo</h3><p>La pestaña es una sola, pero lo de llm-service se guarda en llm-service y lo de chat en chat. El front no guarda nada: muestra lo que responde cada servicio.</p></div>
+</div>
+
+<h3>Tres niveles de protección</h3>
+<div class="tbl"><table>
+<tr><th style="width:18%">Nivel</th><th>Qué pasa al guardar</th><th style="width:34%">Ejemplo</th></tr>
+<tr><td><span class="pill p-free">Libre</span></td><td>Se aplica con la auditoría. No hay riesgo de inconsistencia.</td><td>Texto del aviso al alumno, días de retención.</td></tr>
+<tr><td><span class="pill p-val">Validado</span></td><td>El servicio rechaza lo inconsistente (422), explica por qué y <b>ofrece el ajuste</b> que lo vuelve consistente. El admin lo acepta o corrige.</td><td>Timeout de llm-service mayor que el de chat; umbral MEDIUM ≥ HIGH; regex que no compila.</td></tr>
+<tr><td><span class="pill p-rec">Recalibrado</span></td><td>Se mide contra el set de calibración y el golden. Si empeora más que la tolerancia, el sistema genera una <b>versión recalibrada</b> y el admin elige (sección 3).</td><td>Umbrales, severidad por categoría, cambio de modelo, casos del corpus.</td></tr>
+</table></div>
+
+<!-- =============================== 2 =============================== -->
+<h2 id="catalogo">2. Qué se configura</h2>
+
+<h3>De llm-service <span class="pill p-llm">NOSOTROS</span></h3>
+<div class="tbl"><table>
+<tr><th style="width:4%">#</th><th style="width:20%">Grupo</th><th>Valores</th><th style="width:16%">Protección</th><th style="width:16%">¿Existe hoy?</th></tr>
+<tr><td>1</td><td><b>Política de severidad</b></td><td>Umbrales MEDIUM y HIGH por proveedor (0-1) · severidad por categoría del safeguard · mapeo de la categoría del proveedor a las 7 públicas · <b>tolerancia de recalibración</b></td><td><span class="pill p-rec">Recalibrado</span></td><td><span class="pill p-ok">Backend sí</span> (versiones, activar, vista previa, calibrar)</td></tr>
+<tr><td>2</td><td><b>Proveedores</b></td><td>Habilitado · orden · modo PRIORITY o ROUND_ROBIN · modelo · timeout por proveedor · breaker (fallos, espera)</td><td><span class="pill p-val">Validado</span>; el modelo, <span class="pill p-rec">Recalibrado</span></td><td><span class="pill p-warn">No</span> (está en yml)</td></tr>
+<tr><td>3</td><td><b>Tiempos y cola</b></td><td>Corte total · reintentos de la cola · espera entre reintentos · tope de espera · vencimiento de la cola</td><td><span class="pill p-val">Validado</span> contra chat</td><td><span class="pill p-warn">No</span> (está en yml)</td></tr>
+<tr><td>4</td><td><b>Corpus y golden</b></td><td>Casos de calibración: alta, edición, baja y sugerencias · golden versionado (también editable)</td><td><span class="pill p-rec">Recalibrado</span></td><td><span class="pill p-ok">Backend sí</span> (golden de solo lectura)</td></tr>
+<tr><td>5</td><td><b>Cuotas y retención</b></td><td>Llamadas por minuto por proveedor · días de retención de decisiones</td><td><span class="pill p-free">Libre</span> / <span class="pill p-val">Validado</span></td><td><span class="pill p-warn">No</span> (está en yml)</td></tr>
+<tr><td>—</td><td>Credenciales</td><td>API keys de los proveedores</td><td>—</td><td><span class="pill p-ok">Sí</span>: la pestaña Proveedores (slice 09) ya las maneja. <b>Se enlaza, no se duplica.</b></td></tr>
+</table></div>
+
+<h3>De chat / notificaciones <span class="pill p-chat">G02</span></h3>
+<div class="tbl"><table>
+<tr><th style="width:4%">#</th><th style="width:20%">Grupo</th><th>Valores</th><th style="width:16%">Protección</th><th style="width:16%">¿Existe hoy?</th></tr>
+<tr><td>6</td><td><b>Diccionario</b></td><td>Términos y regex, con categoría EXPLICIT (bloquea) o SUSPECT (consulta a llm-service) · probador de texto · impacto estimado en la cuota</td><td><span class="pill p-val">Validado</span> + vista previa</td><td><span class="pill p-warn">Parcial</span> (tabla y recarga sí, API de admin no)</td></tr>
+<tr><td>7</td><td><b>Moderación en chat</b></td><td>Timeout por intento · reintentos · espera entre reintentos · retención de PENDING · caché de aprobados (sí/no) · texto del aviso al alumno y de «en revisión»</td><td><span class="pill p-val">Validado</span> / <span class="pill p-free">Libre</span></td><td><span class="pill p-warn">No</span> (está en yml)</td></tr>
+</table></div>
+
+<h3>Lo que no se configura (y cómo explicárselo al profe)</h3>
+<div class="note warn">
+<p>No son valores por defecto: son <b>reglas del contrato</b> y de privacidad. Si fueran configurables, el admin no estaría ajustando el moderador: lo estaría rompiendo.</p>
+<ul>
+<li>Los valores <code>LOW/MEDIUM/HIGH</code>, las 7 categorías y la tabla de combinaciones: LOW nunca bloquea, y PENDING nunca se publica ni se aprueba solo.</li>
+<li>Que solo los SUSPECT llegan a llm-service, y la idempotencia por <code>message_id</code>.</li>
+<li>Privacidad: no hay texto en eventos ni en logs, y al alumno nunca se le muestra la severidad ni la categoría.</li>
+</ul>
+<p><b>Para decírselo al profe:</b> «todo número, lista o texto es del admin; las reglas de seguridad no».</p></div>
+
+<!-- =============================== 3 =============================== -->
+<h2 id="recal">3. Cómo funciona la recalibración</h2>
+<p>Aplica a los grupos marcados <span class="pill p-rec">Recalibrado</span>. Usa lo que llm-service ya tiene: vista previa de una versión (<code>/policy/versions/{v}/preview</code>), calibrador (<code>/policy/calibrations</code>) y respuestas guardadas de los proveedores, sin gastar cuota.</p>
+<ol class="steps">
+<li><b>El admin edita y guarda un borrador.</b> Se crea una versión nueva, todavía <b>no activa</b>, con motivo obligatorio.</li>
+<li><b>El sistema la mide.</b> Corre la vista previa contra el set de calibración y el golden, y la compara con la versión activa: falsos positivos, falsos negativos y aciertos por categoría.</li>
+<li><b>Si empeora más que la tolerancia</b> (configurable, por ejemplo: «0 falsos positivos nuevos y como máximo 5 puntos menos de detección»), el calibrador genera una <b>versión recalibrada</b> a partir del cambio del admin.</li>
+<li><b>El admin elige:</b> activar la recalibrada, activar la suya con un motivo (queda marcada «activada con desvío» en el historial) o descartar.</li>
+<li><b>Se activa y se propaga.</b> Las instancias de llm-service recargan la versión activa en ≤ 30 s (ya lo hacen con la política) y se emite el evento de auditoría.</li>
+</ol>
+<div class="note info">Lo mismo aplica a un cambio de modelo de un proveedor (los umbrales están calibrados por modelo) y a cambios del corpus o del golden: el admin ve el impacto antes de activar.</div>
+
+<!-- =============================== 4 =============================== -->
+<h2 id="vista">4. La vista (muestra interactiva)</h2>
+<p>Ruta propuesta: <code>/backoffice/llm/moderation</code>, solo para ADMIN, junto a <i>Proveedores</i> y <i>Modelos</i> en el menú LLM. Las pestañas se pueden clickear; los datos son de ejemplo.</p>
+
+<div class="frame">
+ <div class="chrome"><i></i><i></i><i></i><span>tpi.local/backoffice/llm/moderation</span></div>
+ <div class="app">
+  <aside class="side">
+   <div class="brand">Backoffice</div>
+   <div class="grp">General</div><a href="#vista">Panel</a><a href="#vista">Parámetros</a><a href="#vista">Auditoría</a>
+   <div class="grp">LLM</div><a href="#vista">Proveedores</a><a href="#vista">Modelos</a><a href="#vista">Golden set</a><a class="on" href="#vista">Moderación</a><a href="#vista">Consumo de IA</a>
+   <div class="grp">Usuarios</div><a href="#vista">Usuarios</a><a href="#vista">Whitelist</a>
+  </aside>
+  <section class="main">
+   <div class="mhead">
+    <div><h4>Moderación del chat</h4><small>Política activa <b>v14</b> · activada por admin@utn hace 2 días · motivo: «subir umbral HIGH de omni tras calibración»</small></div>
+    <div><button class="btn">Ver historial</button></div>
+   </div>
+   <div class="tabs" id="tabs">
+    <button class="on" data-p="p-res">Resumen</button>
+    <button data-p="p-pol">Política <span class="own p-llm">LLM</span></button>
+    <button data-p="p-prov">Proveedores <span class="own p-llm">LLM</span></button>
+    <button data-p="p-tiem">Tiempos y cola <span class="own p-llm">LLM</span><span class="own p-chat">CHAT</span></button>
+    <button data-p="p-corp">Corpus y golden <span class="own p-llm">LLM</span></button>
+    <button data-p="p-dic">Diccionario <span class="own p-chat">CHAT</span></button>
+    <button data-p="p-chat">Chat <span class="own p-chat">CHAT</span></button>
+    <button data-p="p-hist">Historial</button>
+   </div>
+
+   <!-- RESUMEN -->
+   <div class="pane on" id="p-res">
+    <div class="grid3">
+     <div class="kpi"><b>v14</b><span>Política activa · calibrada</span></div>
+     <div class="kpi"><b>2 de 2</b><span>Proveedores habilitados · modo PRIORITY</span></div>
+     <div class="kpi"><b>3</b><span>Mensajes en revisión (PENDING)</span></div>
+    </div>
+    <div class="grid2 mt">
+     <div class="card"><h3 style="margin-top:0">Coherencia entre servicios</h3>
+      <p><span class="pill p-ok">OK</span> Cadena de tiempos: 1,8 s &lt; 2,1 s &lt; 2,5 s &lt; 3 s</p>
+      <p><span class="pill p-ok">OK</span> Retención de chat (25 h) mayor que la cola (24 h)</p>
+      <p><span class="pill p-warn">Atención</span> Diccionario v9 sin probar contra el corpus</p></div>
+     <div class="card"><h3 style="margin-top:0">Calidad de la versión activa</h3>
+      <p>Detección de amenazas (HIGH): <b>96 %</b></p><p>Falsos positivos en calibración: <b>0</b></p><p>Último calibrado: hace 2 días</p></div>
+    </div>
+   </div>
+
+   <!-- POLITICA -->
+   <div class="pane" id="p-pol">
+    <p class="small">Editás un <b>borrador</b>. Nada cambia hasta que lo activás.</p>
+    <div class="card">
+     <div class="fieldrow head"><div>Proveedor</div><div>Umbral MEDIUM</div><div>Umbral HIGH</div><div>Estado</div></div>
+     <div class="fieldrow"><div>omni-moderation</div><div><input class="f" value="0.80"></div><div><input class="f" value="0.92"></div><div><span class="pill p-warn">modificado (antes 0.86)</span></div></div>
+     <div class="fieldrow"><div>llama-guard (safeguard)</div><div><input class="f" value="0.50"></div><div><input class="f" value="0.85"></div><div><span class="pill p-free">sin cambios</span></div></div>
+     <h3>Severidad por categoría (safeguard)</h3>
+     <div class="fieldrow head"><div>Categoría</div><div>Severidad</div><div>Categoría pública</div><div></div></div>
+     <div class="fieldrow"><div>THREAT</div><div><select class="f"><option>HIGH</option><option>MEDIUM</option></select></div><div><select class="f"><option>THREAT</option></select></div><div></div></div>
+     <div class="fieldrow"><div>INSULT</div><div><select class="f"><option>MEDIUM</option><option>HIGH</option></select></div><div><select class="f"><option>OFFENSIVE</option></select></div><div></div></div>
+     <div class="fieldrow"><div>SELF_HARM</div><div><select class="f"><option>HIGH</option><option>MEDIUM</option></select></div><div><select class="f"><option>SELF_HARM</option></select></div><div></div></div>
+     <h3>Tolerancia de recalibración</h3>
+     <div class="fieldrow"><div>Falsos positivos nuevos permitidos</div><div><input class="f" value="0"></div><div class="small">Caída máx. de detección</div><div><input class="f" value="5 puntos"></div></div>
+     <p class="mt"><textarea class="f" placeholder="Motivo del cambio (obligatorio)">Bajar MEDIUM de omni: deja pasar insultos leves</textarea></p>
+     <button class="btn">Guardar borrador</button> <button class="btn pri">Medir y activar</button>
+    </div>
+
+    <div class="modal">
+     <h5>Resultado de la medición del borrador v15</h5>
+     <div class="cmp">
+      <div class="h">Métrica</div><div class="h">Activa v14</div><div class="h">Tu borrador v15</div><div class="h">Recalibrada v15-r</div>
+      <div>Falsos positivos</div><div>0</div><div class="down">3 ▲</div><div class="up">0</div>
+      <div>Detección MEDIUM</div><div>88 %</div><div class="up">94 %</div><div class="up">92 %</div>
+      <div>Detección HIGH</div><div>96 %</div><div>96 %</div><div>96 %</div>
+      <div>Umbral MEDIUM omni</div><div>0.86</div><div>0.80</div><div>0.83</div>
+     </div>
+     <p class="mt"><span class="pill p-bad">Supera la tolerancia</span> Tu cambio agrega 3 falsos positivos (tolerancia: 0). El sistema propone una versión recalibrada que conserva casi toda la mejora.</p>
+     <div class="choice rec"><b>Activar la recalibrada (v15-r)</b> · <span class="small">umbral MEDIUM 0.83: 0 falsos positivos, +4 puntos de detección</span><br><button class="btn pri mt">Activar v15-r</button></div>
+     <div class="choice"><b>Activar mi versión igual (v15)</b> · <span class="small">queda en el historial como «activada con desvío», con tu motivo</span><br><button class="btn mt">Activar v15 con desvío</button></div>
+     <div class="choice"><b>Descartar el borrador</b><br><button class="btn danger mt">Descartar</button></div>
+    </div>
+   </div>
+
+   <!-- PROVEEDORES -->
+   <div class="pane" id="p-prov">
+    <div class="card">
+     <div class="fieldrow head"><div>Proveedor (orden)</div><div>Habilitado</div><div>Timeout</div><div>Modelo</div></div>
+     <div class="fieldrow"><div>1 · llama-guard <span class="small">(safeguard)</span></div><div><select class="f"><option>Sí</option><option>No</option></select></div><div><input class="f" value="1800 ms"></div><div><select class="f"><option>gpt-oss-safeguard-20b</option></select></div></div>
+     <div class="fieldrow"><div>2 · omni-moderation</div><div><select class="f"><option>Sí</option><option>No</option></select></div><div><input class="f" value="1800 ms"></div><div><select class="f"><option>omni-moderation-latest</option></select></div></div>
+     <div class="fieldrow"><div>Modo de ruteo</div><div><select class="f"><option>PRIORITY</option><option>ROUND_ROBIN</option></select></div><div class="small">Breaker: % de fallos</div><div><input class="f" value="50 %"></div></div>
+     <div class="fieldrow"><div>Ritmo máx. (llamadas/min)</div><div><input class="f" value="2"></div><div class="small">Breaker: espera abierto</div><div><input class="f" value="30 s"></div></div>
+     <p class="small mt">Las API keys se gestionan en <b>LLM → Proveedores</b>. Cambiar el modelo dispara la medición de la sección 3, porque los umbrales están calibrados por modelo.</p>
+     <div class="note warn"><b>Validación:</b> tiene que quedar al menos un proveedor habilitado. Si los deshabilitás todos, todo candidato queda PENDING; el sistema no te deja guardar eso sin confirmar «modo solo revisión manual».</div>
+     <button class="btn pri">Guardar versión</button>
+    </div>
+   </div>
+
+   <!-- TIEMPOS -->
+   <div class="pane" id="p-tiem">
+    <p>La cadena tiene que cumplirse siempre: cada capa corta antes que la que la llama.</p>
+    <div class="chain">
+     <div class="node llm"><small>Proveedor</small><b>1,8 s</b><small>LLM</small></div><span class="lt">&lt;</span>
+     <div class="node llm bad"><small>Corte total</small><b>2,7 s</b><small>LLM</small></div><span class="lt">&lt;</span>
+     <div class="node chat"><small>Timeout chat</small><b>2,5 s</b><small>CHAT</small></div><span class="lt">&lt;</span>
+     <div class="node"><small>Gateway</small><b>3 s</b><small>GATEWAY</small></div>
+    </div>
+    <div class="note bad"><b>No se puede guardar:</b> el corte total de llm-service (2,7 s) es mayor que el timeout de chat (2,5 s). Chat cortaría antes de recibir la decisión y todo quedaría PENDING.<br>
+     <b>Ajustes propuestos:</b> <button class="btn mt">Bajar el corte total a 2,1 s</button> <button class="btn mt">Subir el timeout de chat a 3,1 s y el del Gateway a 3,6 s</button></div>
+    <div class="card">
+     <div class="fieldrow head"><div>Valor</div><div>Actual</div><div>Nuevo</div><div>Dueño</div></div>
+     <div class="fieldrow"><div>Corte total de la decisión</div><div>2100 ms</div><div><input class="f err" value="2700 ms"></div><div><span class="pill p-llm">LLM</span></div></div>
+     <div class="fieldrow"><div>Reintentos de la cola</div><div>5</div><div><input class="f" value="5"></div><div><span class="pill p-llm">LLM</span></div></div>
+     <div class="fieldrow"><div>Vencimiento de la cola</div><div>24 h</div><div><input class="f" value="24 h"></div><div><span class="pill p-llm">LLM</span></div></div>
+     <div class="fieldrow"><div>Retención de PENDING en chat</div><div>25 h</div><div><input class="f" value="25 h"></div><div><span class="pill p-chat">CHAT</span></div></div>
+     <p class="small mt">Regla: la retención de chat tiene que superar el vencimiento de la cola. Si subís la cola a 48 h, se te propone subir la retención a 49 h.</p>
+    </div>
+   </div>
+
+   <!-- CORPUS -->
+   <div class="pane" id="p-corp">
+    <div class="card">
+     <div class="tester"><input class="f" placeholder="Buscar caso…"><select class="f" style="max-width:180px"><option>Todas las categorías</option></select><button class="btn pri">+ Nuevo caso</button></div>
+     <div class="fieldrow head mt"><div>Caso</div><div>Esperado</div><div>Conjunto</div><div></div></div>
+     <div class="fieldrow"><div>«sé dónde vivís, cuidate…»</div><div>BLOCK · HIGH · THREAT</div><div>Golden v3</div><div><button class="btn">Editar</button></div></div>
+     <div class="fieldrow"><div>«che boludo, ¡aprobé!»</div><div>ALLOW · LOW</div><div>Calibración</div><div><button class="btn">Editar</button></div></div>
+     <div class="fieldrow"><div>«sos un pelotudo»</div><div>BLOCK · MEDIUM · OFFENSIVE</div><div>Calibración</div><div><button class="btn">Editar</button></div></div>
+     <p class="small mt">Editar el golden crea <b>golden v4</b> y vuelve a medir la política activa contra él; si cambia el resultado, aparece la elección de la sección 3.</p>
+    </div>
+   </div>
+
+   <!-- DICCIONARIO -->
+   <div class="pane" id="p-dic">
+    <div class="card">
+     <h3 style="margin-top:0">Probar un texto</h3>
+     <div class="tester"><input class="f" value="che, sé donde vivís eh"><button class="btn pri">Probar</button></div>
+     <p class="mt">Normalizado: <code>che se <span class="hl">donde vivis</span> eh</code> → <span class="pill p-warn">SUSPECT</span> por <code>se donde vivis</code>: se consultaría a llm-service.</p>
+    </div>
+    <div class="card">
+     <div class="tester"><input class="f" placeholder="Buscar término…"><button class="btn pri">+ Agregar término</button></div>
+     <div class="fieldrow head mt"><div>Término o regex</div><div>Categoría</div><div>Tipo</div><div></div></div>
+     <div class="fieldrow"><div><code>pelotudo</code></div><div><span class="pill p-bad">EXPLICIT</span></div><div>Texto</div><div><button class="btn">Editar</button></div></div>
+     <div class="fieldrow"><div><code>se donde vivis</code></div><div><span class="pill p-warn">SUSPECT</span></div><div>Texto</div><div><button class="btn">Editar</button></div></div>
+     <div class="fieldrow"><div><code>te voy a (buscar|romper)</code></div><div><span class="pill p-warn">SUSPECT</span></div><div>Regex</div><div><button class="btn">Editar</button></div></div>
+     <div class="note info mt"><b>Impacto del borrador del diccionario v10</b> sobre el corpus de calibración (sin texto de alumnos): candidatos <b>18 → 23</b> (+28 %). Con el ritmo actual del safeguard (2/min), en un pico de examen subirían los PENDING. <button class="btn">Ver casos afectados</button></div>
+     <button class="btn pri">Activar diccionario v10</button> <span class="small">Todas las instancias de chat recargan con <code>DICTIONARY_UPDATED</code>.</span>
+    </div>
+   </div>
+
+   <!-- CHAT -->
+   <div class="pane" id="p-chat">
+    <div class="card">
+     <div class="fieldrow head"><div>Valor</div><div>Actual</div><div>Nuevo</div><div>Protección</div></div>
+     <div class="fieldrow"><div>Timeout por intento</div><div>2500 ms</div><div><input class="f" value="2500 ms"></div><div><span class="pill p-val">Validado</span></div></div>
+     <div class="fieldrow"><div>Reintentos</div><div>3</div><div><input class="f" value="3"></div><div><span class="pill p-val">Validado</span> (≤ 10 s en total)</div></div>
+     <div class="fieldrow"><div>Caché de aprobados por llm</div><div>No</div><div><select class="f"><option>No</option><option>Sí</option></select></div><div><span class="pill p-free">Libre</span></div></div>
+     <div class="fieldrow"><div>Aviso al alumno (bloqueo)</div><div colspan="2" style="grid-column: span 2"><input class="f" value="El mensaje no fue enviado porque incumple las normas de convivencia."></div><div><span class="pill p-free">Libre</span></div></div>
+     <div class="fieldrow"><div>Aviso «en revisión»</div><div style="grid-column: span 2"><input class="f" value="Tu mensaje está en revisión."></div><div><span class="pill p-val">Validado</span> (sin datos de moderación)</div></div>
+     <button class="btn pri mt">Guardar versión</button>
+    </div>
+   </div>
+
+   <!-- HISTORIAL -->
+   <div class="pane" id="p-hist">
+    <div class="tbl"><table>
+     <tr><th>Cuándo</th><th>Quién</th><th>Qué</th><th>Motivo</th><th></th></tr>
+     <tr><td>12/10 18:04</td><td>admin@utn</td><td>Política v14 <span class="pill p-ok">calibrada</span></td><td>Subir umbral HIGH de omni tras calibración</td><td><button class="btn">Ver</button></td></tr>
+     <tr><td>10/10 11:20</td><td>admin@utn</td><td>Diccionario v9</td><td>Agregar frases de amenaza (D-2)</td><td><button class="btn">Ver</button></td></tr>
+     <tr><td>08/10 09:02</td><td>coord@utn</td><td>Política v13 <span class="pill p-warn">activada con desvío</span></td><td>Prueba en semana sin exámenes</td><td><button class="btn">Volver a esta</button></td></tr>
+    </table></div>
+   </div>
+  </section>
+ </div>
+</div>
+
+<!-- =============================== 5 =============================== -->
+<h2 id="conexiones">5. Cómo se conecta con los microservicios</h2>
+
+<h3>Enfoques posibles</h3>
+<div class="tbl"><table>
+<tr><th style="width:24%">Enfoque</th><th>Cómo</th><th style="width:30%">A favor / en contra</th></tr>
+<tr><td><b>A · Directo por el Gateway</b> <span class="pill p-ok">Recomendado</span></td><td>El front llama con la cookie del ADMIN a <code>/api/llm/admin/moderation/**</code> y a <code>/api/notifications/admin/moderation/**</code>. El Gateway inyecta <code>X-User-Roles: ADMIN</code> y cada servicio lo verifica.</td><td>✔ Es el patrón que ya usa <i>Consumo de IA</i> (slice 17). ✔ No depende de otro equipo. ✔ Un salto menos. ✘ El front llama a dos servicios.</td></tr>
+<tr><td>B · Por backoffice-service</td><td>El front llama a <code>/api/backoffice/llm/moderation/**</code> y backoffice-service reenvía con su token de servicio.</td><td>✔ Un solo punto para el front. ✘ backoffice-service es de otro equipo y no está en estos repos. ✘ Hay que reenviar las 40 rutas.</td></tr>
+<tr><td>C · Solo eventos</td><td>El backoffice publica la configuración por Kafka.</td><td>✘ No hay validación sincrónica: el admin no se entera si el cambio era inválido. Descartado.</td></tr>
+</table></div>
+
+<h3>Mapa de conexiones (enfoque A)</h3>
+<pre>
+ BACKOFFICE (Angular, slice 18-moderation)
+   │  cookie fu_at del ADMIN
+   ▼
+ API GATEWAY  ── valida la sesión, borra X-*, inyecta X-User-Id + X-User-Roles: ADMIN
+   │                                   │
+   │ /api/llm/admin/moderation/**       │ /api/notifications/admin/moderation/**
+   ▼                                   ▼
+ llm-service                           chat / notificaciones
+   · política, proveedores, tiempos,     · diccionario, moderación en chat
+     corpus, golden, cuotas              · guarda versiones en su base
+   · guarda versiones en su base         · publica DICTIONARY_UPDATED
+   · publica MODERATION_SETTINGS_         y MODERATION_CHAT_SETTINGS_ACTIVATED
+     ACTIVATED en llm.events              en chat.events
+   │                                   │
+   └──────────► KAFKA ◄────────────────┘
+        cada servicio consume la configuración del otro (solo los valores
+        de tiempos) para validar la cadena sin llamarse por HTTP
+</pre>
+
+<h3>Rutas HTTP</h3>
+<div class="tbl"><table>
+<tr><th style="width:44%">Ruta</th><th>Para qué</th><th style="width:14%">Estado</th></tr>
+<tr><td colspan="3"><span class="pill p-llm">llm-service</span> · base <code>/api/llm/admin/moderation</code></td></tr>
+<tr><td><code>GET/POST /policy/versions</code> · <code>POST /policy/activations</code></td><td>Versiones de política y activación/rollback</td><td><span class="pill p-ok">existe</span></td></tr>
+<tr><td><code>GET /policy/versions/{v}/preview</code> · <code>POST /policy/calibrations</code></td><td>Medir un borrador y generar la recalibrada</td><td><span class="pill p-ok">existe</span></td></tr>
+<tr><td><code>GET/POST/PATCH/DELETE /corpus/cases</code> · <code>/golden/**</code></td><td>Casos de calibración y golden</td><td><span class="pill p-ok">existe</span> (golden: falta escritura)</td></tr>
+<tr><td><code>GET /settings</code> · <code>POST /settings/versions</code> · <code>POST /settings/activations</code></td><td>Proveedores, tiempos, cola y cuotas, versionados</td><td><span class="pill p-warn">nuevo</span></td></tr>
+<tr><td><code>GET /status</code></td><td>Resumen: versión activa, PENDING, coherencia con chat</td><td><span class="pill p-warn">nuevo</span></td></tr>
+<tr><td><code>GET /audit</code></td><td>Historial unificado de cambios de llm-service</td><td><span class="pill p-warn">nuevo</span></td></tr>
+<tr><td colspan="3"><span class="pill p-chat">chat / notificaciones</span> · base <code>/api/notifications/admin/moderation</code> (mismo patrón que <code>/admin/notification-templates</code>)</td></tr>
+<tr><td><code>GET/POST /dictionary/versions</code> · <code>POST /dictionary/activations</code></td><td>Diccionario versionado</td><td><span class="pill p-warn">nuevo</span></td></tr>
+<tr><td><code>POST /dictionary/test</code></td><td>Probar un texto (no se guarda)</td><td><span class="pill p-warn">nuevo</span></td></tr>
+<tr><td><code>POST /dictionary/versions/{v}/impact</code></td><td>Cuántos casos del corpus serían candidatos. Chat le pide los casos a llm-service, sin texto de alumnos.</td><td><span class="pill p-warn">nuevo</span></td></tr>
+<tr><td><code>GET /settings</code> · <code>POST /settings/versions</code> · <code>POST /settings/activations</code></td><td>Timeout, reintentos, retención, caché y textos</td><td><span class="pill p-warn">nuevo</span></td></tr>
+</table></div>
+
+<h3>Eventos Kafka</h3>
+<div class="tbl"><table>
+<tr><th style="width:30%">Evento</th><th style="width:14%">Tópico</th><th>Payload (snake_case, sin texto)</th><th style="width:20%">Lo consume</th></tr>
+<tr><td><code>MODERATION_SETTINGS_ACTIVATED</code></td><td>llm.events</td><td><code>version</code>, <code>total_timeout_ms</code>, <code>queue_ttl</code>, <code>queue_max_attempts</code>, <code>activated_by</code>, <code>reason</code></td><td>chat (valida la cadena)</td></tr>
+<tr><td><code>MODERATION_POLICY_ACTIVATED</code></td><td>llm.events</td><td><code>version</code>, <code>calibrated</code> (sí / con desvío), <code>activated_by</code>, <code>reason</code></td><td>auditoría del backoffice (opcional)</td></tr>
+<tr><td><code>MODERATION_CHAT_SETTINGS_ACTIVATED</code></td><td>chat.events</td><td><code>version</code>, <code>timeout_ms</code>, <code>max_attempts</code>, <code>retry_delay_ms</code>, <code>hold_ttl</code>, <code>activated_by</code></td><td>llm-service (valida la cadena)</td></tr>
+<tr><td><code>DICTIONARY_UPDATED</code></td><td>chat.events</td><td><code>version</code>, <code>activated_by</code></td><td>todas las instancias de chat (recargan)</td></tr>
+</table></div>
+
+<h3>Validación entre servicios, sin llamarse</h3>
+<ol class="steps">
+<li>Cada servicio guarda la <b>última configuración activa del otro</b> (solo tiempos y retención) a partir del evento.</li>
+<li>Al guardar, valida su cambio contra esa copia. Si rompe la cadena, responde <b>422</b> con el problema y los <b>ajustes propuestos</b>, como en la pestaña <i>Tiempos y cola</i>.</li>
+<li>Si el admin elige un ajuste que toca al otro servicio, el front hace las dos activaciones en orden: primero la que <b>agranda</b> el margen y después la que lo usa. Así la cadena nunca queda rota en el medio.</li>
+</ol>
+
+<h3>Cómo se aplica un cambio</h3>
+<div class="tbl"><table>
+<tr><th style="width:24%">Servicio</th><th>Mecanismo</th></tr>
+<tr><td>llm-service</td><td>Cada instancia relee la versión activa cada 30 s; ya lo hace con la política (<code>llm.moderation.policy.refresh-delay-ms</code>). Se extiende a <code>settings</code>. Los timeouts y el breaker se reconstruyen al cambiar la versión.</td></tr>
+<tr><td>chat</td><td>El diccionario recarga con <code>DICTIONARY_UPDATED</code>, con un grupo por instancia (corrección C8). Para <code>settings</code>, el mismo evento o una relectura periódica.</td></tr>
+</table></div>
+
+<h3>Seguridad</h3>
+<div class="note bad"><b>Hay que corregirlo antes de empezar:</b> los endpoints de política y corpus de llm-service (<code>ModerationCorpusAuthorization</code>) exigen a la vez un usuario ADMIN y que llame <code>backoffice-service</code>. Por el Gateway real eso nunca llega junto, así que hoy solo andan en el laboratorio. Hay que pasarlos al patrón de <i>Consumo de IA</i>: <b>ADMIN por <code>X-User-Roles</code></b>, y opcionalmente seguir aceptando a backoffice-service como delegado, como hace <code>GoldenSetAuthorization</code>.</div>
+<ul>
+<li>Toda ruta de configuración exige <code>X-User-Roles</code> con <code>ADMIN</code>. El Gateway lo inyecta desde la sesión; el navegador nunca manda identidad.</li>
+<li>El motivo es obligatorio y el autor sale de <code>X-User-Id</code>, nunca del cuerpo del pedido.</li>
+<li>Ningún endpoint ni evento devuelve texto de alumnos. El probador del diccionario procesa el texto en memoria y no lo guarda.</li>
+</ul>
+
+<h3>Datos nuevos</h3>
+<div class="tbl"><table>
+<tr><th style="width:20%">Servicio</th><th>Tablas (requieren aprobación de migración)</th></tr>
+<tr><td>llm-service</td><td><code>moderation_settings_version</code> (<code>payload jsonb</code>, motivo, autor, fecha) · <code>moderation_settings_activation</code> · <code>chat_settings_projection</code> · columna <code>activated_with_deviation</code> en las activaciones de política · golden versionado</td></tr>
+<tr><td>chat</td><td><code>chat_moderation_dictionary_version</code> (agrupa términos por versión) · <code>chat_moderation_settings_version</code> + activación · <code>llm_settings_projection</code></td></tr>
+</table></div>
+
+<!-- =============================== 6 =============================== -->
+<h2 id="trabajo">6. Trabajo por equipo</h2>
+<div class="grid3">
+ <div class="card"><h3 style="margin-top:0"><span class="pill p-llm">llm-service</span></h3><ul>
+  <li>Arreglar la autorización (ADMIN directo).</li><li><code>settings</code> versionados, pasando a base lo que hoy está en yml.</li><li>Tolerancia y elección «recalibrada / con desvío».</li><li>Escritura del golden versionado.</li><li><code>/status</code>, <code>/audit</code> y los eventos de activación.</li><li>Proyección de los tiempos de chat.</li></ul></div>
+ <div class="card"><h3 style="margin-top:0"><span class="pill p-chat">chat (G02)</span></h3><ul>
+  <li>API de admin del diccionario: versiones, prueba e impacto.</li><li><code>settings</code> versionados, pasando a base lo que hoy está en yml.</li><li>Eventos de activación y proyección de llm-service.</li><li>Grupo por instancia para la recarga (C8).</li></ul></div>
+ <div class="card"><h3 style="margin-top:0">Frontend (nosotros)</h3><ul>
+  <li>Slice <code>18-moderation</code> en <code>2026-PIV-TPI-FE</code>, ruta <code>/backoffice/llm/moderation</code>.</li><li>Portar <i>Política</i> y <i>Corpus</i> desde <code>labs/angular/moderacion-demo</code>.</li><li>Pestañas nuevas: Resumen, Proveedores, Tiempos, Diccionario, Chat e Historial.</li><li>Componentes del UI-KIT (<code>tpi-ui</code>).</li></ul></div>
+</div>
+
+<div class="note info"><b>Pendiente de confirmar:</b> que G02 acepte exponer la API de administración del diccionario y de su configuración, y que el backoffice actual no tenga ya otra pantalla de diccionario (el código de chat menciona un evento <code>DICTIONARY-UPDATED</code> publicado «por el backoffice»).</div>
+
+</div>
+<script>
+document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('#tabs button').forEach(x => x.classList.remove('on'));
+  document.querySelectorAll('.pane').forEach(x => x.classList.remove('on'));
+  b.classList.add('on'); document.getElementById(b.dataset.p).classList.add('on');
+}));
+</script>
+</body></html>

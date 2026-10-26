@@ -1,17 +1,22 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
-import static org.assertj.core.api.Assertions.assertThat;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseMembershipFixtures;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import static org.mockito.Mockito.never;
 import static org.mockito.ArgumentMatchers.any;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunView;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationRunService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseEvaluatorCalibrationService;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -30,18 +35,18 @@ class CalibrationRunControllerTest {
     UUID courseId = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
     CallerIdentity actor = new CallerIdentity("workbench", UUID.randomUUID(), null, null);
-    when(auth.require()).thenReturn(actor);
+    when(auth.requireHumanTeacherOrService()).thenReturn(actor);
 
     UUID runId = UUID.randomUUID();
     when(service.list(courseId))
-        .thenReturn(List.of(new CalibrationRunRepository.Run(runId, "PASSED", 100)));
+        .thenReturn(List.of(new CalibrationRunView(runId, "PASSED", 100)));
 
     var result = controller.list(courseId);
 
     assertThat(result.items()).hasSize(1);
     assertThat(result.items().get(0).id()).isEqualTo(runId);
     assertThat(result.items().get(0).state()).isEqualTo("PASSED");
-    verify(courses).requireTeacher(courseId, actor);
+    verify(courses).requireCourseTeacher(courseId, actor);
   }
 
   @Test
@@ -59,7 +64,7 @@ class CalibrationRunControllerTest {
     UUID key = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
     CallerIdentity actor = new CallerIdentity("workbench", UUID.randomUUID(), null, null);
-    when(auth.require()).thenReturn(actor);
+    when(auth.requireHumanTeacherOrService()).thenReturn(actor);
     when(deployments.calibrationTarget())
         .thenReturn(
             java.util.Optional.of(
@@ -69,7 +74,7 @@ class CalibrationRunControllerTest {
 
     UUID runId = UUID.randomUUID();
     when(service.enqueue(any(CalibrationRunService.EnqueueRequest.class)))
-        .thenReturn(new CalibrationRunRepository.Run(runId, "QUEUED", 0));
+        .thenReturn(new CalibrationRunView(runId, "QUEUED", 0));
 
     var response =
         controller.create(
@@ -77,6 +82,102 @@ class CalibrationRunControllerTest {
 
     assertThat(response.getStatusCode().value()).isEqualTo(202);
     assertThat(response.getBody().id()).isEqualTo(runId);
-    verify(courses).requireTeacher(courseId, actor);
+    verify(courses).requireCourseMutation(courseId, actor);
+  }
+
+  @Test
+  void readOnlyProfessorCannotCreateCalibrationRun() {
+    var service = mock(CalibrationRunService.class);
+    var auth = mock(GoldenSetAuthorization.class);
+    var courses = mock(CourseAuthorization.class);
+    var deployments = mock(ProviderCredentialRepository.class);
+    var controller = new CalibrationRunController(service, auth, courses, deployments);
+
+    UUID courseId = UUID.randomUUID();
+    CallerIdentity actor = new CallerIdentity("workbench", UUID.randomUUID(), null, null);
+    when(auth.requireHumanTeacherOrService()).thenReturn(actor);
+    org.mockito.Mockito.doThrow(LlmErrorCode.FORBIDDEN.exception("El actor no tiene permisos de escritura en este curso"))
+        .when(courses).requireCourseMutation(courseId, actor);
+
+    org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+        controller.create(courseId, new CalibrationRunController.Request(UUID.randomUUID(), UUID.randomUUID()), UUID.randomUUID()))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException.class)
+        .hasMessageContaining("El actor no tiene permisos de escritura en este curso");
+  }
+
+  @Test
+  void cancelRequiresWriteAndReadOnlyTeacherIsForbiddenBeforeTheRunIsRead() {
+    var service = mock(CalibrationRunService.class);
+    var auth = mock(GoldenSetAuthorization.class);
+    var deployments = mock(ProviderCredentialRepository.class);
+    var readOnly = new CalibrationRunController(
+        service, auth, CourseMembershipFixtures.readOnlyTeacher(), deployments);
+    var writer = new CalibrationRunController(
+        service, auth, CourseMembershipFixtures.writerTeacher(), deployments);
+    UUID courseId = UUID.randomUUID();
+    UUID runId = UUID.randomUUID();
+    when(auth.requireHumanTeacher()).thenReturn(new CallerIdentity("workbench", UUID.randomUUID(), null, null));
+
+    CourseMembershipFixtures.assertWriteForbidden(
+        () -> readOnly.cancel(courseId, runId, "req-1", "trace-1"));
+    verify(service, never()).get(any(), any());
+
+    assertThatThrownBy(() -> writer.cancel(courseId, runId, "req-1", "trace-1"))
+        .isInstanceOfSatisfying(CodedException.class,
+            ex -> {
+              assertThat(ex.getMessage()).isEqualTo("CALIBRATION_CANCELLATION_UNSUPPORTED");
+              assertThat(ex.code()).isEqualTo("CALIBRATION_CANCELLATION_UNSUPPORTED");
+            });
+  }
+
+  @Test
+  void courseEvaluatorIsCalibratedInsteadOfTheGlobalCandidate() {
+    var service = mock(CalibrationRunService.class);
+    var auth = mock(GoldenSetAuthorization.class);
+    var courses = mock(CourseAuthorization.class);
+    var deployments = mock(ProviderCredentialRepository.class);
+    var evaluators = mock(CourseEvaluatorCalibrationService.class);
+    var controller =
+        new CalibrationRunController(service, auth, courses, deployments, null, evaluators);
+    UUID courseId = UUID.randomUUID();
+    UUID courseModel = UUID.randomUUID();
+    CallerIdentity actor = new CallerIdentity("workbench", UUID.randomUUID(), null, null);
+    when(auth.requireHumanTeacherOrService()).thenReturn(actor);
+    when(evaluators.courseEvaluator(courseId)).thenReturn(java.util.Optional.of(courseModel));
+    when(service.enqueue(any(CalibrationRunService.EnqueueRequest.class)))
+        .thenReturn(new CalibrationRunView(UUID.randomUUID(), "QUEUED", 0));
+
+    controller.create(
+        courseId,
+        new CalibrationRunController.Request(UUID.randomUUID(), UUID.randomUUID()),
+        UUID.randomUUID());
+
+    var request = org.mockito.ArgumentCaptor.forClass(CalibrationRunService.EnqueueRequest.class);
+    verify(service).enqueue(request.capture());
+    assertThat(request.getValue().modelDeploymentId()).isEqualTo(courseModel);
+    verify(deployments, never()).calibrationTarget();
+  }
+
+  @Test
+  void withoutCourseEvaluatorTheGlobalCandidateIsRequired() {
+    var service = mock(CalibrationRunService.class);
+    var auth = mock(GoldenSetAuthorization.class);
+    var courses = mock(CourseAuthorization.class);
+    var deployments = mock(ProviderCredentialRepository.class);
+    var evaluators = mock(CourseEvaluatorCalibrationService.class);
+    var controller =
+        new CalibrationRunController(service, auth, courses, deployments, null, evaluators);
+    UUID courseId = UUID.randomUUID();
+    when(auth.requireHumanTeacherOrService())
+        .thenReturn(new CallerIdentity("workbench", UUID.randomUUID(), null, null));
+    when(evaluators.courseEvaluator(courseId)).thenReturn(java.util.Optional.empty());
+    when(deployments.calibrationTarget()).thenReturn(java.util.Optional.empty());
+    var request = new CalibrationRunController.Request(UUID.randomUUID(), UUID.randomUUID());
+    UUID key = UUID.randomUUID();
+
+    assertThatThrownBy(() -> controller.create(courseId, request, key))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("modelo candidato");
+    verify(service, never()).enqueue(any());
   }
 }

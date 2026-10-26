@@ -18,6 +18,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIngestionServic
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialRetirementService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagVersionActivationService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
+import ar.edu.utn.frc.tup.piv.llm.configuration.RagSourceProperties;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
@@ -55,18 +56,38 @@ class CourseMaterialListenerTest {
     versions = mock(RagVersionActivationService.class);
     consumedEvents = mock(KafkaConsumedEventsRepository.class);
     deadLetterPublisher = mock(DeadLetterPublisher.class);
-    listener =
-        new CourseMaterialListener(
-            materialIngestion,
-            new RagMaterialRetirementService(documents, ingestionJobs, versions),
-            consumedEvents,
-            deadLetterPublisher,
-            new ObjectMapper());
+    listener = newListener(false, false);
     when(consumedEvents.tryReserve(any(), any(), any(), any())).thenReturn(true);
+  }
+
+  private CourseMaterialListener newListener(boolean linkEnabled, boolean videoEnabled) {
+    return newListener(linkEnabled, videoEnabled, false);
+  }
+
+  private CourseMaterialListener newListener(
+      boolean linkEnabled, boolean videoEnabled, boolean repositoryEnabled) {
+    return new CourseMaterialListener(
+        materialIngestion,
+        new RagMaterialRetirementService(documents, ingestionJobs, versions),
+        consumedEvents,
+        deadLetterPublisher,
+        new ObjectMapper(),
+        new RagSourceProperties(linkEnabled, videoEnabled, repositoryEnabled));
   }
 
   private Map<String, Object> headers() {
     return Map.of(IdentityHeaders.TRACEPARENT, TRACEPARENT, IdentityHeaders.REQUEST_ID, "req-1");
+  }
+
+  private String externalPayload(
+      UUID cohort, UUID materialId, String sourceType, String url) {
+    return "{\"material_id\":\"" + materialId + "\",\"version\":1,"
+        + "\"source_type\":\"" + sourceType + "\","
+        + "\"url\":\"" + url + "\","
+        + "\"course_cohort_id\":\"" + cohort + "\","
+        + "\"ownership\":{\"uploaded_by\":\"" + UUID.randomUUID() + "\","
+        + "\"owner_service\":\"courses-service\"},"
+        + "\"published_at\":\"2026-10-16T18:46:30Z\"}";
   }
 
   private String envelope(String eventType, String payload) {
@@ -117,13 +138,184 @@ class CourseMaterialListenerTest {
   }
 
   @Test
+  void aFileMaterialDoesNotApplyUnitOrTopic() {
+    UUID cohort = UUID.randomUUID();
+    UUID materialId = UUID.randomUUID();
+    String payload =
+        publishedPayload(cohort, materialId)
+            .replace(
+                "\"course_cohort_id\":",
+                "\"unit\":\"Unidad 2\",\"topic\":\"Arquitectura\",\"course_cohort_id\":");
+    listener.onMessage(
+        envelope("COURSE_MATERIAL_PUBLISHED", payload), cohort.toString(), headers());
+
+    verify(materialIngestion)
+        .enqueue(
+            eq(cohort),
+            argThat(source -> source.unit() == null && source.topic() == null));
+  }
+
+  @Test
+  void aLinkMaterialWithTheFlagOffGoesToDeadLetter() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_PUBLISHED",
+            externalPayload(cohort, UUID.randomUUID(), "LINK", "https://example.com/guia"));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(deadLetterPublisher)
+        .send(
+            eq(KafkaTopics.COURSES_EVENTS),
+            any(),
+            any(),
+            eq("COURSE_MATERIAL_PUBLISHED con source_type LINK todavía no habilitado"));
+    verify(materialIngestion, never()).enqueue(any(), any());
+  }
+
+  @Test
+  void anEnabledLinkMaterialIsEnqueuedWithItsSourceTypeAndUrl() {
+    listener = newListener(true, false);
+    UUID cohort = UUID.randomUUID();
+    UUID materialId = UUID.randomUUID();
+    String url = "https://example.com/guia";
+    String body =
+        envelope(
+            "COURSE_MATERIAL_PUBLISHED", externalPayload(cohort, materialId, "LINK", url));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(materialIngestion)
+        .enqueue(
+            eq(cohort),
+            argThat(
+                source ->
+                    materialId.toString().equals(source.contentId())
+                        && source.sourceType() == SourceType.LINK
+                        && url.equals(source.url())
+                        && source.transcriptUrl() == null
+                        && source.objectRef() == null));
+    verifyNoInteractions(deadLetterPublisher);
+  }
+
+  @Test
+  void anEnabledVideoMaterialIsEnqueuedWithItsTranscriptUrl() {
+    listener = newListener(false, true);
+    UUID cohort = UUID.randomUUID();
+    UUID materialId = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_PUBLISHED",
+            externalPayload(cohort, materialId, "VIDEO", "https://www.youtube.com/watch?v=abc123")
+                .replace("\"url\":", "\"transcript_url\":\"https://example.com/subs.vtt\",\"url\":"));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(materialIngestion)
+        .enqueue(
+            eq(cohort),
+            argThat(
+                source ->
+                    source.sourceType() == SourceType.VIDEO
+                        && "https://example.com/subs.vtt".equals(source.transcriptUrl())));
+    verifyNoInteractions(deadLetterPublisher);
+  }
+
+  @Test
+  void anEnabledVideoMaterialWithANonYouTubeUrlGoesToDeadLetter() {
+    listener = newListener(false, true);
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_PUBLISHED",
+            externalPayload(cohort, UUID.randomUUID(), "VIDEO", "https://vimeo.com/123456"));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(deadLetterPublisher)
+        .send(
+            eq(KafkaTopics.COURSES_EVENTS),
+            any(),
+            any(),
+            eq("COURSE_MATERIAL_PUBLISHED con url de VIDEO fuera de YouTube"));
+    verify(materialIngestion).recordEventRejection("invalid_published");
+    verify(materialIngestion, never()).enqueue(any(), any());
+  }
+
+  @Test
+  void anEnabledVideoMaterialWithANonHttpUrlGoesToDeadLetter() {
+    listener = newListener(false, true);
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_PUBLISHED",
+            externalPayload(cohort, UUID.randomUUID(), "VIDEO", "ftp://youtube.com/clase"));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(deadLetterPublisher)
+        .send(
+            eq(KafkaTopics.COURSES_EVENTS),
+            any(),
+            any(),
+            eq("COURSE_MATERIAL_PUBLISHED con url de VIDEO fuera de YouTube"));
+    verify(materialIngestion, never()).enqueue(any(), any());
+  }
+
+  @Test
+  void anEnabledVideoMaterialWithoutUrlGoesToDeadLetter() {
+    listener = newListener(false, true);
+    UUID cohort = UUID.randomUUID();
+    String payload =
+        "{\"material_id\":\""
+            + UUID.randomUUID()
+            + "\",\"version\":1,\"source_type\":\"VIDEO\",\"course_cohort_id\":\""
+            + cohort
+            + "\",\"ownership\":{\"uploaded_by\":\""
+            + UUID.randomUUID()
+            + "\",\"owner_service\":\"courses-service\"},"
+            + "\"published_at\":\"2026-10-16T18:46:30Z\"}";
+    String body = envelope("COURSE_MATERIAL_PUBLISHED", payload);
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(deadLetterPublisher)
+        .send(
+            eq(KafkaTopics.COURSES_EVENTS),
+            any(),
+            any(),
+            eq("COURSE_MATERIAL_PUBLISHED sin url para un origen LINK o VIDEO"));
+    verify(materialIngestion, never()).enqueue(any(), any());
+  }
+
+  @Test
+  void anUnknownSourceTypeGoesToDeadLetter() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_PUBLISHED",
+            externalPayload(cohort, UUID.randomUUID(), "PODCAST", "https://example.com/x"));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(deadLetterPublisher)
+        .send(
+            eq(KafkaTopics.COURSES_EVENTS),
+            any(),
+            any(),
+            eq("COURSE_MATERIAL_PUBLISHED con source_type no reconocido"));
+    verify(materialIngestion, never()).enqueue(any(), any());
+  }
+
+  @Test
   void retiresARetiredMaterialRecordingWhoDidIt() {
     UUID cohort = UUID.randomUUID();
     UUID materialId = UUID.randomUUID();
     UUID docId = UUID.randomUUID();
     UUID retiredBy = UUID.randomUUID();
     when(ingestionJobs.cancelOpenFor(cohort, materialId.toString())).thenReturn(2);
-    when(documents.findNotRetiredByContent(cohort, materialId.toString()))
+    when(documents.findRetireableByContent(cohort, materialId.toString()))
         .thenReturn(List.of(new RagDocument(
             new RagDocument.Identity(docId, cohort, OffsetDateTime.now()),
             new RagDocument.Metadata("f", 1, 1, 1, "p"),
@@ -212,7 +404,89 @@ class CourseMaterialListenerTest {
             eq(
                 "header X-Request-Id ausente, vacío o de más de 200 caracteres,"
                     + " o con caracteres de control o separadores de línea"));
-    verifyNoInteractions(consumedEvents, materialIngestion, ingestionJobs, versions, documents);
+    verify(materialIngestion).recordEventRejection("request_id");
+    verifyNoInteractions(consumedEvents, ingestionJobs, versions, documents);
+  }
+
+  @Test
+  void aMissingTraceparentIsDeadLetteredAndCounted() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope("COURSE_MATERIAL_PUBLISHED", publishedPayload(cohort, UUID.randomUUID()));
+
+    // Sin header traceparent: la correlación W3C es obligatoria.
+    listener.onMessage(body, cohort.toString(), Map.of(IdentityHeaders.REQUEST_ID, "req-1"));
+
+    verify(deadLetterPublisher)
+        .send(
+            eq(KafkaTopics.COURSES_EVENTS),
+            eq(cohort.toString()),
+            any(),
+            eq("header traceparent ausente o no es un W3C Trace Context válido"));
+    verify(materialIngestion).recordEventRejection("traceparent");
+    verifyNoInteractions(consumedEvents);
+  }
+
+  @Test
+  void anInvalidTraceparentIsDeadLetteredAndCounted() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope("COURSE_MATERIAL_PUBLISHED", publishedPayload(cohort, UUID.randomUUID()));
+
+    listener.onMessage(
+        body,
+        cohort.toString(),
+        Map.of(
+            IdentityHeaders.TRACEPARENT, "not-a-traceparent",
+            IdentityHeaders.REQUEST_ID, "req-1"));
+
+    verify(materialIngestion).recordEventRejection("traceparent");
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
+  }
+
+  @Test
+  void aRequestIdRejectionIsCountedByItsOwnReason() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope("COURSE_MATERIAL_PUBLISHED", publishedPayload(cohort, UUID.randomUUID()));
+
+    listener.onMessage(
+        body,
+        cohort.toString(),
+        Map.of(IdentityHeaders.TRACEPARENT, TRACEPARENT, IdentityHeaders.REQUEST_ID, "req\n1"));
+
+    // IMP-05: todo dead-letter se cuenta por motivo cerrado, no solo traceparent.
+    verify(materialIngestion).recordEventRejection("request_id");
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
+  }
+
+  @Test
+  void anInvalidPayloadIsCountedWhenDeadLettered() {
+    UUID cohort = UUID.randomUUID();
+    // object.key de otra cohorte: el payload es inválido y va a dead-letter.
+    UUID otherCohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_PUBLISHED",
+            publishedPayload(cohort, UUID.randomUUID())
+                .replace("cohorts/" + cohort + "/", "cohorts/" + otherCohort + "/"));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(materialIngestion).recordEventRejection("invalid_published");
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
+  }
+
+  @Test
+  void aValidEnvelopeDoesNotCountAnyRejection() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope("COURSE_MATERIAL_PUBLISHED", publishedPayload(cohort, UUID.randomUUID()));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(materialIngestion, never()).recordEventRejection(any());
+    verifyNoInteractions(deadLetterPublisher);
   }
 
   @Test
@@ -250,6 +524,110 @@ class CourseMaterialListenerTest {
         .contains(CourseMaterialListener.REDACTED_URI)
         .doesNotContain("https://storage.internal");
     verify(materialIngestion, never()).enqueue(any(), any());
+  }
+
+  @Test
+  void aDocxMaterialIsEnqueuedWithItsFullMediaType() {
+    UUID cohort = UUID.randomUUID();
+    // Caso real del server (2026-10-15): Cursos publicó un .docx. Desde el contrato
+    // v1.3.0 se encola, con el MIME de 71 caracteres que V141 ya admite.
+    String docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    String body =
+        envelope(
+            "COURSE_MATERIAL_PUBLISHED",
+            publishedPayload(cohort, UUID.randomUUID())
+                .replace("\"media_type\":\"application/pdf\"", "\"media_type\":\"" + docx + "\"")
+                .replace("apunte.pdf", "resumen backend.docx"));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(materialIngestion)
+        .enqueue(
+            eq(cohort),
+            argThat(
+                source ->
+                    docx.equals(source.mediaType())
+                        && "resumen backend.docx".equals(source.fileName())
+                        && source.sourceType() == SourceType.FILE));
+    verifyNoInteractions(deadLetterPublisher);
+  }
+
+  @Test
+  void anHtmlMaterialIsEnqueuedWithItsMediaType() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_PUBLISHED",
+            publishedPayload(cohort, UUID.randomUUID())
+                .replace("\"media_type\":\"application/pdf\"", "\"media_type\":\"text/html\"")
+                .replace("apunte.pdf", "unidad.html"));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(materialIngestion)
+        .enqueue(
+            eq(cohort),
+            argThat(
+                source ->
+                    "text/html".equals(source.mediaType())
+                        && "unidad.html".equals(source.fileName())
+                        && source.sourceType() == SourceType.FILE));
+    verifyNoInteractions(deadLetterPublisher);
+  }
+
+  @Test
+  void anExplicitFileSourceTypeIsEnqueued() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_PUBLISHED",
+            publishedPayload(cohort, UUID.randomUUID())
+                .replace("\"media_type\"", "\"source_type\":\"FILE\",\"media_type\""));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(materialIngestion).enqueue(eq(cohort), any());
+    verifyNoInteractions(deadLetterPublisher);
+  }
+
+  @Test
+  void aProposedLinkSourceTypeGoesToDeadLetterUntilItIsSupported() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_PUBLISHED",
+            publishedPayload(cohort, UUID.randomUUID())
+                .replace("\"media_type\"", "\"source_type\":\"LINK\",\"media_type\""));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(deadLetterPublisher)
+        .send(
+            eq(KafkaTopics.COURSES_EVENTS),
+            eq(cohort.toString()),
+            any(),
+            eq("COURSE_MATERIAL_PUBLISHED con source_type LINK todavía no habilitado"));
+    verify(materialIngestion, never()).enqueue(any(), any());
+  }
+
+  @Test
+  void anUnprocessableEventIsDeadLetteredWithThePresignedUrlRedacted() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope("COURSE_MATERIAL_PUBLISHED", publishedPayload(cohort, UUID.randomUUID()));
+
+    listener.deadLetterUnprocessable(cohort.toString(), body, "COURSE_EVENT_DATA_REJECTED");
+
+    ArgumentCaptor<String> raw = ArgumentCaptor.forClass(String.class);
+    verify(deadLetterPublisher)
+        .send(
+            eq(KafkaTopics.COURSES_EVENTS),
+            eq(cohort.toString()),
+            raw.capture(),
+            eq("COURSE_EVENT_DATA_REJECTED"));
+    assertThat(raw.getValue())
+        .contains(CourseMaterialListener.REDACTED_URI)
+        .doesNotContain("https://storage.internal");
   }
 
   @Test
@@ -354,6 +732,77 @@ class CourseMaterialListenerTest {
   }
 
   @Test
+  void aPublishedMaterialWithSizeBytesOverTheContractLimitGoesToDeadLetter() {
+    UUID cohort = UUID.randomUUID();
+    // El contrato de ingesta con Cursos admite size_bytes <= 20 MB (20971520).
+    String body =
+        envelope(
+            "COURSE_MATERIAL_PUBLISHED",
+            publishedPayload(cohort, UUID.randomUUID())
+                .replace("\"size_bytes\":2048", "\"size_bytes\":20971521"));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
+    verify(materialIngestion, never()).enqueue(any(), any());
+  }
+
+  @Test
+  void aPublishedMaterialWithSizeBytesAtTheContractLimitIsEnqueued() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_PUBLISHED",
+            publishedPayload(cohort, UUID.randomUUID())
+                .replace("\"size_bytes\":2048", "\"size_bytes\":20971520"));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(materialIngestion).enqueue(eq(cohort), argThat(source -> source.sizeBytes() == 20971520L));
+    verifyNoInteractions(deadLetterPublisher);
+  }
+
+  @Test
+  void aPublishedMaterialWithAMediaTypeOutsideTheContractGoesToDeadLetter() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_PUBLISHED",
+            publishedPayload(cohort, UUID.randomUUID())
+                .replace("\"application/pdf\"", "\"image/gif\""));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(deadLetterPublisher)
+        .send(
+            eq(KafkaTopics.COURSES_EVENTS),
+            any(),
+            any(),
+            eq("COURSE_MATERIAL_PUBLISHED con media_type no soportado por el contrato"));
+    verify(materialIngestion, never()).enqueue(any(), any());
+  }
+
+  @Test
+  void aPublishedMaterialWithAPdfMediaTypeInDifferentCaseIsEnqueued() {
+    // El contrato fija `application/pdf` en minúsculas; el consumidor lo acepta
+    // sin distinguir mayúsculas para no rechazar emisores que las cambian.
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_PUBLISHED",
+            publishedPayload(cohort, UUID.randomUUID())
+                .replace("\"application/pdf\"", "\"Application/PDF\""));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    // El trabajo debe guardar el media_type canonizado (minúsculas): el worker
+    // revalida por igualdad y no debe caer en UNSUPPORTED_MEDIA_TYPE.
+    verify(materialIngestion)
+        .enqueue(eq(cohort), argThat(source -> "application/pdf".equals(source.mediaType())));
+    verifyNoInteractions(deadLetterPublisher);
+  }
+
+  @Test
   void aPublishedMaterialWithACohortThatIsNotAUuidGoesToDeadLetter() {
     String body =
         envelope(
@@ -378,6 +827,80 @@ class CourseMaterialListenerTest {
 
     verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
     verify(ingestionJobs, never()).cancelOpenFor(any(), any());
+  }
+
+  @Test
+  void aRetiredMaterialWithoutVersionGoesToDeadLetter() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_RETIRED",
+            "{\"material_id\":\"" + UUID.randomUUID() + "\",\"course_cohort_id\":\"" + cohort + "\","
+                + "\"retired_by\":\"" + UUID.randomUUID() + "\","
+                + "\"retired_at\":\"2026-10-06T19:00:00Z\"}");
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
+    verify(ingestionJobs, never()).cancelOpenFor(any(), any());
+  }
+
+  @Test
+  void aRetiredMaterialWithoutRetiredAtGoesToDeadLetter() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_RETIRED",
+            "{\"material_id\":\"" + UUID.randomUUID() + "\",\"version\":1,"
+                + "\"course_cohort_id\":\"" + cohort + "\","
+                + "\"retired_by\":\"" + UUID.randomUUID() + "\"}");
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
+    verify(ingestionJobs, never()).cancelOpenFor(any(), any());
+  }
+
+  @Test
+  void archivesACohortAndRetiresItsMaterial() {
+    UUID cohort = UUID.randomUUID();
+    UUID archivedBy = UUID.randomUUID();
+    UUID docId = UUID.randomUUID();
+    when(ingestionJobs.cancelOpenForCourse(cohort)).thenReturn(3);
+    when(documents.findNotRetiredByCourse(cohort))
+        .thenReturn(
+            List.of(
+                new RagDocument(
+                    new RagDocument.Identity(docId, cohort, OffsetDateTime.now()),
+                    new RagDocument.Metadata("f", 1, 1, 1, "p"),
+                    new RagDocument.Lifecycle(true))));
+    String body =
+        envelope(
+            "COURSE_ARCHIVED",
+            "{\"course_cohort_id\":\"" + cohort + "\","
+                + "\"archived_at\":\"2026-10-06T20:00:00Z\","
+                + "\"final_state\":\"ARCHIVED\","
+                + "\"archived_by\":\"" + archivedBy + "\"}");
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(ingestionJobs).cancelOpenForCourse(cohort);
+    verify(versions)
+        .retireAll(
+            argThat(retired -> retired.size() == 1 && retired.get(0).id().equals(docId)),
+            eq(cohort),
+            eq(new RagVersionAuditPort.Actor(archivedBy, "req-1", TRACEPARENT)),
+            eq(CourseMaterialListener.ARCHIVED_REASON));
+  }
+
+  @Test
+  void anArchivedCohortWithoutCohortIdOrFinalStateGoesToDeadLetter() {
+    String body = envelope("COURSE_ARCHIVED", "{\"final_state\":\"ARCHIVED\"}");
+
+    listener.onMessage(body, "k", headers());
+
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
+    verify(ingestionJobs, never()).cancelOpenForCourse(any());
   }
 
   @Test
@@ -468,6 +991,231 @@ class CourseMaterialListenerTest {
     listener.onMessage(body, "k", headers());
 
     verify(deadLetterPublisher).send(any(), any(), any(), any());
+    verify(materialIngestion, never()).enqueue(any(), any());
+  }
+
+  @Test
+  void aRepositoryMaterialIsEnqueuedWithRefPathAndLicense() {
+    CourseMaterialListener repositoryListener = newListener(false, false, true);
+    when(materialIngestion.enqueue(any(), any())).thenReturn(Optional.empty());
+    UUID cohort = UUID.randomUUID();
+    UUID material = UUID.randomUUID();
+    String commit = "9c1f2ab7e4d3c8b5a6f7e8d9c0b1a2f3e4d5c6b7";
+    String payload =
+        "{\"material_id\":\"" + material + "\",\"version\":1,"
+            + "\"source_type\":\"REPOSITORY\","
+            + "\"title\":\"Apuntes de Arquitectura\","
+            + "\"url\":\"https://github.com/utn-frc/apuntes/tree/" + commit + "\","
+            + "\"repository\":{\"provider\":\"GITHUB\",\"owner\":\"utn-frc\",\"repo\":\"apuntes\","
+            + "\"ref\":\"main\",\"commit_sha\":\"" + commit + "\","
+            + "\"path\":\"docs/02-arquitectura\",\"license\":\"CC-BY-4.0\"},"
+            + "\"course_cohort_id\":\"" + cohort + "\","
+            + "\"ownership\":{\"uploaded_by\":\"" + UUID.randomUUID() + "\","
+            + "\"owner_service\":\"courses-service\"},"
+            + "\"published_at\":\"2026-10-16T18:46:30Z\"}";
+
+    repositoryListener.onMessage(
+        envelope("COURSE_MATERIAL_PUBLISHED", payload), cohort.toString(), headers());
+
+    ArgumentCaptor<ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob.Source> source =
+        ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob.Source.class);
+    verify(materialIngestion).enqueue(eq(cohort), source.capture());
+    assertThat(source.getValue().sourceType()).isEqualTo(SourceType.REPOSITORY);
+    assertThat(source.getValue().sourceRef()).isEqualTo(commit);
+    assertThat(source.getValue().sourcePath()).isEqualTo("docs/02-arquitectura");
+    assertThat(source.getValue().license()).isEqualTo("CC-BY-4.0");
+    assertThat(source.getValue().fileName()).isEqualTo("Apuntes de Arquitectura");
+  }
+
+  @Test
+  void aLongRepositoryTitleIsTruncatedToTheColumnLimit() {
+    CourseMaterialListener repositoryListener = newListener(false, false, true);
+    when(materialIngestion.enqueue(any(), any())).thenReturn(Optional.empty());
+    UUID cohort = UUID.randomUUID();
+    String commit = "9c1f2ab7e4d3c8b5a6f7e8d9c0b1a2f3e4d5c6b7";
+    String title = "x".repeat(300);
+    String payload =
+        "{\"material_id\":\"" + UUID.randomUUID() + "\",\"version\":1,"
+            + "\"source_type\":\"REPOSITORY\",\"title\":\"" + title + "\","
+            + "\"url\":\"https://github.com/utn-frc/apuntes/tree/" + commit + "\","
+            + "\"repository\":{\"provider\":\"GITHUB\",\"owner\":\"utn-frc\","
+            + "\"repo\":\"apuntes\",\"ref\":\"main\",\"commit_sha\":\"" + commit + "\"},"
+            + "\"course_cohort_id\":\"" + cohort + "\","
+            + "\"ownership\":{\"uploaded_by\":\"" + UUID.randomUUID() + "\","
+            + "\"owner_service\":\"courses-service\"},"
+            + "\"published_at\":\"2026-10-16T18:46:30Z\"}";
+
+    repositoryListener.onMessage(
+        envelope("COURSE_MATERIAL_PUBLISHED", payload), cohort.toString(), headers());
+
+    ArgumentCaptor<ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob.Source> source =
+        ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob.Source.class);
+    verify(materialIngestion).enqueue(eq(cohort), source.capture());
+    assertThat(source.getValue().fileName()).hasSize(255);
+  }
+
+  @Test
+  void aRepositoryMaterialWithACommitShaDifferentFromTheUrlGoesToDeadLetter() {
+    CourseMaterialListener repositoryListener = newListener(false, false, true);
+    UUID cohort = UUID.randomUUID();
+    String urlSha = "1111111111111111111111111111111111111111";
+    String payloadSha = "2222222222222222222222222222222222222222";
+    String payload =
+        "{\"material_id\":\"" + UUID.randomUUID() + "\",\"version\":1,"
+            + "\"source_type\":\"REPOSITORY\","
+            + "\"url\":\"https://github.com/utn-frc/apuntes/tree/" + urlSha + "\","
+            + "\"repository\":{\"provider\":\"GITHUB\",\"owner\":\"utn-frc\",\"repo\":\"apuntes\","
+            + "\"ref\":\"main\",\"commit_sha\":\"" + payloadSha + "\"},"
+            + "\"course_cohort_id\":\"" + cohort + "\","
+            + "\"ownership\":{\"uploaded_by\":\"" + UUID.randomUUID() + "\","
+            + "\"owner_service\":\"courses-service\"},"
+            + "\"published_at\":\"2026-10-16T18:46:30Z\"}";
+
+    repositoryListener.onMessage(
+        envelope("COURSE_MATERIAL_PUBLISHED", payload), cohort.toString(), headers());
+
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(),
+        eq("COURSE_MATERIAL_PUBLISHED con commit_sha distinto de la url"));
+    verify(materialIngestion, never()).enqueue(any(), any());
+  }
+
+  @Test
+  void aRepositoryMaterialWithoutCommitShaGoesToDeadLetter() {
+    CourseMaterialListener repositoryListener = newListener(false, false, true);
+    UUID cohort = UUID.randomUUID();
+    String payload =
+        "{\"material_id\":\"" + UUID.randomUUID() + "\",\"version\":1,"
+            + "\"source_type\":\"REPOSITORY\","
+            + "\"url\":\"https://github.com/utn-frc/apuntes\","
+            + "\"repository\":{\"provider\":\"GITHUB\",\"owner\":\"utn-frc\",\"repo\":\"apuntes\","
+            + "\"ref\":\"main\"},"
+            + "\"course_cohort_id\":\"" + cohort + "\","
+            + "\"ownership\":{\"uploaded_by\":\"" + UUID.randomUUID() + "\","
+            + "\"owner_service\":\"courses-service\"},"
+            + "\"published_at\":\"2026-10-16T18:46:30Z\"}";
+
+    repositoryListener.onMessage(
+        envelope("COURSE_MATERIAL_PUBLISHED", payload), cohort.toString(), headers());
+
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(),
+        eq("COURSE_MATERIAL_PUBLISHED con REPOSITORY sin commit_sha válido"));
+    verify(materialIngestion, never()).enqueue(any(), any());
+  }
+
+  @Test
+  void aRepositoryMaterialWithAnUnsafePathGoesToDeadLetter() {
+    CourseMaterialListener repositoryListener = newListener(false, false, true);
+    UUID cohort = UUID.randomUUID();
+    String commit = "9c1f2ab7e4d3c8b5a6f7e8d9c0b1a2f3e4d5c6b7";
+    String payload =
+        "{\"material_id\":\"" + UUID.randomUUID() + "\",\"version\":1,"
+            + "\"source_type\":\"REPOSITORY\","
+            + "\"url\":\"https://github.com/utn-frc/apuntes/tree/" + commit + "\","
+            + "\"repository\":{\"provider\":\"GITHUB\",\"owner\":\"utn-frc\",\"repo\":\"apuntes\","
+            + "\"ref\":\"main\",\"commit_sha\":\"" + commit + "\",\"path\":\"../privado\"},"
+            + "\"course_cohort_id\":\"" + cohort + "\","
+            + "\"ownership\":{\"uploaded_by\":\"" + UUID.randomUUID() + "\","
+            + "\"owner_service\":\"courses-service\"},"
+            + "\"published_at\":\"2026-10-16T18:46:30Z\"}";
+
+    repositoryListener.onMessage(
+        envelope("COURSE_MATERIAL_PUBLISHED", payload), cohort.toString(), headers());
+
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(),
+        eq("COURSE_MATERIAL_PUBLISHED con REPOSITORY y path inválido"));
+    verify(materialIngestion, never()).enqueue(any(), any());
+  }
+
+  @Test
+  void aRepositoryMaterialWithATooLongLicenseIsEnqueuedWithoutLicense() {
+    CourseMaterialListener repositoryListener = newListener(false, false, true);
+    when(materialIngestion.enqueue(any(), any())).thenReturn(Optional.empty());
+    UUID cohort = UUID.randomUUID();
+    String commit = "9c1f2ab7e4d3c8b5a6f7e8d9c0b1a2f3e4d5c6b7";
+    String payload =
+        "{\"material_id\":\"" + UUID.randomUUID() + "\",\"version\":1,"
+            + "\"source_type\":\"REPOSITORY\","
+            + "\"url\":\"https://github.com/utn-frc/apuntes/tree/" + commit + "\","
+            + "\"repository\":{\"provider\":\"GITHUB\",\"owner\":\"utn-frc\",\"repo\":\"apuntes\","
+            + "\"ref\":\"main\",\"commit_sha\":\"" + commit + "\","
+            + "\"license\":\"LicenseRef-" + "x".repeat(80) + "\"},"
+            + "\"course_cohort_id\":\"" + cohort + "\","
+            + "\"ownership\":{\"uploaded_by\":\"" + UUID.randomUUID() + "\","
+            + "\"owner_service\":\"courses-service\"},"
+            + "\"published_at\":\"2026-10-16T18:46:30Z\"}";
+
+    repositoryListener.onMessage(
+        envelope("COURSE_MATERIAL_PUBLISHED", payload), cohort.toString(), headers());
+
+    ArgumentCaptor<ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob.Source> source =
+        ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob.Source.class);
+    verify(materialIngestion).enqueue(eq(cohort), source.capture());
+    assertThat(source.getValue().license()).isNull();
+    assertThat(source.getValue().url())
+        .isEqualTo("https://github.com/utn-frc/apuntes/tree/" + commit);
+  }
+
+  @Test
+  void aGitHubLinkGoesToDeadLetter() {
+    CourseMaterialListener listener = newListener(true, false, false);
+    UUID cohort = UUID.randomUUID();
+    String payload =
+        "{\"material_id\":\"" + UUID.randomUUID() + "\",\"version\":1,"
+            + "\"source_type\":\"LINK\","
+            + "\"url\":\"https://github.com/utn-frc/apuntes\","
+            + "\"course_cohort_id\":\"" + cohort + "\","
+            + "\"ownership\":{\"uploaded_by\":\"" + UUID.randomUUID() + "\","
+            + "\"owner_service\":\"courses-service\"},"
+            + "\"published_at\":\"2026-10-16T18:46:30Z\"}";
+
+    listener.onMessage(
+        envelope("COURSE_MATERIAL_PUBLISHED", payload), cohort.toString(), headers());
+
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(),
+        eq("COURSE_MATERIAL_PUBLISHED con url de LINK de GitHub; usar source_type REPOSITORY"));
+    verify(materialIngestion, never()).enqueue(any(), any());
+  }
+
+  @Test
+  void aGitHubRawLinkGoesToDeadLetter() {
+    CourseMaterialListener listener = newListener(true, false, false);
+    UUID cohort = UUID.randomUUID();
+    String payload =
+        "{\"material_id\":\"" + UUID.randomUUID() + "\",\"version\":1,"
+            + "\"source_type\":\"LINK\","
+            + "\"url\":\"https://raw.githubusercontent.com/utn-frc/apuntes/main/guia.md\","
+            + "\"course_cohort_id\":\"" + cohort + "\","
+            + "\"ownership\":{\"uploaded_by\":\"" + UUID.randomUUID() + "\","
+            + "\"owner_service\":\"courses-service\"},"
+            + "\"published_at\":\"2026-10-16T18:46:30Z\"}";
+
+    listener.onMessage(
+        envelope("COURSE_MATERIAL_PUBLISHED", payload), cohort.toString(), headers());
+
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(),
+        eq("COURSE_MATERIAL_PUBLISHED con url de LINK de GitHub; usar source_type REPOSITORY"));
+    verify(materialIngestion, never()).enqueue(any(), any());
+  }
+
+  @Test
+  void aRepositoryMaterialWithANonGitHubUrlGoesToDeadLetter() {
+    CourseMaterialListener repositoryListener = newListener(false, false, true);
+    UUID cohort = UUID.randomUUID();
+    String payload =
+        "{\"material_id\":\"" + UUID.randomUUID() + "\",\"version\":1,"
+            + "\"source_type\":\"REPOSITORY\","
+            + "\"url\":\"https://gitlab.com/utn-frc/apuntes\","
+            + "\"repository\":{\"owner\":\"utn-frc\",\"repo\":\"apuntes\",\"ref\":\"main\"},"
+            + "\"course_cohort_id\":\"" + cohort + "\","
+            + "\"ownership\":{\"uploaded_by\":\"" + UUID.randomUUID() + "\","
+            + "\"owner_service\":\"courses-service\"},"
+            + "\"published_at\":\"2026-10-16T18:46:30Z\"}";
+
+    repositoryListener.onMessage(
+        envelope("COURSE_MATERIAL_PUBLISHED", payload), cohort.toString(), headers());
+
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(),
+        eq("COURSE_MATERIAL_PUBLISHED con url de REPOSITORY fuera de GitHub"));
     verify(materialIngestion, never()).enqueue(any(), any());
   }
 }

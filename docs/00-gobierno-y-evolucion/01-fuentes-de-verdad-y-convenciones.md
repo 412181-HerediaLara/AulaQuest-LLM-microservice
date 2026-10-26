@@ -59,7 +59,7 @@ Los errores HTTP usan RFC 7807 Problem Details e incluyen `requestId` como exten
 | Fase 2 | Chat interno y moderador de chat. |
 | Fase 3 | RAG pedagógico, ingesta de material, desafíos personalizados por LLM y agentes `@mención`. |
 
-El tutor MVP recibe contexto pedagógico validado por `practice-service`; no requiere retrieval RAG. El corrector y la generación de parciales quedan fuera del alcance vigente.
+El tutor MVP recibe contexto pedagógico validado por `practice-service`; no requiere retrieval RAG. La generación de parciales queda fuera del alcance vigente. El corrector de preguntas abiertas teóricas para Tema 04 entró en el alcance el 2026-10-15 (P-01 superada): sugiere bien o mal y el docente decide siempre la nota. Ver el [registro](../registro/2026-10-16-corrector-preguntas-abiertas-en-alcance.md) y el [contrato](../contracts/equipos/tema-04-corrector-preguntas-abiertas-propuesta.md).
 
 El evaluador analiza exclusivamente **cómo el alumno utilizó al tutor de IA**. Recibe la conversación completa, el contexto del desafío y la metadata del intento, y produce cinco puntuaciones según la rúbrica publicada. El Golden Set calibra esta función con conversaciones puntuadas por personas.
 
@@ -76,13 +76,21 @@ La validación académica determina si la respuesta o entrega resuelve el desaf�
 | Calibración | Comparación reproducible entre el evaluador y las referencias humanas. No entrena ni ajusta los pesos del modelo. |
 | Calibración activa | Ejecución aprobada que se asigna a nuevos desafíos de un curso. Solo puede existir una por curso. |
 | Evaluación | Resultado sobre el uso de IA de un intento real, ligado a la calibración que tenía asignada. |
-| Corrección académica | Validación del contenido de una respuesta o entrega. Queda fuera de este módulo. |
+| Corrección académica | Validación del contenido de una respuesta o entrega. Queda fuera de este módulo: `llm-service` no la decide, no la publica y no guarda sus rúbricas (ver la aclaración de abajo). |
 
 No se usan “examen corregido”, “respuesta esperada”, “corrector LLM” ni “nota del examen” como nombres del Golden Set, sus casos o la evaluación del uso de IA.
 
+> **Aclaración del 2026-10-25 ([ADR-030](adr/ADR-030-alcance-del-evaluador-de-desafios-practicos.md)).**
+> “Queda fuera de este módulo” sigue significando lo mismo que antes: `llm-service` no decide ni publica una
+> nota académica, no guarda rúbricas de corrección y no ejecuta el repositorio del alumno. Tampoco habilita un
+> corrector genérico ni amplía el Golden Set, que sigue calibrando solo al evaluador del uso de IA (C-3). Lo que
+> sí existe desde el contrato de inferencia 0.2.0 es que Desafíos Prácticos (Tema 05) use la **inferencia** como
+> servicio: Practical es dueño de su evaluador, su rúbrica y su nota, y `llm-service` solo ejecuta el modelo por
+> pedido con `purpose: PRACTICAL_GRADER`, sin interpretar el resultado.
+
 ## 6. Pares y comunicación
 
-Los service IDs canónicos son `practice-service`, `challenges-service`, `courses-service` y `admin-service`.
+Los service IDs canónicos son `practice-service`, `challenges-service`, `course-service` y `admin-service`.
 
 > ⚠️ **Cambió el 2026-09-13.** `llm-service` dejó de comunicarse directo con `challenges-service`
 > (Tema 03). Todo el intercambio del evaluador — cierre de intento y entrega del score — pasa
@@ -92,18 +100,22 @@ Los service IDs canónicos son `practice-service`, `challenges-service`, `course
 
 | Llamador | Scope M2M mínimo hacia `llm-service` |
 |---|---|
-| `practice-service` | `llm.tutor.interact`; desde el 2026-09-13 también publica el cierre de intento y consume el score del evaluador (🟡 nombre de scope todavía no acordado) |
+| `practice-service` | `llm.tutor.interact`; desde el 2026-09-13 también publica el cierre de intento y consume el score del evaluador (🟡 nombre de scope todavía no acordado); y `llm.inference.invoke` para el evaluador de desafíos prácticos ([ADR-030](adr/ADR-030-alcance-del-evaluador-de-desafios-practicos.md), 🟡 a confirmar por escrito por el equipo del API Gateway) |
 | `challenges-service` | — ya no llama directo a `llm-service` (🟡 retirado; antes `llm.evaluation.read`). La nota y la apelación del alumno las llama `practice-service` (`llm.evaluation.read`, `llm.evaluation.appeal`) |
-| `courses-service` | `llm.calibration.read`, `llm.pending.read` |
-| `admin-service` | `llm.golden-set.manage`, `llm.calibration.manage`, `llm.model-assignment.manage` (`llm.evaluation.override` no existe: el docente corrige con su identidad, ver ADR-025) |
+| `course-service` | `llm.calibration.read`, `llm.pending.read` |
+| `admin-service` | `llm.golden-set.manage`, `llm.calibration.manage`, `llm.model-assignment.manage` (`llm.evaluation.override` no existe: el docente corrige con su identidad, ver ADR-025 del registro narrado) |
 
 - `practice-service` invoca tutoría por M2M. Desde el 2026-09-13, también publica el cierre de
   intento (con la transcripción) y recibe el resultado del evaluador — reemplaza en ambos roles a
-  `challenges-service`.
+  `challenges-service`. Desde el contrato de inferencia 0.2.0 también pide inferencias para su
+  evaluador de desafíos prácticos; en ese tráfico su identidad de plataforma es
+  `practical-challenge-service`, que es el `X-Service-Id` que informan el contrato, el OpenAPI y
+  [ADR-030](adr/ADR-030-alcance-del-evaluador-de-desafios-practicos.md). Unificar los dos nombres que
+  conviven en la documentación es un pendiente abierto, no una decisión de ningún ADR.
 - `challenges-service` **ya no habla directo con `llm-service`**: aplica el modificador de XP a
   partir del resultado que le reenvía `practice-service`. LLM nunca asigna XP — eso no cambió,
   solo se movió quién nos habla.
-- `courses-service` consulta calibración y evaluaciones pendientes antes de cambiar el estado del curso.
+- `course-service` consulta calibración y evaluaciones pendientes antes de cambiar el estado del curso.
 - `admin-service` administra modelos, golden set y calibraciones mediante M2M delegado.
 - Kafka es el bus compartido para eventos asíncronos. No sustituye al Gateway para solicitudes HTTP. Su estándar
   es la skill **`contratos-kafka`** del Skill Hub (grupo de Notificaciones, dueño del broker), resumida en

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.api;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -18,7 +19,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.web.server.ResponseStatusException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 
 class ModerationAuthorizationTest {
 
@@ -87,10 +88,10 @@ class ModerationAuthorizationTest {
 
     assertThat(authorization.resolveUserId(headers)).isNull();
     assertThatThrownBy(() -> authorization.requireTeacherCourse("curso-42", headers))
-        .isInstanceOf(ResponseStatusException.class)
+        .isInstanceOf(CodedException.class)
         .satisfies(
             ex ->
-                assertThat(((ResponseStatusException) ex).getStatusCode())
+                assertThat(LlmErrorCode.statusOf((CodedException) ex))
                     .isEqualTo(HttpStatus.UNAUTHORIZED));
   }
 
@@ -99,12 +100,14 @@ class ModerationAuthorizationTest {
     authenticateAsUser("prof-20", "TEACHER", "curso-99");
 
     assertThatThrownBy(() -> authorization.requireTeacherCourse("curso-42", new HttpHeaders()))
-        .isInstanceOf(ResponseStatusException.class)
+        .isInstanceOf(CodedException.class)
         .satisfies(
             ex -> {
-              ResponseStatusException rse = (ResponseStatusException) ex;
-              assertThat(rse.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
-              assertThat(rse.getReason()).isEqualTo("No sos docente del curso curso-42");
+              CodedException rse = (CodedException) ex;
+              assertThat(LlmErrorCode.statusOf(rse)).isEqualTo(HttpStatus.FORBIDDEN);
+              assertThat(rse.getMessage()).isEqualTo("No sos docente del curso curso-42");
+              assertThat(rse.code()).isEqualTo("LLM_COURSE_NOT_TEACHER");
+              assertThat(rse.params()).containsEntry("courseId", "curso-42");
             });
   }
 
@@ -113,12 +116,12 @@ class ModerationAuthorizationTest {
     authenticateAsUser("student-01", "STUDENT", "curso-42");
 
     assertThatThrownBy(() -> authorization.requireTeacherCourse("curso-42", new HttpHeaders()))
-        .isInstanceOf(ResponseStatusException.class)
+        .isInstanceOf(CodedException.class)
         .satisfies(
             ex -> {
-              ResponseStatusException rse = (ResponseStatusException) ex;
-              assertThat(rse.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
-              assertThat(rse.getReason()).isEqualTo("No sos docente del curso curso-42");
+              CodedException rse = (CodedException) ex;
+              assertThat(LlmErrorCode.statusOf(rse)).isEqualTo(HttpStatus.FORBIDDEN);
+              assertThat(rse.getMessage()).isEqualTo("No sos docente del curso curso-42");
             });
   }
 
@@ -132,8 +135,8 @@ class ModerationAuthorizationTest {
     try {
       call.run();
       return HttpStatus.OK;
-    } catch (ResponseStatusException e) {
-      return HttpStatus.valueOf(e.getStatusCode().value());
+    } catch (CodedException e) {
+      return HttpStatus.valueOf(LlmErrorCode.statusOf(e).value());
     }
   }
 
@@ -217,11 +220,11 @@ class ModerationAuthorizationTest {
     HttpHeaders headers = new HttpHeaders();
 
     assertThatThrownBy(() -> authorization.requireTeacherCourse("curso-42", headers))
-        .isInstanceOf(ResponseStatusException.class)
+        .isInstanceOf(CodedException.class)
         .satisfies(
             ex -> {
-              ResponseStatusException rse = (ResponseStatusException) ex;
-              assertThat(rse.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+              CodedException rse = (CodedException) ex;
+              assertThat(LlmErrorCode.statusOf(rse)).isEqualTo(HttpStatus.UNAUTHORIZED);
             });
   }
 }

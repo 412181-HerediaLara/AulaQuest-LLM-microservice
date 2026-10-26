@@ -1,21 +1,26 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProblemDetailsFactory;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.validation.MentionSenderValidator;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.AgentGatewayAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
-import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentEnablementService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionMetrics;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.agent.MentionAdmissionPolicy;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.infrastructure.agent.AgentSelfMentionSanitizer;
 import ar.edu.utn.frc.tup.piv.llm.infrastructure.agent.MentionLoopCircuitBreaker;
 import jakarta.validation.Valid;
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.util.MultiValueMap;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
@@ -49,22 +54,26 @@ public class AgentMentionController {
   /** Métricas de menciones por resultado y del disyuntor, por curso. */
   private final AgentMentionMetrics metrics;
 
-  /** Habilitación del agente por curso (#4050); {@code null} en los
-   * constructores de prueba, que atienden todos los cursos. */
-  private final AgentEnablementService enablement;
+  /** Habilitación del agente y IA del curso: la misma política que usa el
+   * consumidor de eventos (#4050). */
+  private final MentionAdmissionPolicy admissionPolicy;
+  /** Identidad financiera y replay, separados del anti-bucle. */
+  private final AgentFinancialAdmission finance;
 
   /** @param serviceParam servicio que resuelve la mención (RAG + citas)
    * @param senderValidatorParam valida que el rol del remitente pueda
    * @param circuitBreakerParam corta el hilo si detecta un posible bucle
    * @param sanitizerParam limpia auto-menciones del texto antes
-   * @param admission identidad del Gateway, habilitación y métricas */
+   * @param admission identidad del Gateway, habilitación y métricas
+   * @param courseAiGuardParam guarda de disponibilidad de IA por cohorte */
   @Autowired
   public AgentMentionController(
       AgentMentionService serviceParam,
       MentionSenderValidator senderValidatorParam,
       MentionLoopCircuitBreaker circuitBreakerParam,
       AgentSelfMentionSanitizer sanitizerParam,
-      MentionAdmission admission) {
+      MentionAdmission admission,
+      CourseAiGuard courseAiGuardParam) {
     this.service = serviceParam;
     this.senderValidator = senderValidatorParam;
     this.circuitBreaker = circuitBreakerParam;
@@ -72,8 +81,29 @@ public class AgentMentionController {
     MentionAdmission safeAdmission =
         admission != null ? admission : MentionAdmission.none();
     this.gatewayAuthorization = safeAdmission.gatewayAuthorization();
-    this.enablement = safeAdmission.enablement();
+    this.finance = new AgentFinancialAdmission(serviceParam, safeAdmission.gatewayAuthorization());
     this.metrics = safeAdmission.metrics();
+    this.admissionPolicy = new MentionAdmissionPolicy(safeAdmission.enablement(), courseAiGuardParam);
+  }
+
+  /** @param serviceParam servicio que resuelve la mención (RAG + citas)
+   * @param senderValidatorParam valida que el rol del remitente pueda
+   * @param circuitBreakerParam corta el hilo si detecta un posible bucle
+   * @param sanitizerParam limpia auto-menciones del texto antes
+   * @param admission identidad del Gateway, habilitación y métricas */
+  public AgentMentionController(
+      AgentMentionService serviceParam,
+      MentionSenderValidator senderValidatorParam,
+      MentionLoopCircuitBreaker circuitBreakerParam,
+      AgentSelfMentionSanitizer sanitizerParam,
+      MentionAdmission admission) {
+    this(
+        serviceParam,
+        senderValidatorParam,
+        circuitBreakerParam,
+        sanitizerParam,
+        admission,
+        null);
   }
 
   /** Construye el controlador sin controles de admisión.
@@ -142,28 +172,40 @@ public class AgentMentionController {
       return discard(AgentMentionMetrics.Outcome.DROPPED_ROLE, request);
     }
 
-    // 1c. Curso sin el agente habilitado: se ignora sin RAG ni modelo (#4050)
-    if (enablement != null && !enablement.isEnabled(request.cohortUuid())) {
+    // 1c. Curso sin IA o sin el agente habilitado: se descarta sin RAG ni modelo
+    //     (FR-011, AC-6, #4050). La regla es la misma que en el camino por eventos.
+    var courseDecision = admissionPolicy.courseDecision(request.cohortUuid());
+    if (courseDecision == MentionAdmissionPolicy.Decision.AI_DISABLED) {
+      return discard(AgentMentionMetrics.Outcome.AI_DISABLED, request);
+    }
+    if (courseDecision == MentionAdmissionPolicy.Decision.COURSE_DISABLED) {
       return discard(AgentMentionMetrics.Outcome.COURSE_DISABLED, request);
     }
 
     // 1d. Reintento de una mención ya resuelta: se repite antes del anti-bucle
     //     para que no consuma la ventana del hilo (#6686)
-    if (service != null) {
-      Optional<AgentMentionService.Response> stored =
-          service.storedResult(toServiceRequest(request));
-      if (stored.isPresent()) {
-        return ResponseEntity.ok(toResponse(stored.get()));
-      }
+    var functionalRequest = toServiceRequest(request);
+    CallerIdentity financialActor = finance.actor(functionalRequest);
+    var stored = finance.stored(functionalRequest, financialActor);
+    if (stored.isPresent()) {
+      return ResponseEntity.ok(toResponse(stored.get()));
     }
 
     // 2. Control de bucle por hilo (LLM-S18-H02 CA4)
     var loopResult = circuitBreaker.evaluateMention(request.threadId());
     if (!loopResult.allowed()) {
       recordLoop(loopResult, request, headers);
-      ProblemDetail p = ProblemDetail.forStatus(HttpStatus.TOO_MANY_REQUESTS);
-      p.setDetail("Posible bucle detectado en el hilo");
-      p.setProperty("code", MentionLoopCircuitBreaker.CODE_LOOP_SUSPECTED);
+      Map<String, Object> loopParams = request.threadId() == null
+          ? Map.of()
+          : Map.of("threadId", request.threadId());
+      ProblemDetail p =
+          ProblemDetailsFactory.build(
+              HttpStatus.TOO_MANY_REQUESTS,
+              "Posible bucle detectado en el hilo",
+              MentionLoopCircuitBreaker.CODE_LOOP_SUSPECTED,
+              null);
+      ProblemDetailsFactory.decorate(
+          p, MentionLoopCircuitBreaker.CODE_LOOP_SUSPECTED, loopParams);
       p.setProperty("thread_id", request.threadId());
       return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(p);
     }
@@ -173,9 +215,9 @@ public class AgentMentionController {
       return ResponseEntity.ok(new AgentMentionResponse(clean, Collections.emptyList(), "OK"));
     }
 
-    CallerIdentity actor = extractActor(headers, request.studentId());
+    CallerIdentity actor = financialActor == null ? extractActor(headers, request.studentId()) : financialActor;
     Optional<AgentMentionService.Response> serviceResponse =
-        service.processMention(toServiceRequest(request), actor);
+        service.processMention(functionalRequest, actor);
 
     return serviceResponse
         .<ResponseEntity<?>>map(res -> ResponseEntity.ok(toResponse(res)))
@@ -185,7 +227,8 @@ public class AgentMentionController {
   private static AgentMentionResponse toResponse(AgentMentionService.Response res) {
     List<MentionCitationDto> citations =
         res.citations().stream()
-            .map(c -> new MentionCitationDto(c.documentName(), c.pageNumber(), c.excerpt()))
+            .map(c -> new MentionCitationDto(
+                c.documentId(), c.documentName(), c.pageNumber(), c.chunkIndex(), c.excerpt()))
             .toList();
     return new AgentMentionResponse(res.replyText(), citations, res.status());
   }
@@ -257,7 +300,7 @@ public class AgentMentionController {
       return new CallerIdentity(
           serviceId, safeUuid(delegated != null ? delegated : studentId), null, null);
     }
-    MultiValueMap<String, String> caseInsensitive = new org.springframework.http.HttpHeaders();
+    MultiValueMap<String, String> caseInsensitive = new HttpHeaders();
     caseInsensitive.addAll(headers);
     String userId = delegated != null ? delegated : caseInsensitive.getFirst(IdentityHeaders.USER_ID);
     if (userId == null || userId.isBlank()) {
@@ -279,7 +322,7 @@ public class AgentMentionController {
     try {
       return UUID.fromString(id);
     } catch (IllegalArgumentException e) {
-      return UUID.nameUUIDFromBytes(id.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+      return UUID.nameUUIDFromBytes(id.getBytes(StandardCharsets.UTF_8));
     }
   }
 }

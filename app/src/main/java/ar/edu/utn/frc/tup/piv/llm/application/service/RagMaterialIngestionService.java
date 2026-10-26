@@ -1,6 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagMaterialIngestionQueuePort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
 import java.util.Optional;
@@ -13,16 +13,24 @@ import org.springframework.stereotype.Service;
 public class RagMaterialIngestionService {
 
   /** Cola interna de trabajos de ingesta. */
-  private final RagIngestionJobRepository jobs;
+  private final RagMaterialIngestionQueuePort jobs;
 
   /** Métricas de observabilidad RAG (#4009). */
   private final RagMetrics metrics;
 
+  /** Descarga el material al encolarlo, mientras la URL sigue vigente. */
+  private final RagMaterialPrefetcher prefetcher;
+
   /** @param jobsParam cola interna de trabajos
-   * @param metricsParam métricas de observabilidad RAG */
-  public RagMaterialIngestionService(RagIngestionJobRepository jobsParam, RagMetrics metricsParam) {
+   * @param metricsParam métricas de observabilidad RAG
+   * @param prefetcherParam descarga del material al encolarlo */
+  public RagMaterialIngestionService(
+      RagMaterialIngestionQueuePort jobsParam,
+      RagMetrics metricsParam,
+      RagMaterialPrefetcher prefetcherParam) {
     this.jobs = jobsParam;
     this.metrics = metricsParam;
+    this.prefetcher = prefetcherParam;
   }
 
   /** @param courseCohortId cohorte propietaria
@@ -30,7 +38,11 @@ public class RagMaterialIngestionService {
    * @return el trabajo encolado, o vacío si ese material ya tenía uno pendiente */
   public Optional<RagIngestionJob> enqueue(UUID courseCohortId, RagIngestionJob.Source source) {
     Optional<RagIngestionJob> enqueued = jobs.enqueue(courseCohortId, source);
-    enqueued.ifPresent(job -> metrics.recordJobStateTransition(RagJobState.QUEUED));
+    enqueued.ifPresent(job -> {
+      metrics.recordJobStateTransition(
+          RagMaterialMetricContext.from(job).orElse(null), RagJobState.QUEUED);
+      prefetcher.prefetchAfterCommit(job);
+    });
     return enqueued;
   }
 
@@ -38,5 +50,14 @@ public class RagMaterialIngestionService {
    * @return el trabajo, si existe */
   public Optional<RagIngestionJob> find(UUID jobId) {
     return jobs.findById(jobId);
+  }
+
+  /** Registra un evento de {@code courses.events} mandado a dead-letter, por
+   * motivo cerrado (EP-09, T01 e IMP-05). Cubre tanto la validación del envelope
+   * como el resto de los descartes del listener (payload inválido, origen
+   * deshabilitado, no procesable), para que ninguno quede en silencio.
+   * @param reason motivo cerrado del rechazo (p. ej. {@code traceparent}) */
+  public void recordEventRejection(String reason) {
+    metrics.recordEventRejected(reason);
   }
 }

@@ -28,6 +28,13 @@ public final class TextChunker {
   /** Distancia mínima desde el inicio para aceptar un espacio como corte. */
   private static final int MIN_BOUNDARY_DISTANCE_SPACE = 50;
 
+  /** Largo máximo de una línea para considerarla encabezado de sección
+   * (LLM-EP09-H10): una oración larga no es un título. */
+  private static final int MAX_SECTION_TITLE_LENGTH = 80;
+
+  /** Largo mínimo de una línea para considerarla encabezado de sección. */
+  private static final int MIN_SECTION_TITLE_LENGTH = 3;
+
   /** Crea el segmentador con límites dinámicos.
    * @param chunkSize tamaño de bloque
    * @param chunkOverlap solapamiento
@@ -70,10 +77,12 @@ public final class TextChunker {
         continue;
       }
 
+      String sectionTitle = headingOf(pageText);
       for (String piece : splitIntoPieces(pageText, targetSize, overlap)) {
         candidates.add(
-            DocumentChunk.nuevo(
-                courseCohortId, documentId, documentName, page.pageNumber(), 0, piece));
+            DocumentChunk.nuevo(courseCohortId, documentId, documentName, page.pageNumber(), 0, piece)
+                .conSeccion(sectionTitle)
+                .conFuente(page.sourcePath(), page.sourceRevision()));
       }
     }
 
@@ -85,14 +94,53 @@ public final class TextChunker {
       DocumentChunk chunk = valid.get(i);
       chunks.add(
           DocumentChunk.nuevo(
-              chunk.courseCohortId(),
-              chunk.documentId(),
-              chunk.documentName(),
-              chunk.pageNumber(),
-              i,
-              chunk.contentText()));
+                  chunk.courseCohortId(),
+                  chunk.documentId(),
+                  chunk.documentName(),
+                  chunk.pageNumber(),
+                  i,
+                  chunk.contentText())
+              .conSeccion(chunk.sectionTitle())
+              .conFuente(chunk.sourcePath(), chunk.sourceRevision()));
     }
     return chunks;
+  }
+
+  /** Deriva el título de sección de una página de forma determinística, sin IA
+   * (LLM-EP09-H10, tarea T×): la primera línea con pinta de encabezado. Si no
+   * hay, la sección es nula y el tsvector solo pondera el contenido.
+   * @param pageText texto completo de la página
+   * @return el encabezado detectado, o {@code null} */
+  private static String headingOf(String pageText) {
+    if (pageText == null) {
+      return null;
+    }
+    for (String rawLine : pageText.split("\n", -1)) {
+      String line = rawLine.strip();
+      if (isHeadingLine(line)) {
+        return line;
+      }
+    }
+    return null;
+  }
+
+  private static boolean isHeadingLine(String line) {
+    if (line.length() < MIN_SECTION_TITLE_LENGTH
+        || line.length() > MAX_SECTION_TITLE_LENGTH
+        || !containsLetter(line)) {
+      return false;
+    }
+    char last = line.charAt(line.length() - 1);
+    return last != '.' && last != ',' && last != ';' && last != ':';
+  }
+
+  private static boolean containsLetter(String text) {
+    for (int i = 0; i < text.length(); i++) {
+      if (Character.isLetter(text.charAt(i))) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private List<String> splitIntoPieces(String text, int targetSize, int overlap) {
@@ -111,7 +159,10 @@ public final class TextChunker {
       if (end < textLength) {
         int naturalBoundary = findNaturalBoundary(text, start, end);
         if (naturalBoundary > start + (targetSize / 2)) {
-          end = naturalBoundary;
+          // El límite natural no puede estirar el fragmento más allá de la
+          // ventana pedida: un separador que empieza justo en `end` devuelve
+          // end+1/end+2 y rompería el tope de `size`.
+          end = Math.min(naturalBoundary, end);
         }
       }
 

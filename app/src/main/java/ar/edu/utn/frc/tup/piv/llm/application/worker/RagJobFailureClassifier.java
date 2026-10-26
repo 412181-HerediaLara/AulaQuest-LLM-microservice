@@ -1,5 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.application.worker;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingConfigurationException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidEmbeddingException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlExtractionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException;
@@ -7,6 +10,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidDocumentSourceException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialRejectionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagErrorClassifier;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryExtractionException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.TranscriptBlockedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TranscriptNotFoundException;
 import org.springframework.dao.DataAccessException;
 
@@ -53,11 +58,30 @@ final class RagJobFailureClassifier {
       if (cause instanceof IngestionQualityBelowThresholdException) {
         return RagIngestionJobWorker.QUALITY_BELOW_THRESHOLD;
       }
+      if (cause instanceof EmbeddingConfigurationException) {
+        return "EMBEDDING_CONFIG_ERROR";
+      }
+      if (cause instanceof InvalidEmbeddingException) {
+        return "INVALID_EMBEDDING";
+      }
       if (cause instanceof DataAccessException) {
         return "DATABASE_ERROR";
       }
     }
     return stableDetails(failure);
+  }
+
+  /** @param failure fallo capturado al procesar el trabajo
+   * @return {@code true} si es un fallo permanente del modelo de embeddings
+   *     (configuración inválida o vector de dimensión incorrecta) */
+  boolean isPermanentEmbeddingFailure(RuntimeException failure) {
+    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+      if (cause instanceof EmbeddingConfigurationException
+          || cause instanceof InvalidEmbeddingException) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** @param failure fallo que ya se decidió permanente
@@ -84,8 +108,35 @@ final class RagJobFailureClassifier {
           && download.httpStatus() == HTTP_NOT_FOUND) {
         return RagIngestionJobWorker.OBJECT_NOT_FOUND;
       }
+      if (cause instanceof TranscriptBlockedException) {
+        return RagIngestionJobWorker.TRANSCRIPT_BLOCKED;
+      }
     }
     return RagIngestionJobWorker.RETRIES_EXHAUSTED;
+  }
+
+  /** @param failure fallo capturado al procesar el trabajo
+   * @return {@code true} si la cohorte dejó de poder vectorizar durante el job
+   *     (cambio de modo IA), que se difiere en lugar de descartarse */
+  static boolean isCourseAiDisabled(RuntimeException failure) {
+    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+      if (cause instanceof CourseAiDisabledException) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** @param failure fallo capturado al procesar el trabajo
+   * @return {@code true} si la cadena de causas es un bloqueo del proveedor
+   *     de captions */
+  static boolean isTranscriptBlocked(RuntimeException failure) {
+    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+      if (cause instanceof TranscriptBlockedException) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** @param failure fallo capturado al procesar el trabajo
@@ -106,6 +157,7 @@ final class RagJobFailureClassifier {
       case InvalidDocumentSourceException invalid -> RagIngestionJobWorker.INVALID_SOURCE;
       case MaterialRejectionException rejection -> rejection.code();
       case TranscriptNotFoundException missing -> RagIngestionJobWorker.TRANSCRIPT_UNAVAILABLE;
+      case TranscriptBlockedException blocked -> RagIngestionJobWorker.TRANSCRIPT_BLOCKED;
       case HtmlExtractionException html ->
           isClientError(html.httpStatus())
               ? RagIngestionJobWorker.SOURCE_REJECTED
@@ -115,8 +167,21 @@ final class RagJobFailureClassifier {
               ? RagIngestionJobWorker.GATEWAY_REJECTED
               : RagIngestionJobWorker.GATEWAY_UNREACHABLE;
       case ObjectDownloadException download -> downloadCode(download.httpStatus());
+      case RepositoryExtractionException repository -> repositoryCode(repository.httpStatus());
       default -> null;
     };
+  }
+
+  /** @param httpStatus status observado al leer GitHub, o {@code 0} sin respuesta
+   * @return el código estable del fallo */
+  private static String repositoryCode(int httpStatus) {
+    if (httpStatus == HTTP_NOT_FOUND) {
+      return RagIngestionJobWorker.OBJECT_NOT_FOUND;
+    }
+    if (httpStatus > 0 && httpStatus < HTTP_CLIENT_ERROR_MAX) {
+      return RagIngestionJobWorker.SOURCE_REJECTED;
+    }
+    return RagIngestionJobWorker.SOURCE_UNREACHABLE;
   }
 
   /** Códigos del contrato de ingesta por referencia para la descarga (#7607).

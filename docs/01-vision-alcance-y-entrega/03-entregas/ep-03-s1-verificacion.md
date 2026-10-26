@@ -2,13 +2,13 @@
 
 > **Qué es.** Revisión del estado actual de la épica **EP-03 · Golden set y referencia humana**
 > para el **Sprint 1** (historias `LLM-S01-H05`, `H06`, `H07`), contrastando lo implementado en
-> `llm-service/` y `llm-workbench/` con:
+> `llm-service/` y `labs/angular/llm-workbench/` con:
 > - los criterios de aceptación y escenarios BDD de [`docs/historias/ep-03/`](../../07-planificacion-y-trabajo-equipo/09-epicas-historias-tareas-sprints/historias/ep-03/README.md);
 > - la ficha de épica [`docs/epicas/ep-03.md`](../../07-planificacion-y-trabajo-equipo/09-epicas-historias-tareas-sprints/epicas/ep-03.md);
 > - la **DoD por historia** y **por incremento** de [23 · §9.2](../../07-planificacion-y-trabajo-equipo/03-plan-de-construccion-del-producto.md);
 > - la adenda S1 del contrato (histórico, retirado de `docs/contracts/`).
 >
-> **Qué NO es.** No modifica código. `llm-service/` y `llm-workbench/` se importaron de otra rama
+> **Qué NO es.** No modifica código. `llm-service/` y `labs/angular/llm-workbench/` se importaron de otra rama
 > y tienen dueño (ver commits `d6df8d7` y, en otra rama, `605f381`). Los hallazgos de código de
 > esta revisión deben transcribirse a un `CORRECCIONES-SUGERIDAS.md` dentro de cada módulo por
 > quien lo mantiene; acá quedan consolidados para la conversación de Sprint 1.
@@ -132,7 +132,7 @@ modifica golden sets de cohortes ajenas → `403`/`404`").
    un alta que había fallado por timeout, genera un recurso nuevo en vez de recuperar el anterior:
    anula el beneficio de la idempotencia del backend desde la UI.
 2. La demo interactiva `Demos/Golden Set/` que citan las fichas está **borrada en el working tree**.
-   Hay que decidir si vuelve, si se reemplaza por `llm-workbench/`, o si se actualizan las fichas.
+   Hay que decidir si vuelve, si se reemplaza por `labs/angular/llm-workbench/`, o si se actualizan las fichas.
 
 ---
 
@@ -195,7 +195,7 @@ curso que faltaba acá.
 ## 9. Punch-list sugerida para cerrar EP-03 / S1
 
 > Para transcribir a `llm-service/CORRECCIONES-SUGERIDAS.md` y
-> `llm-workbench/CORRECCIONES-SUGERIDAS.md` según corresponda, y priorizar en la Planning de S1.
+> `labs/angular/llm-workbench/CORRECCIONES-SUGERIDAS.md` según corresponda, y priorizar en la Planning de S1.
 
 **Bloqueantes de la demo:**
 
@@ -207,7 +207,7 @@ curso que faltaba acá.
    Details* con `X-Request-Id`. Cubre H05·CA4 y H06·CA6.
 3. Validación de `transcript` y `referenceScores` en el borde (Bean Validation / validador propio),
    no sólo en el `CHECK` de la DB.
-4. `llm-workbench`: `baseUrl` por entorno apuntando al **Gateway**; no al servicio directo. H07·CA2.
+4. `labs/angular/llm-workbench`: `baseUrl` por entorno apuntando al **Gateway**; no al servicio directo. H07·CA2.
 5. `compose.yaml`: volumen nombrado para PostgreSQL. H06·CA2 / H02·T1.
 
 **Para la DoD:**
@@ -219,7 +219,7 @@ curso que faltaba acá.
    corregir el `Location`.
 9. Fusionar la adenda S1 en `llm-service-v1.openapi.yaml` con `admin-service`.
 10. Guía de demo de S1 (H09) + runbook + página de Wiki `G03 - GOLDEN SET`.
-11. `llm-workbench`: reusar la `Idempotency-Key` en los reintentos de una misma operación;
+11. `labs/angular/llm-workbench`: reusar la `Idempotency-Key` en los reintentos de una misma operación;
     `aria-live` en el estado de carga del detalle y manejo de foco.
 
 **Decisión previa:** resolver la coordinación con la rama `605f381` (§8).

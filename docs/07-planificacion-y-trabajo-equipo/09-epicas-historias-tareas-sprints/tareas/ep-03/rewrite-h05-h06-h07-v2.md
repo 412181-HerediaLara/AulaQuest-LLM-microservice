@@ -17,7 +17,7 @@
 > **toda** la documentación del servicio.
 >
 > **Regla de no tocar código ajeno:** estas tareas son 100% de lectura de código +
-> escritura de documentación. Ninguna toca `llm-service/` ni `llm-workbench/`.
+> escritura de documentación. Ninguna toca `llm-service/` ni `labs/angular/llm-workbench/`.
 
 ### T1 — Reescribir la ficha de H05 contra `CourseGoldenSetController`
 
@@ -47,13 +47,13 @@
 - **Acotada:** 4 h · paso *documentación*. **Depende de:** T1 (mismo patrón de reescritura) ·
   **Traza:** [`estado-implementacion/ep-03/h05-h06-h07.md`](../../../../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-03/h05-h06-h07.md).
 
-### T3 — Reescribir la ficha de H07 contra la pantalla real de `llm-workbench`
+### T3 — Reescribir la ficha de H07 contra la pantalla real de `labs/angular/llm-workbench`
 
 - **Específica:** reemplazar en [`historias/ep-03/h03.md`](../../historias/ep-03/h03.md) (ex-H07) la
-  descripción de pantalla, confirmando que `llm-workbench` ya usa rutas relativas al Gateway
+  descripción de pantalla, confirmando que `labs/angular/llm-workbench` ya usa rutas relativas al Gateway
   (`/api/llm/courses/...`) — el hallazgo original de H07 (llamaba al servicio directo) ya está
   cerrado según [`verificacion-v2-golden-set-calibracion.md` §2`](../../../../01-vision-alcance-y-entrega/03-entregas/verificacion-v2-golden-set-calibracion.md).
-- **Medible:** la ficha reescrita describe la pantalla que existe hoy en `llm-workbench`, no la
+- **Medible:** la ficha reescrita describe la pantalla que existe hoy en `labs/angular/llm-workbench`, no la
   del golden set v1.
 - **Alcanzable:** 3 h, una persona de P1.
 - **Relevante:** cierra la última de las tres fichas históricas.

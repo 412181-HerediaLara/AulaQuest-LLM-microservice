@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.domain.rag;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -20,6 +21,14 @@ class OutboundAllowlistTest {
   @Test
   void admitsAnAllowlistedHostWithoutPort() {
     assertThat(OutboundAllowlist.require("http://100.64.0.5/x", List.of("100.64.0.5")))
+        .hasHost("100.64.0.5");
+  }
+
+  @Test
+  void ignoresNullEntriesInTheAllowlist() {
+    assertThat(
+            OutboundAllowlist.require(
+                "http://100.64.0.5/x", Arrays.asList(null, "100.64.0.5")))
         .hasHost("100.64.0.5");
   }
 

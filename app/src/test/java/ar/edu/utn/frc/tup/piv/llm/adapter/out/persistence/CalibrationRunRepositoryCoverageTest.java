@@ -13,6 +13,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
@@ -168,6 +170,20 @@ class CalibrationRunRepositoryCoverageTest {
     verify(jdbc)
         .update(
             contains("insert into llm.calibration_runs"),
+            any(UUID.class),
+            eq(course),
+            eq(rubric),
+            eq(golden),
+            eq(deployment),
+            eq(actor),
+            eq(key),
+            eq(rubric),
+            eq(course),
+            eq(golden),
+            eq(course));
+    verify(jdbc)
+        .update(
+            contains("f.deleted_at is null"),
             any(UUID.class),
             eq(course),
             eq(rubric),
@@ -417,7 +433,8 @@ class CalibrationRunRepositoryCoverageTest {
                     new CalibrationRunRepository.CalibrationTarget(
                         UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID()),
                     UUID.randomUUID()))
-        .isInstanceOf(IllegalStateException.class);
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value())
+            .isEqualTo("LLM_INSTITUTIONAL_RESOURCES_NOT_PUBLISHED:409"));
   }
 
   @Test
@@ -578,11 +595,13 @@ class CalibrationRunRepositoryCoverageTest {
     when(jdbc.queryForObject(anyString(), eq(Integer.class), eq(golden), eq(rubric)))
         .thenReturn(null);
     assertThatThrownBy(() -> repository.profile(golden, rubric, actor))
-        .isInstanceOf(IllegalStateException.class);
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value())
+            .isEqualTo("LLM_INSTITUTIONAL_RESOURCES_NOT_PUBLISHED:409"));
 
     when(jdbc.queryForObject(anyString(), eq(Integer.class), eq(golden), eq(rubric))).thenReturn(0);
     assertThatThrownBy(() -> repository.profile(golden, rubric, actor))
-        .isInstanceOf(IllegalStateException.class);
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value())
+            .isEqualTo("LLM_INSTITUTIONAL_RESOURCES_NOT_PUBLISHED:409"));
 
     when(jdbc.queryForObject(anyString(), eq(Integer.class), eq(golden), eq(rubric))).thenReturn(1);
     repository.profile(golden, rubric, actor);

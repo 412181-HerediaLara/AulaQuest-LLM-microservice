@@ -72,7 +72,7 @@ El flujo de ramas y la rutina diaria del equipo están documentados en
 - Errores con `@RestControllerAdvice` devolviendo RFC 7807 (`ProblemDetail`), nunca stacktraces.
 - Propagar `traceparent` y `X-Request-Id` en headers, logs y eventos.
 
-### Frontend (Angular 21, en `llm-workbench/`)
+### Frontend (Angular 21, en `labs/angular/llm-workbench/`)
 
 - Componentes 100% standalone, cero `NgModule`.
 - Control flow nativo (`@if`, `@for`, `@switch`) — prohibidas las directivas legacy (`*ngIf`,
@@ -90,7 +90,7 @@ El flujo de ramas y la rutina diaria del equipo están documentados en
 ./mvnw verify                 # suite completa con Testcontainers (Postgres + Kafka)
 ./mvnw jacoco:report          # target/site/jacoco/index.html
 
-# Frontend (desde llm-workbench/)
+# Frontend (desde labs/angular/llm-workbench/)
 npm test                      # ng test
 npm run build                 # ng build (producción por defecto en Angular 21)
 ```

@@ -17,7 +17,7 @@ borrador.
 | Pieza | Hoy | Cuándo pasa a lo real |
 |---|---|---|
 | Contenido generado | Conviven por `llm.generator.jobs.producer`: `SimulatedDraftProducer` (`simulated`, por defecto; no llama al modelo ni guarda preguntas) y el real `QuestionDraftProducer` (`real`; usa `QuestionGenerationService` y el AI Gateway y guarda el borrador versión 1) y el modo prueba `demo`, que reutiliza ese mismo flujo pero solo con el proveedor `fake` (ver «Modo prueba») | Ya está: la H03 trajo el productor real y la migración de borradores (tarea ref 4631) |
-| Material del curso (documentos y páginas) | `GeneratorMaterialPort` con `InMemoryGeneratorMaterialAdapter` (documentos de ejemplo cargados a mano); en las pruebas, `SampleCourseMaterial`; la demo lo carga de `lab/generador-demo/material.json` | Historia ref 5362: adaptador de solo lectura sobre `rag_documents` y `rag_chunks` |
+| Material del curso (documentos y páginas) | `GeneratorMaterialPort` con `InMemoryGeneratorMaterialAdapter` (documentos de ejemplo cargados a mano); en las pruebas, `SampleCourseMaterial`; la demo lo carga de `labs/html/generador-demo/material.json` | Historia ref 5362: adaptador de solo lectura sobre `rag_documents` y `rag_chunks` |
 | Modelo que genera | En la demo, el modelo `fake-generator` de `provider-fake`, que recorre el AI Gateway real | El modelo real que se asigne a la función `generator` con `PUT /api/llm/model-assignments/generator` |
 | Servicio de cursos (¿es docente del curso?) | En las pruebas de integración, un stub HTTP; en la demo local, el `courses-mock` del laboratorio | El servicio de cursos real por el API Gateway (no cambia el código: ya usa `CourseAuthorization`) |
 | Identidad del docente | Headers que el Gateway inyecta; en el laboratorio los inyecta nginx | Gateway real, que debe enviar el scope `llm.generator.manage` |
@@ -52,7 +52,7 @@ el mismo `403`. La llamada de servicio valida siempre a su docente delegado cont
 el usuario con rol `PROFESSOR` no se consulta contra cursos y puede operar sobre cualquier cohorte. Es solo
 para el server mientras el token de servicio contra cursos no sea válido (historia 8091); se vuelve a `true`
 cuando Identity dé el alta del cliente. La regla es solo del generador
-(`CourseAuthorization.requireGenerationTeacher`): el resto de `llm-service` sigue con `requireTeacher`.
+(`CourseAuthorization.requireGenerationTeacher`): el resto de `llm-service` sigue con `requireCourseTeacher` (lectura) y `requireCourseMutation` (escritura).
 
 **Límite de la excepción:** el productor real (`LLM_GENERATOR_JOBS_PRODUCER=real`, el que gasta modelo) **no
 arranca** con `LLM_GENERATOR_REQUIRE_MEMBERSHIP=false`: el contexto falla al iniciar con un mensaje que lo
@@ -66,7 +66,7 @@ Sirve para que un equipo consumidor (Tema 04) pruebe la conexión real con `llm-
 RAG cargado ni modelo real. Se enciende con `LLM_GENERATOR_JOBS_PRODUCER=demo`.
 
 - **Qué hace:** reutiliza `QuestionDraftProducer`, `QuestionGenerationService` y el AI Gateway. El material sale
-  de un JSON en memoria (`LLM_GENERATOR_DEMO_MATERIAL_PATH`, el de `lab/generador-demo`) y el modelo es
+  de un JSON en memoria (`LLM_GENERATOR_DEMO_MATERIAL_PATH`, el de `labs/html/generador-demo`) y el modelo es
   `fake-generator`, que arma cada pregunta desde su fragmento sin llamar a ningún proveedor.
 - **Solo fake por diseño:** `FakeOnlyQuestionModel` rechaza cualquier proveedor que no sea `fake` en la
   función `generator`, antes de llamar al Gateway. Con `demo` el servicio siembra `fake-generator` en `generator`
@@ -83,6 +83,25 @@ RAG cargado ni modelo real. Se enciende con `LLM_GENERATOR_JOBS_PRODUCER=demo`.
 - **Cómo se pasa a lo real:** cargar el RAG y `LLM_GENERATOR_MATERIAL_SOURCE=rag`, quitar la ruta demo, volver
   a `LLM_GENERATOR_REQUIRE_MEMBERSHIP=true` (alta en Identity, historia 8091) y recién entonces
   `LLM_GENERATOR_JOBS_PRODUCER=real` con un modelo real asignado a `generator`.
+
+## Con un modelo real (prueba del 2026-10-20)
+
+Probado en local con `openai/gpt-oss-120b` en Groq y el material de la demo
+([registro](../registro/2026-10-20-generador-prueba-modelo-real.md)):
+
+- **Tope de tokens.** Los modelos que razonan gastan parte de la salida en el razonamiento. Con el tope de
+  512 la pregunta llegaba vacía; el generador tiene su propio tope, `llm.generator.max-output-tokens`
+  (`LLM_GENERATOR_MAX_OUTPUT_TOKENS`, 2048), y con él no hubo respuestas vacías
+  ([registro del tope](../registro/2026-10-20-generador-tope-tokens.md)).
+- **Una falla aislada del proveedor tumbaba el pedido entero:** se reintentaba todo y se perdían las
+  preguntas ya generadas. Corregido el 2026-10-21: esa pregunta queda marcada como `generation_failed` y el
+  resto sigue ([registro](../registro/2026-10-21-generador-pregunta-fallida.md)).
+- **Calidad.** Las preguntas salen del material. Verdadero/falso, palabra única y desarrollo resultaron
+  correctas; en opción múltiple aparecieron preguntas con más de una opción correcta, distractores flojos y
+  enunciados que nombran «el fragmento», que el alumno no ve. La revisión docente es necesaria.
+
+Mejora pendiente, sin implementar: instrucciones de opción múltiple (distractores falsos y plausibles, sin
+nombrar el fragmento).
 
 ## Qué resuelve
 
@@ -108,7 +127,7 @@ Header obligatorio `Idempotency-Key` (UUID). Cuerpo:
 |---|---|---|
 | `kind` | sí | `THEORY` o `PRACTICAL`. El generador real de cada uno llega con su historia; el simulado procesa ambos |
 | `total_questions` | sí | de 1 al tope (`llm.generator.max-questions`, hoy 30) |
-| `type_percent` | sí | porcentaje entero por `MULTIPLE_CHOICE`, `TRUE_FALSE`, `SINGLE_WORD`, `ESSAY`; suma 100. La clave se acepta en mayúscula o en snake_case (`multiple_choice`): el front compartido convierte todas las claves a snake_case. La misma clave en las dos formas se rechaza |
+| `type_percent` | sí | porcentaje entero por `MULTIPLE_CHOICE`, `TRUE_FALSE`, `SHORT_ANSWER`, `OPEN_ANSWER`, `MATCHING`, `ORDERING`, `MISSING_WORD`, `NUMERIC`, `CLOZE`; suma 100. La clave se acepta en mayúscula o en snake_case (`multiple_choice`): el front compartido convierte todas las claves a snake_case. La misma clave en las dos formas se rechaza |
 | `difficulty_percent` | sí | porcentaje entero por `EASY`, `MEDIUM`, `HARD`; suma 100. Un nivel único es 100 % en ese nivel |
 | `documents` | sí | de 1 al tope (`max-documents`, hoy 5); cada uno `{document_id, page_from?, page_to?}`, sin repetir |
 | `focus_topic` | no | hasta `max-focus-topic-chars` (hoy 200); solo orienta la preferencia |
@@ -122,7 +141,7 @@ pregunta sale del material.
 {
   "kind": "THEORY",
   "total_questions": 10,
-  "type_percent": {"MULTIPLE_CHOICE": 60, "TRUE_FALSE": 20, "SINGLE_WORD": 0, "ESSAY": 20},
+  "type_percent": {"MULTIPLE_CHOICE": 60, "TRUE_FALSE": 20, "SHORT_ANSWER": 0, "OPEN_ANSWER": 20},
   "difficulty_percent": {"EASY": 0, "MEDIUM": 100, "HARD": 0},
   "documents": [{"document_id": "…", "page_from": 1, "page_to": 12}, {"document_id": "…"}],
   "focus_topic": "normalización",

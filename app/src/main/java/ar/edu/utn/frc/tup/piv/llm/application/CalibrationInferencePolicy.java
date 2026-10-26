@@ -1,9 +1,10 @@
 package ar.edu.utn.frc.tup.piv.llm.application;
 
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
-import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationModelCapabilities;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /** Policy is capability-driven; it never branches on a provider name. */
@@ -11,12 +12,14 @@ import org.springframework.stereotype.Component;
 public class CalibrationInferencePolicy {
   /** Tope de salida aplicado por esta política. */
   private final int maxOutputTokens;
-  /** Tope de tokens de salida aplicado a toda inferencia de calibración. */
-  private static final int MAX_OUTPUT_TOKENS = 1024;
 
-  /** Crea la política con el límite predeterminado de salida. */
-  public CalibrationInferencePolicy() {
-    this.maxOutputTokens = MAX_OUTPUT_TOKENS;
+  /** Crea la política con el tope de salida del evaluador: la calibración y el
+   * uso real tienen que cortar el JSON en el mismo punto, o un modelo de
+   * razonamiento puede reprobar la calibración y responder bien en producción.
+   * @param maxOutputTokensParam tope de tokens de salida del evaluador */
+  public CalibrationInferencePolicy(
+      @Value("${llm.evaluation.max-output-tokens:2048}") int maxOutputTokensParam) {
+    this.maxOutputTokens = maxOutputTokensParam;
   }
 
   /** Arma settings de inferencia activando cada parámetro solo si el
@@ -24,14 +27,14 @@ public class CalibrationInferencePolicy {
    * @param capabilities capacidades declaradas del proveedor/modelo
    * @param seed semilla determinística, usada solo si el proveedor la soporta
    * @return settings efectivos junto con las capacidades que los originaron */
-  public EffectiveSettings resolve(ProviderCapabilities capabilities, long seed) {
+  public EffectiveSettings resolve(CalibrationModelCapabilities capabilities, long seed) {
     var settings =
         new InferenceSettings(
             "v2",
-            capabilities.temperature() ? 0d : null,
-            capabilities.topP() ? 1d : null,
+            capabilities.inference().temperature() ? 0d : null,
+            capabilities.inference().topP() ? 1d : null,
             null,
-            capabilities.seed() ? seed : null,
+            capabilities.inference().seed() ? seed : null,
             false,
             maxOutputTokens);
     return new EffectiveSettings(settings, capabilities);
@@ -41,7 +44,8 @@ public class CalibrationInferencePolicy {
    * con las capacidades del proveedor que los determinaron.
    * @param settings settings de inferencia resueltos
    * @param capabilities capacidades del proveedor usadas para resolverlos */
-  public record EffectiveSettings(InferenceSettings settings, ProviderCapabilities capabilities) {
+  public record EffectiveSettings(
+      InferenceSettings settings, CalibrationModelCapabilities capabilities) {
     /** Vista plana e inmutable de los settings y capacidades, con claves
      * estables para logging/auditoría, independientes de los nombres de
      * campo del record.

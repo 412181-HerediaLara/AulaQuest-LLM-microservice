@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationConflictException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationStateMachine;
 import java.util.UUID;
@@ -12,10 +13,21 @@ public class CalibrationWorkflowService {
   /** Persistencia del estado de las corridas y de la cola de evaluaciones
    * pendientes. */
   private final CalibrationWorkflowStore store;
+  /** Activa el evaluador del curso con su calibración; falta en tests. */
+  private final CourseEvaluatorCalibrationService courseEvaluators;
 
   /** @param storeParam persistencia del estado de corridas y cola */
   public CalibrationWorkflowService(CalibrationWorkflowStore storeParam) {
+    this(storeParam, null);
+  }
+
+  /** @param storeParam persistencia del estado de corridas y cola
+   * @param courseEvaluatorsParam evaluador de cada curso (diseño §9.3) */
+  @org.springframework.beans.factory.annotation.Autowired
+  public CalibrationWorkflowService(
+      CalibrationWorkflowStore storeParam, CourseEvaluatorCalibrationService courseEvaluatorsParam) {
     this.store = storeParam;
+    this.courseEvaluators = courseEvaluatorsParam;
   }
 
   /** Transiciona una corrida de QUEUED a RUNNING.
@@ -43,7 +55,8 @@ public class CalibrationWorkflowService {
             : CalibrationStateMachine.CalibrationState.FAILED);
   }
 
-  /** Activa una corrida ya aprobada (PASSED) para el curso.
+  /** Activa una corrida ya aprobada (PASSED) para el curso y, si calibró el
+   * evaluador propio del curso, lo deja activo.
    * @param courseId id del curso/cohorte
    * @param runId id de la corrida a activar
    * @param actor docente/admin que activa la calibración
@@ -51,9 +64,13 @@ public class CalibrationWorkflowService {
   @Transactional
   public void activate(UUID courseId, UUID runId, CallerIdentity actor) {
     if (!store.isPassed(courseId, runId)) {
-      throw new IllegalStateException("Only a passed calibration can be activated");
+      throw new CalibrationConflictException(
+          "CALIBRATION_RUN_NOT_PASSED", "Only a passed calibration can be activated");
     }
     store.activate(courseId, runId, actor);
+    if (courseEvaluators != null) {
+      courseEvaluators.activateCourseEvaluator(courseId, runId);
+    }
   }
 
   /** Encola una evaluación pendiente si el desafío todavía no tiene calibración

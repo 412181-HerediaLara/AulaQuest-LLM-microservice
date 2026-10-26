@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import ar.edu.utn.frc.tup.piv.llm.application.model.FunctionModelConfiguration;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -23,6 +24,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayPolicy;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.MessageRepository;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
@@ -86,7 +88,7 @@ class ModelInvocationTutorPolicyTest {
   void evaluatorKeepsLegacyRetriesEvenForNormalizedInvalidRequest() {
     var models = models(ProviderFailureCategory.INVALID_REQUEST);
     assertThatThrownBy(() -> models.invoke(ModelFunction.EVALUATOR, "s", "p", Duration.ofSeconds(1)))
-        .isInstanceOf(IllegalStateException.class).hasMessage("Fallo al invocar el modelo de evaluator");
+        .isInstanceOf(ModelUnavailableException.class).hasMessage("Fallo al invocar el modelo de evaluator");
     verify(port, times(3)).invoke(any(ResolvedModelInvocation.class));
     verify(deployments).byId(deploymentId);
   }
@@ -102,7 +104,7 @@ class ModelInvocationTutorPolicyTest {
     MDC.put("traceparent", "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01");
     try {
       assertThatThrownBy(() -> models.invoke(ModelFunction.TUTOR, PRIVATE, PRIVATE, Duration.ofSeconds(1)))
-          .hasMessage("Fallo al invocar el modelo de tutor");
+          .isInstanceOf(ModelUnavailableException.class).hasMessage("Fallo al invocar el modelo de tutor");
       assertThat(appender.list).hasSize(1);
       var event = appender.list.getFirst();
       assertThat(event.getFormattedMessage()).contains(deploymentId.toString(), "CAPACITY_LIMITED", "NEXT_CANDIDATE",
@@ -121,28 +123,28 @@ class ModelInvocationTutorPolicyTest {
 
   @Test
   void unconfiguredAndDisabledTutorStopWithoutLookingUpProviders() {
-    var models = new ModelInvocationService(configs, deployments, port);
-    when(configs.find(ModelFunction.TUTOR)).thenReturn(Optional.empty());
+    var models = ModelInvocationServiceTestFactory.create(configs, deployments, port);
+    when(configs.findConfiguration(ModelFunction.TUTOR)).thenReturn(Optional.empty());
     assertThatThrownBy(() -> models.invoke(ModelFunction.TUTOR, "s", "p", Duration.ofSeconds(1)))
-        .hasMessage("La función tutor no tiene modelo asignado");
-    when(configs.find(ModelFunction.TUTOR))
-        .thenReturn(Optional.of(new FunctionModelConfigRepository.Config(deploymentId, false)));
+        .isInstanceOf(ModelUnavailableException.class).hasMessage("La función tutor no tiene modelo asignado");
+    when(configs.findConfiguration(ModelFunction.TUTOR))
+        .thenReturn(Optional.of(new FunctionModelConfiguration(deploymentId, false)));
     assertThatThrownBy(() -> models.invoke(ModelFunction.TUTOR, "s", "p", Duration.ofSeconds(1)))
-        .hasMessage("La función tutor está deshabilitada");
+        .isInstanceOf(ModelUnavailableException.class).hasMessage("La función tutor está deshabilitada");
     verify(port, never()).invoke(any(ResolvedModelInvocation.class));
     verify(deployments, never()).byId(any());
   }
 
   private ModelInvocationService models(ProviderFailureCategory category) {
-    var config = new FunctionModelConfigRepository.Config(deploymentId, true);
-    when(configs.find(ModelFunction.TUTOR)).thenReturn(Optional.of(config));
-    when(configs.find(ModelFunction.EVALUATOR)).thenReturn(Optional.of(config));
+    var config = new FunctionModelConfiguration(deploymentId, true);
+    when(configs.findConfiguration(ModelFunction.TUTOR)).thenReturn(Optional.of(config));
+    when(configs.findConfiguration(ModelFunction.EVALUATOR)).thenReturn(Optional.of(config));
     when(deployments.byId(deploymentId)).thenReturn(Optional.of(
         new ModelDeploymentSummary(deploymentId, "fake", "model", "1", "ENABLED")));
     when(port.invoke(any(ResolvedModelInvocation.class))).thenThrow(new ProviderException("PROVIDER_INVOCATION_FAILED", "safe",
         new RuntimeException(PRIVATE), ProviderFailure.of(category)));
     var fast = new GatewayPolicy(3, Duration.ZERO, 2, 50f, Duration.ofMinutes(1));
-    return new ModelInvocationService(configs, deployments, port,
+    return ModelInvocationServiceTestFactory.create(configs, deployments, port,
         new GatewayExecutor(fast, new GatewayBudget(), new GatewayUsageLog()));
   }
 }

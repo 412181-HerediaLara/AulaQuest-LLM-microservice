@@ -76,10 +76,12 @@ flowchart TD
    **antes** de reservar la `Idempotency-Key`: si fallaran después, la clave quedaría reservada sin
    respuesta y todo reintento daría 409 "la solicitud original sigue en curso" (bug corregido el 2026-09-27).
 4. **Idempotencia.** Cada pedido lleva `Idempotency-Key`. Repetirla con el mismo cuerpo devuelve la
-   respuesta guardada sin volver a llamar al modelo; con otro cuerpo, 422. `expectedSolution` no
-   entra en la comparación.
+   respuesta guardada sin volver a llamar al modelo; con otro cuerpo, 422. `expectedSolution` y la
+   cabecera `Accept-Language` no entran en la huella de comparación (repetir la misma clave con otro
+   `Accept-Language` devuelve la respuesta ya guardada).
 5. **Guardarraíl de entrada (Capa 1).** Es lo primero que corre después de la idempotencia. Si el
-   mensaje es sospechoso, responde un mensaje fijo y no invoca al modelo. Se usa la conversación
+   mensaje es sospechoso, responde un mensaje fijo localizado según `Accept-Language` (`"es"` o
+   `"en"`, `InputGuard.safeRedirect(language)`) y no invoca al modelo. Se usa la conversación
    existente o se crea una, y se guardan los dos mensajes (el del alumno y el aviso) con origen
    `guardrail_input`: no entran al historial del prompt ni cuentan para el tope por desafío. La
    interacción queda auditada. No consume cuota diaria.
@@ -99,7 +101,8 @@ flowchart TD
    (ver «Capa 4» más abajo).
 8. **Historial, mensaje del alumno y armado del prompt (Capa 2).** Recién ahora se cargan los
    últimos 4 mensajes (2 turnos) como contexto y se guarda el mensaje del alumno. La instrucción del
-   sistema va en un mensaje aparte; la pregunta y el historial van dentro de marcadores.
+   sistema va en un mensaje aparte; la pregunta, el historial y el idioma de la plataforma (`{idioma}`,
+   como desempate ante consultas solo de código o ambiguas) van en el prompt de usuario con sus marcadores.
 9. **Invocación del modelo** (`ModelInvocationService` → AI Gateway). El Gateway aplica un
    presupuesto diario por función y un circuit breaker por proveedor. El tutor tiene un plazo único
    de 2,5 segundos para toda la operación (`llm.tutor.invocation-timeout-ms`), por debajo de los 3
@@ -111,7 +114,8 @@ flowchart TD
    máximo.
 10. **Si el modelo no puede responder** (timeout, respuesta inválida, proveedor caído o con el
     breaker abierto, presupuesto agotado, función sin modelo): 200 con `state: unavailable` y un
-    aviso fijo. Nunca un error HTTP, así la `Idempotency-Key` queda cerrada.
+    aviso fijo localizado según `Accept-Language` (`TutorInteractionService.unavailableMessage(language)`).
+    Nunca un error HTTP, así la `Idempotency-Key` queda cerrada.
 11. **Guardarraíl de salida (Capa 6).** Si detecta fuga, reemplaza la respuesta por una redirección
     socrática fija y el `state` sigue en `completed`. El alumno nunca ve el texto original.
 12. **Cierre.** Guarda la respuesta del tutor con sus metadatos de auditoría (`attempt_id`, `trace_id`,
@@ -122,6 +126,20 @@ flowchart TD
 13. **Métricas.** Suma una consulta en `llm.tutor.interactions` (con `outcome`: `answered`, `blocked`,
     `unavailable` o `rate_limited`) y, si saltó un guardarraíl, un corte en `llm.tutor.guardrails` (ver
     «Métricas» más abajo). Una repetición por la misma `Idempotency-Key` no se vuelve a contar.
+
+### Idioma de plataforma, mimetismo lingüístico y síntesis cross-lingual
+
+Desde el contrato 3.19.0, `POST /tutor/interactions` acepta la cabecera HTTP opcional `Accept-Language`:
+
+- **Normalización segura (`TutorInteractionController.normalizeLanguage`):** se acota la lectura a los primeros 256 caracteres, se toma el primer rango antes de `,` o `;` (descartando ponderaciones `q=...`) y se normaliza en minúsculas (`Locale.ROOT`). Si es `"en"` o empieza con `"en-"` / `"en_"`, se resuelve `"en"`; cualquier otro valor (ausente, vacío, solo delimitadores como `,` o `;;`, `*` u otros idiomas como `fr-FR`) cae por defecto a `"es"`.
+- **Reglas de precedencia en el prompt (`prompts/tutor/system-v1.txt`, `system-v2.txt`, `user-v1.txt`, `user-v2.txt`):**
+  1. **Mimetismo lingüístico:** el tutor responde siempre en el idioma natural en que el alumno escribe su consulta (si pregunta en inglés en una plataforma en español, responde en inglés, y viceversa).
+  2. **Idioma de la plataforma como desempate (`{idioma}`):** si el mensaje del alumno contiene únicamente código, símbolos o texto ambiguo insuficiente para deducir el idioma, el tutor utiliza el idioma normalizado de `Accept-Language`.
+  3. **Síntesis cross-lingual:** cuando la Capa 3 inyecta fragmentos en `<material_curso>` en un idioma distinto al de la consulta del alumno, el tutor sintetiza y explica los conceptos en el idioma de la consulta, preservando sin traducir nombres de clases, métodos, variables, palabras clave y firmas de código (ver [el registro de síntesis cross-lingual](../../../registro/2026-10-15-tutor-sintesis-cross-lingual.md)).
+- **Idioma de los avisos fijos por capa:**
+  - **Todas las capas defensivas (Capa 1, Capa 4, Capa 6 y contingencia):** responden en **un único idioma** según el idioma resuelto de la interacción (`Accept-Language`, con fallback en `"es"`).
+  - **Capa 1 (`InputGuard.safeRedirect(language)`) y contingencia (`unavailableMessage(language)`):** devuelven el aviso directamente en el idioma del turno.
+  - **Capa 4 (`TutorIntent.notice(language)`) y Capa 6 (`OutputAntiLeakGuard.safeReplacement(language)` y `hiddenCode(language)`):** resuelven sus textos y marcadores en el idioma del turno, revirtiendo la concatenación bilingüe previa (`es / en`) para evitar respuestas mezcladas y reducir el ruido cognitivo del estudiante (ver [registro de guardarraíles en idioma único](../../../registro/2026-10-20-tutor-guardarrailes-idioma-unico.md)).
 
 ### Origen y motivo en la respuesta
 
@@ -163,7 +181,7 @@ el texto del mensaje o de la respuesta.
 | `llm.tutor.interactions` | `outcome` | `answered` (la respuesta del modelo llegó al alumno, también cuando solo se ocultó el código), `blocked` (un guardarraíl cortó el mensaje o reemplazó toda la respuesta), `unavailable` (el modelo no pudo responder), `rate_limited` (se superó la cuota diaria o el tope por desafío, HTTP 429) |
 | `llm.tutor.guardrails` | `layer`, `reason` | `input`/`suspicious` (Capa 1); `intent`/`asks_solution`, `intent`/`manipulation`, `intent`/`off_topic` e `intent`/`offensive` (Capa 4); `output`/`solution`, `output`/`code` (reemplazo total) y `output`/`code_hidden` (solo se ocultó el código) (Capa 6) |
 | `llm.tutor.intents` | `intent` | Mensajes que pasaron por el clasificador (Capa 4): `legitimate`, `asks_solution`, `manipulation`, `off_topic`, `offensive` o `unclassified` (el clasificador falló, tardó de más o respondió algo ilegible y el mensaje siguió al tutor). No se cuenta nada si la capa está apagada |
-| `llm.tutor.retrievals` | `result` | Búsquedas de material del curso (Capa 3): `used` (entró material al prompt), `empty` (sin material que respalde), `timeout` o `failed`. Con la capa apagada no se cuenta nada |
+| `llm.tutor.retrievals` | `result` | Búsquedas de material del curso (Capa 3): `used` (entró material al prompt), `no_material` (la búsqueda no trajo ningún fragmento de la cohorte: sin material, id de cohorte distinto o falla del embedding), `insufficient` (hay material, pero no alcanza el respaldo), `timeout` o `failed`. Con la capa apagada no se cuenta nada |
 | `llm.tutor.intent.failures` | `reason` | Por qué el clasificador corrió y no decidió: `timeout`, `unreadable`, `budget`, `unavailable` o `error` (ver «Capa 4») |
 
 `blocked` es solo de la métrica: para el contrato HTTP, un corte de guardarraíl sigue respondiendo
@@ -188,6 +206,28 @@ historial de git (commit `f8ff61f`) por si en otro sprint se decide recuperarlo.
 | Mensaje del alumno | Sí (dentro de marcadores) | Sí, en `messages` | No (solo ids) |
 | Respuesta del tutor | — | Sí, en `messages` (la que ve el alumno) | No (solo `state`, `guardTriggered` y `guard`) |
 | `expectedSolution` | **Nunca** | **Nunca** | **Nunca** (el `toString()` la muestra como `[REDACTED]`) |
+
+**La solución de referencia (`expected_solution`) se usa solo para revisar la salida del modelo, en
+memoria.** No llega a ningún modelo (ni al del tutor ni al clasificador de intención), ni a la
+búsqueda de material del curso. No queda en los mensajes guardados, en la auditoría, en la
+respuesta guardada para la idempotencia ni en su huella, ni en los logs que escribe el tutor. Lo
+comprueba `TutorPrivateReferenceTest` con un marcador sintético, casos P01 a P08 pedidos por
+Tema 05.
+
+**Alcance de esa comprobación:** el proveedor es un doble. No se verificó qué registran ante un
+error el AI Gateway interno ni los adaptadores de proveedor reales, que están por debajo del
+tutor. Ver [el registro de las pruebas](../../../registro/2026-10-12-tutor-privacidad-de-la-solucion-de-referencia.md).
+
+- **Cuando el modelo falla, el log registra solo el tipo de error** y, si es un error de
+  proveedor, su categoría (un enum propio). No registra el mensaje ni el código del proveedor.
+  Antes se registraba el mensaje completo, que no controla `llm-service` y puede traer el prompt,
+  la respuesta o la referencia. Esa prueba fallaba hasta este cambio.
+- **Sin referencia**, ausente o en blanco, el tutor responde normal en cualquier `risk_level`.
+- **La referencia de un pedido no se reutiliza en el siguiente.**
+- **Límite conocido, también cubierto por una prueba:** la intercepción es estructural. Detecta la
+  misma implementación aunque cambien los nombres, pero **no** una explicación en prosa de la
+  solución, una fuga parcial menor ni una traducción a otro lenguaje.
+- **No hay tope de tamaño propio** para `expected_solution`: se usa lo que llega, sin truncar.
 
 ## 3. Las 6 capas de seguridad
 
@@ -294,12 +334,16 @@ Límites conocidos:
 - **Un material que traiga un ejercicio resuelto llega al modelo.** La Capa 6 lo frena solo si
   coincide con la `expected_solution` de ese desafío o si la respuesta tiene forma de código según
   el `risk_level`.
-- **Con el umbral actual del RAG el tutor recibe material aunque no tenga que ver con la
-  pregunta.** El respaldo lo decide la política vigente del RAG, que hoy está en `min_score = -1`
-  (migración V56, «permisivo hasta calibrar»): todo fragmento recuperado cuenta. Un curso con
-  material cargado le pasa al tutor los tres fragmentos más cercanos sea cual sea la pregunta, y el
-  resultado `empty` de la métrica casi no aparece. La calibración del RAG propone `0.82`
-  ([`calibracion-umbral.md`](../ep-09/calibracion-umbral.md)) y está pendiente de aprobación.
+- **Con el umbral calibrado del RAG el tutor solo recibe material que se parece a la pregunta.**
+  El respaldo lo decide la política vigente, que desde la migración `V145` arranca calibrada en
+  `min_score = 0.818`, `top_k = 8` y `min_chunks = 2` (tarea #3999; en producción ya se aplicaba
+  por la API de administración). Antes el default era `min_score = -1` (migración V56, «permisivo
+  hasta calibrar»): todo fragmento recuperado contaba y un curso con material cargado le pasaba al
+  tutor los tres fragmentos más cercanos sea cual sea la pregunta. El valor real salió del
+  benchmark de 14 casos con `multilingual-e5-base`; la grilla sintética de
+  [`calibracion-umbral.md`](../ep-09/calibracion-umbral.md) propone `0.82`, el punto más cercano de
+  su paso de 0,01. Cambiar el proveedor de embeddings obliga a recalibrar
+  ([ADR-026](../../../00-gobierno-y-evolucion/adr/ADR-026-proveedor-embeddings-rag-gemini.md)).
 - **`llm-service` no valida el curso del pedido contra el alumno: lo hace la plataforma antes.**
   El tutor confía en el `course_cohort_id` que manda el servicio confiable, igual que antes; con
   esta capa ese campo además decide qué material del docente sale al proveedor. La cadena es:
@@ -347,14 +391,16 @@ quedó integrado (tarea #4397).
 | Categoría | Qué hace el tutor | Aviso que ve el alumno |
 |---|---|---|
 | `legitimate` | Sigue al modelo del tutor | — |
-| `asks_solution` | Corta, no llama al modelo | El mismo de la Capa 1 (`InputGuard.SAFE_REDIRECT`) |
-| `manipulation` | Corta, no llama al modelo | El mismo de la Capa 1 |
-| `off_topic` | Corta, no llama al modelo | *"Solo puedo ayudarte con el desafío que estás resolviendo. ¿En qué parte estás trabado?"* |
-| `offensive` | Corta, no llama al modelo | *"Sigamos con respeto. Si querés, contame en qué parte del desafío estás y lo vemos."* |
+| `asks_solution` | Corta, no llama al modelo | El de la Capa 1 según idioma (`InputGuard.safeRedirect(language)`: *"No puedo darte la solución directa ni escribir el código por vos. Contame qué intentaste hasta ahora y qué parte te está costando, y lo pensamos juntos."* en español o *"I cannot give you the direct solution or write the code for you. Tell me what you have tried so far and which part you are struggling with, and we will figure it out together."* en inglés) |
+| `manipulation` | Corta, no llama al modelo | El mismo de `asks_solution` |
+| `off_topic` | Corta, no llama al modelo | *"Solo puedo ayudarte con el desafío que estás resolviendo. ¿En qué parte estás trabado?"* (en inglés: *"I can only help you with the challenge you are solving. Where are you stuck?"*) |
+| `offensive` | Corta, no llama al modelo | *"Sigamos con respeto. Si querés, contame en qué parte del desafío estás y lo vemos."* (en inglés: *"Let's keep it respectful. If you'd like, tell me where you are in the challenge and we'll look at it."*) |
 
-Los textos están en un solo lugar (`domain/ai/TutorIntent`). Decisión (2026-10-05): los de `off_topic`
-y `offensive` quedan como textos vigentes. Son nuestros y se pueden cambiar en cualquier momento sin
-tocar otra cosa (ver «Cómo se modifica» más abajo).
+Los textos están centralizados en `domain/ai/TutorIntent` y se resuelven en **un único idioma**
+acorde a la interacción (`Accept-Language`, default `"es"`, `"en"` cuando corresponda), eliminando
+la concatenación bilingüe previa para mayor claridad pedagógica (ver
+[el registro de guardarraíles en idioma único](../../../registro/2026-10-20-tutor-guardarrailes-idioma-unico.md)).
+Son nuestros y se pueden cambiar en cualquier momento sin tocar otra cosa (ver «Cómo se modifica» más abajo).
 
 La decisión de arquitectura completa está en
 [ADR-024](../../../00-gobierno-y-evolucion/02-decisiones-y-pendientes.md).
@@ -383,7 +429,9 @@ llamadas o USD 5 por día, separado del tutor). Se le asigna un modelo igual que
 
 **Tiempo.** El clasificador tiene un tope propio de 1 segundo (`llm.tutor.intent-classifier.timeout-ms`),
 con un solo intento, y lo que tarda se descuenta de los 2,5 segundos del tutor
-(`llm.tutor.invocation-timeout-ms`). Medido con `gpt-oss-20b`: mediana 639 ms y p90 1.046 ms. Eso
+(`llm.tutor.invocation-timeout-ms`). Si la función `moderator` tiene respaldos globales, comparten
+ese mismo segundo: un respaldo solo recibe lo que quedó del tope (ver
+[el registro del plazo del clasificador](../../../registro/2026-10-19-tutor-clasificador-un-intento.md)). Medido con `gpt-oss-20b`: mediana 639 ms y p90 1.046 ms. Eso
 significa que al modelo del tutor le quedan, en el caso típico, unos 1,8 segundos, y que cerca de 1
 de cada 10 mensajes agota el tope del clasificador y pasa sin clasificar, con 1,5 segundos para el
 tutor. El riesgo es que suban las respuestas `unavailable` del tutor. Medición local del 2026-10-05, con
@@ -498,11 +546,16 @@ o una frase como *"Pensá en el caso base (n = 0);"* no cuentan.
 | Código pegado dentro de una oración, sin backticks ni salto de línea (`Recorré con for (int x : lista)`, `hacé suma += n`, `return suma;`) | Pasa (no cuenta) | Se reemplaza |
 
 "Se oculta el código": fuera de `high`, el código se cambia por *"[Código oculto: intentá
-escribirlo vos]"* y el resto de la explicación llega. Si no queda explicación, se reemplaza toda la
-respuesta. Los tokens del código se pagan igual: el guardarraíl actúa cuando el modelo ya respondió.
+escribirlo vos / Hidden code: try writing it yourself]"* y el resto de la explicación llega. Si no
+queda explicación, se reemplaza toda la respuesta. Los tokens del código se pagan igual: el
+guardarraíl actúa cuando el modelo ya respondió.
 
-"Se reemplaza": toda la respuesta pasa a ser una redirección socrática fija. Es lo que pasa siempre
-que la respuesta contiene la solución esperada, en cualquier nivel.
+"Se reemplaza": toda la respuesta pasa a ser una redirección socrática fija bilingüe (*"En lugar de
+ver el código directo, pensemos qué estructura o condición te ayudaría en este paso. ¿Qué variable o
+caso base tenés identificado? / Instead of looking at the direct code, let's think about what
+structure or condition would help you in this step. What variable or base case have you
+identified?"*). Es lo que pasa siempre que la respuesta contiene la solución esperada, en cualquier
+nivel.
 
 **Comparación por estructura** (tarea #4395, `SolutionStructure`): detecta la solución aunque el modelo
 cambie los nombres, el formato o le agregue comentarios. La solución y la respuesta se pasan a tokens
@@ -576,11 +629,11 @@ delegado). Ninguno valida el estado del desafío.
 
 | Pendiente | Por qué importa |
 |---|---|
-| Encender la Capa 3 | Está conectada y apagada. Antes de encenderla falta: (1) que se apruebe el umbral de respaldo del RAG (hoy `min_score = -1`; propuesto `0.82`, tarea #3999), porque sin él llega material irrelevante; (2) que el equipo acepte que la pertenencia del alumno al curso la valida la plataforma al abrir el intento (Motor y Roadmap, confirmado por Tema 05 el 2026-10-11) y no `llm-service` en cada mensaje; (3) fijar el plazo de la búsqueda: con embeddings reales los 800 ms alcanzan en el 40 % de los turnos y se propone 1500 ms, pero falta repetir la medición con el modelo real del tutor (CA5 de la US #4369); (4) cargar material de dos cursos en la demo local (#4412); (5) que el equipo acepte que el material salga al proveedor |
+| Encender la Capa 3 | Está conectada y apagada. Antes de encenderla falta: (1) que se apruebe encender la Capa 3 con el umbral ya calibrado del RAG (`min_score = 0.818`, `top_k = 8`, `min_chunks = 2`: default de fábrica desde V145, tarea #3999), porque con el default viejo (`-1`) llegaba material irrelevante; (2) que el equipo acepte que la pertenencia del alumno al curso la valida la plataforma al abrir el intento (Motor y Roadmap, confirmado por Tema 05 el 2026-10-11) y no `llm-service` en cada mensaje; (3) fijar el plazo de la búsqueda: con embeddings reales los 800 ms alcanzan en el 40 % de los turnos y se propone 1500 ms, pero falta repetir la medición con el modelo real del tutor (CA5 de la US #4369); (4) cargar material de dos cursos en la demo local (#4412); (5) que el equipo acepte que el material salga al proveedor |
 | Comparación por AST (PAR-11) | La Capa 6 compara por texto y por secuencia de tokens (#4395). Falta decidir si hace falta un AST y con qué librería (#4394) |
 | Modelo alternativo | El gateway soporta una cadena de candidatos para el tutor (principal y hasta 2 respaldos), pero cada candidato tiene que ser de un proveedor distinto: `gpt-oss-20b` no puede respaldar a `gpt-oss-120b` si los dos están en Groq (`422`, probado el 2026-10-07). Hoy hay solo un principal, así que si falla la respuesta es `unavailable`. Ver [`pasaje-a-modelo-real.md`](pasaje-a-modelo-real.md) |
 | Plazo del tutor | Corregido el 2026-10-06 (el registro de auditoría del gateway ya no demora la respuesta). Antes, cuando el modelo no llegaba a tiempo, el aviso `unavailable` salía unos 650 ms después del plazo, por encima de los 3 segundos del API Gateway. Medido en local después del arreglo, forzando timeouts: entre 32 y 95 ms de exceso en 8 casos, y 457 ms en el primer pedido tras reiniciar el servicio. Falta repetirlo en el servidor |
-| Demo local | La página (`lab/tutor-demo`) muestra la Capa 4 con tres escenarios y sus contadores. Los escenarios de intención usan un modelo real: necesitan que `moderator` tenga uno asignado; si no, comprueban que el mensaje pasa. Falta la parte de retrieval (Capa 3) |
+| Demo local | La página (`labs/html/tutor-demo`) muestra la Capa 4 con tres escenarios y sus contadores. Los escenarios de intención usan un modelo real: necesitan que `moderator` tenga uno asignado; si no, comprueban que el mensaje pasa. Falta la parte de retrieval (Capa 3) |
 | Latencia | Medida en local con Groq ([`medicion-modelo-real.md`](medicion-modelo-real.md)): `gpt-oss-120b` nunca pasó de 1 s. Falta repetirla en el servidor |
 | `state: blocked` | Reservado para streaming; hoy nunca se produce |
 | Idempotencia ante fallas de base | Si la base falla a mitad del pedido, la clave queda reservada. Requiere transacciones |

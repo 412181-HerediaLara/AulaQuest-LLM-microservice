@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application;
 
+import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationServiceTestFactory;
+import ar.edu.utn.frc.tup.piv.llm.application.model.FunctionModelConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -89,7 +91,12 @@ class AiCallAttributionPropagationTest {
 
   private static FunctionModelConfigRepository configsFor(ModelFunction function) {
     var configs = mock(FunctionModelConfigRepository.class);
+    when(configs.findConfiguration(function))
+        .thenReturn(Optional.of(new FunctionModelConfiguration(DEPLOYMENT_ID, true)));
     when(configs.find(function))
+        .thenReturn(Optional.of(new FunctionModelConfigRepository.Config(DEPLOYMENT_ID, true)));
+    // Con curso en el scope se consulta la del curso, que cae a la global.
+    when(configs.find(org.mockito.ArgumentMatchers.eq(function), org.mockito.ArgumentMatchers.any()))
         .thenReturn(Optional.of(new FunctionModelConfigRepository.Config(DEPLOYMENT_ID, true)));
     return configs;
   }
@@ -101,7 +108,7 @@ class AiCallAttributionPropagationTest {
   }
 
   private ModelInvocationService service(ModelFunction function) {
-    return new ModelInvocationService(
+    return ModelInvocationServiceTestFactory.create(
         configsFor(function),
         deployments(),
         List.of(provider()),

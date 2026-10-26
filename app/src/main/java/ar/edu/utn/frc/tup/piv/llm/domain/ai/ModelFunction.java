@@ -15,7 +15,74 @@ public enum ModelFunction {
   MODERATOR,
   /** Generación de material (p.ej. propuestas de golden set). */
   GENERATOR,
+  /** Practical challenge authoring copilot: proposes a reviewable file
+   * ChangeSet. It is a different function from {@link #GENERATOR} even though
+   * both produce material. */
+  AUTHORING,
   /** Vectorización de texto para RAG (EP-09), resuelta por {@link
    * EmbeddingPort} en vez de un puerto de texto. */
-  EMBEDDING
+  EMBEDDING,
+  /** Moderación social del chat (EP-08), en vivo, con presupuesto propio,
+   * aparte del clasificador de intención del tutor ({@link #MODERATOR}). Su
+   * asignación global (principal que decide y un respaldo) arma el Round Robin
+   * de moderación; sin asignación rige {@code llm.moderation.classifiers}. */
+  SOCIAL_MODERATION,
+  /** Re-moderación en cola de los mensajes que quedaron PENDING: presupuesto
+   * propio, para que agotar el del chat no impida rescatarlos. */
+  SOCIAL_MODERATION_QUEUE,
+  /** Moderación social en lote (calibración, vista previa y grabación del
+   * corpus): presupuesto aparte para que un lote no agote el del chat. */
+  SOCIAL_MODERATION_BATCH,
+  /** Corrector de preguntas abiertas (LLM-EP12-H02): presupuesto propio (T5 y
+   * #240) y, desde el registro del 2026-10-23 (D6), modelo propio, asignable
+   * global y por curso, aparte del evaluador del tutor. Sin asignación usa el
+   * modelo de {@link #EVALUATOR}; sus embeddings, el de {@link #EMBEDDING}.
+   * Agotar su presupuesto deja al corrector sin IA y no al evaluador ni al RAG,
+   * ni al revés. */
+  OPEN_ANSWER_GRADER,
+  /** Evaluador de desafíos prácticos: modelo propio, asignable global y por
+   * curso, aparte del evaluador del tutor ({@link #EVALUATOR}). Sin
+   * calibración en este servicio: las rúbricas las maneja Desafíos. */
+  PRACTICAL_GRADER,
+  /** Agente del curso (`@agente` en chats y foros). Tiene modelo propio,
+   * asignable global y por curso, pero por defecto hereda la configuración de
+   * {@link #TUTOR}: sin fila propia, el agente usa la función TUTOR. El dominio
+   * de consumo sigue siendo {@code agent}. */
+  AGENT;
+
+  /** La cola y los lotes de la moderación social no tienen modelo propio:
+   * usan el de {@link #SOCIAL_MODERATION}.
+   * @return true si la función admite un modelo asignado */
+  public boolean assignable() {
+    return this != SOCIAL_MODERATION_QUEUE && this != SOCIAL_MODERATION_BATCH;
+  }
+
+  /** La moderación social es de toda la plataforma: un curso no la reemplaza.
+   * @return true si un curso puede asignarle su propio modelo */
+  public boolean courseAssignable() {
+    return assignable() && this != SOCIAL_MODERATION;
+  }
+
+  /** Solo el Tutor y la moderación social admiten cadena de respaldos.
+   * @return true si la función puede tener respaldos */
+  public boolean supportsBackups() {
+    return this == TUTOR || this == SOCIAL_MODERATION;
+  }
+
+  /** @return cantidad máxima de respaldos; 0 si no admite */
+  public int maxBackups() {
+    return switch (this) {
+      case TUTOR -> 2;
+      case SOCIAL_MODERATION -> 1;
+      default -> 0;
+    };
+  }
+
+  /** El evaluador de prácticos y el agente reaccionan solo a sus propias
+   * llamadas: una ráfaga de otra función con el mismo proveedor no les abre el
+   * breaker.
+   * @return true si la función tiene un breaker aparte de las demás */
+  public boolean ownBreaker() {
+    return this == PRACTICAL_GRADER || this == AGENT;
+  }
 }

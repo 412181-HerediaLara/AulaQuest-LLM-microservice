@@ -4,7 +4,6 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationResult;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassifierInput;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ProviderConfig;
-import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationClassifierPort;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -32,13 +31,13 @@ import org.springframework.web.client.RestClient;
  * score 0 o 1, severidad por categoría (H03-03). Otra respuesta es fallo y el
  * Round Robin prueba el siguiente. Id de proveedor y variables LLAMA_GUARD_*
  * intactos. Sin API key no se registra (GroqSafeguardMissingKeyWarning).
- * TODO(MOD-H08): llama directo a Groq, excepción a AGENTS §3.3 hasta M1. */
+ * La fábrica M1 aporta resiliencia y sesión física al transporte. */
 @Component
 @Profile("!demo")
 @ConditionalOnExpression(
     "${llm.moderation.classifiers.llama-guard.enabled:false}"
         + " and '${llm.moderation.classifiers.llama-guard.api-key:}'.trim().length() > 0")
-public class GroqSafeguardAdapter implements ModerationClassifierPort {
+public class GroqSafeguardAdapter implements MeteredClassifier {
 
   /** Id del proveedor (claves de severidad, breaker y grabaciones). */
   public static final String PROVIDER = "llama-guard";
@@ -54,7 +53,8 @@ public class GroqSafeguardAdapter implements ModerationClassifierPort {
   /** Esfuerzo de razonamiento: bajo, para acortar latencia y consumo de cuota. */
   private static final String REASONING_EFFORT = "low";
   /** Parser del JSON de veredicto. */
-  private static final ObjectMapper JSON = new ObjectMapper();
+  private static final ObjectMapper JSON = new ObjectMapper()
+      .enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
   /** Valor de category cuando no hay violación. */
   private static final String NONE = "none";
   /** Otros nombres de una categoría → clave del mapa de severidad. */
@@ -154,9 +154,9 @@ public class GroqSafeguardAdapter implements ModerationClassifierPort {
 
   /** No pensado para extensión.
    * @param request candidato y contexto
-   * @return veredicto del safeguard en formato común */
+   * @return veredicto del safeguard y los tokens que informó Groq (`usage`) */
   @Override
-  public ClassificationResult classify(ClassificationRequest request) {
+  public Metered classifyMetered(ClassificationRequest request) {
     ChatRequest body =
         new ChatRequest(
             model,
@@ -169,7 +169,7 @@ public class GroqSafeguardAdapter implements ModerationClassifierPort {
             REASONING_EFFORT);
     ChatResponse response =
         ClassifierHttp.call(
-            PROVIDER,
+            PROVIDER, model,
             () ->
                 restClient
                     .post()
@@ -177,15 +177,14 @@ public class GroqSafeguardAdapter implements ModerationClassifierPort {
                     .body(body)
                     .retrieve()
                     .body(ChatResponse.class));
-
-    String verdict =
-        response == null
-                || response.choices() == null
-                || response.choices().isEmpty()
-                || response.choices().get(0).message() == null
-            ? null
-            : response.choices().get(0).message().content();
-    return parse(verdict);
+    if (response == null) {
+      ClassifierHttp.usage(null, null);
+    } else {
+      response.observe();
+    }
+    String verdict = response == null ? null : response.verdict();
+    return new Metered(ClassifierHttp.parsed(() -> parse(verdict)),
+        Optional.ofNullable(response).map(ChatResponse::tokens).orElse(null));
   }
 
   /** No pensado para extensión.
@@ -208,8 +207,12 @@ public class GroqSafeguardAdapter implements ModerationClassifierPort {
    * @throws IllegalStateException si no es un JSON de veredicto válido */
   public static ClassificationResult parse(String verdict) {
     JsonNode node = readObject(verdict);
-    boolean flagged = readViolation(node.get("violation"));
+    boolean flagged = SafeguardViolation.read(node.get("violation"));
     if (!flagged) {
+      String unflaggedCategory = node.path("category").asText("");
+      if (!unflaggedCategory.isBlank() && !NONE.equalsIgnoreCase(unflaggedCategory)) {
+        throw new IllegalStateException(PROVIDER + " returned contradictory evidence");
+      }
       return ClassificationResult.allow(PROVIDER);
     }
     String category = normalizeCategory(node.path("category").asText(""));
@@ -225,24 +228,6 @@ public class GroqSafeguardAdapter implements ModerationClassifierPort {
     String key =
         raw.strip().replaceAll("[^A-Za-z]+", "_").replaceAll("^_+|_+$", "").toUpperCase(Locale.ROOT);
     return CATEGORY_ALIASES.getOrDefault(key, key);
-  }
-
-  /** Solo 0, 1, true o false: otro valor no es un veredicto y no se interpreta
-   * como "sin violación", que dejaría pasar el mensaje.
-   * @param violation campo violation del JSON, o null si falta
-   * @return true si el modelo marcó el candidato
-   * @throws IllegalStateException si el valor no es 0, 1, true ni false */
-  private static boolean readViolation(JsonNode violation) {
-    if (violation != null && violation.isBoolean()) {
-      return violation.asBoolean();
-    }
-    if (violation != null && violation.isIntegralNumber() && violation.canConvertToInt()) {
-      int value = violation.asInt();
-      if (value == 0 || value == 1) {
-        return value == 1;
-      }
-    }
-    throw new IllegalStateException(PROVIDER + " returned an unrecognised verdict");
   }
 
   /** @param verdict contenido crudo, con o sin cercas de código
@@ -283,9 +268,35 @@ public class GroqSafeguardAdapter implements ModerationClassifierPort {
   @JsonIgnoreProperties(ignoreUnknown = true)
   record Message(@JsonProperty("role") String role, @JsonProperty("content") String content) { }
 
-  /** @param choices respuestas del modelo */
+  /** @param choices respuestas del modelo
+   * @param usage tokens consumidos, o null si Groq no los informa */
   @JsonIgnoreProperties(ignoreUnknown = true)
-  record ChatResponse(@JsonProperty("choices") List<Choice> choices) { }
+  record ChatResponse(
+      @JsonProperty("choices") List<Choice> choices, @JsonProperty("usage") TokenUsage usage) {
+    /** Persiste los contadores crudos antes del parser funcional. */
+    void observe() {
+      ClassifierHttp.usage(usage == null ? null : usage.promptTokens(), usage == null ? null : usage.completionTokens());
+    }
+
+    /** @return contenido existente, sin reinterpretar una respuesta incompleta */
+    String verdict() {
+      return choices == null || choices.isEmpty() || choices.get(0).message() == null
+          ? null : choices.get(0).message().content();
+    }
+
+    /** @return tokens que informó Groq, o null si no los informa */
+    Usage tokens() {
+      return usage == null ? null : new Usage(usage.promptTokens() == null ? 0 : usage.promptTokens(),
+          usage.completionTokens() == null ? 0 : usage.completionTokens());
+    }
+  }
+
+  /** @param promptTokens tokens de entrada
+   * @param completionTokens tokens de salida (incluye el razonamiento) */
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  record TokenUsage(
+      @JsonProperty("prompt_tokens") Integer promptTokens,
+      @JsonProperty("completion_tokens") Integer completionTokens) { }
 
   /** @param message mensaje de la respuesta */
   @JsonIgnoreProperties(ignoreUnknown = true)

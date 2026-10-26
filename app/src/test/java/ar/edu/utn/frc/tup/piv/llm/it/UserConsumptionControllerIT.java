@@ -1,6 +1,13 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseRosterPort;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
@@ -11,11 +18,15 @@ import java.nio.file.Path;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -37,11 +48,25 @@ class UserConsumptionControllerIT extends AbstractIntegrationIT {
   private static final UUID TUTOR_ONLY = UUID.fromString("22222222-2222-4222-8222-222222222222");
   private static final UUID RAG_ONLY = UUID.fromString("33333333-3333-4333-8333-333333333333");
 
+  @MockitoBean
+  private CourseRosterPort roster;
+
+  /** Roster que informa Cursos: RAG_ONLY no figura en ninguna cohorte. */
+  private static Map<UUID, String> rosterOfEveryCohort() {
+    Map<UUID, String> roles = new HashMap<>();
+    for (UUID student : List.of(S1, S2, S3, S4, S5, TUTOR_ONLY)) {
+      roles.put(student, "STUDENT");
+    }
+    roles.put(PROFESSOR, "PROFESSOR");
+    return roles;
+  }
+
   @BeforeEach
   void seed() {
+    when(roster.rolesOf(any(), any())).thenReturn(rosterOfEveryCohort());
     jdbc.update("delete from llm.ai_call_log");
     // Las dos tablas son append-only (V91): el trigger rechaza DELETE, no TRUNCATE.
-    jdbc.execute("truncate llm.student_ai_allocation, llm.course_ai_budget");
+    jdbc.execute("truncate llm.gateway_economic_initializations, llm.student_ai_allocation, llm.course_ai_budget");
     jdbc.update(
         "insert into llm.course_ai_budget (course_cohort_id, version, total_usd, created_by)"
             + " values (?, 1, 10.0000, ?)",
@@ -171,7 +196,7 @@ class UserConsumptionControllerIT extends AbstractIntegrationIT {
   }
 
   @Test
-  @DisplayName("CA2: la pestana de profesores trae al que usa el generador, sin dinero asignado")
+  @DisplayName("CA2: la pestaña de profesores usa la membresía real, sin dinero asignado")
   void professorsHaveNoAllocation() throws Exception {
     var body = query("role", "PROFESSOR");
 
@@ -184,12 +209,59 @@ class UserConsumptionControllerIT extends AbstractIntegrationIT {
   }
 
   @Test
-  @DisplayName("Un usuario con solo llamadas de RAG no aparece en ninguna pestana")
-  void aUserWithOnlyRagCallsHasNoRole() throws Exception {
+  void aProfessorWithHistoricalStudentAllocationKeepsTheExistingMoneyContract() throws Exception {
+    allocation(C1, PROFESSOR, "1.0000");
+    var body = query("role", "PROFESSOR");
+    var item = body.get("items").get(0);
+    assertThat(item.get("allocated_usd").asText()).isEqualTo("0.0000");
+    assertThat(item.get("remaining_usd").asText()).isEqualTo("0.0000");
+    assertThat(item.get("consumed_usd").asText()).isEqualTo("0.1000");
+    assertThat(jdbc.queryForObject("select allocated_usd from llm.student_ai_allocation"
+        + " where course_cohort_id = ? and student_id = ?", BigDecimal.class, C1, PROFESSOR))
+        .isEqualByComparingTo("1.0000");
+  }
+
+  @Test
+  @DisplayName("Un usuario sin membresía reconocida no aparece en ninguna pestaña")
+  void aUserWithoutRecognizedMembershipHasNoRole() throws Exception {
     var all = ids(query("role", "STUDENT"));
     all.addAll(ids(query("role", "PROFESSOR")));
 
     assertThat(all).doesNotContain(id(RAG_ONLY));
+  }
+
+  @Test
+  void aStudentUsingRagIsIncludedAccordingToCoursesRatherThanDomain() throws Exception {
+    Map<UUID, String> withRag = rosterOfEveryCohort();
+    withRag.put(RAG_ONLY, "STUDENT");
+    when(roster.rolesOf(any(), any())).thenReturn(withRag);
+    assertThat(ids(query("role", "STUDENT"))).contains(id(RAG_ONLY));
+    assertThat(ids(query("role", "PROFESSOR"))).doesNotContain(id(RAG_ONLY));
+  }
+
+  @Test
+  @DisplayName("Una cohorte inactiva en Cursos deja a sus usuarios afuera sin tirar la página")
+  void anInactiveCohortDoesNotBreakTheView() throws Exception {
+    when(roster.rolesOf(eq(C2), any())).thenReturn(Map.of());
+    assertThat(raw("role", "STUDENT", "include_non_ai", "true").getStatus()).isEqualTo(200);
+    assertThat(ids(query("role", "STUDENT", "include_non_ai", "true")))
+        .contains(id(S1)).doesNotContain(id(S4));
+  }
+
+  @Test
+  @DisplayName("Cursos se consulta una vez por cohorte, no una vez por usuario")
+  void coursesIsAskedOncePerCohort() throws Exception {
+    query("role", "STUDENT", "include_non_ai", "true");
+    verify(roster, times(1)).rolesOf(eq(C1), any());
+    verify(roster, times(1)).rolesOf(eq(C2), any());
+  }
+
+  @Test
+  void coursesFailureIsAnExplicit503InsteadOfAnEmptyPage() throws Exception {
+    when(roster.rolesOf(any(), any()))
+        .thenThrow(ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes.unavailable(
+            "Courses no disponible", "courses", null));
+    assertThat(raw("role", "STUDENT").getStatus()).isEqualTo(503);
   }
 
   @Test
@@ -266,21 +338,36 @@ class UserConsumptionControllerIT extends AbstractIntegrationIT {
         Integer.class);
   }
 
-  @Test
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
   @DisplayName("CA4: cada consulta deja quien, cuando y con que filtros; nunca el resultado")
-  void everyQueryIsAuditedWithItsFiltersButNotItsResult() throws Exception {
+  void everyQueryIsAuditedWithItsFiltersButNotItsResult(boolean human) throws Exception {
     int before = auditRows();
-
-    query("role", "STUDENT", "course_cohort_id", id(C1), "include_non_ai", "true", "size", "5");
+    var request = get(USERS).param("role", "STUDENT").param("course_cohort_id", id(C1))
+        .param("include_non_ai", "true").param("size", "5");
+    if (human) {
+      request.header("X-Principal-Type", "user").header("X-User-Id", TEACHER.toString())
+          .header("X-User-Roles", "ADMIN");
+    } else {
+      request = admin(request);
+    }
+    String requestId = UUID.randomUUID().toString();
+    String trace = "00-12345678901234567890123456789012-1234567890123456-01";
+    mvc.perform(request.header("X-Request-Id", requestId).header("traceparent", trace))
+        .andExpect(status().isOk());
 
     assertThat(auditRows()).isEqualTo(before + 1);
     var audit =
         jdbc.queryForMap(
-            "select actor_user_id, actor_service, resource_type, details::text as details"
+            "select actor_user_id, actor_service, resource_type, request_id, traceparent, details::text as details"
                 + " from llm.audit_events where action = 'consumption.users.queried'"
                 + " order by occurred_at desc limit 1");
     assertThat(audit.get("actor_user_id")).isEqualTo(TEACHER);
-    assertThat(audit.get("actor_service")).isEqualTo("backoffice-service");
+    // actor_service stores CallerIdentity.serviceId: historically a UUID for humans.
+    // actor_user_id keeps the administrator UUID; both assertions are intentional.
+    assertThat(audit.get("actor_service")).isEqualTo(human ? TEACHER.toString() : "backoffice-service");
+    assertThat(audit.get("request_id")).isEqualTo(requestId);
+    assertThat(audit.get("traceparent")).isEqualTo(trace);
     assertThat(audit.get("resource_type")).isEqualTo("ai-consumption-users");
     var details = json.readTree(audit.get("details").toString());
     assertThat(details.get("role").asText()).isEqualTo("STUDENT");
@@ -332,18 +419,28 @@ class UserConsumptionControllerIT extends AbstractIntegrationIT {
             .header("X-Actor-Id", TEACHER.toString())
             .header("X-User-Roles", "ADMIN");
     var anonymous = get(USERS).param("role", "STUDENT");
+    var humanStudent = get(USERS).param("role", "STUDENT")
+        .header("X-Principal-Type", "user").header("X-User-Id", S1.toString())
+        .header("X-User-Roles", "STUDENT");
+    var humanProfessor = get(USERS).param("role", "STUDENT")
+        .header("X-Principal-Type", "user").header("X-User-Id", PROFESSOR.toString())
+        .header("X-User-Roles", "PROFESSOR");
 
     var rejected =
         List.of(
             mvc.perform(teacher).andReturn().getResponse(),
             mvc.perform(learner).andReturn().getResponse(),
             mvc.perform(noScope).andReturn().getResponse(),
-            mvc.perform(anonymous).andReturn().getResponse());
+            mvc.perform(anonymous).andReturn().getResponse(),
+            mvc.perform(humanStudent).andReturn().getResponse(),
+            mvc.perform(humanProfessor).andReturn().getResponse());
 
     assertThat(rejected.get(0).getStatus()).isEqualTo(403);
     assertThat(rejected.get(1).getStatus()).isEqualTo(403);
     assertThat(rejected.get(2).getStatus()).isIn(401, 403);
     assertThat(rejected.get(3).getStatus()).isEqualTo(401);
+    assertThat(rejected.get(4).getStatus()).isEqualTo(403);
+    assertThat(rejected.get(5).getStatus()).isEqualTo(403);
     for (var response : rejected) {
       assertThat(response.getContentType()).startsWith(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
       assertThat(response.getContentAsString())

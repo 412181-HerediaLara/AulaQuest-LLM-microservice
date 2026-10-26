@@ -1,10 +1,14 @@
 package ar.edu.utn.frc.tup.piv.llm.shadow.application;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ShadowRunAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.shadow.domain.ShadowRun;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -15,10 +19,12 @@ import org.springframework.transaction.annotation.Transactional;
  * request. */
 @Service
 public class ShadowRunService {
+  /** Campo del golden set en los errores de validación. */
+  private static final String GOLDEN_SET_FIELD = "goldenSetVersionId";
   /** Persistencia de corridas de shadow. */
   private final ShadowRunStore store;
   /** Destino del registro de auditoría al encolar una corrida. */
-  private final AuditRepository audit;
+  private final ShadowRunAuditPort audit;
   /** Tamaño de muestra máximo permitido para una corrida. */
   private final int maxSampleSize;
   /** Umbral de divergencia por defecto cuando el pedido no especifica uno. */
@@ -30,7 +36,7 @@ public class ShadowRunService {
    * @param defaultThresholdParam umbral de divergencia por defecto */
   public ShadowRunService(
       ShadowRunStore storeParam,
-      AuditRepository auditParam,
+      ShadowRunAuditPort auditParam,
       @Value("${llm.shadow.max-sample-size:100}") int maxSampleSizeParam,
       @Value("${llm.shadow.divergence-threshold:10}") double defaultThresholdParam) {
     this.store = storeParam;
@@ -57,12 +63,16 @@ public class ShadowRunService {
     validateCommand(command);
     int size = command.sampleSize() == null ? maxSampleSize : command.sampleSize();
     if (size < 1 || size > maxSampleSize) {
-      throw new IllegalArgumentException("sampleSize debe estar entre 1 y " + maxSampleSize);
+      throw CatalogCodes.unprocessable(
+          "sampleSize debe estar entre 1 y " + maxSampleSize,
+          "sampleSize", CatalogCodes.VALIDATION_OUT_OF_RANGE, Map.of("min", 1, "max", maxSampleSize));
     }
     double threshold =
         command.divergenceThreshold() == null ? defaultThreshold : command.divergenceThreshold();
     if (threshold <= 0) {
-      throw new IllegalArgumentException("divergenceThreshold debe ser mayor que 0");
+      throw CatalogCodes.unprocessable(
+          "divergenceThreshold debe ser mayor que 0",
+          "divergenceThreshold", CatalogCodes.VALIDATION_OUT_OF_RANGE, Map.of("min", 0));
     }
     UUID baseline = activeBaselineOf(courseId);
     validateAgainstCourse(courseId, command, baseline);
@@ -98,26 +108,38 @@ public class ShadowRunService {
    * @param command comando a validar */
   private void validateCommand(Command command) {
     if (command.candidateRubricVersionId() == null || command.source() == null) {
-      throw new IllegalArgumentException("candidateRubricVersionId y source son obligatorios");
+      List<Map<String, Object>> missing = new ArrayList<>();
+      if (command.candidateRubricVersionId() == null) {
+        missing.add(CatalogCodes.fieldError(
+            "candidateRubricVersionId", CatalogCodes.VALIDATION_REQUIRED, Map.of()));
+      }
+      if (command.source() == null) {
+        missing.add(CatalogCodes.fieldError("source", CatalogCodes.VALIDATION_REQUIRED, Map.of()));
+      }
+      throw CatalogCodes.unprocessable("candidateRubricVersionId y source son obligatorios", missing);
     }
     if (command.source() == ShadowRun.Source.GOLDEN_SET && command.goldenSetVersionId() == null) {
-      throw new IllegalArgumentException(
-          "Con source GOLDEN_SET hay que indicar goldenSetVersionId");
+      throw CatalogCodes.unprocessable(
+          "Con source GOLDEN_SET hay que indicar goldenSetVersionId",
+          GOLDEN_SET_FIELD, CatalogCodes.VALIDATION_REQUIRED, Map.of());
     }
     if (command.source() != ShadowRun.Source.GOLDEN_SET && command.goldenSetVersionId() != null) {
-      throw new IllegalArgumentException("goldenSetVersionId solo aplica a la fuente GOLDEN_SET");
+      throw CatalogCodes.unprocessable(
+          "goldenSetVersionId solo aplica a la fuente GOLDEN_SET",
+          GOLDEN_SET_FIELD, CatalogCodes.VALIDATION_INVALID_VALUE, Map.of());
     }
   }
 
   /** @param courseId curso propietario de la calibración activa
    * @return la versión de rúbrica baseline del curso
-   * @throws IllegalStateException si el curso no tiene una calibración activa */
+   * @throws CodedException si el curso no tiene una calibración activa (409) */
   private UUID activeBaselineOf(UUID courseId) {
     return store
         .activeRubricVersion(courseId)
         .orElseThrow(
             () ->
-                new IllegalStateException(
+                new CodedException(
+                    CatalogCodes.LLM_SHADOW_NO_ACTIVE_CALIBRATION,
                     "El curso no tiene una calibración activa: no hay rúbrica baseline contra"
                         + " la que comparar"));
   }
@@ -129,7 +151,8 @@ public class ShadowRunService {
    * @param baseline versión de rúbrica baseline del curso */
   private void validateAgainstCourse(UUID courseId, Command command, UUID baseline) {
     if (baseline.equals(command.candidateRubricVersionId())) {
-      throw new IllegalArgumentException(
+      throw new CodedException(
+          CatalogCodes.LLM_SHADOW_CANDIDATE_IS_ACTIVE,
           "La rúbrica candidata es la misma que la activa del curso");
     }
     if (!store.rubricVersionVisibleToCourse(courseId, command.candidateRubricVersionId())) {
