@@ -71,6 +71,9 @@ public class AdminCalibrationDraftController {
       @PathVariable UUID draftId, @RequestParam String reason,
       @RequestHeader(REQUEST_ID_HEADER) String requestId,
       @RequestHeader(value = TRACEPARENT_HEADER, required = false) String traceparent) {
+    if (requestId == null || requestId.isBlank()) {
+      throw ProblemDetailsFactory.requiredField(DRAFT_REQUEST_INVALID, REQUEST_ID_HEADER);
+    }
     return AdminDraftResponse.from(
         drafts.getAdmin(draftId, reason, resolveActor(requestId, traceparent)));
   }

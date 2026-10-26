@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -94,5 +95,13 @@ class AdminCalibrationDraftControllerTest {
     assertThat(response.draftId()).isEqualTo(draftId);
     assertThat(response.revision()).isEqualTo(1L);
     verify(drafts).getAdmin(eq(draftId), eq("Inspection reason"), any());
+  }
+
+  @Test
+  void getDraft_blankRequestId_throws400() {
+    assertThatThrownBy(() -> controller.getDraft(draftId, "reason", " ", "trace-1"))
+        .isInstanceOf(CodedException.class)
+        .hasMessageContaining("DRAFT_REQUEST_INVALID");
+    verify(drafts, never()).getAdmin(any(), any(), any());
   }
 }

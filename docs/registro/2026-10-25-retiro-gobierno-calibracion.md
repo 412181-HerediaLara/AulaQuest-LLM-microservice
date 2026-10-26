@@ -46,7 +46,7 @@ verificaciones automáticas: al retirarla, el scheduling se vuelve inalcanzable.
 8. **Sin DDL.** La tabla `llm.verification_policies` y sus filas quedan inertes. Dropearla es una
    decisión separada que requiere confirmación explícita y actualizar `V77MigrationIT`.
 
-OpenAPI pasa a **4.27.0** con un cambio **no aditivo** documentado. El workbench interno pierde las
+OpenAPI pasa a **4.29.0** con un cambio **no aditivo** documentado. El workbench interno pierde las
 pestañas Policy y Audit y conserva Institutional, Drafts, Gateway y Budget.
 
 ## Riesgo de despliegue
@@ -56,7 +56,7 @@ gobierno fallará con `404`. El orden correcto es **frontend primero**.
 
 ## Documentos corregidos
 
-- `docs/contracts/llm-service.openapi.yaml` (4.27.0, rutas y esquemas retirados).
+- `docs/contracts/llm-service.openapi.yaml` (4.29.0, rutas y esquemas retirados).
 - `docs/07-planificacion-y-trabajo-equipo/09-epicas-historias-tareas-sprints/clasificacion-endpoints-m2m.md`.
 - `docs/contracts/equipos/creditos-estudiantes.md`.
 - `docs/03-capacidades-de-ia/golden-set-y-calibracion/plan-skills-calibracion.md` (D-93, D-94 y D-108 superadas).
