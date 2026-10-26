@@ -176,7 +176,7 @@ class TutorInteractionServiceCoverageTest {
             anyString(),
             argThat(
                 value ->
-                    value.contains("Desafío " + challengeId)
+                    !value.contains(challengeId.toString())
                         && value.contains("¿cómo valido el tope?")),
             any(),
             nullable(CallerIdentity.class));
