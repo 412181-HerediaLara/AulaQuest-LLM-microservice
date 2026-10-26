@@ -569,6 +569,9 @@ llm:
     # escribe ai_requested_at justo antes de calibrar. Una ventana corta evita
     # consultar a Courses en cada caso de la corrida sin bloquear el pedido.
     calibration-permission-cache-ttl-seconds: ${LLM_COURSES_CALIBRATION_PERMISSION_CACHE_TTL_SECONDS:3}
+    # Roster (rol de cada participante) por cohorte para la vista de consumo por
+    # usuario: un alta o cambio de rol en Cursos se ve al vencer esta caché.
+    roster-cache-ttl-seconds: ${LLM_COURSES_ROSTER_CACHE_TTL_SECONDS:30}
     # Scopes del token para leer secciones, restricciones y actividades (filtro del agente).
     sections-token-scope: ${LLM_COURSES_SECTIONS_TOKEN_SCOPE:course.sections.read course.restrictions.read course.activities.read}
   users:

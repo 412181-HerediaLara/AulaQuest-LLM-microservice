@@ -11,10 +11,19 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.IntFunction;
 import org.junit.jupiter.api.AfterEach;
@@ -246,5 +255,134 @@ class GatewayCoursesRosterClientHttpTest {
         .isInstanceOfSatisfying(
             CodedException.class,
             e -> assertThat(LlmErrorCode.statusOf(e)).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
+  }
+
+  private GatewayCoursesRosterClient cachingClient(MutableClock clock) {
+    return new GatewayCoursesRosterClient(
+        RestClient.builder(),
+        "http://127.0.0.1:" + server.getAddress().getPort(),
+        new CourseServiceBearerToken("service-token", null),
+        30,
+        clock);
+  }
+
+  @Test
+  void aCohortReadWithinTheTtlComesFromTheCache() {
+    UUID student = UUID.randomUUID();
+    pages = p -> page(1, participant(student, "STUDENT"));
+    MutableClock clock = new MutableClock();
+    GatewayCoursesRosterClient cached = cachingClient(clock);
+
+    cached.rolesOf(COHORT, CALLER);
+    clock.advance(Duration.ofSeconds(29));
+
+    assertThat(cached.rolesOf(COHORT, CALLER)).containsOnly(Map.entry(student, "STUDENT"));
+    assertThat(requests).hasSize(1);
+  }
+
+  @Test
+  void anExpiredRosterIsReadAgain() {
+    UUID before = UUID.randomUUID();
+    UUID after = UUID.randomUUID();
+    pages = p -> page(1, participant(before, "STUDENT"));
+    MutableClock clock = new MutableClock();
+    GatewayCoursesRosterClient cached = cachingClient(clock);
+
+    cached.rolesOf(COHORT, CALLER);
+    pages = p -> page(1, participant(after, "TEACHER"));
+    clock.advance(Duration.ofSeconds(30));
+
+    assertThat(cached.rolesOf(COHORT, CALLER)).containsOnly(Map.entry(after, "TEACHER"));
+    assertThat(requests).hasSize(2);
+  }
+
+  @Test
+  void aFailureIsNotCachedSoTheNextRequestAsksAgain() {
+    status = 503;
+    MutableClock clock = new MutableClock();
+    GatewayCoursesRosterClient cached = cachingClient(clock);
+
+    assertThatThrownBy(() -> cached.rolesOf(COHORT, CALLER)).isInstanceOf(CodedException.class);
+    int afterFailure = requests.size();
+    status = 200;
+    pages = p -> page(1, participant(UUID.randomUUID(), "STUDENT"));
+
+    assertThat(cached.rolesOf(COHORT, CALLER)).hasSize(1);
+    assertThat(requests).hasSize(afterFailure + 1);
+  }
+
+  @Test
+  void anInactiveCohortIsCachedAsEmpty() {
+    status = 404;
+    GatewayCoursesRosterClient cached = cachingClient(new MutableClock());
+
+    assertThat(cached.rolesOf(COHORT, CALLER)).isEmpty();
+    assertThat(cached.rolesOf(COHORT, CALLER)).isEmpty();
+    assertThat(requests).hasSize(1);
+  }
+
+  @Test
+  void concurrentRequestsForTheSameCohortReadCoursesOnce() throws Exception {
+    pages = p -> {
+      try {
+        Thread.sleep(100);
+      } catch (InterruptedException interrupted) {
+        Thread.currentThread().interrupt();
+      }
+      return page(1, participant(UUID.randomUUID(), "STUDENT"));
+    };
+    GatewayCoursesRosterClient cached = cachingClient(new MutableClock());
+
+    try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+      List<Future<Map<UUID, String>>> reads = new ArrayList<>();
+      for (int i = 0; i < 4; i++) {
+        reads.add(pool.submit(() -> cached.rolesOf(COHORT, CALLER)));
+      }
+      for (Future<Map<UUID, String>> read : reads) {
+        assertThat(read.get()).hasSize(1);
+      }
+    }
+    assertThat(requests).hasSize(1);
+  }
+
+  @Test
+  void aFullCacheDropsExpiredEntriesFirstAndThenOneEntry() {
+    status = 404;
+    MutableClock clock = new MutableClock();
+    GatewayCoursesRosterClient cached = cachingClient(clock);
+    for (int i = 0; i < 1000; i++) {
+      cached.rolesOf(UUID.randomUUID(), CALLER);
+    }
+
+    cached.rolesOf(UUID.randomUUID(), CALLER);
+    assertThat(cached.cachedCohorts()).isEqualTo(1000);
+
+    clock.advance(Duration.ofSeconds(30));
+    cached.rolesOf(UUID.randomUUID(), CALLER);
+    assertThat(cached.cachedCohorts()).isEqualTo(1);
+  }
+
+  /** Reloj que solo avanza cuando la prueba lo pide. */
+  private static final class MutableClock extends Clock {
+    private Instant now = Instant.parse("2026-10-25T12:00:00Z");
+
+    void advance(Duration step) {
+      now = now.plus(step);
+    }
+
+    @Override
+    public ZoneId getZone() {
+      return ZoneOffset.UTC;
+    }
+
+    @Override
+    public Clock withZone(ZoneId zone) {
+      return this;
+    }
+
+    @Override
+    public Instant instant() {
+      return now;
+    }
   }
 }

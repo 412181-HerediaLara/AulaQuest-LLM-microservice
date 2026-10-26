@@ -5,10 +5,16 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseRosterPort;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.locks.ReentrantLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,7 +31,8 @@ import org.springframework.web.client.RestClientResponseException;
  * Lee como servicio los participantes de una cohorte en Cursos, por el Gateway:
  * {@code GET /api/course/course-cohorts/{id}/participants} (rol MS y scope
  * {@code course.enrollment.read}, el mismo de la consulta de membresía). Solo
- * conserva usuario y rol: nombres y emails de la respuesta no se deserializan.
+ * conserva usuario y rol. Cachea el roster unos segundos, con una sola lectura
+ * en vuelo por cohorte.
  */
 @Component
 public class GatewayCoursesRosterClient implements CourseRosterPort {
@@ -40,26 +47,102 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
   /** Detalle cuando Courses no responde. */
   private static final String COURSES_UNAVAILABLE = "Courses no está disponible";
 
+  /** Vigencia por defecto del roster cacheado, en segundos. */
+  private static final long DEFAULT_TTL_SECONDS = 30;
+  /** Tope de cohortes en la caché; al llegar se desalojan entradas. */
+  private static final int MAX_CACHED_COHORTS = 1000;
+  /** Cantidad de candados: cohortes distintas pueden compartir uno. */
+  private static final int LOCK_STRIPES = 64;
+
   /** Cliente HTTP hacia courses-service, vía el API Gateway. */
   private final RestClient client;
   /** Token Bearer M2M, con la regla compartida por los clientes de Courses. */
   private final CourseServiceBearerToken bearerToken;
+  /** Vigencia del roster cacheado. */
+  private final Duration ttl;
+  /** Reloj inyectable, para probar el vencimiento. */
+  private final Clock clock;
+  /** Último roster leído por cohorte; una falla de Cursos no se cachea. */
+  private final ConcurrentMap<UUID, CachedRoster> cache = new ConcurrentHashMap<>();
+  /** Candados que dejan una sola lectura en vuelo por cohorte. */
+  private final ReentrantLock[] locks = new ReentrantLock[LOCK_STRIPES];
 
   /** @param builder builder de {@link RestClient}
    * @param gatewayBaseUrl URL base del Gateway para llamadas a Courses
    * @param bearerTokenParam token Bearer M2M hacia Courses */
+  public GatewayCoursesRosterClient(
+      RestClient.Builder builder, String gatewayBaseUrl, CourseServiceBearerToken bearerTokenParam) {
+    this(builder, gatewayBaseUrl, bearerTokenParam, DEFAULT_TTL_SECONDS, Clock.systemUTC());
+  }
+
+  /** @param builder builder de {@link RestClient}
+   * @param gatewayBaseUrl URL base del Gateway para llamadas a Courses
+   * @param bearerTokenParam token Bearer M2M hacia Courses
+   * @param ttlSeconds vigencia del roster cacheado, en segundos
+   * @param clockParam reloj del servicio */
   @Autowired
   public GatewayCoursesRosterClient(
       RestClient.Builder builder,
       @Value("${llm.courses.base-url}") String gatewayBaseUrl,
-      CourseServiceBearerToken bearerTokenParam) {
+      CourseServiceBearerToken bearerTokenParam,
+      @Value("${llm.courses.roster-cache-ttl-seconds:30}") long ttlSeconds,
+      Clock clockParam) {
     this.client = builder.baseUrl(gatewayBaseUrl).build();
     this.bearerToken = bearerTokenParam;
+    this.ttl = Duration.ofSeconds(ttlSeconds);
+    this.clock = clockParam;
+    for (int i = 0; i < LOCK_STRIPES; i++) {
+      locks[i] = new ReentrantLock();
+    }
   }
 
   /** {@inheritDoc} */
   @Override
   public Map<UUID, String> rolesOf(UUID courseCohortId, CallerIdentity caller) {
+    CachedRoster current = cache.get(courseCohortId);
+    if (isFresh(current)) {
+      return current.roles();
+    }
+    ReentrantLock lock = locks[Math.floorMod(courseCohortId.hashCode(), LOCK_STRIPES)];
+    lock.lock();
+    try {
+      // Otro pedido pudo leer la cohorte mientras este esperaba el candado.
+      current = cache.get(courseCohortId);
+      if (isFresh(current)) {
+        return current.roles();
+      }
+      Map<UUID, String> roles = Map.copyOf(fetch(courseCohortId, caller));
+      store(courseCohortId, new CachedRoster(roles, clock.instant().plus(ttl)));
+      return roles;
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  /** @return número de cohortes en la caché; visible para las pruebas */
+  int cachedCohorts() {
+    return cache.size();
+  }
+
+  private boolean isFresh(CachedRoster value) {
+    return value != null && clock.instant().isBefore(value.expiresAt());
+  }
+
+  /** Guarda un roster respetando el tope de la caché.
+   * @param courseCohortId cohorte del roster
+   * @param value roster a guardar */
+  private void store(UUID courseCohortId, CachedRoster value) {
+    if (cache.size() >= MAX_CACHED_COHORTS && !cache.containsKey(courseCohortId)) {
+      Instant now = clock.instant();
+      cache.values().removeIf(entry -> !now.isBefore(entry.expiresAt()));
+      if (cache.size() >= MAX_CACHED_COHORTS) {
+        cache.keySet().stream().findFirst().ifPresent(cache::remove);
+      }
+    }
+    cache.put(courseCohortId, value);
+  }
+
+  private Map<UUID, String> fetch(UUID courseCohortId, CallerIdentity caller) {
     Map<UUID, String> roles = new HashMap<>();
     try {
       for (int page = 0; page < MAX_PAGES; page++) {
@@ -137,6 +220,10 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
       headers.set("traceparent", caller.traceparent());
     }
   }
+
+  /** @param roles rol de cada usuario de la cohorte, inmutable
+   * @param expiresAt instante desde el que hay que volver a leerlo */
+  private record CachedRoster(Map<UUID, String> roles, Instant expiresAt) { }
 
   /** Página de participantes; el resto de los campos se ignora.
    * @param content participantes de la página
