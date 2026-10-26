@@ -47,7 +47,7 @@ public class TutorPromptTemplate {
   }
 
   /** Renderiza el prompt de usuario con marcadores seguros.
-   * @param challengeId desafío en curso
+   * @param challengeId se conserva por compatibilidad; ya no se imprime
    * @param studentMessage mensaje del alumno
    * @param history historial reciente
    * @return prompt de usuario */
@@ -56,7 +56,7 @@ public class TutorPromptTemplate {
   }
 
   /** Como {@link #buildUserPrompt(Object, String, List)}, con material del curso.
-   * @param challengeId desafío en curso
+   * @param challengeId se conserva por compatibilidad; ya no se imprime
    * @param studentMessage mensaje del alumno
    * @param history historial reciente
    * @param material fragmentos del curso; la plantilla los usa si los prevé
@@ -66,7 +66,7 @@ public class TutorPromptTemplate {
     return buildUserPrompt(challengeId, studentMessage, history, material, "es");
   }
 
-  /** @param challengeId desafío en curso
+  /** @param challengeId se conserva por compatibilidad; ya no se imprime
    * @param studentMessage mensaje del alumno
    * @param history historial reciente
    * @param material fragmentos del curso

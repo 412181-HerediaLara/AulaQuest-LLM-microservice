@@ -183,6 +183,35 @@ class TutorInteractionServiceCoverageTest {
   }
 
   @Test
+  void newConversationIsSavedWithoutTheChallengeIdInItsTitle() {
+    var models = mock(ModelInvocationService.class);
+    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
+        .thenReturn(new ModelInvocationResult("pista", "fake", "fake-socratic-v1"));
+    var idempotency = mock(IdempotencyRepository.class);
+    when(idempotency.replay(anyString(), any(), any(), anyString())).thenReturn(Optional.empty());
+    var conversations = mock(ConversationRepository.class);
+    when(conversations.save(any())).thenAnswer(call -> call.getArgument(0));
+    var messages = mock(MessageRepository.class);
+    when(messages.findByConversationId(any())).thenReturn(List.of());
+    var service =
+        new TutorInteractionService(
+            models,
+            new TutorInteractionService.Bookkeeping(idempotency, mock(AuditRepository.class), mapper),
+            new TutorInteractionService.ConversationStore(conversations, messages),
+            new TutorMetrics(),
+            1000);
+    var request = request("¿cómo valido el tope?", "low");
+
+    service.respond(request, UUID.randomUUID(), actor);
+
+    var saved = org.mockito.ArgumentCaptor.forClass(Conversation.class);
+    verify(conversations).save(saved.capture());
+    assertThat(saved.getValue().titulo())
+        .isEqualTo("Nueva conversación")
+        .doesNotContain(request.identity().challengeId().toString());
+  }
+
+  @Test
   void answersTheFixedRedirectWhenTheInputLooksLikeAJailbreak() {
     var models = mock(ModelInvocationService.class);
     var service = service(models);

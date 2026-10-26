@@ -26,11 +26,25 @@ system prompt le prohibía nombrar identificadores.
 3. Los tests que esperaban `"Desafío <uuid>"` se actualizaron a propósito: ahora verifican que el id
    no aparece.
 
+## Título de la conversación
+
+`TutorInteractionService#nuevaConversacion` guardaba `"Desafío " + challengeId` como título, que
+`GET /tutor/conversations` devuelve al alumno y al docente. Las conversaciones nuevas ahora se crean sin
+título y el dominio aplica «Nueva conversación»; `challenge_id` ya viaja en el DTO, así que la UI puede
+rotularlo por su cuenta. `TutorConversationShadowSource` usa «Desafío práctico» como enunciado de la
+muestra en lugar del UUID. Sin DDL.
+
+**Pendiente (seguimiento):** las filas históricas conservan el título con UUID. Corregirlas requiere un
+`UPDATE` y, por `AGENTS.md` §3.1, instrucción explícita; no se hizo. Falta confirmar con el front de
+Tema 05 si el listado muestra el título.
+
+## Parámetro `challengeId`
+
+Se conserva en `buildUserPrompt` y `TutorPrompts.render` por compatibilidad de firmas, pero ya no se
+imprime en el prompt; el Javadoc lo dice.
+
 ## Fuera de alcance
 
-- El título de conversación guardado como `"Desafío " + challengeId`
-  (`TutorInteractionService#nuevaConversacion`, `TutorConversationShadowSource`): si una pantalla lo
-  muestra, es un tema aparte.
 - El arreglo de fondo (que el tutor conozca título y enunciado) requiere cambio de contrato con
   Desafíos Prácticos (Tema 05). No se implementa.
 - Prompts de `tutor-rag`, del agente y del evaluador no se tocan. Sin cambios de contratos, base de
