@@ -693,6 +693,18 @@ con `LLM_RAG_SOURCES_VIDEO_ENABLED=false`. No agrega migraciones ni dependencias
 **Qué tendría que pasar para revisarla:** que YouTube bloquee el cliente ANDROID o que aparezca una API
 estable de captions.
 
+### ADR-030 — Alcance de `llm-service` en el evaluador de desafíos prácticos
+
+**Decisión (2026-10-25, propuesta):** en la línea del práctico `llm-service` presta **inferencia**
+(`POST /courses/{course_cohort_id}/inferences`, `purpose: PRACTICAL_GRADER`) y Desafíos Prácticos es dueño del
+evaluador: rúbrica, pesos, prompts, cálculo y publicación de la nota. El servicio no publica la nota práctica,
+no guarda rúbricas prácticas, no ejecuta el repositorio del alumno y borra el pedido (que puede traer código) al
+terminar la operación. `PRACTICAL_GRADER` no se calibra. Detalle, contratos afectados y responsables en
+[ADR-030 local](adr/ADR-030-alcance-del-evaluador-de-desafios-practicos.md).
+
+**Qué tendría que pasar para revisarla:** que el profesor rechace el reparto o que Practical pida que el
+servicio guarde o calibre su perfil de corrección.
+
 
 ---
 
