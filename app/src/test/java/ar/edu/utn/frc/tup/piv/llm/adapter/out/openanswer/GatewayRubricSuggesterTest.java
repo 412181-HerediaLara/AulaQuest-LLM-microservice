@@ -240,4 +240,26 @@ class GatewayRubricSuggesterTest {
     assertThat(request.timeout()).isLessThanOrEqualTo(Duration.ofSeconds(2));
     assertThat(request.providerRetriesAllowed()).isFalse();
   }
+
+  @Test
+  void theSystemModelCallCarriesTheKeyOfItsDeployment() {
+    UUID credential = UUID.randomUUID();
+    when(configs.find(eq(ModelFunction.GENERATOR), any())).thenReturn(enabled());
+    var deployments = mock(ModelDeploymentRepository.class);
+    when(deployments.byId(any())).thenReturn(Optional.of(DEPLOYMENT));
+    when(deployments.credentialOf(DEPLOYMENT_ID)).thenReturn(Optional.of(credential));
+    var targets = new ArrayList<GatewayExecutor.Target>();
+    var executor = mock(GatewayExecutor.class);
+    when(executor.run(any(), any())).thenAnswer(call -> {
+      targets.add(call.<GatewayExecutor.Spec<?>>getArgument(0).target());
+      throw new IllegalStateException("cortado");
+    });
+    var suggester = new GatewayRubricSuggester(configs, deployments, port(invocation -> null), executor,
+        new ObjectMapper(), Duration.ofSeconds(2));
+
+    assertThatThrownBy(() -> suggester.suggest("s", null, null, DEADLINE))
+        .isInstanceOf(RuntimeException.class);
+    assertThat(targets).singleElement()
+        .extracting(GatewayExecutor.Target::credentialId).isEqualTo(credential);
+  }
 }

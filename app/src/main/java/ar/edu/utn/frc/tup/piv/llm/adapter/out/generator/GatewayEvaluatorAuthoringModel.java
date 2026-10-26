@@ -65,7 +65,8 @@ public class GatewayEvaluatorAuthoringModel implements EvaluatorAuthoringModelPo
     int estimatedIn = GatewayUsageLog.estimateTokens(systemPrompt) + GatewayUsageLog.estimateTokens(userPrompt);
     var spec = new GatewayExecutor.Spec<>(
         new GatewayExecutor.Target(ModelFunction.GENERATOR,
-            deployment.provider() == null ? "" : deployment.provider().toLowerCase(Locale.ROOT), deployment.modelId()),
+            deployment.provider() == null ? "" : deployment.provider().toLowerCase(Locale.ROOT), deployment.modelId(),
+            deployments.credentialOf(deployment.id()).orElse(null)),
         new GatewayExecutor.Execution<>(estimatedIn, TIMEOUT, new GatewayExecutor.Callbacks<>(
             () -> adapter.invoke(invocation),
             result -> new int[] {

@@ -16,7 +16,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetBatchLimits;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseInput;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetDetail;
-import com.fasterxml.jackson.databind.JsonNode;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -35,8 +34,6 @@ public class CourseGoldenSetService {
   private static final int MIN_CASES_TO_PUBLISH = 3;
   /** Cantidad máxima de casos permitida en un golden set. */
   private static final int MAX_CASES = 5;
-  /** Puntaje máximo aceptado para una dimensión de referencia. */
-  private static final int MAX_REFERENCE_SCORE = 100;
   /** Plantilla JSON con curso y versión afectados, usada en el detalle de
    * auditoría. */
   private static final String AUDIT_DETAILS_TEMPLATE =
@@ -165,7 +162,7 @@ public class CourseGoldenSetService {
   @Transactional
   public GoldenSetCaseSummary addCase(
       UUID courseId, UUID versionId, GoldenSetCaseInput input, CallerIdentity actor) {
-    validateScores(input.referenceScores());
+    ReferenceScoreRules.validate(input.referenceScores(), packKeys(courseId, versionId));
     if (goldenSets.countCases(versionId) >= MAX_CASES) {
       throw new GoldenSetSizeException("Un Golden Set admite como máximo cinco casos");
     }
@@ -302,7 +299,7 @@ public class CourseGoldenSetService {
   @Transactional
   public GoldenSetCaseSummary updateCase(
       UUID courseId, UUID versionId, UUID caseId, GoldenSetCaseInput input, CallerIdentity actor) {
-    validateScores(input.referenceScores());
+    ReferenceScoreRules.validate(input.referenceScores(), packKeys(courseId, versionId));
     GoldenSetCaseInput sanitized =
         new GoldenSetCaseInput(
             RealCaseAnonymizer.anonymize(input.transcript()),
@@ -408,34 +405,14 @@ public class CourseGoldenSetService {
         CatalogCodes.LLM_RESOURCE_NOT_DRAFT, detail, RESOURCE_TYPE);
   }
 
-  /** Reglas de los puntajes de referencia que comparten los golden sets de
-   * curso y el institucional: enteros de 0 a 100 y, si usa las claves
-   * institucionales, las cinco.
-   * @param scores puntajes de referencia del caso */
-  static void validateScores(JsonNode scores) {
-    if (scores == null || scores.isMissingNode() || scores.isNull()) {
-      throw new InvalidReferenceScoresException("referenceScores");
-    }
-    if (!scores.isObject() || scores.isEmpty()) {
-      throw new InvalidReferenceScoresException("referenceScores");
-    }
-    var fields = scores.fields();
-    var keys = new java.util.HashSet<String>();
-    while (fields.hasNext()) {
-      var field = fields.next();
-      keys.add(field.getKey());
-      if (field.getKey().isBlank()
-          || !field.getValue().canConvertToInt()
-          || field.getValue().asInt() < 0
-          || field.getValue().asInt() > MAX_REFERENCE_SCORE) {
-        throw new InvalidReferenceScoresException(field.getKey());
-      }
-    }
-    var institutional = java.util.Set.of(
-        "AUTONOMY", "CLARITY", "PROGRESSION", "COMPLIANCE", "EFFICIENCY");
-    if (institutional.containsAll(keys) && !keys.containsAll(institutional)) {
-      throw new InvalidReferenceScoresException("referenceScores");
-    }
+  /** @param courseId curso propietario
+   * @param versionId versión de golden set
+   * @return las claves del pack para el que se derivó la versión, vacías si no
+   *     se derivó para ninguno */
+  private List<String> packKeys(UUID courseId, UUID versionId) {
+    return details.findVersion(courseId, versionId)
+        .map(CourseGoldenSetVersion::preparedDimensionKeys)
+        .orElse(List.of());
   }
 
   /** Se lanza cuando {@code referenceScores} está incompleto o alguna dimensión
