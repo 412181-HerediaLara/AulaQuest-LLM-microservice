@@ -198,8 +198,7 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
   }
 
   // credentialId es la key con la que sale la llamada (la del docente o la del
-  // modelo asignado). Si la key tiene dueño, es la de un docente y no se gasta
-  // de la bolsa del curso.
+  // modelo asignado).
   private RubricEvaluation run(ModelFunction function, ModelDeploymentSummary deployment, UUID credentialId,
       String userPrompt, OperationDeadline deadline) {
     String modelId = deployment.modelId();
