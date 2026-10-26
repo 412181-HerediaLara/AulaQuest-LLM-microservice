@@ -41,7 +41,8 @@ public final class CreditPresentationPolicy {
       throw new InvalidConsumptionAmountException("credits debe ser un entero positivo", null);
     }
     if (credits.length() > MAX_WRITE_CREDIT_DIGITS) {
-      throw new InvalidConsumptionAmountException("credits supera el máximo admitido", null);
+      throw new InvalidConsumptionAmountException(
+          "credits supera el máximo admitido (" + MAX_WRITE_CREDIT_DIGITS + " dígitos)", null);
     }
     try {
       BigDecimal usd = new BigDecimal(credits)

@@ -228,6 +228,44 @@ class CourseBudgetControllerIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void creditTopUpOverThePoolReportsAWritableMaximumAfterEightDecimalCommitments() throws Exception {
+    fixTotal("1");
+    // Una reserva de USD 0.00005 deja la bolsa en 0.99995: los 99995 créditos exactos no son un
+    // múltiplo de 10 aceptado por la escritura, así que el 409 debe informar 99990 y ese valor
+    // tiene que servir para reintentar.
+    UUID committedStudent = UUID.fromString("5757ffff-0000-4000-8000-00000000fff1");
+    UUID account = UUID.randomUUID();
+    UUID admission = UUID.randomUUID();
+    jdbc.update("insert into llm.gateway_economic_accounts (id, kind, course_cohort_id, student_id,"
+        + " cutoff, historical_debit_usd, evidence_reference)"
+        + " values (?, 'STUDENT', ?, ?, clock_timestamp(), 0, 'it-writable-maximum')",
+        account, COURSE, committedStudent);
+    jdbc.update("insert into llm.gateway_economic_requests (id, account_id, caller, operation,"
+        + " idempotency_key, fingerprint, domain, request_id, traceparent, claim_token,"
+        + " initial_reserve_usd, remaining_reserve_usd, minimum_available_usd, deadline)"
+        + " values (?, ?, 'it', 'writable-maximum', ?, ?, 'tutor', ?, ?, ?, 0.00005000, 0.00005000, 0,"
+        + " clock_timestamp() + interval '1 hour')",
+        admission, account, UUID.randomUUID(), "a".repeat(64), admission.toString(),
+        "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", UUID.randomUUID());
+    try {
+      String path = BUDGET + "/students/" + S1 + "/top-ups/credits";
+      var rejected = call(human(post(path), TEACHER, "PROFESSOR").header(KEY, UUID.randomUUID())
+          .content("{\"credits\":\"100000\",\"reason\":\"Ampliación\"}"));
+      assertThat(rejected.getStatus()).isEqualTo(409);
+      String maximum = readBody(rejected).get("available_credits").asText();
+      assertThat(maximum).isEqualTo("99990");
+      var retried = call(human(post(path), TEACHER, "PROFESSOR").header(KEY, UUID.randomUUID())
+          .content("{\"credits\":\"" + maximum + "\",\"reason\":\"Ampliación\"}"));
+      assertThat(retried.getStatus()).isEqualTo(200);
+      assertThat(readBody(retried).get("allocated").get("credits").asText()).isEqualTo("99990");
+    } finally {
+      // La reserva se cierra para no dejar bolsa consumida a las pruebas que comparten la cohorte.
+      jdbc.update("update llm.gateway_economic_requests set remaining_reserve_usd = 0,"
+          + " closed_at = clock_timestamp() where id = ?", admission);
+    }
+  }
+
+  @Test
   void creditTopUpIsIncrementalIdempotentAndMatchesCreditBalance() throws Exception {
     fixTotal("1");
     String path = BUDGET + "/students/" + S1;

@@ -69,7 +69,8 @@ class CreditPresentationPolicyTest {
   void oversizedWholeCreditsReportTheMaximumInsteadOfAFormatError() {
     assertThatThrownBy(() -> CreditPresentationPolicy.usdForWholeCredits("10000000000000"))
         .isInstanceOf(InvalidConsumptionAmountException.class)
-        .hasMessageContaining("máximo");
+        .hasMessageContaining("máximo")
+        .hasMessageContaining("13 dígitos");
   }
 
   @ParameterizedTest
