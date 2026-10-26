@@ -101,7 +101,8 @@ public final class CourseConsumptionService {
         actor, details.toString());
     var rows = queries.students(query);
     boolean hasMore = rows.size() > query.size();
-    return new StudentUsagePage(hasMore ? rows.subList(0, query.size()) : rows, hasMore);
+    return new StudentUsagePage(hasMore ? rows.subList(0, query.size()) : rows, hasMore,
+        queries.studentCount(query));
   }
 
   private void audit(CourseConsumptionQuery query, CallerIdentity actor, String operation, Granularity granularity) {

@@ -48,6 +48,7 @@ class CourseConsumptionHttpStudentsIT extends AbstractCourseReportingHttpIT {
 
     assertThat(body.path("course_cohort_id").asText()).isEqualTo(course.toString());
     assertThat(body.path("has_more").asBoolean()).isFalse();
+    assertThat(body.path("total_items").asLong()).isEqualTo(2);
     assertThat(body.path("generated_at").asText()).endsWith("Z");
     var items = body.path("items");
     assertThat(items).hasSize(2);
@@ -77,6 +78,8 @@ class CourseConsumptionHttpStudentsIT extends AbstractCourseReportingHttpIT {
     assertThat(firstPage.path("has_more").asBoolean()).isTrue();
     assertThat(firstPage.path("items")).hasSize(1);
     assertThat(firstPage.path("items").get(0).path("student_id").asText()).isEqualTo(first.toString());
+    assertThat(firstPage.path("total_items").asLong()).isEqualTo(2);
+    assertThat(secondPage.path("total_items").asLong()).isEqualTo(2);
     assertThat(secondPage.path("has_more").asBoolean()).isFalse();
     assertThat(secondPage.path("items").get(0).path("student_id").asText()).isEqualTo(second.toString());
   }
@@ -87,6 +90,7 @@ class CourseConsumptionHttpStudentsIT extends AbstractCourseReportingHttpIT {
 
     assertThat(body.path("items")).isEmpty();
     assertThat(body.path("has_more").asBoolean()).isFalse();
+    assertThat(body.path("total_items").asLong()).isZero();
   }
 
   @Test

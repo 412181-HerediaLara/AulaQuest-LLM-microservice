@@ -338,8 +338,9 @@ No se modifican contratos ni tablas de otros servicios.
 - Orden estable: `last_used_at` descendente, luego `student_id` ascendente. `last_used_at` es la
   última llamada **dentro del período pedido**.
 - Sin datos: `items` vacío; no se inventan ceros por alumno.
-- Paginación con `has_more` (sin total). Si el front prefiere `total_items`, es un cambio menor a
-  acordar antes de congelar el contrato. No incluye costo por alumno.
+- Paginación con `has_more` y `total_items` (alumnos con uso en todo el período, no solo en la página;
+  pedido de Backoffice para el paginador del UI Kit). No incluye costo por alumno: Backoffice confirmó
+  que llamadas y tokens alcanzan.
 - Cada consulta se audita como `consumption.course.students.queried`.
 - Ejemplo: [`course-students-usage.json`](../examples/consumo-ia/course-students-usage.json).
 
