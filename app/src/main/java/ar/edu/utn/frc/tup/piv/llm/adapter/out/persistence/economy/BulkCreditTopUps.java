@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicAccount;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.FundsAmount;
+import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -55,10 +56,23 @@ final class BulkCreditTopUps {
     transactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     transactions.setTimeout(BULK_TIMEOUT_SECONDS);
     idempotency = idempotencyParam;
-    mapper = mapperParam;
+    mapper = exactAmounts(mapperParam);
     accounts = accountsParam;
     sql = sqlParam;
     credits = creditsParam;
+  }
+
+  // El replay se relee como JsonNode y los decimales volverían como double: la
+  // bolsa lleva reservas de 8 decimales y puede superar sus 15 dígitos exactos.
+  // Como texto, cada importe se recupera exacto.
+  static ObjectMapper exactAmounts(ObjectMapper base) {
+    if (base == null) {
+      // Sin mapper (adaptador sin idempotencia), topUp rechaza el lote antes de usarlo.
+      return base;
+    }
+    ObjectMapper copy = base.copy();
+    copy.configOverride(BigDecimal.class).setFormat(JsonFormat.Value.forShape(JsonFormat.Shape.STRING));
+    return copy;
   }
 
   // Confirma todos los asientos, la auditoría y el replay al mismo tiempo.
@@ -98,6 +112,9 @@ final class BulkCreditTopUps {
     if (available.compareTo(required) < 0) {
       throw new BudgetExceededException(available.max(BigDecimal.ZERO));
     }
+    // Cada asiento reduce la bolsa exactamente en su requiredFor (la deuda es el
+    // mismo committed_usd que descuenta la bolsa), así que este chequeo agregado
+    // equivale a los individuales: no se recalcula la cohorte por alumno bajo el lock.
     List<Credit> items = bulk.students().stream().map(student -> credit(bulk, student)).toList();
     var result = new BulkTopUpResult(bulk.key(), bulk.course(), items, pool(bulk.course()));
     idempotency.complete(OPERATION, bulk.actor(), bulk.key(), bulk.key(), mapper.valueToTree(result));
@@ -114,7 +131,7 @@ final class BulkCreditTopUps {
     var childKey = UUID.nameUUIDFromBytes((OPERATION + bulk.actor().serviceId()
         + bulk.actor().delegatedUserId() + bulk.key() + student).getBytes(StandardCharsets.UTF_8));
     var account = new EconomicAccount(EconomicAccount.Kind.STUDENT, bulk.course(), student);
-    return credits.topUp(new TopUp(account, bulk.amountUsd(), bulk.reason(), childKey,
+    return credits.topUpWithinCheckedBatch(new TopUp(account, bulk.amountUsd(), bulk.reason(), childKey,
         bulk.actor(), bulk.admin()));
   }
 

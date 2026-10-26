@@ -422,6 +422,27 @@ class CourseBudgetControllerIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void bulkTopUpSpendsTheExactPoolAndThenRejectsWithoutPartialCredits() throws Exception {
+    fixTotal("0.1");
+    String path = BUDGET + "/students/bulk/top-ups/credits";
+    // El chequeo agregado es el único bajo el lock: 2 × 5000 agota los 10000 exactos.
+    var exact = call(human(post(path), TEACHER, "PROFESSOR").header(KEY, UUID.randomUUID())
+        .content("{\"student_ids\":[\"" + S2 + "\",\"" + S1
+            + "\"],\"credits\":\"5000\",\"reason\":\"Bolsa exacta\"}"));
+    assertThat(exact.getStatus()).isEqualTo(200);
+    var body = readBody(exact);
+    assertThat(body.get("items").size()).isEqualTo(2);
+    assertThat(body.get("items").get(0).get("allocated").get("credits").asText()).isEqualTo("5000");
+    assertThat(body.get("items").get(1).get("allocated").get("credits").asText()).isEqualTo("5000");
+    assertThat(body.get("course_pool").get("available").get("credits").asText()).isEqualTo("0");
+    var over = call(human(post(path), TEACHER, "PROFESSOR").header(KEY, UUID.randomUUID())
+        .content("{\"student_ids\":[\"" + S1 + "\",\"" + S2
+            + "\"],\"credits\":\"10\",\"reason\":\"Sin bolsa\"}"));
+    assertThat(over.getStatus()).isEqualTo(409);
+    assertThat(allocationRows()).isEqualTo(2);
+  }
+
+  @Test
   void bulkCreditAssignmentIsAtomicAndUsesCanonicalCoursePool() throws Exception {
     fixTotal("1");
     String path = BUDGET + "/students/bulk/credit-allocation";
