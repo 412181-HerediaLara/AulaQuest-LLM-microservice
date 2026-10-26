@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.application.parameter;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.parameter.DeclaredParameter;
+import ar.edu.utn.frc.tup.piv.llm.domain.parameter.DeclaredParameter.Label;
+import ar.edu.utn.frc.tup.piv.llm.domain.parameter.DeclaredParameter.Limits;
 import ar.edu.utn.frc.tup.piv.llm.domain.parameter.DeclaredParameter.Range;
 import ar.edu.utn.frc.tup.piv.llm.domain.parameter.DeclaredParameter.Readiness;
 import ar.edu.utn.frc.tup.piv.llm.domain.parameter.DeclaredParameter.Type;
@@ -15,7 +17,9 @@ import java.util.Optional;
 public final class ParameterCatalog {
 
   /** Entero creciente: sube cada vez que cambia la lista declarada. */
-  public static final int CATALOG_VERSION = 2;
+  public static final int CATALOG_VERSION = 3;
+  /** Dueño del catálogo; es también la clave Kafka del evento. */
+  public static final String OWNER = "T07_LLM";
   /** Tope de mensajes por desafío (llm.tutor.max-messages-per-challenge). */
   public static final String CHAT_MAX_MESSAGES_PER_EXERCISE =
       "t07.chat.max_messages_per_exercise";
@@ -25,10 +29,18 @@ public final class ParameterCatalog {
 
   /** Snapshot completo que se declara. */
   private static final List<DeclaredParameter> DECLARED = List.of(
-      new DeclaredParameter(CHAT_MAX_MESSAGES_PER_EXERCISE, Type.SYSTEM,
-          ValueType.INTEGER, 15, new Range(0L, 1000L), Readiness.READY),
-      new DeclaredParameter(CHAT_DAILY_QUERIES_PER_STUDENT, Type.SYSTEM,
-          ValueType.INTEGER, 60, new Range(1L, 10000L), Readiness.READY));
+      new DeclaredParameter(CHAT_MAX_MESSAGES_PER_EXERCISE,
+          new Label("Máximo de mensajes por desafío",
+              "Mensajes que un alumno puede enviar al tutor por desafío. "
+                  + "0 quita el tope. Subirlo aumenta el gasto de IA."),
+          Type.SYSTEM, ValueType.INTEGER,
+          new Limits(15, new Range(0L, 1000L)), Readiness.READY),
+      new DeclaredParameter(CHAT_DAILY_QUERIES_PER_STUDENT,
+          new Label("Consultas diarias al tutor por alumno",
+              "Consultas por día (UTC) de cada alumno al tutor. Al agotarlas "
+                  + "recibe un 429. Subirlo aumenta el gasto de IA."),
+          Type.SYSTEM, ValueType.INTEGER,
+          new Limits(60, new Range(1L, 10000L)), Readiness.READY));
 
   private ParameterCatalog() { }
 
