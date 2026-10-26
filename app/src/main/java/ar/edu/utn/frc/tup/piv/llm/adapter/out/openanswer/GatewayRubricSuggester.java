@@ -141,7 +141,8 @@ public final class GatewayRubricSuggester implements OpenAnswerRubricSuggesterPo
         new GatewayExecutor.Target(
             ModelFunction.GENERATOR,
             deployment.provider() == null ? "" : deployment.provider().toLowerCase(Locale.ROOT),
-            modelId),
+            modelId,
+            deployments.credentialOf(deployment.id()).orElse(null)),
         new GatewayExecutor.Execution<>(
             estimatedIn,
             timeout,
