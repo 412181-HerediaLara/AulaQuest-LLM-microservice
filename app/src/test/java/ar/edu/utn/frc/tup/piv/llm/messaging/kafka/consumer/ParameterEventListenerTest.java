@@ -67,6 +67,29 @@ class ParameterEventListenerTest {
   }
 
   @Test
+  void anIntegerVersionDoesNotCompeteWithChangedAtWhenBackofficeAddsIt() {
+    listener.onMessage(real(KEY, "\"30\"", "2026-10-25T10:00:00Z"));
+    listener.onMessage(event("GLOBAL_CONFIGURATION_CHANGED", "{\"param_key\":\"" + KEY
+        + "\",\"new_value\":\"40\",\"value\":\"40\",\"version\":3,\"changed_at\":\"2026-10-25T11:00:00Z\"}"));
+
+    assertThat(cache.integer(KEY)).isEqualTo(40);
+  }
+
+  @Test
+  void withoutChangedAtTheEnvelopeTimestampOrdersSoAReplayKeepsTheNewestValue() {
+    String older = "{\"event_type\":\"GLOBAL_CONFIGURATION_CHANGED\",\"timestamp\":\"2026-10-25T09:00:00Z\","
+        + "\"payload\":{\"param_key\":\"" + KEY + "\",\"new_value\":\"10\"}}";
+    String newer = real(KEY, "\"30\"", "2026-10-25T10:00:00Z");
+
+    for (int pass = 0; pass < 2; pass++) {
+      listener.onMessage(older);
+      listener.onMessage(newer);
+    }
+
+    assertThat(cache.integer(KEY)).isEqualTo(30);
+  }
+
+  @Test
   void par14GoesToTheCalibrationThresholdsNotToTheCache() {
     listener.onMessage(event("GLOBAL_CONFIGURATION_CHANGED",
         "{\"param_key\":\"PAR-14\",\"value\":{\"average\":4,\"dimension\":9},\"version\":3}"));

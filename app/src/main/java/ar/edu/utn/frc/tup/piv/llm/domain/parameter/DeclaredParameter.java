@@ -105,8 +105,11 @@ public record DeclaredParameter(String key, Label label, Type type,
     Objects.requireNonNull(valueType, "valueType");
     Objects.requireNonNull(limits, "limits");
     Objects.requireNonNull(readiness, "readiness");
-    if (key == null || !key.startsWith(PREFIX) || key.length() > MAX_KEY) {
+    if (key == null || !key.startsWith(PREFIX)) {
       throw new IllegalArgumentException("La clave debe empezar con t07.");
+    }
+    if (key.length() > MAX_KEY) {
+      throw new IllegalArgumentException("La clave excede 50 caracteres");
     }
     if (valueType == ValueType.INTEGER) {
       if (!(limits.defaultValue() instanceof Number number)) {

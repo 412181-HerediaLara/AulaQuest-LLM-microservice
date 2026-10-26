@@ -80,7 +80,7 @@ public class ParameterEventListener implements ConsumerSeekAware {
         return;
       }
       String key = payload.get("param_key").asText();
-      long version = versionOf(payload);
+      long version = versionOf(envelope, payload);
       if (Par14Thresholds.KEY.equals(key)) {
         if (!par14.update(value, version)) {
           LOG.debug("PAR-14 ignorado (versión vieja o valor inválido)");
@@ -107,17 +107,35 @@ public class ParameterEventListener implements ConsumerSeekAware {
     return null;
   }
 
-  /** Backoffice no manda versión: se ordena por {@code changed_at}.
+  /** Orden: {@code changed_at}, el {@code timestamp} del envelope,
+   * {@code version} (contrato viejo) y, sin nada, la hora de llegada.
+   * @param envelope envelope del evento
    * @param payload payload del evento
-   * @return la versión, o la hora de llegada si no hay ninguna */
-  private static long versionOf(JsonNode payload) {
+   * @return el orden del evento */
+  private static long versionOf(JsonNode envelope, JsonNode payload) {
+    // Siempre por tiempo si lo hay: una version entera no compite con epoch ms
+    // y la relectura del tópico no depende de la hora de llegada.
+    Long changedAt = epochMillis(payload.path("changed_at"));
+    if (changedAt != null) {
+      return changedAt;
+    }
+    Long publishedAt = epochMillis(envelope.path("timestamp"));
+    if (publishedAt != null) {
+      return publishedAt;
+    }
     if (payload.path("version").canConvertToLong()) {
       return payload.get("version").asLong();
     }
+    return System.currentTimeMillis();
+  }
+
+  /** @param instant instante ISO-8601, o ausente
+   * @return sus epoch ms, o nulo si no es un instante */
+  private static Long epochMillis(JsonNode instant) {
     try {
-      return Instant.parse(payload.path("changed_at").asText("")).toEpochMilli();
+      return Instant.parse(instant.asText("")).toEpochMilli();
     } catch (DateTimeParseException missing) {
-      return System.currentTimeMillis();
+      return null;
     }
   }
 }

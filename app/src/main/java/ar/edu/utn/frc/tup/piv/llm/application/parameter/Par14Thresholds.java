@@ -108,6 +108,7 @@ public class Par14Thresholds {
     if (source == null || now.isBefore(freshUntil) || now.isBefore(retryAt)) {
       return;
     }
+    Versioned before = state.get();
     try {
       Thresholds read = source.read(KEY).map(Par14Thresholds::parse)
           .orElse(null);
@@ -117,8 +118,9 @@ public class Par14Thresholds {
         return;
       }
       // Una lectura HTTP es la verdad vigente; conserva el orden de eventos.
-      state.updateAndGet(old ->
-          new Versioned(read, old == null ? 0L : old.version()));
+      // Si durante el GET llegó un evento, ese es más nuevo y se conserva.
+      state.compareAndSet(before,
+          new Versioned(read, before == null ? 0L : before.version()));
       freshUntil = now.plus(TTL);
     } catch (RuntimeException unavailable) {
       LOG.warn("No se pudo leer PAR-14 de Backoffice [{}]",

@@ -10,7 +10,9 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import org.junit.jupiter.api.Test;
+import org.slf4j.MDC;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -41,6 +43,24 @@ class BackofficeParameterClientTest {
     assertThat(value).isPresent();
     assertThat(value.get().path("average").asInt()).isEqualTo(5);
     assertThat(value.get().path("dimension").asInt()).isEqualTo(10);
+    server.verify();
+  }
+
+  @Test
+  void propagatesTheRequestIdAndTraceparentOfTheCurrentCalibration() {
+    String traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+    server.expect(requestTo(URL))
+        .andExpect(header("X-Request-Id", "req-calib-1"))
+        .andExpect(header("traceparent", traceparent))
+        .andRespond(withSuccess("{\"value\":{\"average\":5,\"dimension\":10}}", MediaType.APPLICATION_JSON));
+
+    MDC.put(TraceContext.REQUEST_ID_MDC_KEY, "req-calib-1");
+    MDC.put(TraceContext.TRACEPARENT_MDC_KEY, traceparent);
+    try {
+      assertThat(client.read("PAR-14")).isPresent();
+    } finally {
+      MDC.clear();
+    }
     server.verify();
   }
 

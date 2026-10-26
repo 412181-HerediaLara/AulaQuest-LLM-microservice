@@ -885,8 +885,9 @@ components:
         Valor que Backoffice fija para un parámetro (contratos-kafka v8 §4.10). Backoffice publica `param_key`,
         `old_value`, `new_value` (ambos como texto, el valor JSON serializado), `changed_by` y `changed_at`; en la
         rama `develop` de Backoffice además `value`, `version` y `parameter_type`. llm-service toma el valor de
-        `new_value` y, si falta, de `value` o `default_value`; ordena por `version` o, si no viene, por
-        `changed_at` (la Key es `param_key`, por lo que el orden por clave está garantizado). Una clave `t07.*`
+        `new_value` y, si falta, de `value` o `default_value`; ordena por `changed_at`, si falta por el
+        `timestamp` del envelope y solo sin ninguno de los dos por `version` (una `version` entera no se compara
+        con un instante; la Key es `param_key`, por lo que el orden por clave está garantizado). Una clave `t07.*`
         que no declaró se ignora; `PAR-14` se acepta aunque no esté en el catálogo y su valor es un objeto
         `{average, dimension}` con `average` numérico entre 0 y 100 y `dimension` entero entre 0 y 100.
       allOf:
@@ -1390,7 +1391,7 @@ components:
 #   `min_value` y `max_value` y sin textos, y Backoffice habría descartado las entradas. `catalog_version` sube
 #   a 3. `GLOBAL_CONFIGURATION_CHANGED` se documenta con el payload que Backoffice publica de verdad
 #   (`param_key`, `old_value`, `new_value`, `changed_by`, `changed_at`; en su rama `develop` además `value`,
-#   `version` y `parameter_type`): llm-service toma `new_value` y ordena por `changed_at` si no hay `version`.
+#   `version` y `parameter_type`): llm-service toma `new_value` y ordena por `changed_at` (o el `timestamp` del envelope).
 #   PAR-14 se lee además por HTTP (`GET /api/backoffice/parameters/PAR-14`, scope `backoffice.parameters.read`)
 #   la primera vez y cada 10 minutos, y el evento lo actualiza al instante. Corrección: no cambian canales,
 #   keys ni envelope.
