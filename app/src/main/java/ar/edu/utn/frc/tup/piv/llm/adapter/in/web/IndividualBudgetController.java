@@ -75,6 +75,7 @@ public class IndividualBudgetController {
   /** Capacidad real de reparto en Créditos, con la autorización del GET monetario.
    * @param courseId cohorte
    * @return bolsa distribuible */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.budget.read")
   @GetMapping("/courses/{course_cohort_id}/ai-budget/credits")
   public CreditCoursePoolResponse coursePool(@PathVariable(COHORT_ID) String courseId) {
     UUID course = uuid(COHORT_ID, courseId);
@@ -140,6 +141,7 @@ public class IndividualBudgetController {
    * @param key clave idempotente
    * @param body destinatarios e incremento
    * @return asientos y bolsa confirmados */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.budget.write")
   @PostMapping("/courses/{course_cohort_id}/ai-budget/students/bulk/top-ups/credits")
   public CreditBulkTopUpResponse topUpBulkCredits(@PathVariable(COHORT_ID) String courseId,
       @RequestHeader(IDEMPOTENCY_KEY) String key, @RequestBody CreditBulkTopUpBody body) {
