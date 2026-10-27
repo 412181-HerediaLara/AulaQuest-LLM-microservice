@@ -158,8 +158,7 @@ public class ConversationService {
               new Message.AuditMetadata(null, traceId, null, null, null, null));
       return new Opened(conversation, messageRepository.save(greeting));
     } catch (RuntimeException failure) {
-      LOG.warn("Tutor: conversación {} creada sin bienvenida ({})", conversation.id(),
-          failure.getClass().getSimpleName());
+      LOG.warn("Tutor: conversación {} creada sin bienvenida", conversation.id(), failure);
       return new Opened(conversation, null);
     }
   }

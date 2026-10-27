@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort.ModelCandidate;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayTargetRevision;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.RoutingAuditTrail;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.RoutingObservability;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.TutorOperation;
@@ -50,6 +51,8 @@ final class TutorPrimaryProbe {
   private final Executor runner;
   /** Proveedores con una prueba en curso: una sola a la vez por proveedor. */
   private final Set<String> running = ConcurrentHashMap.newKeySet();
+  /** Revisión de cada key, la misma que suma la llamada real a su breaker. */
+  private volatile GatewayTargetRevision revisions;
 
   /** @param executorParam AI Gateway, para leer el estado de los breakers
    * @param credentialParam key con la que se llama a cada deployment */
@@ -138,10 +141,17 @@ final class TutorPrimaryProbe {
     }
   }
 
+  // Con la revisión de la key, como la arma la llamada real.
   private String breakerKey(ModelCandidate candidate) {
     var deployment = candidate.deployment();
-    return executor.breakerKeyOf(new GatewayExecutor.Target(ModelFunction.TUTOR,
-        deployment.provider(), deployment.modelId(), credentialOf.apply(deployment)));
+    var target = new GatewayExecutor.Target(ModelFunction.TUTOR,
+        deployment.provider(), deployment.modelId(), credentialOf.apply(deployment));
+    return (revisions == null ? target : revisions.withRevision(target)).breakerKey();
+  }
+
+  /** @param revisionsParam revisiones de key; sin ellas, la clave va sin revisión */
+  void useRevisions(GatewayTargetRevision revisionsParam) {
+    this.revisions = revisionsParam;
   }
 
   /** @param breakerKey clave del breaker del candidato

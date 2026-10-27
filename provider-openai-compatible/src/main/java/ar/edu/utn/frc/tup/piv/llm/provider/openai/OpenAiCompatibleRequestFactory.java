@@ -10,6 +10,8 @@ import java.net.http.HttpRequest;
 
 /** Construye solicitudes HTTP para chat OpenAI-compatible. */
 final class OpenAiCompatibleRequestFactory {
+  /** Host de OpenRouter, que acepta preferencias de ruteo entre proveedores. */
+  private static final String OPENROUTER_HOST = "openrouter.ai";
   /** JSON serializador empleado para preparar el cuerpo del request. */
   private final ObjectMapper json;
 
@@ -49,6 +51,11 @@ final class OpenAiCompatibleRequestFactory {
     }
     if (settings.seed() != null) {
       payload.put("seed", settings.seed());
+    }
+    // OpenRouter reparte cada pedido entre varios proveedores y por defecto
+    // elige el más barato; con latency elige el que responde primero.
+    if (OPENROUTER_HOST.equals(OpenAiModelCatalog.host(baseUrl))) {
+      payload.putObject("provider").put("sort", "latency");
     }
     if (format != null) {
       // strict=false: el modo estricto exige todo en required y

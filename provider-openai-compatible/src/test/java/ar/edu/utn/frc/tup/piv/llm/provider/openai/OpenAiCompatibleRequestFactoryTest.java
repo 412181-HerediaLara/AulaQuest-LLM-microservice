@@ -34,6 +34,19 @@ class OpenAiCompatibleRequestFactoryTest {
   }
 
   @Test
+  void openRouterIsAskedForTheFastestRouteAndOtherHostsAreNot() throws Exception {
+    var factory = new OpenAiCompatibleRequestFactory(json);
+
+    var openRouter = json.readTree(body(factory.create("https://openrouter.ai/api/v1",
+        "synthetic-test-key", invocation())));
+    var groq = json.readTree(body(factory.create("https://api.groq.com/openai/v1",
+        "synthetic-test-key", invocation())));
+
+    assertThat(openRouter.get("provider").get("sort").asText()).isEqualTo("latency");
+    assertThat(groq.has("provider")).isFalse();
+  }
+
+  @Test
   void withoutAResponseFormatTheBodyHasNoResponseFormat() throws Exception {
     var withNull = new OpenAiCompatibleRequestFactory(json)
         .create("https://provider.invalid/v1", "synthetic-test-key", invocation(), null);

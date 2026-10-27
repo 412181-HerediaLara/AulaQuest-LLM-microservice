@@ -2,11 +2,17 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayTargetRevision;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort.ModelCandidate;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import java.util.UUID;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
@@ -81,6 +87,32 @@ class TutorPrimaryProbeTest {
     flaky.start("a", "model-a", () -> { });
     flaky.start("a", "model-a", () -> { });
     assertThat(accepted).hasSize(1);
+  }
+
+  @Test
+  void theBreakerKeyCarriesTheKeyRevisionOfTheRealCall() {
+    UUID key = UUID.randomUUID();
+    var withKey = new TutorPrimaryProbe(executor, deployment -> key, queued::add);
+    var revisions = mock(GatewayTargetRevision.class);
+    when(revisions.withRevision(any())).thenAnswer(call -> {
+      GatewayExecutor.Target target = call.getArgument(0);
+      return new GatewayExecutor.Target(target.function(), target.provider(), target.model(),
+          target.credentialId(), "rev-1");
+    });
+    var principal = candidate("provider-a", "model-a");
+    var backup = candidate("provider-b", "model-b");
+    String revisioned = new GatewayExecutor.Target(ModelFunction.TUTOR, "provider-a", "model-a", key,
+        "rev-1").breakerKey();
+    when(executor.breakerState(revisioned)).thenReturn(Optional.of(CircuitBreaker.State.HALF_OPEN));
+
+    assertThat(withKey.replaces(List.of(principal, backup), 0, candidate -> true)).isFalse();
+    withKey.useRevisions(revisions);
+    assertThat(withKey.replaces(List.of(principal, backup), 0, candidate -> true)).isTrue();
+  }
+
+  private static ModelCandidate candidate(String provider, String model) {
+    return new ModelCandidate(0,
+        new ModelDeploymentSummary(UUID.randomUUID(), provider, model, "1", "ENABLED"), UUID.randomUUID());
   }
 
   @Test

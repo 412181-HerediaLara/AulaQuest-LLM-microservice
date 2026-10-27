@@ -130,6 +130,13 @@ public class ModelInvocationService {
     this.personalFunction = new PersonalKeyAttempt(personalKeysParam);
   }
 
+  /** @param revisionsParam revisiones de key, para leer el breaker real del principal */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setTargetRevisions(
+      ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayTargetRevision revisionsParam) {
+    primaryProbe.useRevisions(revisionsParam);
+  }
+
   /** @param function etapa de una operación del tutor
    * @return si esa etapa saldría primero con una key personal; no sustituye
    *     la revalidación del despacho */
