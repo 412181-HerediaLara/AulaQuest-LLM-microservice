@@ -19,15 +19,6 @@ public final class TextChunker {
   /** Saneador compartido: descarta fragmentos demasiado cortos. */
   private final ChunkSanitizer sanitizer = new ChunkSanitizer();
 
-  /** Distancia mínima desde el inicio para aceptar un límite de párrafo/oración
-   * como corte. */
-  private static final int MIN_BOUNDARY_DISTANCE_STRONG = 150;
-  /** Distancia mínima desde el inicio para aceptar un salto de línea como
-   * corte. */
-  private static final int MIN_BOUNDARY_DISTANCE_LINE = 100;
-  /** Distancia mínima desde el inicio para aceptar un espacio como corte. */
-  private static final int MIN_BOUNDARY_DISTANCE_SPACE = 50;
-
   /** Largo máximo de una línea para considerarla encabezado de sección
    * (LLM-EP09-H10): una oración larga no es un título. */
   private static final int MAX_SECTION_TITLE_LENGTH = 80;
@@ -43,6 +34,11 @@ public final class TextChunker {
     this.defaultChunkSize = chunkSize;
     this.defaultChunkOverlap = chunkOverlap;
     this.minChunkSize = minimumChunkSize;
+  }
+
+  /** @return el tamaño objetivo de fragmento configurado, en caracteres */
+  public int chunkSize() {
+    return defaultChunkSize;
   }
 
   /** @param courseCohortId cohorte propietaria
@@ -67,9 +63,35 @@ public final class TextChunker {
       String documentName,
       List<ExtractedPage> pages,
       int reservedChars) {
+    return createChunks(courseCohortId, documentId, documentName, pages, reservedChars, null)
+        .chunks();
+  }
+
+  /** Extrae los fragmentos y reporta las tablas sin prosa descartadas.
+   * @param courseCohortId cohorte propietaria
+   * @param documentId documento fuente
+   * @param documentName nombre del documento
+   * @param pages páginas extraídas, en orden
+   * @return fragmentos purificados y tablas sin prosa descartadas */
+  public ChunkingResult createChunksDetailed(
+      UUID courseCohortId,
+      UUID documentId,
+      String documentName,
+      List<ExtractedPage> pages) {
+    return createChunks(courseCohortId, documentId, documentName, pages, 0, null);
+  }
+
+  private ChunkingResult createChunks(
+      UUID courseCohortId,
+      UUID documentId,
+      String documentName,
+      List<ExtractedPage> pages,
+      int reservedChars,
+      String inheritedSectionTitle) {
     int targetSize = Math.max(1, defaultChunkSize - Math.max(0, reservedChars));
     int overlap = Math.max(0, Math.min(defaultChunkOverlap, targetSize - 1));
     List<DocumentChunk> candidates = new ArrayList<>();
+    String inherited = inheritedSectionTitle;
 
     for (ExtractedPage page : pages) {
       String pageText = page.text();
@@ -77,8 +99,12 @@ public final class TextChunker {
         continue;
       }
 
-      String sectionTitle = headingOf(pageText);
-      for (String piece : splitIntoPieces(pageText, targetSize, overlap)) {
+      String ownTitle = headingOf(pageText);
+      if (ownTitle != null) {
+        inherited = ownTitle;
+      }
+      String sectionTitle = ownTitle != null ? ownTitle : inherited;
+      for (String piece : TextSplitter.splitPage(pageText, targetSize, overlap)) {
         candidates.add(
             DocumentChunk.nuevo(courseCohortId, documentId, documentName, page.pageNumber(), 0, piece)
                 .conSeccion(sectionTitle)
@@ -88,7 +114,8 @@ public final class TextChunker {
 
     // Se numera DESPUÉS de descartar basura: si un fragmento se filtra, los índices
     // conservados quedan contiguos (0..n-1) en vez de dejar huecos.
-    List<DocumentChunk> valid = sanitizer.sanitize(candidates, minChunkSize);
+    ChunkSanitizer.Sanitization sanitization = sanitizer.sanitizeDetailed(candidates, minChunkSize);
+    List<DocumentChunk> valid = sanitization.chunks();
     List<DocumentChunk> chunks = new ArrayList<>(valid.size());
     for (int i = 0; i < valid.size(); i++) {
       DocumentChunk chunk = valid.get(i);
@@ -103,8 +130,13 @@ public final class TextChunker {
               .conSeccion(chunk.sectionTitle())
               .conFuente(chunk.sourcePath(), chunk.sourceRevision()));
     }
-    return chunks;
+    return new ChunkingResult(chunks, sanitization.discardedTableWithoutProse());
   }
+
+  /** Resultado de fragmentar una página.
+   * @param chunks fragmentos válidos, con índices contiguos
+   * @param discardedTableWithoutProse fragmentos descartados por ser tabla sin prosa */
+  public record ChunkingResult(List<DocumentChunk> chunks, int discardedTableWithoutProse) { }
 
   /** Deriva el título de sección de una página de forma determinística, sin IA
    * (LLM-EP09-H10, tarea T×): la primera línea con pinta de encabezado. Si no
@@ -143,73 +175,4 @@ public final class TextChunker {
     return false;
   }
 
-  private List<String> splitIntoPieces(String text, int targetSize, int overlap) {
-    List<String> pieces = new ArrayList<>();
-    int textLength = text.length();
-
-    if (textLength <= targetSize) {
-      pieces.add(text.trim());
-      return pieces;
-    }
-
-    int start = 0;
-    while (start < textLength) {
-      int end = Math.min(start + targetSize, textLength);
-
-      if (end < textLength) {
-        int naturalBoundary = findNaturalBoundary(text, start, end);
-        if (naturalBoundary > start + (targetSize / 2)) {
-          // El límite natural no puede estirar el fragmento más allá de la
-          // ventana pedida: un separador que empieza justo en `end` devuelve
-          // end+1/end+2 y rompería el tope de `size`.
-          end = Math.min(naturalBoundary, end);
-        }
-      }
-
-      String chunkContent = text.substring(start, end).trim();
-      if (!chunkContent.isEmpty()) {
-        pieces.add(chunkContent);
-      }
-
-      if (end >= textLength) {
-        break;
-      }
-      start = Math.max(end - overlap, start + 1);
-    }
-    return pieces;
-  }
-
-  private int findNaturalBoundary(String text, int start, int end) {
-    int paragraphBreak = text.lastIndexOf("\n\n", end);
-    if (paragraphBreak > start + MIN_BOUNDARY_DISTANCE_STRONG) {
-      return paragraphBreak + 2;
-    }
-
-    int sentenceEnd = text.lastIndexOf(". ", end);
-    if (sentenceEnd > start + MIN_BOUNDARY_DISTANCE_STRONG) {
-      return sentenceEnd + 2;
-    }
-
-    int questionEnd = text.lastIndexOf("? ", end);
-    if (questionEnd > start + MIN_BOUNDARY_DISTANCE_STRONG) {
-      return questionEnd + 2;
-    }
-
-    int exclamationEnd = text.lastIndexOf("! ", end);
-    if (exclamationEnd > start + MIN_BOUNDARY_DISTANCE_STRONG) {
-      return exclamationEnd + 2;
-    }
-
-    int lineBreak = text.lastIndexOf('\n', end);
-    if (lineBreak > start + MIN_BOUNDARY_DISTANCE_LINE) {
-      return lineBreak + 1;
-    }
-
-    int space = text.lastIndexOf(' ', end);
-    if (space > start + MIN_BOUNDARY_DISTANCE_SPACE) {
-      return space + 1;
-    }
-
-    return end;
-  }
 }

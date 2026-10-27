@@ -246,4 +246,40 @@ class TextChunkerTest {
     }
     return overlap;
   }
+
+  @Test
+  void aTableBlockIsNotMixedWithTheParagraphThatExplainsIt() {
+    String prose = "El párrafo explica que la tabla siguiente resume los valores del ensayo y cómo "
+        .repeat(6);
+    String table = "| indicador | valor |\n| --- | --- |\n" + "| 0 | 0 |\n".repeat(20);
+    String page = prose + "\n\n" + table;
+
+    TextChunker.ChunkingResult result =
+        chunker.createChunksDetailed(
+            courseCohortId, documentId, "doc.pdf", List.of(new ExtractedPage(1, page)));
+
+    assertThat(result.chunks()).isNotEmpty();
+    assertThat(result.chunks())
+        .noneMatch(chunk -> chunk.contentText().contains("|") && chunk.contentText().contains("párrafo"));
+    assertThat(result.discardedTableWithoutProse()).isEqualTo(1);
+  }
+
+  @Test
+  void aPageWithoutItsOwnHeadingInheritsThePreviousSection() {
+    String body =
+        "Contenido de la segunda página con la longitud suficiente para superar el mínimo exigido "
+            + "por el fragmentador y producir un fragmento válido para la prueba de herencia.";
+    var chunks =
+        chunker.createChunksDetailed(
+            courseCohortId,
+            documentId,
+            "doc.pdf",
+            List.of(
+                new ExtractedPage(1, "Unidad 1: Introducción\n" + body),
+                new ExtractedPage(2, body)));
+
+    assertThat(chunks.chunks()).hasSize(2);
+    assertThat(chunks.chunks())
+        .allSatisfy(chunk -> assertThat(chunk.sectionTitle()).isEqualTo("Unidad 1: Introducción"));
+  }
 }

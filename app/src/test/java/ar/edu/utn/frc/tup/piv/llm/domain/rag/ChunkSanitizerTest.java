@@ -37,4 +37,36 @@ class ChunkSanitizerTest {
     );
     assertThat(sanitizer.sanitize(chunks, 20)).hasSize(1);
   }
+
+  @Test
+  void aTableWithoutEnoughProseIsDiscardedAndCounted() {
+    StringBuilder table = new StringBuilder("| indicador | valor |\n| --- | --- |\n");
+    for (int i = 0; i < 30; i++) {
+      table.append("| 0 | 0 |\n");
+    }
+    UUID c = UUID.randomUUID();
+    UUID d = UUID.randomUUID();
+    List<DocumentChunk> chunks =
+        List.of(DocumentChunk.nuevo(c, d, "d", 1, 0, table.toString()));
+
+    var result = sanitizer.sanitizeDetailed(chunks, 20);
+
+    assertThat(result.chunks()).isEmpty();
+    assertThat(result.discardedTableWithoutProse()).isEqualTo(1);
+  }
+
+  @Test
+  void aTableWithEnoughExplanatoryProseIsKept() {
+    String prose = "La tabla siguiente explica cómo se calcula cada indicador del ensayo. ".repeat(4);
+    String content = prose + "\n\n| indicador | valor |\n| --- | --- |\n| 1 | 2 |";
+    UUID c = UUID.randomUUID();
+    UUID d = UUID.randomUUID();
+    List<DocumentChunk> chunks =
+        List.of(DocumentChunk.nuevo(c, d, "d", 1, 0, content));
+
+    var result = sanitizer.sanitizeDetailed(chunks, 20);
+
+    assertThat(result.chunks()).hasSize(1);
+    assertThat(result.discardedTableWithoutProse()).isZero();
+  }
 }

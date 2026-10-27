@@ -57,6 +57,9 @@ final class RagVisualIndexer {
   /** Métricas de observabilidad del RAG (HU #4008/#3989). */
   private final RagMetrics metrics;
 
+  /** Construcción y deduplicación de los chunks de diagramas (SDD 09, D3-D5). */
+  private final DiagramChunkFactory diagramChunks;
+
   /** Timeouts de las fases costosas del indexado visual.
    * @param embedding timeout de la generación de embeddings
    * @param maxOcr tope de tiempo del OCR por documento; no positivo lo deja sin
@@ -97,6 +100,7 @@ final class RagVisualIndexer {
     this.embeddingTimeout = timeoutsParam.embedding();
     this.maxOcrNanos = timeoutsParam.maxOcr() == null ? 0L : timeoutsParam.maxOcr().toNanos();
     this.metrics = metricsParam == null ? new RagMetrics() : metricsParam;
+    this.diagramChunks = new DiagramChunkFactory(this.chunker, this.metrics);
   }
 
   /** @param courseCohortId cohorte propietaria
@@ -115,21 +119,16 @@ final class RagVisualIndexer {
         new AiCallAttribution(AiCallDomain.RAG, courseCohortId, null),
         () -> {
           Set<Integer> diagramPages = new HashSet<>();
+          java.util.Map<UUID, String> figureTitles = new java.util.HashMap<>();
+          Source source = new Source(courseCohortId, documentId, fileName);
           try {
             List<ImageDetection> images = diagramDetector.detectImages(bytes);
             for (ImageDetection image : images) {
               DiagramDecodeResult decoded = diagramDetector.decodeDiagram(bytes, image.imageIndex());
               if (!isUnknown(decoded)) {
                 diagramPages.add(decoded.pageNumber());
-                chunks.add(
-                    DocumentChunk.nuevo(
-                            courseCohortId,
-                            documentId,
-                            fileName,
-                            decoded.pageNumber(),
-                            chunks.size(),
-                            diagramChunkContent(fileName, decoded))
-                        .conClasificacion(PageType.DIAGRAM.name(), storeFigure(documentId, image)));
+                diagramChunks.append(
+                    source, decoded, storeFigure(documentId, image), figureTitles, chunks);
               }
             }
           } catch (RuntimeException failure) {
@@ -282,19 +281,16 @@ final class RagVisualIndexer {
       String text,
       String pageType,
       List<DocumentChunk> chunks) {
-    // El encabezado de cita se antepone a CADA fragmento, no solo al primero: si
-    // se fragmenta, la cita de la segunda mitad de una página quedaría sin su
-    // origen. Se calcula por tipo de página para no sumar otro parámetro.
-    String label = PageType.TABLE.name().equals(pageType) ? "Tabla" : "OCR";
-    String header =
-        "[Fuente: \"" + source.fileName() + "\" | Pág. " + pageNumber + " | " + label + "]";
+    // El encabezado [Fuente: ...] ya no viaja dentro del content (SDD 09, D3):
+    // el nombre del documento y la página están en el chunk y el prompt los
+    // arma en AgentPromptBuilder. Así cada pieza respeta el tamaño de chunk.
     List<DocumentChunk> pieces =
         chunker.createChunks(
             source.courseCohortId(),
             source.documentId(),
             source.fileName(),
             List.of(new ExtractedPage(pageNumber, text)),
-            header.length() + 1);
+            0);
     if (pieces.isEmpty()) {
       chunks.add(
           DocumentChunk.nuevo(
@@ -303,7 +299,7 @@ final class RagVisualIndexer {
                   source.fileName(),
                   pageNumber,
                   chunks.size(),
-                  header + "\n" + text)
+                  text)
               .conClasificacion(pageType, null));
       return;
     }
@@ -315,7 +311,7 @@ final class RagVisualIndexer {
                   source.fileName(),
                   pageNumber,
                   chunks.size(),
-                  header + "\n" + piece.contentText())
+                  piece.contentText())
               .conClasificacion(pageType, null));
     }
   }
@@ -363,19 +359,11 @@ final class RagVisualIndexer {
         () -> embedSafely(content));
   }
 
-  /** @param fileName nombre del material
-   * @param result diagrama decodificado
-   * @return el contenido textual del chunk del diagrama */
-  String diagramChunkContent(String fileName, DiagramDecodeResult result) {
-    return String.format(
-        "[Fuente: \"%s\" | Pág. %d | Figura/Diagrama: %s]%nTipo:"
-            + " %s%n%nInterpretación:%n%s%n%nEstructura:%n```mermaid%n%s%n```",
-        fileName,
-        result.pageNumber(),
-        result.classification().tituloDetectado(),
-        result.classification().tipoDiagrama(),
-        result.interpretacion() != null ? result.interpretacion() : "",
-        result.mermaidCode() != null ? result.mermaidCode() : "");
+  /** @param result diagrama decodificado
+   * @return el contenido textual del chunk del diagrama, sin encabezado de
+   *     fuente (SDD 09, D3) */
+  String diagramChunkContent(DiagramDecodeResult result) {
+    return diagramChunks.content(result);
   }
 
   private static boolean isUnknown(DiagramDecodeResult decoded) {
