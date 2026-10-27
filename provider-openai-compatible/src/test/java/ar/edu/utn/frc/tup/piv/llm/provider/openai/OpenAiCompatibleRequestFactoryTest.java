@@ -47,6 +47,28 @@ class OpenAiCompatibleRequestFactoryTest {
   }
 
   @Test
+  void theReasoningEffortReachesGptOssInEachProvidersFormat() throws Exception {
+    var factory = new OpenAiCompatibleRequestFactory(json);
+    var settings = new InferenceSettings("runtime-v2", null, null, null, null, false, 256, "low");
+    var gptOss = new ProviderInvocation("openai/gpt-oss-20b", "prompt", settings, Duration.ofSeconds(1));
+    var qwen = new ProviderInvocation("qwen/qwen3.8-27b", "prompt", settings, Duration.ofSeconds(1));
+
+    var groq = json.readTree(body(factory.create("https://api.groq.com/openai/v1",
+        "synthetic-test-key", gptOss)));
+    var openRouter = json.readTree(body(factory.create("https://openrouter.ai/api/v1",
+        "synthetic-test-key", gptOss)));
+    var otherModel = json.readTree(body(factory.create("https://api.groq.com/openai/v1",
+        "synthetic-test-key", qwen)));
+
+    assertThat(groq.get("reasoning_effort").asText()).isEqualTo("low");
+    assertThat(groq.has("reasoning")).isFalse();
+    assertThat(openRouter.get("reasoning").get("effort").asText()).isEqualTo("low");
+    assertThat(openRouter.has("reasoning_effort")).isFalse();
+    assertThat(otherModel.has("reasoning_effort")).isFalse();
+    assertThat(otherModel.has("reasoning")).isFalse();
+  }
+
+  @Test
   void withoutAResponseFormatTheBodyHasNoResponseFormat() throws Exception {
     var withNull = new OpenAiCompatibleRequestFactory(json)
         .create("https://provider.invalid/v1", "synthetic-test-key", invocation(), null);

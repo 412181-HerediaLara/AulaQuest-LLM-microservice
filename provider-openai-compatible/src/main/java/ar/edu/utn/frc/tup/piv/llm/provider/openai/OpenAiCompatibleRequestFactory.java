@@ -12,6 +12,8 @@ import java.net.http.HttpRequest;
 final class OpenAiCompatibleRequestFactory {
   /** Host de OpenRouter, que acepta preferencias de ruteo entre proveedores. */
   private static final String OPENROUTER_HOST = "openrouter.ai";
+  /** Familia de modelos que acepta el esfuerzo de razonamiento. */
+  private static final String GPT_OSS = "gpt-oss";
   /** JSON serializador empleado para preparar el cuerpo del request. */
   private final ObjectMapper json;
 
@@ -54,8 +56,18 @@ final class OpenAiCompatibleRequestFactory {
     }
     // OpenRouter reparte cada pedido entre varios proveedores y por defecto
     // elige el más barato; con latency elige el que responde primero.
-    if (OPENROUTER_HOST.equals(OpenAiModelCatalog.host(baseUrl))) {
+    boolean openRouter = OPENROUTER_HOST.equals(OpenAiModelCatalog.host(baseUrl));
+    if (openRouter) {
       payload.putObject("provider").put("sort", "latency");
+    }
+    // Solo gpt-oss acepta low/medium/high: Groq rechaza el pedido entero si otro
+    // modelo (por ejemplo qwen) recibe ese parámetro.
+    if (settings.reasoningEffort() != null && invocation.modelId().contains(GPT_OSS)) {
+      if (openRouter) {
+        payload.putObject("reasoning").put("effort", settings.reasoningEffort());
+      } else {
+        payload.put("reasoning_effort", settings.reasoningEffort());
+      }
     }
     if (format != null) {
       // strict=false: el modo estricto exige todo en required y
