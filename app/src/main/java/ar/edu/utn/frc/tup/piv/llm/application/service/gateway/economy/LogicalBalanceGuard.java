@@ -27,6 +27,20 @@ public final class LogicalBalanceGuard {
     return settings.protection() ? floors.students(course) : Map.of();
   }
 
+  /** Piso financiero del comando absoluto, independiente de nuevas admisiones.
+   * No habilita cobro ni transforma estadísticas físicas en obligaciones.
+   * @param course cohorte bloqueada
+   * @return histórico conciliado, liquidaciones y reservas registradas */
+  public Map<UUID, BigDecimal> recordedStudents(UUID course) {
+    return floors.students(course);
+  }
+
+  /** @param course cohorte bloqueada
+   * @return compromisos canónicos que el reparto no puede reasignar */
+  public BigDecimal recordedCourse(UUID course) {
+    return floors.course(course);
+  }
+
   /** @param course cohorte bloqueada
    * @return capacidad comprometida del curso, o cero con flag OFF */
   public BigDecimal course(UUID course) {
