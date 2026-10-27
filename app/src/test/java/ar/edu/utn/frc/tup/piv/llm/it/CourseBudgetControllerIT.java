@@ -9,6 +9,18 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort.Membership;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.JdbcEconomicLedgerAdapter;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.PhysicalAttemptPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCostLedgerPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicAccount;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.LogicalOperation;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.PhysicalEvidence;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.PriceSnapshot;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.TokenUsage;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.math.BigDecimal;
 import java.nio.file.Files;
@@ -25,10 +37,12 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -54,6 +68,7 @@ class CourseBudgetControllerIT extends AbstractIntegrationIT {
   private static final String KEY = "Idempotency-Key";
 
   @MockitoBean private CourseMembershipPort memberships;
+  @Autowired private JdbcEconomicLedgerAdapter ledger;
 
   private final AtomicBoolean coursesDown = new AtomicBoolean();
 
@@ -82,13 +97,82 @@ class CourseBudgetControllerIT extends AbstractIntegrationIT {
                   false);
             });
     // Las dos tablas son append-only (V91): el trigger rechaza DELETE, no TRUNCATE.
-    jdbc.execute("truncate llm.gateway_economic_initializations, llm.student_ai_allocation, llm.course_ai_budget");
-    jdbc.update("delete from llm.ai_call_log");
+    clearEconomicFixture();
     jdbc.update("delete from llm.idempotency_requests where operation like 'consumption.%'");
+  }
+
+  @AfterEach
+  void clearEconomicFixture() {
+    // Solo la base efímera de Testcontainers; no deja FKs financieros para la siguiente clase.
+    jdbc.execute("truncate llm.gateway_economic_initializations, llm.gateway_economic_entries,"
+        + " llm.gateway_economic_attempt_balances, llm.gateway_economic_requests, llm.gateway_economic_events,"
+        + " llm.gateway_economic_operations, llm.gateway_economic_accounts, llm.ai_call_log,"
+        + " llm.student_ai_allocation, llm.course_ai_budget");
   }
 
   private static boolean isExtraStudent(UUID user) {
     return user.toString().startsWith("5757");
+  }
+
+  private EconomicAccount financialOpening(UUID student, BigDecimal historical) {
+    var account = new EconomicAccount(EconomicAccount.Kind.STUDENT, COURSE, student);
+    ledger.open(new EconomicLedgerPort.AccountOpening(account, Instant.EPOCH, historical, "synthetic-financial-opening"));
+    return account;
+  }
+
+  private void settleFinancialCost(UUID student, BigDecimal cost) {
+    var account = financialOpening(student, BigDecimal.ZERO);
+    var attribution = new AiCallAttribution(AiCallDomain.TUTOR, COURSE, student);
+    var trace = new LogicalOperation.Trace("synthetic-financial-cost", "00-12345678901234567890123456789012-1234567890123456-01");
+    Instant deadline = Instant.now().plusSeconds(60);
+    BigDecimal maximum = cost.min(new BigDecimal("0.1"));
+    var admitted = ledger.begin(new ProviderCostLedgerPort.Request(account,
+        new LogicalOperation.Key("synthetic", "financial-fixture", UUID.randomUUID(), "a".repeat(64)), attribution,
+        new ProviderCostLedgerPort.RequestTerms(maximum, BigDecimal.ZERO, deadline), trace));
+    var operation = new PhysicalAttemptPort.Operation(UUID.randomUUID(), ModelFunction.TUTOR, attribution, trace);
+    var attempt = new EconomicLedgerPort.Attempt(UUID.randomUUID(), 1,
+        new EconomicLedgerPort.Target("synthetic", "financial-fixture", null),
+        new PriceSnapshot(cost.multiply(BigDecimal.valueOf(1000)).stripTrailingZeros(), BigDecimal.ZERO,
+            "synthetic-price", Instant.EPOCH));
+    assertThat(ledger.authorize(admitted.claim(), new PhysicalAttemptPort.Request(operation, attempt, deadline), maximum)).isTrue();
+    ledger.finish(admitted.claim());
+    ledger.record(attempt.id(), new PhysicalEvidence(PhysicalEvidence.Outcome.VALID,
+        new TokenUsage(1, 0, TokenUsage.Quality.REPORTED), 1));
+  }
+
+  @Test
+  void personalAndInstitutionalPhysicalSpendAllowsReductionWithoutChangingTheFinancialBalance() throws Exception {
+    fixTotal("10");
+    call(assign(S1, "1", UUID.randomUUID().toString()));
+    spend(S1, "4", true);
+    spend(S1, "5", true);
+    jdbc.update("update llm.ai_call_log set credential_scope='USER' where user_id=? and cost_usd=4", S1);
+    jdbc.update("update llm.ai_call_log set domain='evaluator' where user_id=? and cost_usd=5", S1);
+    String key = UUID.randomUUID().toString();
+    String path = BUDGET + "/students/" + S1 + "/credit-allocation";
+    var first = call(human(put(path), TEACHER, "PROFESSOR").header(KEY, key).content("{\"credits\":\"10000\"}"));
+    var replay = call(human(put(path), TEACHER, "PROFESSOR").header(KEY, key).content("{\"credits\":\"10000\"}"));
+    assertThat(first.getStatus()).as(first.getContentAsString()).isEqualTo(200);
+    assertThat(readBody(replay)).isEqualTo(readBody(first));
+    assertThat(allocationRows()).isEqualTo(2);
+    var balance = readBody(call(human(get(BUDGET + "/students/" + S1 + "/balance"), TEACHER, "ADMIN")));
+    assertThat(balance.get("settled_usd").asText()).isEqualTo("0.00000000");
+    assertThat(balance.get("available_usd").asText()).isEqualTo("0.10000000");
+  }
+
+  @Test
+  void lateFinancialDebtProtectsTheAbsoluteFloorAndAnIncrementalTopUpCoversIt() throws Exception {
+    fixTotal("10");
+    call(assign(S1, "1", UUID.randomUUID().toString()));
+    settleFinancialCost(S1, new BigDecimal("1.3"));
+    var rejected = call(assign(S1, "1.2", UUID.randomUUID().toString()));
+    assertThat(rejected.getStatus()).isEqualTo(422);
+    assertThat(readBody(rejected).get("minimum_usd").asText()).isEqualTo("1.3000");
+    var topped = call(human(post(BUDGET + "/students/" + S1 + "/top-ups/credits"), TEACHER, "PROFESSOR")
+        .header(KEY, UUID.randomUUID()).content("{\"credits\":\"30000\",\"reason\":\"synthetic debt coverage\"}"));
+    assertThat(topped.getStatus()).as(topped.getContentAsString()).isEqualTo(200);
+    var balance = readBody(call(human(get(BUDGET + "/students/" + S1 + "/balance"), TEACHER, "ADMIN")));
+    assertThat(balance.get("available_usd").asText()).isEqualTo("0.00000000");
   }
 
   @Test
@@ -214,7 +298,9 @@ class CourseBudgetControllerIT extends AbstractIntegrationIT {
   @Test
   void creditMinimumIsAnAcceptedWriteQuantumAfterEightDecimalConsumption() throws Exception {
     fixTotal("1");
+    call(assign(S1, "1", UUID.randomUUID().toString()));
     spend(S1, "0.00015000", true);
+    settleFinancialCost(S1, new BigDecimal("0.00015000"));
     String path = BUDGET + "/students/" + S1 + "/credit-allocation";
     var rejected = call(human(put(path), TEACHER, "PROFESSOR")
         .header(KEY, UUID.randomUUID()).content("{\"credits\":\"10\"}"));
@@ -769,6 +855,7 @@ class CourseBudgetControllerIT extends AbstractIntegrationIT {
   void invalidAmountsAreRejected() throws Exception {
     fixTotal("10");
     spend(S1, "0.9", true);
+    financialOpening(S1, new BigDecimal("0.9"));
 
     var below = call(assign(S1, "0.50", UUID.randomUUID().toString()));
     var negative = call(assign(S2, "-1", UUID.randomUUID().toString()));
@@ -987,6 +1074,7 @@ class CourseBudgetControllerIT extends AbstractIntegrationIT {
     var mine = readBody(call(learner(get("/api/llm/me/ai-budget").param("course_cohort_id", COURSE.toString()), S1)));
     var exceeded = readBody(call(assign(S2, "11", UUID.randomUUID().toString())));
     spend(S3, "0.9", true);
+    financialOpening(S3, new BigDecimal("0.9"));
     var below = readBody(call(assign(S3, "0.1", UUID.randomUUID().toString())));
 
     assertThat(keys(put)).isEqualTo(keys(example("course-budget.json")));
