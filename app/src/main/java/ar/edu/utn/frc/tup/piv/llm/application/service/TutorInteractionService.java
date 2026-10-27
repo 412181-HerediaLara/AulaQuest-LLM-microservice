@@ -524,7 +524,7 @@ public class TutorInteractionService {
         request.courseCohortId(),
         request.learnerId(),
         request.challengeId(),
-        "Desafío " + request.challengeId());
+        null);
   }
 
   private List<Message> recentHistory(UUID conversationId) {

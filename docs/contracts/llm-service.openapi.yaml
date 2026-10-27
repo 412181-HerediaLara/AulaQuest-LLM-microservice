@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.29.0
+  version: 4.31.1
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.30.0 (aditivo)
+
+    `GET /courses/{course_cohort_id}/ai-consumption/students` suma `total_items` (alumnos con uso del tutor en todo el período, no solo en la página), pedido de Backoffice para el paginador del front. `has_more` se mantiene. Sin cambios en rutas ni en el resto de los campos.
 
     ## Cambios de la 4.29.0 (no aditivo: retiro de gobierno de calibración)
 
@@ -3264,6 +3268,20 @@ paths:
         '403': {$ref: '#/components/responses/ConsumptionProblem'}
         '422': {$ref: '#/components/responses/ConsumptionProblem'}
         '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /courses/{course_cohort_id}/ai-budget/credits:
+    get:
+      tags: [AI consumption]
+      summary: Capacidad distribuible de la cohorte en Créditos CREDITS_V1
+      description: 'Misma autorización del GET monetario. Snapshot financiero autoritativo; available puede ser negativo. distributable_credits es la capacidad no negativa en múltiplos de diez admisibles para escritura.'
+      operationId: getCourseAiBudgetCredits
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/BudgetCourseId'}]
+      responses:
+        '200': {description: Bolsa financiera en Créditos, content: {application/json: {schema: {$ref: '#/components/schemas/CreditCoursePoolResult'}}}}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '422': {$ref: '#/components/responses/ConsumptionProblem'}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
   /courses/{course_cohort_id}/ai-budget/students:
     get:
       tags: [AI consumption]
@@ -3860,6 +3878,23 @@ paths:
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CreditTopUpInput'}, example: {credits: '25000', reason: Ampliación autorizada}}}}
       responses:
         '200': {description: Recarga original también en replay, sin USD, content: {application/json: {schema: {$ref: '#/components/schemas/CreditTopUpResult'}}}}
+        '400': {description: Cabecera Idempotency-Key ausente}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '409': {$ref: '#/components/responses/ConsumptionProblem'}
+        '422': {$ref: '#/components/responses/ConsumptionProblem'}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /courses/{course_cohort_id}/ai-budget/students/bulk/top-ups/credits:
+    post:
+      tags: [AI consumption]
+      summary: Agregar el mismo incremento en Créditos a varios alumnos
+      description: 'ADMIN o docente con can_write. Todos los asientos y la respuesta idempotente confirman juntos. Se reciben hasta 500 UUID y los repetidos se cuentan una vez. Repetir la misma clave y body tras timeout devuelve el resultado original.'
+      operationId: topUpStudentsBulkCredits
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/BudgetCourseId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CreditBulkTopUpInput'}, example: {student_ids: ['7b1d6c1e-4d7a-4f4e-9a55-0c2f1d3b8a10', 'a41f7c33-92d0-4a6b-8c1e-3b5d7f9e2a64'], credits: '5000', reason: Ampliación autorizada}}}}
+      responses:
+        '200': {description: Asientos confirmados y bolsa resultante, también en replay, content: {application/json: {schema: {$ref: '#/components/schemas/CreditBulkTopUpResult'}}}}
         '400': {description: Cabecera Idempotency-Key ausente}
         '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
         '403': {$ref: '#/components/responses/ConsumptionProblem'}
@@ -6899,7 +6934,7 @@ components:
     GoldenSetVersion:
       type: object
       required: [id, family_id, version, state, name]
-      properties: {id: {type: string, format: uuid}, family_id: {type: string, format: uuid}, version: {type: integer}, state: {type: string, enum: [DRAFT, PUBLISHED, SUPERSEDED]}, name: {type: string}, cases: {type: array, items: {$ref: '#/components/schemas/GoldenSetCase'}}, prepared_for_rubric_version_id: {type: string, format: uuid, nullable: true, description: 'Versión de pack de rúbrica que motivó esta derivación, si corresponde.'}, prepared_dimension_keys: {type: array, items: {type: string}, nullable: true, description: 'Foto congelada de las claves del pack al momento de derivar.'}}
+      properties: {id: {type: string, format: uuid}, family_id: {type: string, format: uuid}, version: {type: integer}, state: {type: string, enum: [DRAFT, PUBLISHED, SUPERSEDED]}, name: {type: string}, cases: {type: array, items: {$ref: '#/components/schemas/GoldenSetCase'}}, prepared_for_rubric_version_id: {type: string, format: uuid, nullable: true, description: 'Versión de pack de rúbrica para la que se derivó esta versión, si corresponde. Una nueva versión (next-version) de un Golden Set derivado la hereda junto con prepared_dimension_keys, así que identifica el linaje, no solo la derivación inicial.'}, prepared_dimension_keys: {type: array, items: {type: string}, nullable: true, description: 'Foto congelada de las claves del pack al momento de derivar; los casos se puntúan sobre ellas. Se hereda en next-version.'}}
     BaseGoldenSetVersion:
       type: object
       required: [id, family_id, name, version, case_count]
@@ -6911,7 +6946,7 @@ components:
     CourseGoldenSetVersion:
       type: object
       required: [id, family_id, name, version, state, cases]
-      properties: {id: {type: string, format: uuid}, family_id: {type: string, format: uuid}, name: {type: string}, version: {type: integer}, state: {type: string, enum: [DRAFT, PUBLISHED, SUPERSEDED]}, based_on_version_id: {type: string, format: uuid}, cases: {type: array, items: {$ref: '#/components/schemas/GoldenSetCaseSummary'}}, prepared_for_rubric_version_id: {type: string, format: uuid, nullable: true, description: 'Versión de pack de rúbrica que motivó esta derivación, si corresponde.'}, prepared_dimension_keys: {type: array, items: {type: string}, nullable: true, description: 'Foto congelada de las claves del pack al momento de derivar.'}, created_at: {type: string, format: date-time, nullable: true, description: 'Fecha de creación de la versión. Cada versión es inmutable, por lo que esta fecha es también su última modificación.'}, created_by_user_id: {type: string, format: uuid, nullable: true, description: 'Usuario que creó esta versión.'}}
+      properties: {id: {type: string, format: uuid}, family_id: {type: string, format: uuid}, name: {type: string}, version: {type: integer}, state: {type: string, enum: [DRAFT, PUBLISHED, SUPERSEDED]}, based_on_version_id: {type: string, format: uuid}, cases: {type: array, items: {$ref: '#/components/schemas/GoldenSetCaseSummary'}}, prepared_for_rubric_version_id: {type: string, format: uuid, nullable: true, description: 'Versión de pack de rúbrica para la que se derivó esta versión, si corresponde. Una nueva versión (next-version) de un Golden Set derivado la hereda junto con prepared_dimension_keys, así que identifica el linaje, no solo la derivación inicial.'}, prepared_dimension_keys: {type: array, items: {type: string}, nullable: true, description: 'Foto congelada de las claves del pack al momento de derivar; los casos se puntúan sobre ellas. Se hereda en next-version.'}, created_at: {type: string, format: date-time, nullable: true, description: 'Fecha de creación de la versión. Cada versión es inmutable, por lo que esta fecha es también su última modificación.'}, created_by_user_id: {type: string, format: uuid, nullable: true, description: 'Usuario que creó esta versión.'}}
     ImportBatch:
       type: object
       required: [id, golden_set_version_id, format, state, rows]
@@ -8441,7 +8476,7 @@ components:
         items: {type: array, items: {$ref: '#/components/schemas/DomainConsumption'}}
     CourseStudentUsageList:
       type: object
-      required: [course_cohort_id, period, include_non_ai, page, size, has_more, items, generated_at]
+      required: [course_cohort_id, period, include_non_ai, page, size, has_more, total_items, items, generated_at]
       properties:
         course_cohort_id: {type: string, format: uuid}
         period: {$ref: '#/components/schemas/ConsumptionPeriod'}
@@ -8449,6 +8484,7 @@ components:
         page: {type: integer, minimum: 0}
         size: {type: integer, minimum: 1, maximum: 100}
         has_more: {type: boolean, description: 'Hay una página siguiente'}
+        total_items: {type: integer, minimum: 0, description: 'Alumnos con uso del tutor en todo el período, no solo en la página'}
         items:
           type: array
           items:
@@ -8648,6 +8684,39 @@ components:
         allocated: {$ref: '#/components/schemas/CreditAmount'}
         reason: {type: string}
         created_at: {type: string, format: date-time}
+    CreditCoursePoolResult:
+      type: object
+      required: [course_cohort_id, unit, policy_version, version, configured, as_of, total, allocated, committed_outside_allocations, available, distributable_credits]
+      properties:
+        course_cohort_id: {type: string, format: uuid}
+        unit: {type: string, const: CREDITS}
+        policy_version: {type: string, const: CREDITS_V1}
+        version: {type: integer, minimum: 0}
+        configured: {type: boolean}
+        as_of: {type: string, format: date-time}
+        total: {$ref: '#/components/schemas/CreditAmount'}
+        allocated: {$ref: '#/components/schemas/CreditAmount'}
+        committed_outside_allocations: {$ref: '#/components/schemas/CreditAmount'}
+        available: {$ref: '#/components/schemas/CreditAmount'}
+        distributable_credits: {type: string, pattern: '^[0-9]+$', example: '90000'}
+    CreditBulkTopUpInput:
+      type: object
+      required: [student_ids, credits, reason]
+      properties:
+        student_ids: {type: array, minItems: 1, maxItems: 500, items: {type: string, format: uuid}}
+        credits: {type: string, pattern: '^[1-9][0-9]*0$', maxLength: 13, example: '5000'}
+        reason: {type: string, minLength: 1, maxLength: 500}
+    CreditBulkTopUpResult:
+      type: object
+      required: [operation_id, course_cohort_id, unit, policy_version, total_delta, items, course_pool]
+      properties:
+        operation_id: {type: string, format: uuid}
+        course_cohort_id: {type: string, format: uuid}
+        unit: {type: string, const: CREDITS}
+        policy_version: {type: string, const: CREDITS_V1}
+        total_delta: {$ref: '#/components/schemas/CreditAmount'}
+        items: {type: array, items: {$ref: '#/components/schemas/CreditTopUpResult'}}
+        course_pool: {$ref: '#/components/schemas/CreditCoursePoolResult'}
     MyBudget:
       type: object
       required: [course_cohort_id, allocated_usd, consumed_usd, remaining_usd, enforcement]

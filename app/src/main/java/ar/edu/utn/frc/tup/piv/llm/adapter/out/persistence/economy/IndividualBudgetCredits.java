@@ -97,16 +97,7 @@ final class IndividualBudgetCredits {
   }
 
   Credit topUp(TopUp command) {
-    requireAudit();
-    Objects.requireNonNull(command.actor(), "actor");
-    Objects.requireNonNull(command.actor().delegatedUserId(), "actor user");
-    Objects.requireNonNull(command.actor().serviceId(), "authenticated caller");
-    Objects.requireNonNull(command.key(), "key");
-    BigDecimal amount = FundsAmount.parse(command.amountUsd().toPlainString());
-    ReasonText.required(command.reason());
-    if (amount.signum() <= 0) {
-      throw new IllegalArgumentException("La recarga requiere importe positivo y motivo");
-    }
+    BigDecimal amount = validated(command);
     sql.lock(command.course());
     var replay = jdbc.query("select *, credit_delta_usd as delta from llm.student_ai_allocation"
         + " where created_by = ? and request_caller = ? and idempotency_key = ?"
@@ -123,12 +114,38 @@ final class IndividualBudgetCredits {
     var account = new EconomicAccount(EconomicAccount.Kind.STUDENT, command.course(), command.student());
     var rows = latest(command.course(), command.student());
     BigDecimal before = rows.isEmpty() ? BigDecimal.ZERO : rows.getFirst().totalUsd();
-    BigDecimal total = FundsAmount.parse(before.add(amount).toPlainString());
     BigDecimal studentDebt = accounts.balance(account).availableUsd().negate().max(BigDecimal.ZERO);
     BigDecimal projected = courseAvailable(account).add(studentDebt.min(amount)).subtract(amount);
     if (projected.signum() < 0) {
       throw new BudgetExceededException(courseAvailable(account).max(BigDecimal.ZERO));
     }
+    return append(command, amount, before);
+  }
+
+  // Asiento de un lote: el llamador ya tiene el lock de la cohorte, su replay
+  // durable y la capacidad agregada comprobada, así que no se repiten por alumno.
+  Credit topUpWithinCheckedBatch(TopUp command) {
+    BigDecimal amount = validated(command);
+    var rows = latest(command.course(), command.student());
+    return append(command, amount, rows.isEmpty() ? BigDecimal.ZERO : rows.getFirst().totalUsd());
+  }
+
+  private BigDecimal validated(TopUp command) {
+    requireAudit();
+    Objects.requireNonNull(command.actor(), "actor");
+    Objects.requireNonNull(command.actor().delegatedUserId(), "actor user");
+    Objects.requireNonNull(command.actor().serviceId(), "authenticated caller");
+    Objects.requireNonNull(command.key(), "key");
+    BigDecimal amount = FundsAmount.parse(command.amountUsd().toPlainString());
+    ReasonText.required(command.reason());
+    if (amount.signum() <= 0) {
+      throw new IllegalArgumentException("La recarga requiere importe positivo y motivo");
+    }
+    return amount;
+  }
+
+  private Credit append(TopUp command, BigDecimal amount, BigDecimal before) {
+    BigDecimal total = FundsAmount.parse(before.add(amount).toPlainString());
     UUID id = UUID.randomUUID();
     jdbc.update("""
         insert into llm.student_ai_allocation

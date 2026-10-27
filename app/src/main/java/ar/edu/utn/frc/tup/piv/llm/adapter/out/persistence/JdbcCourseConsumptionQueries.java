@@ -70,21 +70,36 @@ public class JdbcCourseConsumptionQueries implements CourseConsumptionQueryPort 
   /** {@inheritDoc} */
   @Override
   public List<StudentUsage> students(CourseStudentUsageQuery query) {
-    // size + 1 resuelve has_more sin un segundo count(*).
+    // size + 1 resuelve has_more; el total va aparte en studentCount.
     return jdbc.query("select user_id student_id, count(*) calls, coalesce(sum(input_tokens),0) tokens_in,"
         + " coalesce(sum(output_tokens),0) tokens_out, max(occurred_at) last_used_at"
-        + " from llm.ai_call_log where course_cohort_id=:course and occurred_at>=:from and occurred_at<:until"
-        + " and user_id is not null and domain=:domain and credential_scope is distinct from 'USER'"
-        + (query.filter().includeNonAi() ? "" : " and (course_ai_enabled is null or course_ai_enabled)")
+        + studentScope(query)
         + " group by user_id order by last_used_at desc, user_id asc limit :limit offset :offset",
-        new MapSqlParameterSource().addValue("course", query.courseCohortId())
-            .addValue("from", Timestamp.from(query.filter().fromInstant()))
-            .addValue("until", Timestamp.from(query.filter().toExclusiveInstant()))
-            .addValue("domain", AiCallDomain.TUTOR.wire())
-            .addValue("limit", query.size() + 1).addValue("offset", query.offset()),
+        studentParams(query).addValue("limit", query.size() + 1).addValue("offset", query.offset()),
         (rs, row) -> new StudentUsage(rs.getObject("student_id", UUID.class), rs.getLong("calls"),
             rs.getLong("tokens_in"), rs.getLong("tokens_out"),
             rs.getTimestamp("last_used_at").toInstant()));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public long studentCount(CourseStudentUsageQuery query) {
+    Long total = jdbc.queryForObject("select count(distinct user_id)" + studentScope(query),
+        studentParams(query), Long.class);
+    return total == null ? 0 : total;
+  }
+
+  private static String studentScope(CourseStudentUsageQuery query) {
+    return " from llm.ai_call_log where course_cohort_id=:course and occurred_at>=:from and occurred_at<:until"
+        + " and user_id is not null and domain=:domain and credential_scope is distinct from 'USER'"
+        + (query.filter().includeNonAi() ? "" : " and (course_ai_enabled is null or course_ai_enabled)");
+  }
+
+  private static MapSqlParameterSource studentParams(CourseStudentUsageQuery query) {
+    return new MapSqlParameterSource().addValue("course", query.courseCohortId())
+        .addValue("from", Timestamp.from(query.filter().fromInstant()))
+        .addValue("until", Timestamp.from(query.filter().toExclusiveInstant()))
+        .addValue("domain", AiCallDomain.TUTOR.wire());
   }
 
   // Lo de la plataforma: las keys personales van aparte (2026-10-21).

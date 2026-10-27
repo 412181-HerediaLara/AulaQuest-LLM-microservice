@@ -58,8 +58,12 @@ class CreditOpenApiContractTest {
         .has("post")).isTrue();
     assertThat(paths.path("/courses/{course_cohort_id}/ai-budget/students/{student_id}/top-ups/credits")
         .has("post")).isTrue();
+    assertThat(paths.path("/courses/{course_cohort_id}/ai-budget/credits").has("get")).isTrue();
+    assertThat(paths.path("/courses/{course_cohort_id}/ai-budget/students/bulk/top-ups/credits")
+        .has("post")).isTrue();
     for (String schema : List.of("CreditAllocationInput", "CreditBulkAllocationInput", "CreditTopUpInput",
-        "CreditAssignmentResult", "CreditBulkAssignmentResult", "CreditTopUpResult")) {
+        "CreditAssignmentResult", "CreditBulkAssignmentResult", "CreditTopUpResult", "CreditCoursePoolResult",
+        "CreditBulkTopUpInput", "CreditBulkTopUpResult")) {
       assertThat(schemas.has(schema)).as(schema).isTrue();
       assertThat(schemas.path(schema).toString()).doesNotContain("amount_usd", "allocated_usd", "delta_usd");
     }

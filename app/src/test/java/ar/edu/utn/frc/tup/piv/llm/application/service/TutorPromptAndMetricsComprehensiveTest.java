@@ -247,7 +247,7 @@ class TutorPromptAndMetricsComprehensiveTest {
       String rendered = template.buildUserPrompt("desafio-huge", "Duda final", hugeHistory);
 
       assertThat(rendered).isNotBlank();
-      assertThat(rendered).contains("desafio-huge");
+      assertThat(rendered).doesNotContain("desafio-huge");
       assertThat(rendered).contains("Duda final");
       assertThat(rendered).contains("Mensaje 999");
     }

@@ -573,4 +573,56 @@ class CourseGoldenSetServiceCoverageTest {
             "{\"AUTONOMY\":80,\"CLARITY\":80,\"PROGRESSION\":80,\"COMPLIANCE\":80,\"EFFICIENCY\":80}"),
         mapper.createObjectNode());
   }
+
+  @Test
+  void aGoldenSetDerivedForAPackAcceptsOnlyThePackKeysEvenIfInstitutional() throws Exception {
+    var repository = mock(CourseGoldenSetRepository.class);
+    var service = new CourseGoldenSetService(repository);
+    UUID course = UUID.randomUUID(), version = UUID.randomUUID();
+    when(repository.findVersion(course, version))
+        .thenReturn(Optional.of(new CourseGoldenSetVersion(version, UUID.randomUUID(), 2, "DRAFT",
+            null, UUID.randomUUID(), List.of("AUTONOMY", "CLARITY", "COMPLIANCE"))));
+    var summary = new GoldenSetCaseSummary(UUID.randomUUID(), 1, "Docente", "DRAFT");
+    when(repository.addDraftCase(eq(course), eq(version), any())).thenReturn(Optional.of(summary));
+
+    assertThat(service.addCase(course, version, packKeysInput(), actor)).isEqualTo(summary);
+  }
+
+  @Test
+  void aGoldenSetWithoutPackStillNeedsTheFiveInstitutionalKeys() throws Exception {
+    var repository = mock(CourseGoldenSetRepository.class);
+    var service = new CourseGoldenSetService(repository);
+    UUID course = UUID.randomUUID(), version = UUID.randomUUID();
+    when(repository.findVersion(course, version)).thenReturn(Optional.empty());
+
+    assertThatThrownBy(() -> service.updateCase(course, version, UUID.randomUUID(),
+            packKeysInput(), actor))
+        .isInstanceOf(CourseGoldenSetService.InvalidReferenceScoresException.class);
+    verify(repository, never()).updateDraftCase(any(), any(), any(), any());
+  }
+
+  @Test
+  void aCaseOfADerivedGoldenSetMissingAPackKeyStillNeedsTheFiveInstitutionalKeys()
+      throws Exception {
+    var repository = mock(CourseGoldenSetRepository.class);
+    var service = new CourseGoldenSetService(repository);
+    UUID course = UUID.randomUUID(), version = UUID.randomUUID();
+    when(repository.findVersion(course, version))
+        .thenReturn(Optional.of(new CourseGoldenSetVersion(version, UUID.randomUUID(), 2, "DRAFT",
+            null, UUID.randomUUID(), List.of("AUTONOMY", "TESTS"))));
+
+    assertThatThrownBy(() -> service.addCase(course, version, packKeysInput(), actor))
+        .isInstanceOf(CourseGoldenSetService.InvalidReferenceScoresException.class);
+    verify(repository, never()).addDraftCase(any(), any(), any());
+  }
+
+  private GoldenSetCaseInput packKeysInput() throws Exception {
+    return new GoldenSetCaseInput(
+        mapper.readTree("[]"),
+        mapper.createObjectNode(),
+        mapper.createObjectNode(),
+        "Docente",
+        mapper.readTree("{\"AUTONOMY\":80,\"CLARITY\":70,\"COMPLIANCE\":90}"),
+        mapper.createObjectNode());
+  }
 }

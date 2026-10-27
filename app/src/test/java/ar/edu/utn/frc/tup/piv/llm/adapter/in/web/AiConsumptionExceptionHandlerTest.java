@@ -3,8 +3,10 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionParameterException;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.UnknownConsumptionDomainException;
+import java.math.BigDecimal;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.HttpStatus;
@@ -98,5 +100,16 @@ class AiConsumptionExceptionHandlerTest {
     assertThat(problem.getProperties()).containsEntry("error", "dependency_unavailable");
     assertThat(problem.getProperties()).containsEntry("retry_after", 30);
     assertThat(problem.getDetail()).doesNotContain("secret-host").doesNotContain("jdbc");
+  }
+
+  @Test
+  void aCreditTopUpOverThePoolReportsAWritableMaximum() {
+    var topUp = new MockHttpServletRequest("POST", "/api/llm/courses/c/ai-budget/students/s/top-ups/credits");
+
+    var problem = handler.budgetExceeded(new BudgetExceededException(new BigDecimal("0.39995000")), topUp);
+
+    assertThat(problem.getStatus()).isEqualTo(409);
+    assertThat(problem.getProperties()).containsEntry("available_credits", "39990");
+    assertThat(problem.getProperties()).doesNotContainKey("available_usd");
   }
 }

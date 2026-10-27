@@ -64,4 +64,18 @@ class CreditPresentationPolicyTest {
     assertThat(CreditPresentationPolicy.minimumWriteCredits(new BigDecimal(minimumUsd))).isEqualTo(credits);
     assertThat(CreditPresentationPolicy.usdForWholeCredits(credits)).isNotNull();
   }
+
+  @Test
+  void oversizedWholeCreditsReportTheMaximumInsteadOfAFormatError() {
+    assertThatThrownBy(() -> CreditPresentationPolicy.usdForWholeCredits("10000000000000"))
+        .isInstanceOf(InvalidConsumptionAmountException.class)
+        .hasMessageContaining("máximo")
+        .hasMessageContaining("13 dígitos");
+  }
+
+  @ParameterizedTest
+  @CsvSource({"0.39995000,39990", "0.40000000,40000", "0.00009999,0", "-0.00010000,0"})
+  void writeMaximumRoundsDownToAnAcceptedQuantum(String availableUsd, String credits) {
+    assertThat(CreditPresentationPolicy.maximumWriteCredits(new BigDecimal(availableUsd))).isEqualTo(credits);
+  }
 }

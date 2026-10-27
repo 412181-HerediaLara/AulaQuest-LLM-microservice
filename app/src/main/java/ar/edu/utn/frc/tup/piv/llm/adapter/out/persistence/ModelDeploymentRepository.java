@@ -6,6 +6,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.EnabledModelDeploymentPor
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -13,6 +15,9 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ModelDeploymentRepository
     implements ModelDeploymentPort, EnabledModelDeploymentPort {
+  /** Avisos de atribución que no se pudo resolver. */
+  private static final Logger LOG = LoggerFactory.getLogger(ModelDeploymentRepository.class);
+
   /** Key de cada modelo ya consultado; no cambia nunca. */
   private final java.util.Map<UUID, UUID> credentials = new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -81,7 +86,9 @@ public class ModelDeploymentRepository
       return found;
     } catch (RuntimeException unavailable) {
       // Es atribución (fusible y costo por key): si falla, la llamada sigue con
-      // lo del proveedor.
+      // lo del proveedor, pero queda aviso de que saldrá sin key registrada.
+      LOG.warn("No se pudo resolver la key del despliegue {} ({}); la llamada sale sin atribución",
+          deploymentId, unavailable.getClass().getSimpleName());
       return Optional.empty();
     }
   }

@@ -77,7 +77,7 @@ public class TutorConversationShadowSource implements ShadowSampleSource {
                   "statement",
                   conversation.challengeId() == null
                       ? conversation.titulo()
-                      : "Desafío " + conversation.challengeId());
+                      : "Desafío práctico");
               return new Sample(conversation.id().toString(), transcript, context, null);
             })
         .filter(java.util.Objects::nonNull)

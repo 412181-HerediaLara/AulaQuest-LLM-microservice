@@ -228,6 +228,47 @@ class CourseBudgetControllerIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void creditTopUpOverThePoolReportsAWritableMaximumAfterEightDecimalCommitments() throws Exception {
+    fixTotal("1");
+    // Una reserva de USD 0.00005 deja la bolsa en 0.99995: los 99995 créditos exactos no son un
+    // múltiplo de 10 aceptado por la escritura, así que el 409 debe informar 99990 y ese valor
+    // tiene que servir para reintentar.
+    UUID committedStudent = UUID.fromString("5757ffff-0000-4000-8000-00000000fff1");
+    UUID account = UUID.randomUUID();
+    UUID admission = UUID.randomUUID();
+    jdbc.update("insert into llm.gateway_economic_accounts (id, kind, course_cohort_id, student_id,"
+        + " cutoff, historical_debit_usd, evidence_reference)"
+        + " values (?, 'STUDENT', ?, ?, clock_timestamp(), 0, 'it-writable-maximum')",
+        account, COURSE, committedStudent);
+    jdbc.update("insert into llm.gateway_economic_requests (id, account_id, caller, operation,"
+        + " idempotency_key, fingerprint, domain, request_id, traceparent, claim_token,"
+        + " initial_reserve_usd, remaining_reserve_usd, minimum_available_usd, deadline)"
+        + " values (?, ?, 'it', 'writable-maximum', ?, ?, 'tutor', ?, ?, ?, 0.00005000, 0.00005000, 0,"
+        + " clock_timestamp() + interval '1 hour')",
+        admission, account, UUID.randomUUID(), "a".repeat(64), admission.toString(),
+        "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", UUID.randomUUID());
+    try {
+      var pool = readBody(call(human(get(BUDGET + "/credits"), TEACHER, "PROFESSOR")));
+      assertThat(pool.get("available").get("exact_credits").asText()).isEqualTo("99995.000");
+      assertThat(pool.get("distributable_credits").asText()).isEqualTo("99990");
+      String path = BUDGET + "/students/" + S1 + "/top-ups/credits";
+      var rejected = call(human(post(path), TEACHER, "PROFESSOR").header(KEY, UUID.randomUUID())
+          .content("{\"credits\":\"100000\",\"reason\":\"Ampliación\"}"));
+      assertThat(rejected.getStatus()).isEqualTo(409);
+      String maximum = readBody(rejected).get("available_credits").asText();
+      assertThat(maximum).isEqualTo("99990");
+      var retried = call(human(post(path), TEACHER, "PROFESSOR").header(KEY, UUID.randomUUID())
+          .content("{\"credits\":\"" + maximum + "\",\"reason\":\"Ampliación\"}"));
+      assertThat(retried.getStatus()).isEqualTo(200);
+      assertThat(readBody(retried).get("allocated").get("credits").asText()).isEqualTo("99990");
+    } finally {
+      // La reserva se cierra para no dejar bolsa consumida a las pruebas que comparten la cohorte.
+      jdbc.update("update llm.gateway_economic_requests set remaining_reserve_usd = 0,"
+          + " closed_at = clock_timestamp() where id = ?", admission);
+    }
+  }
+
+  @Test
   void creditTopUpIsIncrementalIdempotentAndMatchesCreditBalance() throws Exception {
     fixTotal("1");
     String path = BUDGET + "/students/" + S1;
@@ -262,6 +303,143 @@ class CourseBudgetControllerIT extends AbstractIntegrationIT {
         .content("{\"credits\":\"20000\",\"reason\":\"Ampliación\"}"));
     assertThat(conflict.getStatus()).isEqualTo(409);
     assertThat(readBody(conflict).get("error").asText()).isEqualTo("idempotency_conflict");
+  }
+
+  @Test
+  void creditPoolReadsCanonicalCapacityWithoutCreatingAllocations() throws Exception {
+    String path = BUDGET + "/credits";
+    var empty = call(human(get(path), TEACHER, "PROFESSOR"));
+    assertThat(empty.getStatus()).isEqualTo(200);
+    assertThat(readBody(empty).get("configured").asBoolean()).isFalse();
+    assertThat(readBody(empty).get("version").asInt()).isZero();
+    assertThat(readBody(empty).get("distributable_credits").asText()).isEqualTo("0");
+    fixTotal("1");
+    call(human(post(BUDGET + "/students/" + S1 + "/top-ups/credits"), TEACHER, "PROFESSOR")
+        .header(KEY, UUID.randomUUID()).content("{\"credits\":\"20000\",\"reason\":\"Prueba\"}"));
+    var pool = call(human(get(path), TEACHER, "PROFESSOR"));
+    assertThat(readBody(pool).get("total").get("credits").asText()).isEqualTo("100000");
+    assertThat(readBody(pool).get("allocated").get("credits").asText()).isEqualTo("20000");
+    assertThat(readBody(pool).get("available").get("credits").asText()).isEqualTo("80000");
+    assertThat(readBody(pool).get("distributable_credits").asText()).isEqualTo("80000");
+    assertThat(call(human(get(path), OUTSIDER, "ADMIN")).getStatus()).isEqualTo(200);
+    assertThat(call(human(get(path), OUTSIDER, "PROFESSOR")).getStatus()).isEqualTo(403);
+    assertThat(allocationRows()).isEqualTo(1);
+  }
+
+  @Test
+  void bulkTopUpAddsOncePerDistinctStudentAndReplaysDurably() throws Exception {
+    fixTotal("1");
+    String path = BUDGET + "/students/bulk/top-ups/credits";
+    String key = UUID.randomUUID().toString();
+    String body = "{\"student_ids\":[\"" + S1 + "\",\"" + S2 + "\",\"" + S1
+        + "\"],\"credits\":\"5000\",\"reason\":\"Ampliación\"}";
+    var first = call(human(post(path), TEACHER, "PROFESSOR").header(KEY, key).content(body));
+    assertThat(first.getStatus()).isEqualTo(200);
+    assertThat(readBody(first).get("items").size()).isEqualTo(2);
+    assertThat(readBody(first).get("total_delta").get("credits").asText()).isEqualTo("10000");
+    assertThat(readBody(first).get("course_pool").get("available").get("credits").asText()).isEqualTo("90000");
+    var replay = call(human(post(path), TEACHER, "PROFESSOR").header(KEY, key).content(body));
+    assertThat(replay.getStatus()).isEqualTo(200);
+    assertThat(readBody(replay)).isEqualTo(readBody(first));
+    assertThat(allocationRows()).isEqualTo(2);
+    var conflict = call(human(post(path), TEACHER, "PROFESSOR").header(KEY, key)
+        .content(body.replace("5000", "6000")));
+    assertThat(conflict.getStatus()).isEqualTo(409);
+    assertThat(readBody(conflict).get("error").asText()).isEqualTo("idempotency_conflict");
+  }
+
+  @Test
+  void bulkTopUpRejectsInsufficientPoolAndInactiveStudentWithoutPartialCredits() throws Exception {
+    fixTotal("0.1");
+    String path = BUDGET + "/students/bulk/top-ups/credits";
+    var insufficient = call(human(post(path), TEACHER, "PROFESSOR").header(KEY, UUID.randomUUID())
+        .content("{\"student_ids\":[\"" + S1 + "\",\"" + S2
+            + "\"],\"credits\":\"6000\",\"reason\":\"Prueba\"}"));
+    assertThat(insufficient.getStatus()).isEqualTo(409);
+    assertThat(allocationRows()).isZero();
+    var inactive = call(human(post(path), TEACHER, "PROFESSOR").header(KEY, UUID.randomUUID())
+        .content("{\"student_ids\":[\"" + S1 + "\",\"" + OUTSIDER
+            + "\"],\"credits\":\"1000\",\"reason\":\"Prueba\"}"));
+    assertThat(inactive.getStatus()).isEqualTo(403);
+    assertThat(allocationRows()).isZero();
+    assertThat(call(human(post(path), TEACHER, "PROFESSOR").header(KEY, UUID.randomUUID())
+        .content("{\"student_ids\":[],\"credits\":\"1000\",\"reason\":\"Prueba\"}"))
+        .getStatus()).isEqualTo(422);
+    assertThat(call(human(post(path), TEACHER, "PROFESSOR").header(KEY, UUID.randomUUID())
+        .content("{\"student_ids\":[null],\"credits\":\"1000\",\"reason\":\"Prueba\"}"))
+        .getStatus()).isEqualTo(422);
+    assertThat(call(human(post(path), TEACHER, "PROFESSOR").header(KEY, UUID.randomUUID())
+        .content("{\"student_ids\":[\"" + S1 + "\"],\"credits\":\"11\",\"reason\":\"Prueba\"}"))
+        .getStatus()).isEqualTo(422);
+    org.mockito.Mockito.doReturn(new Membership("TEACHER", "ACTIVE", true, false))
+        .when(memberships).membership(eq(COURSE), eq(TEACHER), any());
+    assertThat(call(human(post(path), TEACHER, "PROFESSOR").header(KEY, UUID.randomUUID())
+        .content("{\"student_ids\":[\"" + S1 + "\"],\"credits\":\"1000\",\"reason\":\"Prueba\"}"))
+        .getStatus()).isEqualTo(403);
+    assertThat(allocationRows()).isZero();
+  }
+
+  @Test
+  void creditTopUpStartsWithoutAllocationAndTwoKeysAccumulate() throws Exception {
+    fixTotal("1");
+    String path = BUDGET + "/students/" + S1 + "/top-ups/credits";
+    for (String expected : List.of("2000", "7000")) {
+      var result = call(human(post(path), TEACHER, "PROFESSOR").header(KEY, UUID.randomUUID())
+          .content("{\"credits\":\"" + (expected.equals("2000") ? "2000" : "5000")
+              + "\",\"reason\":\"Prueba incremental\"}"));
+      assertThat(result.getStatus()).isEqualTo(200);
+      assertThat(readBody(result).get("allocated").get("credits").asText()).isEqualTo(expected);
+    }
+    assertThat(allocationRows()).isEqualTo(2);
+  }
+
+  @Test
+  void concurrentBulkTopUpsCannotSpendTheSameCapacity() throws Exception {
+    fixTotal("0.1");
+    String path = BUDGET + "/students/bulk/top-ups/credits";
+    ExecutorService pool = Executors.newFixedThreadPool(2);
+    CountDownLatch start = new CountDownLatch(1);
+    List<Future<Integer>> results = new ArrayList<>();
+    for (UUID student : List.of(S1, S2)) {
+      results.add(pool.submit(() -> {
+        start.await();
+        return call(human(post(path), TEACHER, "PROFESSOR").header(KEY, UUID.randomUUID())
+            .content("{\"student_ids\":[\"" + student
+                + "\"],\"credits\":\"6000\",\"reason\":\"Prueba concurrente\"}")).getStatus();
+      }));
+    }
+    start.countDown();
+    var statuses = results.stream().map(result -> {
+      try {
+        return result.get();
+      } catch (Exception exception) {
+        throw new IllegalStateException(exception);
+      }
+    }).toList();
+    pool.shutdown();
+    assertThat(statuses).containsExactlyInAnyOrder(200, 409);
+    assertThat(allocationRows()).isEqualTo(1);
+  }
+
+  @Test
+  void bulkTopUpSpendsTheExactPoolAndThenRejectsWithoutPartialCredits() throws Exception {
+    fixTotal("0.1");
+    String path = BUDGET + "/students/bulk/top-ups/credits";
+    // El chequeo agregado es el único bajo el lock: 2 × 5000 agota los 10000 exactos.
+    var exact = call(human(post(path), TEACHER, "PROFESSOR").header(KEY, UUID.randomUUID())
+        .content("{\"student_ids\":[\"" + S2 + "\",\"" + S1
+            + "\"],\"credits\":\"5000\",\"reason\":\"Bolsa exacta\"}"));
+    assertThat(exact.getStatus()).isEqualTo(200);
+    var body = readBody(exact);
+    assertThat(body.get("items").size()).isEqualTo(2);
+    assertThat(body.get("items").get(0).get("allocated").get("credits").asText()).isEqualTo("5000");
+    assertThat(body.get("items").get(1).get("allocated").get("credits").asText()).isEqualTo("5000");
+    assertThat(body.get("course_pool").get("available").get("credits").asText()).isEqualTo("0");
+    var over = call(human(post(path), TEACHER, "PROFESSOR").header(KEY, UUID.randomUUID())
+        .content("{\"student_ids\":[\"" + S1 + "\",\"" + S2
+            + "\"],\"credits\":\"10\",\"reason\":\"Sin bolsa\"}"));
+    assertThat(over.getStatus()).isEqualTo(409);
+    assertThat(allocationRows()).isEqualTo(2);
   }
 
   @Test

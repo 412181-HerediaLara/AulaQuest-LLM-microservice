@@ -36,4 +36,10 @@ public interface CourseConsumptionQueryPort {
    * @return hasta {@code size + 1} alumnos, del último uso al más antiguo; la fila
    *     extra solo indica que hay otra página */
   List<StudentUsage> students(CourseStudentUsageQuery query);
+
+  /** Cuántos alumnos distintos tienen uso del tutor en el período, con el mismo
+   * alcance que {@link #students}.
+   * @param query cohorte y período; la página no se usa
+   * @return total de alumnos, para que el front calcule las páginas */
+  long studentCount(CourseStudentUsageQuery query);
 }

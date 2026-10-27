@@ -48,9 +48,11 @@ class CourseStudentUsageServiceTest {
     var query = new CourseStudentUsageQuery(course, filter, 0, 2);
     var rows = List.of(usage(1), usage(2), usage(3));
     when(queries.students(query)).thenReturn(rows);
+    when(queries.studentCount(query)).thenReturn(7L);
 
     var page = service.students(query, actor);
 
+    assertThat(page.totalItems()).isEqualTo(7);
     assertThat(page.hasMore()).isTrue();
     assertThat(page.items()).containsExactly(rows.get(0), rows.get(1));
   }

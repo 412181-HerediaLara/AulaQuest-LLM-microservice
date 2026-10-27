@@ -12,7 +12,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionParameter
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.UnknownConsumptionDomainException;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.UnknownConsumptionProviderException;
 import jakarta.servlet.http.HttpServletRequest;
-import java.math.RoundingMode;
 import java.net.URI;
 import java.util.List;
 import java.util.Map;
@@ -194,7 +193,7 @@ public final class AiConsumptionExceptionHandler {
   ProblemDetail budgetExceeded(BudgetExceededException exception, HttpServletRequest request) {
     boolean credits = creditWrite(request);
     String available = credits
-        ? CreditPresentationPolicy.convert(exception.availableUsd(), RoundingMode.FLOOR).credits()
+        ? CreditPresentationPolicy.maximumWriteCredits(exception.availableUsd())
         : ConsumptionFormat.usd(exception.availableUsd());
     ProblemDetail problem =
         problem(

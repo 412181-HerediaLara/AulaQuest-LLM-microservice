@@ -13,7 +13,9 @@ public record GoldenSetDetailResponse(
     int version,
     String state,
     @JsonProperty("based_on_version_id") UUID basedOnVersionId,
-    List<GoldenSetDetailCaseResponse> cases) {
+    List<GoldenSetDetailCaseResponse> cases,
+    @JsonProperty("prepared_for_rubric_version_id") UUID preparedForRubricVersionId,
+    @JsonProperty("prepared_dimension_keys") List<String> preparedDimensionKeys) {
 
   /** @param source detalle de dominio
    * @return el DTO de frontera equivalente */
@@ -27,6 +29,8 @@ public record GoldenSetDetailResponse(
         source.basedOnVersionId(),
         source.cases() == null
             ? null
-            : source.cases().stream().map(GoldenSetDetailCaseResponse::from).toList());
+            : source.cases().stream().map(GoldenSetDetailCaseResponse::from).toList(),
+        source.preparedForRubricVersionId(),
+        source.preparedDimensionKeys());
   }
 }
