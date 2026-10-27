@@ -23,7 +23,6 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecision;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionEnum;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -344,14 +343,10 @@ public class AgentMentionService {
     }
     consumeQuota(request, actor, true);
 
-    // 5. Extracción de citas (documento, página, extracto)
-    List<Citation> citations = new ArrayList<>();
-    for (DocumentChunk chunk : chunks) {
-      String docName =
-          chunk.documentName() != null ? chunk.documentName() : "Documento de la cátedra";
-      citations.add(new Citation(chunk.documentId(), docName, chunk.pageNumber(), chunk.chunkIndex(),
-          chunk.contentText()));
-    }
+    // 5. Extracción de citas (documento, página, extracto). Se agrupa por
+    //    página: una sola cita por (documento, página), con el fragmento de
+    //    mayor similitud y un extracto de prosa en lugar de la tabla cruda.
+    List<Citation> citations = AgentCitationBuilder.build(chunks, request.text(), metrics);
 
     // 6. Generación con LLM fundamentada en las fuentes, para un lugar público
     String systemPrompt = AgentPromptBuilder.SYSTEM_PROMPT;

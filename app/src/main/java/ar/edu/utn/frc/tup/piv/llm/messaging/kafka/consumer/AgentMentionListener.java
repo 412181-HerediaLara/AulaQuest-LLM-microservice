@@ -184,7 +184,8 @@ public class AgentMentionListener {
   }
 
   private static String excerpt(String text) {
-    return truncate(text, EXCERPT_MAX_CHARS);
+    return ar.edu.utn.frc.tup.piv.llm.domain.rag.ExcerptExtractor
+        .extract(text, EXCERPT_MAX_CHARS);
   }
 
   private static String truncate(String text, int max) {
