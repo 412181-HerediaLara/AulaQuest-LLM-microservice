@@ -325,8 +325,8 @@ public class TutorInteractionService {
    * @param actor identidad del alumno que interactúa
    * @return la respuesta generada (o de bloqueo/no disponible), siempre 2xx */
   public Response respond(Request request, UUID idempotencyKey, CallerIdentity actor) {
-    // El API Gateway corta a los 3 s desde que recibe el pedido: el plazo del
-    // turno cuenta desde acá, no desde que se llama al modelo.
+    // El plazo del turno cuenta desde acá, no desde que se llama al modelo:
+    // lo que espera el alumno incluye clasificador, material y modelo.
     long arrived = System.nanoTime();
     // Lo que puede rechazar el pedido se valida antes de reservar la
     // Idempotency-Key: si fallara después, la clave quedaría reservada y

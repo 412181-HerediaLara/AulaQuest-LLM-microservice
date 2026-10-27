@@ -771,8 +771,8 @@ public class ModelInvocationService {
     return new ModelUnavailableException(message);
   }
 
-  /** El tutor no reintenta: el API Gateway corta a los 3 s, así que un segundo
-   * intento nunca llega a tiempo y conviene responder `unavailable` enseguida.
+  /** El tutor no reintenta: el plazo del turno se usa en pasar al modelo de
+   * respaldo, que responde antes que un segundo intento del mismo proveedor.
    * MODERATOR (clasificador de intención) corre dentro de ese mismo plazo.
    * @param function función de IA invocada
    * @return si el gateway puede reintentar fallas transitorias */

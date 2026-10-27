@@ -233,11 +233,14 @@ services:
       # el reindexado (lotes de 32) entra justo, así que su lote se baja a 16.
       LLM_RAG_EMBEDDINGTIMEOUTMS: "${LLM_RAG_EMBEDDINGTIMEOUTMS:-90000}"
       LLM_RAG_REINDEX_BATCH_SIZE: "${LLM_RAG_REINDEX_BATCH_SIZE:-16}"
-      # El tutor consulta el RAG. Si la búsqueda no responde en 800 ms (por ejemplo, durante una ingesta
-      # pesada) contesta sin material, igual que antes, en lugar de colgar la respuesta. La espera sale
-      # del plazo del turno (2,7 s desde que llega el pedido): con más, el modelo se queda sin tiempo.
+      # Plazo del turno del tutor: 6 s desde que llega el pedido (el API Gateway corta a los 25 s).
+      # El clasificador y la búsqueda en el material corren en paralelo, hasta 1,5 s cada uno: sin
+      # respuesta, el mensaje sigue sin clasificar o sin material. La reserva le deja 1,5 s al respaldo.
+      LLM_TUTOR_INVOCATION_TIMEOUT_MS: "${LLM_TUTOR_INVOCATION_TIMEOUT_MS:-6000}"
+      LLM_TUTOR_INTENT_CLASSIFIER_TIMEOUT_MS: "${LLM_TUTOR_INTENT_CLASSIFIER_TIMEOUT_MS:-1500}"
       LLM_TUTOR_RETRIEVAL_ENABLED: "${LLM_TUTOR_RETRIEVAL_ENABLED:-true}"
-      LLM_TUTOR_RETRIEVAL_TIMEOUT_MS: "${LLM_TUTOR_RETRIEVAL_TIMEOUT_MS:-800}"
+      LLM_TUTOR_RETRIEVAL_TIMEOUT_MS: "${LLM_TUTOR_RETRIEVAL_TIMEOUT_MS:-1500}"
+      LLM_GATEWAY_TUTOR_FALLBACK_RESERVE_MS: "${LLM_GATEWAY_TUTOR_FALLBACK_RESERVE_MS:-1500}"
       # Imágenes del material (PNG, JPG, WEBP) y páginas escaneadas: OCR con el Tesseract de la imagen.
       LLM_RAG_OCR_ENABLED: "${LLM_RAG_OCR_ENABLED:-true}"
       # tessdata de Tesseract en la imagen: sin esto el OCR busca en el CWD, no carga
