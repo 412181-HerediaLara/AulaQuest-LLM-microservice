@@ -83,6 +83,19 @@ class ConversationWelcomeTest {
   }
 
   @Test
+  void aFailingWelcomeStillReturnsTheCreatedConversation() {
+    when(idempotency.replay(any(), any(), any(), any())).thenReturn(Optional.empty());
+    when(conversations.save(any())).thenAnswer(call -> call.getArgument(0));
+    when(documents.findActiveByCourse(course)).thenThrow(new IllegalStateException("sin base"));
+
+    var opened = service(new TutorWelcome(documents)).open(request(), "es");
+
+    assertThat(opened.conversation()).isNotNull();
+    assertThat(opened.welcome()).isNull();
+    verify(messages, never()).save(any());
+  }
+
+  @Test
   void withoutWelcomeOnlyCreatesTheConversation() {
     when(idempotency.replay(any(), any(), any(), any())).thenReturn(Optional.empty());
     when(conversations.save(any())).thenAnswer(call -> call.getArgument(0));

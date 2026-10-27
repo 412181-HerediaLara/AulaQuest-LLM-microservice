@@ -2,7 +2,6 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.gateway;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.OperationDeadline;
 import java.time.Duration;
-import java.util.Collection;
 import java.util.Objects;
 import java.util.function.LongSupplier;
 
@@ -87,11 +86,6 @@ public final class TutorOperation implements OperationDeadline {
     anotherCandidate = another;
   }
 
-  /** @param next candidatos que siguen al actual; con alguno, deja la reserva */
-  public void followedByAnyOf(Collection<?> next) {
-    followedByAnother(!next.isEmpty());
-  }
-
   /** Reserva un intento únicamente si aún cabe en la operación.
    * @param perAttemptTimeout tope del intento concreto
    * @return timeout efectivo, o cero si no se debe iniciar */
@@ -107,6 +101,11 @@ public final class TutorOperation implements OperationDeadline {
       usable = left.minusNanos(reserveNanos);
     }
     return usable.compareTo(perAttemptTimeout) < 0 ? usable : perAttemptTimeout;
+  }
+
+  /** @return candidatos que todavía se pueden examinar */
+  public synchronized int candidatesLeft() {
+    return maxCandidates - examinedCount;
   }
 
   /** @return cantidad de candidatos examinados */

@@ -12,7 +12,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -67,14 +69,32 @@ final class TutorPrimaryProbe {
     this.runner = Objects.requireNonNull(runnerParam, "runner");
   }
 
-  /** @param candidates cadena TUTOR, en orden
+  /** Uno con el mismo breaker no sirve: la prueba usa su único permiso.
+   * @param candidates cadena TUTOR, en orden
    * @param index posición del candidato que se va a intentar
    * @param eligible si un candidato puede atender ahora
    * @return si el candidato vuelve después de fallar y otro posterior puede
    *     responder la pregunta del alumno en su lugar */
   boolean replaces(List<ModelCandidate> candidates, int index, Predicate<ModelCandidate> eligible) {
-    return recovering(breakerKey(candidates.get(index)))
-        && candidates.subList(index + 1, candidates.size()).stream().anyMatch(eligible);
+    String key = breakerKey(candidates.get(index));
+    return recovering(key)
+        && anotherAfter(candidates, index, eligible.and(next -> !key.equals(breakerKey(next))));
+  }
+
+  /** @param candidates cadena TUTOR, en orden
+   * @param index posición del candidato actual
+   * @param eligible si un candidato puede atender ahora
+   * @return si después del actual queda otro que puede atender */
+  static boolean anotherAfter(List<ModelCandidate> candidates, int index,
+      Predicate<ModelCandidate> eligible) {
+    return candidates.subList(index + 1, candidates.size()).stream().anyMatch(eligible);
+  }
+
+  /** @param eligible si un candidato puede atender ahora
+   * @return el mismo criterio, leído una sola vez por candidato en el turno */
+  static Predicate<ModelCandidate> oncePerTurn(Predicate<ModelCandidate> eligible) {
+    Map<ModelCandidate, Boolean> seen = new HashMap<>();
+    return candidate -> seen.computeIfAbsent(candidate, eligible::test);
   }
 
   /** El pedido de prueba al candidato. */
@@ -120,8 +140,8 @@ final class TutorPrimaryProbe {
 
   private String breakerKey(ModelCandidate candidate) {
     var deployment = candidate.deployment();
-    return new GatewayExecutor.Target(ModelFunction.TUTOR, deployment.provider(),
-        deployment.modelId(), credentialOf.apply(deployment)).breakerKey();
+    return executor.breakerKeyOf(new GatewayExecutor.Target(ModelFunction.TUTOR,
+        deployment.provider(), deployment.modelId(), credentialOf.apply(deployment)));
   }
 
   /** @param breakerKey clave del breaker del candidato

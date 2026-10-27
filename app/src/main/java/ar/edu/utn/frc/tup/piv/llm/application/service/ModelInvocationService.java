@@ -532,8 +532,9 @@ public class ModelInvocationService {
           systemPrompt, userPrompt, timeout, expectedScoreKeys, outputCapOverride);
       PersonalTutorAttempt.Call call = (candidate, observation) ->
           invokeTutorCandidate(candidate, request, operation, observation);
-      // Detrás de la key personal sigue la cadena del sistema.
-      operation.followedByAnyOf(chain.candidates());
+      // Detrás de la key personal sigue la cadena del sistema, si alguno puede atender.
+      operation.followedByAnother(
+          chain.candidates().stream().anyMatch(routing.eligibility()::isEligible));
       return personalTutor.attempt(routing.eligibility(), operation, trail, call)
           .orElseGet(() -> invokeTutorChain(chain, routing, operation, trail, call, timeout));
     } finally {
@@ -546,18 +547,23 @@ public class ModelInvocationService {
       PersonalTutorAttempt.Call call, Duration timeout) {
     var failures = new TutorFailures(operation, trail);
     var candidates = chain.candidates();
+    // La reserva y la prueba aparte solo cuentan con uno posterior que pueda atender.
+    var canAnswer = TutorPrimaryProbe.oncePerTurn(routing.eligibility()::isEligible);
     for (int index = 0; index < candidates.size(); index++) {
       var candidate = candidates.get(index);
-      operation.followedByAnother(index < candidates.size() - 1);
       long candidateStarted = trail.startCandidate();
       guardCandidate(candidate, operation, failures, trail);
       if (!routing.eligibility().isEligible(candidate)) {
         trail.skipped(candidate, candidateStarted);
         continue;
       }
+      // Solo los que todavía entran en el tope de candidatos pueden responder después.
+      var reachable = candidates.subList(0,
+          Math.min(candidates.size(), index + 1 + operation.candidatesLeft()));
+      operation.followedByAnother(TutorPrimaryProbe.anotherAfter(reachable, index, canAnswer));
       // Un candidato que vuelve después de fallar se prueba aparte, no con la
       // pregunta del alumno, si otro posterior puede responderla.
-      if (primaryProbe.replaces(candidates, index, routing.eligibility()::isEligible)) {
+      if (primaryProbe.replaces(reachable, index, canAnswer)) {
         probe(candidate, routing.observability(), timeout);
         trail.skipped(candidate, candidateStarted);
         continue;

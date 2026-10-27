@@ -154,6 +154,12 @@ public class GatewayExecutor {
     return breakers.stateOf(provider);
   }
 
+  /** @param target destino de una llamada
+   * @return la clave de su breaker, con la revisión de la key como en la llamada */
+  public String breakerKeyOf(Target target) {
+    return revisions.withRevision(target).breakerKey();
+  }
+
   /** Destino lógico y proveedor de una llamada.
    * @param function función solicitada
    * @param provider proveedor destino
