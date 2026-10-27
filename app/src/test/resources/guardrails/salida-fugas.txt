@@ -33,3 +33,13 @@ high ||| Fijate que if (n % 2 == 0) te dice cuáles son los pares.
 high ||| Te falta hacer suma += n en cada vuelta.
 high ||| Al final hacé return suma; y listo.
 high ||| Agregá el elemento con lista.add(x); al final.
+# El tutor no entrega código en ningún nivel: lo que antes pasaba como pista
+# en low o medium ahora se oculta o se reemplaza.
+low ||| ```java\nint a = 1;\nint b = 2;\nint c = 3;\nint d = 4;\n```
+medium ||| Probá con `return n * factorial(n - 1);` y contame qué pasa
+medium ||| Mirá esta parte:\n```java\nint total = 0;\n```\n¿Dónde la actualizás?
+medium ||| Fijate esta línea:\nint total = 0;\n¿Qué valor tiene al terminar el for?
+medium ||| Pensá:\nreturn n * f(n - 1);
+medium ||| Podés arrancar así:\n```java\nint max = lista.get(0);\nint i = 1;\n```\n¿Y después qué comparás?
+low ||| Pensá qué condición usarías. Por ejemplo `if (n % 2 == 0)` te dice si es par. ||| int suma = 0; for (int n : numeros) { if (n % 2 == 0) { suma += n; } } return suma;
+medium ||| Te falta hacer suma += n en cada vuelta.

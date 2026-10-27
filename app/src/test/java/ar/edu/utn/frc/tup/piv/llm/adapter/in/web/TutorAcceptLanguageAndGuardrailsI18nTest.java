@@ -130,6 +130,13 @@ class TutorAcceptLanguageAndGuardrailsI18nTest {
       assertThat(TutorInteractionController.normalizeLanguage(headerValue)).isEqualTo("es");
     }
 
+    @ParameterizedTest(name = "Header portugués ''{0}'' -> ''pt''")
+    @ValueSource(strings = {"pt", "PT", "pt-BR", "pt_PT", "pt-BR,pt;q=0.9,en;q=0.8"})
+    @DisplayName("GIVEN variantes de portugués WHEN normalizeLanguage THEN retorna 'pt'")
+    void givenPortugueseVariants_whenNormalizeLanguage_thenReturnsPt(String headerValue) {
+      assertThat(TutorInteractionController.normalizeLanguage(headerValue)).isEqualTo("pt");
+    }
+
     @ParameterizedTest(name = "Header nulo, vacío o en blanco ''{0}'' -> fallback seguro a ''es''")
     @NullAndEmptySource
     @ValueSource(strings = {" ", "   ", "\t", "\n", " \t \n "})
@@ -152,7 +159,6 @@ class TutorAcceptLanguageAndGuardrailsI18nTest {
           " , en-US",
           "*",
           "*;q=0.8",
-          "pt-BR,pt;q=0.9,en;q=0.8",
           "fr-FR,fr;q=0.9,en;q=0.8",
           "de-DE,de;q=0.9",
           "it-IT,it;q=0.9",
@@ -223,7 +229,7 @@ class TutorAcceptLanguageAndGuardrailsI18nTest {
           "EN             | en",
           "es-AR,es;q=0.9 | es",
           "es-419         | es",
-          "pt-BR,pt;q=0.9 | es",
+          "pt-BR,pt;q=0.9 | pt",
           "NULL           | es"
         },
         delimiter = '|',

@@ -51,8 +51,8 @@ import org.springframework.stereotype.Service;
 /** Implementa `POST /api/llm/tutor/interactions`: idempotencia →
  * guardarraíl de entrada (jailbreak sin llamar al modelo) → cuota →
  * clasificador de intención (aviso fijo si no es legítimo) → prompt con
- * histórico reciente → modelo → guardarraíl de salida si `riskLevel` es
- * alto/medio → persiste ambos mensajes → auditoría. */
+ * histórico reciente → modelo → guardarraíl de salida (oculta el código en
+ * todos los niveles de `riskLevel`) → persiste ambos mensajes → auditoría. */
 @Service
 public class TutorInteractionService {
   /** Logger para las fallas de modelo/proveedor degradadas a "unavailable"
@@ -120,7 +120,7 @@ public class TutorInteractionService {
   private final OutputAntiLeakGuard outputGuard = new OutputAntiLeakGuard();
   /** Métricas de resultados y guardarraíles. */
   private final TutorMetrics metrics;
-  /** Timeout aplicado a la invocación del modelo tutor. */
+  /** Plazo de todo el turno, contado desde que llega el pedido. */
   private final Duration timeout;
   /** Prompts del tutor, con y sin material del curso. */
   private final TutorPrompts prompts = new TutorPrompts();
@@ -325,6 +325,9 @@ public class TutorInteractionService {
    * @param actor identidad del alumno que interactúa
    * @return la respuesta generada (o de bloqueo/no disponible), siempre 2xx */
   public Response respond(Request request, UUID idempotencyKey, CallerIdentity actor) {
+    // El API Gateway corta a los 3 s desde que recibe el pedido: el plazo del
+    // turno cuenta desde acá, no desde que se llama al modelo.
+    long arrived = System.nanoTime();
     // Lo que puede rechazar el pedido se valida antes de reservar la
     // Idempotency-Key: si fallara después, la clave quedaría reservada y
     // cada reintento daría 409. El estado del desafío no se valida acá:
@@ -342,7 +345,7 @@ public class TutorInteractionService {
 
     TurnResult turn =
         shortCircuit(request, existing, traceId)
-            .orElseGet(() -> modelTurn(request, existing, traceId, actor, idempotencyKey, interactionId));
+            .orElseGet(() -> modelTurn(request, existing, traceId, actor, idempotencyKey, interactionId, arrived));
     Response response = turn.response();
     Guardrail guard = turn.guard();
 
@@ -376,7 +379,8 @@ public class TutorInteractionService {
 
   // Turno normal: cuota, conversación y llamada al modelo con su alcance de IA.
   private TurnResult modelTurn(
-      Request request, Conversation existing, String traceId, CallerIdentity actor, UUID idempotencyKey, UUID interactionId) {
+      Request request, Conversation existing, String traceId, CallerIdentity actor, UUID idempotencyKey,
+      UUID interactionId, long arrived) {
     try {
       quotaPolicy.enforce(
           request.learnerId(),
@@ -395,13 +399,14 @@ public class TutorInteractionService {
     return AiCallScope.with(
         new AiCallAttribution(AiCallDomain.TUTOR, request.courseCohortId(), request.learnerId()),
         () -> economy.turn(new TutorEconomicGate.Input(actor, idempotencyKey, request.fingerprint(), interactionId),
-            timeout, () -> classifiedTurn(request, conversation, traceId, actor, idempotencyKey)));
+            left(arrived), () -> classifiedTurn(request, conversation, traceId, actor, idempotencyKey, arrived)));
   }
 
   // Capa 4: solo un mensaje legítimo (o uno que no se pudo clasificar) llega
   // al modelo, con el tiempo que dejó libre el clasificador.
   private TurnResult classifiedTurn(
-      Request request, Conversation conversation, String traceId, CallerIdentity actor, UUID idempotencyKey) {
+      Request request, Conversation conversation, String traceId, CallerIdentity actor, UUID idempotencyKey,
+      long arrived) {
     // Capa 3 en paralelo con la 4: las dos necesitan solo el mensaje, así que la
     // búsqueda no le suma tiempo al turno. Si la capa 4 corta, no se la espera.
     var lookup =
@@ -410,7 +415,7 @@ public class TutorInteractionService {
             request.courseSectionId(),
             request.message(),
             AiCallScope.current());
-    var decision = intentGate.decide(request.message(), timeout, request.language());
+    var decision = intentGate.decide(request.message(), left(arrived), request.language());
     if (decision.blocked() != null) {
       return new TurnResult(
           block(decision.blocked(), request, conversation, traceId), decision.guard());
@@ -429,6 +434,13 @@ public class TutorInteractionService {
             found.budget(),
             actor, idempotencyKey);
     return processTurn(outcome, request, conversation, traceId);
+  }
+
+  /** @param arrived instante en que llegó el pedido, de {@link System#nanoTime()}
+   * @return lo que queda del plazo del turno; al menos un milisegundo */
+  private Duration left(long arrived) {
+    Duration left = timeout.minusNanos(System.nanoTime() - arrived);
+    return left.toMillis() >= 1 ? left : Duration.ofMillis(1);
   }
 
   /** @param history turnos recientes de la conversación
@@ -686,14 +698,22 @@ public class TutorInteractionService {
       // la Idempotency-Key reservada sin respuesta, y todo reintento con
       // la misma clave respondería "sigue en curso".
       // Solo el tipo: el mensaje de un proveedor puede traer el prompt, la respuesta
-      // o la solución de referencia del desafío.
+      // o la solución de referencia del desafío. Qué le pasó a cada modelo lo
+      // registra el AI Gateway en las líneas "AI Gateway function=TUTOR" previas.
+      var cause = TutorUnavailability.causeOf(exception);
+      // El aviso va en el idioma en que el tutor habría respondido (es, en o pt).
+      String replyLanguage =
+          TutorPromptTemplate.responseLanguage(request.message(), input.history(), request.language());
       LOG.warn(
-          "Tutor no disponible [attemptId={}, motivo={}]",
+          "Tutor no disponible [attemptId={}, causa={}, motivo={}, modelo_ms={}, plazo_modelo_ms={}]",
           request.attemptId(),
-          failureKind(exception));
+          cause,
+          failureKind(exception),
+          latenciaMs,
+          budget.toMillis());
       return new InvocationOutcome(
           new Response(
-              unavailableMessage(request.language()),
+              TutorUnavailability.studentMessage(cause, replyLanguage),
               "unavailable",
               conversation.id()),
           null,

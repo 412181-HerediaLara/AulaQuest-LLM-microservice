@@ -68,6 +68,29 @@ class TutorDeadlineCandidatesTest {
   }
 
   @Test
+  void slowFirstCandidateLeavesTheReserveSoTheNextOneStillAnswers() {
+    var operation = new TutorOperation(TOTAL, 3, 3, Duration.ofMillis(800), ticker::get);
+    var executor = executor(NO_BREAKER);
+    var timeouts = new ArrayList<Duration>();
+    operation.followedByAnother(true);
+    assertThat(operation.examineCandidate()).isTrue();
+    assertThatThrownBy(() -> executor.runTutor(spec("A", timeout -> {
+      timeouts.add(timeout);
+      advance(timeout.toMillis());
+      throw new ProviderException("PROVIDER_TIMEOUT", "safe", null,
+          ProviderFailure.of(ProviderFailureCategory.TIMEOUT));
+    }), operation, observations::add)).isInstanceOf(ModelUnavailableException.class);
+    assertThat(observations.getFirst().decision().action()).isEqualTo(Action.NEXT_CANDIDATE);
+    operation.followedByAnother(false);
+    assertThat(operation.examineCandidate()).isTrue();
+    assertThat(executor.runTutor(spec("B", timeout -> {
+      timeouts.add(timeout);
+      return "ok";
+    }), operation, observations::add)).isEqualTo("ok");
+    assertThat(timeouts).containsExactly(Duration.ofMillis(1700), Duration.ofMillis(800));
+  }
+
+  @Test
   void firstCandidateMayConsumeTheGlobalDeadlineAndStopsBeforeCandidateB() {
     var operation = operation();
     var breakers = mock(ProviderBreakers.class);

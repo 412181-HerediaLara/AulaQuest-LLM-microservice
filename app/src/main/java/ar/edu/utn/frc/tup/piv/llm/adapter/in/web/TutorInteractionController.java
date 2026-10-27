@@ -76,7 +76,8 @@ public class TutorInteractionController {
   /** Normaliza el idioma preferido de la cabecera HTTP Accept-Language.
    * Descarta ponderaciones posteriores (q-values).
    * @param acceptLanguage cabecera HTTP estándar
-   * @return código de idioma normalizado ("es" o "en") */
+   * @return código de idioma normalizado ("es", "en" o "pt"); los avisos fijos
+   *     que todavía no tienen portugués lo tratan como español */
   static String normalizeLanguage(String acceptLanguage) {
     if (acceptLanguage == null || acceptLanguage.isBlank()) {
       return "es";
@@ -92,6 +93,9 @@ public class TutorInteractionController {
     String first = parts[0].trim().toLowerCase(Locale.ROOT);
     if ("en".equals(first) || first.startsWith("en-") || first.startsWith("en_")) {
       return "en";
+    }
+    if ("pt".equals(first) || first.startsWith("pt-") || first.startsWith("pt_")) {
+      return "pt";
     }
     return "es";
   }

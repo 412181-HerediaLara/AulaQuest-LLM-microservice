@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.tutor;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
+import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -14,10 +16,12 @@ public record ConversationResponse(
     @JsonProperty("challenge_id") UUID challengeId,
     String titulo,
     String estado,
-    @JsonProperty("created_at") OffsetDateTime createdAt) {
+    @JsonProperty("created_at") OffsetDateTime createdAt,
+    // Solo al crearla: el primer mensaje del tutor, con el material del curso.
+    @JsonProperty("welcome_message") @JsonInclude(JsonInclude.Include.NON_NULL) String welcomeMessage) {
 
   /** @param conversation conversación de dominio
-   * @return el DTO de frontera equivalente */
+   * @return el DTO de frontera equivalente, sin bienvenida */
   public static ConversationResponse from(Conversation conversation) {
     return new ConversationResponse(
         conversation.id(),
@@ -26,7 +30,15 @@ public record ConversationResponse(
         conversation.challengeId(),
         conversation.titulo(),
         conversation.estado(),
-        conversation.createdAt());
+        conversation.createdAt(),
+        null);
+  }
+
+  /** @param welcome primer mensaje del tutor, o {@code null}
+   * @return el mismo DTO con el texto de la bienvenida */
+  public ConversationResponse withWelcome(Message welcome) {
+    return new ConversationResponse(id, courseCohortId, learnerId, challengeId, titulo, estado,
+        createdAt, welcome == null ? null : welcome.contenido());
   }
 
   /** @param conversations conversaciones de dominio

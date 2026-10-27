@@ -46,6 +46,38 @@ class TutorOperationTest {
         .isInstanceOf(IllegalArgumentException.class);
   }
 
+  @Test
+  void leavesTheReserveFreeWhenAnotherCandidateFollows() {
+    var operation = new TutorOperation(Duration.ofMillis(2000), 3, 3, Duration.ofMillis(800), now::get);
+    operation.followedByAnother(true);
+    assertThat(operation.startAttempt(Duration.ofMillis(2000))).isEqualTo(Duration.ofMillis(1200));
+    now.addAndGet(Duration.ofMillis(1200).toNanos());
+    operation.followedByAnother(false);
+    assertThat(operation.startAttempt(Duration.ofMillis(2000))).isEqualTo(Duration.ofMillis(800));
+  }
+
+  @Test
+  void usesWhatIsLeftWhenThereIsNoRoomForTheReserve() {
+    var operation = new TutorOperation(Duration.ofMillis(1000), 3, 3, Duration.ofMillis(800), now::get);
+    operation.followedByAnother(true);
+    assertThat(operation.startAttempt(Duration.ofMillis(2000))).isEqualTo(Duration.ofMillis(1000));
+  }
+
+  @Test
+  void keepsThePerAttemptCapWhenItIsShorterThanTheReservedSplit() {
+    var operation = new TutorOperation(Duration.ofMillis(2500), 3, 3, Duration.ofMillis(800), now::get);
+    operation.followedByAnother(true);
+    assertThat(operation.startAttempt(Duration.ofMillis(500))).isEqualTo(Duration.ofMillis(500));
+  }
+
+  @Test
+  void rejectsNegativeOrMissingReserve() {
+    assertThatThrownBy(() -> new TutorOperation(Duration.ofSeconds(1), 3, 3, Duration.ofMillis(-1), now::get))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> new TutorOperation(Duration.ofSeconds(1), 3, 3, null, now::get))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
   private TutorOperation operation() {
     return new TutorOperation(Duration.ofMillis(2500), 3, 3, now::get);
   }

@@ -122,7 +122,7 @@ public class TutorPromptTemplate {
    * @param history turnos recientes, del más viejo al más nuevo
    * @param language código de idioma de la plataforma ("es" o "en")
    * @return idioma de la respuesta según {@link ResponseLanguage} */
-  private static String responseLanguage(
+  static String responseLanguage(
       String studentMessage, List<Message> history, String language) {
     List<String> previous =
         history.stream()

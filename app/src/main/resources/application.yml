@@ -288,6 +288,9 @@ llm:
     tutor:
       max-candidates: ${LLM_GATEWAY_TUTOR_MAX_CANDIDATES:3}
       max-attempts: ${LLM_GATEWAY_TUTOR_MAX_ATTEMPTS:3}
+      # Lo que un candidato le deja al siguiente: un modelo lento no se lleva todo el plazo
+      # y el alternativo todavía llega a responder antes del corte del API Gateway.
+      fallback-reserve-ms: ${LLM_GATEWAY_TUTOR_FALLBACK_RESERVE_MS:800}
     pricing:
       usd-per-1k-tokens:
         # La clave es el proveedor del deployment: Groq se registra como "openai-compatible".
@@ -533,9 +536,10 @@ llm:
   tutor:
     trusted-service: practice-service
     required-scope: llm.tutor.interact
-    # El API Gateway corta a los 3 s: el tutor responde antes, con un solo intento
-    # (ver ModelInvocationService).
-    invocation-timeout-ms: ${LLM_TUTOR_INVOCATION_TIMEOUT_MS:2500}
+    # El API Gateway corta a los 3 s desde que recibe el pedido: el plazo del turno cuenta
+    # desde que llega a llm-service (cuota, clasificador, material y modelo) y deja margen
+    # para guardar y responder (ver ModelInvocationService).
+    invocation-timeout-ms: ${LLM_TUTOR_INVOCATION_TIMEOUT_MS:2700}
     daily-quota: ${LLM_TUTOR_DAILY_QUOTA:60}
     max-messages-per-challenge: ${LLM_TUTOR_MAX_MESSAGES_PER_CHALLENGE:15}
     quota-enabled: ${LLM_TUTOR_QUOTA_ENABLED:true}

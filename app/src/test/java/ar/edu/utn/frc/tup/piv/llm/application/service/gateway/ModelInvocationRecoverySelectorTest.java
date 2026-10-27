@@ -66,47 +66,64 @@ class ModelInvocationRecoverySelectorTest {
   }
 
   @Test
-  void realOperationAfterOpenWindowProbesPrincipalAndClosesBreakerOnSuccess() {
+  void afterTheOpenWindowTheBackupAnswersAndAProbeAsideClosesThePrincipalOnSuccess() {
     var fixture = fixture();
+    fixture.openPrincipal();
+    fixture.advancePastOpenWindow();
+    when(fixture.adapter.invoke(fixture.callFor("model-A"))).thenReturn(answer("A"));
+    when(fixture.adapter.invoke(fixture.callFor("model-B"))).thenReturn(answer("B"));
+
+    assertThat(fixture.invoke().text()).isEqualTo("B");
+    fixture.awaitPrincipal(CircuitBreaker.State.CLOSED);
+
+    assertThat(fixture.invoke().text()).isEqualTo("A");
+    // Solo la pregunta posterior al cierre llegó al principal.
+    verify(fixture.adapter, times(1)).invoke(fixture.studentCallFor("model-A", false));
+  }
+
+  @Test
+  void theStudentsQuestionIsNeverTheProbeOfThePrincipal() {
+    var fixture = fixture();
+    fixture.openPrincipal();
+    fixture.advancePastOpenWindow();
+    when(fixture.adapter.invoke(any(ResolvedModelInvocation.class))).thenReturn(answer("B"));
+
+    fixture.invoke();
+
+    var captured = ArgumentCaptor.forClass(RoutingAuditEvent.class);
+    verify(fixture.audit, timeout(1000)).record(captured.capture());
+    assertThat(captured.getValue().summary().returnToPrimary()).isFalse();
+    assertThat(captured.getValue().attempts().getFirst().result())
+        .isEqualTo(RoutingAuditEvent.Result.SKIPPED);
+    verify(fixture.adapter, timeout(1000)).invoke(fixture.studentCallFor("model-A", true));
+    verify(fixture.adapter, never()).invoke(fixture.studentCallFor("model-A", false));
+  }
+
+  @Test
+  void aFailedProbeKeepsThePrincipalOpenAndTheStudentNeverSeesIt() {
+    var fixture = fixture();
+    fixture.openPrincipal();
+    fixture.advancePastOpenWindow();
+    when(fixture.adapter.invoke(fixture.callFor("model-A"))).thenThrow(providerFailure());
+    when(fixture.adapter.invoke(fixture.callFor("model-B"))).thenReturn(answer("B"));
+
+    assertThat(fixture.invoke().text()).isEqualTo("B");
+    fixture.awaitPrincipal(CircuitBreaker.State.OPEN);
+
+    assertThat(fixture.invoke().text()).isEqualTo("B");
+    verify(fixture.adapter, times(1)).invoke(fixture.callFor("model-A"));
+  }
+
+  @Test
+  void withoutAnotherCandidateTheQuestionStillGoesToTheRecoveringPrincipal() {
+    var fixture = fixture(List.of(candidate(0, "provider-a")));
     fixture.openPrincipal();
     fixture.advancePastOpenWindow();
     when(fixture.adapter.invoke(any(ResolvedModelInvocation.class))).thenReturn(answer("A"));
 
     assertThat(fixture.invoke().text()).isEqualTo("A");
     assertThat(fixture.principalBreaker.getState()).isEqualTo(CircuitBreaker.State.CLOSED);
-
-    assertThat(fixture.invoke().text()).isEqualTo("A");
-    verify(fixture.adapter, never()).invoke(fixture.callFor("model-B"));
-  }
-
-  @Test
-  void onlySuccessfulHalfOpenProbeMarksReturnToPrimary() {
-    var fixture = fixture();
-    fixture.openPrincipal();
-    fixture.advancePastOpenWindow();
-    when(fixture.adapter.invoke(any(ResolvedModelInvocation.class))).thenReturn(answer("A"));
-
-    fixture.invoke();
-
-    var captured = ArgumentCaptor.forClass(RoutingAuditEvent.class);
-    verify(fixture.audit, timeout(1000)).record(captured.capture());
-    assertThat(captured.getValue().summary().returnToPrimary()).isTrue();
-    assertThat(captured.getValue().attempts().getFirst().target().priority()).isZero();
-  }
-
-  @Test
-  void failedRecoveryProbeReopensPrincipalAndContinuesWithBackupWithoutPolling() {
-    var fixture = fixture();
-    fixture.openPrincipal();
-    fixture.advancePastOpenWindow();
-    when(fixture.adapter.invoke(any(ResolvedModelInvocation.class)))
-        .thenThrow(providerFailure()).thenReturn(answer("B"));
-
-    assertThat(fixture.invoke().text()).isEqualTo("B");
-    assertThat(fixture.principalBreaker.getState()).isEqualTo(CircuitBreaker.State.OPEN);
-
-    assertThat(fixture.invoke().text()).isEqualTo("B");
-    verify(fixture.adapter, times(1)).invoke(fixture.callFor("model-A"));
+    verify(fixture.adapter).invoke(fixture.studentCallFor("model-A", false));
   }
 
   @Test
@@ -133,6 +150,10 @@ class ModelInvocationRecoverySelectorTest {
   }
 
   private static Fixture fixture() {
+    return fixture(List.of(candidate(0, "provider-a"), candidate(1, "provider-b")));
+  }
+
+  private static Fixture fixture(List<ModelCandidateChainPort.ModelCandidate> candidates) {
     var breakers = new ProviderBreakers(policy());
     var executor = new GatewayExecutor(policy(), new GatewayBudget(), new GatewayUsageLog(), breakers,
         new GatewayProperties.Tutor(), () -> 0L);
@@ -140,7 +161,6 @@ class ModelInvocationRecoverySelectorTest {
     var eligibility = org.mockito.Mockito.mock(CandidateEligibilityService.class);
     var adapter = org.mockito.Mockito.mock(ModelInvocationPort.class);
     var audit = org.mockito.Mockito.mock(RoutingAuditPort.class);
-    var candidates = List.of(candidate(0, "provider-a"), candidate(1, "provider-b"));
     when(chains.loadRuntime(ModelFunction.TUTOR)).thenReturn(
         new ModelCandidateChainPort.RuntimeChain(ModelFunction.TUTOR, true, candidates));
     for (var candidate : candidates) {
@@ -189,7 +209,21 @@ class ModelInvocationRecoverySelectorTest {
     }
 
     private ResolvedModelInvocation callFor(String model) {
-      return org.mockito.ArgumentMatchers.argThat(call -> model.equals(call.modelId()));
+      return org.mockito.ArgumentMatchers.argThat(call -> call != null && model.equals(call.modelId()));
+    }
+
+    // probe: el pedido corto de prueba; si no, la pregunta del alumno.
+    private ResolvedModelInvocation studentCallFor(String model, boolean probe) {
+      return org.mockito.ArgumentMatchers.argThat(call -> call != null && model.equals(call.modelId())
+          && "question".equals(call.request().userPrompt()) != probe);
+    }
+
+    private void awaitPrincipal(CircuitBreaker.State expected) {
+      long deadline = System.nanoTime() + Duration.ofSeconds(2).toNanos();
+      while (principalBreaker.getState() != expected && System.nanoTime() < deadline) {
+        Thread.onSpinWait();
+      }
+      assertThat(principalBreaker.getState()).isEqualTo(expected);
     }
   }
 }
