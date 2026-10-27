@@ -226,11 +226,18 @@ public class PgVectorStoreAdapter implements VectorStorePort {
                 : "")
             + "and (" + ACTIVE_EMBEDDING_MODEL + " is null or c.embedding_model = "
             + ACTIVE_EMBEDDING_MODEL + ")) "
+            + ", ranked as (select distinct on (document_id, page_number, md5(content))"
+            + " id, course_cohort_id, document_id, document_name, page_number, chunk_index,"
+            + " content, section_title, page_type, image_ref, source_path, source_revision,"
+            + " (1 - (embedding OPERATOR(llm.<=>) ?)) as similarity from scoped"
+            + " order by document_id, page_number, md5(content), embedding OPERATOR(llm.<=>) ?) "
+            + ", ordered as (select r.*, floor((1 - r.similarity) / 0.02) as band from ranked r) "
             + "select id, course_cohort_id, document_id, document_name, page_number,"
             + " chunk_index, content, section_title, page_type, image_ref, source_path,"
-            + " source_revision, (1 -"
-            + " (embedding OPERATOR(llm.<=>) ?)) as similarity from scoped"
-            + " order by embedding OPERATOR(llm.<=>) ? limit ?";
+            + " source_revision, similarity from ordered"
+            + " order by band asc,"
+            + " case when page_type in ('TABLE', 'FIGURE', 'DIAGRAM') then 1 else 0 end asc,"
+            + " similarity desc limit ?";
 
     List<Object> params = new ArrayList<>();
     params.add(courseCohortId);
@@ -239,6 +246,7 @@ public class PgVectorStoreAdapter implements VectorStorePort {
       params.add(courseCohortId);
       params.add(maxUnitOrder);
     }
+    // DISTINCT ON y luego el orden final: el vector de la consulta se pasa dos veces.
     params.add(pgQueryVector);
     params.add(pgQueryVector);
     params.add(topK);

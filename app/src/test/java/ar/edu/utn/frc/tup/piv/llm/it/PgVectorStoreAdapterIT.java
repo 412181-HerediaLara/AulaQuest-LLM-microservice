@@ -529,10 +529,12 @@ class PgVectorStoreAdapterIT extends AbstractIntegrationIT {
     List<DocumentChunk> resultsWithoutLimit =
         vectorStore.searchTopK(cohortId, docs, axisVector(0), 10);
     assertThat(resultsWithoutLimit).extracting(DocumentChunk::documentId).contains(docOrder3);
+    // docOrder1 y docNoLink empatan en similitud (0.0): su orden relativo no es
+    // parte del contrato, solo que el más cercano quede primero.
     assertThat(resultsWithoutLimit.get(0).documentId()).isEqualTo(docOrder3);
     assertThat(resultsWithoutLimit)
         .extracting(DocumentChunk::documentId)
-        .containsExactly(docOrder3, docOrder1, docNoLink);
+        .containsExactlyInAnyOrder(docOrder3, docOrder1, docNoLink);
   }
 
   @Test
@@ -600,5 +602,26 @@ class PgVectorStoreAdapterIT extends AbstractIntegrationIT {
     var includedResults =
         vectorStore.searchTopKUpToUnit(cohortId, List.of(doc), axisVector(0), 5, false, 1);
     assertThat(includedResults).extracting(DocumentChunk::documentId).containsExactly(doc);
+  }
+
+  @Test
+  void searchTopKReturnsDistinctContentForTheSameDocumentAndPage() {
+    UUID documentId = setupDocument();
+    DocumentChunk first =
+        DocumentChunk.nuevo(COURSE_COHORT_ID, documentId, "test.pdf", 7, 0, "contenido repetido");
+    DocumentChunk duplicate =
+        DocumentChunk.nuevo(COURSE_COHORT_ID, documentId, "test.pdf", 7, 1, "contenido repetido");
+    DocumentChunk other =
+        DocumentChunk.nuevo(COURSE_COHORT_ID, documentId, "test.pdf", 7, 2, "otro contenido distinto");
+    float[] query = axisVector(4);
+    vectorStore.indexChunks(documentId, List.of(first, duplicate, other),
+        List.of(embedding(query), embedding(query), embedding(query)));
+
+    var results =
+        vectorStore.searchTopK(COURSE_COHORT_ID, List.of(documentId), query, 10);
+
+    assertThat(results).hasSize(2);
+    assertThat(results).extracting(DocumentChunk::contentText)
+        .containsExactlyInAnyOrder("contenido repetido", "otro contenido distinto");
   }
 }

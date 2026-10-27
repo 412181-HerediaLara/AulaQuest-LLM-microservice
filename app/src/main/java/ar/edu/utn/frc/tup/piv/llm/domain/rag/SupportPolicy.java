@@ -19,6 +19,10 @@ public record SupportPolicy(double minScore, int topK, int minChunks) {
   /** Cantidad mínima de fragmentos considerados por la política. */
   private static final int MIN_TOP_K = 1;
 
+  /** Banda de tolerancia para desempatar por tipo de página: una diferencia
+   * menor a 0,02 no se considera una diferencia real de similitud (SDD 09, D9). */
+  public static final double TIE_TOLERANCE = 0.02;
+
   /** Valida las invariantes de la política.
    * @throws IllegalArgumentException si algún valor queda fuera de rango */
   public SupportPolicy {
@@ -42,9 +46,7 @@ public record SupportPolicy(double minScore, int topK, int minChunks) {
   public SupportAssessment evaluate(List<DocumentChunk> results) {
     List<DocumentChunk> candidates = results == null ? List.of() : List.copyOf(results);
     List<DocumentChunk> evidence =
-        candidates.stream()
-            .filter(chunk -> !Double.isNaN(chunk.similarityScore()))
-            .sorted(Comparator.comparingDouble(DocumentChunk::similarityScore).reversed())
+        orderWithinTolerance(candidates).stream()
             .limit(topK)
             .filter(chunk -> chunk.similarityScore() >= minScore)
             .toList();
@@ -59,5 +61,49 @@ public record SupportPolicy(double minScore, int topK, int minChunks) {
    * @return {@code true} si el material respalda la respuesta */
   public boolean supports(List<DocumentChunk> results) {
     return evaluate(results).supported();
+  }
+
+  /** Ordena por similitud y, dentro de cada banda de 0,02, pone la prosa antes
+   * que una tabla o figura (SDD 09, D9). Una diferencia real de similitud nunca
+   * se reordena.
+   * @param candidates fragmentos recuperados
+   * @return fragmentos ordenados, sin NaN */
+  private static List<DocumentChunk> orderWithinTolerance(List<DocumentChunk> candidates) {
+    List<DocumentChunk> sorted =
+        candidates.stream()
+            .filter(chunk -> !Double.isNaN(chunk.similarityScore()))
+            .sorted(Comparator.comparingDouble(DocumentChunk::similarityScore).reversed())
+            .toList();
+    List<DocumentChunk> ordered = new java.util.ArrayList<>(sorted.size());
+    int start = 0;
+    while (start < sorted.size()) {
+      double top = sorted.get(start).similarityScore();
+      int end = start + 1;
+      while (end < sorted.size() && top - sorted.get(end).similarityScore() < TIE_TOLERANCE) {
+        end++;
+      }
+      ordered.addAll(
+          sorted.subList(start, end).stream()
+              .sorted(
+                  Comparator.<DocumentChunk>comparingInt(SupportPolicy::pageTypeRank)
+                      .thenComparing(
+                          Comparator.comparingDouble(DocumentChunk::similarityScore).reversed()))
+              .toList());
+      start = end;
+    }
+    return ordered;
+  }
+
+  /** @param chunk fragmento recuperado
+   * @return 0 para prosa, 1 para tabla, figura o diagrama */
+  static int pageTypeRank(DocumentChunk chunk) {
+    String pageType = chunk.pageType();
+    if (pageType == null) {
+      return 0;
+    }
+    return switch (pageType.trim().toUpperCase(java.util.Locale.ROOT)) {
+      case "TABLE", "FIGURE", "DIAGRAM" -> 1;
+      default -> 0;
+    };
   }
 }
