@@ -8,6 +8,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /** Primer mensaje del tutor al abrir una conversación: saluda y lista el material
@@ -40,6 +41,8 @@ public class TutorWelcome {
 
   /** Material activo del RAG de la cohorte. */
   private final RagActiveDocumentQueryPort documents;
+  /** Modo de IA del curso, o {@code null}. */
+  private CourseAiGuard courseAi;
 
   /** @param greeting saludo
    * @param intro antes de la lista
@@ -52,10 +55,20 @@ public class TutorWelcome {
     this.documents = Objects.requireNonNull(documentsParam, "documents");
   }
 
+  /** @param courseAiParam modo de IA de cada curso; sin él, siempre hay bienvenida */
+  @Autowired(required = false)
+  public void setCourseAi(CourseAiGuard courseAiParam) {
+    this.courseAi = courseAiParam;
+  }
+
   /** @param courseCohortId cohorte de la conversación
    * @param language idioma de la plataforma ("es", "en" o "pt"); otro valor, español
-   * @return el texto del primer mensaje del tutor */
+   * @return el texto del primer mensaje del tutor, o {@code null} si el curso
+   *     tiene la IA apagada: el tutor no va a responder */
   public String message(UUID courseCohortId, String language) {
+    if (courseAi != null && !courseAi.allows(courseCohortId)) {
+      return null;
+    }
     Texts texts = texts(language);
     List<String> names = materialNames(courseCohortId);
     var text = new StringBuilder(texts.greeting());

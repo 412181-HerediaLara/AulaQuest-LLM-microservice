@@ -9,8 +9,9 @@ import java.util.function.LongSupplier;
 public final class TutorOperation implements OperationDeadline {
   /** Conversión de nanos a milisegundos. */
   private static final long NANOS_PER_MILLI = 1_000_000L;
-  /** Lo mínimo que tiene que quedarle al intento en curso para guardar la reserva. */
-  private static final long MIN_ATTEMPT_NANOS = 300 * NANOS_PER_MILLI;
+  /** Lo mínimo que tiene que quedarle al intento en curso para guardar la reserva:
+   * un modelo rápido tarda ~1 s, y partir menos tiempo hace cortar a los dos. */
+  private static final long MIN_ATTEMPT_NANOS = 1200 * NANOS_PER_MILLI;
   /** Fuente monotónica de tiempo. */
   private final LongSupplier ticker;
   /** Inicio de la operación. */

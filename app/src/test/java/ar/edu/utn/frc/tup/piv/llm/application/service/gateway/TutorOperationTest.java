@@ -57,6 +57,13 @@ class TutorOperationTest {
   }
 
   @Test
+  void doesNotSplitTimeThatWouldCutBothCandidates() {
+    var operation = new TutorOperation(Duration.ofMillis(1700), 3, 3, Duration.ofMillis(800), now::get);
+    operation.followedByAnother(true);
+    assertThat(operation.startAttempt(Duration.ofMillis(2000))).isEqualTo(Duration.ofMillis(1700));
+  }
+
+  @Test
   void usesWhatIsLeftWhenThereIsNoRoomForTheReserve() {
     var operation = new TutorOperation(Duration.ofMillis(1000), 3, 3, Duration.ofMillis(800), now::get);
     operation.followedByAnother(true);

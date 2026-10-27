@@ -83,6 +83,23 @@ class ConversationWelcomeTest {
   }
 
   @Test
+  void aCourseWithoutAiGetsNoWelcome() {
+    when(idempotency.replay(any(), any(), any(), any())).thenReturn(Optional.empty());
+    when(conversations.save(any())).thenAnswer(call -> call.getArgument(0));
+    var guard = mock(ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard.class);
+    when(guard.allows(course)).thenReturn(false);
+    var welcome = new TutorWelcome(documents);
+    welcome.setCourseAi(guard);
+
+    var opened = service(welcome).open(request(), "es");
+
+    assertThat(opened.conversation()).isNotNull();
+    assertThat(opened.welcome()).isNull();
+    verify(messages, never()).save(any());
+    verify(documents, never()).findActiveByCourse(any());
+  }
+
+  @Test
   void aFailingWelcomeStillReturnsTheCreatedConversation() {
     when(idempotency.replay(any(), any(), any(), any())).thenReturn(Optional.empty());
     when(conversations.save(any())).thenAnswer(call -> call.getArgument(0));

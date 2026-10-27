@@ -30,6 +30,18 @@ class TutorWelcomeTest {
   }
 
   @Test
+  void greetsOnlyWhenTheCourseHasAiEnabled() {
+    when(documents.findActiveByCourse(course)).thenReturn(List.of(document("MSI.pdf")));
+    var guard = mock(CourseAiGuard.class);
+    welcome.setCourseAi(guard);
+
+    when(guard.allows(course)).thenReturn(false);
+    assertThat(welcome.message(course, "es")).isNull();
+    when(guard.allows(course)).thenReturn(true);
+    assertThat(welcome.message(course, "es")).startsWith("¡Hola!");
+  }
+
+  @Test
   void greetsInEnglish() {
     when(documents.findActiveByCourse(course)).thenReturn(List.of(document("MSI.pdf")));
 

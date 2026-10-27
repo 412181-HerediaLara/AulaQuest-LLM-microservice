@@ -150,10 +150,15 @@ public class ConversationService {
     String traceId = request.actor() != null ? request.actor().traceId() : null;
     // La conversación ya quedó creada: si falla la bienvenida, se responde sin ella.
     try {
+      String text = welcome.message(conversation.courseCohortId(), language);
+      // Sin texto: el curso tiene la IA apagada y el tutor no va a responder.
+      if (text == null) {
+        return new Opened(conversation, null);
+      }
       Message greeting =
           Message.deTutor(
               conversation.id(),
-              welcome.message(conversation.courseCohortId(), language),
+              text,
               null,
               new Message.AuditMetadata(null, traceId, null, null, null, null));
       return new Opened(conversation, messageRepository.save(greeting));
