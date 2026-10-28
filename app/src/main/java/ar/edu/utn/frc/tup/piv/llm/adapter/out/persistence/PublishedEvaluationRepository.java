@@ -111,10 +111,6 @@ public class PublishedEvaluationRepository
   /** Contexto de organización validado para lecturas y escrituras. */
   private final OrganizationScopeContext organizationScope;
 
-  /** @param jdbcParam plantilla JDBC del datasource propio del servicio */
-  public PublishedEvaluationRepository(JdbcTemplate jdbcParam) {
-    this(jdbcParam, new OrganizationScopeContext("off"));
-  }
 
   /** @param jdbcParam plantilla JDBC del datasource propio del servicio
    * @param organizationScopeParam contexto de organización de la operación */

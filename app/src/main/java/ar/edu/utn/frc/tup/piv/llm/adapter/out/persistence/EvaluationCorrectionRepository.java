@@ -72,11 +72,6 @@ public class EvaluationCorrectionRepository implements EvaluationCorrectionPort 
   /** Serializa y lee las dimensiones guardadas como JSON. */
   private final ObjectMapper mapper;
 
-  /** @param jdbcParam acceso JDBC
-   * @param mapperParam lector y escritor de JSON */
-  public EvaluationCorrectionRepository(JdbcTemplate jdbcParam, ObjectMapper mapperParam) {
-    this(jdbcParam, mapperParam, new OrganizationScopeContext("off"));
-  }
 
   /** @param jdbcParam acceso JDBC
    * @param mapperParam lector y escritor de JSON

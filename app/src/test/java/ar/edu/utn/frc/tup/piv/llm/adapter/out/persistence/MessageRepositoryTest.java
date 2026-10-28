@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
+import ar.edu.utn.frc.tup.piv.llm.support.FixedOrganizationScope;
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -27,7 +28,7 @@ class MessageRepositoryTest {
   @DisplayName("save: ejecuta el INSERT con todos los campos del mensaje")
   void saveInsertsAllFields() {
     JdbcTemplate jdbc = mock(JdbcTemplate.class);
-    MessageRepository repository = new MessageRepository(jdbc);
+    MessageRepository repository = new MessageRepository(jdbc, new FixedOrganizationScope());
 
     UUID id = UUID.randomUUID();
     UUID conversationId = UUID.randomUUID();
@@ -125,7 +126,7 @@ class MessageRepositoryTest {
   @SuppressWarnings("unchecked")
   void findByConversationIdQueriesChronologically() {
     JdbcTemplate jdbc = mock(JdbcTemplate.class);
-    MessageRepository repository = new MessageRepository(jdbc);
+    MessageRepository repository = new MessageRepository(jdbc, new FixedOrganizationScope());
 
     UUID conversationId = UUID.randomUUID();
     Message m1 =
@@ -161,7 +162,7 @@ class MessageRepositoryTest {
   @SuppressWarnings("unchecked")
   void findRecentByConversationIdQueriesWithLimit() {
     JdbcTemplate jdbc = mock(JdbcTemplate.class);
-    MessageRepository repository = new MessageRepository(jdbc);
+    MessageRepository repository = new MessageRepository(jdbc, new FixedOrganizationScope());
     UUID convId = UUID.randomUUID();
     when(jdbc.query(
             contains("where m.conversation_id = ? and c.organization_id = ?"),
@@ -187,7 +188,7 @@ class MessageRepositoryTest {
   @SuppressWarnings("unchecked")
   void findByAttemptIdQueriesByAttempt() {
     JdbcTemplate jdbc = mock(JdbcTemplate.class);
-    MessageRepository repository = new MessageRepository(jdbc);
+    MessageRepository repository = new MessageRepository(jdbc, new FixedOrganizationScope());
     UUID attemptId = UUID.randomUUID();
     when(jdbc.query(
             contains("where m.attempt_id = ? and c.organization_id = ?"),
@@ -210,7 +211,7 @@ class MessageRepositoryTest {
   @DisplayName("countValidStudentMessagesForChallenge: ejecuta query con join")
   void countValidStudentMessagesForChallengeExecutesQuery() {
     JdbcTemplate jdbc = mock(JdbcTemplate.class);
-    MessageRepository repository = new MessageRepository(jdbc);
+    MessageRepository repository = new MessageRepository(jdbc, new FixedOrganizationScope());
     UUID learnerId = UUID.randomUUID();
     UUID challengeId = UUID.randomUUID();
     when(jdbc.queryForObject(

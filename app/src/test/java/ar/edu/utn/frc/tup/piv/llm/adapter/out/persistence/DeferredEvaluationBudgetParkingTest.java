@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository.DeferredAttempt;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import ar.edu.utn.frc.tup.piv.llm.support.FixedOrganizationScope;
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
@@ -27,7 +28,7 @@ class DeferredEvaluationBudgetParkingTest {
   private final ObjectMapper mapper = new ObjectMapper();
   private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
   private final DeferredEvaluationRepository repository =
-      new DeferredEvaluationRepository(jdbc, mapper);
+      new DeferredEvaluationRepository(jdbc, mapper, new FixedOrganizationScope());
 
   private void currentPolicyAllowsFiveRetries() {
     when(jdbc.queryForObject(anyString(), any(org.springframework.jdbc.core.RowMapper.class)))

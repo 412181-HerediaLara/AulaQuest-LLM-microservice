@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import ar.edu.utn.frc.tup.piv.llm.support.FixedOrganizationScope;
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -26,7 +27,7 @@ class ConversationRepositoryTest {
   @DisplayName("save: ejecuta el INSERT con todos los campos de la conversación")
   void saveInsertsAllFields() {
     JdbcTemplate jdbc = mock(JdbcTemplate.class);
-    ConversationRepository repository = new ConversationRepository(jdbc);
+    ConversationRepository repository = new ConversationRepository(jdbc, new FixedOrganizationScope());
 
     UUID id = UUID.randomUUID();
     UUID courseCohortId = UUID.randomUUID();
@@ -61,7 +62,7 @@ class ConversationRepositoryTest {
   @SuppressWarnings("unchecked")
   void findByIdQueriesById() {
     JdbcTemplate jdbc = mock(JdbcTemplate.class);
-    ConversationRepository repository = new ConversationRepository(jdbc);
+    ConversationRepository repository = new ConversationRepository(jdbc, new FixedOrganizationScope());
 
     UUID id = UUID.randomUUID();
     Conversation expected = Conversation.nueva(UUID.randomUUID(), UUID.randomUUID(), null, "Test");
@@ -135,7 +136,7 @@ class ConversationRepositoryTest {
   @SuppressWarnings("unchecked")
   void findFiltersByAllParameters() {
     JdbcTemplate jdbc = mock(JdbcTemplate.class);
-    ConversationRepository repository = new ConversationRepository(jdbc);
+    ConversationRepository repository = new ConversationRepository(jdbc, new FixedOrganizationScope());
 
     UUID learnerId = UUID.randomUUID();
     UUID courseCohortId = UUID.randomUUID();
@@ -167,7 +168,7 @@ class ConversationRepositoryTest {
   @SuppressWarnings("unchecked")
   void findFiltersByLearnerOnly() {
     JdbcTemplate jdbc = mock(JdbcTemplate.class);
-    ConversationRepository repository = new ConversationRepository(jdbc);
+    ConversationRepository repository = new ConversationRepository(jdbc, new FixedOrganizationScope());
 
     UUID learnerId = UUID.randomUUID();
 

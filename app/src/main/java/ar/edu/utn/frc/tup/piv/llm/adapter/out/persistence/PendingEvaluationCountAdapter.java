@@ -31,10 +31,6 @@ public class PendingEvaluationCountAdapter implements PendingEvaluationCountPort
   /** Contexto de organización verificado para contar intentos diferidos. */
   private final OrganizationScopeContext organizationScope;
 
-  /** @param jdbcParam plantilla JDBC del datasource */
-  public PendingEvaluationCountAdapter(JdbcTemplate jdbcParam) {
-    this(jdbcParam, new OrganizationScopeContext("off"));
-  }
 
   /** @param jdbcParam plantilla JDBC del datasource
    * @param organizationScopeParam context of the authenticated request */

@@ -49,10 +49,6 @@ public class EvaluationAppealRepository implements EvaluationAppealPort {
   /** Contexto de organización validado para la operación. */
   private final OrganizationScopeContext organizationScope;
 
-  /** @param jdbcParam acceso JDBC */
-  public EvaluationAppealRepository(JdbcTemplate jdbcParam) {
-    this(jdbcParam, new OrganizationScopeContext("off"));
-  }
 
   /** @param jdbcParam acceso JDBC
    * @param organizationScopeParam contexto de organización de la operación */

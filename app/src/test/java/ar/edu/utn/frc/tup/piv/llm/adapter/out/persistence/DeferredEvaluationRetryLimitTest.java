@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository.DeferredAttempt;
+import ar.edu.utn.frc.tup.piv.llm.support.FixedOrganizationScope;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.util.UUID;
@@ -30,7 +31,7 @@ class DeferredEvaluationRetryLimitTest {
     when(jdbc.queryForObject(anyString(), any(RowMapper.class)))
         .thenReturn(new DeferredEvaluationRepository.DeferredRetryPolicy(
             3, Duration.ofMinutes(5), Duration.ofHours(4)));
-    var repository = new DeferredEvaluationRepository(jdbc, mapper);
+    var repository = new DeferredEvaluationRepository(jdbc, mapper, new FixedOrganizationScope());
     var attempt =
         new DeferredAttempt(
             UUID.randomUUID(),
@@ -54,7 +55,7 @@ class DeferredEvaluationRetryLimitTest {
     when(jdbc.queryForObject(anyString(), any(RowMapper.class)))
         .thenReturn(new DeferredEvaluationRepository.DeferredRetryPolicy(
             3, Duration.ofMinutes(5), Duration.ofHours(4)));
-    var repository = new DeferredEvaluationRepository(jdbc, mapper);
+    var repository = new DeferredEvaluationRepository(jdbc, mapper, new FixedOrganizationScope());
     var challengeId = UUID.randomUUID();
     var attempt =
         new DeferredAttempt(
@@ -79,7 +80,7 @@ class DeferredEvaluationRetryLimitTest {
     when(jdbc.queryForObject(anyString(), any(RowMapper.class)))
         .thenReturn(new DeferredEvaluationRepository.DeferredRetryPolicy(
             3, Duration.ofMinutes(5), Duration.ofHours(4)));
-    var repository = new DeferredEvaluationRepository(jdbc, mapper);
+    var repository = new DeferredEvaluationRepository(jdbc, mapper, new FixedOrganizationScope());
 
     assertThat(repository.currentPolicy().maxRetries()).isEqualTo(3);
   }

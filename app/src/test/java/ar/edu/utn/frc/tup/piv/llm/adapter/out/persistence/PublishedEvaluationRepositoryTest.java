@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.DimensionRow;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationRow;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import ar.edu.utn.frc.tup.piv.llm.support.FixedOrganizationScope;
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -35,7 +36,7 @@ class PublishedEvaluationRepositoryTest {
   @BeforeEach
   void setUp() {
     jdbc = mock(JdbcTemplate.class);
-    repository = new PublishedEvaluationRepository(jdbc);
+    repository = new PublishedEvaluationRepository(jdbc, new FixedOrganizationScope());
     headerInsertReturns(1);
   }
 

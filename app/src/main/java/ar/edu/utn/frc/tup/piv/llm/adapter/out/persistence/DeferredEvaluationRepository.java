@@ -50,11 +50,6 @@ public class DeferredEvaluationRepository {
   /** Organization scope captured when the attempt is enqueued. */
   private final OrganizationScopeContext organizationScope;
 
-  /** @param jdbcParam plantilla JDBC del datasource
-   * @param mapperParam mapper Jackson para la transcripción */
-  public DeferredEvaluationRepository(JdbcTemplate jdbcParam, ObjectMapper mapperParam) {
-    this(jdbcParam, mapperParam, new OrganizationScopeContext("off"));
-  }
 
   /** @param jdbcParam plantilla JDBC del datasource
    * @param mapperParam mapper Jackson para la transcripción

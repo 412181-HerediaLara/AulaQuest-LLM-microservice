@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepo
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository.DeferredEvaluationEntry;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository.DeferredRetryPolicy;
+import ar.edu.utn.frc.tup.piv.llm.support.FixedOrganizationScope;
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.ResultSet;
@@ -47,7 +48,7 @@ class DeferredEvaluationRepositoryTest {
   void setUp() {
     jdbc = mock(JdbcTemplate.class);
     mapper = new ObjectMapper();
-    repository = new DeferredEvaluationRepository(jdbc, mapper);
+    repository = new DeferredEvaluationRepository(jdbc, mapper, new FixedOrganizationScope());
     when(jdbc.queryForObject(anyString(), any(RowMapper.class)))
         .thenReturn(new DeferredRetryPolicy(5, Duration.ofMinutes(30), Duration.ofMinutes(240)));
   }
@@ -59,7 +60,7 @@ class DeferredEvaluationRepositoryTest {
 
   @Test
   void constructor_rejectsANonPositiveRetryLimit() {
-    assertThat(new DeferredEvaluationRepository(jdbc, mapper)).isNotNull();
+    assertThat(new DeferredEvaluationRepository(jdbc, mapper, new FixedOrganizationScope())).isNotNull();
   }
 
   @Test
