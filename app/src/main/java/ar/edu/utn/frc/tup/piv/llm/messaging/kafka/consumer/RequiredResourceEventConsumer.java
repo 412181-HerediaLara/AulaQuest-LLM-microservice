@@ -38,17 +38,21 @@ public class RequiredResourceEventConsumer {
   private final DeadLetterPublisher deadLetter;
   /** Parses event envelopes. */
   private final ObjectMapper mapper;
+  /** Registers the organization that owns the event's course. */
+  private final EventCourseOwnership ownership;
 
   /** Creates the consumer, refusing to subscribe without a configured topic.
    * @param applyParam event use case
    * @param deadLetterParam dead-letter writer
    * @param mapperParam JSON mapper
-   * @param propertiesParam required-resource kafka binding */
+   * @param propertiesParam required-resource kafka binding
+   * @param ownershipParam registers the organization that owns the course */
   public RequiredResourceEventConsumer(
       ApplyRequiredResourceEventUseCase applyParam,
       DeadLetterPublisher deadLetterParam,
       ObjectMapper mapperParam,
-      RequiredResourceKafkaConfiguration.Properties propertiesParam) {
+      RequiredResourceKafkaConfiguration.Properties propertiesParam,
+      EventCourseOwnership ownershipParam) {
     if (propertiesParam.topic() == null || propertiesParam.topic().isBlank()) {
       throw new IllegalStateException(
           "llm.kafka.required-resources.topic es obligatorio cuando llm.kafka.enabled=true;"
@@ -58,6 +62,7 @@ public class RequiredResourceEventConsumer {
     this.apply = applyParam;
     this.deadLetter = deadLetterParam;
     this.mapper = mapperParam;
+    this.ownership = ownershipParam;
   }
 
   /** Validates and applies one event, dead-lettering malformed or conflicting
@@ -79,6 +84,7 @@ public class RequiredResourceEventConsumer {
     try {
       JsonNode envelope = mapper.readTree(rawValue);
       parsed = parse(envelope, requestId, traceparent);
+      ownership.claim(envelope, parsed.event().courseCohortId());
     } catch (Exception invalid) {
       deadLetter.send(topic, key, rawValue, reasonOf(invalid));
       return;

@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -52,7 +53,7 @@ class ConversationRepositoryTest {
             eq("Mi consulta"),
             eq("ABIERTA"),
             eq(now),
-            eq(OrganizationScopeContext.TUP_ORGANIZATION_ID));
+            eq(TestOrganization.ID));
   }
 
   @Test
@@ -69,7 +70,7 @@ class ConversationRepositoryTest {
             contains("where id = ? and organization_id = ?"),
             any(RowMapper.class),
             eq(id),
-            eq(OrganizationScopeContext.TUP_ORGANIZATION_ID)))
+            eq(TestOrganization.ID)))
         .thenReturn(List.of(expected));
 
     Optional<Conversation> found = repository.findById(id);
@@ -80,7 +81,7 @@ class ConversationRepositoryTest {
             contains("where id = ? and organization_id = ?"),
             any(RowMapper.class),
             eq(id),
-            eq(OrganizationScopeContext.TUP_ORGANIZATION_ID));
+            eq(TestOrganization.ID));
   }
 
   @Test
@@ -155,7 +156,7 @@ class ConversationRepositoryTest {
                         && sql.contains("challenge_id = ?")
                         && sql.contains("order by created_at desc")),
             any(RowMapper.class),
-            eq(OrganizationScopeContext.TUP_ORGANIZATION_ID),
+            eq(TestOrganization.ID),
             eq(learnerId),
             eq(courseCohortId),
             eq(challengeId));
@@ -185,7 +186,7 @@ class ConversationRepositoryTest {
                         && !sql.contains("challenge_id = ?")
                         && sql.contains("order by created_at desc")),
             any(RowMapper.class),
-            eq(OrganizationScopeContext.TUP_ORGANIZATION_ID),
+            eq(TestOrganization.ID),
             eq(learnerId));
   }
 }

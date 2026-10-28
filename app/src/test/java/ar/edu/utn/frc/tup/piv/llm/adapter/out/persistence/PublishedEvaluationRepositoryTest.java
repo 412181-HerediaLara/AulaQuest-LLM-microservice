@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.DimensionRow;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationRow;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -94,7 +95,7 @@ class PublishedEvaluationRepositoryTest {
         isNull(),
         isNull(),
         isNull(),
-        eq(OrganizationScopeContext.TUP_ORGANIZATION_ID));
+        eq(TestOrganization.ID));
 
     // Verify 2 dimension insertions: 8 placeholders, the evaluation id only in the WHERE
     verify(jdbc, times(2)).update(
@@ -106,7 +107,7 @@ class PublishedEvaluationRepositoryTest {
         any(Integer.class),
         any(Integer.class),
         eq(evaluationId),
-        eq(OrganizationScopeContext.TUP_ORGANIZATION_ID));
+        eq(TestOrganization.ID));
   }
 
   @Test
@@ -153,7 +154,7 @@ class PublishedEvaluationRepositoryTest {
         isNull(),
         isNull(),
         isNull(),
-        eq(OrganizationScopeContext.TUP_ORGANIZATION_ID));
+        eq(TestOrganization.ID));
   }
 
   @Test
@@ -180,7 +181,7 @@ class PublishedEvaluationRepositoryTest {
     when(rsEvaluation.getInt("score")).thenReturn(92);
     when(rsEvaluation.getTimestamp("created_at")).thenReturn(createdAt);
     when(rsEvaluation.getObject("organization_id", UUID.class))
-        .thenReturn(OrganizationScopeContext.TUP_ORGANIZATION_ID);
+        .thenReturn(TestOrganization.ID);
 
     ResultSet rsDim = mock(ResultSet.class);
     UUID dimId = UUID.randomUUID();
@@ -202,7 +203,7 @@ class PublishedEvaluationRepositoryTest {
             anyString(),
             evalMapperCaptor.capture(),
             eq(attemptId),
-            eq(OrganizationScopeContext.TUP_ORGANIZATION_ID)))
+            eq(TestOrganization.ID)))
         .thenAnswer(invocation -> {
           RowMapper<EvaluationRow> mapper = evalMapperCaptor.getValue();
           return List.of(mapper.mapRow(rsEvaluation, 1));
@@ -212,7 +213,7 @@ class PublishedEvaluationRepositoryTest {
             anyString(),
             dimMapperCaptor.capture(),
             eq(evaluationId),
-            eq(OrganizationScopeContext.TUP_ORGANIZATION_ID)))
+            eq(TestOrganization.ID)))
         .thenAnswer(invocation -> {
           RowMapper<DimensionRow> mapper = dimMapperCaptor.getValue();
           return List.of(mapper.mapRow(rsDim, 1));
@@ -238,7 +239,7 @@ class PublishedEvaluationRepositoryTest {
             anyString(),
             any(RowMapper.class),
             eq(attemptId),
-            eq(OrganizationScopeContext.TUP_ORGANIZATION_ID)))
+            eq(TestOrganization.ID)))
         .thenReturn(List.of());
 
     Optional<EvaluationRow> result = repository.findByAttempt(attemptId);

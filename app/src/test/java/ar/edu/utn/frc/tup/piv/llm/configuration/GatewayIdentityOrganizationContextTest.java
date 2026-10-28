@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.configuration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.ServletException;
 import java.io.IOException;
@@ -19,7 +20,7 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 class GatewayIdentityOrganizationContextTest {
 
   private static final String USER_ID = "00000000-0000-4000-8000-000000000101";
-  private static final String ORGANIZATION_ID = "00000000-0000-4000-8000-000000000001";
+  private static final String ORGANIZATION_ID = "a0000000-0000-4000-8000-000000000001";
 
   @AfterEach
   void clearSecurityContext() {
@@ -78,27 +79,49 @@ class GatewayIdentityOrganizationContextTest {
   }
 
   @Test
-  void keepsTupOrganizationWhenMultiOrgModeIsOff() {
+  void offModeStillTakesTheOrganizationFromTheGateway() {
     var organizationScope = new OrganizationScopeContext("off");
+    var gatewayOrganization = UUID.randomUUID();
     var request = userRequest("/api/llm/courses");
-    request.addHeader(IdentityHeaders.ORGANIZATION_ID, UUID.randomUUID().toString());
+    request.addHeader(IdentityHeaders.ORGANIZATION_ID, gatewayOrganization.toString());
     RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
 
-    assertThat(organizationScope.requireOrganizationId())
-        .isEqualTo(OrganizationScopeContext.TUP_ORGANIZATION_ID);
+    assertThat(organizationScope.requireOrganizationId()).isEqualTo(gatewayOrganization);
   }
 
   @Test
-  void aTupRowIsReadableWhenModeIsOffEvenIfTheGatewaySendsAnotherOrganization() {
+  void offModeNeverSuppliesAnOrganizationWhenTheGatewaySendsNone() {
     var organizationScope = new OrganizationScopeContext("off");
+    RequestContextHolder.setRequestAttributes(
+        new ServletRequestAttributes(userRequest("/api/llm/courses")));
+
+    assertThat(organizationScope.organizationId()).isEmpty();
+    assertThatThrownBy(organizationScope::requireOrganizationId)
+        .isInstanceOf(OrganizationScopeContext.OrganizationScopeUnavailableException.class);
+  }
+
+  @Test
+  void offModeOnlyLogsARowOfAnotherOrganization() {
+    var organizationScope = new OrganizationScopeContext("off");
+    var gatewayOrganization = UUID.randomUUID();
+    var request = userRequest("/api/llm/courses");
+    request.addHeader(IdentityHeaders.ORGANIZATION_ID, gatewayOrganization.toString());
+    RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+
+    organizationScope.bindResourceOrganization(TestOrganization.ID);
+
+    assertThat(organizationScope.requireOrganizationId()).isEqualTo(gatewayOrganization);
+  }
+
+  @Test
+  void onModeRejectsARowOfAnotherOrganization() {
+    var organizationScope = new OrganizationScopeContext("on");
     var request = userRequest("/api/llm/courses");
     request.addHeader(IdentityHeaders.ORGANIZATION_ID, UUID.randomUUID().toString());
     RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
 
-    organizationScope.bindResourceOrganization(OrganizationScopeContext.TUP_ORGANIZATION_ID);
-
-    assertThat(organizationScope.requireOrganizationId())
-        .isEqualTo(OrganizationScopeContext.TUP_ORGANIZATION_ID);
+    assertThatThrownBy(() -> organizationScope.bindResourceOrganization(TestOrganization.ID))
+        .isInstanceOf(OrganizationScopeContext.OrganizationScopeUnavailableException.class);
   }
 
   @Test
@@ -180,7 +203,7 @@ class GatewayIdentityOrganizationContextTest {
 
   @Test
   void personCannotAssertAnOrganizationWithTheQueryParameter() {
-    var organizationScope = new OrganizationScopeContext("on", ORGANIZATION_ID);
+    var organizationScope = new OrganizationScopeContext("on");
     var request = userRequest("/api/llm/courses");
     request.setParameter("organization_id", ORGANIZATION_ID);
     RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));

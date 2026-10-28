@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer.AgentMentionListener;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer.DeadLetterPublisher;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer.EventCourseOwnership;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer.KafkaConsumedEventsRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.nio.charset.StandardCharsets;
@@ -91,7 +92,7 @@ class AgentChatForumIT extends AbstractIntegrationIT {
     CURSOS_DEL_DOCENTE.add(course);
     CURSOS_CON_PROFESSOR.add(course);
     var listener = new AgentMentionListener(mentions, consumedEvents, deadLetters, events, json,
-        transactions.getTransactionManager());
+        transactions.getTransactionManager(), org.mockito.Mockito.mock(EventCourseOwnership.class));
 
     UUID off = UUID.randomUUID();
     deliver(listener, off, course, "COURSE_CHANNEL", KafkaTopics.CHAT_EVENTS, "CHAT_AGENT_MENTIONED",

@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.requiredresource.ApplyRequiredReso
 import ar.edu.utn.frc.tup.piv.llm.application.requiredresource.RequiredResourceDeduplicationPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.requiredresource.RequiredResource;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer.DeadLetterPublisher;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer.EventCourseOwnership;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer.RequiredResourceEventConsumer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer.RequiredResourceKafkaConfiguration;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -49,7 +50,7 @@ class RequiredResourceEventDeadLetterIT extends AbstractIntegrationIT {
     jdbc.update("delete from llm.calibration_required_resources");
     var apply = new ApplyRequiredResourceEventUseCase(registry, deduplication);
     var properties = new RequiredResourceKafkaConfiguration.Properties(TOPIC, null);
-    consumer = new RequiredResourceEventConsumer(apply, deadLetter, json, properties);
+    consumer = new RequiredResourceEventConsumer(apply, deadLetter, json, properties, org.mockito.Mockito.mock(EventCourseOwnership.class));
   }
 
   @Test

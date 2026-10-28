@@ -42,6 +42,7 @@ class AgentMentionListenerTest {
   private DeadLetterPublisher deadLetters;
   private KafkaEventProducer events;
   private AgentMentionListener listener;
+  private final EventCourseOwnership ownership = mock(EventCourseOwnership.class);
 
   @BeforeEach
   void setUp() {
@@ -51,7 +52,7 @@ class AgentMentionListenerTest {
     events = mock(KafkaEventProducer.class);
     var manager = mock(PlatformTransactionManager.class);
     when(manager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
-    listener = new AgentMentionListener(mentions, consumedEvents, deadLetters, events, new ObjectMapper(), manager);
+    listener = new AgentMentionListener(mentions, consumedEvents, deadLetters, events, new ObjectMapper(), manager, ownership);
     when(consumedEvents.tryReserve(any(), any(), any(), any())).thenReturn(true);
   }
 

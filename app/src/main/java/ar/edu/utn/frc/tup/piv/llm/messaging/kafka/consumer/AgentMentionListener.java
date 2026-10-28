@@ -69,26 +69,31 @@ public class AgentMentionListener {
   private final ObjectMapper mapper;
   /** Solo el cierre y el outbox comparten transacción; nunca la resolución de IA. */
   private final TransactionTemplate transactions;
+  /** Registra la organización dueña del curso que declara el evento. */
+  private final EventCourseOwnership ownership;
 
   /** @param mentionsParam resolución de la mención
    * @param consumedEventsParam deduplicación
    * @param deadLetterPublisherParam destino de eventos inválidos
    * @param eventsParam outbox de llm.events
    * @param mapperParam parser del envelope
-   * @param transactionManager administrador de la transacción corta de cierre */
+   * @param transactionManager administrador de la transacción corta de cierre
+   * @param ownershipParam registro de la organización dueña del curso */
   public AgentMentionListener(
       AgentMentionEventService mentionsParam,
       KafkaConsumedEventsRepository consumedEventsParam,
       DeadLetterPublisher deadLetterPublisherParam,
       KafkaEventProducer eventsParam,
       ObjectMapper mapperParam,
-      PlatformTransactionManager transactionManager) {
+      PlatformTransactionManager transactionManager,
+      EventCourseOwnership ownershipParam) {
     this.mentions = mentionsParam;
     this.consumedEvents = consumedEventsParam;
     this.deadLetterPublisher = deadLetterPublisherParam;
     this.events = eventsParam;
     this.mapper = mapperParam;
     this.transactions = new TransactionTemplate(transactionManager);
+    this.ownership = ownershipParam;
   }
 
   /** @param rawValue cuerpo crudo del mensaje Kafka
@@ -151,6 +156,8 @@ public class AgentMentionListener {
       return;
     }
     AgentMentionService.Request request = parsed.request();
+    // Sin organización válida el evento se reintenta y termina en dead-letter.
+    ownership.claim(envelope, request.cohortUuid());
     CallerIdentity actor = new CallerIdentity(producer, UUID.fromString(request.studentId()), requestId,
         traceparent);
     AgentMentionEventService.Resolution resolution = mentions.resolve(request, actor);

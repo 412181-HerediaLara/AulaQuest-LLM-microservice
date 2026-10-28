@@ -2,8 +2,6 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.http;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseOrganizationRegistry;
@@ -28,11 +26,10 @@ class CourseCallOrganizationTest {
   }
 
   @Test
-  void theRequestOrganizationWinsOverTheRecordedOwner() {
+  void offModeNeverSuppliesAnOrganizationOutsideARequest() {
     CourseCallOrganization resolver = resolver("off");
 
-    assertThat(resolver.forCourse(COHORT)).contains(OrganizationScopeContext.TUP_ORGANIZATION_ID);
-    verify(registry, never()).find(COHORT);
+    assertThat(resolver.forCourse(COHORT)).isEmpty();
   }
 
   @Test

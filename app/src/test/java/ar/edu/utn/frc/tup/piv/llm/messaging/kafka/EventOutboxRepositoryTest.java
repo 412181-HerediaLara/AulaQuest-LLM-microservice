@@ -84,9 +84,21 @@ class EventOutboxRepositoryTest {
 
     assertThat(repository.organizationOfCourse(null)).isNull();
     assertThat(repository.organizationOfCourse(courseId)).isEqualTo(organizationId);
-    // Same rule as llm.fill_organization_id (V196): an unregistered course falls back to TUP.
-    assertThat(EventOutboxRepository.ORGANIZATION_OF_COURSE_SQL)
-        .contains("coalesce(", "00000000-0000-4000-8000-000000000001");
+    // An unregistered course has no organization: there is no default to fall back to.
+    assertThat(EventOutboxRepository.ORGANIZATION_OF_COURSE_SQL).doesNotContain("coalesce(");
+  }
+
+  @Test
+  void aCourseEventWithoutAnOwningOrganizationIsRejected() {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new EventOutboxRepository(jdbc, new ObjectMapper());
+    UUID courseId = UUID.randomUUID();
+    when(jdbc.queryForObject(
+            contains("llm.course_organizations"), eq(UUID.class), eq(courseId.toString())))
+        .thenReturn(null);
+
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> repository.organizationOfCourse(courseId))
+        .isInstanceOf(IllegalStateException.class);
   }
 
   @Test

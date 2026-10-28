@@ -110,6 +110,8 @@ public class CourseMaterialListener {
 
   /** Orígenes aceptados además de FILE (contrato v1.4.0, propuestos). */
   private final RagSourceProperties sources;
+  /** Registra la organización dueña del curso que declara el evento. */
+  private final EventCourseOwnership ownership;
 
   /** Sección de Cursos de cada material (V180). */
   private final MaterialSectionRecorder sections;
@@ -119,16 +121,18 @@ public class CourseMaterialListener {
    * @param consumedEventsParam repositorio de deduplicación
    * @param deadLetterPublisherParam destino de eventos inválidos
    * @param mapperParam parser del envelope
-   * @param sourcesParam flags de aceptación de LINK/VIDEO (false por defecto) */
+   * @param sourcesParam flags de aceptación de LINK/VIDEO (false por defecto)
+   * @param ownershipParam registro de la organización dueña del curso */
   public CourseMaterialListener(
       RagMaterialIngestionService materialIngestionParam,
       RagMaterialRetirementService retirementParam,
       KafkaConsumedEventsRepository consumedEventsParam,
       DeadLetterPublisher deadLetterPublisherParam,
       ObjectMapper mapperParam,
-      RagSourceProperties sourcesParam) {
+      RagSourceProperties sourcesParam,
+      EventCourseOwnership ownershipParam) {
     this(materialIngestionParam, retirementParam, consumedEventsParam, deadLetterPublisherParam,
-        mapperParam, sourcesParam, null);
+        mapperParam, sourcesParam, ownershipParam, null);
   }
 
   // Constructor de Spring: el de seis parámetros más dónde se guarda la
@@ -141,6 +145,7 @@ public class CourseMaterialListener {
       DeadLetterPublisher deadLetterPublisherParam,
       ObjectMapper mapperParam,
       RagSourceProperties sourcesParam,
+      EventCourseOwnership ownershipParam,
       MaterialSectionPort sectionsParam) {
     this.materialIngestion = materialIngestionParam;
     this.retirement = retirementParam;
@@ -148,6 +153,7 @@ public class CourseMaterialListener {
     this.deadLetterPublisher = deadLetterPublisherParam;
     this.mapper = mapperParam;
     this.sources = sourcesParam;
+    this.ownership = ownershipParam;
     this.sections = new MaterialSectionRecorder(sectionsParam);
   }
 
@@ -195,6 +201,9 @@ public class CourseMaterialListener {
       return;
     }
 
+    // Sin organización válida en el envelope el curso no se registra: el evento se
+    // reintenta y termina en dead-letter.
+    claimCourse(envelope);
     boolean isNew =
         consumedEvents.tryReserve(eventId, KafkaTopics.COURSES_EVENTS, eventType, CONSUMER_GROUP);
     if (!isNew) {
@@ -210,6 +219,21 @@ public class CourseMaterialListener {
     } else {
       enqueue(payload, correlation, key, rawValue);
     }
+  }
+
+  /** @param envelope envelope del evento, cuya organización dueña del curso se registra */
+  private void claimCourse(JsonNode envelope) {
+    String course = text(envelope.path("payload"), COURSE_COHORT_ID_FIELD);
+    if (course == null) {
+      return;
+    }
+    UUID courseId;
+    try {
+      courseId = UUID.fromString(course);
+    } catch (IllegalArgumentException notUuid) {
+      return;
+    }
+    ownership.claim(envelope, courseId);
   }
 
   /** @param payload nodo `payload` de un {@code COURSE_MATERIAL_PUBLISHED}

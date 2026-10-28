@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.piv.llm.messaging.kafka;
 
-import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import java.sql.Timestamp;
@@ -29,15 +28,14 @@ public class EventOutboxRepository {
   /** Fallo terminal de la ingesta por referencia (contrato con Tema 02). */
   public static final String MATERIAL_INDEXING_FAILED = "MATERIAL_INDEXING_FAILED";
 
-  /** Organización de un curso para las filas del outbox, con la misma regla que
-   * el trigger {@code llm.fill_organization_id} de V196 para las tablas por
-   * curso: el dueño registrado en {@code llm.course_organizations} o, si el
-   * curso nunca se registró, TUP. Recibe el id del curso como único parámetro
-   * y no debe usarse con un curso nulo (evento de plataforma). */
+  /** Organización de un curso para las filas del outbox: el dueño registrado en
+   * {@code llm.course_organizations}, o NULL si el curso nunca se registró (la
+   * restricción de {@code llm.event_outbox} rechaza la fila). Recibe el id del
+   * curso como único parámetro y no debe usarse con un curso nulo (evento de
+   * plataforma). */
   public static final String ORGANIZATION_OF_COURSE_SQL =
-      "coalesce((select o.organization_id from llm.course_organizations o"
-          + " where o.course_id::text = lower(?::text)), '"
-          + OrganizationScopeContext.TUP_ORGANIZATION_ID + "'::uuid)";
+      "(select o.organization_id from llm.course_organizations o"
+          + " where o.course_id::text = lower(?::text))";
 
   /** Acceso JDBC a la tabla `llm.event_outbox`. */
   private final JdbcTemplate jdbc;
@@ -95,14 +93,20 @@ public class EventOutboxRepository {
 
   /** @param courseId curso del agregado que reporta el evento, o {@code null}
    *     si el evento es de plataforma
-   * @return la organización dueña del curso (TUP si nunca se registró), o
-   *     {@code null} para un evento de plataforma */
+   * @return la organización dueña del curso, o {@code null} para un evento de
+   *     plataforma
+   * @throws IllegalStateException si el curso nunca se registró: no hay
+   *     organización por defecto */
   public UUID organizationOfCourse(Object courseId) {
     if (courseId == null) {
       return null;
     }
-    return jdbc.queryForObject(
+    UUID organizationId = jdbc.queryForObject(
         "select " + ORGANIZATION_OF_COURSE_SQL, UUID.class, courseId.toString());
+    if (organizationId == null) {
+      throw new IllegalStateException("Course has no owning organization");
+    }
+    return organizationId;
   }
 
   /** @param limit cantidad máxima de filas a devolver

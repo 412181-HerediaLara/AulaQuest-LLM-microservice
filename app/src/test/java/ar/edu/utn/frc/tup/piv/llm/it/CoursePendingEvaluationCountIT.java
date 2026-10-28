@@ -237,7 +237,7 @@ class CoursePendingEvaluationCountIT extends AbstractIntegrationIT {
         "INSERT INTO llm.deferred_evaluations (attempt_id, course_cohort_id, learner_id,"
             + " transcript, retry_count, state, last_reason, created_at, organization_id)"
             + " VALUES (?, ?, ?, ?::jsonb, 1, ?, 'MODEL_UNAVAILABLE', ?,"
-            + " '00000000-0000-4000-8000-000000000001'::uuid)",
+            + " 'a0000000-0000-4000-8000-000000000001'::uuid)",
         attempt, courseId, UUID.randomUUID(), open ? "[]" : null, state, createdAt);
     return attempt;
   }
@@ -250,7 +250,7 @@ class CoursePendingEvaluationCountIT extends AbstractIntegrationIT {
             + " request_id, traceparent, organization_id) VALUES (?, ?, ?, ?,"
             + " '10000000-0000-0000-0000-000000000002'::uuid, 'MODULAR_CUSTOM', 'fake',"
             + " 'fake-evaluator-v1', 'p-1', 'pol-1', ?, 80, 0.90, 'prompt', 'req-1', 'tp-1',"
-            + " '00000000-0000-4000-8000-000000000001'::uuid)",
+            + " 'a0000000-0000-4000-8000-000000000001'::uuid)",
         UUID.randomUUID(), attempt, courseId, UUID.randomUUID(), "a".repeat(64));
   }
 

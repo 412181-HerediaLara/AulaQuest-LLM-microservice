@@ -257,7 +257,7 @@ class TeacherEvaluationReadIT extends AbstractIntegrationIT {
             + " request_id, traceparent, organization_id)"
             + " VALUES (?, ?, ?, ?, ?::uuid, 'MODULAR_CUSTOM', 'fake',"
             + " 'fake-evaluator-v1', 'p-1', 'pol-1', ?, ?, ?::numeric, ?, 'req-1', ?, '"
-            + "00000000-0000-4000-8000-000000000001'::uuid)",
+            + "a0000000-0000-4000-8000-000000000001'::uuid)",
         evaluation, attempt, courseId, UUID.randomUUID(), SEEDED_RUBRIC, "a".repeat(64), score,
         confidence, PROMPT, "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01");
     jdbc.update(
@@ -288,7 +288,7 @@ class TeacherEvaluationReadIT extends AbstractIntegrationIT {
         "INSERT INTO llm.deferred_evaluations (attempt_id, course_cohort_id, learner_id,"
             + " transcript, retry_count, state, last_reason, incident_id, organization_id)"
             + " VALUES (?, ?, ?, ?::jsonb, 2, ?, 'PROVIDER_DOWN', ?,"
-            + " '00000000-0000-4000-8000-000000000001'::uuid)",
+            + " 'a0000000-0000-4000-8000-000000000001'::uuid)",
         attempt, courseId, UUID.randomUUID(), withTranscript ? transcript(2) : null, state, incident);
   }
 

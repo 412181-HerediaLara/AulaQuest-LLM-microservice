@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.configuration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -8,6 +9,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseOrganizationRegistry;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Optional;
 import java.util.UUID;
@@ -23,7 +25,7 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 
 class CourseOrganizationGateFilterTest {
 
-  private static final UUID TUP = OrganizationScopeContext.TUP_ORGANIZATION_ID;
+  private static final UUID TUP = TestOrganization.ID;
   private static final UUID UBA = UUID.fromString("00000000-0000-4000-8000-000000000002");
   private static final UUID COURSE = UUID.fromString("5a0c0000-0000-4000-8000-000000000001");
 
@@ -34,7 +36,7 @@ class CourseOrganizationGateFilterTest {
   @BeforeEach
   void setUp() {
     registry = mock(CourseOrganizationRegistry.class);
-    scope = new OrganizationScopeContext("on", TUP.toString());
+    scope = new OrganizationScopeContext("on");
     filter = new CourseOrganizationGateFilter(provider(scope), provider(registry), new ObjectMapper());
   }
 
@@ -126,13 +128,15 @@ class CourseOrganizationGateFilterTest {
   }
 
   @Test
-  void serviceWithoutOrganizationOnAnUnknownCourseActsForTheConfiguredDefault() throws Exception {
+  void serviceWithoutOrganizationOnAnUnknownCourseHasNoOrganization() throws Exception {
     when(registry.find(COURSE)).thenReturn(Optional.empty());
     var request = service("/api/llm/v1/courses/" + COURSE + "/code-evaluations");
     RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
 
     assertThat(run(request).passed).isTrue();
-    assertThat(scope.requireOrganizationId()).isEqualTo(TUP);
+    assertThat(scope.organizationId()).isEmpty();
+    assertThatThrownBy(scope::requireOrganizationId)
+        .isInstanceOf(OrganizationScopeContext.OrganizationScopeUnavailableException.class);
     verify(registry, never()).claim(any(), any());
   }
 

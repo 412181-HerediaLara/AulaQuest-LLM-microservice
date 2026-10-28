@@ -59,6 +59,7 @@ class PracticeAttemptClosedListenerTest {
   private final EvaluationAvailabilityService availability =
       mock(EvaluationAvailabilityService.class);
   private final KafkaEventProducer events = mock(KafkaEventProducer.class);
+  private final EventCourseOwnership ownership = mock(EventCourseOwnership.class);
   private final PracticeAttemptClosedListener listener;
 
   PracticeAttemptClosedListenerTest() throws SQLException {
@@ -75,7 +76,7 @@ class PracticeAttemptClosedListenerTest {
             evaluation,
             availability,
             new ObjectMapper(),
-            new AttemptEvaluationGuard(), manager);
+            new AttemptEvaluationGuard(), manager, ownership);
   }
 
   @Test

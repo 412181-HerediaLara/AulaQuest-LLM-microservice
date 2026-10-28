@@ -63,6 +63,8 @@ public class PracticeAttemptClosedListener {
   private final AttemptEvaluationGuard guard;
   /** Solo las compuertas locales y la marca de consumo usan transacciones cortas. */
   private final TransactionTemplate transactions;
+  /** Registra la organización dueña del curso que declara el evento. */
+  private final EventCourseOwnership ownership;
 
   PracticeAttemptClosedListener(
       KafkaConsumedEventsRepository consumedEventsParam,
@@ -71,7 +73,8 @@ public class PracticeAttemptClosedListener {
       EvaluationAvailabilityService availabilityParam,
       ObjectMapper mapperParam,
       AttemptEvaluationGuard guardParam,
-      PlatformTransactionManager manager) {
+      PlatformTransactionManager manager,
+      EventCourseOwnership ownershipParam) {
     this.consumedEvents = consumedEventsParam;
     this.rejections = rejectionsParam;
     this.evaluation = evaluationParam;
@@ -79,6 +82,7 @@ public class PracticeAttemptClosedListener {
     this.mapper = mapperParam;
     this.guard = guardParam;
     this.transactions = new TransactionTemplate(manager);
+    this.ownership = ownershipParam;
   }
 
   /** Valida, dedupe y procesa un evento de {@code llm.events}: otro
@@ -154,10 +158,12 @@ public class PracticeAttemptClosedListener {
     }
 
     ClosedAttempt attempt = closedAttempt(envelope.path("payload"));
-    if (attempt == null) {
+    String invalid = attempt == null
+        ? "ATTEMPT_CLOSED sin attempt_id, course_cohort_id, learner_id o transcript válidos"
+        : organizationRejection(envelope, attempt);
+    if (invalid != null) {
       transactions.executeWithoutResult(status -> {
-        rejections.reject(message, AttemptClosedRejection.INVALID_PAYLOAD,
-            "ATTEMPT_CLOSED sin attempt_id, course_cohort_id, learner_id o transcript válidos");
+        rejections.reject(message, AttemptClosedRejection.INVALID_PAYLOAD, invalid);
         consumedEvents.tryReserve(eventId, KafkaTopics.LLM_EVENTS, eventType, CONSUMER_GROUP);
       });
       return;
@@ -175,6 +181,16 @@ public class PracticeAttemptClosedListener {
     // inferencia.
     transactions.executeWithoutResult(status ->
         consumedEvents.tryReserve(eventId, KafkaTopics.LLM_EVENTS, eventType, CONSUMER_GROUP));
+  }
+
+  // Sin organización válida en el envelope el curso no se registra y el aviso se descarta.
+  private String organizationRejection(JsonNode envelope, ClosedAttempt attempt) {
+    try {
+      ownership.claim(envelope, attempt.courseCohortId());
+      return null;
+    } catch (EventCourseOwnership.MissingOrganizationException missing) {
+      return "ATTEMPT_CLOSED " + missing.getMessage();
+    }
   }
 
   // true si la compuerta resolvió el aviso y no hay que evaluarlo.

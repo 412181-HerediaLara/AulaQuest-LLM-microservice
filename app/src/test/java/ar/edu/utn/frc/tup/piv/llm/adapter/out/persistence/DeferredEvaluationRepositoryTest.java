@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepo
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository.DeferredEvaluationEntry;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository.DeferredRetryPolicy;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -89,7 +90,7 @@ class DeferredEvaluationRepositoryTest {
             eq(incidentId),
             eq(MAX_RETRIES),
             eq("EVALUATOR_UNAVAILABLE"),
-            eq(OrganizationScopeContext.TUP_ORGANIZATION_ID));
+            eq(TestOrganization.ID));
   }
 
   @Test
@@ -117,7 +118,7 @@ class DeferredEvaluationRepositoryTest {
             any(),
             eq(MAX_RETRIES),
             isNull(),
-            eq(OrganizationScopeContext.TUP_ORGANIZATION_ID));
+            eq(TestOrganization.ID));
     assertThat(json.getValue().toString()).contains("alumno").contains("hola");
   }
 

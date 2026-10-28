@@ -26,6 +26,7 @@ class RequiredResourceEventConsumerTest {
   private final DeadLetterPublisher deadLetter = mock(DeadLetterPublisher.class);
   private InMemoryRegistry registry;
   private InMemoryDeduplication deduplication;
+  private final EventCourseOwnership ownership = mock(EventCourseOwnership.class);
   private RequiredResourceEventConsumer consumer;
 
   @BeforeEach
@@ -34,7 +35,7 @@ class RequiredResourceEventConsumerTest {
     deduplication = new InMemoryDeduplication();
     var apply = new ApplyRequiredResourceEventUseCase(registry, deduplication);
     var properties = new RequiredResourceKafkaConfiguration.Properties(TOPIC, null);
-    consumer = new RequiredResourceEventConsumer(apply, deadLetter, mapper, properties);
+    consumer = new RequiredResourceEventConsumer(apply, deadLetter, mapper, properties, ownership);
   }
 
   @Test
@@ -114,7 +115,7 @@ class RequiredResourceEventConsumerTest {
     var apply = new ApplyRequiredResourceEventUseCase(registry, deduplication);
     var blank = new RequiredResourceKafkaConfiguration.Properties(" ", null);
 
-    assertThatThrownBy(() -> new RequiredResourceEventConsumer(apply, deadLetter, mapper, blank))
+    assertThatThrownBy(() -> new RequiredResourceEventConsumer(apply, deadLetter, mapper, blank, ownership))
         .isInstanceOf(IllegalStateException.class);
   }
 

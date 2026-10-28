@@ -54,7 +54,7 @@ class AttemptClosedDeadLetterRedactionTest {
           evaluation,
           availability,
           new ObjectMapper(),
-          new AttemptEvaluationGuard(), transactionManager());
+          new AttemptEvaluationGuard(), transactionManager(), mock(EventCourseOwnership.class));
   private final List<ListAppender<ILoggingEvent>> appenders = new ArrayList<>();
 
   private static org.springframework.transaction.PlatformTransactionManager transactionManager() {

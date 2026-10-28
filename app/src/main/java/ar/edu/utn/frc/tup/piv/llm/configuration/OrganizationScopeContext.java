@@ -3,6 +3,8 @@ package ar.edu.utn.frc.tup.piv.llm.configuration;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -14,9 +16,8 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 @Component
 public class OrganizationScopeContext {
 
-  /** Organization used by existing data and by the single-organization default mode. */
-  public static final UUID TUP_ORGANIZATION_ID =
-      UUID.fromString("00000000-0000-4000-8000-000000000001");
+  /** Diagnostic log; never includes identifiers. */
+  private static final Logger LOG = LoggerFactory.getLogger(OrganizationScopeContext.class);
 
   /** Gateway principal type for a person-bound request. */
   private static final String USER_PRINCIPAL = "user";
@@ -30,34 +31,17 @@ public class OrganizationScopeContext {
 
   /** Organization scope bound to the current synchronous request thread. */
   private final ThreadLocal<ScopeState> currentScope = new ThreadLocal<>();
-  /** Whether private requests require an explicit or row-derived organization. */
+  /** Whether a row organization that conflicts with the request is rejected (on) or only logged. */
   private volatile boolean multiOrgEnabled;
-  /**
-   * Organization assumed for a service caller that states none and owns no
-   * course; null = none.
-   */
-  private final UUID serviceDefaultOrganization;
-
-  /** Creates the scope using the configured mode and no service default.
-   * @param mode configured multi-organization mode */
-  public OrganizationScopeContext(String mode) {
-    this(mode, "");
-  }
 
   /**
-   * Creates the scope using the configured mode and service default.
+   * Creates the scope using the configured mode. The mode never supplies an
+   * organization: it only decides whether the row guard is enforced or logged.
    * @param mode configured multi-organization mode
-   * @param serviceDefault organization UUID assumed for service callers that
-   *     neither send
-   * {@code organization_id} nor target a course owned by an organization; blank
-   * disables it
    */
   @Autowired
-  public OrganizationScopeContext(
-      @Value("${multi-org.mode:off}") String mode,
-      @Value("${multi-org.service-default-organization:}") String serviceDefault) {
+  public OrganizationScopeContext(@Value("${multi-org.mode:off}") String mode) {
     multiOrgEnabled = "on".equalsIgnoreCase(mode);
-    serviceDefaultOrganization = parseUuid(serviceDefault);
   }
 
   /** Tells whether organization scoping is enforced.
@@ -112,22 +96,7 @@ public class OrganizationScopeContext {
    * @return the selected organization, or empty when lookup is needed
    */
   public Optional<UUID> organizationId() {
-    if (!multiOrgEnabled) {
-      return Optional.of(TUP_ORGANIZATION_ID);
-    }
-    Optional<UUID> explicit = explicitOrganizationId();
-    if (explicit.isPresent()) {
-      return explicit;
-    }
-    if (serviceDefaultOrganization != null && isServiceRequest()) {
-      return Optional.of(serviceDefaultOrganization);
-    }
-    return Optional.empty();
-  }
-
-  private boolean isServiceRequest() {
-    return RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attrs
-        && SERVICE_PRINCIPAL.equals(attrs.getRequest().getHeader(IdentityHeaders.PRINCIPAL_TYPE));
+    return explicitOrganizationId();
   }
 
   private Optional<UUID> explicitOrganizationId() {
@@ -173,14 +142,13 @@ public class OrganizationScopeContext {
     if (organizationId == null) {
       throw new OrganizationScopeUnavailableException();
     }
-    if (!multiOrgEnabled) {
-      // Off: every query already filters by TUP; the Gateway header must not
-      // reject the row.
-      return;
-    }
     Optional<UUID> requestOrganization = explicitOrganizationId();
     if (requestOrganization.isPresent() && !requestOrganization.get().equals(organizationId)) {
-      throw new OrganizationScopeUnavailableException();
+      if (multiOrgEnabled) {
+        throw new OrganizationScopeUnavailableException();
+      }
+      LOG.warn("Row organization differs from the request organization; guard not enforced");
+      return;
     }
     RequestAttributes attributes = RequestContextHolder.getRequestAttributes();
     if (attributes != null) {
@@ -198,9 +166,7 @@ public class OrganizationScopeContext {
   }
 
   private UUID resolveRequestOrganization(String principalType, String organizationHeader) {
-    return multiOrgEnabled
-        ? organizationFromGateway(principalType, organizationHeader)
-        : TUP_ORGANIZATION_ID;
+    return organizationFromGateway(principalType, organizationHeader);
   }
 
   private UUID organizationFromGateway(String principalType, String organizationHeader) {

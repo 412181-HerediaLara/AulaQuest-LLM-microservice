@@ -43,7 +43,7 @@ class CourseMaterialListenerSectionTest {
     listener = new CourseMaterialListener(ingestion,
         new RagMaterialRetirementService(mock(RagDocumentRepository.class), mock(RagIngestionJobRepository.class),
             mock(RagVersionActivationService.class)),
-        consumed, deadLetters, new ObjectMapper(), new RagSourceProperties(true, false, false), sections);
+        consumed, deadLetters, new ObjectMapper(), new RagSourceProperties(true, false, false), mock(EventCourseOwnership.class), sections);
     when(consumed.tryReserve(any(), any(), any(), any())).thenReturn(true);
     when(ingestion.enqueue(any(), any())).thenReturn(Optional.empty());
   }

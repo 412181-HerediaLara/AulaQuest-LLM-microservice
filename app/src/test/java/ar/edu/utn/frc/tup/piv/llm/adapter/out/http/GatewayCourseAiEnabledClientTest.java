@@ -446,7 +446,7 @@ class GatewayCourseAiEnabledClientTest {
   @Test
   @SuppressWarnings({"unchecked", "rawtypes"})
   void statesTheOrganizationBecauseCoursesCannotTellItFromAServiceToken() throws Exception {
-    UUID organization = UUID.fromString("00000000-0000-4000-8000-000000000001");
+    UUID organization = UUID.fromString("a0000000-0000-4000-8000-000000000001");
     RestClient client = mock(RestClient.class);
     RestClient.Builder builder = mock(RestClient.Builder.class);
     RestClient.RequestHeadersUriSpec uriSpec = mock(RestClient.RequestHeadersUriSpec.class);

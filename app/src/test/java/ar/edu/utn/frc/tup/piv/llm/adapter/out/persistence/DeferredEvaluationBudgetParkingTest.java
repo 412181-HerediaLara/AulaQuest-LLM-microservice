@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository.DeferredAttempt;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.UUID;
@@ -61,8 +62,8 @@ class DeferredEvaluationBudgetParkingTest {
         .contains("when deferred_evaluations.state = 'RUNNING'")
         .contains("greatest(deferred_evaluations.retry_count - 1, 0)");
     assertThat(args.getValue())
-        .contains(attempt.attemptId(), REASON, OrganizationScopeContext.TUP_ORGANIZATION_ID)
-        .endsWith(OrganizationScopeContext.TUP_ORGANIZATION_ID);
+        .contains(attempt.attemptId(), REASON, TestOrganization.ID)
+        .endsWith(TestOrganization.ID);
   }
 
   @Test

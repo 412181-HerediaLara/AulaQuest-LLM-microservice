@@ -147,7 +147,7 @@ class PublishedEvaluationPersistenceIT extends AbstractIntegrationIT {
                 + " evaluated_content_hash, score, organization_id)"
                 + " VALUES (?, gen_random_uuid(), gen_random_uuid(),"
                 + " ?, 'DEFAULT_INSTITUTIONAL', 'fake', 'm', ?, 50,"
-                + " '00000000-0000-4000-8000-000000000001'::uuid)",
+                + " 'a0000000-0000-4000-8000-000000000001'::uuid)",
             attemptId, rubricVersionId, contentHash))
         .isInstanceOf(DataIntegrityViolationException.class);
   }

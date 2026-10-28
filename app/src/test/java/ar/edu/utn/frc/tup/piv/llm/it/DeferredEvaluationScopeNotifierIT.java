@@ -317,7 +317,7 @@ class DeferredEvaluationScopeNotifierIT extends AbstractIntegrationIT {
             + " (attempt_id, course_cohort_id, learner_id, transcript, state, incident_id, last_reason,"
             + " organization_id)"
             + " values (?, ?, ?, '[]'::jsonb, 'DEFERRED', ?, 'MODEL_UNAVAILABLE',"
-            + " '00000000-0000-4000-8000-000000000001'::uuid)",
+            + " 'a0000000-0000-4000-8000-000000000001'::uuid)",
         attemptId,
         cohortId,
         UUID.randomUUID(),

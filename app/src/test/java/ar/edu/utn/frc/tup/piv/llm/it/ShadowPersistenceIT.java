@@ -425,7 +425,7 @@ class ShadowPersistenceIT extends AbstractIntegrationIT {
       jdbc.update(
           "insert into llm.conversations"
               + " (id, course_cohort_id, learner_id, titulo, organization_id) values"
-              + " (?,?,?,?, '00000000-0000-4000-8000-000000000001'::uuid)",
+              + " (?,?,?,?, 'a0000000-0000-4000-8000-000000000001'::uuid)",
           c,
           course,
           learner,

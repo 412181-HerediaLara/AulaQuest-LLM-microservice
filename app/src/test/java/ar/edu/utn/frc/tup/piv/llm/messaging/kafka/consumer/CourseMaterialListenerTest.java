@@ -47,6 +47,7 @@ class CourseMaterialListenerTest {
   private KafkaConsumedEventsRepository consumedEvents;
   private DeadLetterPublisher deadLetterPublisher;
   private CourseMaterialListener listener;
+  private final EventCourseOwnership ownership = mock(EventCourseOwnership.class);
 
   @BeforeEach
   void setUp() {
@@ -72,7 +73,8 @@ class CourseMaterialListenerTest {
         consumedEvents,
         deadLetterPublisher,
         new ObjectMapper(),
-        new RagSourceProperties(linkEnabled, videoEnabled, repositoryEnabled));
+        new RagSourceProperties(linkEnabled, videoEnabled, repositoryEnabled),
+        ownership);
   }
 
   private Map<String, Object> headers() {

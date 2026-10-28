@@ -28,7 +28,7 @@ class GatewayPermissionSourceTest {
 
   private static final UUID USER_ID = UUID.fromString("00000000-0000-4000-8000-000000000101");
   private static final UUID ORGANIZATION_ID =
-      UUID.fromString("00000000-0000-4000-8000-000000000001");
+      UUID.fromString("a0000000-0000-4000-8000-000000000001");
 
   private final RestClient.Builder builder = RestClient.builder();
   private final MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();

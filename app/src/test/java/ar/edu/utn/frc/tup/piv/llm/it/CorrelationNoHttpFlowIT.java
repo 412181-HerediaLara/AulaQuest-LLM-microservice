@@ -138,7 +138,7 @@ class CorrelationNoHttpFlowIT extends AbstractIntegrationIT {
         insert into llm.deferred_evaluations
           (attempt_id, course_cohort_id, learner_id, transcript, state, last_reason, organization_id)
         values (?, ?, ?, null, 'RETRY_EXHAUSTED', 'MODEL_UNAVAILABLE',
-                '00000000-0000-4000-8000-000000000001'::uuid)
+                'a0000000-0000-4000-8000-000000000001'::uuid)
         """, attemptId, cohortId, UUID.randomUUID());
   }
 

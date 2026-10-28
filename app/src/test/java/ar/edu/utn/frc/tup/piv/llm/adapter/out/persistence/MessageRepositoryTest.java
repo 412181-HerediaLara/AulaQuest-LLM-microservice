@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -58,7 +59,7 @@ class MessageRepositoryTest {
             eq(100L),
             eq((String) null),
             eq(conversationId),
-            eq(OrganizationScopeContext.TUP_ORGANIZATION_ID));
+            eq(TestOrganization.ID));
   }
 
   @Test
@@ -141,7 +142,7 @@ class MessageRepositoryTest {
             contains("where m.conversation_id = ? and c.organization_id = ? order by m.created_at asc"),
             any(RowMapper.class),
             eq(conversationId),
-            eq(OrganizationScopeContext.TUP_ORGANIZATION_ID)))
+            eq(TestOrganization.ID)))
         .thenReturn(List.of(m1, m2));
 
     List<Message> messages = repository.findByConversationId(conversationId);
@@ -152,7 +153,7 @@ class MessageRepositoryTest {
             contains("where m.conversation_id = ? and c.organization_id = ? order by m.created_at asc"),
             any(RowMapper.class),
             eq(conversationId),
-            eq(OrganizationScopeContext.TUP_ORGANIZATION_ID));
+            eq(TestOrganization.ID));
   }
 
   @Test
@@ -166,7 +167,7 @@ class MessageRepositoryTest {
             contains("where m.conversation_id = ? and c.organization_id = ?"),
             any(RowMapper.class),
             eq(convId),
-            eq(OrganizationScopeContext.TUP_ORGANIZATION_ID),
+            eq(TestOrganization.ID),
             eq(5)))
         .thenReturn(List.of());
 
@@ -177,7 +178,7 @@ class MessageRepositoryTest {
             contains("limit ?"),
             any(RowMapper.class),
             eq(convId),
-            eq(OrganizationScopeContext.TUP_ORGANIZATION_ID),
+            eq(TestOrganization.ID),
             eq(5));
   }
 
@@ -192,7 +193,7 @@ class MessageRepositoryTest {
             contains("where m.attempt_id = ? and c.organization_id = ?"),
             any(RowMapper.class),
             eq(attemptId),
-            eq(OrganizationScopeContext.TUP_ORGANIZATION_ID)))
+            eq(TestOrganization.ID)))
         .thenReturn(List.of());
 
     repository.findByAttemptId(attemptId);
@@ -202,7 +203,7 @@ class MessageRepositoryTest {
             contains("where m.attempt_id = ? and c.organization_id = ?"),
             any(RowMapper.class),
             eq(attemptId),
-            eq(OrganizationScopeContext.TUP_ORGANIZATION_ID));
+            eq(TestOrganization.ID));
   }
 
   @Test
@@ -215,7 +216,7 @@ class MessageRepositoryTest {
     when(jdbc.queryForObject(
             contains("select count(m.id)"),
             eq(Long.class),
-            eq(OrganizationScopeContext.TUP_ORGANIZATION_ID),
+            eq(TestOrganization.ID),
             eq(learnerId),
             eq(challengeId)))
         .thenReturn(3L);

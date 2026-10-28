@@ -970,8 +970,6 @@ authz:
     stale-grace: ${AUTHZ_CACHE_STALE_GRACE:PT5M}
 multi-org:
   mode: ${MULTI_ORG_MODE:off}
-  # Service callers that send no organization_id and target no known course act for this one.
-  service-default-organization: ${MULTI_ORG_SERVICE_DEFAULT_ORGANIZATION:00000000-0000-4000-8000-000000000001}
 logging:
   pattern:
     level: "%5p [${spring.application.name},%X{traceId:-},%X{requestId:-}]"

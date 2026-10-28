@@ -178,7 +178,7 @@ class GatewayCoursesMembershipClientHttpTest {
 
   @Test
   void statesTheOrganizationBecauseCoursesCannotTellItFromAServiceToken() {
-    UUID organization = UUID.fromString("00000000-0000-4000-8000-000000000001");
+    UUID organization = UUID.fromString("a0000000-0000-4000-8000-000000000001");
     GatewayCoursesMembershipClient scoped =
         new GatewayCoursesMembershipClient(
             RestClient.builder(),
