@@ -963,7 +963,7 @@ app:
     trust-unsigned-bearer: ${TRUST_UNSIGNED_BEARER:false}
 authz:
   mode: ${AUTHZ_MODE:off}
-  users-base-url: ${USERS_AUTHZ_BASE_URL:${GATEWAY_URL:http://api-gateway:8080}}
+  users-base-url: ${USERS_AUTHZ_BASE_URL:}
   catalog-path: ${AUTHZ_CATALOG_PATH:}
   cache:
     ttl: ${AUTHZ_CACHE_TTL:PT60S}
