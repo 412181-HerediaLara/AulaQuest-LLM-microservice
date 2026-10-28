@@ -73,7 +73,8 @@ public class CalibrationHistoryController {
    * @param requestId request correlation identifier
    * @param traceparent W3C trace context
    * @return safe run history */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_CALIBRATION_READ, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_CALIBRATION_READ, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping("/calibration-history")
   public HistoryPage list(
       @PathVariable UUID courseId,
@@ -98,7 +99,8 @@ public class CalibrationHistoryController {
    * @param traceparent W3C trace context
    * @return safe calibration run status projection
    */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_CALIBRATION_READ, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_CALIBRATION_READ, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping("/calibration-runs/{runId}")
   public RunStatus getRun(
       @PathVariable UUID courseId, @PathVariable UUID runId,
@@ -151,7 +153,8 @@ public class CalibrationHistoryController {
    * @param traceparent W3C trace context
    * @return effective policy
    */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_CALIBRATION_READ, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_CALIBRATION_READ, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping("/calibration-limits")
   public CalibrationWireDtos.CalibrationLimitsResponse limits(
       @PathVariable UUID courseId, @RequestHeader(REQUEST_ID_HEADER) String requestId,
@@ -170,7 +173,8 @@ public class CalibrationHistoryController {
    * @param traceparent W3C trace context
    * @return safe audit event page response
    */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_CALIBRATION_READ, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_CALIBRATION_READ, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping("/audit-events")
   public CalibrationWireDtos.AuditPageResponse courseAudit(
       @PathVariable UUID courseId,

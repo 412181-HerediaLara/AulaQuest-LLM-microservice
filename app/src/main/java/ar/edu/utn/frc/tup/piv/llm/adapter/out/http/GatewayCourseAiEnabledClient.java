@@ -22,6 +22,7 @@ import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Primary;
+import org.springframework.core.env.Environment;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -56,6 +57,10 @@ public class GatewayCourseAiEnabledClient
   /** Vigencia del permiso de calibración por defecto: corta para ver el pedido
    * recién registrado sin consultar a Cursos en cada caso de la corrida. */
   private static final long DEFAULT_CALIBRATION_TTL_SECONDS = 3;
+  /** Vigencia por defecto de la caché de {@code ai_enabled}, en segundos. */
+  private static final long DEFAULT_AI_ENABLED_TTL_SECONDS = 10;
+  /** Timeout por defecto de conexión y de lectura, en ms. */
+  private static final long DEFAULT_TIMEOUT_MS = 1500;
 
   /** Registro de fallos al consultar a Courses. */
   private static final Logger LOG =
@@ -111,30 +116,59 @@ public class GatewayCourseAiEnabledClient
       long timeoutMs,
       long calibrationTtlSeconds,
       Clock clockParam) {
-    this(builder, gatewayBaseUrl, serviceTokenParam, ttlSeconds, timeoutMs,
-        calibrationTtlSeconds, clockParam, CourseCallOrganization.NONE);
+    this(builder, gatewayBaseUrl, serviceTokenParam,
+        new CacheSettings(ttlSeconds, timeoutMs, calibrationTtlSeconds), clockParam,
+        CourseCallOrganization.NONE);
   }
 
+  /** @param builder builder de {@link RestClient}
+   * @param gatewayBaseUrl URL base del Gateway
+   * @param serviceTokenParam token M2M para Courses, estático o renovable
+   * @param environment propiedades {@code llm.courses.*} de la caché y del timeout
+   * @param clockParam reloj del servicio
+   * @param callOrganizationParam organización que la llamada M2M informa a Courses */
   @Autowired
   GatewayCourseAiEnabledClient(
       RestClient.Builder builder,
       @Value("${llm.courses.base-url}") String gatewayBaseUrl,
       CourseServiceBearerToken serviceTokenParam,
-      @Value("${llm.courses.ai-enabled-cache-ttl-seconds:10}") long ttlSeconds,
-      @Value("${llm.courses.ai-enabled-timeout-ms:1500}") long timeoutMs,
-      @Value("${llm.courses.calibration-permission-cache-ttl-seconds:3}")
-          long calibrationTtlSeconds,
+      Environment environment,
+      Clock clockParam,
+      CourseCallOrganization callOrganizationParam) {
+    this(builder, gatewayBaseUrl, serviceTokenParam,
+        new CacheSettings(
+            environment.getProperty(
+                "llm.courses.ai-enabled-cache-ttl-seconds", Long.class, DEFAULT_AI_ENABLED_TTL_SECONDS),
+            environment.getProperty(
+                "llm.courses.ai-enabled-timeout-ms", Long.class, DEFAULT_TIMEOUT_MS),
+            environment.getProperty(
+                "llm.courses.calibration-permission-cache-ttl-seconds", Long.class,
+                DEFAULT_CALIBRATION_TTL_SECONDS)),
+        clockParam, callOrganizationParam);
+  }
+
+  /** @param builder builder de {@link RestClient}
+   * @param gatewayBaseUrl URL base del Gateway
+   * @param serviceTokenParam token M2M para Courses, estático o renovable
+   * @param settings vigencias de la caché y timeout de la llamada
+   * @param clockParam reloj del servicio
+   * @param callOrganizationParam organización que la llamada M2M informa a Courses */
+  GatewayCourseAiEnabledClient(
+      RestClient.Builder builder,
+      String gatewayBaseUrl,
+      CourseServiceBearerToken serviceTokenParam,
+      CacheSettings settings,
       Clock clockParam,
       CourseCallOrganization callOrganizationParam) {
     this.callOrganization = callOrganizationParam;
     this.client =
         builder
             .baseUrl(gatewayBaseUrl)
-            .requestFactory(boundedWithoutRedirects(Duration.ofMillis(timeoutMs)))
+            .requestFactory(boundedWithoutRedirects(Duration.ofMillis(settings.timeoutMs())))
             .build();
     this.serviceToken = serviceTokenParam;
-    this.ttl = Duration.ofSeconds(ttlSeconds);
-    this.calibrationTtl = Duration.ofSeconds(calibrationTtlSeconds);
+    this.ttl = Duration.ofSeconds(settings.ttlSeconds());
+    this.calibrationTtl = Duration.ofSeconds(settings.calibrationTtlSeconds());
     this.clock = clockParam;
     for (int i = 0; i < LOCK_STRIPES; i++) {
       locks[i] = new ReentrantLock();
@@ -366,4 +400,9 @@ public class GatewayCourseAiEnabledClient
       @JsonProperty("ai_enabled") Boolean aiEnabled,
       @JsonProperty("calibration_status") String calibrationStatus,
       @JsonProperty("ai_requested_at") OffsetDateTime aiRequestedAt) { }
+
+  /** @param ttlSeconds vigencia de la caché de {@code ai_enabled}, en segundos
+   * @param timeoutMs timeout de conexión y de lectura, en ms
+   * @param calibrationTtlSeconds vigencia del permiso de calibración, en segundos */
+  record CacheSettings(long ttlSeconds, long timeoutMs, long calibrationTtlSeconds) { }
 }

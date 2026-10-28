@@ -76,7 +76,8 @@ public class CourseGoldenSetController {
    * @param courseId curso propietario de la copia.
    * @param baseVersionId versión base institucional a copiar.
    * @return 201 Created con el borrador copiado. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping("/copy-from-base/{baseVersionId}")
   public ResponseEntity<CourseGoldenSetVersionResponse> copyFromBase(
       @PathVariable UUID courseId,
@@ -118,7 +119,8 @@ public class CourseGoldenSetController {
    * @param courseId curso propietario del golden set.
    * @param request nombre del golden set a crear.
    * @return 201 Created con el borrador creado. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping
   public ResponseEntity<CourseGoldenSetVersionResponse> create(
       @PathVariable UUID courseId,
@@ -136,7 +138,8 @@ public class CourseGoldenSetController {
    * @param versionId versión en borrador a la que se agrega el caso.
    * @param input datos del caso a agregar.
    * @return 201 Created con el caso agregado. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping("/{versionId}/cases")
   public ResponseEntity<GoldenSetCaseSummaryResponse> addCase(
       @PathVariable UUID courseId,
@@ -175,7 +178,8 @@ public class CourseGoldenSetController {
    * @param request versiones publicadas solicitadas.
    * @return detalles con sus casos, en el orden recibido.
    */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping("/details:batch")
   public GoldenSetDetailsBatchResponse getDetailsBatch(
       @PathVariable UUID courseId,
@@ -190,7 +194,8 @@ public class CourseGoldenSetController {
    * @param caseId caso a actualizar.
    * @param input datos actualizados del caso.
    * @return el caso actualizado. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PatchMapping("/{versionId}/cases/{caseId}")
   public GoldenSetCaseSummaryResponse updateCase(
       @PathVariable UUID courseId,
@@ -208,7 +213,8 @@ public class CourseGoldenSetController {
    * @param versionId versión en borrador a la que pertenece el caso.
    * @param caseId caso a quitar.
    * @return 204 No Content. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @DeleteMapping("/{versionId}/cases/{caseId}")
   public ResponseEntity<Void> deleteCase(
       @PathVariable UUID courseId,
@@ -224,7 +230,8 @@ public class CourseGoldenSetController {
    * @param courseId curso propietario del golden set.
    * @param versionId versión a publicar.
    * @return 200 OK. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping("/{versionId}/publish")
   public ResponseEntity<Void> publish(
       @PathVariable UUID courseId,
@@ -243,7 +250,8 @@ public class CourseGoldenSetController {
    * @param versionId versión publicada de la que se parte.
    * @param idempotencyKey clave del pedido, opcional.
    * @return 201 Created con el nuevo borrador. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping("/{versionId}/next-version")
   public ResponseEntity<CourseGoldenSetVersionResponse> createNextVersion(
       @PathVariable UUID courseId,
@@ -275,7 +283,8 @@ public class CourseGoldenSetController {
    * @param courseId curso propietario del golden set.
    * @param versionId borrador a eliminar.
    * @return 204 No Content. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @DeleteMapping("/{versionId}")
   public ResponseEntity<Void> deleteUnusedDraft(
       @PathVariable UUID courseId,

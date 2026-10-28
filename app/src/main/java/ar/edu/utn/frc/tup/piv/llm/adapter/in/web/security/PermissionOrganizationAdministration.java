@@ -31,6 +31,8 @@ public class PermissionOrganizationAdministration implements OrganizationAdminis
     this.properties = propertiesParam;
   }
 
+  /** Holds only for a person whose permissions include {@link #COURSE_ADMIN_PERMISSION}.
+   * @return true when the person administers the organization */
   @Override
   public boolean holds() {
     if (!HumanPrincipalSupport.isHumanCaller()) {

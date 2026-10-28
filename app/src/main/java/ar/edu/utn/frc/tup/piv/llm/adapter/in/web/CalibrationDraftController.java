@@ -94,7 +94,8 @@ public class CalibrationDraftController {
   }
 
   /* Creates a partial draft without invoking a model provider. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_CALIBRATION_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_CALIBRATION_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping
   final ResponseEntity<DraftResponse> create(
       @PathVariable UUID courseId,
@@ -148,7 +149,8 @@ public class CalibrationDraftController {
   }
 
   /* Replaces draft resource references with optimistic revision control. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_CALIBRATION_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_CALIBRATION_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PatchMapping("/{draftId}/resources")
   final DraftResponse updateResources(
       @PathVariable UUID courseId, @PathVariable UUID draftId,
@@ -165,7 +167,8 @@ public class CalibrationDraftController {
   }
 
   /* Replaces a draft baseline and selections with optimistic revision. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_CALIBRATION_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_CALIBRATION_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PatchMapping("/{draftId}")
   final DraftResponse update(
       @PathVariable UUID courseId,
@@ -182,7 +185,8 @@ public class CalibrationDraftController {
   }
 
   /* Sanitizes and attaches an uploaded skill to the draft atomically. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_CALIBRATION_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_CALIBRATION_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping(value = "/{draftId}/skills", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   final ResponseEntity<SkillUploadResponse> uploadSkill(
       @PathVariable UUID courseId,
@@ -217,7 +221,8 @@ public class CalibrationDraftController {
   }
 
   /* Starts one calibration run from a complete private draft. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_CALIBRATION_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_CALIBRATION_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping("/{draftId}/runs")
   final ResponseEntity<ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.CalibrationRunResponse>
       startRun(

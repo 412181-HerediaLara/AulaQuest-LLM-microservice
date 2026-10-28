@@ -47,7 +47,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("${app.api.private-path}/courses/{courseId}")
 public class CourseProviderCredentialController {
 
-  /** Authorization rule for these endpoints. */
   /** Alta con la key en el Vault. */
   private final ProviderCredentialService credentials;
 
