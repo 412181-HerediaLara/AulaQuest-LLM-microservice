@@ -30,10 +30,7 @@ public class PendingEvaluationAuthorization {
    *     401 sin permiso o sin servicio configurado; 403 si el usuario
    *     delegado viene y es inválido */
   public CallerIdentity require() {
-    if (HumanPrincipalSupport.isHumanCaller()) {
-      // Person access is gated by the llm.evaluation.read permission on the endpoint.
-      return HumanPrincipalSupport.requireUser();
-    }
+    // T11: solo de servicio a servicio; el docente ve sus pendientes en GET /pending-evaluations.
     if (trustedService == null || trustedService.isBlank()) {
       // Sin consumidor acordado todavía: nadie puede consultar, tampoco el bypass local.
       throw LlmErrorCode.UNAUTHENTICATED.exception("Falta el permiso requerido");

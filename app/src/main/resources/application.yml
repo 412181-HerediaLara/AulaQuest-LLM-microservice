@@ -371,7 +371,7 @@ llm:
       enabled: ${LLM_EVALUATION_SCORE_CORRECTED_EVENT_ENABLED:false}
     # US #4996: el servicio de cursos consulta cuántos intentos del curso siguen sin nota antes de
     # cerrarlo. Un trusted-service vacío hace que el endpoint rechace toda llamada de servicio (401);
-    # por defecto es course-service. Las personas acceden con el permiso llm.evaluation.read. El scope lo habilita el API Gateway.
+    # por defecto es course-service. Es solo de servicio a servicio (T11). El scope lo habilita el API Gateway.
     pending:
       trusted-service: ${LLM_EVALUATION_PENDING_TRUSTED_SERVICE:course-service}
       required-scope: ${LLM_EVALUATION_PENDING_REQUIRED_SCOPE:llm.evaluation.pending.read}

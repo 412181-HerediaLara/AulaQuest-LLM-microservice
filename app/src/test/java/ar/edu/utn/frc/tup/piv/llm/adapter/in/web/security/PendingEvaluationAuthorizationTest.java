@@ -35,7 +35,7 @@ class PendingEvaluationAuthorizationTest {
   }
 
   @Test
-  void aPersonPrincipalPassesAndIsResolvedAsTheDelegatedUser() {
+  void aPersonPrincipalIsRejectedBecauseTheCountIsServiceOnly() {
     var user = java.util.UUID.randomUUID();
     var auth =
         new UsernamePasswordAuthenticationToken(
@@ -44,10 +44,7 @@ class PendingEvaluationAuthorizationTest {
         new GatewayCallerDetails(user.toString(), "req-1", null, java.util.Set.of("PROFESSOR")));
     SecurityContextHolder.getContext().setAuthentication(auth);
 
-    var identity = new PendingEvaluationAuthorization("", SCOPE).require();
-
-    assertThat(identity.user()).isTrue();
-    assertThat(identity.delegatedUserId()).isEqualTo(user);
+    assertUnauthorized(new PendingEvaluationAuthorization("course-service", SCOPE));
   }
 
   @Test
