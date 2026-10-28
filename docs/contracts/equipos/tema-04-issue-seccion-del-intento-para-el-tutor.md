@@ -1,31 +1,42 @@
-# Borrador de issue para Tema 04 — sección del intento en las preguntas al tutor
+# Borrador de issue para Tema 04 — sección de Cursos del intento en las preguntas al tutor
 
-> **Estado: BORRADOR, NO ABIERTA (2026-10-25).** Se revisa de nuevo cuando `feature/tutor-rag-unit-scope`
-> esté mergeada en `develop` y se decida de dónde sale la unidad (ver
-> [nota de capacidad](../../03-capacidades-de-ia/rag-e-ingesta/08-alcance-por-unidad-del-tutor.md) §8).
-> Este pedido hace falta con cualquiera de las dos opciones.
+> **Estado: BORRADOR, NO ABIERTA (2026-10-28).** Revisado contra `develop` de Cursos, Desafío práctico y
+> Front del 2026-10-27. Hace falta con cualquiera de las dos opciones, junto con el pedido a Tema 03. Ver la
+> [nota de capacidad](../../03-capacidades-de-ia/rag-e-ingesta/08-alcance-por-unidad-del-tutor.md) §8.
 
 ---
 
 ## Contexto
 
-`llm-service` puede acotar el material que usa el tutor a la unidad del desafío y a las anteriores
-(HU 11990), para no adelantar contenidos de unidades posteriores. Para eso necesita saber **en qué
-sección del curso se está resolviendo el intento**. Hoy no llega: el pedido al tutor trae
-`attempt_id`, `challenge_id`, `course_cohort_id`, `learner_id`, `message`, `risk_level` y
-`expected_solution`, y `practical-challenge-service` no guarda la sección en ningún lado.
+`llm-service` puede acotar el material que usa el tutor a la unidad del desafío y a las anteriores,
+para no adelantar contenidos de unidades posteriores. Para eso necesita saber **en qué sección de
+Cursos se está resolviendo el intento**, y hoy ese dato no llega:
 
-La funcionalidad está **apagada** (`llm.rag.unit-scope.enabled=false`). Sin el campo, el tutor sigue
-buscando en todo el curso como hoy: nada se rompe si no se implementa.
+- `HttpTutorMessageClient` manda `attempt_id`, `challenge_id`, `course_cohort_id`, `learner_id`,
+  `message`, `risk_level`, `conversacion_id` y `expected_solution`.
+- `AttemptCreateRequest` (lo que manda el Motor al crear el intento) trae `course_cohort_id` /
+  `course_id`, pero ninguna sección, y el intento no la guarda.
+
+La funcionalidad está **apagada** en `llm-service` (`llm.rag.unit-scope.enabled=false`). Sin el
+campo, el tutor sigue buscando en todo el curso como hoy, así que no se rompe nada si no se implementa.
+
+## De dónde sale la sección
+
+El intento no lo crea el front contra este servicio. El roadmap llama al Motor
+(`POST /engine-challenge/challenges/{id}/intentos` con `courseId`, `nodeId` y `attemptType`), y el
+Motor crea el intento acá. El `sectionId` que usa el front es **el id de la sección del Roadmap**, no
+el de Cursos. La sección de Roadmap tiene `courseSectionId` solo cuando refleja una sección de Cursos
+(sincronizada desde General). Las secciones propias del roadmap no lo tienen.
+
+Por eso el dato tiene que bajar por el Motor, que recibe el `nodeId` (pedido aparte al Motor). Lo que
+se pide acá es recibirlo, guardarlo y reenviarlo.
 
 ## Qué se pide
 
-1. **Guardar la sección por intento, no por desafío.** El mismo desafío puede estar en varias
-   secciones o cursos (challenge pool), así que la sección es la del nodo del roadmap desde el que se
-   lanzó el intento.
-   - El front ya la tiene: `attempt-launch-page` recibe `sectionId` (y `courseId`) por query param al
-     venir de `/roadmap/play/{courseId}/{sectionId}`. Hay que enviarla al crear el intento.
-2. **Enviarla al tutor** en `POST /api/llm/v1/tutor/interactions` como campo opcional:
+1. **Aceptar `course_section_id` (uuid, opcional) en `AttemptCreateRequest`** y guardarlo **por
+   intento, no por desafío**: el mismo desafío puede estar en varias secciones o cursos (challenge
+   pool). Se fija en el momento de crear el intento.
+2. **Reenviarlo al tutor** en `POST /api/llm/v1/tutor/interactions`:
 
 ```json
 {
@@ -36,29 +47,30 @@ buscando en todo el curso como hoy: nada se rompe si no se implementa.
   "course_section_id": "6ba7b810-9dad-41d1-80b4-00c04fd430c8",
   "message": "…",
   "risk_level": "medium",
+  "conversacion_id": "…",
   "expected_solution": "…"
 }
 ```
 
-- Contrato: OpenAPI de `llm-service` **4.27.0**, esquema `TutorInteractionInput`.
-- `course_section_id` es el **UUID de la sección de Cursos** (Tema 02) donde está el nodo del
-  desafío. Puede ser una unidad o una sub-unidad.
-- Opcional: si no hay sección (intento lanzado fuera del roadmap), se omite.
+- Contrato: OpenAPI de `llm-service` **4.31.1** (el campo existe desde la 4.27.0), esquema
+  `TutorInteractionInput`.
+- `course_section_id` es el **UUID de la sección de Cursos** (Tema 02). Puede ser una unidad o una
+  sub-unidad: se manda tal cual, sin buscar su unidad.
+- Opcional: si el intento no tiene sección (sección propia del roadmap, intento fuera del roadmap,
+  intentos viejos), se omite.
 - Un valor que no es UUID responde **400** `ProblemDetail`.
 - Entra en la huella de idempotencia solo cuando está presente: los reintentos con el mismo
-  `Idempotency-Key` deben mandar el mismo valor.
+  `Idempotency-Key` tienen que mandar el mismo valor.
 
 ## Preguntas para Tema 04
 
-- **P1.** ¿El intento puede lanzarse desde más de una sección (por ejemplo, el mismo nodo enlazado en
-  dos lugares)? Si es así, ¿cuál queda fijada?
-- **P2.** ¿Hay intentos que se crean sin pasar por `attempt-launch-page` (escritorio, reintentos)? ¿De
-  dónde sacarían la sección?
-- **P3.** ¿La sección puede cambiar durante el intento (el docente mueve el nodo)? Proponemos fijar la
-  del momento del lanzamiento.
+- **P1.** ¿Hay intentos que se crean sin pasar por el Motor (escritorio, reintentos, demo)? Esos
+  quedarían sin sección.
+- **P2.** ¿Prefieren recibir la sección del Motor al crear el intento, o resolverla ustedes desde el
+  nodo? Nosotros proponemos la primera opción, porque así no suman una dependencia con Roadmap.
 
 ## Verificación sugerida
 
-- Pregunta al tutor con `course_section_id` válido → 2xx.
-- Con un valor no UUID → 400.
-- Sin el campo → 2xx, comportamiento actual.
+- Intento creado con `course_section_id` → la pregunta al tutor lo lleva → 2xx.
+- Con un valor que no es UUID → 400.
+- Intento sin sección → la pregunta va sin el campo → 2xx, con el comportamiento actual.

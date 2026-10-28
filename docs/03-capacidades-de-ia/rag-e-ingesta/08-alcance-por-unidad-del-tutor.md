@@ -63,6 +63,7 @@ Para esta regla, `llm-service` **no consulta a Cursos en el momento de la pregun
 
 - **Desafío práctico (`practical-challenges`):**
   Envía el campo opcional `course_section_id` (UUID) en el cuerpo del pedido `POST /api/llm/v1/tutor/interactions` dentro de `TutorInteractionInput`.
+  El intento lo crea el Motor (Tema 03), que recibe del roadmap el `nodeId`, no la sección. El `sectionId` del front es el de Roadmap; la sección de Cursos es su `courseSectionId`, que solo existe si la sección refleja una de Cursos. Por eso el dato baja Roadmap → Motor → Desafío práctico al crear el intento.
 - **Cursos (`courses-service`):**
   En el evento Kafka `COURSE_MATERIAL_PUBLISHED`, suministra los metadatos de ubicación:
   - `course_section_id` (UUID): sección directa a la que pertenece el material.
@@ -129,13 +130,14 @@ Cursos y una pregunta al tutor con sección.
 | | Opción A — evento de Cursos (implementada) | Opción B — árbol de `/sections` |
 |---|---|---|
 | Dato | `unit_section_id` y `unit_order` en `COURSE_MATERIAL_PUBLISHED` | `parent_section_id` y `order_index` leídos por el Gateway |
-| Equipos | Tema 04 + Tema 02 | Tema 04 + Tema 01 |
+| Equipos | Tema 03 + Tema 04 + Tema 02 | Tema 03 + Tema 04 + Tema 01 |
 | Reordenar unidades | Cursos republica el material afectado | Se toma solo |
 | Material ya publicado | Cursos lo republica una vez | Cubierto si ya tiene sección (V180) |
 | Costo en llm-service | Ninguno extra | Consulta a Cursos con caché; se sacan V191 y la AsyncAPI 1.8.0 |
 
-Borradores de issues (**no abiertos**):
+Borradores de issues (**no abiertos**, revisados contra `develop` de los otros equipos el 2026-10-28):
 
+- [Tema 03 — sección de Cursos del nodo al crear el intento](../../contracts/equipos/tema-03-issue-seccion-del-nodo-para-el-intento.md) (hace falta en las dos opciones).
 - [Tema 04 — sección del intento en las preguntas al tutor](../../contracts/equipos/tema-04-issue-seccion-del-intento-para-el-tutor.md) (hace falta en las dos opciones).
 - [Tema 02 — unidad y orden del material](../../contracts/equipos/tema-02-issue-unidad-y-orden-del-material.md) (opción A).
 - [Tema 01 — scopes de secciones para llm-service](../../contracts/equipos/tema-01-issue-scopes-secciones-para-el-tutor.md) (opción B).
