@@ -520,7 +520,7 @@ public class VersionedSkillsController {
   }
 
   private CallerIdentity actor() {
-    return authorization.requireHumanTeacher();
+    return authorization.requirePermittedUser();
   }
 
   private static UUID optionalUuid(Map<String, String> filters, String name) {

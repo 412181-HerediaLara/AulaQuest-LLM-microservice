@@ -67,7 +67,7 @@ public class RequiredResourceController {
    * @param courseId course cohort id
    * @param calibration calibration filter
    * @return grouped registered resources */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rag.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "STUDENT"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rag.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping("${app.api.private-path}/courses/{courseId}/required-resources")
   public RequiredResourceDtos.CourseResourcesResponse resources(
       @PathVariable UUID courseId,
@@ -84,7 +84,7 @@ public class RequiredResourceController {
   /** Reads the course registration status.
    * @param courseId course cohort id
    * @return read-only status */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rag.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "STUDENT"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rag.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping("${app.api.private-path}/courses/{courseId}/calibration-status")
   public RequiredResourceDtos.StatusResponse courseStatus(@PathVariable UUID courseId) {
     authorize(courseId);
@@ -95,7 +95,7 @@ public class RequiredResourceController {
    * @param courseId course cohort id
    * @param challengeId challenge id
    * @return read-only status */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rag.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "STUDENT"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rag.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping(
       "${app.api.private-path}/courses/{courseId}/challenges/{challengeId}/calibration-status")
   public RequiredResourceDtos.StatusResponse challengeStatus(
@@ -112,7 +112,7 @@ public class RequiredResourceController {
     if (isTrustedCoursesService()) {
       return;
     }
-    courses.requireCourseTeacher(courseId, identity.requireHumanTeacher());
+    courses.requireCourseTeacher(courseId, identity.requirePermittedUser());
   }
 
   private boolean isTrustedCoursesService() {

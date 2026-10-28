@@ -91,24 +91,6 @@ public class GoldenSetAuthorization {
     return GatewayIdentitySupport.requireAdminAndScope(trustedService, requiredScope);
   }
 
-  /** Proveedores y modelos: usuario ADMIN o servicio con scope (ADR-027).
-   * @return la identidad del usuario ADMIN o la delegada por el servicio.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 403/401 */
-  public CallerIdentity requireModelAdmin() {
-    return GatewayUserSupport.requireAdminUserOr(this::require);
-  }
-
-  /** Consumo y dinero de IA: usuario ADMIN con su sesión del Gateway (la pantalla
-   * del Backoffice llama directo) o, como antes, servicio con scope y ADMIN.
-   * @return la identidad del usuario ADMIN o la delegada por el servicio.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 403/401 */
-  public CallerIdentity requireConsumptionAdmin() {
-    if (isHumanCaller()) {
-      return HumanPrincipalSupport.requireUserWithRole("ADMIN");
-    }
-    return GatewayIdentitySupport.requireAdminAndScope(trustedService, requiredScope);
-  }
-
   /** Read access to the global AI admin routes: a human caller was already
    * authorized by the read-or-write permission check, so any gateway user
    * passes; services keep the standard trusted-service and scope rule.
@@ -135,38 +117,12 @@ public class GoldenSetAuthorization {
     return GatewayIdentitySupport.requireServiceAndScope(trustedService, templateRequiredScope);
   }
 
-  /** Flujo humano docente: rol docente o ADMIN (membresía en CourseAuthorization).
-   * @return actor humano resuelto. */
-  public CallerIdentity requireHumanTeacher() {
-    return HumanPrincipalSupport.requireUserWithRole(
-        "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE", "ADMIN");
-  }
-
-  /** Resuelve un docente humano o servicio confiable con usuario delegado.
-   * @return actor docente humano o delegado */
-  public CallerIdentity requireHumanTeacherOrService() {
-    return isHumanCaller() ? requireHumanTeacher() : require();
-  }
-
-  /** Administrador humano o servicio con scope de plantillas y usuario delegado.
-   * @return actor administrador validado.
-   */
-  public CallerIdentity requireHumanAdminOrTemplateManager() {
-    return isHumanCaller() ? requireHumanAdmin() : requireTemplateManager();
-  }
-
   /** Reads of the global rubric templates: a person is decided by the permission
    * code alone, services keep the template-manager scope rule.
    * @return the human actor or the delegated template-manager service identity.
    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403 */
   public CallerIdentity requirePermittedUserOrTemplateManager() {
     return isHumanCaller() ? HumanPrincipalSupport.requireUser() : requireTemplateManager();
-  }
-
-  /** Resuelve un administrador humano o servicio habilitado para calibración.
-   * @return actor administrador humano o delegado */
-  public CallerIdentity requireHumanAdminOrInstitutionalManager() {
-    return isHumanCaller() ? requireHumanAdmin() : requireInstitutionalManager();
   }
 
   /** Read access to the institutional calibration: a human caller was already
@@ -225,7 +181,7 @@ public class GoldenSetAuthorization {
 
   /** AI consumption and funds routes: a human caller was already authorized by
    * the consumption permission code, so any gateway user passes; services keep
-   * the ADMIN and standard scope rule of {@link #requireConsumptionAdmin()}.
+   * the ADMIN and standard scope rule of {@link #requirePermittedConsumptionActor()}.
    * @return the human actor or the delegated service identity.
    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403 */
   public CallerIdentity requirePermittedConsumptionActor() {
@@ -257,12 +213,6 @@ public class GoldenSetAuthorization {
    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403 */
   public CallerIdentity requirePermittedUserOrInstitutionalManager() {
     return isHumanCaller() ? HumanPrincipalSupport.requireUser() : requireInstitutionalManager();
-  }
-
-  /** Flujo humano admin: usuario con rol ADMIN.
-   * @return actor humano resuelto. */
-  public CallerIdentity requireHumanAdmin() {
-    return HumanPrincipalSupport.requireUserWithRole("ADMIN");
   }
 
   /** Indica si quien llama es un usuario humano (principal {@code user}), sin

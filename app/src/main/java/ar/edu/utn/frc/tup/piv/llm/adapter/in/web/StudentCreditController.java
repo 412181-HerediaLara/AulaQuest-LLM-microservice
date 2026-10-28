@@ -45,6 +45,7 @@ public final class StudentCreditController {
 
   /** @param parameters cohorte y período, nunca alumno
    * @return saldo actual y estadística física */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.my-budget.read", legacyRoles = {"STUDENT"})
   @GetMapping
   public CreditResponses.StudentSummary summary(@RequestParam Map<String, String> parameters) {
     CallerIdentity actor = actor();
@@ -56,6 +57,7 @@ public final class StudentCreditController {
 
   /** @param parameters vista y cursor propios
    * @return movimientos sin detalles administrativos */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.my-budget.read", legacyRoles = {"STUDENT"})
   @GetMapping("/history")
   public CreditResponses.StudentHistory history(@RequestParam Map<String, String> parameters) {
     CallerIdentity actor = actor();

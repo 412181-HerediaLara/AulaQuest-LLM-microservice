@@ -133,13 +133,13 @@ class GatewayUsageControllerTest {
         user, "synthetic", "trace", java.util.Set.of("ADMIN")));
     org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(token);
     try {
-      assertThat(real.requireConsumptionAdmin().delegatedUserId()).isEqualTo(UUID.fromString(user));
+      assertThat(real.requirePermittedConsumptionActor().delegatedUserId()).isEqualTo(UUID.fromString(user));
       // The read-or-write permission check is the gate for people; the body guard only needs a user.
       assertThat(endpoints.usage()).isNotNull();
       assertThat(endpoints.calls(10)).isNotNull();
       token.setDetails(new ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails(
           user, "synthetic", "trace", java.util.Set.of("STUDENT")));
-      org.assertj.core.api.Assertions.assertThatThrownBy(real::requireConsumptionAdmin)
+      org.assertj.core.api.Assertions.assertThatThrownBy(real::requirePermittedConsumptionActor)
           .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException.class);
     } finally {
       org.springframework.security.core.context.SecurityContextHolder.clearContext();

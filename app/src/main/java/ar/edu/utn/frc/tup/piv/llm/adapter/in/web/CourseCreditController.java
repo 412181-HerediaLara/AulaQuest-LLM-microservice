@@ -3,8 +3,8 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.credits.CourseCreditResponseMapper;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.credits.CourseCreditResponses;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
-import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayUserSupport;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.OrganizationAdministration;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseCreditReadService;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CourseCreditQuery;
@@ -35,24 +35,30 @@ public final class CourseCreditController {
   private final CourseCreditResponseMapper mapper;
   /** Períodos UTC. */
   private final Clock clock;
+  /** Organization administration, decided by permission. */
+  private final OrganizationAdministration administration;
 
   /** @param identitiesParam identidad
    * @param coursesParam autoridad de cohorte
    * @param serviceParam consultas
    * @param mapperParam proyección
-   * @param clockParam reloj */
+   * @param clockParam reloj
+   * @param administrationParam administración de la organización, por permiso */
   public CourseCreditController(GoldenSetAuthorization identitiesParam, CourseAuthorization coursesParam,
-      CourseCreditReadService serviceParam, CourseCreditResponseMapper mapperParam, Clock clockParam) {
+      CourseCreditReadService serviceParam, CourseCreditResponseMapper mapperParam, Clock clockParam,
+      OrganizationAdministration administrationParam) {
     identities = identitiesParam;
     courses = coursesParam;
     service = serviceParam;
     mapper = mapperParam;
     clock = clockParam;
+    administration = administrationParam;
   }
 
   /** @param course cohorte de ruta
    * @param parameters período y agrupación
    * @return saldos agregados y actividad por dominio/período */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping
   public CourseCreditResponses.CourseSummary summary(@PathVariable(COHORT) String course,
       @RequestParam Map<String, String> parameters) {
@@ -63,6 +69,7 @@ public final class CourseCreditController {
   /** @param course cohorte de ruta
    * @param parameters período y paginación
    * @return alumnos registrados confirmados por Courses */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping("/students")
   public CourseCreditResponses.Students students(@PathVariable(COHORT) String course,
       @RequestParam Map<String, String> parameters) {
@@ -74,6 +81,7 @@ public final class CourseCreditController {
    * @param student alumno cuya pertenencia se verifica
    * @param parameters período y agrupación
    * @return cuenta individual con costo físico separado */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping("/students/{student_id}")
   public CourseCreditResponses.Student student(@PathVariable(COHORT) String course,
       @PathVariable(LEARNER_PARAMETER) String student, @RequestParam Map<String, String> parameters) {
@@ -84,6 +92,7 @@ public final class CourseCreditController {
   /** @param course cohorte de ruta
    * @param parameters alumno opcional, vista y cursor
    * @return asientos o reservas sin payloads administrativos */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping("/history")
   public CourseCreditResponses.History history(@PathVariable(COHORT) String course,
       @RequestParam Map<String, String> parameters) {
@@ -94,7 +103,7 @@ public final class CourseCreditController {
   private Authorized scope(String course, Map<String, String> parameters, String student, boolean history) {
     var path = new CreditRequestParameters(Map.of(COHORT, course));
     UUID cohort = path.requiredUuid(COHORT);
-    CallerIdentity actor = GatewayUserSupport.callerIsAdmin() ? identities.requireConsumptionAdmin()
+    CallerIdentity actor = administration.holds() ? identities.requirePermittedConsumptionActor()
         : courses.requireCourseManager(cohort, identities::require);
     var request = new CreditRequestParameters(parameters);
     UUID learner = student == null ? history ? request.optionalUuid(LEARNER_PARAMETER) : null

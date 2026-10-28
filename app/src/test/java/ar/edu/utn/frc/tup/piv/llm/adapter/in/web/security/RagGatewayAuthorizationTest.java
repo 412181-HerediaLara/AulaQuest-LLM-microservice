@@ -32,7 +32,7 @@ class RagGatewayAuthorizationTest {
     SecurityContextHolder.getContext().setAuthentication(token);
 
     assertThat(authorization.requirePermittedMaterialManager().delegatedUserId()).isEqualTo(user);
-    assertThatThrownBy(authorization::requireMaterialManager).isInstanceOf(CodedException.class);
+    assertThatThrownBy(authorization::requirePermittedMaterialManager).isInstanceOf(CodedException.class);
   }
 
   @Test

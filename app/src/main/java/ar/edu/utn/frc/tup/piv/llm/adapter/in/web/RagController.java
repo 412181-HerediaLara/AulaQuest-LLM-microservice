@@ -112,11 +112,11 @@ public class RagController {
   /** Lista los documentos RAG indexados para una cohorte de curso.
    * @param courseCohortId cohorte a consultar.
    * @return documentos de la cohorte. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_RAG_READ, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "STUDENT"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_RAG_READ, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping("/documents")
   public List<RagDocumentViewResponse> listDocuments(
       @RequestParam(COURSE_COHORT_ID_PARAM) UUID courseCohortId) {
-    CallerIdentity actor = authorization.requireMaterialManager();
+    CallerIdentity actor = authorization.requirePermittedMaterialManager();
     courseAuthorization.requireCourseTeacher(courseCohortId, actor);
     List<RagDocument> documents = ingestion.list(courseCohortId);
     Map<UUID, Integer> pending = pending(documents.stream().map(RagDocument::id).toList());
@@ -197,10 +197,10 @@ public class RagController {
   /** Obtiene el último reporte de calidad de una fuente documental (HU #4008).
    * @param id identificador del documento.
    * @return el reporte de calidad, o 404 si no existe */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_RAG_READ, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "STUDENT"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_RAG_READ, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping("/documents/{id}/quality-report")
   public ResponseEntity<QualityReportResponse> getQualityReport(@PathVariable UUID id) {
-    CallerIdentity actor = authorization.requireMaterialManager();
+    CallerIdentity actor = authorization.requirePermittedMaterialManager();
     RagDocument doc =
         ingestion
             .get(id)
@@ -242,10 +242,10 @@ public class RagController {
   /** Lista los fragmentos de texto indexados de un documento.
    * @param id documento a consultar.
    * @return los fragmentos del documento. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_RAG_READ, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "STUDENT"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_RAG_READ, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping("/documents/{id}/chunks")
   public List<DocumentChunkResponse> chunks(@PathVariable UUID id) {
-    CallerIdentity actor = authorization.requireMaterialManager();
+    CallerIdentity actor = authorization.requirePermittedMaterialManager();
     authorizeDocument(id, actor);
     return ingestion.getChunks(id).stream().map(DocumentChunkResponse::from).toList();
   }
@@ -253,10 +253,10 @@ public class RagController {
   /** Detecta las imágenes candidatas a diagrama dentro del PDF de un documento.
    * @param id documento a analizar.
    * @return las imágenes detectadas. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_RAG_READ, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "STUDENT"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_RAG_READ, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping("/documents/{id}/images")
   public List<ImageDetectionResponse> images(@PathVariable UUID id) {
-    CallerIdentity actor = authorization.requireMaterialManager();
+    CallerIdentity actor = authorization.requirePermittedMaterialManager();
     authorizeDocument(id, actor);
     byte[] bytes = resolvePdfBytesOrThrow(id);
     return ingestion.detectImages(bytes).stream().map(ImageDetectionResponse::from).toList();
@@ -322,11 +322,11 @@ public class RagController {
   /** Lista los trabajos de ingesta asíncrona de una cohorte (HU #4008).
    * @param courseCohortId cohorte a consultar.
    * @return lista de trabajos de ingesta */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_RAG_READ, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "STUDENT"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_RAG_READ, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping("/jobs")
   public List<RagIngestionJobResponse> listJobs(
       @RequestParam(COURSE_COHORT_ID_PARAM) UUID courseCohortId) {
-    CallerIdentity actor = authorization.requireMaterialManager();
+    CallerIdentity actor = authorization.requirePermittedMaterialManager();
     courseAuthorization.requireCourseTeacher(courseCohortId, actor);
     return jobs.findByCourseCohortId(courseCohortId).stream()
         .map(RagIngestionJobResponse::from)

@@ -62,7 +62,7 @@ class RagControllerTest {
     RagGatewayAuthorization authorization = mock(RagGatewayAuthorization.class);
     CourseAuthorization courses = mock(CourseAuthorization.class);
     HttpHeaders headers = new HttpHeaders();
-    when(authorization.requireMaterialManager()).thenReturn(actor);
+    when(authorization.requirePermittedMaterialManager()).thenReturn(actor);
     UUID courseCohortId = UUID.randomUUID();
     List<RagDocument> expected = List.of(sampleDocument());
     when(ingestion.list(courseCohortId)).thenReturn(expected);
@@ -77,7 +77,7 @@ class RagControllerTest {
     assertThat(result.get(0).fileName()).isEqualTo(expected.get(0).fileName());
     assertThat(result.get(0).pendingReindexChunks()).isZero();
     InOrder order = Mockito.inOrder(authorization, courses, ingestion);
-    order.verify(authorization).requireMaterialManager();
+    order.verify(authorization).requirePermittedMaterialManager();
     order.verify(courses).requireCourseTeacher(courseCohortId, actor);
     order.verify(ingestion).list(courseCohortId);
   }
@@ -307,7 +307,7 @@ class RagControllerTest {
     var ingestion = mock(RagIngestionService.class);
     var authorization = mock(RagGatewayAuthorization.class);
     var headers = new HttpHeaders();
-    when(authorization.requireMaterialManager()).thenReturn(actor);
+    when(authorization.requirePermittedMaterialManager()).thenReturn(actor);
     UUID id = UUID.randomUUID();
     when(ingestion.get(id)).thenReturn(Optional.of(document(id)));
     var expected =
@@ -340,7 +340,7 @@ class RagControllerTest {
     var ingestion = mock(RagIngestionService.class);
     var authorization = mock(RagGatewayAuthorization.class);
     var headers = new HttpHeaders();
-    when(authorization.requireMaterialManager()).thenReturn(actor);
+    when(authorization.requirePermittedMaterialManager()).thenReturn(actor);
     UUID id = UUID.randomUUID();
     when(ingestion.get(id)).thenReturn(Optional.of(document(id)));
     byte[] bytes = "pdf".getBytes();
@@ -370,7 +370,7 @@ class RagControllerTest {
     var ingestion = mock(RagIngestionService.class);
     var authorization = mock(RagGatewayAuthorization.class);
     var headers = new HttpHeaders();
-    when(authorization.requireMaterialManager()).thenReturn(actor);
+    when(authorization.requirePermittedMaterialManager()).thenReturn(actor);
     UUID id = UUID.randomUUID();
     when(ingestion.get(id)).thenReturn(Optional.of(document(id)));
     when(ingestion.getPdfBytes(id)).thenReturn(Optional.empty());
@@ -520,7 +520,7 @@ class RagControllerTest {
     var ingestion = mock(RagIngestionService.class);
     var authorization = mock(RagGatewayAuthorization.class);
     var courses = mock(CourseAuthorization.class);
-    when(authorization.requireMaterialManager()).thenReturn(actor);
+    when(authorization.requirePermittedMaterialManager()).thenReturn(actor);
     UUID id = UUID.randomUUID();
     RagDocument doc = document(id);
     when(ingestion.get(id)).thenReturn(Optional.of(doc));
@@ -548,7 +548,7 @@ class RagControllerTest {
     var ingestion = mock(RagIngestionService.class);
     var authorization = mock(RagGatewayAuthorization.class);
     var courses = mock(CourseAuthorization.class);
-    when(authorization.requireMaterialManager()).thenReturn(actor);
+    when(authorization.requirePermittedMaterialManager()).thenReturn(actor);
     UUID id = UUID.randomUUID();
     RagDocument doc = document(id);
     when(ingestion.get(id)).thenReturn(Optional.of(doc));
@@ -626,7 +626,7 @@ class RagControllerTest {
     var authorization = mock(RagGatewayAuthorization.class);
     var courses = mock(CourseAuthorization.class);
     var jobs = mock(RagIngestionJobService.class);
-    when(authorization.requireMaterialManager()).thenReturn(actor);
+    when(authorization.requirePermittedMaterialManager()).thenReturn(actor);
     UUID cohortId = UUID.randomUUID();
     UUID jobId = UUID.randomUUID();
     RagIngestionJob job =
@@ -870,7 +870,7 @@ class RagControllerTest {
     var courses = mock(CourseAuthorization.class);
     var jobs = mock(RagIngestionJobService.class);
     when(authorization.requirePermittedMaterialManager()).thenReturn(actor);
-    when(authorization.requireMaterialManager()).thenReturn(actor);
+    when(authorization.requirePermittedMaterialManager()).thenReturn(actor);
     UUID docId = UUID.randomUUID();
     RagDocument doc = document(docId);
     when(ingestion.get(docId)).thenReturn(Optional.of(doc));
@@ -926,7 +926,7 @@ class RagControllerTest {
   private RagController controllerWithRealCourseRole(String role, RagIngestionJobService jobs) {
     RagGatewayAuthorization authorization = mock(RagGatewayAuthorization.class);
     when(authorization.requirePermittedMaterialManager()).thenReturn(actor);
-    when(authorization.requireMaterialManager()).thenReturn(actor);
+    when(authorization.requirePermittedMaterialManager()).thenReturn(actor);
     CourseMembershipPort memberships = mock(CourseMembershipPort.class);
     when(memberships.membership(any(), eq(actor.delegatedUserId()), eq(actor)))
         .thenReturn(new CourseMembershipPort.Membership(role, "ACTIVE", true, false));

@@ -141,10 +141,10 @@ class AdminUserAuthorizationTest {
     var authorization = new GoldenSetAuthorization(SERVICE, SCOPE);
 
     UUID admin = user("ADMIN");
-    assertThat(authorization.requireModelAdmin().delegatedUserId()).isEqualTo(admin);
+    assertThat(authorization.requirePermittedModelAdmin().delegatedUserId()).isEqualTo(admin);
 
     UUID delegated = delegatingService();
-    assertThat(authorization.requireModelAdmin().delegatedUserId()).isEqualTo(delegated);
+    assertThat(authorization.requirePermittedModelAdmin().delegatedUserId()).isEqualTo(delegated);
 
     user("PROFESSOR");
     assertStatus(authorization::requireModelAdmin, HttpStatus.FORBIDDEN);

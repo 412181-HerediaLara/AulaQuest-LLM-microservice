@@ -29,12 +29,10 @@ public class OpenAnswerGatewayAuthorization {
         properties.trustedService(), properties.requiredScope());
   }
 
-  /** Catálogo de rúbricas predefinidas: usuario con rol docente o ADMIN.
-   * @return el docente que llama
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
-   *     401 sin usuario, 403 sin rol docente */
-  public CallerIdentity requireTeacher() {
-    return HumanPrincipalSupport.requireUserWithRole(
-        "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE", "ADMIN");
+  /** Predefined rubric catalogue: the route permission decides which people pass, no role is read here.
+   * @return the person calling
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401 without a person */
+  public CallerIdentity requirePermittedUser() {
+    return HumanPrincipalSupport.requireUser();
   }
 }

@@ -36,12 +36,13 @@ public class MyKeysConsumptionController {
    * @param includeNonAi si cuenta el consumo de cursos sin IA; por defecto false
    * @return cada key personal activa del docente que consulta, con su saldo y
    *     lo que gastó en el período */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.personal-key.read", legacyRoles = {"GESTOR", "PROFESSOR"})
   @GetMapping("/credentials")
   public KeysResponse credentials(
       @RequestParam(name = "from", required = false) String from,
       @RequestParam(name = "to", required = false) String to,
       @RequestParam(name = "include_non_ai", required = false) String includeNonAi) {
-    var owner = GatewayUserSupport.requireHumanTeacherAccount().delegatedUserId();
+    var owner = GatewayUserSupport.requireHumanAccount().delegatedUserId();
     var filter = ConsumptionFilter.parse(from, to, includeNonAi, clock);
     return new KeysResponse(ConsumptionPeriodResponse.of(filter),
         funds.ownerCredentialsInPeriod(owner, filter).stream().map(CredentialSpendItem::from).toList());

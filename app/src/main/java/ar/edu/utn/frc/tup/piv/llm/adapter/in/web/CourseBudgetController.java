@@ -88,13 +88,13 @@ public class CourseBudgetController {
   /** @param courseId curso-cohorte
    * @param includeNonAi si cuenta el consumo cuando el curso no usa IA
    * @return total, asignado, disponible y consumido del curso */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "STUDENT"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping(BUDGET_PATH)
   public CourseBudgetResponse budget(
       @PathVariable(COURSE) String courseId,
       @RequestParam(name = INCLUDE_NON_AI, required = false) String includeNonAi) {
     UUID course = uuid(COURSE, courseId);
-    CallerIdentity actor = authorization.requireHumanTeacherOrService();
+    CallerIdentity actor = authorization.requirePermittedUserOrService();
     courses.requireCourseTeacher(course, actor);
     boolean nonAi = ConsumptionFilter.parseIncludeNonAi(includeNonAi);
     service.auditRead(course, actor, nonAi, false);
@@ -104,13 +104,13 @@ public class CourseBudgetController {
   /** @param courseId curso-cohorte
    * @param includeNonAi si cuenta el consumo cuando el curso no usa IA
    * @return los alumnos con dinero asignado */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "STUDENT"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping(BUDGET_PATH + "/students")
   public StudentBudgetListResponse students(
       @PathVariable(COURSE) String courseId,
       @RequestParam(name = INCLUDE_NON_AI, required = false) String includeNonAi) {
     UUID course = uuid(COURSE, courseId);
-    CallerIdentity actor = authorization.requireHumanTeacherOrService();
+    CallerIdentity actor = authorization.requirePermittedUserOrService();
     courses.requireCourseTeacher(course, actor);
     boolean nonAi = ConsumptionFilter.parseIncludeNonAi(includeNonAi);
     service.auditRead(course, actor, nonAi, true);
@@ -149,6 +149,7 @@ public class CourseBudgetController {
    * @param idempotencyKey clave de operación
    * @param body asignación absoluta en Créditos
    * @return resultado confirmado sin USD */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.write", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PutMapping(BUDGET_PATH + "/students/{student_id}/credit-allocation")
   public CreditAssignmentResponse assignCredits(
       @PathVariable(COURSE) String courseId,
@@ -156,7 +157,7 @@ public class CourseBudgetController {
       @RequestHeader(name = IDEMPOTENCY_KEY, required = false) String idempotencyKey,
       @RequestBody CreditAllocationBody body) {
     UUID course = uuid(COURSE, courseId);
-    CallerIdentity actor = authorization.requireHumanTeacherOrService();
+    CallerIdentity actor = authorization.requirePermittedUserOrService();
     courses.requireCourseMutation(course, actor);
     var command = new AssignAllocation(course, List.of(uuid(STUDENT_ID, studentId)),
         CreditPresentationPolicy.usdForWholeCredits(body == null ? null : body.credits()),
@@ -195,13 +196,14 @@ public class CourseBudgetController {
    * @param idempotencyKey clave de operación
    * @param body alumnos e importe absoluto en Créditos
    * @return resultado confirmado sin USD */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.write", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping(BUDGET_PATH + "/students/bulk/credit-allocation")
   public CreditBulkAssignmentResponse assignBulkCredits(
       @PathVariable(COURSE) String courseId,
       @RequestHeader(name = IDEMPOTENCY_KEY, required = false) String idempotencyKey,
       @RequestBody CreditBulkAllocationBody body) {
     UUID course = uuid(COURSE, courseId);
-    CallerIdentity actor = authorization.requireHumanTeacherOrService();
+    CallerIdentity actor = authorization.requirePermittedUserOrService();
     courses.requireCourseMutation(course, actor);
     List<String> raw = body == null || body.studentIds() == null ? List.of() : body.studentIds();
     var command = new AssignAllocation(course, raw.stream().map(id -> uuid("student_ids", id)).toList(),
@@ -213,7 +215,7 @@ public class CourseBudgetController {
 
   /** @param courseId curso-cohorte
    * @return lo asignado y consumido por el propio alumno en ese curso */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "STUDENT"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.my-budget.read", legacyRoles = {"STUDENT"})
   @GetMapping("/me/ai-budget")
   public MyBudgetResponse mine(
       @RequestParam(name = COURSE, required = false) String courseId) {

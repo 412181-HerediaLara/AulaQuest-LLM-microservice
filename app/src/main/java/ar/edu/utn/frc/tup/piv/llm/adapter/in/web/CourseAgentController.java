@@ -47,9 +47,10 @@ public class CourseAgentController {
 
   /** @param courseId curso
    * @return si el agente responde en el curso */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.course-agent.read", legacyRoles = {"GESTOR", "PROFESSOR"})
   @GetMapping
   public Setting get(@PathVariable UUID courseId) {
-    GatewayUserSupport.requireHumanTeacherAccount();
+    GatewayUserSupport.requireHumanAccount();
     courses.requireCourseManager(courseId, authorization::require);
     return view(enablement.setting(courseId), courseId, guard);
   }
@@ -57,9 +58,10 @@ public class CourseAgentController {
   /** @param courseId curso
    * @param request el valor nuevo
    * @return la configuración como queda */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.course-agent.write", legacyRoles = {"GESTOR", "PROFESSOR"})
   @PutMapping
   public Setting put(@PathVariable UUID courseId, @Valid @RequestBody Change request) {
-    GatewayUserSupport.requireHumanTeacherAccount();
+    GatewayUserSupport.requireHumanAccount();
     var actor = courses.requireCourseEditor(courseId, authorization::require);
     return view(enablement.change(courseId, request.enabled(), actor.delegatedUserId()), courseId, guard);
   }

@@ -62,7 +62,7 @@ public class CourseEvaluationStatusController {
   /** Consulta la calibración actualmente activa del curso.
    * @param courseId curso a consultar.
    * @return 200 con la calibración activa, o 404 si el curso no tiene */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.evaluation.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "STUDENT"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.evaluation.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping("/active-calibration")
   public ResponseEntity<ActiveCalibrationResponse> activeCalibration(
       @PathVariable UUID courseId) {
@@ -77,7 +77,7 @@ public class CourseEvaluationStatusController {
   /** Lista las asignaciones de calibración por desafío del curso.
    * @param courseId curso a consultar.
    * @return página con las asignaciones del curso. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.evaluation.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "STUDENT"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.evaluation.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping("/challenge-calibration-assignments")
   public AssignmentPage assignments(
       @PathVariable UUID courseId) {
@@ -89,7 +89,7 @@ public class CourseEvaluationStatusController {
   /** Lista las evaluaciones pendientes del curso.
    * @param courseId curso a consultar.
    * @return página con las evaluaciones pendientes. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.evaluation.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "STUDENT"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.evaluation.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping("/pending-evaluations")
   public PendingEvaluationPage pendingEvaluations(
       @PathVariable UUID courseId) {
@@ -110,7 +110,7 @@ public class CourseEvaluationStatusController {
   }
 
   private void authorize(UUID courseId) {
-    var actor = identity.isHumanCaller() ? identity.requireHumanTeacher() : identity.require();
+    var actor = identity.isHumanCaller() ? identity.requirePermittedUser() : identity.require();
     courses.requireCourseTeacher(courseId, actor);
   }
 

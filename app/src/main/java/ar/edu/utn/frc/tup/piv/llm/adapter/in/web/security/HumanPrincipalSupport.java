@@ -3,7 +3,6 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
-import java.util.Set;
 import java.util.UUID;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -24,21 +23,6 @@ public final class HumanPrincipalSupport {
     }
     String userId = GatewayIdentitySupport.detailsOf(auth).authenticatedUser();
     return userId != null && !userId.isBlank() && userId.equals(auth.getName());
-  }
-
-  /** Exige principal {@code user} con alguno de los roles dados.
-   * @param allowedRoles roles aceptados, sin prefijo
-   * @return actor humano resuelto. */
-  public static CallerIdentity requireUserWithRole(String... allowedRoles) {
-    CallerIdentity actor = requireUser();
-    Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-    Set<String> roles = GatewayIdentitySupport.detailsOf(auth).userRoles();
-    for (String allowed : allowedRoles) {
-      if (roles.contains(allowed)) {
-        return actor;
-      }
-    }
-    throw LlmErrorCode.FORBIDDEN.exception("Rol requerido ausente");
   }
 
   /** Exige principal {@code user}; el rol y la membresía los decide el dominio.

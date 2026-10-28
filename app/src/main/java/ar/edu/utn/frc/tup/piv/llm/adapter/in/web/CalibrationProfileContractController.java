@@ -190,7 +190,7 @@ public class CalibrationProfileContractController {
   }
 
   private CallerIdentity requireTeacherMutation(UUID courseId) {
-    CallerIdentity actor = identity.requireHumanTeacher();
+    CallerIdentity actor = identity.requirePermittedUser();
     authorizedTeacherMutation(courseId, actor);
     return actor;
   }

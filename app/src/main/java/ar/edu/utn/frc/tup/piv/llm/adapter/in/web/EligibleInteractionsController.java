@@ -45,6 +45,7 @@ public class EligibleInteractionsController {
    * set.
    * @param courseId curso a consultar.
    * @return página con las interacciones elegibles. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.golden-set.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping
   public EligibleInteractionPage list(
       @PathVariable UUID courseId) {
@@ -62,6 +63,7 @@ public class EligibleInteractionsController {
    * @return la vista previa anonimizada.
    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
    *     404 si no existe o no es elegible */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.golden-set.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping("/{interactionId}/anonymize-preview")
   public ResponseEntity<JsonNode> preview(
       @PathVariable UUID courseId,
@@ -79,7 +81,7 @@ public class EligibleInteractionsController {
   }
 
   private ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity authorize() {
-    return authorization.requireHumanTeacherOrService();
+    return authorization.requirePermittedUserOrService();
   }
 
   /** @param items interacciones elegibles del curso. */

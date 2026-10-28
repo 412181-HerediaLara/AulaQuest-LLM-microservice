@@ -43,12 +43,12 @@ public class RagMaterialVersionController {
   /** @param contentId material en Tema 02
    * @param courseCohortId cohorte propietaria
    * @return las versiones del material, de la más nueva a la más vieja */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rag.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "STUDENT"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rag.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping("/{content_id}/versions")
   public List<RagMaterialVersionResponse> listVersions(
       @PathVariable("content_id") String contentId,
       @RequestParam("course_cohort_id") UUID courseCohortId) {
-    CallerIdentity actor = authorization.requireMaterialManager();
+    CallerIdentity actor = authorization.requirePermittedMaterialManager();
     if (contentId.isBlank() || contentId.length() > CONTENT_ID_MAX_LENGTH) {
       throw ProblemDetailsFactory.invalidFields(
           "content_id debe tener entre 1 y 255 caracteres",

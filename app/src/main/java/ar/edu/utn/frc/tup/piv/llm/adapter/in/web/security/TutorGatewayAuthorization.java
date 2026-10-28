@@ -46,12 +46,11 @@ public class TutorGatewayAuthorization {
         trustedService, requiredScope, learnerId);
   }
 
-  /** Flujo humano docente: principal {@code user} con rol docente o ADMIN. La
-   * membresía en el curso la valida el llamador con {@code CourseAuthorization}.
+  /** Human flow: principal {@code user}; the route permission decides which people pass and the course
+   * membership is validated by the caller with {@code CourseAuthorization}.
    * @return actor humano resuelto. */
-  public CallerIdentity requireHumanTeacher() {
-    return HumanPrincipalSupport.requireUserWithRole(
-        "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE", "ADMIN");
+  public CallerIdentity requirePermittedUser() {
+    return HumanPrincipalSupport.requireUser();
   }
 
   /** @return si el llamador actual tiene rol docente en el contexto de seguridad */

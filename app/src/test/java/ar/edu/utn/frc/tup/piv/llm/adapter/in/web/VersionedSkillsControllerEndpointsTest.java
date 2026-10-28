@@ -71,7 +71,7 @@ class VersionedSkillsControllerEndpointsTest {
 
   @BeforeEach
   void setUp() {
-    when(authorization.requireHumanTeacher()).thenReturn(actor);
+    when(authorization.requirePermittedUser()).thenReturn(actor);
     when(visibility.courseIds(any())).thenReturn(List.of());
     when(visibility.latest(any())).thenReturn(Optional.empty());
     when(visibility.version(any())).thenReturn(Optional.empty());

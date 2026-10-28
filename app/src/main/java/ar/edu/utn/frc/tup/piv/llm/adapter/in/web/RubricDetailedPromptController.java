@@ -47,10 +47,11 @@ public class RubricDetailedPromptController {
    * @param versionId versión de rúbrica en borrador
    * @param request texto aprobado y borrador de origen
    * @return lo aprobado */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric.write", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PutMapping
   public DetailedPromptResponse approve(@PathVariable UUID courseId, @PathVariable UUID versionId,
       @RequestBody ApproveRequest request) {
-    var actor = authorization.requireHumanTeacherOrService();
+    var actor = authorization.requirePermittedUserOrService();
     courseAuthorization.requireCourseMutation(courseId, actor);
     return service.approve(new DetailedPromptApprovalService.Approval(courseId, versionId,
             request.detailedPrompt(), request.sourceDraftId()), actor)
@@ -61,9 +62,10 @@ public class RubricDetailedPromptController {
   /** @param courseId curso
    * @param versionId versión de rúbrica
    * @return el prompt aprobado */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping
   public DetailedPromptResponse get(@PathVariable UUID courseId, @PathVariable UUID versionId) {
-    var actor = authorization.requireHumanTeacherOrService();
+    var actor = authorization.requirePermittedUserOrService();
     courseAuthorization.requireCourseTeacher(courseId, actor);
     return service.find(courseId, versionId).map(DetailedPromptResponse::from)
         .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND));

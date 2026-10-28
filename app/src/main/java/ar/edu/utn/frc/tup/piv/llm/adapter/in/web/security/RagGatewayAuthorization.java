@@ -36,23 +36,6 @@ public class RagGatewayAuthorization {
     return GatewayIdentitySupport.requireServiceAndScope(trustedService, requiredScope);
   }
 
-  /** Flujo humano RAG: usuario con rol docente o ADMIN, sin servicio.
-   * @return actor humano resuelto. */
-  public CallerIdentity requireHuman() {
-    return HumanPrincipalSupport.requireUserWithRole(
-        "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE", "ADMIN");
-  }
-
-  /** Gestión de material RAG: docente con su sesión o servicio con scope (el chat
-   * sigue solo M2M). Workbench no trae roles: sigue por {@link #require()}.
-   * @return actor humano docente o identidad delegada por el servicio.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403 */
-  public CallerIdentity requireMaterialManager() {
-    boolean workbench = GatewayIdentitySupport.isWorkbenchTrusted(
-        SecurityContextHolder.getContext().getAuthentication());
-    return HumanPrincipalSupport.isHumanCaller() && !workbench ? requireHuman() : require();
-  }
-
   /** RAG material writes: a human caller was already authorized by the
    * {@code llm.rag.write} permission code, so any gateway user passes; the
    * workbench and services keep the standard trusted-service and scope rule.

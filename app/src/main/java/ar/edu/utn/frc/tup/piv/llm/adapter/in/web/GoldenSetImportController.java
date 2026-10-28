@@ -119,7 +119,7 @@ public class GoldenSetImportController {
   }
 
   private CallerIdentity authForMutation(UUID c) {
-    var a = identity.requireHumanTeacherOrService();
+    var a = identity.requirePermittedUserOrService();
     courses.requireCourseMutation(c, a);
     return a;
   }

@@ -37,9 +37,10 @@ public class ChallengeListController {
   /** Lista todos los desafíos del curso, sin filtrar por estado ni por calibración.
    * @param courseId curso/cohorte a consultar
    * @return desafíos de la cohorte */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.golden-set.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping
   public ChallengePage list(@PathVariable UUID courseId) {
-    var actor = authorization.requireHumanTeacher();
+    var actor = authorization.requirePermittedUser();
     courseAuthorization.requireCourseTeacher(courseId, actor);
     return new ChallengePage(
         service.list(courseId, actor).stream().map(ChallengeResponse::from).toList());

@@ -56,7 +56,7 @@ public class TeacherReviewController {
    * @param page página, desde 0
    * @param size tamaño de página, de 1 a 100
    * @return la página de apelaciones */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.evaluation.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "STUDENT"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.evaluation.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping("/appeals")
   public AppealPageResponse list(
       @PathVariable UUID courseId,

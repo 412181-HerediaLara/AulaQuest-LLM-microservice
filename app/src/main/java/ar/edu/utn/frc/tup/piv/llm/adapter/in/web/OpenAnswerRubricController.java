@@ -26,9 +26,10 @@ public class OpenAnswerRubricController {
 
   /** Lista la versión vigente de cada rúbrica predefinida.
    * @return el catálogo */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping
   public OpenAnswerRubricCatalogResponse list() {
-    authorization.requireTeacher();
+    authorization.requirePermittedUser();
     return OpenAnswerRubricCatalogResponse.from(PredefinedRubrics.all());
   }
 }

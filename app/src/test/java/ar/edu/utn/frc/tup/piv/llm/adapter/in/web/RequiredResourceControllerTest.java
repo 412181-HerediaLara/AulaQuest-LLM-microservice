@@ -47,7 +47,7 @@ class RequiredResourceControllerTest {
 
   @BeforeEach
   void setUp() {
-    when(identity.requireHumanTeacher()).thenReturn(mock(CallerIdentity.class));
+    when(identity.requirePermittedUser()).thenReturn(mock(CallerIdentity.class));
     mvc = MockMvcBuilders.standaloneSetup(
             new RequiredResourceController(list, status, sync, identity, courses, "course-service"))
         .setControllerAdvice(new ApiExceptionHandler(), new RequiredResourceProblemHandler())

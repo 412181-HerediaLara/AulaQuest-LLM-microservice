@@ -1,5 +1,5 @@
 {
-  "source": "registry/generated/permissions.json (llm-service block) plus the PERM17-M3 requests in reports10/CAT17-requests/llm.yml",
+  "source": "registry/generated/permissions.json (llm-service block) plus the PERM17-M3/M8 requests in reports10/CAT17-requests/llm.yml",
   "permissions": [
     {
       "code": "llm.budget-admin.write",
@@ -54,6 +54,18 @@
       "scope": "organization"
     },
     {
+      "code": "llm.course-admin.write",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.course-agent.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.course-agent.write",
+      "scope": "organization"
+    },
+    {
       "code": "llm.course-ai.read",
       "scope": "organization"
     },
@@ -95,6 +107,22 @@
     },
     {
       "code": "llm.moderation.write",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.my-budget.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.my-evaluation.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.personal-key.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.personal-key.write",
       "scope": "organization"
     },
     {

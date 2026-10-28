@@ -56,6 +56,7 @@ public final class CourseConsumptionController {
   /** @param course cohorte
    * @param parameters filtros temporales, modo, proveedor y dominio
    * @return resumen sin fondos */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping
   public CourseConsumptionResponse summary(@PathVariable(COURSE) String course,
       @ModelAttribute CourseConsumptionParameters parameters) {
@@ -66,6 +67,7 @@ public final class CourseConsumptionController {
   /** @param course cohorte
    * @param parameters filtros temporales, modo, proveedor y dominio
    * @return agrupación por dominio */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping("/domains")
   public DomainsResponse domains(@PathVariable(COURSE) String course,
       @ModelAttribute CourseConsumptionParameters parameters) {
@@ -77,6 +79,7 @@ public final class CourseConsumptionController {
    * @param parameters filtros temporales, modo, proveedor y dominio
    * @param granularity day, week o month
    * @return serie UTC acotada */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping("/timeseries")
   public TimeseriesResponse timeseries(@PathVariable(COURSE) String course,
       @ModelAttribute CourseConsumptionParameters parameters,
@@ -91,6 +94,7 @@ public final class CourseConsumptionController {
   /** @param course cohorte
    * @param parameters período, modo y página
    * @return alumnos con uso del tutor, solo UUID */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping("/students")
   public CourseStudentUsageResponse students(@PathVariable(COURSE) String course,
       @ModelAttribute CourseStudentUsageParameters parameters) {
@@ -114,7 +118,7 @@ public final class CourseConsumptionController {
     } catch (IllegalArgumentException failure) {
       throw new InvalidConsumptionParameterException(COURSE, "course_cohort_id debe ser UUID", failure);
     }
-    CallerIdentity actor = authorization.requireHumanTeacherOrService();
+    CallerIdentity actor = authorization.requirePermittedUserOrService();
     courses.requireCourseTeacher(course, actor);
     return new AuthorizedCourse(course, actor);
   }

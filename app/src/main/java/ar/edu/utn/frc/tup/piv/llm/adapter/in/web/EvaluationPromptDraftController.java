@@ -56,12 +56,13 @@ public class EvaluationPromptDraftController {
    * @param idempotencyKey clave para no duplicar el pedido, opcional
    * @param request prompt del docente y rúbrica 1..N
    * @return 202 con el id del pedido */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibration.write", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping
   public ResponseEntity<EvaluationPromptDraftResponse> request(
       @PathVariable UUID courseId,
       @RequestHeader(value = "Idempotency-Key", required = false) UUID idempotencyKey,
       @RequestBody EvaluationPromptDraftRequest request) {
-    var actor = authorization.requireHumanTeacherOrService();
+    var actor = authorization.requirePermittedUserOrService();
     courseAuthorization.requireCourseMutation(courseId, actor);
     var job = service.submit(new EvaluatorAuthoringService.Submission(
         courseId, AuthoringJobKind.PROMPT_DRAFT, input(request), idempotencyKey), actor);
@@ -81,9 +82,10 @@ public class EvaluationPromptDraftController {
   /** @param courseId curso
    * @param draftId pedido
    * @return estado y, si terminó, el prompt propuesto */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibrations.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping("/{draftId}")
   public EvaluationPromptDraftResponse get(@PathVariable UUID courseId, @PathVariable UUID draftId) {
-    var actor = authorization.requireHumanTeacherOrService();
+    var actor = authorization.requirePermittedUserOrService();
     courseAuthorization.requireCourseMutation(courseId, actor);
     return service.find(courseId, AuthoringJobKind.PROMPT_DRAFT, draftId)
         .map(job -> EvaluationPromptDraftResponse.from(job, mapper))

@@ -15,11 +15,10 @@ public final class CalibrationVerificationAuthorization {
     this.courses = coursesParam;
   }
 
-  /** Flujo humano docente: usuario con rol docente o ADMIN.
+  /** Human flow: the route permission decides which people pass, no role is read here.
    * @return actor humano resuelto. */
   public CallerIdentity requireHuman() {
-    return HumanPrincipalSupport.requireUserWithRole(
-        "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE", "ADMIN");
+    return HumanPrincipalSupport.requireUser();
   }
 
   /** Requires the caller to teach the requested course (flujo humano).

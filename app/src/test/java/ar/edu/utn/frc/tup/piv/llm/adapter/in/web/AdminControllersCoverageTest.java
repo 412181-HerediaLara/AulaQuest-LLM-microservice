@@ -726,11 +726,11 @@ class AdminControllersCoverageTest {
 
   private static GoldenSetAuthorization auth() {
     var auth = mock(GoldenSetAuthorization.class);
-    when(auth.requireHumanTeacher()).thenReturn(actor());
-    when(auth.requireHumanAdmin()).thenReturn(actor());
+    when(auth.requirePermittedUser()).thenReturn(actor());
+    when(auth.requirePermittedUser()).thenReturn(actor());
     when(auth.requirePermittedUserOrTemplateManager()).thenReturn(actor());
     when(auth.requirePermittedUserOrInstitutionalManager()).thenReturn(actor());
-    when(auth.requireHumanTeacherOrService()).thenReturn(actor());
+    when(auth.requirePermittedUserOrService()).thenReturn(actor());
     when(auth.requirePermittedUserOrService()).thenReturn(actor());
     when(auth.requireInstitutionalReader()).thenReturn(actor());
     when(auth.requireInstitutionalWriter()).thenReturn(actor());

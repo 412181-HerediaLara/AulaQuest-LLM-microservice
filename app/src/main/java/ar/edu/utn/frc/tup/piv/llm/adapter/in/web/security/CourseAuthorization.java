@@ -25,6 +25,9 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
   /** Si el usuario del Gateway también debe ser docente de la cohorte. */
   private final boolean requireMembership;
 
+  /** Organization administration: operates any course of the organization without being a member. */
+  private final OrganizationAdministration administration;
+
   /**
    * Constructor que exige la membresía de la cohorte (comportamiento por defecto).
    *
@@ -38,12 +41,23 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
    * @param membershipsParam puerto de consulta de membresías de curso.
    * @param requireMembershipParam si el usuario debe ser docente de la cohorte.
    */
+  public CourseAuthorization(CourseMembershipPort membershipsParam, boolean requireMembershipParam) {
+    this(membershipsParam, requireMembershipParam, OrganizationAdministration.NONE);
+  }
+
+  /**
+   * @param membershipsParam puerto de consulta de membresías de curso.
+   * @param requireMembershipParam si el usuario debe ser docente de la cohorte.
+   * @param administrationParam decides by permission who administers the organization.
+   */
   @org.springframework.beans.factory.annotation.Autowired
   public CourseAuthorization(
       CourseMembershipPort membershipsParam,
-      @Value("${llm.generator.require-membership:true}") boolean requireMembershipParam) {
+      @Value("${llm.generator.require-membership:true}") boolean requireMembershipParam,
+      OrganizationAdministration administrationParam) {
     this.memberships = membershipsParam;
     this.requireMembership = requireMembershipParam;
+    this.administration = administrationParam;
     if (!requireMembershipParam) {
       LOG.warn(
           "llm.generator.require-membership=false: cualquier PROFESSOR opera sobre cualquier"
@@ -58,7 +72,7 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
    * @return la identidad del llamador autorizado. */
   public CallerIdentity requireCourseManager(UUID courseId, Supplier<CallerIdentity> serviceRule) {
     Optional<CallerIdentity> user = GatewayUserSupport.gatewayUser();
-    if (user.isPresent() && GatewayUserSupport.callerIsAdmin()) {
+    if (user.isPresent() && administration.holds()) {
       return user.get();
     }
     CallerIdentity actor = user.orElseGet(serviceRule);
@@ -73,7 +87,7 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
    * @return la identidad del llamador autorizado. */
   public CallerIdentity requireCourseEditor(UUID courseId, Supplier<CallerIdentity> serviceRule) {
     Optional<CallerIdentity> user = GatewayUserSupport.gatewayUser();
-    if (user.isPresent() && GatewayUserSupport.callerIsAdmin()) {
+    if (user.isPresent() && administration.holds()) {
       return user.get();
     }
     CallerIdentity actor = user.orElseGet(serviceRule);
@@ -179,11 +193,11 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
    * @param actor identidad del llamador.
    * @return si el actor es el usuario ADMIN que hace el request.
    */
-  private static boolean isGatewayAdmin(CallerIdentity actor) {
+  private boolean isGatewayAdmin(CallerIdentity actor) {
     if (actor == null || !actor.user() || actor.delegatedUserId() == null) {
       return false;
     }
-    return GatewayUserSupport.callerIsAdmin()
+    return administration.holds()
         && GatewayUserSupport.gatewayUser()
             .map(user -> actor.delegatedUserId().equals(user.delegatedUserId()))
             .orElse(false);

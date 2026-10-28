@@ -60,9 +60,10 @@ public class PersonalKeyController {
 
   /** @param courseId curso
    * @return mi generador y los demás usos del curso */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.personal-key.read", legacyRoles = {"GESTOR", "PROFESSOR"})
   @GetMapping
   public Page list(@PathVariable UUID courseId) {
-    GatewayUserSupport.requireHumanTeacherAccount();
+    GatewayUserSupport.requireHumanAccount();
     var viewer = courses.requireCourseManager(courseId, authorization::require);
     return new Page(service.view(courseId, viewer.delegatedUserId()).stream().map(PersonalKeyController::view).toList());
   }
@@ -71,11 +72,12 @@ public class PersonalKeyController {
    * @param function uno de los valores de {@link PersonalKeyUse#wire()}
    * @param request modelo de una de mis keys personales
    * @return la activación como queda */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.personal-key.write", legacyRoles = {"GESTOR", "PROFESSOR"})
   @PutMapping("/{function}")
   public Item activate(@PathVariable UUID courseId, @PathVariable String function,
       @Valid @RequestBody ActivationRequest request) {
     var use = use(function);
-    var actor = GatewayUserSupport.requireHumanTeacherAccount();
+    var actor = GatewayUserSupport.requireHumanAccount();
     requireCanChange(courseId, use);
     return view(service.activate(courseId, use, request.modelDeploymentId(), actor.delegatedUserId()));
   }
@@ -84,10 +86,11 @@ public class PersonalKeyController {
    * @param courseId curso
    * @param function uso de mi key personal
    * @return la activación como queda; 4xx/5xx del proveedor si la prueba falla */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.personal-key.write", legacyRoles = {"GESTOR", "PROFESSOR"})
   @PostMapping("/{function}/probe")
   public Item probe(@PathVariable UUID courseId, @PathVariable String function) {
     var use = use(function);
-    var actor = GatewayUserSupport.requireHumanTeacherAccount();
+    var actor = GatewayUserSupport.requireHumanAccount();
     requireCanChange(courseId, use);
     return view(probes.probe(courseId, use, actor));
   }
@@ -95,11 +98,12 @@ public class PersonalKeyController {
   /** @param courseId curso
    * @param function {@code generator} (la mía) o cualquier otro uso (el del
    *     curso, sea de quien sea) */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.personal-key.write", legacyRoles = {"GESTOR", "PROFESSOR"})
   @DeleteMapping("/{function}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void deactivate(@PathVariable UUID courseId, @PathVariable String function) {
     var use = use(function);
-    GatewayUserSupport.requireHumanTeacherAccount();
+    GatewayUserSupport.requireHumanAccount();
     var actor = requireCanChange(courseId, use);
     service.deactivate(courseId, use, actor);
   }

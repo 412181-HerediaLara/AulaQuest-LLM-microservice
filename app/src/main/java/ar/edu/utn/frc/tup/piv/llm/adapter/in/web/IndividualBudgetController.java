@@ -6,8 +6,8 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.budget.CreditCoursePoolResp
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.budget.CreditBulkTopUpResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.budget.EconomicBalanceResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
-import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayUserSupport;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.OrganizationAdministration;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.TutorGatewayAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.HumanPrincipalSupport;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
@@ -48,22 +48,27 @@ public class IndividualBudgetController {
   private final CourseAuthorization courses;
   /** Compatibilidad M2M de la vista propia. */
   private final TutorGatewayAuthorization learners;
+  /** Organization administration, decided by permission. */
+  private final OrganizationAdministration administration;
 
   /** @param serviceParam casos de uso
    * @param authorizationParam validación de identidad
    * @param coursesParam permisos de cohorte
-   * @param learnersParam delegación existente */
+   * @param learnersParam delegación existente
+   * @param administrationParam administración de la organización, por permiso */
   public IndividualBudgetController(IndividualBudgetService serviceParam, GoldenSetAuthorization authorizationParam,
-      CourseAuthorization coursesParam, TutorGatewayAuthorization learnersParam) {
+      CourseAuthorization coursesParam, TutorGatewayAuthorization learnersParam,
+      OrganizationAdministration administrationParam) {
     service = serviceParam;
     authorization = authorizationParam;
     courses = coursesParam;
     learners = learnersParam;
+    administration = administrationParam;
   }
 
   /** @param courseId cohorte
    * @return saldo propio; un GET nunca genera crédito */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "STUDENT"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.my-budget.read", legacyRoles = {"STUDENT"})
   @GetMapping("/me/ai-economic-balance")
   public EconomicBalanceResponse mine(@RequestParam(COHORT_ID) String courseId) {
     UUID course = uuid(COHORT_ID, courseId);
@@ -75,11 +80,11 @@ public class IndividualBudgetController {
   /** Capacidad real de reparto en Créditos, con la autorización del GET monetario.
    * @param courseId cohorte
    * @return bolsa distribuible */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "STUDENT"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping("/courses/{course_cohort_id}/ai-budget/credits")
   public CreditCoursePoolResponse coursePool(@PathVariable(COHORT_ID) String courseId) {
     UUID course = uuid(COHORT_ID, courseId);
-    CallerIdentity actor = authorization.requireHumanTeacherOrService();
+    CallerIdentity actor = authorization.requirePermittedUserOrService();
     courses.requireCourseTeacher(course, actor);
     service.auditPoolRead(course, actor);
     return CreditCoursePoolResponse.from(course, service.coursePool(course));
@@ -88,7 +93,7 @@ public class IndividualBudgetController {
   /** @param courseId cohorte
    * @param studentId alumno
    * @return saldo financiero autorizado */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "STUDENT"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping(STUDENT + "/balance")
   public EconomicBalanceResponse balance(@PathVariable(COHORT_ID) String courseId,
       @PathVariable(STUDENT_ID) String studentId) {
@@ -114,7 +119,7 @@ public class IndividualBudgetController {
     CallerIdentity actor = manager(course, true);
     var input = new IndividualBudgetService.TopUpInput(body.amountUsd(), body.reason(), uuid(IDEMPOTENCY_KEY, key));
     return BudgetCreditResponse.from(service.topUp(course, uuid(STUDENT_ID, studentId), input, actor,
-        GatewayUserSupport.callerIsAdmin()));
+        administration.holds()));
   }
 
   /** Recarga aditiva en Créditos.
@@ -123,6 +128,7 @@ public class IndividualBudgetController {
    * @param key clave de operación
    * @param body incremento positivo en Créditos
    * @return crédito confirmado sin USD */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.write", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping(STUDENT + "/top-ups/credits")
   public CreditTopUpResponse topUpCredits(@PathVariable(COHORT_ID) String courseId,
       @PathVariable(STUDENT_ID) String studentId, @RequestHeader(IDEMPOTENCY_KEY) String key,
@@ -133,7 +139,7 @@ public class IndividualBudgetController {
         CreditPresentationPolicy.usdForWholeCredits(body == null ? null : body.credits()),
         body == null ? null : body.reason(), uuid(IDEMPOTENCY_KEY, key));
     return CreditTopUpResponse.from(service.topUp(course, uuid(STUDENT_ID, studentId), input, actor,
-        GatewayUserSupport.callerIsAdmin()));
+        administration.holds()));
   }
 
   /** Recarga incremental y atómica de los alumnos activos indicados.
@@ -156,7 +162,7 @@ public class IndividualBudgetController {
         CreditPresentationPolicy.usdForWholeCredits(body == null ? null : body.credits()),
         body == null ? null : body.reason(), uuid(IDEMPOTENCY_KEY, key));
     return CreditBulkTopUpResponse.from(service.topUpBulk(course, ids, input, actor,
-        GatewayUserSupport.callerIsAdmin()));
+        administration.holds()));
   }
 
   /** @param courseId cohorte
@@ -164,7 +170,7 @@ public class IndividualBudgetController {
    * @param cursor fila anterior, opcional
    * @param limit máximo 100
    * @return página de historia, sin datos de otras cohortes */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "STUDENT"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping(STUDENT + "/credits")
   public CreditPage credits(@PathVariable(COHORT_ID) String courseId, @PathVariable(STUDENT_ID) String studentId,
       @RequestParam(required = false) String cursor, @RequestParam(defaultValue = "20") int limit) {
@@ -178,8 +184,8 @@ public class IndividualBudgetController {
   }
 
   private CallerIdentity manager(UUID course, boolean write) {
-    if (GatewayUserSupport.callerIsAdmin()) {
-      return authorization.requireConsumptionAdmin();
+    if (administration.holds()) {
+      return authorization.requirePermittedConsumptionActor();
     }
     return write ? courses.requireCourseEditor(course, authorization::require)
         : courses.requireCourseManager(course, authorization::require);

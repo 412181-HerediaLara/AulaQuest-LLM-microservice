@@ -39,7 +39,7 @@ class DeferredEvaluationSummaryControllerTest {
     setRoles(Set.of("TEACHER"));
     var aggregate = new DeferredEvaluationSummary(
         2, OffsetDateTime.now(), 0, OffsetDateTime.now());
-    when(identity.requireHumanTeacher()).thenReturn(actor);
+    when(identity.requirePermittedUser()).thenReturn(actor);
     when(summary.summarize(courseId)).thenReturn(aggregate);
 
     var response = controller.summarize(courseId);
@@ -57,7 +57,7 @@ class DeferredEvaluationSummaryControllerTest {
     var controller = new DeferredEvaluationSummaryController(summary, identity, courses);
     setRoles(Set.of("ADMIN", "TEACHER"));
     var aggregate = new DeferredEvaluationSummary(0, null, 1, OffsetDateTime.now());
-    when(identity.requireHumanAdmin()).thenReturn(actor);
+    when(identity.requirePermittedUser()).thenReturn(actor);
     when(summary.summarize(courseId)).thenReturn(aggregate);
 
     var response = controller.summarize(courseId);

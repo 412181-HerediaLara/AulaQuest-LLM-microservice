@@ -106,6 +106,7 @@ public class SyntheticGoldenSetController {
   /** @param courseId curso
    * @param proposalId propuesta asistida
    * @return estado y, si terminó, los casos con sus notas sugeridas */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.golden-set.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping("/{proposalId}")
   public SyntheticProposalResponse get(@PathVariable UUID courseId, @PathVariable UUID proposalId) {
     var actor = authorization.requirePermittedUserOrService();

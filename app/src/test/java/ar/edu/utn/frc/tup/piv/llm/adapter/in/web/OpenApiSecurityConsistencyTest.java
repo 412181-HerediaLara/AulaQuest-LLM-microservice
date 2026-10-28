@@ -54,7 +54,7 @@ class OpenApiSecurityConsistencyTest {
 
   private static final List<String> HUMAN_GUARD_TOKENS = List.of(
       "requireHuman",
-      "requireHumanTeacherOrService",
+      "requirePermittedUserOrService",
       "isHumanCaller()",
       "isTeacher()",
       "authenticatedUser",
@@ -68,9 +68,9 @@ class OpenApiSecurityConsistencyTest {
   );
 
   private static final List<String> SERVICE_GUARD_TOKENS = List.of(
-      "requireHumanTeacherOrService",
-      "requireHumanAdminOrTemplateManager",
-      "requireHumanAdminOrInstitutionalManager",
+      "requirePermittedUserOrService",
+      "requirePermittedUserOrTemplateManager",
+      "requirePermittedUserOrInstitutionalManager",
       "requireInstitutionalReader",
       "requireInstitutionalWriter",
       "requirePermittedUserOrService",

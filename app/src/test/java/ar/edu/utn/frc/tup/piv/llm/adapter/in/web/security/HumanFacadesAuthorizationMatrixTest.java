@@ -83,9 +83,9 @@ class HumanFacadesAuthorizationMatrixTest {
   static Stream<Arguments> teacherFacades() {
     return Stream.of(
         Arguments.of("golden set", (Function<HumanFacadesAuthorizationMatrixTest, Object>)
-            t -> new GoldenSetAuthorization().requireHumanTeacher()),
+            t -> new GoldenSetAuthorization().requirePermittedUser()),
         Arguments.of("tutor", (Function<HumanFacadesAuthorizationMatrixTest, Object>)
-            t -> new TutorGatewayAuthorization(TRUSTED_SERVICE, SCOPE).requireHumanTeacher()),
+            t -> new TutorGatewayAuthorization(TRUSTED_SERVICE, SCOPE).requirePermittedUser()),
         Arguments.of("rag", (Function<HumanFacadesAuthorizationMatrixTest, Object>)
             t -> new RagGatewayAuthorization(TRUSTED_SERVICE, SCOPE).requireHuman()),
         Arguments.of("calibración", (Function<HumanFacadesAuthorizationMatrixTest, Object>)
@@ -96,7 +96,7 @@ class HumanFacadesAuthorizationMatrixTest {
   static Stream<Arguments> adminFacades() {
     return Stream.of(
         Arguments.of("golden set admin", (Function<HumanFacadesAuthorizationMatrixTest, Object>)
-            t -> new GoldenSetAuthorization().requireHumanAdmin()));
+            t -> new GoldenSetAuthorization().requirePermittedUser()));
   }
 
   @ParameterizedTest(name = "{0}: docente humano -> 2xx")
@@ -185,7 +185,7 @@ class HumanFacadesAuthorizationMatrixTest {
   @org.junit.jupiter.api.Test
   void readOnlyTeacherPassesMembershipButCannotMutate() {
     authenticateUser("PROFESSOR_READ_ONLY");
-    var actor = new GoldenSetAuthorization().requireHumanTeacher();
+    var actor = new GoldenSetAuthorization().requirePermittedUser();
     UUID course = UUID.randomUUID();
     when(memberships.membership(any(), any(), any()))
         .thenReturn(new CourseMembershipPort.Membership("PROFESSOR_READ_ONLY", "ACTIVE"));
@@ -197,7 +197,7 @@ class HumanFacadesAuthorizationMatrixTest {
   @org.junit.jupiter.api.Test
   void activeTeacherWithMembershipCanMutate() {
     authenticateUser("PROFESSOR");
-    var actor = new GoldenSetAuthorization().requireHumanTeacher();
+    var actor = new GoldenSetAuthorization().requirePermittedUser();
     UUID course = UUID.randomUUID();
     when(memberships.membership(any(), any(), any()))
         .thenReturn(new CourseMembershipPort.Membership("TEACHER", "ACTIVE", true, true));
@@ -231,7 +231,7 @@ class HumanFacadesAuthorizationMatrixTest {
   @org.junit.jupiter.api.Test
   void teacherWithoutMembershipInCourseIsForbiddenEvenWithTheRole() {
     authenticateUser("PROFESSOR");
-    var actor = new GoldenSetAuthorization().requireHumanTeacher();
+    var actor = new GoldenSetAuthorization().requirePermittedUser();
     UUID course = UUID.randomUUID();
     when(memberships.membership(any(), any(), any()))
         .thenReturn(new CourseMembershipPort.Membership("STUDENT", "ACTIVE"));
@@ -322,7 +322,7 @@ class HumanFacadesAuthorizationMatrixTest {
   @org.junit.jupiter.api.Test
   void gatewayAdminReadsAnyCourseWithoutAskingCourses() {
     authenticateUser("ADMIN");
-    var actor = new GoldenSetAuthorization().requireHumanTeacher();
+    var actor = new GoldenSetAuthorization().requirePermittedUser();
 
     courses.requireCourseTeacher(UUID.randomUUID(), actor);
 

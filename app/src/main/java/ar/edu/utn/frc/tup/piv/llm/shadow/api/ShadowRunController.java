@@ -93,13 +93,13 @@ public class ShadowRunController {
   }
 
   private CallerIdentity auth(UUID courseId) {
-    var actor = authorization.requireHumanTeacher();
+    var actor = authorization.requirePermittedUser();
     courses.requireCourseTeacher(courseId, actor);
     return actor;
   }
 
   private CallerIdentity authMutation(UUID courseId) {
-    var actor = authorization.requireHumanTeacher();
+    var actor = authorization.requirePermittedUser();
     courses.requireCourseMutation(courseId, actor);
     return actor;
   }

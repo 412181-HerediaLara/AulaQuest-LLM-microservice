@@ -63,7 +63,7 @@ class GoldenSetAuthorizationTest {
     UUID delegatedTeacher = UUID.randomUUID();
     authenticateAs("gateway-service", "llm:admin", delegatedTeacher.toString());
 
-    var identity = authorization.requireHumanTeacherOrService();
+    var identity = authorization.requirePermittedUserOrService();
 
     assertThat(identity.serviceId()).isEqualTo("gateway-service");
     assertThat(identity.delegatedUserId()).isEqualTo(delegatedTeacher);
@@ -83,7 +83,7 @@ class GoldenSetAuthorizationTest {
     UUID delegatedAdmin = UUID.randomUUID();
     authenticateAs("gateway-service", "llm:templates", delegatedAdmin.toString());
 
-    var identity = authorization.requireHumanAdminOrTemplateManager();
+    var identity = authorization.requirePermittedUserOrTemplateManager();
 
     assertThat(identity.delegatedUserId()).isEqualTo(delegatedAdmin);
   }
@@ -181,7 +181,7 @@ class GoldenSetAuthorizationTest {
     SecurityContextHolder.getContext().setAuthentication(token);
 
     assertThat(authorization.requireInstitutionalReader().delegatedUserId()).isEqualTo(user);
-    assertForbidden(authorization::requireHumanAdminOrInstitutionalManager);
+    assertForbidden(authorization::requirePermittedUserOrInstitutionalManager);
   }
 
   @Test
@@ -210,7 +210,7 @@ class GoldenSetAuthorizationTest {
 
     assertThat(authorization.requireInstitutionalWriter().delegatedUserId()).isEqualTo(user);
     assertThat(authorization.requireInstitutionalReader().delegatedUserId()).isEqualTo(user);
-    assertForbidden(authorization::requireHumanAdminOrInstitutionalManager);
+    assertForbidden(authorization::requirePermittedUserOrInstitutionalManager);
   }
 
   @Test
@@ -247,7 +247,7 @@ class GoldenSetAuthorizationTest {
     SecurityContextHolder.getContext().setAuthentication(token);
 
     assertThat(authorization.requirePermittedUserOrService().delegatedUserId()).isEqualTo(user);
-    assertForbidden(authorization::requireHumanTeacherOrService);
+    assertForbidden(authorization::requirePermittedUserOrService);
   }
 
   @Test
@@ -311,7 +311,7 @@ class GoldenSetAuthorizationTest {
     UUID delegatedAdmin = UUID.randomUUID();
     authenticateAs("backoffice-service", "llm.institutional-calibration.manage", delegatedAdmin.toString());
 
-    var identity = delegating.requireHumanAdminOrInstitutionalManager();
+    var identity = delegating.requirePermittedUserOrInstitutionalManager();
 
     assertThat(identity.delegatedUserId()).isEqualTo(delegatedAdmin);
   }
