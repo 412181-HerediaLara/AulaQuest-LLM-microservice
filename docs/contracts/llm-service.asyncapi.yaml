@@ -470,9 +470,9 @@ components:
           format: uuid
           description: >
             Opcional, después de `payload`: organización dueña del curso del agregado que reporta el evento
-            (la registrada para el curso, o TUP si nunca se registró). Se omite en los hechos de plataforma
-            (EVALUATOR_UNAVAILABLE, EVALUATOR_RECOVERED, CALIBRATION_RECALIBRATION_REQUIRED) y cuando el
-            evento no tiene curso. Si viaja, el header `organization_id` lleva el mismo valor.
+            (la registrada para el curso; un evento de curso sin dueño registrado no se publica). Se omite en
+            los hechos de plataforma (EVALUATOR_UNAVAILABLE, EVALUATOR_RECOVERED, PARAMETER_CATALOG_DECLARED,
+            CALIBRATION_RECALIBRATION_REQUIRED). Si viaja, el header `organization_id` lleva el mismo valor.
     EnvelopeEntrante:
       type: object
       description: >
