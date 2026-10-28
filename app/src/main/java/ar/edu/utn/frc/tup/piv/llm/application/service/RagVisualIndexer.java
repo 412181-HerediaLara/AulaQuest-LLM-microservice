@@ -19,8 +19,10 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TableExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -120,7 +122,7 @@ final class RagVisualIndexer {
         new AiCallAttribution(AiCallDomain.RAG, courseCohortId, null),
         () -> {
           Set<Integer> diagramPages = new HashSet<>();
-          java.util.Map<UUID, String> figureTitles = new java.util.HashMap<>();
+          Map<UUID, String> figureTitles = new HashMap<>();
           Source source = new Source(courseCohortId, documentId, fileName);
           try {
             List<ImageDetection> images = diagramDetector.detectImages(bytes);

@@ -1,7 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.rag;
 
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 
 /** Respaldo RAG (LLM-EP09-H04): responde con minChunks dentro de topK sobre
  * minScore inclusivo; de lo contrario, se abstiene. Valores por parámetro.
@@ -74,7 +76,7 @@ public record SupportPolicy(double minScore, int topK, int minChunks) {
             .filter(chunk -> !Double.isNaN(chunk.similarityScore()))
             .sorted(Comparator.comparingDouble(DocumentChunk::similarityScore).reversed())
             .toList();
-    List<DocumentChunk> ordered = new java.util.ArrayList<>(sorted.size());
+    List<DocumentChunk> ordered = new ArrayList<>(sorted.size());
     int start = 0;
     while (start < sorted.size()) {
       double top = sorted.get(start).similarityScore();
@@ -101,7 +103,7 @@ public record SupportPolicy(double minScore, int topK, int minChunks) {
     if (pageType == null) {
       return 0;
     }
-    return switch (pageType.trim().toUpperCase(java.util.Locale.ROOT)) {
+    return switch (pageType.trim().toUpperCase(Locale.ROOT)) {
       case "TABLE", "FIGURE", "DIAGRAM" -> 1;
       default -> 0;
     };

@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.agent.MentionSource;
 import ar.edu.utn.frc.tup.piv.llm.configuration.AgentMentionKafkaConfiguration;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExcerptExtractor;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.AgentMentionResolvedPayload;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
@@ -184,8 +185,7 @@ public class AgentMentionListener {
   }
 
   private static String excerpt(String text) {
-    return ar.edu.utn.frc.tup.piv.llm.domain.rag.ExcerptExtractor
-        .extract(text, EXCERPT_MAX_CHARS);
+    return ExcerptExtractor.extract(text, EXCERPT_MAX_CHARS);
   }
 
   private static String truncate(String text, int max) {

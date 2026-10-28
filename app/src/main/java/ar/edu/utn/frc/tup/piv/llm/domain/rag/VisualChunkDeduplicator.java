@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -123,7 +124,7 @@ public final class VisualChunkDeduplicator {
   static String fingerprint(String content) {
     try {
       MessageDigest digest = MessageDigest.getInstance("SHA-256");
-      return java.util.HexFormat.of()
+      return HexFormat.of()
           .formatHex(digest.digest(normalize(content).getBytes(StandardCharsets.UTF_8)));
     } catch (NoSuchAlgorithmException missing) {
       throw new IllegalStateException("SHA-256 no disponible", missing);
