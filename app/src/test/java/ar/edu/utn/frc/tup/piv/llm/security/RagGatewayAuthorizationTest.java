@@ -200,13 +200,11 @@ class RagGatewayAuthorizationTest {
   }
 
   @Test
-  void aStudentWithHisOwnSessionCannotManageMaterial() {
-    authenticateHuman(UUID.randomUUID(), "STUDENT");
+  void aStudentSessionPassesTheIdentityGateBecauseTheRoutePermissionDecidesTheRole() {
+    UUID student = UUID.randomUUID();
+    authenticateHuman(student, "STUDENT");
 
-    assertThatThrownBy(authorization::requirePermittedMaterialManager)
-        .isInstanceOfSatisfying(CodedException.class, ex ->
-            assertThat(LlmErrorCode.statusOf(ex))
-                .isEqualTo(org.springframework.http.HttpStatus.FORBIDDEN));
+    assertThat(authorization.requirePermittedMaterialManager().delegatedUserId()).isEqualTo(student);
   }
 
   @Test

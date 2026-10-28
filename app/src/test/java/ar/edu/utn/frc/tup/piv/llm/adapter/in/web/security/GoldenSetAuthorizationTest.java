@@ -173,7 +173,7 @@ class GoldenSetAuthorizationTest {
   }
 
   @Test
-  void institutionalReaderAcceptsAProfessorWhileTheAdminGuardStillRejectsIt() {
+  void institutionalReaderAcceptsAProfessorBecauseTheRoutePermissionDecidesTheRole() {
     UUID user = UUID.randomUUID();
     var token = UsernamePasswordAuthenticationToken.authenticated(user.toString(), null, List.of());
     token.setDetails(
@@ -181,7 +181,6 @@ class GoldenSetAuthorizationTest {
     SecurityContextHolder.getContext().setAuthentication(token);
 
     assertThat(authorization.requireInstitutionalReader().delegatedUserId()).isEqualTo(user);
-    assertForbidden(authorization::requirePermittedUserOrInstitutionalManager);
   }
 
   @Test
@@ -210,7 +209,6 @@ class GoldenSetAuthorizationTest {
 
     assertThat(authorization.requireInstitutionalWriter().delegatedUserId()).isEqualTo(user);
     assertThat(authorization.requireInstitutionalReader().delegatedUserId()).isEqualTo(user);
-    assertForbidden(authorization::requirePermittedUserOrInstitutionalManager);
   }
 
   @Test
@@ -247,7 +245,6 @@ class GoldenSetAuthorizationTest {
     SecurityContextHolder.getContext().setAuthentication(token);
 
     assertThat(authorization.requirePermittedUserOrService().delegatedUserId()).isEqualTo(user);
-    assertForbidden(authorization::requirePermittedUserOrService);
   }
 
   @Test

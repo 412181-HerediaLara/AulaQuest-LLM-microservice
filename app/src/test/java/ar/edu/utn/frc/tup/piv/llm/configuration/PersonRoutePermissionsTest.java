@@ -26,10 +26,10 @@ import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.config.BeanDefinition;
-import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider;
 import org.springframework.core.annotation.AnnotatedElementUtils;
-import org.springframework.core.type.filter.AnnotationTypeFilter;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
+import org.springframework.core.type.classreading.SimpleMetadataReaderFactory;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -52,7 +52,7 @@ class PersonRoutePermissionsTest {
   /** Handlers that only a trusted service reaches (scope rules) or that expose no data of a person. */
   private static final Set<String> SERVICE_ONLY = Set.of(
       "AuthoringRequestController", "InferenceController", "ModerationDecisionController",
-      "ModerationDemoConsoleController", "GatewayDiagnosticsController");
+      "ModerationDemoConsoleController", "GatewayDiagnosticsController", "JwksStatusController");
 
   /** Route -> code and the roles develop admitted on it. */
   private static final Map<String, Object[]> EXPECTED = Map.ofEntries(
@@ -185,12 +185,19 @@ class PersonRoutePermissionsTest {
     assertThat(administration.holds()).isFalse();
   }
 
-  private static List<Class<?>> controllers() throws ClassNotFoundException {
-    var scanner = new ClassPathScanningCandidateComponentProvider(false);
-    scanner.addIncludeFilter(new AnnotationTypeFilter(RestController.class));
+  /** Main controllers, including the ones whose bean is conditional on a property. */
+  private static List<Class<?>> controllers() throws Exception {
+    var resolver = new PathMatchingResourcePatternResolver();
+    var readers = new SimpleMetadataReaderFactory(resolver);
     List<Class<?>> types = new ArrayList<>();
-    for (BeanDefinition bd : scanner.findCandidateComponents("ar.edu.utn.frc.tup.piv.llm")) {
-      types.add(Class.forName(bd.getBeanClassName()));
+    for (Resource resource : resolver.getResources("classpath*:ar/edu/utn/frc/tup/piv/llm/**/*.class")) {
+      if (resource.getURL().getPath().contains("/test-classes/")) {
+        continue;
+      }
+      var metadata = readers.getMetadataReader(resource).getAnnotationMetadata();
+      if (metadata.hasAnnotation(RestController.class.getName())) {
+        types.add(Class.forName(metadata.getClassName()));
+      }
     }
     return types;
   }

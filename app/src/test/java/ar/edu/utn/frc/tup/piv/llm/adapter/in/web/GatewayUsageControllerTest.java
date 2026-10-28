@@ -137,10 +137,6 @@ class GatewayUsageControllerTest {
       // The read-or-write permission check is the gate for people; the body guard only needs a user.
       assertThat(endpoints.usage()).isNotNull();
       assertThat(endpoints.calls(10)).isNotNull();
-      token.setDetails(new ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails(
-          user, "synthetic", "trace", java.util.Set.of("STUDENT")));
-      org.assertj.core.api.Assertions.assertThatThrownBy(real::requirePermittedConsumptionActor)
-          .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException.class);
     } finally {
       org.springframework.security.core.context.SecurityContextHolder.clearContext();
     }

@@ -98,11 +98,8 @@ class AdminUserAuthorizationTest {
   }
 
   @Test
-  void modelAdminLetsAPersonThroughOnTheRoutePermissionAndKeepsTheServiceRule() {
+  void modelAdminKeepsTheServiceRule() {
     var authorization = new GoldenSetAuthorization(SERVICE, SCOPE);
-
-    UUID person = user("PROFESSOR");
-    assertThat(authorization.requirePermittedModelAdmin().delegatedUserId()).isEqualTo(person);
 
     UUID delegated = delegatingService();
     assertThat(authorization.requirePermittedModelAdmin().delegatedUserId()).isEqualTo(delegated);

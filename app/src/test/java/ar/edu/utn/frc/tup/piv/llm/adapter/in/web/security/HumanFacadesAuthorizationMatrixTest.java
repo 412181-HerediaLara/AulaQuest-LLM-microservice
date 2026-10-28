@@ -315,8 +315,9 @@ class HumanFacadesAuthorizationMatrixTest {
   void gatewayAdminReadsAnyCourseWithoutAskingCourses() {
     authenticateUser("ADMIN");
     var actor = new GoldenSetAuthorization().requirePermittedUser();
+    var administrators = new CourseAuthorization(memberships, true, () -> true);
 
-    courses.requireCourseTeacher(UUID.randomUUID(), actor);
+    administrators.requireCourseTeacher(UUID.randomUUID(), actor);
 
     verify(memberships, never()).membership(any(), any(), any());
   }

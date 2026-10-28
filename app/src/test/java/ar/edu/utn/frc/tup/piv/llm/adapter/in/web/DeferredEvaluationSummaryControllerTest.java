@@ -64,7 +64,7 @@ class DeferredEvaluationSummaryControllerTest {
 
     assertThat(response.retryExhaustedCount()).isEqualTo(1);
     assertThat(response.hasRetryExhausted()).isTrue();
-    verify(courses, never()).requireCourseTeacher(courseId, actor);
+    verify(courses).requireCourseTeacher(courseId, actor);
   }
 
   private void setRoles(Set<String> roles) {

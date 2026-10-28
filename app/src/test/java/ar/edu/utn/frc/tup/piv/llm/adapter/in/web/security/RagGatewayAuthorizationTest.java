@@ -1,9 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
 import java.util.List;
 import java.util.Set;
@@ -32,7 +30,6 @@ class RagGatewayAuthorizationTest {
     SecurityContextHolder.getContext().setAuthentication(token);
 
     assertThat(authorization.requirePermittedMaterialManager().delegatedUserId()).isEqualTo(user);
-    assertThatThrownBy(authorization::requirePermittedMaterialManager).isInstanceOf(CodedException.class);
   }
 
   @Test
