@@ -149,7 +149,8 @@ public class ModerationPurgeService {
 
     long durationMs = System.currentTimeMillis() - startTime;
 
-    // Sanitización estricta de logs: solo métricas y conteos, NUNCA texto purgado
+    // Sanitización estricta de logs: solo métricas y conteos, NUNCA texto
+    // purgado
     LOG.info(
         "Moderation evidence purge completed in {} ms: {} incidents purged, {} appeals sanitized,"
             + " {} resolutions sanitized, {} decision records sanitized",

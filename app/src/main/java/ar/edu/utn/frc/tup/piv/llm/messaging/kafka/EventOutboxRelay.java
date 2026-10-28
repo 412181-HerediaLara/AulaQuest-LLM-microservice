@@ -117,7 +117,8 @@ public class EventOutboxRelay {
             .setHeader("eventType", row.eventType())
             .setHeader(IdentityHeaders.TRACEPARENT, traceparent(row))
             .setHeader(IdentityHeaders.REQUEST_ID, requestId(row));
-    // Header opcional con el mismo valor que el campo del sobre (contratos-kafka §2).
+    // Header opcional con el mismo valor que el campo del sobre
+    // (contratos-kafka §2).
     if (row.organizationId() != null) {
       builder.setHeader(EventEnvelope.ORGANIZATION_FIELD, row.organizationId().toString());
     }

@@ -146,19 +146,25 @@ public class RagIngestionFailureReporter {
     if (!owns(job) || !jobs.markSucceeded(job.id(), document.id())) {
       return false;
     }
-    // Solo los trabajos del contrato de ingesta por referencia (FILE con mediaType,
-    // o LINK/VIDEO) notifican a Cursos; los previos a la referencia se gestionan
+    // Solo los trabajos del contrato de ingesta por referencia (FILE con
+    // mediaType,
+    // o LINK/VIDEO) notifican a Cursos; los previos a la referencia se
+    // gestionan
     // por la API y no tienen a quién avisarle.
     if (!reportsResultToCourses(job) || isNoAiResultReported(job.id())) {
       return true;
     }
-    // Idempotencia de publicación por material y versión (#7611): la barrera dura
+    // Idempotencia de publicación por material y versión (#7611): la barrera
+    // dura
     // es el índice único parcial de V98 junto al ON CONFLICT del insert. Si el
     // resultado ya existía, el insert no escribe y no se registra la métrica.
     // Key materialId (contrato con Tema 02): ordena los resultados de un mismo
-    // material, que es lo que Cursos reconcilia. El reportedVersion lo decide el
-    // indexador (#7611): cuando el trabajo quedó superado por una versión activa
-    // más nueva, no se anuncia la versión del job con el chunkCount de esa otra.
+    // material, que es lo que Cursos reconcilia. El reportedVersion lo decide
+    // el
+    // indexador (#7611): cuando el trabajo quedó superado por una versión
+    // activa
+    // más nueva, no se anuncia la versión del job con el chunkCount de esa
+    // otra.
     boolean queued =
         withJobCorrelation(
             job,
@@ -226,14 +232,17 @@ public class RagIngestionFailureReporter {
    * @param details código estable del tipo de fallo, sin URL ni excepción */
   private void publish(RagIngestionJob job, String details) {
     if (!reportsResultToCourses(job) || isNoAiResultReported(job.id())) {
-      // Un trabajo legacy (FILE sin media_type) no tiene a quién notificar: es el
+      // Un trabajo legacy (FILE sin media_type) no tiene a quién notificar: es
+      // el
       // único criterio de emisión, compartido por las cuatro rutas de cierre.
       return;
     }
-    // Idempotencia de publicación por material y versión (#7611): la barrera dura
+    // Idempotencia de publicación por material y versión (#7611): la barrera
+    // dura
     // es el índice único parcial de V98 junto al ON CONFLICT del insert. Un
     // reproceso o reintento no encola un segundo MATERIAL_INDEXING_FAILED.
-    // Key materialId, igual que MATERIAL_INDEXED (contrato con Tema 02): los dos
+    // Key materialId, igual que MATERIAL_INDEXED (contrato con Tema 02): los
+    // dos
     // resultados de un material quedan en la misma partición.
     MaterialIndexingFailureReason failureReason =
         MaterialIndexingFailureReason.fromDetails(details);

@@ -38,11 +38,13 @@ public class ModerationCorpusAuthorization {
     return GatewayIdentitySupport.requireAdminAndScope(trustedService, requiredScope);
   }
 
-  /** Corpus and golden-set administration decided by the permission code: a person passes on
-   * the code alone, the trusted service keeps the ADMIN and scope rule of {@link #requireManager()}.
+  /**
+   * Corpus and golden-set administration decided by the permission code: a
+   * person passes on the code alone, the trusted service keeps the ADMIN and
+   * scope rule of {@link #requireManager()}.
    * @return the human actor or the delegated service identity
    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
-   *     401 or 403 when the identity or the service scope is missing */
+   */
   public CallerIdentity requirePermittedManager() {
     return HumanPrincipalSupport.isHumanCaller()
         ? HumanPrincipalSupport.requireUser() : requireManager();

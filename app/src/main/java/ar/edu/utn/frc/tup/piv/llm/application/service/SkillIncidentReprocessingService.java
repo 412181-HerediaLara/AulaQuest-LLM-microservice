@@ -230,7 +230,8 @@ public class SkillIncidentReprocessingService implements ReprocessSkillIncidentU
     reprocessing.markRunning(run.reprocessingRunId());
     try {
       if (RETRY_EXHAUSTED.equals(attempt.state())) {
-        // Privacy clears exhausted transcripts; only the origin can resend them.
+        // Privacy clears exhausted transcripts; only the origin can resend
+        // them.
         reprocessing.markAwaitingOriginResend(run.reprocessingRunId());
         return new ReprocessingResult(
             run.reprocessingRunId(),

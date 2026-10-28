@@ -10,14 +10,17 @@ import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 
-/** Uniform 404 problem used when an organization context is missing or does not own a resource. */
+/**
+ * Uniform 404 problem used when an organization context is missing or does not
+ * own a resource.
+ */
 final class OrganizationNotFoundResponse {
 
   private OrganizationNotFoundResponse() { }
 
   /**
-   * Writes the generic not-found problem without revealing why the resource is unavailable.
-   *
+   * Writes the generic not-found problem without revealing why the resource is
+   * unavailable.
    * @param request current request, used for correlation headers
    * @param response response to write
    * @param mapper JSON mapper

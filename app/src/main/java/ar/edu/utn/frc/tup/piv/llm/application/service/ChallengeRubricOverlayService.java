@@ -165,7 +165,8 @@ public class ChallengeRubricOverlayService {
           CatalogCodes.LLM_OVERLAY_NO_CUSTOM_DIMENSIONS,
           "El overlay debe tener al menos una dimensión custom para publicarse");
     }
-    // El overlay es el conjunto efectivo completo: sus dimensiones deben sumar 100.
+    // El overlay es el conjunto efectivo completo: sus dimensiones deben sumar
+    // 100.
     RubricRules.validateModularRubric(
         version.customDimensions().stream()
             .map(d -> new RubricValidator.DimensionCustomDefinition(d.key(), d.weight()))

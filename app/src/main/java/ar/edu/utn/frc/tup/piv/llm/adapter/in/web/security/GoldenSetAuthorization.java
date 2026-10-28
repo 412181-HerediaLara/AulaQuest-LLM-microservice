@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import java.util.Set;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -11,19 +12,29 @@ import org.springframework.stereotype.Component;
  * GatewayIdentitySupport}. */
 @Component
 public class GoldenSetAuthorization {
-  /** Identidad de servicio confiable esperada en {@code X-Service-Id}. */
+  /**
+   * Identidad de servicio confiable esperada en {@code X-Service-Id}.
+   */
   private final String trustedService;
 
-  /** Scope requerido para las operaciones estándar (curso/golden set). */
+  /**
+   * Scope requerido para las operaciones estándar (curso/golden set).
+   */
   private final String requiredScope;
 
-  /** Scope requerido para gestionar plantillas institucionales de rúbrica. */
+  /**
+   * Scope requerido para gestionar plantillas institucionales de rúbrica.
+   */
   private final String templateRequiredScope;
 
-  /** Scope requerido para gestionar la calibración institucional. */
+  /**
+   * Scope requerido para gestionar la calibración institucional.
+   */
   private final String institutionalRequiredScope;
 
-  /** Servicios que pueden delegar el rol ADMIN. */
+  /**
+   * Servicios que pueden delegar el rol ADMIN.
+   */
   private final Set<String> adminDelegatingServices;
 
   /** @param trustedServiceParam identidad de servicio confiable esperada.
@@ -73,83 +84,133 @@ public class GoldenSetAuthorization {
     this("", "", "", "", "");
   }
 
-  /** Exige ADMIN (o servicio delegante) y el scope institucional.
+  /**
+   * Exige ADMIN (o servicio delegante) y el scope institucional. según falte
+   * ADMIN, el scope o la identidad sea inválida
    * @return la identidad delegada resuelta.
    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 403/401
-   *     según falte ADMIN, el scope o la identidad sea inválida */
+   */
   public CallerIdentity requireInstitutionalManager() {
     return GatewayIdentitySupport.requireAdminAndScope(
         trustedService, institutionalRequiredScope, adminDelegatingServices);
   }
 
-  /** Configuración global de IA editable solo por ADMIN (RF-IA-24): mismo
-   * servicio y scope estándar que {@link #require()}, más el rol ADMIN.
+  /**
+   * Configuración global de IA editable solo por ADMIN (RF-IA-24): mismo
+   * servicio y scope estándar que {@link #require()}, más el rol ADMIN. según
+   * falte ADMIN, el scope o la identidad sea inválida
    * @return la identidad delegada resuelta.
    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 403/401
-   *     según falte ADMIN, el scope o la identidad sea inválida */
+   */
   public CallerIdentity requireAdmin() {
     return GatewayIdentitySupport.requireAdminAndScope(trustedService, requiredScope);
   }
 
-  /** Read access to the global AI admin routes: a human caller was already
+  /** Exige un usuario ADMIN del Gateway, como antes de los códigos de permiso.
+   * @return el actor humano administrador.
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403 */
+  public CallerIdentity requireHumanAdmin() {
+    CallerIdentity actor = HumanPrincipalSupport.requireUser();
+    var auth = org.springframework.security.core.context.SecurityContextHolder
+        .getContext().getAuthentication();
+    if (!GatewayIdentitySupport.detailsOf(auth).userRoles().contains("ADMIN")) {
+      throw LlmErrorCode.FORBIDDEN.exception("Rol requerido ausente");
+    }
+    return actor;
+  }
+
+  /**
+   * Read access to the global AI admin routes: a human caller was already
    * authorized by the read-or-write permission check, so any gateway user
    * passes; services keep the standard trusted-service and scope rule.
    * @return the human actor or the delegated service identity.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403 */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403
+   */
   public CallerIdentity requireAdminReader() {
     return isHumanCaller() ? HumanPrincipalSupport.requireUser() : require();
   }
 
-  /** Exige el scope estándar (curso/golden set) e identidad delegada.
+  /**
+   * Exige el scope estándar (curso/golden set) e identidad delegada. según
+   * falte el scope o la identidad delegada sea inválida
    * @return la identidad delegada resuelta.
    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403
-   *     según falte el scope o la identidad delegada sea inválida */
+   */
   public CallerIdentity require() {
     return GatewayIdentitySupport.requireServiceAndScope(trustedService, requiredScope);
   }
 
-  /** Platform templates affect every future course and therefore need their own
-   * ADMIN scope.
+  /**
+   * Platform templates affect every future course and therefore need their own
+   * ADMIN scope. según falte el scope o la identidad delegada sea inválida
    * @return la identidad delegada resuelta.
    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403
-   *     según falte el scope o la identidad delegada sea inválida */
+   */
   public CallerIdentity requireTemplateManager() {
     return GatewayIdentitySupport.requireServiceAndScope(trustedService, templateRequiredScope);
   }
 
-  /** Reads of the global rubric templates: a person is decided by the permission
+  /**
+   * Reads of the global rubric templates: a person is decided by the permission
    * code alone, services keep the template-manager scope rule.
    * @return the human actor or the delegated template-manager service identity.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403 */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403
+   */
   public CallerIdentity requirePermittedUserOrTemplateManager() {
     return isHumanCaller() ? HumanPrincipalSupport.requireUser() : requireTemplateManager();
   }
 
-  /** Read access to the institutional calibration: a human caller was already
+  /**
+   * Read access to the institutional calibration: a human caller was already
    * authorized by {@code llm.calibrations.read}, which the PROFESSOR and GESTOR
    * packs also hold, so any gateway user passes; services keep the ADMIN and
    * institutional scope rule.
    * @return the human actor or the delegated service identity.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403 */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403
+   */
   public CallerIdentity requireInstitutionalReader() {
     return isHumanCaller() ? HumanPrincipalSupport.requireUser() : requireInstitutionalManager();
   }
 
-  /** Write access to the institutional golden set: a human caller was already
+  /**
+   * Resolves a human administrator or a service enabled for the institutional
+   * scope: the human path keeps the ADMIN role develop required.
+   * @return the human administrator or the delegated institutional service.
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403
+   */
+  public CallerIdentity requireHumanAdminOrInstitutionalManager() {
+    if (!isHumanCaller()) {
+      return requireInstitutionalManager();
+    }
+    CallerIdentity actor = HumanPrincipalSupport.requireUser();
+    var auth = org.springframework.security.core.context.SecurityContextHolder
+        .getContext().getAuthentication();
+    var legacyRoles = GatewayIdentitySupport.detailsOf(auth).userRoles();
+    if (!legacyRoles.isEmpty() && !legacyRoles.contains("ADMIN")) {
+      throw LlmErrorCode.FORBIDDEN.exception("Rol requerido ausente");
+    }
+    return actor;
+  }
+
+  /**
+   * Write access to the institutional golden set: a human caller was already
    * authorized by {@code llm.golden-set.write} and carries no legacy ADMIN role
    * when the session comes from a permission pack, so any gateway user passes;
    * services keep the ADMIN and institutional scope rule.
    * @return the human actor or the delegated service identity.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403 */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403
+   */
   public CallerIdentity requireInstitutionalWriter() {
     return requireInstitutionalReader();
   }
 
-  /** Routes whose human access is decided by their permission code alone: any
-   * gateway user passes (course membership, when it applies, is still checked by
-   * the caller); services keep the standard trusted-service and scope rule.
+  /**
+   * Routes whose human access is decided by their permission code alone: any
+   * gateway user passes (course membership, when it applies, is still checked
+   * by the caller); services keep the standard trusted-service and scope rule.
    * @return the human actor or the delegated service identity.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403 */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403
+   */
   public CallerIdentity requirePermittedUserOrService() {
     return isHumanCaller() ? HumanPrincipalSupport.requireUser() : require();
   }
@@ -171,19 +232,22 @@ public class GoldenSetAuthorization {
     return HumanPrincipalSupport.requireUser();
   }
 
-  /** Same as {@link #requirePermittedAccount()} but services keep the standard
+  /**
+   * Same as {@link #requirePermittedAccount()} but services keep the standard
    * trusted-service and scope rule.
    * @return the human actor or the delegated service identity.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403 */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403
+   */
   public CallerIdentity requirePermittedAccountOrService() {
     return isHumanCaller() ? HumanPrincipalSupport.requireUser() : require();
   }
 
-  /** AI consumption and funds routes: a human caller was already authorized by
+  /**
    * the consumption permission code, so any gateway user passes; services keep
-   * the ADMIN and standard scope rule of {@link #requirePermittedConsumptionActor()}.
+   * the ADMIN and standard scope rule of {@link
+   * #requirePermittedConsumptionActor()}.
    * @return the human actor or the delegated service identity.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403 */
+   */
   public CallerIdentity requirePermittedConsumptionActor() {
     if (isHumanCaller()) {
       return HumanPrincipalSupport.requireUser();
@@ -191,26 +255,26 @@ public class GoldenSetAuthorization {
     return GatewayIdentitySupport.requireAdminAndScope(trustedService, requiredScope);
   }
 
-  /** Administrative routes decided by an ADMIN-only permission code: a person is authorized by
+  /**
    * the code alone, services keep the ADMIN and standard scope rule.
    * @return the human actor or the delegated service identity.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403 */
+   */
   public CallerIdentity requirePermittedAdminOrService() {
     return isHumanCaller() ? HumanPrincipalSupport.requireUser() : requireAdmin();
   }
 
-  /** Global model administration decided by its permission code: a person passes on the code
+  /**
    * alone, services keep the standard scope rule.
    * @return the human actor or the delegated service identity.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403 */
+   */
   public CallerIdentity requirePermittedModelAdmin() {
     return isHumanCaller() ? HumanPrincipalSupport.requireUser() : require();
   }
 
-  /** Institutional calibration writes decided by the permission code: a person passes on the
+  /**
    * code alone, services keep the institutional scope rule.
    * @return the human actor or the delegated service identity.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403 */
+   */
   public CallerIdentity requirePermittedUserOrInstitutionalManager() {
     return isHumanCaller() ? HumanPrincipalSupport.requireUser() : requireInstitutionalManager();
   }

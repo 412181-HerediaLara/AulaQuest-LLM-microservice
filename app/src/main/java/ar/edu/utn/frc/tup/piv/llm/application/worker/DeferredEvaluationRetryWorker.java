@@ -124,7 +124,8 @@ public class DeferredEvaluationRetryWorker {
       DeferredRetryEntry entry,
       DeferredRetryConfiguration persistedPolicy) {
     var previousContext = MDC.getCopyOfContextMap();
-    // Cada reintento es una operación propia: X-Request-Id y traceparent nuevos.
+    // Cada reintento es una operación propia: X-Request-Id y traceparent
+    // nuevos.
     MDC.put(TraceContext.REQUEST_ID_MDC_KEY, UUID.randomUUID().toString());
     MDC.put(TraceContext.TRACEPARENT_MDC_KEY, TraceContext.newRoot());
     try {

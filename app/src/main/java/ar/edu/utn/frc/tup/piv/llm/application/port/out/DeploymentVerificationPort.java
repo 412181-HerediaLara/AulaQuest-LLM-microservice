@@ -22,7 +22,8 @@ public interface DeploymentVerificationPort {
    * @param deploymentId persisted deployment identity
    * @param providerFingerprint provider-reported fingerprint, if available */
   default void recordObservation(UUID deploymentId, String providerFingerprint) {
-    // Implementations without observation storage remain compatible with this hook.
+    // Implementations without observation storage remain compatible with this
+    // hook.
   }
 
   /** Metadata segura observada; los campos ausentes no constituyen un veredicto.

@@ -1,5 +1,10 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.GESTOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_READ_ONLY_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.CourseProviderCredentialController.CourseCredentialPage;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.CourseProviderCredentialController.CreateCourseCredential;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProviderCredentialAdminController.ConnectionTestRequest;
@@ -79,7 +84,8 @@ public class MyProviderCredentialController {
 
   /** @return los protocolos instalados y los campos que pide cada uno (paso 1
    * del alta) */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.personal-key.read", legacyRoles = {"GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.personal-key.read", legacyRoles = {GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping("/providers")
   public ProviderPage providers() {
     me();
@@ -88,7 +94,8 @@ public class MyProviderCredentialController {
 
   /** @return almacén y disponibilidad: con el Vault caído se bloquean el alta y
    * la rotación */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.personal-key.read", legacyRoles = {"GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.personal-key.read", legacyRoles = {GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping("/secret-store/status")
   public SecretStoreStatusResponse status() {
     me();
@@ -97,7 +104,8 @@ public class MyProviderCredentialController {
   }
 
   /** @return mis keys como tarjetas, con modelos y en qué cursos se usan */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.personal-key.read", legacyRoles = {"GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.personal-key.read", legacyRoles = {GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping("/provider-credentials")
   public CourseCredentialPage list() {
     UUID owner = me();
@@ -110,7 +118,9 @@ public class MyProviderCredentialController {
   /** @param request protocolo, nombre, configuración y key; se prueba antes de
    * guardarla
    * @return la tarjeta creada */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_PERSONAL_KEY_WRITE, legacyRoles = {"GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_PERSONAL_KEY_WRITE,
+      legacyRoles = {GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/provider-credentials")
   public CredentialSummaryResponse create(@Valid @RequestBody CreateCourseCredential request) {
     UUID owner = me();
@@ -124,7 +134,9 @@ public class MyProviderCredentialController {
 
   /** @param request protocolo, configuración y key a probar; no se guarda nada
    * @return latencia y modelos */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_PERSONAL_KEY_WRITE, legacyRoles = {"GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_PERSONAL_KEY_WRITE,
+      legacyRoles = {GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/provider-credentials/connection-test")
   public ConnectionTestResponse testNew(@Valid @RequestBody ConnectionTestRequest request) {
     me();
@@ -135,7 +147,9 @@ public class MyProviderCredentialController {
 
   /** @param id una de mis keys
    * @return latencia y modelos */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_PERSONAL_KEY_WRITE, legacyRoles = {"GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_PERSONAL_KEY_WRITE,
+      legacyRoles = {GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/provider-credentials/{id}/connection-test")
   public ConnectionTestResponse testExisting(@PathVariable UUID id) {
     return CourseProviderCredentialController.response(admin.testMine(me(), id));
@@ -144,7 +158,9 @@ public class MyProviderCredentialController {
   /** @param id una de mis keys
    * @param request nombre y/o configuración
    * @return la tarjeta actualizada */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_PERSONAL_KEY_WRITE, legacyRoles = {"GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_PERSONAL_KEY_WRITE,
+      legacyRoles = {GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PatchMapping("/provider-credentials/{id}")
   public CredentialSummaryResponse update(@PathVariable UUID id, @RequestBody UpdateCredential request) {
     var view = admin.updateMine(me(), id,
@@ -156,7 +172,9 @@ public class MyProviderCredentialController {
    * @param request key nueva; se prueba antes de reemplazar la actual
    * @return la tarjeta con la key rotada, que ya rige en todos los cursos que
    * la usan */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_PERSONAL_KEY_WRITE, legacyRoles = {"GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_PERSONAL_KEY_WRITE,
+      legacyRoles = {GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PutMapping("/provider-credentials/{id}/secret")
   public CredentialSummaryResponse rotate(@PathVariable UUID id, @Valid @RequestBody RotateSecret request) {
     var view = admin.rotateMine(me(), id, request.secrets());
@@ -164,7 +182,9 @@ public class MyProviderCredentialController {
   }
 
   /** @param id una de mis keys; 409 si una función de algún curso la usa */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_PERSONAL_KEY_WRITE, legacyRoles = {"GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_PERSONAL_KEY_WRITE,
+      legacyRoles = {GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @DeleteMapping("/provider-credentials/{id}")
   public void remove(@PathVariable UUID id) {
     admin.removeMine(me(), id);
@@ -173,7 +193,9 @@ public class MyProviderCredentialController {
   /** @param id una de mis keys
    * @param request modelo y tipo
    * @return el modelo registrado */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_PERSONAL_KEY_WRITE, legacyRoles = {"GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_PERSONAL_KEY_WRITE,
+      legacyRoles = {GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/provider-credentials/{id}/models")
   public CredentialSummaryResponse.Model registerModel(@PathVariable UUID id, @Valid @RequestBody RegisterModel request) {
     var saved = admin.registerMine(me(), id, request.modelId(), request.kind());
@@ -181,7 +203,9 @@ public class MyProviderCredentialController {
   }
 
   /** @param id modelo de una de mis keys; 409 si una función lo usa */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_PERSONAL_KEY_WRITE, legacyRoles = {"GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_PERSONAL_KEY_WRITE,
+      legacyRoles = {GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @DeleteMapping("/model-deployments/{id}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void removeModel(@PathVariable UUID id) {
@@ -193,7 +217,8 @@ public class MyProviderCredentialController {
    * @param idempotencyKey UUID que identifica el pedido; obligatorio
    * @param body saldo actual y motivo
    * @return el saldo de la key tras la corrección */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.personal-key.write", legacyRoles = {"GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.personal-key.write", legacyRoles = {GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PutMapping("/provider-credentials/{id}/funds")
   public CredentialFundsItem correctFunds(@PathVariable UUID id,
       @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
@@ -208,7 +233,8 @@ public class MyProviderCredentialController {
    * @param idempotencyKey UUID que identifica el pedido; obligatorio
    * @param body monto recargado y motivo
    * @return el saldo de la key tras la recarga */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.personal-key.write", legacyRoles = {"GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.personal-key.write", legacyRoles = {GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/provider-credentials/{id}/funds/top-ups")
   @ResponseStatus(HttpStatus.CREATED)
   public CredentialFundsItem topUpFunds(@PathVariable UUID id,

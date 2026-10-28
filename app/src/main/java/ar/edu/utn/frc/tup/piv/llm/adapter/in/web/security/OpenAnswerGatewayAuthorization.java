@@ -29,9 +29,12 @@ public class OpenAnswerGatewayAuthorization {
         properties.trustedService(), properties.requiredScope());
   }
 
-  /** Predefined rubric catalogue: the route permission decides which people pass, no role is read here.
+  /**
+   * Predefined rubric catalogue: the route permission decides which people
+   * pass, no role is read here.
    * @return the person calling
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401 without a person */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401
+   */
   public CallerIdentity requirePermittedUser() {
     return HumanPrincipalSupport.requireUser();
   }

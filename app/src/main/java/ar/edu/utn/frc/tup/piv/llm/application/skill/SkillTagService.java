@@ -23,11 +23,14 @@ public final class SkillTagService {
   public SkillCatalogTag createCustom(String name, String displayName, UUID actorId) {
     return catalog.upsertTag(new SkillCatalogTag(null, name, displayName, SkillCatalogTag.TagType.CUSTOM), actorId);
   }
-  /** Promotes a tag to the central catalogue; the route is gated by {@code llm.skill-admin.write}.
+  /**
+   * Promotes a tag to the central catalogue; the route is gated by {@code
+   * llm.skill-admin.write}.
    * @param name tag name
    * @param displayName label
    * @param actorId actor
-   * @return central tag */
+   * @return central tag
+   */
   public SkillCatalogTag promote(String name, String displayName, UUID actorId) {
     return catalog.upsertTag(new SkillCatalogTag(null, name, displayName, SkillCatalogTag.TagType.CENTRAL), actorId);
   }

@@ -1,5 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.GESTOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_READ_ONLY_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.credits.CourseCreditResponseMapper;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.credits.CourseCreditResponses;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
@@ -21,6 +27,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{course_cohort_id}/ai-consumption/credits")
 public class CourseCreditController {
+
+  /** Authorization code of these routes. */
+  private static final String AUTHZ_PERMISSION_LLM_BUDGET_READ = "llm.budget.read";
   /** Nombre contractual de la cohorte. */
   private static final String COHORT = "course_cohort_id";
   /** Nombre contractual del alumno. */
@@ -58,7 +67,9 @@ public class CourseCreditController {
   /** @param course cohorte de ruta
    * @param parameters período y agrupación
    * @return saldos agregados y actividad por dominio/período */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_BUDGET_READ,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping
   public CourseCreditResponses.CourseSummary summary(@PathVariable(COHORT) String course,
       @RequestParam Map<String, String> parameters) {
@@ -69,7 +80,9 @@ public class CourseCreditController {
   /** @param course cohorte de ruta
    * @param parameters período y paginación
    * @return alumnos registrados confirmados por Courses */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_BUDGET_READ,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping("/students")
   public CourseCreditResponses.Students students(@PathVariable(COHORT) String course,
       @RequestParam Map<String, String> parameters) {
@@ -81,7 +94,9 @@ public class CourseCreditController {
    * @param student alumno cuya pertenencia se verifica
    * @param parameters período y agrupación
    * @return cuenta individual con costo físico separado */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_BUDGET_READ,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping("/students/{student_id}")
   public CourseCreditResponses.Student student(@PathVariable(COHORT) String course,
       @PathVariable(LEARNER_PARAMETER) String student, @RequestParam Map<String, String> parameters) {
@@ -92,7 +107,9 @@ public class CourseCreditController {
   /** @param course cohorte de ruta
    * @param parameters alumno opcional, vista y cursor
    * @return asientos o reservas sin payloads administrativos */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_BUDGET_READ,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping("/history")
   public CourseCreditResponses.History history(@PathVariable(COHORT) String course,
       @RequestParam Map<String, String> parameters) {

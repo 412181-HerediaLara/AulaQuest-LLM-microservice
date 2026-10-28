@@ -32,7 +32,10 @@ public class OrganizationScopeContext {
   private final ThreadLocal<ScopeState> currentScope = new ThreadLocal<>();
   /** Whether private requests require an explicit or row-derived organization. */
   private volatile boolean multiOrgEnabled;
-  /** Organization assumed for a service caller that states none and owns no course; null = none. */
+  /**
+   * Organization assumed for a service caller that states none and owns no
+   * course; null = none.
+   */
   private final UUID serviceDefaultOrganization;
 
   /** Creates the scope using the configured mode and no service default.
@@ -41,10 +44,14 @@ public class OrganizationScopeContext {
     this(mode, "");
   }
 
-  /** Creates the scope using the configured mode and service default.
+  /**
+   * Creates the scope using the configured mode and service default.
    * @param mode configured multi-organization mode
-   * @param serviceDefault organization UUID assumed for service callers that neither send
-   *     {@code organization_id} nor target a course owned by an organization; blank disables it */
+   * @param serviceDefault organization UUID assumed for service callers that
+   *     neither send
+   * {@code organization_id} nor target a course owned by an organization; blank
+   * disables it
+   */
   @Autowired
   public OrganizationScopeContext(
       @Value("${multi-org.mode:off}") String mode,
@@ -60,9 +67,9 @@ public class OrganizationScopeContext {
   }
 
   /**
-   * Returns the organization the caller asserted: the Gateway header for a person, the
-   * {@code organization_id} query parameter for a service principal. Never falls back.
-   *
+   * Returns the organization the caller asserted: the Gateway header for a
+   * person, the {@code organization_id} query parameter for a service
+   * principal. Never falls back.
    * @param request current request
    * @return the asserted organization, or empty when none or malformed
    */
@@ -167,7 +174,8 @@ public class OrganizationScopeContext {
       throw new OrganizationScopeUnavailableException();
     }
     if (!multiOrgEnabled) {
-      // Off: every query already filters by TUP; the Gateway header must not reject the row.
+      // Off: every query already filters by TUP; the Gateway header must not
+      // reject the row.
       return;
     }
     Optional<UUID> requestOrganization = explicitOrganizationId();

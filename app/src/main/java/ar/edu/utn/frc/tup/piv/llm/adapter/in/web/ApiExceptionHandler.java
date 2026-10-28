@@ -1283,7 +1283,8 @@ public final class ApiExceptionHandler {
     return p;
   }
 
-  // Transición de versión que la máquina de estados no autoriza (#3984): 409 con
+  // Transición de versión que la máquina de estados no autoriza (#3984): 409
+  // con
   // el mismo código que el resto de los rechazos de activación.
   @ExceptionHandler(
       InvalidMaterialVersionTransitionException.class)

@@ -1,5 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.GESTOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_READ_ONLY_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
@@ -51,7 +57,9 @@ public class CourseModelAssignmentController {
   /** "Modelos del curso": las funciones del curso con su origen.
    * @param courseId curso
    * @return lo que rige para cada función */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.provider-credential.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.provider-credential.read",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping("${app.api.private-path}/courses/{courseId}/model-assignments")
   public AssignmentPage list(@PathVariable UUID courseId) {
     courses.requireCourseManager(courseId, authorization::require);
@@ -63,7 +71,7 @@ public class CourseModelAssignmentController {
    * @param function tutor, moderator, evaluator o embedding
    * @param request principal y respaldos (solo tutor)
    * @return la función como queda */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.course-ai.write", legacyRoles = {"ADMIN"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.course-ai.write", legacyRoles = {ADMIN_ROLE})
   @PutMapping("${app.api.private-path}/courses/{courseId}/model-assignments/{function}")
   public AssignmentView assign(
       @PathVariable UUID courseId, @PathVariable String function, @Valid @RequestBody AssignmentRequest request) {
@@ -87,7 +95,7 @@ public class CourseModelAssignmentController {
    * @param courseId curso
    * @param function función
    * @return la función como queda */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.course-ai.write", legacyRoles = {"ADMIN"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.course-ai.write", legacyRoles = {ADMIN_ROLE})
   @DeleteMapping("${app.api.private-path}/courses/{courseId}/model-assignments/{function}")
   public AssignmentView reset(@PathVariable UUID courseId, @PathVariable String function) {
     courses.requireCourseAiAdmin(courseId, authorization::require);
@@ -96,7 +104,7 @@ public class CourseModelAssignmentController {
 
   /** Indicador "N cursos lo personalizan" de Modelos LLM (solo ADMIN).
    * @return qué cursos personalizan cada función */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.course-ai.read", legacyRoles = {"ADMIN"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.course-ai.read", legacyRoles = {ADMIN_ROLE})
   @GetMapping("${app.api.private-path}/admin/course-model-overrides")
   public OverridePage overrides() {
     authorization.requirePermittedModelAdmin();

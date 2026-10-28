@@ -25,7 +25,10 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
   /** Si el usuario del Gateway también debe ser docente de la cohorte. */
   private final boolean requireMembership;
 
-  /** Organization administration: operates any course of the organization without being a member. */
+  /**
+   * Organization administration: operates any course of the organization
+   * without being a member.
+   */
   private final OrganizationAdministration administration;
 
   /**
@@ -48,7 +51,8 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
   /**
    * @param membershipsParam puerto de consulta de membresías de curso.
    * @param requireMembershipParam si el usuario debe ser docente de la cohorte.
-   * @param administrationParam decides by permission who administers the organization.
+   * @param administrationParam decides by permission who administers the
+   *     organization.
    */
   @org.springframework.beans.factory.annotation.Autowired
   public CourseAuthorization(
@@ -95,11 +99,14 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
     return actor;
   }
 
-  /** Cambiar la IA del sistema de un curso: solo el ADMIN (decisión del 2026-10-21), que la ruta
-   * decide con el código {@code llm.course-ai.write}; un servicio conserva la regla que tenía.
+  /**
+   * Cambiar la IA del sistema de un curso: solo el ADMIN (decisión del
+   * 2026-10-21), que la ruta decide con el código {@code llm.course-ai.write};
+   * un servicio conserva la regla que tenía.
    * @param courseId curso sobre el que se exige el permiso.
    * @param serviceRule autorización vigente para servicios.
-   * @return la identidad del llamador autorizado. */
+   * @return la identidad del llamador autorizado.
+   */
   public CallerIdentity requireCourseAiAdmin(UUID courseId, Supplier<CallerIdentity> serviceRule) {
     Optional<CallerIdentity> user = GatewayUserSupport.gatewayUser();
     if (user.isEmpty()) {

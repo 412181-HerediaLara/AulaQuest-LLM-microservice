@@ -1,5 +1,10 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.GESTOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_READ_ONLY_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.ConsumptionPeriodResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.CredentialSpendItem;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayUserSupport;
@@ -18,10 +23,14 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/me/ai-consumption")
 public class MyKeysConsumptionController {
-  /** Saldo y gasto por key. */
+  /**
+   * Saldo y gasto por key.
+   */
   private final AiCredentialFundsService funds;
 
-  /** Reloj UTC, para el período por defecto. */
+  /**
+   * Reloj UTC, para el período por defecto.
+   */
   private final Clock clock;
 
   /** @param fundsParam saldo y gasto por key
@@ -31,12 +40,13 @@ public class MyKeysConsumptionController {
     this.clock = clockParam;
   }
 
-  /** @param from primer dia del gasto, ISO-8601; por defecto el inicio del mes
+  /** Saldo propio de cada key personal del docente y el gasto del período.
+   * @param from primer dia del gasto, ISO-8601; por defecto el inicio del mes
    * @param to ultimo dia del gasto, ISO-8601; por defecto hoy
-   * @param includeNonAi si cuenta el consumo de cursos sin IA; por defecto false
-   * @return cada key personal activa del docente que consulta, con su saldo y
-   *     lo que gastó en el período */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.personal-key.read", legacyRoles = {"GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
+   * @param includeNonAi si cuenta el consumo de cursos sin IA
+   * @return cada key personal activa con su saldo y su gasto */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.personal-key.read", legacyRoles = {GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping("/credentials")
   public KeysResponse credentials(
       @RequestParam(name = "from", required = false) String from,

@@ -79,9 +79,12 @@ public class PgLexicalIndexAdapter implements LexicalIndexPort, LexicalSearchPor
       return Collections.emptyList();
     }
 
-    // El rank de ts_rank_cd no está acotado; se normaliza UNA sola vez a [0,1) en
-    // el dominio (LexicalScoreNormalizer). No usar el flag `32` de Postgres acá:
-    // ese flag ya aplica x/(x+1) y duplicaría la normalización (capando el score
+    // El rank de ts_rank_cd no está acotado; se normaliza UNA sola vez a [0,1)
+    // en
+    // el dominio (LexicalScoreNormalizer). No usar el flag `32` de Postgres
+    // acá:
+    // ese flag ya aplica x/(x+1) y duplicaría la normalización (capando el
+    // score
     // en 0,5, por debajo de un min_score calibrado).
     String inSql = String.join(",", Collections.nCopies(documentIds.size(), "?"));
     String sql =

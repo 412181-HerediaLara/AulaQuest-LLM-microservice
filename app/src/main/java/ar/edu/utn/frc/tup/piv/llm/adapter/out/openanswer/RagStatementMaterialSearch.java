@@ -106,7 +106,8 @@ public class RagStatementMaterialSearch implements OpenAnswerMaterialSearchPort 
       return texts(vectorStore.searchTopKExcludingSuspects(
           courseCohortId, active, query, properties.topK()), properties.vectorMinScore());
     } catch (RuntimeException failure) {
-      // Falla, cuota agotada o modelo sin configurar: queda la léxica, que no cuesta.
+      // Falla, cuota agotada o modelo sin configurar: queda la léxica, que no
+      // cuesta.
       LOG.warn("Búsqueda vectorial por enunciado no disponible, se usa la léxica: {}",
           failure.getClass().getSimpleName());
       return List.of();

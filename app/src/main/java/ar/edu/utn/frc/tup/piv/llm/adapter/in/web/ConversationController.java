@@ -1,5 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.STUDENT_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.tutor.ConversationResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.tutor.MessageResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.TutorGatewayAuthorization;
@@ -56,7 +59,7 @@ public class ConversationController {
    * @param body datos de la conversación
    * @param idempotencyKey clave de idempotencia
    * @return 201 Created con la conversación */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.conversation.write", legacyRoles = {"ADMIN", "PROFESSOR", "STUDENT"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.conversation.write", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
   @PostMapping
   public ResponseEntity<ConversationResponse> create(
       @RequestBody CreateRequest body,
@@ -83,7 +86,7 @@ public class ConversationController {
    * @param courseCohortId cohorte a filtrar
    * @param challengeId desafío a filtrar
    * @return conversaciones filtradas */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.conversation.read", legacyRoles = {"ADMIN", "PROFESSOR", "STUDENT"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.conversation.read", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
   @GetMapping
   public List<ConversationResponse> list(
       @RequestParam(name = LEARNER_ID_PARAM, required = false) UUID learnerId,
@@ -102,7 +105,7 @@ public class ConversationController {
    * @param id conversación a consultar
    * @param learnerId alumno solicitante
    * @return mensajes de la conversación */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.conversation.read", legacyRoles = {"ADMIN", "PROFESSOR", "STUDENT"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.conversation.read", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
   @GetMapping("/{id}/messages")
   public List<MessageResponse> messages(
       @PathVariable UUID id,
@@ -132,7 +135,7 @@ public class ConversationController {
    * @param learnerId alumno solicitante
    * @param idempotencyKey clave de idempotencia
    * @return 201 Created con el mensaje */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.conversation.write", legacyRoles = {"ADMIN", "PROFESSOR", "STUDENT"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.conversation.write", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
   @PostMapping("/{id}/messages")
   public ResponseEntity<MessageResponse> appendMessage(
       @PathVariable UUID id,

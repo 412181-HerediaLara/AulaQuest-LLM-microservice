@@ -1,5 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.GESTOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_READ_ONLY_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.DiagramDecodeRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.DiagramDecodeResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.DocumentChunkResponse;
@@ -49,34 +55,57 @@ import org.springframework.web.multipart.MultipartFile;
 @RequestMapping("${app.api.private-path}/rag")
 public class RagController {
 
-  /** Authorization rule for these endpoints. */
+  /**
+   * Authorization rule for these endpoints.
+   */
   private static final String AUTHZ_PERMISSION_LLM_RAG_READ = "llm.rag.read";
-  /** Authorization rule for these endpoints. */
+  /**
+   * Authorization rule for these endpoints.
+   */
   private static final String AUTHZ_PERMISSION_LLM_RAG_WRITE = "llm.rag.write";
-  /** Message prefix returned when a document source does not exist. */
+  /**
+   * Message prefix returned when a document source does not exist.
+   */
   private static final String MISSING_SOURCE_MESSAGE = "Fuente no encontrada: ";
-  /** Nombre de cable del parámetro {@code course_cohort_id}. */
+  /**
+   * Nombre de cable del parámetro {@code course_cohort_id}.
+   */
   private static final String COURSE_COHORT_ID_PARAM = "course_cohort_id";
 
-  /** Orquesta la ingesta, indexado y consulta de documentos RAG. */
+  /**
+   * Orquesta la ingesta, indexado y consulta de documentos RAG.
+   */
   private final RagIngestionService ingestion;
 
-  /** Resuelve la respuesta del chat contra la base documental RAG. */
+  /**
+   * Resuelve la respuesta del chat contra la base documental RAG.
+   */
   private final RagChatService chatService;
 
-  /** Resuelve la identidad del llamador: docente humano o scope M2M propio de RAG. */
+  /**
+   * Resuelve la identidad del llamador: docente humano o scope M2M propio de
+   * RAG.
+   */
   private final RagGatewayAuthorization authorization;
 
-  /** Verifica que el llamador sea docente del curso propietario. */
+  /**
+   * Verifica que el llamador sea docente del curso propietario.
+   */
   private final CourseAuthorization courseAuthorization;
 
-  /** Fragmentos pendientes de reindexar por documento (#3948). */
+  /**
+   * Fragmentos pendientes de reindexar por documento (#3948).
+   */
   private final RagReindexService reindex;
 
-  /** Consulta y reintento de trabajos de ingesta asíncrona (#4008). */
+  /**
+   * Consulta y reintento de trabajos de ingesta asíncrona (#4008).
+   */
   private final RagIngestionJobService jobs;
 
-  /** Activación/retiro de versiones de material e invalidación de caché. */
+  /**
+   * Activación/retiro de versiones de material e invalidación de caché.
+   */
   private final RagVersionActivationService versionActivation;
 
   /** Colaboradores de gestión documental del controller: reindexado, cola de
@@ -89,11 +118,14 @@ public class RagController {
       RagIngestionJobService jobs,
       RagVersionActivationService versionActivation) { }
 
-  /** @param ingestionParam servicio de ingesta y consulta de documentos RAG.
+  /**
+   * @param ingestionParam servicio de ingesta y consulta de documentos RAG.
    * @param chatParam servicio de chat RAG.
    * @param authorizationParam resolución de identidad del llamador.
-   * @param courseAuthorizationParam autorización de rol docente sobre la cohorte.
-   * @param materialParam colaboradores de gestión documental del controller */
+   * @param courseAuthorizationParam autorización de rol docente sobre la
+   *     cohorte.
+   * @param materialParam colaboradores de gestión documental del controller
+   */
   public RagController(
       RagIngestionService ingestionParam,
       RagChatService chatParam,
@@ -112,7 +144,9 @@ public class RagController {
   /** Lista los documentos RAG indexados para una cohorte de curso.
    * @param courseCohortId cohorte a consultar.
    * @return documentos de la cohorte. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_RAG_READ, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_RAG_READ,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping("/documents")
   public List<RagDocumentViewResponse> listDocuments(
       @RequestParam(COURSE_COHORT_ID_PARAM) UUID courseCohortId) {
@@ -131,7 +165,9 @@ public class RagController {
    * @param idempotencyKey clave de idempotencia para evitar cargas duplicadas.
    * @return 201 Created con el documento registrado.
    * @throws IOException si no se puede leer el contenido del archivo. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_RAG_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_RAG_WRITE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/documents")
   public ResponseEntity<RagDocumentViewResponse> uploadDocument(
       @RequestParam(COURSE_COHORT_ID_PARAM) UUID courseCohortId,
@@ -156,7 +192,9 @@ public class RagController {
    * @param idempotencyKey clave de idempotencia para evitar cargas duplicadas.
    * @return 201 Created con el documento de muestra registrado.
    * @throws IOException si no se puede leer el contenido de la muestra. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_RAG_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_RAG_WRITE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/documents/sample")
   public ResponseEntity<RagDocumentResponse> uploadSample(
       @RequestParam(COURSE_COHORT_ID_PARAM) UUID courseCohortId,
@@ -172,7 +210,9 @@ public class RagController {
    * Inexistente o de cohorte ajena responde 404 (no 403), para no filtrar.
    * @param id documento a retirar.
    * @return 204, o 404 si no existe o el actor no administra su cohorte */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_RAG_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_RAG_WRITE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @DeleteMapping("/documents/{id}")
   public ResponseEntity<Void> deleteDocument(
       @PathVariable UUID id) {
@@ -197,7 +237,9 @@ public class RagController {
   /** Obtiene el último reporte de calidad de una fuente documental (HU #4008).
    * @param id identificador del documento.
    * @return el reporte de calidad, o 404 si no existe */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_RAG_READ, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_RAG_READ,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping("/documents/{id}/quality-report")
   public ResponseEntity<QualityReportResponse> getQualityReport(@PathVariable UUID id) {
     CallerIdentity actor = authorization.requirePermittedMaterialManager();
@@ -219,10 +261,15 @@ public class RagController {
                     Map.of("documentId", id.toString())));
   }
 
-  /** Activa una versión del material para la cohorte (Shadow Indexing, HU #4008).
+  /**
+   * Activa una versión del material para la cohorte (Shadow Indexing, HU
+   * #4008).
    * @param id documento a activar.
-   * @return 200 OK con el documento activado */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_RAG_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
+   * @return 200 OK con el documento activado
+   */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_RAG_WRITE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/documents/{id}/activate")
   public ResponseEntity<RagDocumentViewResponse> activateDocument(@PathVariable UUID id) {
     CallerIdentity actor = authorization.requirePermittedMaterialManager();
@@ -242,7 +289,9 @@ public class RagController {
   /** Lista los fragmentos de texto indexados de un documento.
    * @param id documento a consultar.
    * @return los fragmentos del documento. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_RAG_READ, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_RAG_READ,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping("/documents/{id}/chunks")
   public List<DocumentChunkResponse> chunks(@PathVariable UUID id) {
     CallerIdentity actor = authorization.requirePermittedMaterialManager();
@@ -253,7 +302,9 @@ public class RagController {
   /** Detecta las imágenes candidatas a diagrama dentro del PDF de un documento.
    * @param id documento a analizar.
    * @return las imágenes detectadas. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_RAG_READ, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_RAG_READ,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping("/documents/{id}/images")
   public List<ImageDetectionResponse> images(@PathVariable UUID id) {
     CallerIdentity actor = authorization.requirePermittedMaterialManager();
@@ -266,7 +317,9 @@ public class RagController {
    * @param id documento propietario de la imagen.
    * @param imageIndex índice de la imagen dentro del documento.
    * @return el resultado de la decodificación. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_RAG_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_RAG_WRITE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/documents/{id}/images/{imageIndex}/decode")
   public DiagramDecodeResponse decodeImage(
       @PathVariable UUID id, @PathVariable int imageIndex) {
@@ -281,7 +334,9 @@ public class RagController {
    * @param id documento propietario del diagrama.
    * @param result descripción decodificada a indexar.
    * @return 201 Created. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_RAG_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_RAG_WRITE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/documents/{id}/diagrams")
   public ResponseEntity<Void> indexDiagram(
       @PathVariable UUID id,
@@ -296,7 +351,9 @@ public class RagController {
    * @param body pregunta, cohorte, documentos y conversación asociada.
    * @param idempotencyKey clave de idempotencia para evitar respuestas
    * @return la respuesta generada. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_RAG_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_RAG_WRITE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/chat")
   public RagChatResponse chat(
       @RequestBody ChatRequest body,
@@ -322,7 +379,9 @@ public class RagController {
   /** Lista los trabajos de ingesta asíncrona de una cohorte (HU #4008).
    * @param courseCohortId cohorte a consultar.
    * @return lista de trabajos de ingesta */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_RAG_READ, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_RAG_READ,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping("/jobs")
   public List<RagIngestionJobResponse> listJobs(
       @RequestParam(COURSE_COHORT_ID_PARAM) UUID courseCohortId) {
@@ -337,7 +396,9 @@ public class RagController {
    * la causa fue una interrupción del worker (WORKER_INTERRUPTED).
    * @param id identificador del trabajo.
    * @return 200 OK con el trabajo reencolado, o 409 si no es reintentable */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_RAG_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_RAG_WRITE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/jobs/{id}/retry")
   public ResponseEntity<RagIngestionJobResponse> retryJob(@PathVariable UUID id) {
     CallerIdentity actor = authorization.requirePermittedMaterialManager();
@@ -391,12 +452,14 @@ public class RagController {
     requireCourseMutationOrNotFound(document.courseCohortId(), actor, id);
   }
 
-  /** Exige rol docente sobre la cohorte de una fuente; si el actor no lo tiene,
-   * responde 404 (RagDocumentNotFoundException) para no filtrar la existencia de
-   * material de otra cohorte (IDOR), igual que {@link #deleteDocument}.
+  /**
+   * Exige rol docente sobre la cohorte de una fuente; si el actor no lo tiene,
+   * responde 404 (RagDocumentNotFoundException) para no filtrar la existencia
+   * de material de otra cohorte (IDOR), igual que {@link #deleteDocument}.
    * @param courseCohortId cohorte propietaria de la fuente
    * @param actor identidad del llamador
-   * @param id id de la fuente, para el mensaje de no encontrada */
+   * @param id id de la fuente, para el mensaje de no encontrada
+   */
   private void requireCourseMutationOrNotFound(UUID courseCohortId, CallerIdentity actor, UUID id) {
     try {
       courseAuthorization.requireCourseMutation(courseCohortId, actor);

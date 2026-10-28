@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.CredentialSummaryResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService;
@@ -49,7 +50,7 @@ public class ProviderCredentialAdminController {
    * @param id proveedor
    * @param request nombre y/o configuración nuevos
    * @return la tarjeta actualizada */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_PROVIDER_WRITE, legacyRoles = {"ADMIN"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_PROVIDER_WRITE, legacyRoles = {ADMIN_ROLE})
   @PatchMapping("/provider-credentials/{id}")
   public CredentialSummaryResponse update(@PathVariable UUID id, @RequestBody UpdateCredential request) {
     var actor = authorization.requirePermittedAccountOrService();
@@ -62,7 +63,7 @@ public class ProviderCredentialAdminController {
    * @param id proveedor
    * @param request secretos nuevos
    * @return la tarjeta con la máscara y la fecha de rotación nuevas */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_PROVIDER_WRITE, legacyRoles = {"ADMIN"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_PROVIDER_WRITE, legacyRoles = {ADMIN_ROLE})
   @PutMapping("/provider-credentials/{id}/secret")
   public CredentialSummaryResponse rotate(@PathVariable UUID id, @Valid @RequestBody RotateSecret request) {
     var actor = authorization.requirePermittedAccountOrService();
@@ -72,7 +73,7 @@ public class ProviderCredentialAdminController {
   /** "Probar conexión" del alta, antes de guardar: no guarda nada.
    * @param request protocolo, configuración y secretos a probar
    * @return latencia y modelos que ofrece el proveedor */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_PROVIDER_WRITE, legacyRoles = {"ADMIN"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_PROVIDER_WRITE, legacyRoles = {ADMIN_ROLE})
   @PostMapping("/provider-credentials/connection-test")
   public ConnectionTestResponse testNew(@Valid @RequestBody ConnectionTestRequest request) {
     authorization.requirePermittedAccountOrService();
@@ -85,7 +86,7 @@ public class ProviderCredentialAdminController {
   /** "Probar conexión" de un proveedor ya cargado, con su key del Vault.
    * @param id proveedor
    * @return latencia y modelos que ofrece el proveedor */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_PROVIDER_WRITE, legacyRoles = {"ADMIN"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_PROVIDER_WRITE, legacyRoles = {ADMIN_ROLE})
   @PostMapping("/provider-credentials/{id}/connection-test")
   public ConnectionTestResponse testExisting(@PathVariable UUID id) {
     authorization.requirePermittedAccountOrService();
@@ -96,7 +97,7 @@ public class ProviderCredentialAdminController {
    * @param id proveedor
    * @param request modelo y tipo
    * @return el modelo registrado */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_PROVIDER_WRITE, legacyRoles = {"ADMIN"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_PROVIDER_WRITE, legacyRoles = {ADMIN_ROLE})
   @PostMapping("/provider-credentials/{id}/models")
   public CredentialSummaryResponse.Model registerModel(
       @PathVariable UUID id, @Valid @RequestBody RegisterModel request) {
@@ -107,7 +108,7 @@ public class ProviderCredentialAdminController {
 
   /** Quita un modelo registrado que ninguna función usa (409 si alguna lo usa).
    * @param id modelo registrado */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_PROVIDER_WRITE, legacyRoles = {"ADMIN"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_PROVIDER_WRITE, legacyRoles = {ADMIN_ROLE})
   @DeleteMapping("/model-deployments/{id}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void removeModel(@PathVariable UUID id) {
@@ -117,7 +118,7 @@ public class ProviderCredentialAdminController {
 
   /** Línea de estado: dónde se guardan las keys y si el Vault responde.
    * @return almacén y disponibilidad */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.provider.read", legacyRoles = {"ADMIN"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.provider.read", legacyRoles = {ADMIN_ROLE})
   @GetMapping("/secret-store/status")
   public SecretStoreStatusResponse status() {
     authorization.requirePermittedAccountOrService();

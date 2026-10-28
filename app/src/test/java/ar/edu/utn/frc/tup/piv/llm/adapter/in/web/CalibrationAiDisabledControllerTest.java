@@ -34,6 +34,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpHeaders;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.http.MediaType;
@@ -80,6 +81,12 @@ class CalibrationAiDisabledControllerTest {
         });
   }
 
+  private static HttpHeaders headers() {
+    HttpHeaders headers = new HttpHeaders();
+    headers.add("Idempotency-Key", KEY.toString());
+    headers.add("X-Request-Id", "req-1");
+    return headers;
+  }
   @Test
   @DisplayName("CalibrationRunController.create no lanza si curso tiene AI_ENABLED")
   void calibrationRunControllerPermiteConAiEnabled() {
@@ -252,7 +259,7 @@ class CalibrationAiDisabledControllerTest {
         mock(CalibrationResourceAuthorization.class),
         guard);
 
-    assertThatThrownBy(() -> controller.startRun(COURSE_ID, DRAFT_ID, KEY, "req-1", null))
+    assertThatThrownBy(() -> controller.startRun(COURSE_ID, DRAFT_ID, headers()))
         .isInstanceOf(CourseAiDisabledException.class)
         .satisfies(ex -> {
           CourseAiDisabledException e = (CourseAiDisabledException) ex;
@@ -277,7 +284,7 @@ class CalibrationAiDisabledControllerTest {
         guard);
 
     // No lanza CourseAiDisabledException
-    assertThatThrownBy(() -> controller.startRun(COURSE_ID, DRAFT_ID, KEY, "req-1", null))
+    assertThatThrownBy(() -> controller.startRun(COURSE_ID, DRAFT_ID, headers()))
         .isNotInstanceOf(CourseAiDisabledException.class);
   }
 
@@ -348,7 +355,7 @@ class CalibrationAiDisabledControllerTest {
         mock(CalibrationResourceAuthorization.class),
         pendingRequestGuard());
 
-    assertThatThrownBy(() -> controller.startRun(COURSE_ID, DRAFT_ID, KEY, "req-1", null))
+    assertThatThrownBy(() -> controller.startRun(COURSE_ID, DRAFT_ID, headers()))
         .isNotInstanceOf(CourseAiDisabledException.class);
   }
 

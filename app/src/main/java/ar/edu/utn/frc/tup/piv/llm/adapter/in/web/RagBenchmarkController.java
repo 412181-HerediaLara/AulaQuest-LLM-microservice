@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.CreateBenchmarkCaseRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.ExecuteBenchmarkRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagBenchmarkCaseResponse;
@@ -27,9 +28,13 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/admin/rag/benchmark")
 public class RagBenchmarkController {
-  /** Runner de evaluación del benchmark. */
+  /**
+   * Runner de evaluación del benchmark.
+   */
   private final RagBenchmarkService service;
-  /** Resolución de identidad y exigencia de rol ADMIN. */
+  /**
+   * Resolución de identidad y exigencia de rol ADMIN.
+   */
   private final GoldenSetAuthorization authorization;
 
   /** @param serviceParam runner de evaluación del benchmark
@@ -40,12 +45,14 @@ public class RagBenchmarkController {
     this.authorization = authorizationParam;
   }
 
-  /** Dispara una corrida de evaluación sobre la cohorte indicada.
-   * @param idempotencyKey clave de idempotencia opcional (evita corridas duplicadas
-   *     concurrentes)
+  /**
+   * Dispara una corrida de evaluación sobre la cohorte indicada. concurrentes)
+   * @param idempotencyKey clave de idempotencia opcional (evita corridas
+   *     duplicadas
    * @param body cohorte y política opcional de la corrida
-   * @return la corrida evaluada con sus KPIs */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rag-admin.write", legacyRoles = {"ADMIN"})
+   * @return la corrida evaluada con sus KPIs
+   */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rag-admin.write", legacyRoles = {ADMIN_ROLE})
   @PostMapping("/runs")
   public RagBenchmarkRunResponse execute(
       @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
@@ -59,7 +66,7 @@ public class RagBenchmarkController {
   /** Consulta una corrida por id.
    * @param runId corrida a consultar
    * @return la corrida con su detalle */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rag-admin.read", legacyRoles = {"ADMIN"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rag-admin.read", legacyRoles = {ADMIN_ROLE})
   @GetMapping("/runs/{runId}")
   public RagBenchmarkRunResponse get(@PathVariable UUID runId) {
     authorization.requirePermittedAdminOrService();
@@ -69,7 +76,7 @@ public class RagBenchmarkController {
   /** Carga un caso de prueba del benchmark.
    * @param body caso a cargar
    * @return el caso persistido */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rag-admin.write", legacyRoles = {"ADMIN"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rag-admin.write", legacyRoles = {ADMIN_ROLE})
   @PostMapping("/cases")
   @ResponseStatus(HttpStatus.CREATED)
   public RagBenchmarkCaseResponse createCase(

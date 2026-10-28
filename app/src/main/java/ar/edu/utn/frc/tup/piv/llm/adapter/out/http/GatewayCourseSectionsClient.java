@@ -58,15 +58,8 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
   /** Organization the M2M call states to Courses as {@code organization_id}. */
   private final CourseCallOrganization callOrganization;
 
-  /** @param builder builder de {@link RestClient}
-   * @param gatewayBaseUrl URL base del Gateway para Cursos
-   * @param clientId id del cliente M2M de llm-service
-   * @param clientSecret secreto del cliente M2M
-   * @param scopes scopes a pedir
-   * @param usersBaseUrl URL base del Gateway para pedir el token
-   * @param callOrganizationParam organization stated to Courses as {@code organization_id} */
   @Autowired
-  public GatewayCourseSectionsClient(
+  GatewayCourseSectionsClient(
       RestClient.Builder builder,
       @Value("${llm.courses.base-url}") String gatewayBaseUrl,
       @Value("${app.client-id:llm-service}") String clientId,
@@ -89,10 +82,13 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
     this(builder, gatewayBaseUrl, tokenProviderParam, CourseCallOrganization.NONE);
   }
 
-  /** @param builder builder de {@link RestClient}
+  /**
+   * @param builder builder de {@link RestClient}
    * @param gatewayBaseUrl URL base del Gateway para Cursos
    * @param tokenProviderParam proveedor del token M2M
-   * @param callOrganizationParam organization stated to Courses as {@code organization_id} */
+   * @param callOrganizationParam organization stated to Courses as {@code
+   *     organization_id}
+   */
   public GatewayCourseSectionsClient(
       RestClient.Builder builder, String gatewayBaseUrl, CourseServiceTokenProvider tokenProviderParam,
       CourseCallOrganization callOrganizationParam) {
@@ -182,7 +178,8 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
     Map<UUID, PublicSections.Restriction> bySection = new HashMap<>();
     if (body == null || body.sections() == null) {
       // Una respuesta sin `sections` no prueba que no haya restricciones: se
-      // falla cerrado (PublicMaterialService deja todas las secciones cerradas).
+      // falla cerrado (PublicMaterialService deja todas las secciones
+      // cerradas).
       throw CatalogCodes.unavailable("Courses no informó las restricciones", COURSES,
           new IllegalStateException("respuesta sin sections"));
     }
@@ -201,10 +198,13 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
         .map(c -> new PublicSections.Condition(c.type(), c.from(), c.until())).toList());
   }
 
-  /** A service token carries no organization: Courses needs organization_id or answers 404.
+  /**
+   * A service token carries no organization: Courses needs organization_id or
+   * answers 404.
    * @param uri request URI being built
    * @param organizationId organization to state, if known
-   * @return the same builder, with {@code organization_id} when known */
+   * @return the same builder, with {@code organization_id} when known
+   */
   private static UriBuilder withOrganization(UriBuilder uri, Optional<UUID> organizationId) {
     organizationId.ifPresent(id -> uri.queryParam(CourseCallOrganization.ORGANIZATION_PARAM, id));
     return uri;

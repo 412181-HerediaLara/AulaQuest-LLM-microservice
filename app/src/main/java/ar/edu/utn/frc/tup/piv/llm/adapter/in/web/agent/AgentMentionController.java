@@ -1,5 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.STUDENT_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProblemDetailsFactory;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.validation.MentionSenderValidator;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.AgentGatewayAuthorization;
@@ -153,7 +156,7 @@ public class AgentMentionController {
    * @param request datos de la mención (hilo, remitente, texto, cohorte).
    * @param headers cabeceras HTTP de las que se extrae la identidad
    * @return 200 con la respuesta si se procesó, 204 si el remitente no está */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.conversation.write", legacyRoles = {"ADMIN", "PROFESSOR", "STUDENT"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.conversation.write", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
   @PostMapping({"/api/llm/v1/agent/mentions", "${app.api.private-path:/api/llm}/v1/agent/mentions"})
   public ResponseEntity<?> handleMention(
       @Valid @RequestBody AgentMentionRequest request,
@@ -166,15 +169,18 @@ public class AgentMentionController {
       return discard(AgentMentionMetrics.Outcome.DROPPED_ROLE, request);
     }
 
-    // 1b. El rol declarado debe coincidir con el usuario real del Gateway (#4060)
+    // 1b. El rol declarado debe coincidir con el usuario real del Gateway
+    // (#4060)
     if (gatewayAuthorization != null
         && gatewayAuthorization.check(request.senderRole())
             == AgentGatewayAuthorization.Decision.DROP) {
       return discard(AgentMentionMetrics.Outcome.DROPPED_ROLE, request);
     }
 
-    // 1c. Curso sin IA o sin el agente habilitado: se descarta sin RAG ni modelo
-    //     (FR-011, AC-6, #4050). La regla es la misma que en el camino por eventos.
+    // 1c. Curso sin IA o sin el agente habilitado: se descarta sin RAG ni
+    // modelo
+    //     (FR-011, AC-6, #4050). La regla es la misma que en el camino por
+    // eventos.
     var courseDecision = admissionPolicy.courseDecision(request.cohortUuid());
     if (courseDecision == MentionAdmissionPolicy.Decision.AI_DISABLED) {
       return discard(AgentMentionMetrics.Outcome.AI_DISABLED, request);

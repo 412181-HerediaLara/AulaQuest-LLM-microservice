@@ -35,7 +35,8 @@ public final class GatewayPermissionSource implements PermissionSource {
     this.client = clientParam;
     this.tokens = tokensParam;
     this.headers = headersParam;
-    // Users may add fields to the snapshot (e.g. organization_slug); unknown ones must not
+    // Users may add fields to the snapshot (e.g. organization_slug); unknown
+    // ones must not
     // make the permission source unavailable.
     this.objectMapper =
         new com.fasterxml.jackson.databind.ObjectMapper()

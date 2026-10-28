@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.STUDENT_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.evaluation.AttemptEvaluationResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.EvaluationReadAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.LearnerEvaluationQueryService;
@@ -37,7 +38,7 @@ public class AttemptEvaluationController {
    * @return la nota del intento del alumno que consulta
    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
    *     401 sin alumno, 404 si no existe o es ajeno */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.my-evaluation.read", legacyRoles = {"STUDENT"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.my-evaluation.read", legacyRoles = {STUDENT_ROLE})
   @GetMapping("/{attemptId}/evaluation")
   public AttemptEvaluationResponse evaluation(@PathVariable UUID attemptId) {
     UUID learnerId = authorization.require().delegatedUserId();

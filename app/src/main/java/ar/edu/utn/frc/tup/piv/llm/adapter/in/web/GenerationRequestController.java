@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GeneratorGatewayAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
@@ -105,7 +107,7 @@ public class GenerationRequestController {
    * @param key clave de idempotencia del pedido
    * @return 202 con el pedido, o 200 si es un pedido repetido
    */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.generation.write", legacyRoles = {"ADMIN", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.generation.write", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
   @PostMapping
   public ResponseEntity<Status> create(
       @PathVariable UUID courseCohortId,
@@ -129,7 +131,7 @@ public class GenerationRequestController {
    * @param id pedido
    * @return el estado del pedido
    */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.generation.read", legacyRoles = {"ADMIN", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.generation.read", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
   @GetMapping("/{id}")
   public Status get(@PathVariable UUID courseCohortId, @PathVariable UUID id) {
     CallerIdentity actor = authorize(courseCohortId);
@@ -142,7 +144,7 @@ public class GenerationRequestController {
    * @param courseCohortId curso-cohorte
    * @return sus pedidos, el más nuevo primero
    */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.generation.read", legacyRoles = {"ADMIN", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.generation.read", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
   @GetMapping
   public Page list(@PathVariable UUID courseCohortId) {
     CallerIdentity actor = authorize(courseCohortId);
@@ -196,7 +198,8 @@ public class GenerationRequestController {
     }
   }
 
-  // Estado del pedido en snake_case; los parámetros permiten reintentarlo igual.
+  // Estado del pedido en snake_case; los parámetros permiten reintentarlo
+  // igual.
   public record Status(
       UUID id,
       GenerationKind kind,

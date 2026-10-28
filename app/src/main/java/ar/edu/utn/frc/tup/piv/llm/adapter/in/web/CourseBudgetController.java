@@ -1,5 +1,12 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.GESTOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_READ_ONLY_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.STUDENT_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.budget.AllocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.budget.AssignmentResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.budget.BulkAllocationRequest;
@@ -38,24 +45,47 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/llm")
 public class CourseBudgetController {
-  /** Nombre del curso en la ruta, tambien el del parametro de la consulta. */
+
+  /**
+   * Authorization code of these routes.
+   */
+  private static final String AUTHZ_PERMISSION_LLM_BUDGET_WRITE = "llm.budget.write";
+  /**
+   * Nombre del curso en la ruta, tambien el del parametro de la consulta.
+   */
   private static final String COURSE = "course_cohort_id";
-  /** Ruta de la bolsa de un curso para el docente. */
+  /**
+   * Ruta de la bolsa de un curso para el docente.
+   */
   private static final String BUDGET_PATH = "/courses/{course_cohort_id}/ai-budget";
-  /** Nombre del parametro que filtra los cursos sin IA. */
+  /**
+   * Nombre del parametro que filtra los cursos sin IA.
+   */
   private static final String INCLUDE_NON_AI = "include_non_ai";
-  /** Header de idempotencia del pedido. */
+  /**
+   * Header de idempotencia del pedido.
+   */
   private static final String IDEMPOTENCY_KEY = "Idempotency-Key";
-  /** Nombre del alumno en la ruta y en errores de validación. */
+  /**
+   * Nombre del alumno en la ruta y en errores de validación.
+   */
   private static final String STUDENT_ID = "student_id";
 
-  /** Bolsa y reparto. */
+  /**
+   * Bolsa y reparto.
+   */
   private final CourseBudgetService service;
-  /** Exige ADMIN o el scope estandar del grupo, segun el endpoint. */
+  /**
+   * Exige ADMIN o el scope estandar del grupo, segun el endpoint.
+   */
   private final GoldenSetAuthorization authorization;
-  /** Exige que el llamador sea el alumno que consulta lo suyo. */
+  /**
+   * Exige que el llamador sea el alumno que consulta lo suyo.
+   */
   private final TutorGatewayAuthorization learnerAuthorization;
-  /** Exige docente activo del curso, contra courses-service. */
+  /**
+   * Exige docente activo del curso, contra courses-service.
+   */
   private final CourseAuthorization courses;
 
   /** @param serviceParam bolsa y reparto
@@ -76,7 +106,7 @@ public class CourseBudgetController {
   /** @param courseId curso-cohorte
    * @param body total en USD y motivo
    * @return la bolsa vigente; repetir el mismo total no agrega una version */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget-admin.write", legacyRoles = {"ADMIN"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget-admin.write", legacyRoles = {ADMIN_ROLE})
   @PutMapping("/admin/courses/{course_cohort_id}/ai-budget")
   public CourseBudgetResponse fixTotal(
       @PathVariable(COURSE) String courseId, @RequestBody CourseBudgetRequest body) {
@@ -88,7 +118,9 @@ public class CourseBudgetController {
   /** @param courseId curso-cohorte
    * @param includeNonAi si cuenta el consumo cuando el curso no usa IA
    * @return total, asignado, disponible y consumido del curso */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.budget.read",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping(BUDGET_PATH)
   public CourseBudgetResponse budget(
       @PathVariable(COURSE) String courseId,
@@ -104,7 +136,9 @@ public class CourseBudgetController {
   /** @param courseId curso-cohorte
    * @param includeNonAi si cuenta el consumo cuando el curso no usa IA
    * @return los alumnos con dinero asignado */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.budget.read",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping(BUDGET_PATH + "/students")
   public StudentBudgetListResponse students(
       @PathVariable(COURSE) String courseId,
@@ -122,7 +156,9 @@ public class CourseBudgetController {
    * @param idempotencyKey UUID que identifica el pedido; obligatorio
    * @param body monto total asignado y motivo opcional
    * @return lo del alumno y la bolsa resultante */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.write", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_BUDGET_WRITE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PutMapping(BUDGET_PATH + "/students/{student_id}")
   public AssignmentResponse assign(
       @PathVariable(COURSE) String courseId,
@@ -143,13 +179,17 @@ public class CourseBudgetController {
     return AssignmentResponse.from(service.assign(command));
   }
 
-  /** Escritura aditiva en Créditos; comparte autorización y comando canónico USD.
+  /**
+   * Escritura aditiva en Créditos; comparte autorización y comando canónico.
    * @param courseId cohorte autorizada
    * @param studentId alumno destinatario
    * @param idempotencyKey clave de operación
    * @param body asignación absoluta en Créditos
-   * @return resultado confirmado sin USD */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.write", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+   * @return resultado confirmado sin USD
+   */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_BUDGET_WRITE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PutMapping(BUDGET_PATH + "/students/{student_id}/credit-allocation")
   public CreditAssignmentResponse assignCredits(
       @PathVariable(COURSE) String courseId,
@@ -170,7 +210,9 @@ public class CourseBudgetController {
    * @param idempotencyKey UUID que identifica el pedido; obligatorio
    * @param body alumnos, monto total asignado a cada uno y motivo opcional
    * @return lo de cada alumno y la bolsa resultante; todo o nada */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.write", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_BUDGET_WRITE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping(BUDGET_PATH + "/students/bulk")
   public BulkAssignmentResponse assignBulk(
       @PathVariable(COURSE) String courseId,
@@ -196,7 +238,9 @@ public class CourseBudgetController {
    * @param idempotencyKey clave de operación
    * @param body alumnos e importe absoluto en Créditos
    * @return resultado confirmado sin USD */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.write", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_BUDGET_WRITE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping(BUDGET_PATH + "/students/bulk/credit-allocation")
   public CreditBulkAssignmentResponse assignBulkCredits(
       @PathVariable(COURSE) String courseId,
@@ -215,7 +259,7 @@ public class CourseBudgetController {
 
   /** @param courseId curso-cohorte
    * @return lo asignado y consumido por el propio alumno en ese curso */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.my-budget.read", legacyRoles = {"STUDENT"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.my-budget.read", legacyRoles = {STUDENT_ROLE})
   @GetMapping("/me/ai-budget")
   public MyBudgetResponse mine(
       @RequestParam(name = COURSE, required = false) String courseId) {

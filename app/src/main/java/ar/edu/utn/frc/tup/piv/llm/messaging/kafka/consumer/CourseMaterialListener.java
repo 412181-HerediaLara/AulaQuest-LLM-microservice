@@ -293,7 +293,8 @@ public class CourseMaterialListener {
             mediaType,
             fileName,
             sizeBytes,
-            // unit y topic se aceptan por compatibilidad pero no se aplican al RAG.
+            // unit y topic se aceptan por compatibilidad pero no se aplican al
+            // RAG.
             null,
             null,
             language,
@@ -394,7 +395,8 @@ public class CourseMaterialListener {
             null,
             displayName,
             null,
-            // unit y topic se aceptan por compatibilidad pero no se aplican al RAG.
+            // unit y topic se aceptan por compatibilidad pero no se aplican al
+            // RAG.
             null,
             null,
             text(payload, "language"),

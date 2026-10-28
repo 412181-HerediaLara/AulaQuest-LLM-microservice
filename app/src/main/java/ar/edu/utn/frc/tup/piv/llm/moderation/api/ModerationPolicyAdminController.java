@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.api;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProblemDetailsFactory;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
@@ -54,7 +55,7 @@ public class ModerationPolicyAdminController {
   }
 
   /** @return las versiones, de la más nueva a la más vieja, y cuál rige */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.policy.read", legacyRoles = {"ADMIN"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.policy.read", legacyRoles = {ADMIN_ROLE})
   @GetMapping(BASE + "/versions")
   public ModerationPolicyVersionsResponse versions() {
     authorization.requireReader();
@@ -64,7 +65,7 @@ public class ModerationPolicyAdminController {
   /** Guarda una versión sin activarla.
    * @param request umbrales, mapas del proveedor y motivo
    * @return 201 con la versión guardada */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.policy.write", legacyRoles = {"ADMIN"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.policy.write", legacyRoles = {ADMIN_ROLE})
   @PostMapping(BASE + "/versions")
   public ResponseEntity<ModerationPolicyVersionResponse> createVersion(
       @Valid @RequestBody ModerationPolicyVersionRequest request) {
@@ -75,7 +76,7 @@ public class ModerationPolicyAdminController {
   }
 
   /** @return el registro de activaciones, de la más nueva a la más vieja */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.policy.read", legacyRoles = {"ADMIN"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.policy.read", legacyRoles = {ADMIN_ROLE})
   @GetMapping(BASE + "/activations")
   public ModerationPolicyActivationsResponse activations() {
     authorization.requireReader();
@@ -87,7 +88,7 @@ public class ModerationPolicyAdminController {
    * @param idempotencyKey UUID que identifica el pedido; obligatorio
    * @param request versión, la que el ADMIN vio vigente y motivos
    * @return 201 con la activación registrada */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.policy.write", legacyRoles = {"ADMIN"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.policy.write", legacyRoles = {ADMIN_ROLE})
   @PostMapping(BASE + "/activations")
   public ResponseEntity<ModerationPolicyActivationResponse> activate(
       @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,

@@ -43,7 +43,8 @@ public class AttemptClosedRejectionNotifier {
     deadLetter.sendRedacted(
         KafkaTopics.LLM_EVENTS, message.key(), message.rawValue(), deadLetterReason);
     RejectedIds ids = ids(message.envelope());
-    // Sin cohorte legible en el aviso rechazado el evento sale sin organización.
+    // Sin cohorte legible en el aviso rechazado el evento sale sin
+    // organización.
     events.enqueueForCourse(
         KafkaTopics.LLM_EVENTS,
         messageKey(ids).toString(),

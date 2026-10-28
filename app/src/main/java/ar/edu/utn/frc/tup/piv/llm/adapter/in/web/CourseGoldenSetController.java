@@ -1,5 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.GESTOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_READ_ONLY_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.goldenset.CourseGoldenSetVersionResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.goldenset.CourseGoldenSetViewResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.goldenset.GoldenSetCaseInputRequest;
@@ -28,32 +34,50 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** CRUD del golden-set de un curso y sus casos. */
+/**
+ * CRUD del golden-set de un curso y sus casos.
+ */
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}/golden-sets")
 public class CourseGoldenSetController {
 
-  /** Authorization rule for these endpoints. */
+  /**
+   * Authorization rule for these endpoints.
+   */
   private static final String AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE = "llm.golden-set.write";
-  /** Prefijo de ruta común a las URIs `Location` que devuelve este controller. */
+  /**
+   * Prefijo de ruta común a las URIs `Location` que devuelve este controller.
+   */
   private static final String COURSES_PATH = "/api/llm/courses/";
 
-  /** Segmento de ruta de golden sets, usado al armar URIs `Location`. */
+  /**
+   * Segmento de ruta de golden sets, usado al armar URIs `Location`.
+   */
   private static final String GOLDEN_SETS_SEGMENT = "/golden-sets/";
 
-  /** Espacio de nombres de las claves de idempotencia de "Versión siguiente". */
+  /**
+   * Espacio de nombres de las claves de idempotencia de "Versión siguiente".
+   */
   private static final String NEXT_VERSION_OPERATION = "course-golden-set-next-version";
 
-  /** Orquesta el ciclo de vida de los golden sets por curso. */
+  /**
+   * Orquesta el ciclo de vida de los golden sets por curso.
+   */
   private final CourseGoldenSetService service;
 
-  /** Resuelve la identidad del llamador a partir de las cabeceras. */
+  /**
+   * Resuelve la identidad del llamador a partir de las cabeceras.
+   */
   private final GoldenSetAuthorization authorization;
 
-  /** Verifica que el llamador sea docente del curso. */
+  /**
+   * Verifica que el llamador sea docente del curso.
+   */
   private final CourseAuthorization courseAuthorization;
 
-  /** Crea el borrador una sola vez por Idempotency-Key. */
+  /**
+   * Crea el borrador una sola vez por Idempotency-Key.
+   */
   private final IdempotentDraftCreation idempotentDrafts;
 
   /** @param serviceParam servicio de golden sets del curso.
@@ -77,7 +101,8 @@ public class CourseGoldenSetController {
    * @param baseVersionId versión base institucional a copiar.
    * @return 201 Created con el borrador copiado. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+      value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/copy-from-base/{baseVersionId}")
   public ResponseEntity<CourseGoldenSetVersionResponse> copyFromBase(
       @PathVariable UUID courseId,
@@ -90,11 +115,15 @@ public class CourseGoldenSetController {
         .body(CourseGoldenSetVersionResponse.from(copy));
   }
 
-  /** Lista las versiones publicadas del Golden Set base que el curso puede copiar con
-   * {@code copy-from-base}.
+  /**
+   * Lista las versiones publicadas del Golden Set base que el curso puede
+   * copiar con {@code copy-from-base}.
    * @param courseId curso desde el que se consulta.
-   * @return página con las versiones base publicadas. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.golden-set.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+   * @return página con las versiones base publicadas.
+   */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.golden-set.read",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping("/base-versions")
   public BaseVersionPage baseVersions(@PathVariable UUID courseId) {
     var actor = authorization.requirePermittedUserOrService();
@@ -106,7 +135,9 @@ public class CourseGoldenSetController {
   /** Lista las versiones del golden set del curso.
    * @param courseId curso a consultar.
    * @return página con las versiones del golden set. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.golden-set.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.golden-set.read",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping
   public GoldenSetPage list(@PathVariable UUID courseId) {
     var actor = authorization.requirePermittedUserOrService();
@@ -120,7 +151,8 @@ public class CourseGoldenSetController {
    * @param request nombre del golden set a crear.
    * @return 201 Created con el borrador creado. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+      value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping
   public ResponseEntity<CourseGoldenSetVersionResponse> create(
       @PathVariable UUID courseId,
@@ -139,7 +171,8 @@ public class CourseGoldenSetController {
    * @param input datos del caso a agregar.
    * @return 201 Created con el caso agregado. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+      value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/{versionId}/cases")
   public ResponseEntity<GoldenSetCaseSummaryResponse> addCase(
       @PathVariable UUID courseId,
@@ -163,7 +196,9 @@ public class CourseGoldenSetController {
    * @param courseId curso propietario del golden set.
    * @param versionId versión a consultar.
    * @return el detalle de la versión solicitada. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.golden-set.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.golden-set.read",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping("/{versionId}")
   public GoldenSetDetailResponse get(
       @PathVariable UUID courseId,
@@ -179,7 +214,8 @@ public class CourseGoldenSetController {
    * @return detalles con sus casos, en el orden recibido.
    */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+      value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/details:batch")
   public GoldenSetDetailsBatchResponse getDetailsBatch(
       @PathVariable UUID courseId,
@@ -195,7 +231,8 @@ public class CourseGoldenSetController {
    * @param input datos actualizados del caso.
    * @return el caso actualizado. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+      value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PatchMapping("/{versionId}/cases/{caseId}")
   public GoldenSetCaseSummaryResponse updateCase(
       @PathVariable UUID courseId,
@@ -214,7 +251,8 @@ public class CourseGoldenSetController {
    * @param caseId caso a quitar.
    * @return 204 No Content. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+      value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @DeleteMapping("/{versionId}/cases/{caseId}")
   public ResponseEntity<Void> deleteCase(
       @PathVariable UUID courseId,
@@ -231,7 +269,8 @@ public class CourseGoldenSetController {
    * @param versionId versión a publicar.
    * @return 200 OK. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+      value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/{versionId}/publish")
   public ResponseEntity<Void> publish(
       @PathVariable UUID courseId,
@@ -242,8 +281,10 @@ public class CourseGoldenSetController {
     return ResponseEntity.ok().build();
   }
 
-  // Con Idempotency-Key, repetir el pedido (un reintento del front tras perder la
-  // respuesta) devuelve el mismo borrador, en su estado actual, en lugar de crear
+  // Con Idempotency-Key, repetir el pedido (un reintento del front tras perder
+  // la
+  // respuesta) devuelve el mismo borrador, en su estado actual, en lugar de
+  // crear
   // otro; sin el header se comporta como antes.
   /** Crea un nuevo borrador de golden set a partir de una versión publicada.
    * @param courseId curso propietario del golden set.
@@ -251,7 +292,8 @@ public class CourseGoldenSetController {
    * @param idempotencyKey clave del pedido, opcional.
    * @return 201 Created con el nuevo borrador. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+      value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/{versionId}/next-version")
   public ResponseEntity<CourseGoldenSetVersionResponse> createNextVersion(
       @PathVariable UUID courseId,
@@ -284,7 +326,8 @@ public class CourseGoldenSetController {
    * @param versionId borrador a eliminar.
    * @return 204 No Content. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+      value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @DeleteMapping("/{versionId}")
   public ResponseEntity<Void> deleteUnusedDraft(
       @PathVariable UUID courseId,
@@ -295,10 +338,14 @@ public class CourseGoldenSetController {
     return ResponseEntity.noContent().build();
   }
 
-  /** @param items versiones del golden set del curso. */
+  /**
+   * @param items versiones del golden set del curso.
+   */
   public record GoldenSetPage(List<CourseGoldenSetViewResponse> items) { }
 
-  /** @param items versiones publicadas del Golden Set base. */
+  /**
+   * @param items versiones publicadas del Golden Set base.
+   */
   public record BaseVersionPage(List<BaseVersionResponse> items) { }
 
   /** Versión base publicada, en snake_case.
@@ -322,6 +369,8 @@ public class CourseGoldenSetController {
     }
   }
 
-  /** @param name nombre del golden set a crear. */
+  /**
+   * @param name nombre del golden set a crear.
+   */
   public record CreateGoldenSetDraft(String name) { }
 }

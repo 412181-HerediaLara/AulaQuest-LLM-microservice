@@ -1,5 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.GESTOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_READ_ONLY_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.ActiveCalibrationResponse;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
@@ -94,7 +100,9 @@ public class CalibrationVerificationController {
    * @param traceparent W3C trace context
    * @return accepted verification window
    */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibration.write", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.calibration.write",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/courses/{courseId}/calibration-verifications")
   public ResponseEntity<CalibrationVerificationDtos.VerificationSummaryResponse>
       triggerManualVerification(@PathVariable UUID courseId,
@@ -130,7 +138,9 @@ public class CalibrationVerificationController {
    * @param courseId course cohort identifier
    * @param verificationId verification identifier
    * @return verification state and result */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibrations.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.calibrations.read",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping("/courses/{courseId}/calibration-verifications/{verificationId}")
   public CalibrationVerificationDtos.VerificationDetailResponse getVerification(
       @PathVariable UUID courseId, @PathVariable UUID verificationId) {
@@ -163,7 +173,9 @@ public class CalibrationVerificationController {
    * @param idempotencyKey request idempotency key
    * @param request optional correlation and trace headers
    * @return activated calibration */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibration.write", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.calibration.write",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/courses/{courseId}/calibrations/{runId}/reactivate")
   @Transactional
   public ActiveCalibrationResponse reactivateHistoricalCalibration(@PathVariable UUID courseId,

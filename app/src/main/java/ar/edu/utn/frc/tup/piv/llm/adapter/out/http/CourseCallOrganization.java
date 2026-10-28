@@ -12,14 +12,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
- * Organization that a service-token call to Courses must state. Courses resolves the organization
- * of a service principal only from the {@code organization_id} query parameter (the Gateway
- * injects {@code X-Organization-Id} for user tokens only), so every org-scoped Courses read made
- * with the M2M token must carry it or Courses answers a uniform 404.
- *
- * <p>The organization of the current request wins; outside a request (workers, Kafka listeners)
- * the owner recorded for the course cohort is used. When neither is known the parameter is
- * omitted and Courses keeps answering 404.
+ * Organization that a service-token call to Courses must state. Courses
+ * resolves the organization of a service principal only from the {@code
+ * organization_id} query parameter (the Gateway injects {@code
+ * X-Organization-Id} for user tokens only), so every org-scoped Courses read
+ * made with the M2M token must carry it or Courses answers a uniform 404.
  */
 @Component
 public class CourseCallOrganization {
@@ -63,7 +60,8 @@ public class CourseCallOrganization {
 
   /**
    * @param courseCohortId course cohort the call targets
-   * @return the organization to send as {@code organization_id}, or empty when unknown
+   * @return the organization to send as {@code organization_id}, or empty when
+   *     unknown
    */
   public Optional<UUID> forCourse(UUID courseCohortId) {
     return courseCohortId == null ? Optional.empty() : resolver.apply(courseCohortId);
@@ -77,7 +75,8 @@ public class CourseCallOrganization {
     try {
       return registry.find(courseCohortId);
     } catch (RuntimeException failure) {
-      // Without the owner the call goes out without organization_id: Courses answers 404.
+      // Without the owner the call goes out without organization_id: Courses
+      // answers 404.
       LOG.debug("Could not read the course owner organization: {}",
           failure.getClass().getSimpleName());
       return Optional.empty();

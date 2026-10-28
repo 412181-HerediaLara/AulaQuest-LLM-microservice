@@ -1,5 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.GESTOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_READ_ONLY_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.PublishPresetRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.preset.ClonedRubricResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.preset.PresetDetailResponse;
@@ -51,7 +57,9 @@ public class EvaluationPresetController {
    * @param page número de página (desde 0).
    * @param size tamaño de página.
    * @return plantillas públicas y privadas propias. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.rubric.read",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping
   public PresetPageResponse list(
       @RequestParam(required = false) String q,
@@ -64,7 +72,9 @@ public class EvaluationPresetController {
   /** @param id plantilla buscada.
    * @param courseId curso opcional para leer un preset COURSE.
    * @return la plantilla completa si es visible para el llamador. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.rubric.read",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping("/{id}")
   public PresetDetailResponse get(
       @PathVariable UUID id, @RequestParam(name = "course_id", required = false) UUID courseId) {
@@ -77,7 +87,9 @@ public class EvaluationPresetController {
    * @param request datos de la plantilla.
    * @param idempotencyKey clave de idempotencia.
    * @return 201 con la plantilla creada. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric.write", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.rubric.write",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping
   public ResponseEntity<PresetDetailResponse> publish(
       @Valid @RequestBody PublishPresetRequest request,
@@ -106,7 +118,9 @@ public class EvaluationPresetController {
    * @param courseId curso destino; el llamador debe ser docente activo.
    * @param idempotencyKey clave de idempotencia.
    * @return 201 con el borrador de rúbrica creado en el curso. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric.write", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.rubric.write",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/{id}/clone-to-course/{courseId}")
   public ResponseEntity<ClonedRubricResponse> cloneToCourse(
       @PathVariable UUID id,

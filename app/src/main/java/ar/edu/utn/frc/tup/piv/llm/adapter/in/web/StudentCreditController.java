@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.STUDENT_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.credits.CreditResponseMapper;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.credits.CreditResponses;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
@@ -45,7 +46,7 @@ public class StudentCreditController {
 
   /** @param parameters cohorte y período, nunca alumno
    * @return saldo actual y estadística física */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.my-budget.read", legacyRoles = {"STUDENT"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.my-budget.read", legacyRoles = {STUDENT_ROLE})
   @GetMapping
   public CreditResponses.StudentSummary summary(@RequestParam Map<String, String> parameters) {
     CallerIdentity actor = actor();
@@ -57,7 +58,7 @@ public class StudentCreditController {
 
   /** @param parameters vista y cursor propios
    * @return movimientos sin detalles administrativos */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.my-budget.read", legacyRoles = {"STUDENT"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.my-budget.read", legacyRoles = {STUDENT_ROLE})
   @GetMapping("/history")
   public CreditResponses.StudentHistory history(@RequestParam Map<String, String> parameters) {
     CallerIdentity actor = actor();

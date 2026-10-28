@@ -1,5 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.GESTOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_READ_ONLY_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.EvaluationPromptDraftRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.EvaluationPromptDraftResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
@@ -56,7 +62,9 @@ public class EvaluationPromptDraftController {
    * @param idempotencyKey clave para no duplicar el pedido, opcional
    * @param request prompt del docente y rúbrica 1..N
    * @return 202 con el id del pedido */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibration.write", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.calibration.write",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping
   public ResponseEntity<EvaluationPromptDraftResponse> request(
       @PathVariable UUID courseId,
@@ -82,7 +90,9 @@ public class EvaluationPromptDraftController {
   /** @param courseId curso
    * @param draftId pedido
    * @return estado y, si terminó, el prompt propuesto */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibrations.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.calibrations.read",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping("/{draftId}")
   public EvaluationPromptDraftResponse get(@PathVariable UUID courseId, @PathVariable UUID draftId) {
     var actor = authorization.requirePermittedUserOrService();

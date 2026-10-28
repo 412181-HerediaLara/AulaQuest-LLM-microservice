@@ -1,5 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.GESTOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_READ_ONLY_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.CourseConsumptionResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.CourseConsumptionParameters;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.CourseStudentUsageParameters;
@@ -30,6 +36,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{course_cohort_id}/ai-consumption")
 public class CourseConsumptionController {
+
+  /** Authorization code of these routes. */
+  private static final String AUTHZ_PERMISSION_LLM_BUDGET_READ = "llm.budget.read";
   /** Nombre estable de la identidad de cohorte en ruta y errores. */
   private static final String COURSE = "course_cohort_id";
   /** Consultas auditadas. */
@@ -56,7 +65,9 @@ public class CourseConsumptionController {
   /** @param course cohorte
    * @param parameters filtros temporales, modo, proveedor y dominio
    * @return resumen sin fondos */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_BUDGET_READ,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping
   public CourseConsumptionResponse summary(@PathVariable(COURSE) String course,
       @ModelAttribute CourseConsumptionParameters parameters) {
@@ -67,7 +78,9 @@ public class CourseConsumptionController {
   /** @param course cohorte
    * @param parameters filtros temporales, modo, proveedor y dominio
    * @return agrupación por dominio */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_BUDGET_READ,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping("/domains")
   public DomainsResponse domains(@PathVariable(COURSE) String course,
       @ModelAttribute CourseConsumptionParameters parameters) {
@@ -79,7 +92,9 @@ public class CourseConsumptionController {
    * @param parameters filtros temporales, modo, proveedor y dominio
    * @param granularity day, week o month
    * @return serie UTC acotada */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_BUDGET_READ,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping("/timeseries")
   public TimeseriesResponse timeseries(@PathVariable(COURSE) String course,
       @ModelAttribute CourseConsumptionParameters parameters,
@@ -94,7 +109,9 @@ public class CourseConsumptionController {
   /** @param course cohorte
    * @param parameters período, modo y página
    * @return alumnos con uso del tutor, solo UUID */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_BUDGET_READ,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping("/students")
   public CourseStudentUsageResponse students(@PathVariable(COURSE) String course,
       @ModelAttribute CourseStudentUsageParameters parameters) {

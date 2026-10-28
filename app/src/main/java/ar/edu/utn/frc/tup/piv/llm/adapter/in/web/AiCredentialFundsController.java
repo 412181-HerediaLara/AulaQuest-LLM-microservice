@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.ConsumptionPeriodResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.CredentialFundsItem;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.CredentialSpendItem;
@@ -30,16 +31,24 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/admin/consumption")
 public class AiCredentialFundsController {
-  /** Header de idempotencia de las cargas. */
+  /**
+   * Header de idempotencia de las cargas.
+   */
   private static final String IDEMPOTENCY_KEY = "Idempotency-Key";
 
-  /** Saldo y carga por key. */
+  /**
+   * Saldo y carga por key.
+   */
   private final AiCredentialFundsService funds;
 
-  /** ADMIN. */
+  /**
+   * ADMIN.
+   */
   private final GoldenSetAuthorization authorization;
 
-  /** Reloj UTC, para el período por defecto. */
+  /**
+   * Reloj UTC, para el período por defecto.
+   */
   private final Clock clock;
 
   /** @param fundsParam saldo y carga por key
@@ -52,12 +61,12 @@ public class AiCredentialFundsController {
     this.clock = clockParam;
   }
 
-  /** @param from primer dia del gasto, ISO-8601; por defecto el inicio del mes
+  /** Saldo de cada key global y de curso activa y su gasto del período.
+   * @param from primer dia del gasto, ISO-8601; por defecto el inicio del mes
    * @param to ultimo dia del gasto, ISO-8601; por defecto hoy
-   * @param includeNonAi si cuenta el consumo de cursos sin IA; por defecto false
-   * @return el saldo de cada key global y de curso activa y lo que gastó en el
-   *     periodo; el saldo no depende del periodo */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.consumption.read", legacyRoles = {"ADMIN"})
+   * @param includeNonAi si cuenta el consumo de cursos sin IA
+   * @return el saldo y el gasto de cada key en el período */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.consumption.read", legacyRoles = {ADMIN_ROLE})
   @GetMapping("/credentials")
   public CredentialsResponse credentials(
       @RequestParam(name = "from", required = false) String from,
@@ -74,7 +83,7 @@ public class AiCredentialFundsController {
    * @param idempotencyKey UUID que identifica el pedido; obligatorio
    * @param body saldo actual y motivo
    * @return el saldo de la key tras la corrección */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.consumption.write", legacyRoles = {"ADMIN"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.consumption.write", legacyRoles = {ADMIN_ROLE})
   @PutMapping("/credentials/{credential_id}/funds")
   public CredentialFundsItem declare(
       @PathVariable("credential_id") UUID credentialId,
@@ -90,7 +99,7 @@ public class AiCredentialFundsController {
    * @param idempotencyKey UUID que identifica el pedido; obligatorio
    * @param body monto recargado y motivo
    * @return el saldo de la key tras la recarga */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.consumption.write", legacyRoles = {"ADMIN"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.consumption.write", legacyRoles = {ADMIN_ROLE})
   @PostMapping("/credentials/{credential_id}/funds/top-ups")
   @ResponseStatus(HttpStatus.CREATED)
   public CredentialFundsItem topUp(

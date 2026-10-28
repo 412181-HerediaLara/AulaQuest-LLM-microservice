@@ -1,5 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.GESTOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_READ_ONLY_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.goldenset.ImportBatchResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
@@ -53,7 +59,8 @@ public class GoldenSetImportController {
    * @param key clave de idempotencia para evitar lotes duplicados.
    * @return 201 Created con el lote creado. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+      value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping
   public ResponseEntity<ImportBatchResponse> create(
       @PathVariable UUID courseId,
@@ -81,7 +88,8 @@ public class GoldenSetImportController {
    * @param batchId lote a validar.
    * @return el lote con su resultado de validación. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+      value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/{batchId}/validate")
   public ImportBatchResponse validate(
       @PathVariable UUID courseId, @PathVariable UUID batchId) {
@@ -96,7 +104,8 @@ public class GoldenSetImportController {
    * @param p contenido corregido de la fila.
    */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+      value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PatchMapping("/{batchId}/rows/{rowNumber}")
   public void replace(
       @PathVariable UUID courseId,
@@ -113,7 +122,8 @@ public class GoldenSetImportController {
    * @param batchId lote a confirmar.
    * @return 201 Created. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+      value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/{batchId}/commit")
   public ResponseEntity<Void> commit(
       @PathVariable UUID courseId, @PathVariable UUID batchId) {

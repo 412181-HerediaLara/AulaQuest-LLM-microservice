@@ -194,7 +194,8 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
         get(credentialId)
             .filter(value -> "ACTIVE".equals(value.state()))
             .orElseThrow(() -> notActive(credentialId));
-    // La key personal de un docente nunca es candidata a evaluador de la plataforma.
+    // La key personal de un docente nunca es candidata a evaluador de la
+    // plataforma.
     if (credential.ownerUserId() != null) {
       throw personalKeyNotCalibrable(credentialId);
     }
@@ -293,7 +294,8 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
   /** Selecciona un modelo candidato como el único objetivo de calibración.
    * @param id modelo candidato a seleccionar.
    * @throws CodedException si el candidato no existe o está deshabilitado (409) */
-  // En una transacción: si el candidato nuevo se rechaza, el anterior sigue elegido.
+  // En una transacción: si el candidato nuevo se rechaza, el anterior sigue
+  // elegido.
   @Transactional
   public void selectForCalibration(UUID id) {
     jdbc.update(
@@ -492,7 +494,8 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
             rs.getObject("owner_user_id", UUID.class)));
   }
 
-  // HU 10110: una key con dueño es "Mis keys" (USER); si no, del curso o global.
+  // HU 10110: una key con dueño es "Mis keys" (USER); si no, del curso o
+  // global.
   private static String scopeOf(StoredCredential input) {
     if (input.ownerUserId() != null) {
       return "USER";

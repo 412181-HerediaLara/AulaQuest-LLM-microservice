@@ -1,11 +1,13 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GatewayBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayBudget;
@@ -69,7 +71,7 @@ class GatewayUsageControllerTest {
   void policyUpdateRequiresHumanAdminAndPersistsReasonWithTraceHeaders() {
     UUID actor = UUID.randomUUID();
     UUID policy = UUID.randomUUID();
-    when(authorization.requirePermittedAccount()).thenReturn(CallerIdentity.ofUser(actor, "request-1", null));
+    when(authorization.requireHumanAdmin()).thenReturn(CallerIdentity.ofUser(actor, "request-1", null));
     var limits = new GatewayBudgetPort.BudgetPolicyLimits(1000L, 2_000_000L, new BigDecimal("20.00"));
     var saved = new GatewayBudgetPort.BudgetPolicyVersion(policy, "EVALUATOR", "UTC_DAY", limits,
         new GatewayBudgetPort.BudgetPolicyDates(Instant.parse("2026-10-13T00:00:00Z"), null),
@@ -92,7 +94,7 @@ class GatewayUsageControllerTest {
     assertThat(fieldNames(json)).containsExactlyInAnyOrder("policy_id", "function_key", "period_kind",
         "max_calls", "max_tokens", "max_cost_usd", "effective_from", "effective_to",
         "changed_by_user_id", "reason");
-    verify(authorization).requirePermittedAccount();
+    verify(authorization).requireHumanAdmin();
     verify(repository).savePolicy(change);
   }
 
@@ -123,7 +125,7 @@ class GatewayUsageControllerTest {
   }
 
   @Test
-  void usageAndCallsLeaveTheHumanDecisionToThePermissionCheckAndKeepTheServiceRule() {
+  void usageAndCallsStayServiceOnlyLikeDevelop() {
     var real = new GoldenSetAuthorization("backoffice-service", "llm.golden-set.manage", "llm:templates");
     var endpoints = new GatewayUsageController(usageLog, budget, real, repository);
     String user = UUID.randomUUID().toString();
@@ -133,10 +135,9 @@ class GatewayUsageControllerTest {
         user, "synthetic", "trace", java.util.Set.of("ADMIN")));
     org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(token);
     try {
-      assertThat(real.requirePermittedConsumptionActor().delegatedUserId()).isEqualTo(UUID.fromString(user));
-      // The read-or-write permission check is the gate for people; the body guard only needs a user.
-      assertThat(endpoints.usage()).isNotNull();
-      assertThat(endpoints.calls(10)).isNotNull();
+      // El buffer del Gateway es de servicio, como en develop: un humano ADMIN no entra.
+      assertThatThrownBy(() -> endpoints.usage()).isInstanceOf(CodedException.class);
+      assertThatThrownBy(() -> endpoints.calls(10)).isInstanceOf(CodedException.class);
     } finally {
       org.springframework.security.core.context.SecurityContextHolder.clearContext();
     }

@@ -39,10 +39,13 @@ final class RagJobFailureClassifier {
   /** @param failure fallo capturado al procesar el trabajo
    * @return {@code true} si conviene reintentar; {@code false} si va a DLQ */
   boolean isTransient(RuntimeException failure) {
-    // Los fallos de persistencia se deciden acá y no en RagErrorClassifier: Spring
-    // traduce los errores de JDBC a sus propias excepciones y el dominio no puede
+    // Los fallos de persistencia se deciden acá y no en RagErrorClassifier:
+    // Spring
+    // traduce los errores de JDBC a sus propias excepciones y el dominio no
+    // puede
     // importarlas (AGENTS.md §4.B). Un deadlock, un lock agotado o un pool
-    // saturado se curan solos; uno estructural consume los intentos y cae a DLQ.
+    // saturado se curan solos; uno estructural consume los intentos y cae a
+    // DLQ.
     for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
       if (cause instanceof DataAccessException) {
         return true;

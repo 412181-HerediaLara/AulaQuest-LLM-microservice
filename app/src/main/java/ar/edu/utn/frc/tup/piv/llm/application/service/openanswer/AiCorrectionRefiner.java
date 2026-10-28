@@ -66,7 +66,8 @@ public class AiCorrectionRefiner {
       OpenAnswerAiProperties propertiesParam,
       CourseBudgetPort budgetsParam,
       AiConsumptionQueryPort consumptionParam) {
-    // La misma compuerta del evaluador (US #7901), con el interruptor del corrector.
+    // La misma compuerta del evaluador (US #7901), con el interruptor del
+    // corrector.
     this(modesParam, judgeParam, propertiesParam, new CourseBudgetGate(
         modesParam, budgetsParam, consumptionParam, propertiesParam.courseBudgetEnabled()),
         System::nanoTime);
@@ -101,7 +102,8 @@ public class AiCorrectionRefiner {
         return AiRefinement.notApplied();
       }
       // Sin dato del curso no se sabe si usa IA: es una falla, no una decisión.
-      // La bolsa va última: solo se suma el consumo cuando de verdad se iba a gastar.
+      // La bolsa va última: solo se suma el consumo cuando de verdad se iba a
+      // gastar.
       if (!mode.allowsAiSpend()) {
         return AiRefinement.unavailable();
       }

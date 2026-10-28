@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rubric.RubricInputRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rubric.RubricVersionResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
@@ -23,6 +24,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("${app.api.private-path}/admin/rubric-templates")
 public class RubricTemplateController {
 
+  /** Authorization code of these routes. */
+  private static final String AUTHZ_PERMISSION_LLM_RUBRIC_TEMPLATE_WRITE = "llm.rubric-template.write";
+
   /** Authorization rule for these endpoints. */
   private static final String AUTHZ_PERMISSION_LLM_RUBRIC_WRITE = "llm.rubric.write";
   /** Plantillas institucionales de rúbrica. */
@@ -41,7 +45,7 @@ public class RubricTemplateController {
 
   /** Lista todas las plantillas de rúbrica, publicadas o no.
    * @return página con todas las plantillas. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric-template.read", legacyRoles = {"ADMIN"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric-template.read", legacyRoles = {ADMIN_ROLE})
   @GetMapping
   public TemplatePage list() {
     authorization.requirePermittedUserOrTemplateManager();
@@ -52,7 +56,7 @@ public class RubricTemplateController {
   /** Obtiene una plantilla de rúbrica puntual.
    * @param id plantilla a consultar.
    * @return la plantilla solicitada. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric-template.read", legacyRoles = {"ADMIN"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric-template.read", legacyRoles = {ADMIN_ROLE})
   @GetMapping("/{id}")
   public RubricVersionResponse get(
       @PathVariable UUID id) {
@@ -63,7 +67,7 @@ public class RubricTemplateController {
   /** Crea una nueva plantilla de rúbrica institucional.
    * @param input contenido de la plantilla.
    * @return 201 Created con la plantilla creada. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric-template.write", legacyRoles = {"ADMIN"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_RUBRIC_TEMPLATE_WRITE, legacyRoles = {ADMIN_ROLE})
   @PostMapping
   public ResponseEntity<RubricVersionResponse> create(
       @RequestBody RubricInputRequest input) {
@@ -77,7 +81,7 @@ public class RubricTemplateController {
    * @param revision revisión esperada (control de concurrencia optimista
    * @param input contenido actualizado de la plantilla.
    * @return la plantilla actualizada. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric-template.write", legacyRoles = {"ADMIN"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_RUBRIC_TEMPLATE_WRITE, legacyRoles = {ADMIN_ROLE})
   @PatchMapping("/{id}")
   public RubricVersionResponse update(
       @PathVariable UUID id,
@@ -90,7 +94,7 @@ public class RubricTemplateController {
   /** Publica una plantilla de rúbrica como vigente.
    * @param id plantilla a publicar.
    */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric-template.write", legacyRoles = {"ADMIN"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_RUBRIC_TEMPLATE_WRITE, legacyRoles = {ADMIN_ROLE})
   @PostMapping("/{id}/publish")
   public void publish(@PathVariable UUID id) {
     authorization.requirePermittedUserOrTemplateManager();
@@ -100,7 +104,7 @@ public class RubricTemplateController {
   /** Crea una nueva versión de plantilla a partir de una publicada.
    * @param id plantilla publicada de la que se parte.
    * @return 201 Created con la nueva versión. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric-template.write", legacyRoles = {"ADMIN"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_RUBRIC_TEMPLATE_WRITE, legacyRoles = {ADMIN_ROLE})
   @PostMapping("/{id}/next-version")
   public ResponseEntity<RubricVersionResponse> next(
       @PathVariable UUID id) {

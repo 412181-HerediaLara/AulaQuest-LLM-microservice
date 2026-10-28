@@ -1,5 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.GESTOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_READ_ONLY_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.CalibrationRunResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
@@ -63,7 +69,9 @@ public class ChallengeSubcalibrationController {
    * @param challengeId desafío
    * @param idempotencyKey clave del pedido
    * @return la corrida encolada, con el mismo evaluador que calibra el curso */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibration.write", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.calibration.write",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/runs")
   public ResponseEntity<CalibrationRunResponse> run(@PathVariable UUID courseCohorteId,
       @PathVariable UUID challengeId, @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
@@ -80,7 +88,9 @@ public class ChallengeSubcalibrationController {
    * @param challengeId desafío
    * @param request corrida propia aprobada que pasa a regir
    * @return qué calibración rige ahora */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibration.write", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.calibration.write",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/activation")
   public GoverningResponse activate(@PathVariable UUID courseCohorteId, @PathVariable UUID challengeId,
       @Valid @RequestBody ActivationRequest request) {
@@ -91,7 +101,9 @@ public class ChallengeSubcalibrationController {
   /** @param courseCohorteId curso
    * @param challengeId desafío
    * @return qué calibración rige ahora: la del curso */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibration.write", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.calibration.write",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @DeleteMapping("/activation")
   public GoverningResponse inherit(@PathVariable UUID courseCohorteId, @PathVariable UUID challengeId) {
     subcalibrations.inherit(courseCohorteId, challengeId, mutation(courseCohorteId));
@@ -101,7 +113,9 @@ public class ChallengeSubcalibrationController {
   /** @param courseCohorteId curso
    * @param challengeId desafío
    * @return qué calibración rige al desafío y si es propia o heredada */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibrations.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.calibrations.read",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping("/governing")
   public GoverningResponse governing(@PathVariable UUID courseCohorteId, @PathVariable UUID challengeId) {
     CallerIdentity actor = identity.requirePermittedUser();

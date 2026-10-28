@@ -85,7 +85,7 @@ public class GatewayCourseAiEnabledClient
   private final CourseCallOrganization callOrganization;
 
   /** Último valor conocido por cohorte. */
-  private final ConcurrentMap<UUID, CachedValue> cache =
+  private final ConcurrentMap<UUID, CourseAiEnabledEntries.CachedValue> cache =
       new ConcurrentHashMap<>();
 
   /** Candados que serializan la consulta de una misma cohorte. */
@@ -196,8 +196,8 @@ public class GatewayCourseAiEnabledClient
     if (courseCohortId == null) {
       return Optional.empty();
     }
-    CachedValue current = cache.get(courseCohortId);
-    if (isAiEnabledFresh(current)) {
+    CourseAiEnabledEntries.CachedValue current = cache.get(courseCohortId);
+    if (CourseAiEnabledEntries.isAiEnabledFresh(current, clock)) {
       return Optional.ofNullable(current.aiEnabled());
     }
     ReentrantLock lock = lockFor(courseCohortId);
@@ -205,7 +205,7 @@ public class GatewayCourseAiEnabledClient
     try {
       // Otro hilo pudo refrescar el valor mientras este esperaba el candado.
       current = cache.get(courseCohortId);
-      if (isAiEnabledFresh(current)) {
+      if (CourseAiEnabledEntries.isAiEnabledFresh(current, clock)) {
         return Optional.ofNullable(current.aiEnabled());
       }
       return Optional.ofNullable(refresh(courseCohortId, current).aiEnabled());
@@ -220,18 +220,18 @@ public class GatewayCourseAiEnabledClient
     if (courseCohortId == null) {
       return CalibrationPermission.UNAVAILABLE;
     }
-    CachedValue current = cache.get(courseCohortId);
-    if (isCalibrationFresh(current)) {
-      return permissionFrom(current);
+    CourseAiEnabledEntries.CachedValue current = cache.get(courseCohortId);
+    if (CourseAiEnabledEntries.isCalibrationFresh(current, clock)) {
+      return CourseAiEnabledEntries.permissionFrom(current);
     }
     ReentrantLock lock = lockFor(courseCohortId);
     lock.lock();
     try {
       current = cache.get(courseCohortId);
-      if (isCalibrationFresh(current)) {
-        return permissionFrom(current);
+      if (CourseAiEnabledEntries.isCalibrationFresh(current, clock)) {
+        return CourseAiEnabledEntries.permissionFrom(current);
       }
-      return permissionFrom(refresh(courseCohortId, current));
+      return CourseAiEnabledEntries.permissionFrom(refresh(courseCohortId, current));
     } finally {
       lock.unlock();
     }
@@ -246,41 +246,20 @@ public class GatewayCourseAiEnabledClient
     return locks[Math.floorMod(courseCohortId.hashCode(), LOCK_STRIPES)];
   }
 
-  private boolean isAiEnabledFresh(CachedValue value) {
-    return value != null && clock.instant().isBefore(value.aiEnabledExpiresAt());
-  }
 
-  private boolean isCalibrationFresh(CachedValue value) {
-    return value != null && clock.instant().isBefore(value.calibrationExpiresAt());
-  }
 
-  /** @param value estado cacheado
-   * @return permiso derivado del estado; una consulta fallida nunca habilita */
-  private static CalibrationPermission permissionFrom(CachedValue value) {
-    if (value.notFound()) {
-      return CalibrationPermission.NOT_FOUND;
-    }
-    if (value.failed()) {
-      return CalibrationPermission.UNAVAILABLE;
-    }
-    if (Boolean.TRUE.equals(value.aiEnabled())) {
-      return CalibrationPermission.ALLOWED;
-    }
-    if (STATUS_PENDING.equals(value.calibrationStatus())
-        && value.aiRequestedAt() != null) {
-      return CalibrationPermission.ALLOWED;
-    }
-    return CalibrationPermission.DENIED;
-  }
 
-  /** Consulta a Courses y deja el resultado en la caché.
+  /**
+   * Consulta a Courses y deja el resultado en la caché.
    * @param courseCohortId cohorte consultada
    * @param stale valor vencido de la cohorte, o {@code null}
-   * @return el estado informado, el último conocido o una entrada fallida */
-  private CachedValue refresh(UUID courseCohortId, CachedValue stale) {
+   * @return el estado informado, el último conocido o una entrada fallida
+   */
+  private CourseAiEnabledEntries.CachedValue refresh(UUID courseCohortId, CourseAiEnabledEntries.CachedValue stale) {
     Instant now = clock.instant();
     try {
-      // A service token carries no organization: Courses needs organization_id or answers 404.
+      // A service token carries no organization: Courses needs organization_id
+      // or answers 404.
       Optional<UUID> organizationId = callOrganization.forCourse(courseCohortId);
       CohortResponse response =
           client
@@ -299,8 +278,8 @@ public class GatewayCourseAiEnabledClient
       if (response == null || response.aiEnabled() == null) {
         return backOff(courseCohortId, stale, now, false);
       }
-      CachedValue fresh =
-          new CachedValue(
+      CourseAiEnabledEntries.CachedValue fresh =
+          new CourseAiEnabledEntries.CachedValue(
               response.aiEnabled(),
               response.calibrationStatus(),
               response.aiRequestedAt(),
@@ -315,25 +294,14 @@ public class GatewayCourseAiEnabledClient
         // Sin cohorte: no se asume «con IA» ni se reutiliza lo cacheado.
         return backOff(courseCohortId, null, now, true);
       }
-      logFailure(stale, "HTTP " + exception.getStatusCode().value());
+      CourseAiEnabledEntries.logFailure(LOG, stale, "HTTP " + exception.getStatusCode().value());
       return backOff(courseCohortId, stale, now, false);
     } catch (RuntimeException exception) {
-      logFailure(stale, exception.getClass().getSimpleName());
+      CourseAiEnabledEntries.logFailure(LOG, stale, exception.getClass().getSimpleName());
       return backOff(courseCohortId, stale, now, false);
     }
   }
 
-  /** WARN la primera vez que falla una cohorte y DEBUG mientras siga
-   * fallando, para no emitir un WARN por cohorte en cada reintento.
-   * @param stale entrada anterior de la cohorte, o {@code null}
-   * @param reason causa resumida de la falla */
-  private static void logFailure(CachedValue stale, String reason) {
-    if (stale != null && stale.failed()) {
-      LOG.debug("Courses sigue sin responder el estado de la cohorte: {}", reason);
-    } else {
-      LOG.warn("No se pudo consultar el estado de la cohorte a Courses: {}", reason);
-    }
-  }
 
   /** Guarda el último valor conocido para no reintentar mientras falla.
    * @param courseCohortId cohorte consultada
@@ -341,10 +309,10 @@ public class GatewayCourseAiEnabledClient
    * @param now instante de la consulta
    * @param notFound true si Courses informó que la cohorte no existe
    * @return la entrada fallida guardada */
-  private CachedValue backOff(
-      UUID courseCohortId, CachedValue lastKnown, Instant now, boolean notFound) {
-    CachedValue value =
-        new CachedValue(
+  private CourseAiEnabledEntries.CachedValue backOff(
+      UUID courseCohortId, CourseAiEnabledEntries.CachedValue lastKnown, Instant now, boolean notFound) {
+    CourseAiEnabledEntries.CachedValue value =
+        new CourseAiEnabledEntries.CachedValue(
             lastKnown == null ? null : lastKnown.aiEnabled(),
             lastKnown == null ? null : lastKnown.calibrationStatus(),
             lastKnown == null ? null : lastKnown.aiRequestedAt(),
@@ -359,7 +327,7 @@ public class GatewayCourseAiEnabledClient
   /** Guarda un valor respetando el tope de la caché.
    * @param courseCohortId cohorte del valor
    * @param value valor a guardar */
-  private void store(UUID courseCohortId, CachedValue value) {
+  private void store(UUID courseCohortId, CourseAiEnabledEntries.CachedValue value) {
     if (cache.size() >= MAX_CACHED_COHORTS && !cache.containsKey(courseCohortId)) {
       Instant now = clock.instant();
       cache.values().removeIf(entry -> !now.isBefore(entry.aiEnabledExpiresAt())
@@ -386,14 +354,6 @@ public class GatewayCourseAiEnabledClient
     }
   }
 
-  private record CachedValue(
-      Boolean aiEnabled,
-      String calibrationStatus,
-      OffsetDateTime aiRequestedAt,
-      Instant aiEnabledExpiresAt,
-      Instant calibrationExpiresAt,
-      boolean failed,
-      boolean notFound) { }
 
   @JsonIgnoreProperties(ignoreUnknown = true)
   private record CohortResponse(

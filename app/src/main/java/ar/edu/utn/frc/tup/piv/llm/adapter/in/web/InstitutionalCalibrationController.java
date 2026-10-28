@@ -1,5 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.GESTOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_READ_ONLY_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.CalibrationRunResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.InstitutionalProfileResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
@@ -62,7 +68,9 @@ public class InstitutionalCalibrationController {
    * @return el perfil configurado.
    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
    *     si no hay perfil institucional (409) */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibrations.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.calibrations.read",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping("/profile")
   public InstitutionalProfileResponse profile() {
     authorization.requireInstitutionalReader();
@@ -76,7 +84,7 @@ public class InstitutionalCalibrationController {
    * usar).
    * @param request versión de rúbrica y de golden set a configurar.
    */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibration-admin.write", legacyRoles = {"ADMIN"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibration-admin.write", legacyRoles = {ADMIN_ROLE})
   @PostMapping("/profile")
   public void configure(@RequestBody ProfileRequest request) {
     CallerIdentity actor = authorization.requirePermittedUserOrInstitutionalManager();
@@ -85,7 +93,9 @@ public class InstitutionalCalibrationController {
 
   /** Lista las corridas de calibración institucional (a nivel plataforma).
    * @return página con las corridas institucionales. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibrations.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.calibrations.read",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping("/runs")
   public Page list() {
     authorization.requireInstitutionalReader();
@@ -98,7 +108,7 @@ public class InstitutionalCalibrationController {
    * @return 202 Accepted con la corrida encolada.
    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
    *     si no hay perfil institucional (409) */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibration-admin.write", legacyRoles = {"ADMIN"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibration-admin.write", legacyRoles = {ADMIN_ROLE})
   @PostMapping("/runs")
   public ResponseEntity<CalibrationRunResponse> create(
       @RequestHeader("Idempotency-Key") UUID key) {
@@ -131,7 +141,9 @@ public class InstitutionalCalibrationController {
    * @param runId corrida institucional a consultar.
    * @return la corrida y sus errores por dimensión.
    * @throws ResourceNotFoundException si no existe o no es institucional */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibrations.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.calibrations.read",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping("/runs/{runId}")
   public RunDetail get(@PathVariable UUID runId) {
     authorization.requireInstitutionalReader();
@@ -142,9 +154,12 @@ public class InstitutionalCalibrationController {
     return new RunDetail(toRunResponse(run), runs.dimensionErrors(runId), promotionOf(run));
   }
 
-  // Una corrida PASSED cuyo modelo no se pudo activar o asignar seguía mostrándose
-  // como aprobada sin más: el rastro de auditoría dice qué pasó con el evaluador.
-  // Se busca en toda corrida, porque una aprobada que después venció lo conserva.
+  // Una corrida PASSED cuyo modelo no se pudo activar o asignar seguía
+  // mostrándose
+  // como aprobada sin más: el rastro de auditoría dice qué pasó con el
+  // evaluador.
+  // Se busca en toda corrida, porque una aprobada que después venció lo
+  // conserva.
   private EvaluatorPromotionResponse promotionOf(Run run) {
     return audit.lastEvaluatorPromotion(run.id())
         .map(event -> new EvaluatorPromotionResponse(

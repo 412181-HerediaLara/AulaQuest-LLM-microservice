@@ -1,5 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.GESTOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayUserSupport;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
@@ -47,7 +51,8 @@ public class CourseAgentController {
 
   /** @param courseId curso
    * @return si el agente responde en el curso */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.course-agent.read", legacyRoles = {"GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.course-agent.read", legacyRoles = {GESTOR_ROLE, PROFESSOR_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping
   public Setting get(@PathVariable UUID courseId) {
     GatewayUserSupport.requireHumanAccount();
@@ -58,7 +63,8 @@ public class CourseAgentController {
   /** @param courseId curso
    * @param request el valor nuevo
    * @return la configuración como queda */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.course-agent.write", legacyRoles = {"GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.course-agent.write", legacyRoles = {GESTOR_ROLE, PROFESSOR_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PutMapping
   public Setting put(@PathVariable UUID courseId, @Valid @RequestBody Change request) {
     GatewayUserSupport.requireHumanAccount();

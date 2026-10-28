@@ -33,7 +33,8 @@ public class CourseOrganizationRegistry {
   }
 
   /**
-   * Binds a course to an organization on first sight; a concurrent claim keeps the first owner.
+   * Binds a course to an organization on first sight; a concurrent claim keeps
+   * the first owner.
    *
    * @param courseId course cohort identifier
    * @param organizationId organization claiming the course

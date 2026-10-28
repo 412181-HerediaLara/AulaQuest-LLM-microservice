@@ -29,9 +29,12 @@ public final class GatewayUserSupport {
     return Optional.of(CallerIdentity.ofUser(userId, details.requestId(), details.traceparent()));
   }
 
-  /** The person calling with their own session. The role is not read here: the route declares the
+  /**
+   * The person calling with their own session. The role is not read here: the
+   * route declares the
    * permission that admits the person.
-   * @return the person; 401 when no person calls */
+   * @return the person; 401 when no person calls
+   */
   public static CallerIdentity requireHumanAccount() {
     return gatewayUser().orElseThrow(
         () -> LlmErrorCode.UNAUTHENTICATED.exception("Requiere un usuario"));

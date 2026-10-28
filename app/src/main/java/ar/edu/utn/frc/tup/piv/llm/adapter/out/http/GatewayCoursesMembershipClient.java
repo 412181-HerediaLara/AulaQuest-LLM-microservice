@@ -49,11 +49,14 @@ public class GatewayCoursesMembershipClient implements CourseMembershipPort {
   /** Organization the M2M call states to Courses as {@code organization_id}. */
   private final CourseCallOrganization callOrganization;
 
-  /** @param builder builder de {@link RestClient} usado para construir
+  /**
+   * @param builder builder de {@link RestClient} usado para construir
    * @param gatewayBaseUrl URL base del Gateway para llamadas a Courses.
    * @param serviceTokenParam token de servicio M2M.
    * @param tokenProviderParam emisor de tokens M2M si el estático está vacío.
-   * @param callOrganizationParam organization stated to Courses as {@code organization_id}. */
+   * @param callOrganizationParam organization stated to Courses as {@code
+   *     organization_id}.
+   */
   @Autowired
   public GatewayCoursesMembershipClient(
       RestClient.Builder builder,
@@ -104,7 +107,8 @@ public class GatewayCoursesMembershipClient implements CourseMembershipPort {
     }
     MembershipResponse response;
     try {
-      // A service token carries no organization: Courses needs organization_id or answers 404.
+      // A service token carries no organization: Courses needs organization_id
+      // or answers 404.
       Optional<UUID> organizationId = callOrganization.forCourse(courseCohortId);
       String membershipUri =
           "/api/course/course-cohorts/{courseCohortId}/membership?user_id={userId}";
@@ -139,7 +143,8 @@ public class GatewayCoursesMembershipClient implements CourseMembershipPort {
     if (status == HttpStatus.UNAUTHORIZED.value() || status == HttpStatus.FORBIDDEN.value()) {
       // Courses rechazó al servicio: es de configuración, no del docente.
       LOG.warn("Courses rechazó al servicio en la consulta de membresía: status={}", status);
-      // Se conserva el 503 histórico aunque el código del catálogo sea BAD_GATEWAY.
+      // Se conserva el 503 histórico aunque el código del catálogo sea
+      // BAD_GATEWAY.
       return CatalogCodes.badGateway("Courses no autorizó al servicio", COURSES, exception)
           .withHttpStatus(HttpStatus.SERVICE_UNAVAILABLE.value());
     }

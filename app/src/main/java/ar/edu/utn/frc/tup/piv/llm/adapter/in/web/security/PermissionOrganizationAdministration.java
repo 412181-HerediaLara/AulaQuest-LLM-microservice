@@ -6,7 +6,10 @@ import ar.edu.utn.frc.tup.p4.authz.PermissionDeniedException;
 import ar.edu.utn.frc.tup.p4.authz.PermissionEvaluator;
 import org.springframework.stereotype.Component;
 
-/** Resolves the organization administration from the {@code llm.course-admin.write} permission. */
+/**
+ * Resolves the organization administration from the {@code
+ * llm.course-admin.write} permission.
+ */
 @Component
 public class PermissionOrganizationAdministration implements OrganizationAdministration {
   /** Catalogue code held by the organization administrator. */
@@ -31,8 +34,11 @@ public class PermissionOrganizationAdministration implements OrganizationAdminis
     this.properties = propertiesParam;
   }
 
-  /** Holds only for a person whose permissions include {@link #COURSE_ADMIN_PERMISSION}.
-   * @return true when the person administers the organization */
+  /**
+   * Holds only for a person whose permissions include {@link
+   * #COURSE_ADMIN_PERMISSION}.
+   * @return true when the person administers the organization
+   */
   @Override
   public boolean holds() {
     if (!HumanPrincipalSupport.isHumanCaller()) {

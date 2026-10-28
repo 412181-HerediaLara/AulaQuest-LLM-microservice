@@ -168,7 +168,8 @@ class PermissionCatalogueAlignmentTest {
         .singleElement()
         .satisfies(e -> {
           assertThat(e.code()).isEqualTo("llm.calibrations.read");
-          assertThat(e.legacyRoles()).containsExactlyInAnyOrder("ADMIN", "GESTOR", "PROFESSOR");
+          assertThat(e.legacyRoles()).containsExactlyInAnyOrder(
+              "ADMIN", "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE");
         });
   }
 

@@ -6,7 +6,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.util.UUID;
 
 // Frontera HTTP en snake_case de un caso dentro de GoldenSetDetail (domain).
-// Los campos editables usan los mismos nombres que el cuerpo de entrada del caso
+// Los campos editables usan los mismos nombres que el cuerpo de entrada del
+// caso
 // (GoldenSetCaseInputRequest), para que el detalle vuelva tal cual en un PATCH.
 public record GoldenSetDetailCaseResponse(
     UUID id,

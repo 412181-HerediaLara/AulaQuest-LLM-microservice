@@ -46,9 +46,12 @@ public class TutorGatewayAuthorization {
         trustedService, requiredScope, learnerId);
   }
 
-  /** Human flow: principal {@code user}; the route permission decides which people pass and the course
+  /**
+   * Human flow: principal {@code user}; the route permission decides which
+   * people pass and the course
    * membership is validated by the caller with {@code CourseAuthorization}.
-   * @return actor humano resuelto. */
+   * @return actor humano resuelto.
+   */
   public CallerIdentity requirePermittedUser() {
     return HumanPrincipalSupport.requireUser();
   }

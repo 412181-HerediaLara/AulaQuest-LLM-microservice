@@ -63,7 +63,8 @@ public class ProviderEndpointGuard {
       return;
     }
     if (host == null || !resolves(host)) {
-      // Un host que no resuelve no conecta: falla después como proveedor no disponible.
+      // Un host que no resuelve no conecta: falla después como proveedor no
+      // disponible.
       return;
     }
     try {

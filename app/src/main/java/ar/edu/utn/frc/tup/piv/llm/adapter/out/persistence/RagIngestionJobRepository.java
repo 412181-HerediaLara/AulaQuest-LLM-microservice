@@ -93,10 +93,13 @@ public class RagIngestionJobRepository
   public Optional<RagIngestionJob> enqueue(
       UUID courseCohortId, RagIngestionJob.Source source) {
     UUID id = UUID.randomUUID();
-    // Serializa solo a los encolados del mismo material de esa cohorte, y hace que
+    // Serializa solo a los encolados del mismo material de esa cohorte, y hace
+    // que
     // el NOT EXISTS vea el INSERT de la transacción concurrente; sin esto dos
-    // requests simultáneos pasarían el filtro y duplicaríamos descarga y embeddings.
-    // execute() no acepta varargs y query() no: se ejecuta con un RowCallbackHandler
+    // requests simultáneos pasarían el filtro y duplicaríamos descarga y
+    // embeddings.
+    // execute() no acepta varargs y query() no: se ejecuta con un
+    // RowCallbackHandler
     // porque el resultado se descarta.
     jdbc.query(
         "select pg_advisory_xact_lock(hashtextextended(?, 0))",
@@ -209,9 +212,12 @@ public class RagIngestionJobRepository
       logInterrupted(job, "descartado a DLQ");
       logDeadLetter(job.id(), WORKER_INTERRUPTED);
     }
-    // El retraso importa: con next_attempt_at = now() el tick siguiente reclama el
-    // huérfano en el mismo ciclo y el backoff configurado nunca llega a aplicarse.
-    // Es justo el caso que más lo necesita, porque el trabajo anterior se perdió
+    // El retraso importa: con next_attempt_at = now() el tick siguiente reclama
+    // el
+    // huérfano en el mismo ciclo y el backoff configurado nunca llega a
+    // aplicarse.
+    // Es justo el caso que más lo necesita, porque el trabajo anterior se
+    // perdió
     // por un worker que murió.
     List<RagIngestionJob> requeued =
         jdbc.query(

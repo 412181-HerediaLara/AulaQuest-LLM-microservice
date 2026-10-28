@@ -4,7 +4,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagBenchmarkCase;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.UUID;
 
-// Caso de prueba del benchmark RAG expuesto en snake_case (`//` por el límite de
+// Caso de prueba del benchmark RAG expuesto en snake_case (`//` por el límite
+// de
 // Javadoc de Checkstyle/PMD para records con muchos componentes).
 public record RagBenchmarkCaseResponse(
     @JsonProperty("case_id") UUID caseId,

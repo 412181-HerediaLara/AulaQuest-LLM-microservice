@@ -350,7 +350,8 @@ public class EvaluationOutcomeRecorder {
         screened.reviewSignals());
     screened.reviewSignals().forEach(metrics::recordReviewFlag);
     if (screened.signals().noLearnerTurnRecognized()) {
-      // El rol del alumno pudo haber cambiado en ATTEMPT_CLOSED: sin este aviso la
+      // El rol del alumno pudo haber cambiado en ATTEMPT_CLOSED: sin este aviso
+      // la
       // métrica de señales quedaría en cero sin que nadie lo note.
       LOG.warn(
           "Transcripción de {} con {} turnos y ninguno reconocido como del alumno: no se revisó",
@@ -454,7 +455,8 @@ public class EvaluationOutcomeRecorder {
             incidentId),
         reason,
         retryFrom);
-    // Después del enqueue, para que el alcance informado ya incluya este intento.
+    // Después del enqueue, para que el alcance informado ya incluya este
+    // intento.
     opened.ifPresent(incident -> publishUnavailable(incident, attempt.courseCohortId()));
   }
 

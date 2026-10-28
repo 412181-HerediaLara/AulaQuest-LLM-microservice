@@ -45,8 +45,9 @@ import org.springframework.web.context.request.ServletRequestAttributes;
  */
 class PersonRoutePermissionsTest {
 
-  private static final Set<String> TEACHER = Set.of("ADMIN", "GESTOR", "PROFESSOR");
-  private static final Set<String> TEACHER_ACCOUNT = Set.of("GESTOR", "PROFESSOR");
+  private static final Set<String> TEACHER = Set.of(
+      "ADMIN", "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE");
+  private static final Set<String> TEACHER_ACCOUNT = Set.of("GESTOR", "PROFESSOR", "TEACHER", "DOCENTE");
   private static final Set<String> TEACHER_WITH_LEGACY = Set.of(
       "ADMIN", "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE");
   private static final Set<String> TEACHER_ACCOUNT_WITH_LEGACY = Set.of(

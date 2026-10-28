@@ -500,7 +500,8 @@ public class GatewayExecutor {
       spec.validator().accept(result);
     } catch (RuntimeException invalid) {
       GatewayPhysicalAccounting.finish(session, PhysicalEvidence.Outcome.INVALID);
-      // El proveedor respondió: no es una falla de disponibilidad, no se reintenta.
+      // El proveedor respondió: no es una falla de disponibilidad, no se
+      // reintenta.
       onCallFinished(ctx);
       recordOutcome(ctx, spec.model(), elapsed(ctx.started()), Outcome.INVALID_RESPONSE, in, out, attempt);
       throw invalid;

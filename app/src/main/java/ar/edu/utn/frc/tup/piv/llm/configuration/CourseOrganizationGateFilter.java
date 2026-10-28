@@ -18,10 +18,11 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * Keeps every course-addressed route inside the organization that owns the course. The course in
- * the path (or in a course query parameter) is bound to the first organization that touches it;
- * a later request asserting a different organization answers the uniform 404. A service caller
- * that states no organization inherits the course owner.
+ * Keeps every course-addressed route inside the organization that owns the
+ * course. The course in the path (or in a course query parameter) is bound to
+ * the first organization that touches it; a later request asserting a different
+ * organization answers the uniform 404. A service caller that states no
+ * organization inherits the course owner.
  */
 @Component
 public class CourseOrganizationGateFilter extends OncePerRequestFilter {
@@ -36,7 +37,10 @@ public class CourseOrganizationGateFilter extends OncePerRequestFilter {
   private static final String[] COURSE_PARAMS =
       {"course_cohort_id", "course_id", "courseCohortId", "courseId"};
 
-  /** Organization scope of the request; absent in controller slices, where the gate is inert. */
+  /**
+   * Organization scope of the request; absent in controller slices, where the
+   * gate is inert.
+   */
   private final ObjectProvider<OrganizationScopeContext> organizationScopeProvider;
   /** Course ownership registry; absent in controller slices. */
   private final ObjectProvider<CourseOrganizationRegistry> registryProvider;
@@ -63,12 +67,14 @@ public class CourseOrganizationGateFilter extends OncePerRequestFilter {
     this.objectMapper = objectMapperParam;
   }
 
-  /** Binds the targeted course to its owning organization, or answers the uniform 404.
+  /**
+   * Binds the targeted course to its owning organization, or answers the.
    * @param request current request
    * @param response current response
    * @param chain remaining filters
    * @throws ServletException if a later filter fails
-   * @throws IOException if the 404 body cannot be written */
+   * @throws IOException if the 404 body cannot be written
+   */
   @Override
   protected void doFilterInternal(
       @NonNull HttpServletRequest request,

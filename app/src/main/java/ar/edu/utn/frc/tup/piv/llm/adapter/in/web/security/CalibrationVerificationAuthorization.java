@@ -15,8 +15,11 @@ public final class CalibrationVerificationAuthorization {
     this.courses = coursesParam;
   }
 
-  /** Human flow: the route permission decides which people pass, no role is read here.
-   * @return actor humano resuelto. */
+  /**
+   * Human flow: the route permission decides which people pass, no role is read
+   * here.
+   * @return actor humano resuelto.
+   */
   public CallerIdentity requireHuman() {
     return HumanPrincipalSupport.requireUser();
   }

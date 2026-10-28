@@ -91,8 +91,10 @@ public class PracticeAttemptClosedListener {
   public void onMessage(
       @Payload String rawValue,
       @Header(value = "kafka_receivedMessageKey", required = false) String key,
-      // Map y no dos @Header Object: a un parámetro Object Spring Kafka le inyecta el
-      // ConsumerRecord entero. Los valores llegan como String o byte[] según el mapper.
+      // Map y no dos @Header Object: a un parámetro Object Spring Kafka le
+      // inyecta el
+      // ConsumerRecord entero. Los valores llegan como String o byte[] según el
+      // mapper.
       @Headers Map<String, Object> headers) {
     Correlation correlation =
         new Correlation(
@@ -140,7 +142,8 @@ public class PracticeAttemptClosedListener {
     UUID eventId = eventId(envelope);
     Rejected rejected = rejection(envelope, eventId, correlation);
     if (rejected != null) {
-      // Antes de reservar: si el bus lo reentrega, el rechazo se anuncia de nuevo.
+      // Antes de reservar: si el bus lo reentrega, el rechazo se anuncia de
+      // nuevo.
       rejections.reject(message, rejected.code(), rejected.deadLetterReason());
       return;
     }
@@ -161,13 +164,15 @@ public class PracticeAttemptClosedListener {
     }
     // La compuerta va fuera del guard: si falla, el aviso se reentrega y no se
     // evalúa sin ella. La evaluación mantiene su claim durable (CA3 #367):
-    // conserva lo que quedó pendiente para una recuperación con propietario válido.
+    // conserva lo que quedó pendiente para una recuperación con propietario
+    // válido.
     boolean handled = Boolean.TRUE.equals(transactions.execute(status -> gateHandled(attempt, eventId, message)));
     if (!handled) {
       guard.run(attempt, () -> evaluate(attempt, eventId, eventType));
     }
     // El resultado y su outbox ya son durables. Una caída antes de esta marca
-    // reentrega el evento, pero el claim/resultado existente impide otra inferencia.
+    // reentrega el evento, pero el claim/resultado existente impide otra
+    // inferencia.
     transactions.executeWithoutResult(status ->
         consumedEvents.tryReserve(eventId, KafkaTopics.LLM_EVENTS, eventType, CONSUMER_GROUP));
   }

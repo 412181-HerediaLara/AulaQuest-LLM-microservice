@@ -65,7 +65,8 @@ final class AttemptEvidenceGate {
    * @return los turnos a evaluar, o con qué resultado ya quedó cerrado */
   Admission resolve(ClosedAttempt attempt) {
     var attemptId = attempt.attemptId();
-    // Sin el candado, el listener (cierre reenviado) y el worker (fila diferida)
+    // Sin el candado, el listener (cierre reenviado) y el worker (fila
+    // diferida)
     // podrían resolver el mismo intento a la vez y publicar dos resultados.
     published.lockAttempt(attemptId);
     Admission duplicate = duplicateOf(attemptId);
@@ -82,7 +83,8 @@ final class AttemptEvidenceGate {
   }
 
   // Un intento ya resuelto, con nota o sin ella, no se vuelve a resolver: se
-  // cierra su fila diferida y no cuenta como una pasada nueva. Exige el candado.
+  // cierra su fila diferida y no cuenta como una pasada nueva. Exige el
+  // candado.
   private Admission duplicateOf(UUID attemptId) {
     if (published.alreadyEvaluated(attemptId)) {
       LOG.warn("Intento {} ya está puntuado, suprimiendo evento duplicado", attemptId);

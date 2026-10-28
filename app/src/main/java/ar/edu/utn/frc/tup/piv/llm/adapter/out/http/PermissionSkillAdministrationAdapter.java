@@ -12,7 +12,10 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 
-/** Resolves the skill administration authority from the permission the person holds. */
+/**
+ * Resolves the skill administration authority from the permission the person
+ * holds.
+ */
 @Component
 public class PermissionSkillAdministrationAdapter implements SkillAuthorizationPort {
   /** Permission that grants administering the skill catalogue. */

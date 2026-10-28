@@ -423,8 +423,9 @@ class ShadowPersistenceIT extends AbstractIntegrationIT {
     UUID tooShort = UUID.randomUUID();
     for (var c : List.of(conversation, tooShort)) {
       jdbc.update(
-          "insert into llm.conversations (id, course_cohort_id, learner_id, titulo) values"
-              + " (?,?,?,?)",
+          "insert into llm.conversations"
+              + " (id, course_cohort_id, learner_id, titulo, organization_id) values"
+              + " (?,?,?,?, '00000000-0000-4000-8000-000000000001'::uuid)",
           c,
           course,
           learner,
