@@ -63,6 +63,12 @@ public class CourseOrganizationGateFilter extends OncePerRequestFilter {
     this.objectMapper = objectMapperParam;
   }
 
+  /** Binds the targeted course to its owning organization, or answers the uniform 404.
+   * @param request current request
+   * @param response current response
+   * @param chain remaining filters
+   * @throws ServletException if a later filter fails
+   * @throws IOException if the 404 body cannot be written */
   @Override
   protected void doFilterInternal(
       @NonNull HttpServletRequest request,

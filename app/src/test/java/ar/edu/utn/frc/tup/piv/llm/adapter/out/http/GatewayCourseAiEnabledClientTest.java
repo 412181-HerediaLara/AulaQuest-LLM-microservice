@@ -466,9 +466,7 @@ class GatewayCourseAiEnabledClientTest {
             builder,
             "http://gateway",
             new CourseServiceBearerToken("service-token", null),
-            60,
-            1500,
-            3,
+            new GatewayCourseAiEnabledClient.CacheSettings(60, 1500, 3),
             new MutableClock(),
             CourseCallOrganization.fixed(organization));
 
