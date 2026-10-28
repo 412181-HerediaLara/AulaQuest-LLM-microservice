@@ -44,10 +44,6 @@ class PermissionCatalogueAlignmentTest {
       "llm.rag-admin.read", "llm.rag-admin.write", "llm.rubric-template.read",
       "llm.rubric-template.write", "llm.skill-admin.write");
 
-  /** Evaluator-model reads that the calibration pages call. */
-  private static final List<String> CALIBRATION_READ_PATHS = List.of(
-      "/evaluator-models", "/evaluator-models/active", "/evaluator-models/calibration-target");
-
   private static Map<String, String> catalogueScopes;
   private static final List<Endpoint> ENDPOINTS = new ArrayList<>();
 
@@ -157,12 +153,23 @@ class PermissionCatalogueAlignmentTest {
 
   @Test
   void theEvaluatorModelReadsAreAdminReadsOfTheCatalogue() {
-    for (String suffix : CALIBRATION_READ_PATHS) {
+    for (String suffix : List.of("/evaluator-models", "/evaluator-models/active")) {
       assertThat(ENDPOINTS)
           .filteredOn(e -> e.get() && e.path().endsWith(suffix) && e.path().contains("/admin/evaluator-models"))
           .singleElement()
           .satisfies(e -> assertThat(e.code()).isEqualTo("llm.catalog.read"));
     }
+  }
+
+  @Test
+  void theCalibrationTargetStaysOnTheTeacherCode() {
+    assertThat(ENDPOINTS)
+        .filteredOn(e -> e.get() && e.path().endsWith("/evaluator-models/calibration-target"))
+        .singleElement()
+        .satisfies(e -> {
+          assertThat(e.code()).isEqualTo("llm.calibrations.read");
+          assertThat(e.legacyRoles()).containsExactlyInAnyOrder("ADMIN", "GESTOR", "PROFESSOR");
+        });
   }
 
   @Test

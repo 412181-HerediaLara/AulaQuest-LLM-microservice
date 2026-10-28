@@ -42,7 +42,7 @@ class InstitutionalCalibrationControllerTest {
   private final UUID actor = UUID.randomUUID();
 
   InstitutionalCalibrationControllerTest() {
-    when(auth.requireHumanAdminOrInstitutionalManager())
+    when(auth.requirePermittedUserOrInstitutionalManager())
         .thenReturn(new CallerIdentity("svc", actor, "req", null));
     when(auth.requireInstitutionalReader())
         .thenReturn(new CallerIdentity("svc", actor, "req", null));
@@ -84,7 +84,7 @@ class InstitutionalCalibrationControllerTest {
         new InstitutionalCalibrationController.ProfileRequest(UUID.randomUUID(), UUID.randomUUID()));
 
     verify(auth, times(3)).requireInstitutionalReader();
-    verify(auth, times(1)).requireHumanAdminOrInstitutionalManager();
+    verify(auth, times(1)).requirePermittedUserOrInstitutionalManager();
   }
 
   @Test
