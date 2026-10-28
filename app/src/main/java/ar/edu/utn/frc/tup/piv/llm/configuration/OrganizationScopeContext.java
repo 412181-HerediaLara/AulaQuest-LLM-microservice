@@ -166,6 +166,10 @@ public class OrganizationScopeContext {
     if (organizationId == null) {
       throw new OrganizationScopeUnavailableException();
     }
+    if (!multiOrgEnabled) {
+      // Off: every query already filters by TUP; the Gateway header must not reject the row.
+      return;
+    }
     Optional<UUID> requestOrganization = explicitOrganizationId();
     if (requestOrganization.isPresent() && !requestOrganization.get().equals(organizationId)) {
       throw new OrganizationScopeUnavailableException();

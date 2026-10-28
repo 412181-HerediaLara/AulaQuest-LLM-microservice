@@ -89,6 +89,19 @@ class GatewayIdentityOrganizationContextTest {
   }
 
   @Test
+  void aTupRowIsReadableWhenModeIsOffEvenIfTheGatewaySendsAnotherOrganization() {
+    var organizationScope = new OrganizationScopeContext("off");
+    var request = userRequest("/api/llm/courses");
+    request.addHeader(IdentityHeaders.ORGANIZATION_ID, UUID.randomUUID().toString());
+    RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+
+    organizationScope.bindResourceOrganization(OrganizationScopeContext.TUP_ORGANIZATION_ID);
+
+    assertThat(organizationScope.requireOrganizationId())
+        .isEqualTo(OrganizationScopeContext.TUP_ORGANIZATION_ID);
+  }
+
+  @Test
   void serviceCallerCanDeriveOrganizationFromItsPersistedResource() {
     var organizationScope = new OrganizationScopeContext("on");
     try (var binding = organizationScope.bindRequest("service", null)) {
