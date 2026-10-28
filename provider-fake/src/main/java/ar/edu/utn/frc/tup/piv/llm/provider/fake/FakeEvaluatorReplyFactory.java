@@ -12,6 +12,9 @@ import java.util.regex.Pattern;
 final class FakeEvaluatorReplyFactory {
   /** Línea de dimensión declarada en el prompt del evaluador. */
   private static final Pattern DIMENSION_LINE = Pattern.compile("(?m)^- (\\S+) \\(peso \\S+\\):");
+  /** Línea de dimensión de una rúbrica modular: {@code clave (nombre, peso N): ...}. */
+  private static final Pattern MODULAR_DIMENSION_LINE =
+      Pattern.compile("(?m)^([\\p{Ll}\\p{Nd}_]+) \\([^)\\n]*peso [^)\\n]*\\):");
   /** Hash del perfil que activa el contrato WP10-B. */
   private static final Pattern PROFILE_HASH = Pattern.compile("\\\"profileHash\\\":\\\"([0-9a-f]{64})\\\"");
   /** Campo que señala que se debe incluir justificación y confianza. */
@@ -48,6 +51,12 @@ final class FakeEvaluatorReplyFactory {
     Matcher m = DIMENSION_LINE.matcher(prompt);
     while (m.find()) {
       keys.add(m.group(1));
+    }
+    if (keys.isEmpty()) {
+      Matcher modular = MODULAR_DIMENSION_LINE.matcher(prompt);
+      while (modular.find()) {
+        keys.add(modular.group(1));
+      }
     }
     if (keys.isEmpty()) {
       keys = DIMENSIONS;

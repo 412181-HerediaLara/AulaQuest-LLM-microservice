@@ -17,8 +17,11 @@ Fecha: 2026-10-22. Todo queda detrás de `llm.evaluation.detailed-prompt.enabled
 3. **Golden set asistido.** Con el enunciado y la misma rúbrica, `POST /courses/{courseId}/synthetic-golden-set-cases`
    (con `dimensions`) devuelve `202`, y `GET .../synthetic-golden-set-cases/{id}` devuelve hasta 5
    conversaciones. Las conversaciones rotan las anclas baja, media y alta. Cada una trae `suggestion` con
-   `reference_scores` y `score_justifications` que propone la IA. Sin `dimensions`, la misma ruta sigue
-   devolviendo las plantillas de siempre.
+   `reference_scores` y `score_justifications`. La conversación y la evidencia por dimensión
+   (`score_justifications`) las escribe el generador; las notas (`reference_scores`) las pone el evaluador
+   del curso con el mismo contrato que la calibración (`generator_version` `golden-case-v3`), para que lo
+   sugerido sea lo que el modelo puntuaría. Sin `dimensions`, la misma ruta sigue devolviendo las
+   plantillas de siempre.
 4. **Aprobar o editar.** El docente carga los casos que quiere con el flujo de siempre
    (`POST /courses/{courseId}/golden-sets/{versionId}/cases`), confirmando o corrigiendo las notas. Después
    aprueba el prompt en la versión de rúbrica en borrador con

@@ -30,4 +30,19 @@ public interface CalibrationRunHistoryPort {
    * @param runId run identifier
    * @return summary only when it belongs to the course */
   Optional<CalibrationDraftPort.CalibrationRunSummary> findByCourseAndRun(UUID courseId, UUID runId);
+
+  /** Último resultado terminado de cada modelo que el curso ya calibró.
+   * @param courseId academic course scope
+   * @return un resultado por modelo, vacío si el curso nunca calibró */
+  default List<DeploymentResult> lastResultsByDeployment(UUID courseId) {
+    return List.of();
+  }
+
+  /** @param deploymentId modelo calibrado
+   * @param state estado final de la corrida, p. ej. PASSED o FAILED
+   * @param maeFinal error medio final, o {@code null} si no llegó a medirse
+   * @param maxIndividualError mayor error individual, o {@code null}
+   * @param failureCode causa si falló, o {@code null} */
+  record DeploymentResult(
+      UUID deploymentId, String state, java.math.BigDecimal maeFinal, Integer maxIndividualError, String failureCode) { }
 }

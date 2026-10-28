@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.authoring;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorAuthoringModelPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.ProposedCaseScorer;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.GoldenSetProposalInput;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.GoldenSetProposalResult;
@@ -15,24 +16,30 @@ import java.util.Map;
 import org.springframework.stereotype.Component;
 
 /** Golden set asistido: una llamada por caso, rotando las anclas baja, media
- * y alta, con notas y justificaciones sugeridas por la IA. Solo propone. */
+ * y alta. El generador escribe la conversación y la evidencia por dimensión;
+ * la nota sugerida la pone el evaluador del curso. Solo propone. */
 @Component
 @DetailedPromptEnabled
 public class GoldenSetProposalTask implements AuthoringTask {
   /** Versión de la plantilla; viaja en el resultado. */
-  public static final String GENERATOR_VERSION = "golden-case-v2";
+  public static final String GENERATOR_VERSION = "golden-case-v3";
   /** Plantilla de sistema. */
-  private static final String SYSTEM = AuthoringPrompts.load("golden-case-system-v2.txt");
+  private static final String SYSTEM = AuthoringPrompts.load("golden-case-system-v3.txt");
 
   /** Modelo del asistente por el AI Gateway. */
   private final EvaluatorAuthoringModelPort model;
+  /** Evaluador del curso, que pone la nota sugerida. */
+  private final ProposedCaseScorer scorer;
   /** JSON de entrada, salida y resultado. */
   private final AuthoringJson json;
 
   /** @param modelParam modelo del asistente
+   * @param scorerParam evaluador que puntúa cada caso
    * @param mapperParam serializador JSON */
-  public GoldenSetProposalTask(EvaluatorAuthoringModelPort modelParam, ObjectMapper mapperParam) {
+  public GoldenSetProposalTask(
+      EvaluatorAuthoringModelPort modelParam, ProposedCaseScorer scorerParam, ObjectMapper mapperParam) {
     this.model = modelParam;
+    this.scorer = scorerParam;
     this.json = new AuthoringJson(mapperParam);
   }
 
@@ -55,16 +62,24 @@ public class GoldenSetProposalTask implements AuthoringTask {
     for (int i = 0; i < request.count(); i++) {
       String level = ProposedGoldenCase.LEVELS.get(i % ProposedGoldenCase.LEVELS.size());
       var reply = model.ask(SYSTEM, data + "NIVEL: " + level + "\n");
-      cases.add(parse(level, json.modelObject(reply.text())).requireKeys(request.keys()));
+      cases.add(withEvaluatorScores(parse(level, json.modelObject(reply.text())), request));
       modelId = reply.model();
     }
     return json.write(new GoldenSetProposalResult(request.challengeStatement(), request.externalChallengeId(),
         cases, new GoldenSetProposalResult.Provenance(GENERATOR_VERSION, modelId)));
   }
 
+  // El generador no puntúa: las notas las pone el evaluador del curso.
   private static ProposedGoldenCase parse(String level, JsonNode node) {
-    return new ProposedGoldenCase(level, turns(node.get("transcript")), scores(node.get("reference_scores")),
+    return new ProposedGoldenCase(level, turns(node.get("transcript")), Map.of(),
         justifications(node.get("score_justifications")));
+  }
+
+  private ProposedGoldenCase withEvaluatorScores(ProposedGoldenCase drafted, GoldenSetProposalInput request) {
+    Map<String, Integer> scores =
+        scorer.score(request.dimensions(), request.challengeStatement(), drafted.transcript());
+    return new ProposedGoldenCase(drafted.targetLevel(), drafted.transcript(), scores, drafted.scoreJustifications())
+        .requireKeys(request.keys());
   }
 
   private static List<ProposedGoldenCase.Turn> turns(JsonNode items) {
@@ -79,17 +94,6 @@ public class GoldenSetProposalTask implements AuthoringTask {
       turns.add(new ProposedGoldenCase.Turn(AuthoringJson.text(item, "role"), AuthoringJson.text(item, "content")));
     }
     return turns;
-  }
-
-  private static Map<String, Integer> scores(JsonNode node) {
-    Map<String, Integer> scores = new LinkedHashMap<>();
-    for (var entry : object(node, "reference_scores").properties()) {
-      if (!entry.getValue().isIntegralNumber() || !entry.getValue().canConvertToInt()) {
-        throw new InvalidAuthoringOutputException("reference_scores must be integers between 0 and 100");
-      }
-      scores.put(entry.getKey(), entry.getValue().intValue());
-    }
-    return scores;
   }
 
   private static Map<String, String> justifications(JsonNode node) {
