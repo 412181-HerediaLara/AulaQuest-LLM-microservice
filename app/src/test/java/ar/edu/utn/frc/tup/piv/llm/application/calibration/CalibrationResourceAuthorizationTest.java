@@ -187,27 +187,27 @@ class CalibrationResourceAuthorizationTest {
 
   @Test
   void requireAdmin_whenAdmin_succeeds() {
-    when(admins.isAdmin(ownerId, ownerCaller)).thenReturn(true);
+    when(admins.holdsSkillAdministration(ownerId, ownerCaller)).thenReturn(true);
 
-    authorization.requireAdmin(ownerCaller);
-    verify(admins).isAdmin(ownerId, ownerCaller);
+    authorization.requireSkillAdministration(ownerCaller);
+    verify(admins).holdsSkillAdministration(ownerId, ownerCaller);
   }
 
   @Test
   void requireAdmin_whenNotAdmin_throwsForbidden() {
-    when(admins.isAdmin(strangerId, strangerCaller)).thenReturn(false);
+    when(admins.holdsSkillAdministration(strangerId, strangerCaller)).thenReturn(false);
 
-    assertThatThrownBy(() -> authorization.requireAdmin(strangerCaller))
+    assertThatThrownBy(() -> authorization.requireSkillAdministration(strangerCaller))
         .isInstanceOf(CodedException.class)
         .satisfies(ex -> assertThat(LlmErrorCode.statusOf((CodedException) ex)).isEqualTo(HttpStatus.FORBIDDEN));
   }
 
   @Test
   void requireAdmin_whenAdminsThrows503_propagates503() {
-    when(admins.isAdmin(ownerId, ownerCaller))
+    when(admins.holdsSkillAdministration(ownerId, ownerCaller))
         .thenThrow(LlmErrorCode.SERVICE_UNAVAILABLE.exception("USERS_DOWN"));
 
-    assertThatThrownBy(() -> authorization.requireAdmin(ownerCaller))
+    assertThatThrownBy(() -> authorization.requireSkillAdministration(ownerCaller))
         .isInstanceOf(CodedException.class)
         .satisfies(ex -> assertThat(LlmErrorCode.statusOf((CodedException) ex)).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
   }

@@ -31,7 +31,7 @@ public class CoursePendingEvaluationCountController {
   /** Un curso inexistente responde cero: este servicio no conoce los cursos.
    * @param courseId cohorte del curso a consultar
    * @return cantidad de intentos sin nota y fecha del más antiguo */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.evaluation.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.evaluation.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "STUDENT"})
   @GetMapping("/pending-evaluations/count")
   public PendingEvaluationCountResponse count(@PathVariable UUID courseId) {
     var caller = authorization.require();

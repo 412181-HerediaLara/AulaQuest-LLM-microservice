@@ -43,7 +43,7 @@ class RagBenchmarkControllerTest {
   void setUp() {
     service = mock(RagBenchmarkService.class);
     GoldenSetAuthorization authorization = mock(GoldenSetAuthorization.class);
-    when(authorization.requireAdmin())
+    when(authorization.requirePermittedAdminOrService())
         .thenReturn(new CallerIdentity("admin-service", UUID.randomUUID(), "req-1", null));
     mvc =
         MockMvcBuilders.standaloneSetup(new RagBenchmarkController(service, authorization))

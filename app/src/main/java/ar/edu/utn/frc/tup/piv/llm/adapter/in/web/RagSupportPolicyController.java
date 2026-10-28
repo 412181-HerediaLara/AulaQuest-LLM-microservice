@@ -33,10 +33,10 @@ public class RagSupportPolicyController {
   }
 
   /** @return la política vigente y quién la cambió por última vez */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.rag.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rag-admin.read", legacyRoles = {"ADMIN"})
   @GetMapping
   public RagSupportPolicyResponse get() {
-    authorization.requireAdmin();
+    authorization.requirePermittedAdminOrService();
     return RagSupportPolicyResponse.from(policies.current());
   }
 
@@ -44,10 +44,10 @@ public class RagSupportPolicyController {
    * invariantes son las del constructor de {@code SupportPolicy}).
    * @param body nuevos parámetros
    * @return la política aplicada */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.rag.write")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rag-admin.write", legacyRoles = {"ADMIN"})
   @PutMapping
   public RagSupportPolicyResponse put(@Valid @RequestBody RagSupportPolicyRequest body) {
-    var actor = authorization.requireAdmin();
+    var actor = authorization.requirePermittedAdminOrService();
     return RagSupportPolicyResponse.from(
         policies.replace(body.toPolicy(), body.excludeSuspectChunks(), actor));
   }

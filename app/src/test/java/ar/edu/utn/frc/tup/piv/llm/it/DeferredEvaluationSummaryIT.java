@@ -49,7 +49,7 @@ class DeferredEvaluationSummaryIT extends AbstractIntegrationIT {
       throws Exception {
     UUID courseId = UUID.randomUUID();
     String path = SUMMARY_PATH.formatted(courseId);
-    when(userAdminOverride.isAdmin(eq(TEACHER), any()))
+    when(userAdminOverride.holdsSkillAdministration(eq(TEACHER), any()))
         .thenThrow(new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Users down"));
 
     mvc.perform(asHumanAdmin(get(path)))

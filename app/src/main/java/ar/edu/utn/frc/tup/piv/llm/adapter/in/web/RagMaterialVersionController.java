@@ -43,7 +43,7 @@ public class RagMaterialVersionController {
   /** @param contentId material en Tema 02
    * @param courseCohortId cohorte propietaria
    * @return las versiones del material, de la más nueva a la más vieja */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.rag.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rag.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "STUDENT"})
   @GetMapping("/{content_id}/versions")
   public List<RagMaterialVersionResponse> listVersions(
       @PathVariable("content_id") String contentId,

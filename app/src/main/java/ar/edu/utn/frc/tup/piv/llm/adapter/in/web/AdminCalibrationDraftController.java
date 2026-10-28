@@ -44,7 +44,7 @@ public class AdminCalibrationDraftController {
    * @param requestId request correlation
    * @param traceparent trace context
    * @return minimized draft page */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibrations.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibration-admin.read", legacyRoles = {"ADMIN"})
   @GetMapping("/calibration-drafts")
   public AdminDraftPageResponse listDrafts(
       @RequestParam String reason,
@@ -67,7 +67,7 @@ public class AdminCalibrationDraftController {
    * @param traceparent trace context
    * @return minimized draft metadata
    */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibrations.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibration-admin.read", legacyRoles = {"ADMIN"})
   @GetMapping("/calibration-drafts/{draftId}")
   public AdminDraftResponse getDraft(
       @PathVariable UUID draftId, @RequestParam String reason,
@@ -121,7 +121,7 @@ public class AdminCalibrationDraftController {
     org.springframework.security.core.Authentication authentication =
         org.springframework.security.core.context.SecurityContextHolder.getContext()
             .getAuthentication();
-    HumanPrincipalSupport.requireUserWithRole("ADMIN");
+    HumanPrincipalSupport.requireUser();
     var details = GatewayIdentitySupport.detailsOf(authentication);
     String authenticatedUser = details.authenticatedUser();
     UUID userId;

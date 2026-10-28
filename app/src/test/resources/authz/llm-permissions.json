@@ -1,12 +1,24 @@
 {
-  "source": "registry/generated/permissions.json (llm-service block)",
+  "source": "registry/generated/permissions.json (llm-service block) plus the PERM17-M3 requests in reports10/CAT17-requests/llm.yml",
   "permissions": [
+    {
+      "code": "llm.budget-admin.write",
+      "scope": "organization"
+    },
     {
       "code": "llm.budget.read",
       "scope": "organization"
     },
     {
       "code": "llm.budget.write",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.calibration-admin.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.calibration-admin.write",
       "scope": "organization"
     },
     {
@@ -23,7 +35,7 @@
     },
     {
       "code": "llm.catalog.write",
-      "scope": "platform"
+      "scope": "organization"
     },
     {
       "code": "llm.consumption.read",
@@ -31,7 +43,7 @@
     },
     {
       "code": "llm.consumption.write",
-      "scope": "platform"
+      "scope": "organization"
     },
     {
       "code": "llm.conversation.read",
@@ -39,6 +51,14 @@
     },
     {
       "code": "llm.conversation.write",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.course-ai.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.course-ai.write",
       "scope": "organization"
     },
     {
@@ -83,7 +103,7 @@
     },
     {
       "code": "llm.policy.write",
-      "scope": "platform"
+      "scope": "organization"
     },
     {
       "code": "llm.provider-credential.read",
@@ -99,7 +119,15 @@
     },
     {
       "code": "llm.provider.write",
-      "scope": "platform"
+      "scope": "organization"
+    },
+    {
+      "code": "llm.rag-admin.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.rag-admin.write",
+      "scope": "organization"
     },
     {
       "code": "llm.rag.read",
@@ -110,11 +138,23 @@
       "scope": "organization"
     },
     {
+      "code": "llm.rubric-template.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.rubric-template.write",
+      "scope": "organization"
+    },
+    {
       "code": "llm.rubric.read",
       "scope": "organization"
     },
     {
       "code": "llm.rubric.write",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.skill-admin.write",
       "scope": "organization"
     },
     {

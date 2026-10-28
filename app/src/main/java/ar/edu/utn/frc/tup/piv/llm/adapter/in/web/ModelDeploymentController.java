@@ -1,7 +1,5 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.AdminGroup;
-import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.RequireReadOrWrite;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRegistry;
@@ -49,7 +47,7 @@ public class ModelDeploymentController {
   /** Lista los modelos habilitados disponibles para el curso.
    * @param courseId curso a consultar.
    * @return página con los modelos habilitados. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.provider-credential.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.provider-credential.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping("${app.api.private-path}/courses/{courseId}/model-deployments")
   public CourseModelDeploymentPage listForCourse(
       @PathVariable UUID courseId) {
@@ -61,7 +59,7 @@ public class ModelDeploymentController {
   /** Lista los adaptadores de proveedor instalados, con los modelos habilitados
    * de cada uno.
    * @return página con los adaptadores y sus modelos. */
-  @RequireReadOrWrite(AdminGroup.PROVIDER)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.provider.read", legacyRoles = {"ADMIN"})
   @GetMapping("${app.api.private-path}/admin/model-adapters")
   public ModelAdapterPage listAdapters() {
     if (authorization.isHumanCaller()) {

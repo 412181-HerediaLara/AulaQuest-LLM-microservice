@@ -1,7 +1,5 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.AdminGroup;
-import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.RequireReadOrWrite;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.DomainDetailResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.DomainsResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.ProviderFundsRequest;
@@ -84,7 +82,7 @@ public class AiConsumptionController {
    * @param to ultimo dia, ISO-8601; por defecto hoy
    * @param includeNonAi si incluye cursos sin IA; por defecto false
    * @return el consumo del mes en curso frente al techo mensual */
-  @RequireReadOrWrite(AdminGroup.CONSUMPTION)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.consumption.read", legacyRoles = {"ADMIN"})
   @GetMapping("/summary")
   public SummaryResponse summary(
       @RequestParam(name = PARAM_FROM, required = false) String from,
@@ -103,7 +101,7 @@ public class AiConsumptionController {
    * @param page numero de pagina, desde cero
    * @param size filas por pagina, hasta 100
    * @return asignado, consumido y restante de cada usuario, solo UUID */
-  @RequireReadOrWrite(AdminGroup.CONSUMPTION)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.consumption.read", legacyRoles = {"ADMIN"})
   @GetMapping("/users")
   public UsersResponse users(
       @RequestParam(name = "role", required = false) String role,
@@ -121,7 +119,7 @@ public class AiConsumptionController {
    * @param includeNonAi si cuenta el consumo de cursos sin IA; por defecto false
    * @return el saldo de cada proveedor con uso y el gasto de sus keys en el
    *     periodo; el saldo no depende del periodo */
-  @RequireReadOrWrite(AdminGroup.CONSUMPTION)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.consumption.read", legacyRoles = {"ADMIN"})
   @GetMapping("/providers")
   public ProvidersResponse providers(
       @RequestParam(name = PARAM_FROM, required = false) String from,
@@ -138,7 +136,7 @@ public class AiConsumptionController {
    * @param idempotencyKey UUID que identifica el pedido; obligatorio
    * @param body monto vigente y motivo
    * @return el saldo del proveedor tras la carga */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.consumption.write")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.consumption.write", legacyRoles = {"ADMIN"})
   @PutMapping("/providers/{provider_key}/funds")
   public ProviderItemResponse declareFunds(
       @PathVariable("provider_key") String providerKey,
@@ -163,7 +161,7 @@ public class AiConsumptionController {
    * @param to ultimo dia, ISO-8601; por defecto hoy
    * @param includeNonAi si incluye cursos sin IA; por defecto false
    * @return el consumo por dominio, del que mas cuesta al que menos */
-  @RequireReadOrWrite(AdminGroup.CONSUMPTION)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.consumption.read", legacyRoles = {"ADMIN"})
   @GetMapping("/domains")
   public DomainsResponse domains(
       @RequestParam(name = PARAM_FROM, required = false) String from,
@@ -180,7 +178,7 @@ public class AiConsumptionController {
    * @param to ultimo dia, ISO-8601; por defecto hoy
    * @param includeNonAi si incluye cursos sin IA; por defecto false
    * @return la evolucion del consumo, con todos los periodos del rango */
-  @RequireReadOrWrite(AdminGroup.CONSUMPTION)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.consumption.read", legacyRoles = {"ADMIN"})
   @GetMapping("/timeseries")
   public TimeseriesResponse timeseries(
       @RequestParam(name = "granularity", required = false) String granularity,
@@ -201,7 +199,7 @@ public class AiConsumptionController {
    * @param to ultimo dia, ISO-8601; por defecto hoy
    * @param includeNonAi si incluye cursos sin IA; por defecto false
    * @return el detalle del dominio, con su latencia y sus modelos */
-  @RequireReadOrWrite(AdminGroup.CONSUMPTION)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.consumption.read", legacyRoles = {"ADMIN"})
   @GetMapping("/domains/{domain}")
   public DomainDetailResponse domain(
       @PathVariable("domain") String domain,

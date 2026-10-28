@@ -51,7 +51,7 @@ public class TutorInteractionController {
    * @param acceptLanguage cabecera HTTP estándar de idioma del alumno/plataforma.
    * @return la respuesta del tutor; si faltan campos o {@code riskLevel} es
    *     inválido responde 422 con una falla codificada */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.conversation.write")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.conversation.write", legacyRoles = {"ADMIN", "PROFESSOR", "STUDENT"})
   @PostMapping("/interactions")
   public TutorInteractionResponse create(
       @RequestBody Request body,

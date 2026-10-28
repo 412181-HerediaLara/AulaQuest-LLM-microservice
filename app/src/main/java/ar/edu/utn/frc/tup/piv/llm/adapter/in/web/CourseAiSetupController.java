@@ -34,7 +34,7 @@ public class CourseAiSetupController {
   /** @param courseId curso
    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
    *     siempre (422), despuÃ©s de autorizar */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.provider-credential.write")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.provider-credential.write", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @Deprecated(since = "4.7.0")
   @PostMapping("${app.api.private-path}/courses/{courseId}/ai-setup")
   public void apply(@PathVariable UUID courseId) {

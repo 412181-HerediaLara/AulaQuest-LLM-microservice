@@ -60,7 +60,7 @@ public class ChallengeRubricOverlayController {
    * @param courseId curso propietario del desafío.
    * @param challengeId desafío a consultar.
    * @return página con las versiones del overlay. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.rubric.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping
   public ChallengeOverlayPage list(
       @PathVariable UUID courseId,
@@ -77,7 +77,7 @@ public class ChallengeRubricOverlayController {
    * @param challengeId desafío al que pertenece el overlay.
    * @param versionId versión del overlay a consultar.
    * @return la versión solicitada. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.rubric.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping("/{versionId}")
   public ChallengeOverlayVersionResponse get(
       @PathVariable UUID courseId,
@@ -93,7 +93,7 @@ public class ChallengeRubricOverlayController {
    * @param challengeId desafío al que se asocia el overlay.
    * @param input nombre y versión base del overlay.
    * @return 201 Created con la versión de overlay creada. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_RUBRIC_WRITE)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_RUBRIC_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping
   public ResponseEntity<ChallengeOverlayVersionResponse> create(
       @PathVariable UUID courseId,
@@ -121,7 +121,7 @@ public class ChallengeRubricOverlayController {
       @NotBlank @Size(max = MAX_NAME_LENGTH) String name,
       @NotNull @JsonProperty("baseline_version_id") UUID baselineVersionId) { }
 
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_RUBRIC_WRITE)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_RUBRIC_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PatchMapping("/{versionId}")
   final ChallengeOverlayVersionResponse autosave(
       @PathVariable UUID courseId,
@@ -141,7 +141,7 @@ public class ChallengeRubricOverlayController {
    * @param challengeId desafío al que pertenece el overlay.
    * @param versionId versión del overlay a publicar.
    * @return 204 No Content. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_RUBRIC_WRITE)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_RUBRIC_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping("/{versionId}/publish")
   public ResponseEntity<Void> publish(
       @PathVariable UUID courseId,
@@ -157,7 +157,7 @@ public class ChallengeRubricOverlayController {
    * @param challengeId desafío al que pertenece el overlay.
    * @param versionId versión publicada de la que se parte.
    * @return 201 Created con el nuevo borrador. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_RUBRIC_WRITE)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_RUBRIC_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping("/{versionId}/next-version")
   public ResponseEntity<ChallengeOverlayVersionResponse> createNextVersion(
       @PathVariable UUID courseId,
@@ -181,7 +181,7 @@ public class ChallengeRubricOverlayController {
    * @param challengeId desafío al que pertenece el overlay.
    * @param versionId versión del overlay a resolver.
    * @return las dimensiones efectivas resultantes. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.rubric.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping("/{versionId}/effective")
   public EffectiveProfileResponse effective(
       @PathVariable UUID courseId,

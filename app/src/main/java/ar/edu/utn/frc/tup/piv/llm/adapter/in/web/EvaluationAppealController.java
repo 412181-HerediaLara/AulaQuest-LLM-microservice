@@ -36,7 +36,7 @@ public class EvaluationAppealController {
    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
    *     401 sin alumno, 404 si no existe o es ajeno, 409 si ya fue apelada,
    *     422 si venció el plazo */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.evaluation.appeal")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.evaluation.appeal", legacyRoles = {"STUDENT"})
   @PostMapping("/{attemptId}/appeal")
   @ResponseStatus(HttpStatus.CREATED)
   public AppealResponse appeal(

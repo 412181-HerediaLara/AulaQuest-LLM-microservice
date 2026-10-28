@@ -87,7 +87,7 @@ public class SyntheticGoldenSetController {
    * @param idempotencyKey clave del pedido asistido, opcional
    * @param request cantidad y, para el asistido, enunciado y rúbrica
    * @return 202 Accepted con el resultado de la propuesta. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.golden-set.write")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.golden-set.write", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping
   public ResponseEntity<SyntheticProposalResponse> propose(
       @PathVariable UUID courseId,

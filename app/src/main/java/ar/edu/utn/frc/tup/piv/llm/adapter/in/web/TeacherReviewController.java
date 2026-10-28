@@ -56,7 +56,7 @@ public class TeacherReviewController {
    * @param page página, desde 0
    * @param size tamaño de página, de 1 a 100
    * @return la página de apelaciones */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.evaluation.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.evaluation.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "STUDENT"})
   @GetMapping("/appeals")
   public AppealPageResponse list(
       @PathVariable UUID courseId,
@@ -72,7 +72,7 @@ public class TeacherReviewController {
    * @param attemptId intento a revisar
    * @param request origen, resultado, nota y dimensiones nuevas y motivo
    * @return la corrección registrada */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.evaluation.write")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.evaluation.write", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping("/attempts/{attemptId}/evaluation/corrections")
   @ResponseStatus(HttpStatus.CREATED)
   public CorrectionResponse correct(

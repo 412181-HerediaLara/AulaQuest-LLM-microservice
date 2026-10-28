@@ -112,7 +112,7 @@ public class GenerationDraftController {
    * @param generationRequestId pedido de generación
    * @param version versión pedida, opcional
    * @return el borrador con sus preguntas */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.generation.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.generation.read", legacyRoles = {"ADMIN", "PROFESSOR"})
   @GetMapping
   public DraftResponse get(
       @PathVariable UUID courseCohortId,
@@ -127,7 +127,7 @@ public class GenerationDraftController {
    * @param questionId pregunta a editar
    * @param body nuevo contenido
    * @return la pregunta editada */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_GENERATION_WRITE)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_GENERATION_WRITE, legacyRoles = {"ADMIN", "PROFESSOR"})
   @PatchMapping("/questions/{questionId}")
   public QuestionResponse edit(
       @PathVariable UUID courseCohortId,
@@ -145,7 +145,7 @@ public class GenerationDraftController {
    * @param questionId pregunta a marcar
    * @param body nuevo estado de revisión
    * @return la pregunta actualizada */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_GENERATION_WRITE)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_GENERATION_WRITE, legacyRoles = {"ADMIN", "PROFESSOR"})
   @PutMapping("/questions/{questionId}/review")
   public QuestionResponse review(
       @PathVariable UUID courseCohortId,
@@ -162,7 +162,7 @@ public class GenerationDraftController {
    * @param generationRequestId pedido de generación
    * @param questionId pregunta a regenerar
    * @return la pregunta regenerada */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_GENERATION_WRITE)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_GENERATION_WRITE, legacyRoles = {"ADMIN", "PROFESSOR"})
   @PostMapping("/questions/{questionId}/regeneration")
   public QuestionResponse regenerate(
       @PathVariable UUID courseCohortId,
@@ -178,7 +178,7 @@ public class GenerationDraftController {
    * @param generationRequestId pedido de generación
    * @param body opciones de aprobación, opcional
    * @return el borrador aprobado */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_GENERATION_WRITE)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_GENERATION_WRITE, legacyRoles = {"ADMIN", "PROFESSOR"})
   @PostMapping("/approval")
   public DraftResponse approve(
       @PathVariable UUID courseCohortId,
@@ -193,7 +193,7 @@ public class GenerationDraftController {
   /** @param courseCohortId curso-cohorte
    * @param generationRequestId pedido de generación
    * @return 201 con la versión nueva y su {@code Location} */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_GENERATION_WRITE)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_GENERATION_WRITE, legacyRoles = {"ADMIN", "PROFESSOR"})
   @PostMapping("/versions")
   public ResponseEntity<DraftResponse> createVersion(
       @PathVariable UUID courseCohortId, @PathVariable UUID generationRequestId) {

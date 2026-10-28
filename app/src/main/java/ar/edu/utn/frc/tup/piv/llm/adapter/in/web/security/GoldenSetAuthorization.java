@@ -235,6 +235,30 @@ public class GoldenSetAuthorization {
     return GatewayIdentitySupport.requireAdminAndScope(trustedService, requiredScope);
   }
 
+  /** Administrative routes decided by an ADMIN-only permission code: a person is authorized by
+   * the code alone, services keep the ADMIN and standard scope rule.
+   * @return the human actor or the delegated service identity.
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403 */
+  public CallerIdentity requirePermittedAdminOrService() {
+    return isHumanCaller() ? HumanPrincipalSupport.requireUser() : requireAdmin();
+  }
+
+  /** Global model administration decided by its permission code: a person passes on the code
+   * alone, services keep the standard scope rule.
+   * @return the human actor or the delegated service identity.
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403 */
+  public CallerIdentity requirePermittedModelAdmin() {
+    return isHumanCaller() ? HumanPrincipalSupport.requireUser() : require();
+  }
+
+  /** Institutional calibration writes decided by the permission code: a person passes on the
+   * code alone, services keep the institutional scope rule.
+   * @return the human actor or the delegated service identity.
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403 */
+  public CallerIdentity requirePermittedUserOrInstitutionalManager() {
+    return isHumanCaller() ? HumanPrincipalSupport.requireUser() : requireInstitutionalManager();
+  }
+
   /** Flujo humano admin: usuario con rol ADMIN.
    * @return actor humano resuelto. */
   public CallerIdentity requireHumanAdmin() {

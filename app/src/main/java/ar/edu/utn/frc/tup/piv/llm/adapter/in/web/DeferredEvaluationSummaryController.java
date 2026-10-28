@@ -37,7 +37,7 @@ public class DeferredEvaluationSummaryController {
 
   /** @param courseId course-cohort to summarize
    * @return aggregate state of the deferred queue */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.evaluation.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.evaluation.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "STUDENT"})
   @GetMapping("/deferred-evaluation-summary")
   public DeferredEvaluationSummaryResponse summarize(@PathVariable UUID courseId) {
     Authentication authentication = SecurityContextHolder.getContext().getAuthentication();

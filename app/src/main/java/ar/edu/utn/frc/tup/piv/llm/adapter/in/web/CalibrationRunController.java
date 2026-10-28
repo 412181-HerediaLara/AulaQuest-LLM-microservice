@@ -127,7 +127,7 @@ public class CalibrationRunController {
   /** Lista las corridas de calibración del curso.
    * @param courseId curso a consultar.
    * @return página con las corridas del curso. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibrations.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibrations.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping
   public CalibrationPage list(@PathVariable UUID courseId) {
     authorize(courseId);
@@ -137,7 +137,7 @@ public class CalibrationRunController {
   /** Lista los grupos de estabilidad de las corridas del curso.
    * @param courseId curso a consultar.
    * @return página con los grupos de estabilidad. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibrations.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibrations.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping("/stability-groups")
   public StabilityPage groups(@PathVariable UUID courseId) {
     authorize(courseId);
@@ -149,7 +149,7 @@ public class CalibrationRunController {
    * @param idempotencyKey clave de idempotencia para evitar corridas
    * @return 202 Accepted con la corrida encolada.
    * @throws IllegalStateException si el curso no tiene modelo candidato */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.write")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibration.write", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping
   public ResponseEntity<CalibrationRunResponse> create(
       @PathVariable UUID courseId,
@@ -186,7 +186,7 @@ public class CalibrationRunController {
    * @param traceparent distributed trace correlation
    * @return RFC 7807 conflict response
    */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.write")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibration.write", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping("/{runId}/cancellation")
   public ResponseEntity<Void> cancel(
       @PathVariable UUID courseId,
@@ -204,7 +204,7 @@ public class CalibrationRunController {
    * @param courseId curso propietario de la corrida.
    * @param runId corrida a consultar.
    * @return la corrida solicitada. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibrations.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibrations.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping("/{runId}")
   public CalibrationRunResponse get(
       @PathVariable UUID courseId, @PathVariable UUID runId) {

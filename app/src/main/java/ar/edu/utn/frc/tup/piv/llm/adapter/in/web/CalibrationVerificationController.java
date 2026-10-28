@@ -94,7 +94,7 @@ public class CalibrationVerificationController {
    * @param traceparent W3C trace context
    * @return accepted verification window
    */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.write")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibration.write", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping("/courses/{courseId}/calibration-verifications")
   public ResponseEntity<CalibrationVerificationDtos.VerificationSummaryResponse>
       triggerManualVerification(@PathVariable UUID courseId,
@@ -130,7 +130,7 @@ public class CalibrationVerificationController {
    * @param courseId course cohort identifier
    * @param verificationId verification identifier
    * @return verification state and result */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibrations.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibrations.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping("/courses/{courseId}/calibration-verifications/{verificationId}")
   public CalibrationVerificationDtos.VerificationDetailResponse getVerification(
       @PathVariable UUID courseId, @PathVariable UUID verificationId) {
@@ -163,7 +163,7 @@ public class CalibrationVerificationController {
    * @param idempotencyKey request idempotency key
    * @param request optional correlation and trace headers
    * @return activated calibration */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.write")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibration.write", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping("/courses/{courseId}/calibrations/{runId}/reactivate")
   @Transactional
   public ActiveCalibrationResponse reactivateHistoricalCalibration(@PathVariable UUID courseId,

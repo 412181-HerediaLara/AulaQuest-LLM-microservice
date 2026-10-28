@@ -95,7 +95,7 @@ public class CalibrationProfileContractController {
    * @param runId calibration run to preview
    * @param request HTTP request headers
    * @return created preview receipt */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.write")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibration.write", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping("/calibration-runs/{runId}/activation-previews")
   public ResponseEntity<CalibrationActivationPreviewResponse> activationPreview(
       @PathVariable UUID courseId, @PathVariable UUID runId,
@@ -126,7 +126,7 @@ public class CalibrationProfileContractController {
    * @param input activation command
    * @param request HTTP request headers
    * @return created activation receipt */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.write")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibration.write", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping("/calibration-activations")
   public ResponseEntity<OperationResponse> activate(
       @PathVariable UUID courseId, @Valid @RequestBody ActivationInput input,

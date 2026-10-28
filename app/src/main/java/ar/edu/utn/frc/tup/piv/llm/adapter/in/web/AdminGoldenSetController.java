@@ -42,7 +42,7 @@ public class AdminGoldenSetController {
   }
 
   /** @return las versiones institucionales con sus casos */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.golden-set.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.golden-set.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping
   public Page list() {
     authorization.requireInstitutionalReader();
@@ -51,7 +51,7 @@ public class AdminGoldenSetController {
 
   /** @param request nombre del golden set
    * @return 201 con el borrador nuevo */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.golden-set.write")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.golden-set.write", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping
   public ResponseEntity<CourseGoldenSetVersionResponse> create(@RequestBody CreateDraft request) {
     var actor = authorization.requireInstitutionalWriter();
@@ -62,7 +62,7 @@ public class AdminGoldenSetController {
 
   /** @param versionId versión institucional
    * @return la versión con el detalle de sus casos */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.golden-set.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.golden-set.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping("/{versionId}")
   public GoldenSetDetailResponse get(@PathVariable UUID versionId) {
     authorization.requireInstitutionalReader();
@@ -71,7 +71,7 @@ public class AdminGoldenSetController {
 
   /** @param versionId borrador institucional
    * @return 204 si se borró el borrador que ninguna corrida usó */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.golden-set.write")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.golden-set.write", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @DeleteMapping("/{versionId}")
   public ResponseEntity<Void> deleteDraft(@PathVariable UUID versionId) {
     var actor = authorization.requireInstitutionalWriter();
@@ -82,7 +82,7 @@ public class AdminGoldenSetController {
   /** @param versionId borrador institucional
    * @param input caso a agregar
    * @return 201 con el caso agregado */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.golden-set.write")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.golden-set.write", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping("/{versionId}/cases")
   public ResponseEntity<GoldenSetCaseSummaryResponse> addCase(
       @PathVariable UUID versionId, @RequestBody GoldenSetCaseInputRequest input) {
@@ -96,7 +96,7 @@ public class AdminGoldenSetController {
    * @param caseId caso a actualizar
    * @param input contenido nuevo
    * @return el caso actualizado */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.golden-set.write")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.golden-set.write", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PatchMapping("/{versionId}/cases/{caseId}")
   public GoldenSetCaseSummaryResponse updateCase(@PathVariable UUID versionId,
       @PathVariable UUID caseId, @RequestBody GoldenSetCaseInputRequest input) {
@@ -108,7 +108,7 @@ public class AdminGoldenSetController {
   /** @param versionId borrador institucional
    * @param caseId caso a quitar
    * @return 204 */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.golden-set.write")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.golden-set.write", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @DeleteMapping("/{versionId}/cases/{caseId}")
   public ResponseEntity<Void> deleteCase(@PathVariable UUID versionId, @PathVariable UUID caseId) {
     var actor = authorization.requireInstitutionalWriter();
@@ -118,7 +118,7 @@ public class AdminGoldenSetController {
 
   /** @param versionId borrador institucional
    * @return 200 cuando quedó publicado */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.golden-set.write")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.golden-set.write", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping("/{versionId}/publish")
   public ResponseEntity<Void> publish(@PathVariable UUID versionId) {
     var actor = authorization.requireInstitutionalWriter();
@@ -128,7 +128,7 @@ public class AdminGoldenSetController {
 
   /** @param versionId versión institucional publicada
    * @return 201 con el borrador siguiente, con los casos copiados */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.golden-set.write")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.golden-set.write", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping("/{versionId}/next-version")
   public ResponseEntity<CourseGoldenSetVersionResponse> createNextVersion(@PathVariable UUID versionId) {
     var actor = authorization.requireInstitutionalWriter();

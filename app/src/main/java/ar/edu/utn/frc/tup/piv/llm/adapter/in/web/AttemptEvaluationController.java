@@ -37,7 +37,7 @@ public class AttemptEvaluationController {
    * @return la nota del intento del alumno que consulta
    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
    *     401 sin alumno, 404 si no existe o es ajeno */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.evaluation.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.evaluation.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "STUDENT"})
   @GetMapping("/{attemptId}/evaluation")
   public AttemptEvaluationResponse evaluation(@PathVariable UUID attemptId) {
     UUID learnerId = authorization.require().delegatedUserId();

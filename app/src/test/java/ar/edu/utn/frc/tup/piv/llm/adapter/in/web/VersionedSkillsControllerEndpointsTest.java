@@ -183,11 +183,11 @@ class VersionedSkillsControllerEndpointsTest {
   }
 
   @Test
-  void listsTagsAndPromotesThemOnlyForAdmins() throws Exception {
+  void listsTagsAndPromotesThem() throws Exception {
     SkillCatalogTag tag = new SkillCatalogTag(UUID.randomUUID(), "java", "Java",
         SkillCatalogTag.TagType.CENTRAL);
     when(tags.list("GLOBAL_PUBLIC", null)).thenReturn(List.of(tag));
-    when(tags.promote("java", "Java", actor.delegatedUserId(), actor)).thenReturn(tag);
+    when(tags.promote("java", "Java", actor.delegatedUserId())).thenReturn(tag);
 
     mvc.perform(get("/api/llm/evaluator-skill-tags"))
         .andExpect(status().isOk())
@@ -196,14 +196,7 @@ class VersionedSkillsControllerEndpointsTest {
             .contentType(MediaType.APPLICATION_JSON)
             .content("{\"name\":\"java\",\"display_name\":\"Java\"}"))
         .andExpect(status().isOk());
-    verify(resourceAuthorization).requireAdmin(actor);
-
-    doThrow(LlmErrorCode.FORBIDDEN.exception("forbidden"))
-        .when(resourceAuthorization).requireAdmin(actor);
-    mvc.perform(post("/api/llm/evaluator-skill-tags/promote")
-            .contentType(MediaType.APPLICATION_JSON)
-            .content("{\"name\":\"java\",\"display_name\":\"Java\"}"))
-        .andExpect(status().isForbidden());
+    verify(tags).promote("java", "Java", actor.delegatedUserId());
   }
 
   @Test
@@ -254,7 +247,7 @@ class VersionedSkillsControllerEndpointsTest {
             .file(markdown(KEY)))
         .andExpect(status().isCreated());
 
-    verify(resourceAuthorization, times(4)).requireAdmin(actor);
+    verify(resourceAuthorization, times(4)).requireSkillAdministration(actor);
   }
 
   @Test
@@ -288,7 +281,7 @@ class VersionedSkillsControllerEndpointsTest {
     when(visibility.latest(KEY)).thenReturn(Optional.of(metadata(
         version(UUID.randomUUID(), SkillState.SUSPENDED, actor.delegatedUserId()), "PRIVATE")));
     doThrow(LlmErrorCode.FORBIDDEN.exception("forbidden"))
-        .when(resourceAuthorization).requireAdmin(actor);
+        .when(resourceAuthorization).requireSkillAdministration(actor);
 
     mvc.perform(patch("/api/llm/evaluator-skills/{key}", KEY)
             .contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"Nuevo\"}"))
@@ -380,7 +373,7 @@ class VersionedSkillsControllerEndpointsTest {
             .contentType(MediaType.APPLICATION_JSON)
             .content("{\"target\":\" available \",\"reason\":\"REVIEWED\"}"))
         .andExpect(status().isOk());
-    verify(resourceAuthorization).requireAdmin(actor);
+    verify(resourceAuthorization).requireSkillAdministration(actor);
   }
 
   @Test

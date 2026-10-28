@@ -63,7 +63,7 @@ public class ChallengeSubcalibrationController {
    * @param challengeId desafío
    * @param idempotencyKey clave del pedido
    * @return la corrida encolada, con el mismo evaluador que calibra el curso */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.write")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibration.write", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping("/runs")
   public ResponseEntity<CalibrationRunResponse> run(@PathVariable UUID courseCohorteId,
       @PathVariable UUID challengeId, @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
@@ -80,7 +80,7 @@ public class ChallengeSubcalibrationController {
    * @param challengeId desafío
    * @param request corrida propia aprobada que pasa a regir
    * @return qué calibración rige ahora */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.write")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibration.write", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping("/activation")
   public GoverningResponse activate(@PathVariable UUID courseCohorteId, @PathVariable UUID challengeId,
       @Valid @RequestBody ActivationRequest request) {
@@ -91,7 +91,7 @@ public class ChallengeSubcalibrationController {
   /** @param courseCohorteId curso
    * @param challengeId desafío
    * @return qué calibración rige ahora: la del curso */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.write")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibration.write", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @DeleteMapping("/activation")
   public GoverningResponse inherit(@PathVariable UUID courseCohorteId, @PathVariable UUID challengeId) {
     subcalibrations.inherit(courseCohorteId, challengeId, mutation(courseCohorteId));
@@ -101,7 +101,7 @@ public class ChallengeSubcalibrationController {
   /** @param courseCohorteId curso
    * @param challengeId desafío
    * @return qué calibración rige al desafío y si es propia o heredada */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibrations.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibrations.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping("/governing")
   public GoverningResponse governing(@PathVariable UUID courseCohorteId, @PathVariable UUID challengeId) {
     CallerIdentity actor = identity.requirePermittedUser();

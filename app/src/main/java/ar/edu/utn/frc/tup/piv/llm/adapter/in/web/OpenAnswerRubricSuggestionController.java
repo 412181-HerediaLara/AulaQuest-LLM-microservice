@@ -40,7 +40,7 @@ public class OpenAnswerRubricSuggestionController {
    * @param courseCohortId curso de la pregunta
    * @param body textos del docente
    * @return la rúbrica sugerida, solo para el docente */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.rubric.write")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric.write", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping
   public RubricSuggestionResponse suggest(@PathVariable UUID courseCohortId,
       @RequestBody RubricSuggestionRequest body) {

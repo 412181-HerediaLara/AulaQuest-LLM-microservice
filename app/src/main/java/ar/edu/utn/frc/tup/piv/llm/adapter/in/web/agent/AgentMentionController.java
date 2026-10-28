@@ -153,7 +153,7 @@ public class AgentMentionController {
    * @param request datos de la mención (hilo, remitente, texto, cohorte).
    * @param headers cabeceras HTTP de las que se extrae la identidad
    * @return 200 con la respuesta si se procesó, 204 si el remitente no está */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.conversation.write")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.conversation.write", legacyRoles = {"ADMIN", "PROFESSOR", "STUDENT"})
   @PostMapping({"/api/llm/v1/agent/mentions", "${app.api.private-path:/api/llm}/v1/agent/mentions"})
   public ResponseEntity<?> handleMention(
       @Valid @RequestBody AgentMentionRequest request,

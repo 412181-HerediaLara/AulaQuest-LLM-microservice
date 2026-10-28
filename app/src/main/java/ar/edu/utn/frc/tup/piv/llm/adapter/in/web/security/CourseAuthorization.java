@@ -81,8 +81,8 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
     return actor;
   }
 
-  /** Cambiar la IA del sistema de un curso: solo un usuario ADMIN (decisión
-   * del 2026-10-21); un servicio conserva la regla que tenía.
+  /** Cambiar la IA del sistema de un curso: solo el ADMIN (decisión del 2026-10-21), que la ruta
+   * decide con el código {@code llm.course-ai.write}; un servicio conserva la regla que tenía.
    * @param courseId curso sobre el que se exige el permiso.
    * @param serviceRule autorización vigente para servicios.
    * @return la identidad del llamador autorizado. */
@@ -92,10 +92,6 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
       CallerIdentity actor = serviceRule.get();
       requireCourseMutation(courseId, actor);
       return actor;
-    }
-    if (!GatewayUserSupport.callerIsAdmin()) {
-      throw LlmErrorCode.FORBIDDEN.exception(
-          "Solo un ADMIN cambia la IA de la plataforma en un curso", courseParams(courseId));
     }
     return user.get();
   }

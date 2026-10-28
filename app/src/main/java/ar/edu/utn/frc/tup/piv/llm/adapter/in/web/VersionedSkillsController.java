@@ -120,7 +120,7 @@ public class VersionedSkillsController {
   /** Lists visible catalog entries from optional query filters.
    * @param filters optional catalog filters
    * @return visible catalog entries */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_SKILL_READ)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_SKILL_READ, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping("/evaluator-skill-catalog")
   public List<SkillCatalogEntryResponse> catalog(
       @RequestParam Map<String, String> filters) {
@@ -139,7 +139,7 @@ public class VersionedSkillsController {
    * @param requestId correlation identifier
    * @param traceparent W3C trace context
    * @return created private clone */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_SKILL_WRITE)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_SKILL_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping("/evaluator-skill-versions/{skillVersionId}/clones")
   public ResponseEntity<SkillVersionResponse> clone(@PathVariable UUID skillVersionId,
       @Valid @RequestBody CloneSkillRequest request,
@@ -156,7 +156,7 @@ public class VersionedSkillsController {
    * @param courseId course scope
    * @param request ordered version identifiers
    * @return empty response */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_SKILL_WRITE)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_SKILL_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PutMapping("/courses/{courseId}/evaluator-skill-catalog/order")
   public ResponseEntity<Void> reorder(@PathVariable UUID courseId,
       @Valid @RequestBody SkillOrderRequest request) {
@@ -170,7 +170,7 @@ public class VersionedSkillsController {
    * @param scope requested visibility scope
    * @param courseCohortId optional course scope
    * @return visible tags */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_SKILL_READ)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_SKILL_READ, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping("/evaluator-skill-tags")
   public List<SkillTagResponse> tags(
       @RequestParam(name = "scope", defaultValue = "GLOBAL_PUBLIC") String scope,
@@ -180,23 +180,22 @@ public class VersionedSkillsController {
     return tagService.list(scope, courseCohortId).stream().map(SkillTagResponse::from).toList();
   }
 
-  /** Promotes a tag only after Users confirms ADMIN authority.
+  /** Promotes a tag to the central catalogue; the permission code carries the ADMIN rule.
    * @param request promotion request
    * @return promoted central tag */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_SKILL_WRITE)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.skill-admin.write", legacyRoles = {"ADMIN"})
   @PostMapping("/evaluator-skill-tags/promote")
   public SkillTagResponse promoteTag(@Valid @RequestBody PromoteSkillTagRequest request) {
     CallerIdentity caller = actor();
-    requireAdmin(caller);
     return SkillTagResponse.from(tagService.promote(request.name(), request.displayName(),
-        caller.delegatedUserId(), caller));
+        caller.delegatedUserId()));
   }
 
   /** Changes visibility while retaining immutable versions and historical uses.
    * @param skillKey compatibility key
    * @param request visibility request
    * @return updated skill projection */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_SKILL_WRITE)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_SKILL_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PatchMapping("/evaluator-skills/{skillKey}/visibility")
   public SkillVersionResponse visibility(@PathVariable String skillKey,
       @Valid @RequestBody SkillVisibilityRequest request) {
@@ -217,7 +216,7 @@ public class VersionedSkillsController {
    * @param model model identifier
    * @param components context components
    * @return deterministic context estimate */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_SKILL_WRITE)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_SKILL_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping("/evaluator-skill-context/estimate")
   public ContextBudgetEstimateResponse estimate(@RequestParam String model,
       @RequestBody Map<String, String> components) {
@@ -229,7 +228,7 @@ public class VersionedSkillsController {
    * @param request validated creation request
    * @return created version
    */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_SKILL_WRITE)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_SKILL_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping("/evaluator-skills")
   @org.springframework.transaction.annotation.Transactional
   public ResponseEntity<SkillVersionResponse> create(@Valid @RequestBody CreateSkillRequest request) {
@@ -267,7 +266,7 @@ public class VersionedSkillsController {
    * @param courseId optional course scope
    * @return imported immutable first version
    */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_SKILL_WRITE)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_SKILL_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping(value = "/evaluator-skills/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   public ResponseEntity<SkillVersionResponse> importSkill(
       @RequestParam("file") MultipartFile file,
@@ -288,7 +287,7 @@ public class VersionedSkillsController {
    * @param courseId optional course scope
    * @return imported immutable version
    */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_SKILL_WRITE)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_SKILL_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping(value = "/evaluator-skills/{skillKey}/versions/import",
       consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   public ResponseEntity<SkillVersionResponse> importVersion(
@@ -311,7 +310,7 @@ public class VersionedSkillsController {
    * @param skillKey compatibility key
    * @return versions in ascending order
    */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_SKILL_READ)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_SKILL_READ, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping("/evaluator-skills/{skillKey}/versions")
   public List<SkillVersionResponse> versions(@PathVariable String skillKey) {
     CallerIdentity caller = actor();
@@ -325,7 +324,7 @@ public class VersionedSkillsController {
    * @param request validated version request
    * @return created version
    */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_SKILL_WRITE)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_SKILL_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping("/evaluator-skills/{skillKey}/versions")
   public ResponseEntity<SkillVersionResponse> createVersion(@PathVariable String skillKey,
       @Valid @RequestBody CreateSkillVersionRequest request) {
@@ -346,7 +345,7 @@ public class VersionedSkillsController {
    * @param request metadata request
    * @return updated projection
    */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_SKILL_WRITE)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_SKILL_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PatchMapping("/evaluator-skills/{skillKey}")
   public SkillVersionResponse updateMetadata(@PathVariable String skillKey,
       @RequestHeader(value = "If-Match", required = false) String ifMatch,
@@ -365,7 +364,7 @@ public class VersionedSkillsController {
    * @param skillVersionId exact version
    * @return version with content
    */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_SKILL_READ)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_SKILL_READ, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping("/evaluator-skill-versions/{skillVersionId}/content")
   public SkillVersionResponse content(@PathVariable UUID skillVersionId) {
     CallerIdentity caller = actor();
@@ -381,7 +380,7 @@ public class VersionedSkillsController {
    * @param skillVersionId exact version
    * @return empty response
    */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_SKILL_WRITE)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_SKILL_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping("/evaluator-skill-versions/{skillVersionId}/favorite")
   public ResponseEntity<Void> favorite(@PathVariable UUID skillVersionId) {
     CallerIdentity caller = actor();
@@ -395,7 +394,7 @@ public class VersionedSkillsController {
    * @param skillVersionId exact version
    * @return empty response
    */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_SKILL_WRITE)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_SKILL_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @DeleteMapping("/evaluator-skill-versions/{skillVersionId}/favorite")
   public ResponseEntity<Void> unfavorite(@PathVariable UUID skillVersionId) {
     CallerIdentity caller = actor();
@@ -411,7 +410,7 @@ public class VersionedSkillsController {
    * @param toSkillVersionId target version
    * @return empty response
    */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_SKILL_WRITE)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_SKILL_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping("/evaluator-skills/{skillKey}/favorites/migrate")
   public ResponseEntity<Void> migrateFavorite(@PathVariable String skillKey,
       @RequestParam(name = "from_skill_version_id") UUID fromSkillVersionId,
@@ -430,7 +429,7 @@ public class VersionedSkillsController {
    * @param request transition request
    * @return transitioned version
    */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_SKILL_WRITE)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_SKILL_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping("/evaluator-skill-versions/{skillVersionId}/transitions")
   public SkillVersionResponse transition(@PathVariable UUID skillVersionId,
       @RequestHeader(value = "X-Request-Id", required = false) String requestId,
@@ -462,7 +461,7 @@ public class VersionedSkillsController {
    * @param request attachment request
    * @return attached versions
    */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_SKILL_WRITE)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_SKILL_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping("/courses/{courseId}/evaluator-skill-attachments")
   public List<SkillVersionResponse> attach(@PathVariable UUID courseId,
       @Valid @RequestBody SkillAttachmentRequest request) {
@@ -481,7 +480,7 @@ public class VersionedSkillsController {
    * @param includeHistorical include legacy history
    * @return safe usage projections
    */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_SKILL_READ)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_SKILL_READ, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping("/courses/{courseId}/evaluator-skill-usage")
   public List<SkillUsageResponse> usage(@PathVariable UUID courseId,
       @RequestParam(name = "challenge_id", required = false) UUID challengeId,
@@ -501,7 +500,7 @@ public class VersionedSkillsController {
    * @param request replacement request
    * @return replacement projection
    */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_SKILL_WRITE)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_SKILL_WRITE, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping("/evaluator-skill-versions/{skillVersionId}/replacements")
   public ResponseEntity<SkillVersionResponse> replace(@PathVariable UUID skillVersionId,
       @Valid @RequestBody SkillReplacementRequest request) {
@@ -592,7 +591,7 @@ public class VersionedSkillsController {
   }
 
   private void requireAdmin(CallerIdentity actor) {
-    resourceAuthorization.requireAdmin(actor);
+    resourceAuthorization.requireSkillAdministration(actor);
   }
 
   /** Lectura: una skill PUBLIC y usable la ve cualquier docente.

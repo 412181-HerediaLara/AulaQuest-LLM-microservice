@@ -45,12 +45,12 @@ public class RagBenchmarkController {
    *     concurrentes)
    * @param body cohorte y política opcional de la corrida
    * @return la corrida evaluada con sus KPIs */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.rag.write")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rag-admin.write", legacyRoles = {"ADMIN"})
   @PostMapping("/runs")
   public RagBenchmarkRunResponse execute(
       @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
       @Valid @RequestBody ExecuteBenchmarkRequest body) {
-    var actor = authorization.requireAdmin();
+    var actor = authorization.requirePermittedAdminOrService();
     return RagBenchmarkRunResponse.from(
         service.execute(
             body.courseCohortId(), body.toPolicy(), RagModality.CON_IA, idempotencyKey, actor));
@@ -59,22 +59,22 @@ public class RagBenchmarkController {
   /** Consulta una corrida por id.
    * @param runId corrida a consultar
    * @return la corrida con su detalle */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.rag.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rag-admin.read", legacyRoles = {"ADMIN"})
   @GetMapping("/runs/{runId}")
   public RagBenchmarkRunResponse get(@PathVariable UUID runId) {
-    authorization.requireAdmin();
+    authorization.requirePermittedAdminOrService();
     return RagBenchmarkRunResponse.from(service.find(runId));
   }
 
   /** Carga un caso de prueba del benchmark.
    * @param body caso a cargar
    * @return el caso persistido */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.rag.write")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rag-admin.write", legacyRoles = {"ADMIN"})
   @PostMapping("/cases")
   @ResponseStatus(HttpStatus.CREATED)
   public RagBenchmarkCaseResponse createCase(
       @Valid @RequestBody CreateBenchmarkCaseRequest body) {
-    authorization.requireAdmin();
+    authorization.requirePermittedAdminOrService();
     return RagBenchmarkCaseResponse.from(service.createCase(body.toCase()));
   }
 }

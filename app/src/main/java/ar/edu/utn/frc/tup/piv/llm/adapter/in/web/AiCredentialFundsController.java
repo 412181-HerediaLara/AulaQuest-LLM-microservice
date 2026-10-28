@@ -4,8 +4,6 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.ConsumptionPeri
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.CredentialFundsItem;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.CredentialSpendItem;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.FundsChanges;
-import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.AdminGroup;
-import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.RequireReadOrWrite;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.ProviderFundsRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AiCredentialFundsService;
@@ -59,7 +57,7 @@ public class AiCredentialFundsController {
    * @param includeNonAi si cuenta el consumo de cursos sin IA; por defecto false
    * @return el saldo de cada key global y de curso activa y lo que gastó en el
    *     periodo; el saldo no depende del periodo */
-  @RequireReadOrWrite(AdminGroup.CONSUMPTION)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.consumption.read", legacyRoles = {"ADMIN"})
   @GetMapping("/credentials")
   public CredentialsResponse credentials(
       @RequestParam(name = "from", required = false) String from,
@@ -76,7 +74,7 @@ public class AiCredentialFundsController {
    * @param idempotencyKey UUID que identifica el pedido; obligatorio
    * @param body saldo actual y motivo
    * @return el saldo de la key tras la corrección */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.consumption.write")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.consumption.write", legacyRoles = {"ADMIN"})
   @PutMapping("/credentials/{credential_id}/funds")
   public CredentialFundsItem declare(
       @PathVariable("credential_id") UUID credentialId,
@@ -92,7 +90,7 @@ public class AiCredentialFundsController {
    * @param idempotencyKey UUID que identifica el pedido; obligatorio
    * @param body monto recargado y motivo
    * @return el saldo de la key tras la recarga */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.consumption.write")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.consumption.write", legacyRoles = {"ADMIN"})
   @PostMapping("/credentials/{credential_id}/funds/top-ups")
   @ResponseStatus(HttpStatus.CREATED)
   public CredentialFundsItem topUp(

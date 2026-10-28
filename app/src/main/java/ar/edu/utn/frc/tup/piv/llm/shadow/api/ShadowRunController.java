@@ -45,7 +45,7 @@ public class ShadowRunController {
    * hay puntos de extensión pensados para subclases.
    * @param courseId curso cuyas corridas se listan
    * @return las corridas de shadow del curso */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibrations.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibrations.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping
   public Page list(@PathVariable UUID courseId) {
     auth(courseId);
@@ -57,7 +57,7 @@ public class ShadowRunController {
    * @param request datos del pedido de corrida
    * @param key clave de idempotencia del pedido
    * @return 202 Accepted con la corrida encolada (o la existente */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.write")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibration.write", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping
   public ResponseEntity<ShadowRunResponse> create(
       @PathVariable UUID courseId,
@@ -84,7 +84,7 @@ public class ShadowRunController {
    * @param courseId curso al que debe pertenecer la corrida
    * @param runId identificador de la corrida
    * @return la corrida */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibrations.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibrations.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping("/{runId}")
   public ShadowRunResponse get(
       @PathVariable UUID courseId, @PathVariable UUID runId) {

@@ -56,7 +56,7 @@ public class ConversationController {
    * @param body datos de la conversación
    * @param idempotencyKey clave de idempotencia
    * @return 201 Created con la conversación */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.conversation.write")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.conversation.write", legacyRoles = {"ADMIN", "PROFESSOR", "STUDENT"})
   @PostMapping
   public ResponseEntity<ConversationResponse> create(
       @RequestBody CreateRequest body,
@@ -83,7 +83,7 @@ public class ConversationController {
    * @param courseCohortId cohorte a filtrar
    * @param challengeId desafío a filtrar
    * @return conversaciones filtradas */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.conversation.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.conversation.read", legacyRoles = {"ADMIN", "PROFESSOR", "STUDENT"})
   @GetMapping
   public List<ConversationResponse> list(
       @RequestParam(name = LEARNER_ID_PARAM, required = false) UUID learnerId,
@@ -102,7 +102,7 @@ public class ConversationController {
    * @param id conversación a consultar
    * @param learnerId alumno solicitante
    * @return mensajes de la conversación */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.conversation.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.conversation.read", legacyRoles = {"ADMIN", "PROFESSOR", "STUDENT"})
   @GetMapping("/{id}/messages")
   public List<MessageResponse> messages(
       @PathVariable UUID id,
@@ -132,7 +132,7 @@ public class ConversationController {
    * @param learnerId alumno solicitante
    * @param idempotencyKey clave de idempotencia
    * @return 201 Created con el mensaje */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.conversation.write")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.conversation.write", legacyRoles = {"ADMIN", "PROFESSOR", "STUDENT"})
   @PostMapping("/{id}/messages")
   public ResponseEntity<MessageResponse> appendMessage(
       @PathVariable UUID id,

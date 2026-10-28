@@ -370,7 +370,7 @@ class VersionedSkillsControllerTest {
         new SkillVersionPort.SkillVersionWithMetadata(suspended, "Review", "", "PRIVATE",
             actor.delegatedUserId())));
     doThrow(LlmErrorCode.FORBIDDEN.exception("forbidden"))
-        .when(resourceAuthorization).requireAdmin(actor);
+        .when(resourceAuthorization).requireSkillAdministration(actor);
 
     mvc.perform(post("/api/llm/evaluator-skill-versions/{id}/transitions", versionId)
             .contentType(MediaType.APPLICATION_JSON)

@@ -49,7 +49,7 @@ public class CalibrationManualVerificationController {
    * @param traceparent W3C trace context
    * @return durable verification window
    */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.write")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibration.write", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping("/{activationId}/verifications")
   public ResponseEntity<OperationResponse> verify(
       @PathVariable UUID activationId,

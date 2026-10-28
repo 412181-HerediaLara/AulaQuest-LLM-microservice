@@ -63,7 +63,7 @@ public class IndividualBudgetController {
 
   /** @param courseId cohorte
    * @return saldo propio; un GET nunca genera crédito */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.budget.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "STUDENT"})
   @GetMapping("/me/ai-economic-balance")
   public EconomicBalanceResponse mine(@RequestParam(COHORT_ID) String courseId) {
     UUID course = uuid(COHORT_ID, courseId);
@@ -75,7 +75,7 @@ public class IndividualBudgetController {
   /** Capacidad real de reparto en Créditos, con la autorización del GET monetario.
    * @param courseId cohorte
    * @return bolsa distribuible */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.budget.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "STUDENT"})
   @GetMapping("/courses/{course_cohort_id}/ai-budget/credits")
   public CreditCoursePoolResponse coursePool(@PathVariable(COHORT_ID) String courseId) {
     UUID course = uuid(COHORT_ID, courseId);
@@ -88,7 +88,7 @@ public class IndividualBudgetController {
   /** @param courseId cohorte
    * @param studentId alumno
    * @return saldo financiero autorizado */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.budget.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "STUDENT"})
   @GetMapping(STUDENT + "/balance")
   public EconomicBalanceResponse balance(@PathVariable(COHORT_ID) String courseId,
       @PathVariable(STUDENT_ID) String studentId) {
@@ -105,7 +105,7 @@ public class IndividualBudgetController {
    * @param key clave del comando
    * @param body incremento y motivo
    * @return crédito original en replay */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.budget.write")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.write", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping(STUDENT + "/top-ups")
   public BudgetCreditResponse topUp(@PathVariable(COHORT_ID) String courseId,
       @PathVariable(STUDENT_ID) String studentId, @RequestHeader(IDEMPOTENCY_KEY) String key,
@@ -141,7 +141,7 @@ public class IndividualBudgetController {
    * @param key clave idempotente
    * @param body destinatarios e incremento
    * @return asientos y bolsa confirmados */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.budget.write")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.write", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @PostMapping("/courses/{course_cohort_id}/ai-budget/students/bulk/top-ups/credits")
   public CreditBulkTopUpResponse topUpBulkCredits(@PathVariable(COHORT_ID) String courseId,
       @RequestHeader(IDEMPOTENCY_KEY) String key, @RequestBody CreditBulkTopUpBody body) {
@@ -164,7 +164,7 @@ public class IndividualBudgetController {
    * @param cursor fila anterior, opcional
    * @param limit máximo 100
    * @return página de historia, sin datos de otras cohortes */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.budget.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.budget.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "STUDENT"})
   @GetMapping(STUDENT + "/credits")
   public CreditPage credits(@PathVariable(COHORT_ID) String courseId, @PathVariable(STUDENT_ID) String studentId,
       @RequestParam(required = false) String cursor, @RequestParam(defaultValue = "20") int limit) {
