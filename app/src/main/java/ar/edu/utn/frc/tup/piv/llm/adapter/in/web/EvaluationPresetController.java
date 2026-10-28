@@ -51,7 +51,7 @@ public class EvaluationPresetController {
    * @param page número de página (desde 0).
    * @param size tamaño de página.
    * @return plantillas públicas y privadas propias. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
   @GetMapping
   public PresetPageResponse list(
       @RequestParam(required = false) String q,
@@ -64,7 +64,7 @@ public class EvaluationPresetController {
   /** @param id plantilla buscada.
    * @param courseId curso opcional para leer un preset COURSE.
    * @return la plantilla completa si es visible para el llamador. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
   @GetMapping("/{id}")
   public PresetDetailResponse get(
       @PathVariable UUID id, @RequestParam(name = "course_id", required = false) UUID courseId) {

@@ -62,7 +62,7 @@ public class RubricDetailedPromptController {
   /** @param courseId curso
    * @param versionId versión de rúbrica
    * @return el prompt aprobado */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
   @GetMapping
   public DetailedPromptResponse get(@PathVariable UUID courseId, @PathVariable UUID versionId) {
     var actor = authorization.requirePermittedUserOrService();

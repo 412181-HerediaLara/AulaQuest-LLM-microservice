@@ -55,7 +55,7 @@ public class CourseRubricPackController {
    * @param courseId curso propietario
    * @return página de versiones
    */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
   @GetMapping
   public PackPage list(@PathVariable UUID courseId) {
     authorize(courseId);
@@ -83,7 +83,7 @@ public class CourseRubricPackController {
    * @param versionId versión solicitada
    * @return contenido del pack
    */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
   @GetMapping("/{versionId}")
   public RubricPackResponse get(@PathVariable UUID courseId, @PathVariable UUID versionId) {
     authorize(courseId);

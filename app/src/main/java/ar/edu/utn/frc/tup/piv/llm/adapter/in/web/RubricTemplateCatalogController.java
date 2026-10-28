@@ -29,7 +29,7 @@ public class RubricTemplateCatalogController {
   /** Lista las plantillas de rúbrica publicadas, disponibles para iniciar una
    * rúbrica de curso.
    * @return página con las plantillas publicadas. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
   @GetMapping
   public TemplatePage list() {
     authorization.requirePermittedUser();

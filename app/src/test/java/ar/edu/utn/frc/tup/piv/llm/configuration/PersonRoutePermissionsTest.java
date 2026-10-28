@@ -47,6 +47,10 @@ class PersonRoutePermissionsTest {
 
   private static final Set<String> TEACHER = Set.of("ADMIN", "GESTOR", "PROFESSOR");
   private static final Set<String> TEACHER_ACCOUNT = Set.of("GESTOR", "PROFESSOR");
+  private static final Set<String> TEACHER_WITH_LEGACY = Set.of(
+      "ADMIN", "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE");
+  private static final Set<String> TEACHER_ACCOUNT_WITH_LEGACY = Set.of(
+      "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE");
   private static final Set<String> STUDENT = Set.of("STUDENT");
 
   /** Handlers that only a trusted service reaches (scope rules) or that expose no data of a person. */
@@ -73,22 +77,22 @@ class PersonRoutePermissionsTest {
       Map.entry("TeacherEvaluationController.list", new Object[] {"llm.evaluation.read", TEACHER}),
       Map.entry("CourseAgentController.get", new Object[] {"llm.course-agent.read", TEACHER_ACCOUNT}),
       Map.entry("CourseAgentController.put", new Object[] {"llm.course-agent.write", TEACHER_ACCOUNT}),
-      Map.entry("PersonalKeyController.list", new Object[] {"llm.personal-key.read", TEACHER_ACCOUNT}),
-      Map.entry("PersonalKeyController.activate", new Object[] {"llm.personal-key.write", TEACHER_ACCOUNT}),
-      Map.entry("PersonalKeyController.deactivate", new Object[] {"llm.personal-key.write", TEACHER_ACCOUNT}),
+      Map.entry("PersonalKeyController.list", new Object[] {"llm.personal-key.read", TEACHER_ACCOUNT_WITH_LEGACY}),
+      Map.entry("PersonalKeyController.activate", new Object[] {"llm.personal-key.write", TEACHER_ACCOUNT_WITH_LEGACY}),
+      Map.entry("PersonalKeyController.deactivate", new Object[] {"llm.personal-key.write", TEACHER_ACCOUNT_WITH_LEGACY}),
       Map.entry("MyKeysConsumptionController.credentials",
-          new Object[] {"llm.personal-key.read", TEACHER_ACCOUNT}),
+          new Object[] {"llm.personal-key.read", TEACHER_ACCOUNT_WITH_LEGACY}),
       Map.entry("MyProviderCredentialController.topUpFunds",
-          new Object[] {"llm.personal-key.write", TEACHER_ACCOUNT}),
+          new Object[] {"llm.personal-key.write", TEACHER_ACCOUNT_WITH_LEGACY}),
       Map.entry("MyProviderCredentialController.list",
-          new Object[] {"llm.personal-key.read", TEACHER_ACCOUNT}),
+          new Object[] {"llm.personal-key.read", TEACHER_ACCOUNT_WITH_LEGACY}),
       Map.entry("ChallengeListController.list", new Object[] {"llm.golden-set.read", TEACHER}),
       Map.entry("EligibleInteractionsController.list", new Object[] {"llm.golden-set.read", TEACHER}),
       Map.entry("EvaluationPromptDraftController.get", new Object[] {"llm.calibrations.read", TEACHER}),
       Map.entry("RubricDetailedPromptController.approve", new Object[] {"llm.rubric.write", TEACHER}),
-      Map.entry("OpenAnswerRubricController.list", new Object[] {"llm.rubric.read", TEACHER}),
+      Map.entry("OpenAnswerRubricController.list", new Object[] {"llm.rubric.read", TEACHER_WITH_LEGACY}),
       Map.entry("SyntheticGoldenSetController.get", new Object[] {"llm.golden-set.read", TEACHER}),
-      Map.entry("RagController.listDocuments", new Object[] {"llm.rag.read", TEACHER}));
+      Map.entry("RagController.listDocuments", new Object[] {"llm.rag.read", TEACHER_WITH_LEGACY}));
 
   private static final List<String> ALL_ROLES = List.of("ADMIN", "GESTOR", "PROFESSOR", "STUDENT");
 

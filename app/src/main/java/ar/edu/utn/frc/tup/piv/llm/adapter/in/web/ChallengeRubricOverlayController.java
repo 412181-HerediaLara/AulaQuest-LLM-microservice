@@ -60,7 +60,7 @@ public class ChallengeRubricOverlayController {
    * @param courseId curso propietario del desafío.
    * @param challengeId desafío a consultar.
    * @return página con las versiones del overlay. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
   @GetMapping
   public ChallengeOverlayPage list(
       @PathVariable UUID courseId,
@@ -77,7 +77,7 @@ public class ChallengeRubricOverlayController {
    * @param challengeId desafío al que pertenece el overlay.
    * @param versionId versión del overlay a consultar.
    * @return la versión solicitada. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
   @GetMapping("/{versionId}")
   public ChallengeOverlayVersionResponse get(
       @PathVariable UUID courseId,
@@ -181,7 +181,7 @@ public class ChallengeRubricOverlayController {
    * @param challengeId desafío al que pertenece el overlay.
    * @param versionId versión del overlay a resolver.
    * @return las dimensiones efectivas resultantes. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
   @GetMapping("/{versionId}/effective")
   public EffectiveProfileResponse effective(
       @PathVariable UUID courseId,

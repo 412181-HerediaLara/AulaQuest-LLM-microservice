@@ -76,7 +76,7 @@ public class RubricController {
   /** Lista las versiones de rúbrica del curso.
    * @param courseId curso a consultar.
    * @return página con las versiones de rúbrica. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
   @GetMapping
   public RubricPage list(@PathVariable UUID courseId) {
     authorize(courseId);
@@ -88,7 +88,7 @@ public class RubricController {
    * @param courseId curso propietario de la rúbrica.
    * @param versionId versión a consultar.
    * @return la versión solicitada. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
   @GetMapping("/{versionId}")
   public RubricVersionResponse get(
       @PathVariable UUID courseId,

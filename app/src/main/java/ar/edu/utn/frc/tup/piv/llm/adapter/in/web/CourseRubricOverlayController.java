@@ -44,7 +44,7 @@ public class CourseRubricOverlayController {
    * @param courseId curso a consultar.
    * @return página con los overlays del curso.
    */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rubric.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
   @GetMapping("/rubric-overlays")
   public CourseOverlayPage list(@PathVariable UUID courseId) {
     var actor = authorization.requirePermittedUser();

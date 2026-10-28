@@ -60,7 +60,7 @@ public class PersonalKeyController {
 
   /** @param courseId curso
    * @return mi generador y los demás usos del curso */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.personal-key.read", legacyRoles = {"GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.personal-key.read", legacyRoles = {"GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
   @GetMapping
   public Page list(@PathVariable UUID courseId) {
     GatewayUserSupport.requireHumanAccount();
@@ -72,7 +72,7 @@ public class PersonalKeyController {
    * @param function uno de los valores de {@link PersonalKeyUse#wire()}
    * @param request modelo de una de mis keys personales
    * @return la activación como queda */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.personal-key.write", legacyRoles = {"GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.personal-key.write", legacyRoles = {"GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
   @PutMapping("/{function}")
   public Item activate(@PathVariable UUID courseId, @PathVariable String function,
       @Valid @RequestBody ActivationRequest request) {
@@ -86,7 +86,7 @@ public class PersonalKeyController {
    * @param courseId curso
    * @param function uso de mi key personal
    * @return la activación como queda; 4xx/5xx del proveedor si la prueba falla */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.personal-key.write", legacyRoles = {"GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.personal-key.write", legacyRoles = {"GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
   @PostMapping("/{function}/probe")
   public Item probe(@PathVariable UUID courseId, @PathVariable String function) {
     var use = use(function);
@@ -98,7 +98,7 @@ public class PersonalKeyController {
   /** @param courseId curso
    * @param function {@code generator} (la mía) o cualquier otro uso (el del
    *     curso, sea de quien sea) */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.personal-key.write", legacyRoles = {"GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.personal-key.write", legacyRoles = {"GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
   @DeleteMapping("/{function}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void deactivate(@PathVariable UUID courseId, @PathVariable String function) {

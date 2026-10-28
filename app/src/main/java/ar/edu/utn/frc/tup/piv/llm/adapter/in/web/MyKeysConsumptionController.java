@@ -36,7 +36,7 @@ public class MyKeysConsumptionController {
    * @param includeNonAi si cuenta el consumo de cursos sin IA; por defecto false
    * @return cada key personal activa del docente que consulta, con su saldo y
    *     lo que gastó en el período */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.personal-key.read", legacyRoles = {"GESTOR", "PROFESSOR"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.personal-key.read", legacyRoles = {"GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE"})
   @GetMapping("/credentials")
   public KeysResponse credentials(
       @RequestParam(name = "from", required = false) String from,
