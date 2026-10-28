@@ -41,6 +41,8 @@ class DeferredEvaluationRetryLimitTest {
             mapper.createArrayNode(),
             null);
 
+    // El upsert real escribe una fila; con 0 el repositorio corta (fila de otra organización).
+    when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
     repository.enqueue(attempt, "MODEL_UNAVAILABLE", Instant.now());
 
     var sql = ArgumentCaptor.forClass(String.class);
@@ -66,6 +68,8 @@ class DeferredEvaluationRetryLimitTest {
             mapper.createArrayNode(),
             null);
 
+    // El upsert real escribe una fila; con 0 el repositorio corta (fila de otra organización).
+    when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
     repository.enqueue(attempt, "MODEL_UNAVAILABLE", Instant.now());
 
     var sql = ArgumentCaptor.forClass(String.class);

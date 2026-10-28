@@ -101,8 +101,10 @@ public class OrganizationScopeContext {
 
   private Optional<UUID> explicitOrganizationId() {
     ScopeState scope = currentScope.get();
-    if (scope != null) {
-      return Optional.ofNullable(scope.organizationId());
+    // Un scope sin organización (p. ej. un principal de servicio) no tapa la
+    // que el gate del curso o la fila dejaron en el request.
+    if (scope != null && scope.organizationId() != null) {
+      return Optional.of(scope.organizationId());
     }
     RequestAttributes attributes = RequestContextHolder.getRequestAttributes();
     if (attributes != null) {

@@ -34,8 +34,12 @@ public class EventOutboxRepository {
    * curso como único parámetro y no debe usarse con un curso nulo (evento de
    * plataforma). */
   public static final String ORGANIZATION_OF_COURSE_SQL =
+      // El id pasa a uuid en una subconsulta no correlacionada (un id que no es
+      // UUID da null): así la búsqueda usa la PK y no recorre la tabla.
       "(select o.organization_id from llm.course_organizations o"
-          + " where o.course_id::text = lower(?::text))";
+          + " where o.course_id = (select case when c.id ~* '"
+          + "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'"
+          + " then c.id::uuid end from (select ?::text as id) c))";
 
   /** Acceso JDBC a la tabla `llm.event_outbox`. */
   private final JdbcTemplate jdbc;

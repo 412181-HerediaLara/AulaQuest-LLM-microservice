@@ -114,6 +114,12 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
       requireCourseMutation(courseId, actor);
       return actor;
     }
+    // El código de la ruta vale para toda la organización: sin este control,
+    // quien lo tenga cambia la IA de cualquier curso sin ser su administrador.
+    if (!administration.holds()) {
+      throw LlmErrorCode.FORBIDDEN.exception(
+          "Solo un ADMIN cambia la IA de la plataforma en un curso", courseParams(courseId));
+    }
     return user.get();
   }
 

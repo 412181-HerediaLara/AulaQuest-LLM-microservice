@@ -50,6 +50,8 @@ class DeferredEvaluationBudgetParkingTest {
 
     currentPolicyAllowsFiveRetries();
 
+    // El upsert real escribe una fila; con 0 el repositorio corta (fila de otra organización).
+    when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
     repository.park(attempt, REASON);
 
     var sql = ArgumentCaptor.forClass(String.class);

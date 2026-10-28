@@ -51,6 +51,8 @@ class DeferredEvaluationRepositoryTest {
     repository = new DeferredEvaluationRepository(jdbc, mapper, new FixedOrganizationScope());
     when(jdbc.queryForObject(anyString(), any(RowMapper.class)))
         .thenReturn(new DeferredRetryPolicy(5, Duration.ofMinutes(30), Duration.ofMinutes(240)));
+    // El upsert real escribe una fila; con 0 el repositorio corta (fila de otra organización).
+    when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
   }
 
   private static DeferredAttempt attempt(
@@ -92,6 +94,20 @@ class DeferredEvaluationRepositoryTest {
             eq(MAX_RETRIES),
             eq("EVALUATOR_UNAVAILABLE"),
             eq(TestOrganization.ID));
+  }
+
+  // ON CONFLICT ... WHERE organization_id = excluded.organization_id no toca la
+  // fila de otra organización: el repositorio no sigue como si la hubiera diferido.
+  @Test
+  void enqueueAndPark_whenTheExistingRowBelongsToAnotherOrganization_failWithTheUniform404() {
+    when(jdbc.update(anyString(), any(Object[].class))).thenReturn(0);
+    DeferredAttempt attempt =
+        attempt(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), null, null);
+
+    assertThatThrownBy(() -> repository.enqueue(attempt, "MODEL_UNAVAILABLE", Instant.now()))
+        .isInstanceOf(OrganizationScopeContext.OrganizationScopeUnavailableException.class);
+    assertThatThrownBy(() -> repository.park(attempt, "COURSE_BUDGET_EXHAUSTED"))
+        .isInstanceOf(OrganizationScopeContext.OrganizationScopeUnavailableException.class);
   }
 
   @Test

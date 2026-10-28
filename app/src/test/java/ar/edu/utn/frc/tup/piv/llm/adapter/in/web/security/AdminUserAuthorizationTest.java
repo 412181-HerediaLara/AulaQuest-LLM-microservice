@@ -307,7 +307,7 @@ class AdminUserAuthorizationTest {
   }
 
   // Decisión del 2026-10-21: los modelos y las keys del sistema de un curso los cambia solo un ADMIN;
-  // la ruta lo decide con llm.course-ai.write y esta guarda ya no lee el rol.
+  // la ruta lo pide con llm.course-ai.write y esta guarda exige además administrar la organización.
   @Test
   void aUserIsAuthorizedForThePlatformAiOfACourseByTheRouteCodeAlone() {
     CourseMembershipPort memberships = mock(CourseMembershipPort.class);
@@ -315,6 +315,18 @@ class AdminUserAuthorizationTest {
     UUID admin = user("ADMIN");
 
     assertThat(courses.requireCourseAiAdmin(COURSE, () -> null).delegatedUserId()).isEqualTo(admin);
+    org.mockito.Mockito.verifyNoInteractions(memberships);
+  }
+
+  // El código de la ruta vale para toda la organización: un docente que lo tenga
+  // sin administrar la organización no cambia la IA de la plataforma de un curso.
+  @Test
+  void aUserWhoDoesNotAdministerTheOrganizationIsA403ForThePlatformAiOfACourse() {
+    CourseMembershipPort memberships = mock(CourseMembershipPort.class);
+    var courses = new CourseAuthorization(memberships, true, () -> false);
+    user("PROFESSOR");
+
+    assertStatus(() -> courses.requireCourseAiAdmin(COURSE, () -> null), HttpStatus.FORBIDDEN);
     org.mockito.Mockito.verifyNoInteractions(memberships);
   }
 

@@ -73,7 +73,8 @@ public class DeferredEvaluationRepository {
   @Transactional
   public void enqueue(DeferredAttempt attempt, String reason, Instant nextRetryAt) {
     int maxRetries = currentPolicy().maxRetries();
-    jdbc.update(
+    UUID organizationId = organizationScope.requireOrganizationId();
+    int rows = jdbc.update(
         """
         insert into llm.deferred_evaluations (
           attempt_id, course_cohort_id, learner_id, challenge_id, transcript, state,
@@ -114,8 +115,9 @@ public class DeferredEvaluationRepository {
         attempt.incidentId(),
         maxRetries,
         deferralCause(reason),
-        organizationScope.requireOrganizationId());
-    resumeWaitingReprocessing(attempt.attemptId(), organizationScope.requireOrganizationId());
+        organizationId);
+    requireOwnedRow(rows);
+    resumeWaitingReprocessing(attempt.attemptId(), organizationId);
   }
 
   /** Estaciona un intento que espera algo externo (la bolsa del curso): queda
@@ -125,7 +127,7 @@ public class DeferredEvaluationRepository {
    * @param reason motivo con el que espera */
   public void park(DeferredAttempt attempt, String reason) {
     int maxRetries = currentPolicy().maxRetries();
-    jdbc.update(
+    int rows = jdbc.update(
         """
         insert into llm.deferred_evaluations (
           attempt_id, course_cohort_id, learner_id, challenge_id, transcript, state,
@@ -162,6 +164,16 @@ public class DeferredEvaluationRepository {
         reason,
         maxRetries,
         organizationScope.requireOrganizationId());
+    requireOwnedRow(rows);
+  }
+
+  /** El upsert no toca una fila de otra organización: en vez de seguir como si
+   * se hubiera diferido (y perder el reintento), se corta con el 404 uniforme.
+   * @param rows filas que insertó o actualizó el upsert */
+  private static void requireOwnedRow(int rows) {
+    if (rows == 0) {
+      throw new OrganizationScopeContext.OrganizationScopeUnavailableException();
+    }
   }
 
   /** @param reason motivo con el que esperan los intentos estacionados
