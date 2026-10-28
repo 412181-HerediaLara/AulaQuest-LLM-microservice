@@ -115,6 +115,20 @@ class CourseMaterialListenerTest {
   }
 
   @Test
+  void aMaterialEventWithoutOrganizationIsRefusedSoItIsRetriedAndDeadLettered() {
+    UUID cohort = UUID.randomUUID();
+    org.mockito.Mockito.doThrow(new EventCourseOwnership.MissingOrganizationException("none"))
+        .when(ownership).claim(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(cohort));
+    String body = envelope("COURSE_MATERIAL_PUBLISHED", publishedPayload(cohort, UUID.randomUUID()));
+
+    org.assertj.core.api.Assertions.assertThatThrownBy(
+            () -> listener.onMessage(body, cohort.toString(), headers()))
+        .isInstanceOf(EventCourseOwnership.MissingOrganizationException.class);
+
+    org.mockito.Mockito.verifyNoInteractions(materialIngestion);
+  }
+
+  @Test
   void enqueuesAPublishedMaterialWithItsReferenceDescriptor() {
     UUID cohort = UUID.randomUUID();
     UUID materialId = UUID.randomUUID();

@@ -50,6 +50,18 @@ class RequiredResourceEventConsumerTest {
   }
 
   @Test
+  void anEventWithoutOrganizationIsDeadLetteredAndNotApplied() {
+    org.mockito.Mockito.doThrow(new EventCourseOwnership.MissingOrganizationException("none"))
+        .when(ownership).claim(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+    String body = envelope(UUID.randomUUID(), "REQUIRED_RESOURCE_CHANGED", 1, true);
+
+    consumer.onMessage(body, "key", "req-1", TRACE);
+
+    assertThat(registry.resources).isEmpty();
+    verify(deadLetter).send(anyString(), anyString(), anyString(), anyString());
+  }
+
+  @Test
   void ignoresDuplicateEvent() {
     UUID eventId = UUID.randomUUID();
     String body = envelope(eventId, "REQUIRED_RESOURCE_CHANGED", 1, true);

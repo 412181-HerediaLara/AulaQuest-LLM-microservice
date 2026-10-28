@@ -112,6 +112,19 @@ class AgentMentionListenerTest {
   }
 
   @Test
+  void aMentionWithoutOrganizationIsRefusedSoItIsRetriedAndDeadLettered() {
+    org.mockito.Mockito.doThrow(new EventCourseOwnership.MissingOrganizationException("none"))
+        .when(ownership).claim(any(), eq(COURSE));
+
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> listener.onMessage(
+            envelope(AgentMentionListener.CHAT_MENTIONED, AgentMentionListener.CHAT_PRODUCER,
+                payload("COURSE_CHANNEL")), REQUEST.toString(), KafkaTopics.CHAT_EVENTS, headers()))
+        .isInstanceOf(EventCourseOwnership.MissingOrganizationException.class);
+
+    verify(mentions, never()).resolve(any(), any());
+  }
+
+  @Test
   void aForumMentionComesFromCommunityAndAnswersWithTheCommunitySource() {
     when(mentions.resolve(any(), any()))
         .thenReturn(new AgentMentionEventService.Resolution(AgentMentionEventService.Status.DISCARDED, null, null, null));

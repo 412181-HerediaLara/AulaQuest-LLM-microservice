@@ -102,6 +102,17 @@ class PracticeAttemptClosedListenerTest {
   }
 
   @Test
+  void aClosedAttemptWithoutOrganizationIsDeadLetteredAndNeverEvaluated() {
+    org.mockito.Mockito.doThrow(new EventCourseOwnership.MissingOrganizationException("none"))
+        .when(ownership).claim(any(), eq(cohortId));
+
+    receive(attemptClosed("ATTEMPT_CLOSED", validPayload()));
+
+    verify(evaluation, never()).evaluate(any());
+    verify(deadLetter).sendRedacted(eq(KafkaTopics.LLM_EVENTS), any(), anyString(), anyString());
+  }
+
+  @Test
   void malformedJsonIsDeadLetteredAndAnnouncedWithoutIds() {
     receive("no es json {");
 
