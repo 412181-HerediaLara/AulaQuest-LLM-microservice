@@ -86,8 +86,6 @@ class HumanFacadesAuthorizationMatrixTest {
             t -> new GoldenSetAuthorization().requirePermittedUser()),
         Arguments.of("tutor", (Function<HumanFacadesAuthorizationMatrixTest, Object>)
             t -> new TutorGatewayAuthorization(TRUSTED_SERVICE, SCOPE).requirePermittedUser()),
-        Arguments.of("rag", (Function<HumanFacadesAuthorizationMatrixTest, Object>)
-            t -> new RagGatewayAuthorization(TRUSTED_SERVICE, SCOPE).requireHuman()),
         Arguments.of("calibración", (Function<HumanFacadesAuthorizationMatrixTest, Object>)
             t -> new CalibrationVerificationAuthorization(t.courses).requireHuman()));
   }
@@ -127,11 +125,12 @@ class HumanFacadesAuthorizationMatrixTest {
     assertThat(call.apply(this)).isInstanceOf(CallerIdentity.class);
   }
 
-  @ParameterizedTest(name = "{0}: alumno humano -> 403")
+  @ParameterizedTest(name = "{0}: alumno humano -> 2xx, el rol lo decide el permiso de la ruta")
   @MethodSource("teacherFacades")
-  void studentUserIsForbidden(String facade, Function<HumanFacadesAuthorizationMatrixTest, Object> call) {
+  void studentUserPassesTheFacadeBecauseTheRoutePermissionDecides(
+      String facade, Function<HumanFacadesAuthorizationMatrixTest, Object> call) {
     authenticateUser("STUDENT");
-    assertStatus(() -> call.apply(this), HttpStatus.FORBIDDEN);
+    assertThat(call.apply(this)).isInstanceOf(CallerIdentity.class);
   }
 
   @ParameterizedTest(name = "{0}: servicio con scope sin usuario -> 403")
@@ -160,13 +159,6 @@ class HumanFacadesAuthorizationMatrixTest {
   void adminUserIsAllowed(String facade, Function<HumanFacadesAuthorizationMatrixTest, Object> call) {
     authenticateUser("ADMIN");
     assertThat(call.apply(this)).isInstanceOf(CallerIdentity.class);
-  }
-
-  @ParameterizedTest(name = "{0}: docente no admin -> 403")
-  @MethodSource("adminFacades")
-  void teacherWithoutAdminIsForbidden(String facade, Function<HumanFacadesAuthorizationMatrixTest, Object> call) {
-    authenticateUser("PROFESSOR");
-    assertStatus(() -> call.apply(this), HttpStatus.FORBIDDEN);
   }
 
   @ParameterizedTest(name = "{0}: servicio sin usuario -> 403")
