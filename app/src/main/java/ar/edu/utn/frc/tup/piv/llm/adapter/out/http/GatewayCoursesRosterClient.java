@@ -78,7 +78,7 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
   /** @param builder builder de {@link RestClient}
    * @param gatewayBaseUrl URL base del Gateway para llamadas a Courses
    * @param bearerTokenParam token Bearer M2M hacia Courses */
-  public GatewayCoursesRosterClient(
+  GatewayCoursesRosterClient(
       RestClient.Builder builder, String gatewayBaseUrl, CourseServiceBearerToken bearerTokenParam) {
     this(builder, gatewayBaseUrl, bearerTokenParam, DEFAULT_TTL_SECONDS, Clock.systemUTC());
   }
@@ -114,16 +114,10 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
         CourseCallOrganization.NONE);
   }
 
-  /** @param builder builder de {@link RestClient}
-   * @param gatewayBaseUrl URL base del Gateway para llamadas a Courses
-   * @param bearerTokenParam token Bearer M2M hacia Courses
-   * @param ttlSeconds vigencia del roster cacheado, en segundos
-   * @param timeoutMs timeout de conexión y de lectura, en milisegundos
-   * @param clockParam reloj del servicio
-   * @param callOrganizationParam organización que se declara a Cursos como
-   *     {@code organization_id} */
+  // Constructor de Spring: los seis parámetros del anterior más la
+  // organización que se declara a Cursos como organization_id.
   @Autowired
-  public GatewayCoursesRosterClient(
+  GatewayCoursesRosterClient(
       RestClient.Builder builder,
       @Value("${llm.courses.base-url}") String gatewayBaseUrl,
       CourseServiceBearerToken bearerTokenParam,

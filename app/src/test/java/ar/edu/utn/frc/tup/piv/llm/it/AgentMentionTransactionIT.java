@@ -45,7 +45,7 @@ class AgentMentionTransactionIT extends AbstractIntegrationIT {
     UUID event = UUID.randomUUID();
     String envelope = json.writeValueAsString(Map.of("event_id", event, "event_type", "CHAT_AGENT_MENTIONED",
         "event_version", 1, "timestamp", "2026-10-24T10:00:00Z", "producer", "tema-11-chat",
-        "payload", Map.of("request_id", request, "course_cohort_id", UUID.randomUUID(),
+        "payload", Map.of("request_id", request, "course_cohort_id", owned(UUID.randomUUID()),
             "context_type", "COURSE_CHANNEL", "context_id", "channel", "message_id", "message",
             "sender_user_id", UUID.randomUUID(), "sender_role", "student", "text", "consulta",
             "mentioned_at", "2026-10-24T10:00:00Z")));
@@ -81,7 +81,7 @@ class AgentMentionTransactionIT extends AbstractIntegrationIT {
     var listener = (AgentMentionListener) factory.getProxy();
     UUID request = UUID.randomUUID();
     UUID event = UUID.randomUUID();
-    String payload = "{\"request_id\":\"" + request + "\",\"course_cohort_id\":\"" + UUID.randomUUID()
+    String payload = "{\"request_id\":\"" + request + "\",\"course_cohort_id\":\"" + owned(UUID.randomUUID())
         + "\",\"context_type\":\"COURSE_CHANNEL\",\"context_id\":\"channel\",\"message_id\":\"message\","
         + "\"sender_user_id\":\"" + UUID.randomUUID() + "\",\"sender_role\":\"student\",\"text\":\"consulta\","
         + "\"mentioned_at\":\"2026-10-24T10:00:00Z\"}";
@@ -97,5 +97,12 @@ class AgentMentionTransactionIT extends AbstractIntegrationIT {
         Integer.class, request.toString())).isEqualTo(1);
     assertThat(jdbc.queryForObject("select count(*) from llm.kafka_consumed_events where event_id = ?",
         Integer.class, event)).isEqualTo(1);
+  }
+
+  /** Registers the course owner, as the platform does before any course event. */
+  private UUID owned(UUID course) {
+    jdbc.update("insert into llm.course_organizations (course_id, organization_id) values (?, ?)"
+        + " on conflict do nothing", course, UUID.nameUUIDFromBytes("it-org".getBytes()));
+    return course;
   }
 }

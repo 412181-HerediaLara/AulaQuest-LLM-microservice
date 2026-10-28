@@ -7,17 +7,13 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationNotAssignedExce
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationAvailabilityService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
-import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventEnvelope;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer.AttemptClosedRejectionNotifier.RejectedMessage;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
-import java.time.Instant;
-import java.time.format.DateTimeParseException;
 import java.util.Map;
 import java.util.UUID;
-import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -45,9 +41,6 @@ public class PracticeAttemptClosedListener {
   static final String CONSUMER_GROUP = "tema-07-llm-service-group";
   /** Valor de `eventType` que dispara la evaluación del intento. */
   static final String ATTEMPT_CLOSED = "ATTEMPT_CLOSED";
-  /** Forma de {@code producer} exigida por contratos-kafka §2. */
-  private static final Pattern PRODUCER =
-      Pattern.compile("^tema-\\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*$");
 
   /** Deduplicación del lado consumidor. */
   private final KafkaConsumedEventsRepository consumedEvents;
@@ -142,8 +135,9 @@ public class PracticeAttemptClosedListener {
     }
 
     RejectedMessage message = new RejectedMessage(key, rawValue, envelope);
-    UUID eventId = eventId(envelope);
-    Rejected rejected = rejection(envelope, eventId, correlation);
+    UUID eventId = AttemptClosedEnvelope.eventId(envelope);
+    AttemptClosedEnvelope.Rejected rejected = AttemptClosedEnvelope.rejection(
+        envelope, eventId, correlation.traceparent(), correlation.requestId());
     if (rejected != null) {
       // Antes de reservar: si el bus lo reentrega, el rechazo se anuncia de
       // nuevo.
@@ -230,81 +224,6 @@ public class PracticeAttemptClosedListener {
         attempt.attemptId());
   }
 
-  /** Además de eventId y eventVersion, exige timestamp ISO-8601 UTC, producer
-   * tema-XX-service-name y los headers traceparent (W3C) y X-Request-Id.
-   * @param envelope envelope del evento recibido
-   * @param eventId eventId ya parseado, o null si falta o no es UUID
-   * @param correlation headers de correlación recibidos
-   * @return el motivo del rechazo, o null si cumple el contrato */
-  private static Rejected rejection(JsonNode envelope, UUID eventId, Correlation correlation) {
-    if (eventId == null) {
-      return new Rejected(
-          AttemptClosedRejection.INVALID_EVENT_ID,
-          hasText(envelope.get("event_id"))
-              ? "event_id no es un UUID válido"
-              : "Evento sin event_id");
-    }
-    if (!hasValidEventVersion(envelope)) {
-      return new Rejected(
-          AttemptClosedRejection.INVALID_EVENT_VERSION, "event_version ausente o distinto de 1");
-    }
-    if (!hasValidTimestamp(envelope)) {
-      return new Rejected(
-          AttemptClosedRejection.INVALID_TIMESTAMP, "timestamp ausente o no es texto ISO-8601 UTC");
-    }
-    if (!PRODUCER.matcher(envelope.path("producer").asText("")).matches()) {
-      return new Rejected(
-          AttemptClosedRejection.INVALID_PRODUCER,
-          "producer ausente o no sigue tema-XX-service-name");
-    }
-    if (!TraceContext.isValidTraceparent(correlation.traceparent())) {
-      return new Rejected(
-          AttemptClosedRejection.INVALID_TRACEPARENT,
-          "header traceparent ausente o no es un W3C Trace Context válido");
-    }
-    if (!TraceContext.isValidRequestId(correlation.requestId())) {
-      return new Rejected(
-          AttemptClosedRejection.INVALID_REQUEST_ID,
-          "header X-Request-Id ausente, vacío o de más de "
-              + TraceContext.MAX_REQUEST_ID_LENGTH
-              + " caracteres, o con caracteres de control o separadores de línea");
-    }
-    return null;
-  }
-
-  /** @param envelope envelope del evento recibido
-   * @return el eventId, o null si falta o no es un UUID */
-  private static UUID eventId(JsonNode envelope) {
-    JsonNode node = envelope.get("event_id");
-    if (!hasText(node)) {
-      return null;
-    }
-    try {
-      return UUID.fromString(node.asText());
-    } catch (IllegalArgumentException notUuid) {
-      return null;
-    }
-  }
-
-  private static boolean hasText(JsonNode node) {
-    return node != null && !node.isNull() && !node.asText().isBlank();
-  }
-
-  /** @param envelope envelope del evento recibido
-   * @return true si {@code timestamp} es texto ISO-8601 en UTC ({@code ...Z});
-   * un número (Instant serializado por defecto) no se acepta */
-  private static boolean hasValidTimestamp(JsonNode envelope) {
-    JsonNode timestamp = envelope.path("timestamp");
-    if (!timestamp.isTextual() || !timestamp.asText().endsWith("Z")) {
-      return false;
-    }
-    try {
-      return Instant.parse(timestamp.asText()) != null;
-    } catch (DateTimeParseException notIso) {
-      return false;
-    }
-  }
-
   /** @param header valor de un header Kafka tal como lo entrega el mapper
    * @return el valor como texto UTF-8, o null */
   private static String text(Object header) {
@@ -312,13 +231,6 @@ public class PracticeAttemptClosedListener {
       return new String(bytes, StandardCharsets.UTF_8);
     }
     return header == null ? null : header.toString();
-  }
-
-  /** @param envelope envelope del evento recibido
-   * @return true si {@code eventVersion} es el entero JSON vigente (1) */
-  private static boolean hasValidEventVersion(JsonNode envelope) {
-    JsonNode version = envelope.path("event_version");
-    return version.isIntegralNumber() && version.asLong() == EventEnvelope.CURRENT_VERSION;
   }
 
   /** @param payload nodo {@code payload} del evento {@code ATTEMPT_CLOSED}
@@ -364,9 +276,4 @@ public class PracticeAttemptClosedListener {
    * @param traceparent header W3C {@code traceparent}
    * @param requestId header {@code X-Request-Id} */
   private record Correlation(String traceparent, String requestId) { }
-
-  /** Motivo de un rechazo del envelope o de sus headers.
-   * @param code código estable que viaja en ATTEMPT_CLOSED_REJECTED
-   * @param deadLetterReason texto que se guarda en event_dead_letter */
-  private record Rejected(AttemptClosedRejection code, String deadLetterReason) { }
 }
