@@ -29,7 +29,7 @@ import org.springframework.web.bind.annotation.RestController;
 /** Lectura de cohorte para ADMIN o su docente, sin ampliar rutas globales. */
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{course_cohort_id}/ai-consumption")
-public final class CourseConsumptionController {
+public class CourseConsumptionController {
   /** Nombre estable de la identidad de cohorte en ruta y errores. */
   private static final String COURSE = "course_cohort_id";
   /** Consultas auditadas. */

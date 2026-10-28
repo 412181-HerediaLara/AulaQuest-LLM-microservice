@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
 /** Transparencia ADMIN aditiva sin ampliar permisos históricos. */
 @RestController
 @RequestMapping("${app.api.private-path}/admin/consumption")
-public final class AdminCreditController {
+public class AdminCreditController {
   /** Mismo guard administrativo que consumo existente. */
   private final GoldenSetAuthorization authorization;
   /** Consulta con auditoría fail-closed. */

@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 /** Lecturas docentes por cohorte, sin abrir rutas ADMIN. */
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{course_cohort_id}/ai-consumption/credits")
-public final class CourseCreditController {
+public class CourseCreditController {
   /** Nombre contractual de la cohorte. */
   private static final String COHORT = "course_cohort_id";
   /** Nombre contractual del alumno. */

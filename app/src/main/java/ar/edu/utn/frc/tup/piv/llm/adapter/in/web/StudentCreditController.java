@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.RestController;
 /** Lectura propia: el alumno nunca llega desde parámetros manipulables. */
 @RestController
 @RequestMapping("${app.api.private-path}/me/ai-consumption")
-public final class StudentCreditController {
+public class StudentCreditController {
   /** Patrón de identidad humana existente. */
   private final GoldenSetAuthorization identities;
   /** Contrato M2M vigente. */
