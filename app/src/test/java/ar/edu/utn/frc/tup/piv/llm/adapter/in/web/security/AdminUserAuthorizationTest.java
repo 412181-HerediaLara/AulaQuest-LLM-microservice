@@ -341,19 +341,16 @@ class AdminUserAuthorizationTest {
     CourseMembershipFixtures.assertWriteForbidden(() -> courses.requireCourseEditor(COURSE, () -> serviceIdentity));
   }
 
-  // Decisión del 2026-10-21: los modelos y las keys del sistema de un curso los cambia solo un ADMIN.
+  // Decisión del 2026-10-21: los modelos y las keys del sistema de un curso los cambia solo un ADMIN;
+  // la ruta lo decide con llm.course-ai.write y esta guarda ya no lee el rol.
   @Test
-  void onlyAnAdminUserChangesThePlatformAiOfACourse() {
+  void aUserIsAuthorizedForThePlatformAiOfACourseByTheRouteCodeAlone() {
     CourseMembershipPort memberships = mock(CourseMembershipPort.class);
     var courses = new CourseAuthorization(memberships, true);
-    UUID teacher = user("PROFESSOR");
-    when(memberships.membership(eq(COURSE), eq(teacher), any()))
-        .thenReturn(new Membership("PROFESSOR", "ACTIVE", true, true));
-
-    assertStatus(() -> courses.requireCourseAiAdmin(COURSE, () -> null), HttpStatus.FORBIDDEN);
-
     UUID admin = user("ADMIN");
+
     assertThat(courses.requireCourseAiAdmin(COURSE, () -> null).delegatedUserId()).isEqualTo(admin);
+    org.mockito.Mockito.verifyNoInteractions(memberships);
   }
 
   @Test
