@@ -81,7 +81,7 @@ public class CourseBudgetService {
     this(budgetsParam, queriesParam, membershipsParam, bookkeepingParam, null);
   }
 
-  /** Constructor runtime con protección lógica opt-in.
+  /** Constructor runtime con pisos financieros canónicos para los comandos.
    * @param budgetsParam asignaciones
    * @param queriesParam consumo físico
    * @param membershipsParam membresía
@@ -216,14 +216,15 @@ public class CourseBudgetService {
     Map<UUID, BigDecimal> current = budgets.latestAllocations(course);
     BigDecimal allocated = sum(current.values());
     Map<UUID, BigDecimal> consumed = queries.consumedByUser(course, true);
-    var floors = logicalBalances == null ? Map.<UUID, BigDecimal>of() : logicalBalances.students(course);
+    var floors = logicalBalances == null ? Map.<UUID, BigDecimal>of() : logicalBalances.recordedStudents(course);
     BigDecimal increase = BigDecimal.ZERO;
     BigDecimal absorbedExcess = BigDecimal.ZERO;
     for (UUID id : ids) {
       BigDecimal before = current.getOrDefault(id, BigDecimal.ZERO);
       BigDecimal commitment = floors.getOrDefault(id, BigDecimal.ZERO);
-      AllocationRules.requireNotBelowConsumed(amount,
-          consumed.getOrDefault(id, BigDecimal.ZERO).max(commitment));
+      // El costo físico sigue en el DTO informativo;
+      // solo el ledger fija el piso monetario.
+      AllocationRules.requireNotBelowConsumed(amount, commitment);
       increase = increase.add(amount.subtract(before));
       absorbedExcess = absorbedExcess.add(commitment.subtract(before).max(BigDecimal.ZERO)
           .subtract(commitment.subtract(amount).max(BigDecimal.ZERO)));
@@ -291,7 +292,7 @@ public class CourseBudgetService {
   }
 
   private BigDecimal courseFloor(UUID course) {
-    return logicalBalances == null ? BigDecimal.ZERO : logicalBalances.course(course);
+    return logicalBalances == null ? BigDecimal.ZERO : logicalBalances.recordedCourse(course);
   }
 
   private static List<UUID> distinct(List<UUID> studentIds) {

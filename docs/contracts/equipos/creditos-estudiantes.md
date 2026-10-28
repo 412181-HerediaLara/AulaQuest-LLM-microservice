@@ -8,6 +8,28 @@ Créditos es una representación económica, no tokens de modelos ni monedas de 
 
 El ledger USD existente sigue siendo la única autoridad de asignaciones, reservas, cargos, ajustes, deuda y bloqueo. No hay nueva wallet, tabla, migración, tarifa ni autoridad económica. La conversión no se configura desde frontend ni cambia retroactivamente la contabilidad.
 
+### Handoff de fronteras económicas — 2026-10-27
+
+- La bolsa es capacidad autorizada para distribuir y respaldar compromisos financieros;
+  no es el gasto físico restante de toda la IA del curso. ADMIN fija; profesor distribuye.
+- El saldo del alumno procede del ledger: asignación menos histórico conciliado,
+  liquidaciones netas y reservas. Mostrar cargos desde esa evidencia, no desde tokens o costo físico.
+- El piso del comando absoluto USD/Créditos es el compromiso financiero registrado,
+  también con nuevas admisiones apagadas. Costo personal/institucional sin débito no eleva ese piso.
+  Las respuestas USD informativas anteriores conservan sus estadísticas y mínimo informativo;
+  no usarlos como autoridad financiera de CREDITS_V1.
+- Una key personal paga sus intentos físicos; no crea Créditos ni financia la bolsa.
+  Auxiliares/fallback del sistema conservan su admisión y cargo correspondientes. Tutor
+  no repite una inferencia personal incierta con otra key; preserva el fallback seguro.
+- Fondos declarados, estadísticas físicas y contadores operativos son informativos respecto
+  del saldo estudiantil. `null`/cobertura parcial no equivalen a cero ni a gratuidad.
+- OFF/OBSERVE/ENFORCE, inicialización, selección de key, reservas, liquidación y control del
+  fallback pertenecen al backend. Las pantallas consumen los contratos existentes; este cierre
+  no requiere nuevos endpoints, DTO, permisos o modificaciones frontend.
+
+La [matriz económica y sus límites](../../02-arquitectura-y-plataforma/fronteras-economicas-creditos-y-api-keys.md)
+identifica controles institucionales separados y las garantías que no son universales.
+
 ## Administración de Créditos — Asignaciones y recargas
 
 Estos contratos de escritura son aditivos a los USD. Solo ADMIN o PROFESSOR con permiso de escritura de Courses sobre la cohorte pueden usarlos; STUDENT no. El destinatario debe ser alumno activo. La identidad y el permiso no se infieren del body. Todos requieren `Idempotency-Key` UUID. La escritura y la auditoría usan los comandos transaccionales existentes, incluidos el límite de la bolsa, concurrencia y protección contra reintentos. Un mismo UUID usado en rutas USD y Créditos con igual alumno, importe canónico y motivo devuelve el resultado original; con datos diferentes responde `409 idempotency_conflict`.

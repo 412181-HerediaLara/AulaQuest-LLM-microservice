@@ -468,6 +468,31 @@ class TutorEconomicBudgetIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void personalTimeoutKeepsPhysicalEvidenceAndOnlySettlesSystemAuxiliariesAcrossReplay() throws Exception {
+    UUID personal = activatePersonalTutor();
+    PROVIDER.stubFor(WireMock.post(WireMock.urlEqualTo("/v1/chat/completions")).atPriority(0)
+        .withRequestBody(WireMock.containing("personal-synthetic"))
+        .willReturn(WireMock.aResponse().withStatus(408).withBody("{\"error\":{\"code\":\"timeout\"}}")));
+    UUID student = UUID.randomUUID();
+    UUID key = UUID.randomUUID();
+    String body = input(student);
+    var first = mvc.perform(economicAs(student, post("/api/llm/tutor/interactions"))
+        .header("Idempotency-Key", key).content(body)).andReturn().getResponse();
+    assertThat(first.getStatus()).as(first.getContentAsString()).isEqualTo(200);
+    assertThat(json.readTree(first.getContentAsString()).path("state").asText()).isEqualTo("unavailable");
+    var replay = mvc.perform(economicAs(student, post("/api/llm/tutor/interactions"))
+        .header("Idempotency-Key", key).content(body)).andReturn().getResponse();
+    assertThat(json.readTree(replay.getContentAsString())).isEqualTo(json.readTree(first.getContentAsString()));
+    assertThat(attemptCount(student)).isEqualTo(3);
+    assertThat(settled(student)).isEqualByComparingTo("0.00030000");
+    assertThat(jdbc.queryForObject("select count(*) from llm.ai_call_log where user_id=? and credential_id=?"
+        + " and credential_scope='USER' and economic_operation_id is null and request_id is not null"
+        + " and traceparent is not null", Long.class, student, personal)).isEqualTo(1);
+    PROVIDER.verify(1, WireMock.postRequestedFor(WireMock.urlEqualTo("/v1/chat/completions"))
+        .withRequestBody(WireMock.containing("gpt-4o-mini")));
+  }
+
+  @Test
   void enforceKeepsTheLocalEmbeddingFactButOnlySettlesExternalClassifierAndAnswer() throws Exception {
     UUID credential = UUID.randomUUID();
     UUID deployment = UUID.randomUUID();
