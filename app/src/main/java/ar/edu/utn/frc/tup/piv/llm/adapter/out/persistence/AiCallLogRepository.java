@@ -24,12 +24,18 @@ public class AiCallLogRepository implements AiCallLogPort {
           + " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,"
           + " (select scope from llm.provider_credentials where id = ?))";
 
-  /** Llamadas exitosas y costo por funcion desde un instante. */
+  /** Reconstruye topes de plataforma: conserva el hecho físico personal/local,
+   * pero no lo incorpora al presupuesto del sistema. Sin atribución conocida
+   * no se inventa una exención. */
   private static final String USAGE_SINCE_SQL =
       "select function_key, count(*) as calls,"
           + " coalesce(sum(cost_usd), 0) as cost_usd"
-          + " from llm.ai_call_log where occurred_at >= ?"
+          + " from llm.ai_call_log l where occurred_at >= ?"
           + " and (outcome in ('OK','VALID') or cost_usd > 0)"
+          + " and credential_scope is distinct from 'USER'"
+          + " and not exists (select 1 from llm.provider_credentials c"
+          + " where c.id=l.credential_id and c.owner_user_id is not null)"
+          + " and lower(btrim(provider)) <> 'onnx-local'"
           + " group by function_key";
 
   /** Acceso JDBC a la base propia del servicio. */

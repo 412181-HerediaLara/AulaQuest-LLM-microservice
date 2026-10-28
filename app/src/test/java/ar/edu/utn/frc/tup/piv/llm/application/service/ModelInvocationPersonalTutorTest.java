@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
@@ -19,6 +20,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayBudget;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayPolicy;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.ProviderDispatchScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
@@ -33,11 +35,15 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
-/** El tutor de los alumnos prueba primero la key que activó un docente y, si
- * falla por lo que sea, sigue con la del sistema. */
+/** El tutor prueba la key del docente y conserva solo los fallbacks seguros. */
 class ModelInvocationPersonalTutorTest {
   private static final UUID COURSE = UUID.randomUUID();
   private static final String PERSONAL_MODEL = "teacher-model";
@@ -86,11 +92,91 @@ class ModelInvocationPersonalTutorTest {
     verify(adapter).invoke(callFor(SYSTEM_MODEL));
   }
 
+  @ParameterizedTest
+  @EnumSource(value = ProviderFailureCategory.class, names = {"TIMEOUT", "TRANSPORT_FAILURE", "UNKNOWN"})
+  void anUncertainPersonalDispatchNeverInvokesTheSystemKey(ProviderFailureCategory category) {
+    when(personalKeys.tutor(any())).thenReturn(Optional.of(personal));
+    when(adapter.invoke(callFor(PERSONAL_MODEL))).thenThrow(new ProviderException("synthetic", "safe", null,
+        ProviderFailure.of(category)));
+    when(adapter.invoke(callFor(SYSTEM_MODEL))).thenReturn(answer());
+
+    assertThatThrownBy(() -> invoke(AiCallDomain.TUTOR)).isInstanceOf(RuntimeException.class);
+
+    verify(adapter).invoke(callFor(PERSONAL_MODEL));
+    verify(adapter, never()).invoke(callFor(SYSTEM_MODEL));
+    assertThat(AiCallScope.current()).isEqualTo(AiCallAttribution.NONE);
+  }
+
   @Test
-  void anInvalidAnswerOrAnyOtherFailureOfTheTeacherKeyAlsoFallsBack() {
+  void aTimeoutProvenToPrecedeDispatchStillAllowsTheSystemFallback() {
+    when(personalKeys.tutor(any())).thenReturn(Optional.of(personal));
+    when(adapter.invoke(callFor(PERSONAL_MODEL))).thenAnswer(call -> {
+      ProviderDispatchScope.mark(ProviderDispatchScope.Stage.PREPARING);
+      throw new ProviderException("synthetic", "safe", null, ProviderFailure.of(ProviderFailureCategory.TIMEOUT));
+    });
+    when(adapter.invoke(callFor(SYSTEM_MODEL))).thenReturn(answer());
+
+    assertThat(invoke(AiCallDomain.TUTOR).text()).isEqualTo("respuesta");
+    verify(adapter).invoke(callFor(SYSTEM_MODEL));
+  }
+
+  @Test
+  void explicitPersonalQuotaExhaustionAllowsAnEconomicallyControlledSystemFallback() {
+    when(personalKeys.tutor(any())).thenReturn(Optional.of(personal));
+    when(adapter.invoke(callFor(PERSONAL_MODEL))).thenThrow(new ProviderException("synthetic", "safe", null,
+        new ProviderFailure(ProviderFailureCategory.CAPACITY_LIMITED, 429, true)));
+    when(adapter.invoke(callFor(SYSTEM_MODEL))).thenReturn(answer());
+
+    assertThat(invoke(AiCallDomain.TUTOR).text()).isEqualTo("respuesta");
+    verify(adapter).invoke(callFor(SYSTEM_MODEL));
+  }
+
+  @Test
+  void concurrentPreparationAndUncertainDispatchKeepTheirOwnScopesAndFallbackDecisions() throws Exception {
+    UUID safeStudent = UUID.randomUUID();
+    UUID uncertainStudent = UUID.randomUUID();
+    var entered = new CountDownLatch(2);
+    when(personalKeys.tutor(any())).thenReturn(Optional.of(personal));
+    when(adapter.invoke(callFor(PERSONAL_MODEL))).thenAnswer(call -> {
+      boolean preparing = safeStudent.equals(AiCallScope.current().userId());
+      ProviderDispatchScope.mark(preparing ? ProviderDispatchScope.Stage.PREPARING : ProviderDispatchScope.Stage.ENTERED);
+      entered.countDown();
+      assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+      throw new ProviderException("synthetic", "safe", null,
+          ProviderFailure.of(preparing ? ProviderFailureCategory.TIMEOUT : ProviderFailureCategory.TRANSPORT_FAILURE));
+    });
+    when(adapter.invoke(callFor(SYSTEM_MODEL))).thenAnswer(call -> {
+      assertThat(AiCallScope.current().userId()).isEqualTo(safeStudent);
+      return answer();
+    });
+    try (var callers = Executors.newVirtualThreadPerTaskExecutor()) {
+      var safe = callers.submit(() -> concurrentInvocation(safeStudent));
+      var uncertain = callers.submit(() -> concurrentInvocation(uncertainStudent));
+      assertThat(safe.get(15, TimeUnit.SECONDS)).isEqualTo("respuesta");
+      assertThat(uncertain.get(15, TimeUnit.SECONDS)).isEqualTo("uncertain");
+    }
+    verify(adapter).invoke(callFor(SYSTEM_MODEL));
+  }
+
+  private String concurrentInvocation(UUID student) {
+    try {
+      return AiCallScope.with(new AiCallAttribution(AiCallDomain.TUTOR, COURSE, student),
+          () -> service.invoke(ModelFunction.TUTOR, "system", "pregunta", Duration.ofSeconds(10))).text();
+    } catch (RuntimeException uncertain) {
+      return "uncertain";
+    } finally {
+      assertThat(AiCallScope.current()).isEqualTo(AiCallAttribution.NONE);
+    }
+  }
+
+  @Test
+  void anInvalidAnswerOrAPreDispatchFailureOfTheTeacherKeyAlsoFallsBack() {
     when(personalKeys.tutor(any())).thenReturn(Optional.of(personal));
     when(adapter.invoke(callFor(PERSONAL_MODEL))).thenThrow(new InvalidModelResponseException("vacía"))
-        .thenThrow(new IllegalStateException("antes de llamar"));
+        .thenAnswer(call -> {
+          ProviderDispatchScope.mark(ProviderDispatchScope.Stage.PREPARING);
+          throw new IllegalStateException("antes de llamar");
+        });
     when(adapter.invoke(callFor(SYSTEM_MODEL))).thenReturn(answer());
 
     assertThat(invoke(AiCallDomain.TUTOR).text()).isEqualTo("respuesta");

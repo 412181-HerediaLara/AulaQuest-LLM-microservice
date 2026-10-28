@@ -1,5 +1,14 @@
 # 15 — AI Gateway interno y economía durable
 
+## Fronteras económicas vigentes — cierre del 2026-10-27
+
+La [separación de Créditos, API keys y consumo institucional](fronteras-economicas-creditos-y-api-keys.md)
+define las fuentes actuales, matriz de pagadores y límites. El piso del comando absoluto
+usa obligaciones del ledger, sin convertir costo físico en deuda. Tutor personal conserva
+fallback seguro y detiene resultados inciertos; la reconstrucción diaria excluye personales
+y ONNX local. No cambian contratos, tarifas, permisos ni activación. Los apartados de
+incrementos anteriores conservan su corte histórico, incluido el mínimo mixto anterior.
+
 ## Fronteras transaccionales y recuperación de consumidores
 
 El cierre de robustez separa claim durable, invocación sin transacción del consumidor y
