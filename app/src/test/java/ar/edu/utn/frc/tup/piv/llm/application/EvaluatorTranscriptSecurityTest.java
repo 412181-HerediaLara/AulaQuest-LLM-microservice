@@ -35,6 +35,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.DimensionInput;
 import ar.edu.utn.frc.tup.piv.llm.application.worker.DeferredEvaluationRetryWorker;
 import ar.edu.utn.frc.tup.piv.llm.application.worker.DeferredEvaluationRetryWorker.RetryPolicy;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
@@ -245,6 +246,7 @@ class EvaluatorTranscriptSecurityTest {
                 null),
             1,
             DeferredEvaluationRepository.RUNNING,
+            UUID.randomUUID(),
             UUID.randomUUID());
     when(retryQueue.currentPolicy()).thenReturn(
         new DeferredRetryConfiguration(
@@ -258,7 +260,7 @@ class EvaluatorTranscriptSecurityTest {
             outcomes,
             transactions,
             new RetryPolicy(10, Duration.ofMinutes(10)),
-            metrics);
+            new OrganizationScopeContext("on"));
 
     worker.retryDue();
 

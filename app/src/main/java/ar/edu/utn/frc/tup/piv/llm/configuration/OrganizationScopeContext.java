@@ -90,6 +90,20 @@ public class OrganizationScopeContext {
     return new Binding(previous);
   }
 
+  /** Binds a validated organization to the current worker or listener thread.
+   * The caller closes the binding when the processing ends.
+   * @param organizationId organization validated for the event or job
+   * @return binding that restores the prior thread scope
+   * @throws OrganizationScopeUnavailableException if no organization was given */
+  public Binding bindOrganization(UUID organizationId) {
+    if (organizationId == null) {
+      throw new OrganizationScopeUnavailableException();
+    }
+    ScopeState previous = currentScope.get();
+    currentScope.set(new ScopeState(organizationId));
+    return new Binding(previous);
+  }
+
   /**
    * Returns the organization selected for this request, if resolved.
    *

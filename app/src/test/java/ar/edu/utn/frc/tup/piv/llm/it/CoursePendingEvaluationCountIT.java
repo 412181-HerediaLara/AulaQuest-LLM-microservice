@@ -4,10 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
@@ -18,6 +20,11 @@ class CoursePendingEvaluationCountIT extends AbstractIntegrationIT {
   private static final String SCOPE = "llm.evaluation.pending.read";
 
   private final UUID course = UUID.randomUUID();
+
+  @BeforeEach
+  void registerCourseOwner() {
+    owned(course);
+  }
 
   @Test
   void aCourseWithAttemptsWithoutAScoreCannotBeClosedYet() throws Exception {
@@ -231,6 +238,7 @@ class CoursePendingEvaluationCountIT extends AbstractIntegrationIT {
   }
 
   private UUID deferred(UUID courseId, String state, OffsetDateTime createdAt) {
+    owned(courseId);
     UUID attempt = UUID.randomUUID();
     boolean open = "DEFERRED".equals(state) || "RUNNING".equals(state);
     jdbc.update(
@@ -240,6 +248,12 @@ class CoursePendingEvaluationCountIT extends AbstractIntegrationIT {
             + " 'a0000000-0000-4000-8000-000000000001'::uuid)",
         attempt, courseId, UUID.randomUUID(), open ? "[]" : null, state, createdAt);
     return attempt;
+  }
+
+  /** Registers the owner the course gate reads for every addressed course. */
+  private void owned(UUID courseId) {
+    jdbc.update("insert into llm.course_organizations (course_id, organization_id) values (?, ?)"
+        + " on conflict do nothing", courseId, TestOrganization.ID);
   }
 
   private void publish(UUID courseId, UUID attempt) {

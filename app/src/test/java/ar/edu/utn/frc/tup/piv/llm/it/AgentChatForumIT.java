@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.MaterialSectionRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionEventService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer.AgentMentionListener;
@@ -34,6 +35,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @TestPropertySource(properties = "llm.agent.enablement-mode=per-course")
 class AgentChatForumIT extends AbstractIntegrationIT {
   private static final String TRACEPARENT = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+  private static final UUID IT_ORGANIZATION = UUID.nameUUIDFromBytes("it-org".getBytes());
 
   @Autowired private MaterialSectionRepository sections;
   @Autowired private AgentMentionEventService mentions;
@@ -92,7 +94,12 @@ class AgentChatForumIT extends AbstractIntegrationIT {
     UUID teacher = UUID.randomUUID();
     CURSOS_DEL_DOCENTE.add(course);
     CURSOS_CON_PROFESSOR.add(course);
-    var listener = new AgentMentionListener(mentions, new InboundEventGate(consumedEvents, org.mockito.Mockito.mock(EventCourseOwnership.class)), deadLetters, events, json,
+    var ownership = org.mockito.Mockito.mock(EventCourseOwnership.class);
+    org.mockito.Mockito.when(ownership.claim(org.mockito.ArgumentMatchers.any(),
+        org.mockito.ArgumentMatchers.any())).thenReturn(IT_ORGANIZATION);
+    var listener = new AgentMentionListener(mentions,
+        new InboundEventGate(consumedEvents, ownership, new OrganizationScopeContext("on")),
+        deadLetters, events, json,
         transactions.getTransactionManager());
 
     UUID off = UUID.randomUUID();
@@ -117,7 +124,7 @@ class AgentChatForumIT extends AbstractIntegrationIT {
   /** Registers the course owner, as the platform does before any course event. */
   private UUID owned(UUID course) {
     jdbc.update("insert into llm.course_organizations (course_id, organization_id) values (?, ?)"
-        + " on conflict do nothing", course, UUID.nameUUIDFromBytes("it-org".getBytes()));
+        + " on conflict do nothing", course, IT_ORGANIZATION);
     return course;
   }
 

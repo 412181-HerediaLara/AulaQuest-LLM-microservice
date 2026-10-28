@@ -13,17 +13,25 @@ import ar.edu.utn.frc.tup.p4.authz.PermissionDeniedException;
 import ar.edu.utn.frc.tup.p4.authz.PermissionEvaluator;
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.PermissionOrganizationAdministration;
-import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.annotation.AnnotatedElementUtils;
@@ -39,20 +47,22 @@ import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
 /**
- * Person routes are decided by their permission code: every handler of the service declares one, except the
- * service-to-service and diagnostic handlers listed here, and the legacy roles of each route are exactly the
- * roles develop gave it (checked with the real evaluator, one allowed and one denied role per route).
+ * Person routes are decided by their permission code: every handler of the
+ * service declares one, except the service-to-service and diagnostic handlers
+ * listed here, and the legacy roles of every route are exactly the roles
+ * develop gave it. The expected matrix is a fixture with one exact line per
+ * annotated route; a new route cannot be added without declaring its develop
+ * role rule, and a stale line fails the test too.
  */
 class PersonRoutePermissionsTest {
 
-  private static final Set<String> TEACHER = Set.of(
-      "ADMIN", "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE");
-  private static final Set<String> TEACHER_ACCOUNT = Set.of("GESTOR", "PROFESSOR", "TEACHER", "DOCENTE");
-  private static final Set<String> TEACHER_WITH_LEGACY = Set.of(
-      "ADMIN", "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE");
-  private static final Set<String> TEACHER_ACCOUNT_WITH_LEGACY = Set.of(
-      "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE");
-  private static final Set<String> STUDENT = Set.of("STUDENT");
+  /** Fixture with the exact develop role rule of every annotated route. */
+  private static final String ROLE_MATRIX =
+      "/authz/develop-route-roles.tsv";
+
+  /** Every role a person principal can carry in develop. */
+  private static final List<String> ALL_ROLES = List.of(
+      "ADMIN", "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE", "STUDENT");
 
   /** Handlers that only a trusted service reaches (scope rules) or that expose no data of a person. */
   private static final Set<String> SERVICE_ONLY = Set.of(
@@ -60,45 +70,41 @@ class PersonRoutePermissionsTest {
       "ModerationDemoConsoleController", "GatewayDiagnosticsController", "JwksStatusController");
 
   /** Route -> code and the roles develop admitted on it. */
-  private static final Map<String, Object[]> EXPECTED = Map.ofEntries(
-      Map.entry("CourseBudgetController.assignCredits", new Object[] {"llm.budget.write", TEACHER}),
-      Map.entry("CourseBudgetController.assignBulkCredits", new Object[] {"llm.budget.write", TEACHER}),
-      Map.entry("CourseBudgetController.mine", new Object[] {"llm.my-budget.read", STUDENT}),
-      Map.entry("CourseBudgetController.budget", new Object[] {"llm.budget.read", TEACHER}),
-      Map.entry("CourseConsumptionController.summary", new Object[] {"llm.budget.read", TEACHER}),
-      Map.entry("CourseConsumptionController.students", new Object[] {"llm.budget.read", TEACHER}),
-      Map.entry("CourseCreditController.summary", new Object[] {"llm.budget.read", TEACHER}),
-      Map.entry("CourseCreditController.history", new Object[] {"llm.budget.read", TEACHER}),
-      Map.entry("StudentCreditController.summary", new Object[] {"llm.my-budget.read", STUDENT}),
-      Map.entry("StudentCreditController.history", new Object[] {"llm.my-budget.read", STUDENT}),
-      Map.entry("IndividualBudgetController.mine", new Object[] {"llm.my-budget.read", STUDENT}),
-      Map.entry("IndividualBudgetController.balance", new Object[] {"llm.budget.read", TEACHER}),
-      Map.entry("IndividualBudgetController.topUpCredits", new Object[] {"llm.budget.write", TEACHER}),
-      Map.entry("AttemptEvaluationController.evaluation", new Object[] {"llm.my-evaluation.read", STUDENT}),
-      Map.entry("TeacherEvaluationController.list", new Object[] {"llm.evaluation.read", TEACHER}),
-      Map.entry("CourseAgentController.get", new Object[] {"llm.course-agent.read", TEACHER_ACCOUNT}),
-      Map.entry("CourseAgentController.put", new Object[] {"llm.course-agent.write", TEACHER_ACCOUNT}),
-      Map.entry("PersonalKeyController.list", new Object[] {"llm.personal-key.read", TEACHER_ACCOUNT_WITH_LEGACY}),
-      Map.entry("PersonalKeyController.activate", new Object[] {"llm.personal-key.write", TEACHER_ACCOUNT_WITH_LEGACY}),
-      Map.entry("PersonalKeyController.deactivate", new Object[] {"llm.personal-key.write", TEACHER_ACCOUNT_WITH_LEGACY}),
-      Map.entry("MyKeysConsumptionController.credentials",
-          new Object[] {"llm.personal-key.read", TEACHER_ACCOUNT_WITH_LEGACY}),
-      Map.entry("MyProviderCredentialController.topUpFunds",
-          new Object[] {"llm.personal-key.write", TEACHER_ACCOUNT_WITH_LEGACY}),
-      Map.entry("MyProviderCredentialController.list",
-          new Object[] {"llm.personal-key.read", TEACHER_ACCOUNT_WITH_LEGACY}),
-      Map.entry("ChallengeListController.list", new Object[] {"llm.golden-set.read", TEACHER}),
-      Map.entry("EligibleInteractionsController.list", new Object[] {"llm.golden-set.read", TEACHER}),
-      Map.entry("EvaluationPromptDraftController.get", new Object[] {"llm.calibrations.read", TEACHER}),
-      Map.entry("RubricDetailedPromptController.approve", new Object[] {"llm.rubric.write", TEACHER}),
-      Map.entry("OpenAnswerRubricController.list", new Object[] {"llm.rubric.read", TEACHER_WITH_LEGACY}),
-      Map.entry("SyntheticGoldenSetController.get", new Object[] {"llm.golden-set.read", TEACHER}),
-      Map.entry("RagController.listDocuments", new Object[] {"llm.rag.read", TEACHER_WITH_LEGACY}));
-
-  private static final List<String> ALL_ROLES = List.of("ADMIN", "GESTOR", "PROFESSOR", "STUDENT");
+  private static final Map<String, Expected> EXPECTED = new HashMap<>();
 
   private PermissionEvaluator evaluator;
   private AuthzProperties properties;
+
+  /** @param code permission code declared on the route
+   * @param roles exact role set develop admitted */
+  private record Expected(String code, Set<String> roles) { }
+
+  @BeforeAll
+  static void loadRoleMatrix() throws IOException {
+    try (InputStream input = PersonRoutePermissionsTest.class.getResourceAsStream(ROLE_MATRIX)) {
+      assertThat(input).as("role matrix " + ROLE_MATRIX).isNotNull();
+      BufferedReader reader =
+          new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8));
+      String line;
+      int number = 0;
+      while ((line = reader.readLine()) != null) {
+        number++;
+        if (line.isBlank() || line.startsWith("#")) {
+          continue;
+        }
+        String[] columns = line.split("\t", -1);
+        assertThat(columns).as("line " + number + " of the role matrix").hasSize(3);
+        Set<String> roles = Arrays.stream(columns[2].split(","))
+            .map(String::trim)
+            .filter(role -> !role.isEmpty())
+            .collect(Collectors.toCollection(LinkedHashSet::new));
+        Expected previous =
+            EXPECTED.put(columns[0], new Expected(columns[1], Set.copyOf(roles)));
+        assertThat(previous).as("duplicate route " + columns[0]).isNull();
+      }
+    }
+    assertThat(EXPECTED).as("role matrix routes").isNotEmpty();
+  }
 
   @BeforeEach
   void setUp() {
@@ -107,7 +113,8 @@ class PersonRoutePermissionsTest {
     PermissionCache cache = new PermissionCache(
         user -> { throw new IllegalStateException("the permission source is not used while off"); },
         Clock.systemUTC(), properties.getCache());
-    evaluator = new PermissionEvaluator(properties, cache, LegacyAuthorization.headerRoles(), new DecisionLogger());
+    evaluator = new PermissionEvaluator(properties, cache, LegacyAuthorization.headerRoles(),
+        new DecisionLogger());
   }
 
   @AfterEach
@@ -134,38 +141,40 @@ class PersonRoutePermissionsTest {
   }
 
   @Test
-  void theLegacyRolesOfEachRouteAreDevelopsAndTheEvaluatorAdmitsThemAlone() throws Exception {
+  void everyAnnotatedRouteHasAnExactDevelopRoleExpectation() throws Exception {
+    Set<String> found = new TreeSet<>();
     for (Class<?> type : controllers()) {
       for (Method method : type.getDeclaredMethods()) {
-        Object[] expected = EXPECTED.get(type.getSimpleName() + "." + method.getName());
-        RequirePermission rp = method.getAnnotation(RequirePermission.class);
-        if (expected == null || rp == null) {
+        RequirePermission annotation = method.getAnnotation(RequirePermission.class);
+        if (annotation == null) {
           continue;
         }
         String route = type.getSimpleName() + "." + method.getName();
-        assertThat(rp.value()).as(route).isEqualTo(expected[0]);
-        @SuppressWarnings("unchecked")
-        Set<String> roles = (Set<String>) expected[1];
-        assertThat(Set.of(rp.legacyRoles())).as(route).isEqualTo(roles);
+        found.add(route);
+        Expected expected = EXPECTED.get(route);
+        assertThat(expected)
+            .as(route + " must declare its develop role rule in " + ROLE_MATRIX)
+            .isNotNull();
+        assertThat(annotation.value()).as(route + " permission code").isEqualTo(expected.code());
+        assertThat(Set.of(annotation.legacyRoles())).as(route + " legacy roles")
+            .isEqualTo(expected.roles());
         for (String role : ALL_ROLES) {
           callWithRole(role);
           var identity = AuthzIdentity.current(properties.getHeaders());
-          if (roles.contains(role)) {
-            assertThatCode(() -> evaluator.require(identity, rp.value(), rp.legacyRoles()))
+          if (expected.roles().contains(role)) {
+            assertThatCode(() ->
+                evaluator.require(identity, annotation.value(), annotation.legacyRoles()))
                 .as(route + " allows " + role).doesNotThrowAnyException();
           } else {
-            assertThatThrownBy(() -> evaluator.require(identity, rp.value(), rp.legacyRoles()))
+            assertThatThrownBy(() ->
+                evaluator.require(identity, annotation.value(), annotation.legacyRoles()))
                 .as(route + " denies " + role).isInstanceOf(PermissionDeniedException.class);
           }
         }
       }
     }
-    Set<String> found = new TreeSet<>();
-    for (Class<?> type : controllers()) {
-      Arrays.stream(type.getDeclaredMethods()).filter(m -> m.isAnnotationPresent(RequirePermission.class))
-          .forEach(m -> found.add(type.getSimpleName() + "." + m.getName()));
-    }
-    assertThat(found).as("every expected route exists").containsAll(EXPECTED.keySet());
+    assertThat(found).as("every route of the role matrix exists")
+        .containsExactlyInAnyOrderElementsOf(EXPECTED.keySet());
   }
 
   @Test
@@ -180,8 +189,10 @@ class PersonRoutePermissionsTest {
   @Test
   void aServicePrincipalNeverHoldsTheOrganizationAdministration() {
     var administration = new PermissionOrganizationAdministration(evaluator, properties);
-    var token = UsernamePasswordAuthenticationToken.authenticated("practical-challenge-service", null, List.of());
-    token.setDetails(new GatewayCallerDetails(UUID.randomUUID().toString(), "req-1", null, Set.of("ADMIN")));
+    var token = UsernamePasswordAuthenticationToken.authenticated(
+        "practical-challenge-service", null, List.of());
+    token.setDetails(
+        new GatewayCallerDetails(UUID.randomUUID().toString(), "req-1", null, Set.of("ADMIN")));
     SecurityContextHolder.getContext().setAuthentication(token);
     var request = new MockHttpServletRequest();
     request.addHeader("X-User-Roles", "ADMIN");

@@ -11,6 +11,8 @@ import static org.mockito.Mockito.verify;
 import ar.edu.utn.frc.tup.piv.llm.application.requiredresource.ApplyRequiredResourceEventUseCase;
 import ar.edu.utn.frc.tup.piv.llm.application.requiredresource.RequiredResourceTestSupport.InMemoryDeduplication;
 import ar.edu.utn.frc.tup.piv.llm.application.requiredresource.RequiredResourceTestSupport.InMemoryRegistry;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.UUID;
@@ -35,7 +37,10 @@ class RequiredResourceEventConsumerTest {
     deduplication = new InMemoryDeduplication();
     var apply = new ApplyRequiredResourceEventUseCase(registry, deduplication);
     var properties = new RequiredResourceKafkaConfiguration.Properties(TOPIC, null);
-    consumer = new RequiredResourceEventConsumer(apply, deadLetter, mapper, properties, ownership);
+    consumer = new RequiredResourceEventConsumer(
+        apply, deadLetter, mapper, properties, ownership, new OrganizationScopeContext("on"));
+    org.mockito.Mockito.when(ownership.claim(org.mockito.ArgumentMatchers.any(),
+        org.mockito.ArgumentMatchers.any())).thenReturn(TestOrganization.ID);
   }
 
   @Test
@@ -59,6 +64,20 @@ class RequiredResourceEventConsumerTest {
 
     assertThat(registry.resources).isEmpty();
     verify(deadLetter).send(anyString(), anyString(), anyString(), anyString());
+  }
+
+  @Test
+  void aCoursesOutageIsRetriedAndNotDeadLettered() {
+    org.mockito.Mockito.doThrow(new EventCourseOwnership.OwnershipUnavailableException("none"))
+        .when(ownership).claim(org.mockito.ArgumentMatchers.any(),
+            org.mockito.ArgumentMatchers.any());
+    String body = envelope(UUID.randomUUID(), "REQUIRED_RESOURCE_CHANGED", 1, true);
+
+    assertThatThrownBy(() -> consumer.onMessage(body, "key", "req-1", TRACE))
+        .isInstanceOf(EventCourseOwnership.OwnershipUnavailableException.class);
+
+    assertThat(registry.resources).isEmpty();
+    verify(deadLetter, never()).send(anyString(), anyString(), anyString(), anyString());
   }
 
   @Test
@@ -127,7 +146,8 @@ class RequiredResourceEventConsumerTest {
     var apply = new ApplyRequiredResourceEventUseCase(registry, deduplication);
     var blank = new RequiredResourceKafkaConfiguration.Properties(" ", null);
 
-    assertThatThrownBy(() -> new RequiredResourceEventConsumer(apply, deadLetter, mapper, blank, ownership))
+    assertThatThrownBy(() -> new RequiredResourceEventConsumer(
+            apply, deadLetter, mapper, blank, ownership, new OrganizationScopeContext("on")))
         .isInstanceOf(IllegalStateException.class);
   }
 

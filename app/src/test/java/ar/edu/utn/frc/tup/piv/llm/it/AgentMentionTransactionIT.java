@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionEventService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer.AgentMentionListener;
@@ -28,6 +29,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 /** Regresión de la frontera real del listener, incluyendo el proxy transaccional Spring. */
 class AgentMentionTransactionIT extends AbstractIntegrationIT {
+  private static final UUID IT_ORGANIZATION = UUID.nameUUIDFromBytes("it-org".getBytes());
   @Autowired private PlatformTransactionManager transactionManager;
   @Autowired private KafkaConsumedEventsRepository consumed;
   @Autowired private KafkaEventProducer producer;
@@ -51,11 +53,11 @@ class AgentMentionTransactionIT extends AbstractIntegrationIT {
             "mentioned_at", "2026-10-24T10:00:00Z")));
     Map<String, Object> headers = Map.of(IdentityHeaders.REQUEST_ID, request.toString(),
         IdentityHeaders.TRACEPARENT, "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01");
-    var failed = new AgentMentionListener(mentions, new InboundEventGate(consumed, org.mockito.Mockito.mock(EventCourseOwnership.class)), deadLetters, failingProducer, json, transactionManager);
+    var failed = new AgentMentionListener(mentions, gate(consumed), deadLetters, failingProducer, json, transactionManager);
     assertThatThrownBy(() -> failed.onMessage(envelope, request.toString(), KafkaTopics.CHAT_EVENTS, headers))
         .isInstanceOf(org.springframework.dao.DataAccessException.class);
     assertThat(consumed.wasConsumed(event)).isFalse();
-    var retry = new AgentMentionListener(mentions, new InboundEventGate(consumed, org.mockito.Mockito.mock(EventCourseOwnership.class)), deadLetters, producer, json, transactionManager);
+    var retry = new AgentMentionListener(mentions, gate(consumed), deadLetters, producer, json, transactionManager);
     retry.onMessage(envelope, request.toString(), KafkaTopics.CHAT_EVENTS, headers);
     retry.onMessage(envelope, request.toString(), KafkaTopics.CHAT_EVENTS, headers);
     assertThat(consumed.wasConsumed(event)).isTrue();
@@ -74,7 +76,7 @@ class AgentMentionTransactionIT extends AbstractIntegrationIT {
       return new AgentMentionEventService.Resolution(
           AgentMentionEventService.Status.NO_SOURCE, "Sin fuentes", List.of(), null);
     });
-    var target = new AgentMentionListener(mentions, new InboundEventGate(consumed, org.mockito.Mockito.mock(EventCourseOwnership.class)), deadLetters, producer, json, transactionManager);
+    var target = new AgentMentionListener(mentions, gate(consumed), deadLetters, producer, json, transactionManager);
     var factory = new ProxyFactory(target);
     factory.setProxyTargetClass(true);
     factory.addAdvice(new TransactionInterceptor(transactionManager, new AnnotationTransactionAttributeSource()));
@@ -102,7 +104,13 @@ class AgentMentionTransactionIT extends AbstractIntegrationIT {
   /** Registers the course owner, as the platform does before any course event. */
   private UUID owned(UUID course) {
     jdbc.update("insert into llm.course_organizations (course_id, organization_id) values (?, ?)"
-        + " on conflict do nothing", course, UUID.nameUUIDFromBytes("it-org".getBytes()));
+        + " on conflict do nothing", course, IT_ORGANIZATION);
     return course;
+  }
+
+  private static InboundEventGate gate(KafkaConsumedEventsRepository consumed) {
+    EventCourseOwnership ownership = mock(EventCourseOwnership.class);
+    when(ownership.claim(any(), any())).thenReturn(IT_ORGANIZATION);
+    return new InboundEventGate(consumed, ownership, new OrganizationScopeContext("on"));
   }
 }

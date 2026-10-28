@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.MentionSource;
 import ar.edu.utn.frc.tup.piv.llm.configuration.AgentMentionKafkaConfiguration;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.AgentMentionResolvedPayload;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
@@ -71,6 +72,8 @@ public class AgentMentionListener {
   private final TransactionTemplate transactions;
   /** Registra la organización dueña del curso que declara el evento. */
   private final EventCourseOwnership ownership;
+  /** Scope de organización instalado durante el procesamiento del evento. */
+  private final OrganizationScopeContext organizationScope;
 
   /** @param mentionsParam resolución de la mención
    * @param gateParam deduplicación y organización dueña del curso
@@ -92,6 +95,7 @@ public class AgentMentionListener {
     this.mapper = mapperParam;
     this.transactions = new TransactionTemplate(transactionManager);
     this.ownership = gateParam.ownership();
+    this.organizationScope = gateParam.organizationScope();
   }
 
   /** @param rawValue cuerpo crudo del mensaje Kafka
@@ -155,19 +159,21 @@ public class AgentMentionListener {
     }
     AgentMentionService.Request request = parsed.request();
     // Sin organización válida el evento se reintenta y termina en dead-letter.
-    ownership.claim(envelope, request.cohortUuid());
-    CallerIdentity actor = new CallerIdentity(producer, UUID.fromString(request.studentId()), requestId,
-        traceparent);
-    AgentMentionEventService.Resolution resolution = mentions.resolve(request, actor);
-    transactions.executeWithoutResult(status -> {
-      consumedEvents.lockAgentResolution(request.messageId());
-      if (consumedEvents.tryReserve(eventId, received.topic(), received.eventType(), CONSUMER_GROUP)
-          && !events.alreadyEnqueued(RESOLVED, request.messageId())) {
-        events.enqueueForCourse(KafkaTopics.LLM_EVENTS, request.messageId(), RESOLVED,
-            payload(request, received.source(), resolution), request.cohortUuid());
-      }
-    });
-    LOG.info("Mención resuelta [requestId={}, status={}]", request.messageId(), resolution.status());
+    UUID organizationId = ownership.claim(envelope, request.cohortUuid());
+    try (var ignored = organizationScope.bindOrganization(organizationId)) {
+      CallerIdentity actor = new CallerIdentity(producer, UUID.fromString(request.studentId()), requestId,
+          traceparent);
+      AgentMentionEventService.Resolution resolution = mentions.resolve(request, actor);
+      transactions.executeWithoutResult(status -> {
+        consumedEvents.lockAgentResolution(request.messageId());
+        if (consumedEvents.tryReserve(eventId, received.topic(), received.eventType(), CONSUMER_GROUP)
+            && !events.alreadyEnqueued(RESOLVED, request.messageId())) {
+          events.enqueueForCourse(KafkaTopics.LLM_EVENTS, request.messageId(), RESOLVED,
+              payload(request, received.source(), resolution), request.cohortUuid());
+        }
+      });
+      LOG.info("Mención resuelta [requestId={}, status={}]", request.messageId(), resolution.status());
+    }
   }
 
   private static AgentMentionResolvedPayload payload(

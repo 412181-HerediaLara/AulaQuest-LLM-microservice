@@ -309,6 +309,7 @@ class EvaluationOutcomeRecorderTest {
             incidentId),
         5,
         DeferredEvaluationRepository.RETRY_EXHAUSTED,
-        null);
+        null,
+        UUID.randomUUID());
   }
 }

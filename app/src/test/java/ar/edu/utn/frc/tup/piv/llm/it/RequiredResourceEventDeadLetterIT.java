@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RequiredResourceRegistryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.requiredresource.ApplyRequiredResourceEventUseCase;
 import ar.edu.utn.frc.tup.piv.llm.application.requiredresource.RequiredResourceDeduplicationPort;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.requiredresource.RequiredResource;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer.DeadLetterPublisher;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer.EventCourseOwnership;
@@ -50,7 +51,11 @@ class RequiredResourceEventDeadLetterIT extends AbstractIntegrationIT {
     jdbc.update("delete from llm.calibration_required_resources");
     var apply = new ApplyRequiredResourceEventUseCase(registry, deduplication);
     var properties = new RequiredResourceKafkaConfiguration.Properties(TOPIC, null);
-    consumer = new RequiredResourceEventConsumer(apply, deadLetter, json, properties, org.mockito.Mockito.mock(EventCourseOwnership.class));
+    EventCourseOwnership ownership = org.mockito.Mockito.mock(EventCourseOwnership.class);
+    org.mockito.Mockito.when(ownership.claim(org.mockito.ArgumentMatchers.any(),
+        org.mockito.ArgumentMatchers.any())).thenReturn(UUID.randomUUID());
+    consumer = new RequiredResourceEventConsumer(
+        apply, deadLetter, json, properties, ownership, new OrganizationScopeContext("on"));
   }
 
   @Test

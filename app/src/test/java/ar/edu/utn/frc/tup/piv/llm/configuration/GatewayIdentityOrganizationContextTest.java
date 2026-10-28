@@ -147,6 +147,22 @@ class GatewayIdentityOrganizationContextTest {
   }
 
   @Test
+  void aWorkerBindingInstallsAndRestoresTheValidatedOrganization() {
+    var organizationScope = new OrganizationScopeContext("on");
+    UUID organization = UUID.randomUUID();
+
+    try (var binding = organizationScope.bindOrganization(organization)) {
+      assertThat(organizationScope.requireOrganizationId()).isEqualTo(organization);
+    }
+
+    assertThat(organizationScope.organizationId()).isEmpty();
+    assertThatThrownBy(organizationScope::requireOrganizationId)
+        .isInstanceOf(OrganizationScopeContext.OrganizationScopeUnavailableException.class);
+    assertThatThrownBy(() -> organizationScope.bindOrganization(null))
+        .isInstanceOf(OrganizationScopeContext.OrganizationScopeUnavailableException.class);
+  }
+
+  @Test
   void globalAdminRoutesStayPlatformLevelAndDoNotNeedAnOrganization()
       throws ServletException, IOException {
     var filter = new GatewayIdentityFilter();

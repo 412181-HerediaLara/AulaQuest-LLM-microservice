@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.C
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationAvailabilityService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer.AttemptClosedRejectionNotifier.RejectedMessage;
@@ -58,6 +59,8 @@ public class PracticeAttemptClosedListener {
   private final TransactionTemplate transactions;
   /** Registra la organización dueña del curso que declara el evento. */
   private final EventCourseOwnership ownership;
+  /** Scope de organización instalado durante el procesamiento del evento. */
+  private final OrganizationScopeContext organizationScope;
 
   PracticeAttemptClosedListener(
       InboundEventGate gateParam,
@@ -75,6 +78,7 @@ public class PracticeAttemptClosedListener {
     this.guard = guardParam;
     this.transactions = new TransactionTemplate(manager);
     this.ownership = gateParam.ownership();
+    this.organizationScope = gateParam.organizationScope();
   }
 
   /** Valida, dedupe y procesa un evento de {@code llm.events}: otro
@@ -151,39 +155,40 @@ public class PracticeAttemptClosedListener {
     }
 
     ClosedAttempt attempt = closedAttempt(envelope.path("payload"));
+    UUID organizationId = null;
     String invalid = attempt == null
         ? "ATTEMPT_CLOSED sin attempt_id, course_cohort_id, learner_id o transcript válidos"
-        : organizationRejection(envelope, attempt);
+        : null;
+    if (attempt != null) {
+      try {
+        organizationId = ownership.claim(envelope, attempt.courseCohortId());
+      } catch (EventCourseOwnership.MissingOrganizationException missing) {
+        invalid = "ATTEMPT_CLOSED " + missing.getMessage();
+      }
+    }
     if (invalid != null) {
+      String reason = invalid;
       transactions.executeWithoutResult(status -> {
-        rejections.reject(message, AttemptClosedRejection.INVALID_PAYLOAD, invalid);
+        rejections.reject(message, AttemptClosedRejection.INVALID_PAYLOAD, reason);
         consumedEvents.tryReserve(eventId, KafkaTopics.LLM_EVENTS, eventType, CONSUMER_GROUP);
       });
       return;
     }
-    // La compuerta va fuera del guard: si falla, el aviso se reentrega y no se
-    // evalúa sin ella. La evaluación mantiene su claim durable (CA3 #367):
-    // conserva lo que quedó pendiente para una recuperación con propietario
-    // válido.
-    boolean handled = Boolean.TRUE.equals(transactions.execute(status -> gateHandled(attempt, eventId, message)));
-    if (!handled) {
-      guard.run(attempt, () -> evaluate(attempt, eventId, eventType));
-    }
-    // El resultado y su outbox ya son durables. Una caída antes de esta marca
-    // reentrega el evento, pero el claim/resultado existente impide otra
-    // inferencia.
-    transactions.executeWithoutResult(status ->
-        consumedEvents.tryReserve(eventId, KafkaTopics.LLM_EVENTS, eventType, CONSUMER_GROUP));
-  }
-
-  // Sin organización válida en el envelope el curso no se registra
-  // y el aviso se descarta.
-  private String organizationRejection(JsonNode envelope, ClosedAttempt attempt) {
-    try {
-      ownership.claim(envelope, attempt.courseCohortId());
-      return null;
-    } catch (EventCourseOwnership.MissingOrganizationException missing) {
-      return "ATTEMPT_CLOSED " + missing.getMessage();
+    try (var ignored = organizationScope.bindOrganization(organizationId)) {
+      // La compuerta va fuera del guard: si falla, el aviso se reentrega y no se
+      // evalúa sin ella. La evaluación mantiene su claim durable (CA3 #367):
+      // conserva lo que quedó pendiente para una recuperación con propietario
+      // válido.
+      boolean handled =
+          Boolean.TRUE.equals(transactions.execute(status -> gateHandled(attempt, eventId, message)));
+      if (!handled) {
+        guard.run(attempt, () -> evaluate(attempt, eventId, eventType));
+      }
+      // El resultado y su outbox ya son durables. Una caída antes de esta marca
+      // reentrega el evento, pero el claim/resultado existente impide otra
+      // inferencia.
+      transactions.executeWithoutResult(status ->
+          consumedEvents.tryReserve(eventId, KafkaTopics.LLM_EVENTS, eventType, CONSUMER_GROUP));
     }
   }
 

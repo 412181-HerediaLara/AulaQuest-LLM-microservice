@@ -1,28 +1,41 @@
 package ar.edu.utn.frc.tup.piv.llm.configuration;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseOrganizationRegistry;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseOwnershipPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseOwnershipPort.Ownership;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.net.URI;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.lang.NonNull;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
  * Keeps every course-addressed route inside the organization that owns the
- * course. The course in the path (or in a course query parameter) is bound to
- * the first organization that touches it; a later request asserting a different
- * organization answers the uniform 404. A service caller that states no
- * organization inherits the course owner.
+ * course. The owner comes from the persisted registry or is confirmed against
+ * Cursos before it is recorded; a request never claims a course just by naming
+ * it first. Path, query and JSON body courses share the rule and any mismatch
+ * answers the uniform 404.
  */
 @Component
 public class CourseOrganizationGateFilter extends OncePerRequestFilter {
@@ -36,6 +49,15 @@ public class CourseOrganizationGateFilter extends OncePerRequestFilter {
   /** Query parameters that address a course. */
   private static final String[] COURSE_PARAMS =
       {"course_cohort_id", "course_id", "courseCohortId", "courseId"};
+  /** JSON fields that address a course inside a request body. */
+  private static final Set<String> COURSE_JSON_FIELDS =
+      Set.of("course_cohort_id", "courseCohortId", "course_id", "courseId");
+  /** Top of a JSON body the gate is willing to buffer, in bytes. */
+  private static final int MAX_JSON_BODY_BYTES = 10 * 1024 * 1024;
+  /** Number of distinct owners a single request may address. */
+  private static final int SINGLE_OWNER = 1;
+  /** Registro de diagnóstico; nunca incluye identificadores. */
+  private static final Logger LOG = LoggerFactory.getLogger(CourseOrganizationGateFilter.class);
 
   /**
    * Organization scope of the request; absent in controller slices, where the
@@ -44,7 +66,9 @@ public class CourseOrganizationGateFilter extends OncePerRequestFilter {
   private final ObjectProvider<OrganizationScopeContext> organizationScopeProvider;
   /** Course ownership registry; absent in controller slices. */
   private final ObjectProvider<CourseOrganizationRegistry> registryProvider;
-  /** Serializer for the 404 problem. */
+  /** Authoritative owner check against Cursos; absent in controller slices. */
+  private final ObjectProvider<CourseOwnershipPort> ownershipProvider;
+  /** Serializer for the 404 problem and for JSON bodies. */
   private final ObjectMapper objectMapper;
   /** Private API prefix. */
   @Value("${app.api.private-path:/api/llm}")
@@ -56,25 +80,26 @@ public class CourseOrganizationGateFilter extends OncePerRequestFilter {
   /**
    * @param organizationScopeParam organization scope of the request
    * @param registryParam course ownership registry
-   * @param objectMapperParam serializer for the 404 problem
+   * @param ownershipParam authoritative owner check against Cursos
+   * @param objectMapperParam serializer for the 404 problem and JSON bodies
    */
   public CourseOrganizationGateFilter(
       ObjectProvider<OrganizationScopeContext> organizationScopeParam,
       ObjectProvider<CourseOrganizationRegistry> registryParam,
+      ObjectProvider<CourseOwnershipPort> ownershipParam,
       ObjectMapper objectMapperParam) {
     this.organizationScopeProvider = organizationScopeParam;
     this.registryProvider = registryParam;
+    this.ownershipProvider = ownershipParam;
     this.objectMapper = objectMapperParam;
   }
 
-  /**
-   * Binds the targeted course to its owning organization, or answers the.
+  /** Verifies every course of the request against its owner, or answers 404.
    * @param request current request
    * @param response current response
    * @param chain remaining filters
    * @throws ServletException if a later filter fails
-   * @throws IOException if the 404 body cannot be written
-   */
+   * @throws IOException if the error body cannot be written */
   @Override
   protected void doFilterInternal(
       @NonNull HttpServletRequest request,
@@ -83,31 +108,67 @@ public class CourseOrganizationGateFilter extends OncePerRequestFilter {
       throws ServletException, IOException {
     OrganizationScopeContext organizationScope = organizationScopeProvider.getIfAvailable();
     CourseOrganizationRegistry registry = registryProvider.getIfAvailable();
-    Optional<UUID> course = organizationScope != null
-            && registry != null
-            && organizationScope.isMultiOrgEnabled() && isPrivate(request)
-        ? courseOf(request)
-        : Optional.empty();
-    if (course.isEmpty()) {
+    if (organizationScope == null
+        || registry == null
+        || !organizationScope.isMultiOrgEnabled()
+        || !isPrivate(request)) {
       chain.doFilter(request, response);
       return;
     }
-    Optional<UUID> asserted = organizationScope.assertedOrganization(request);
-    Optional<UUID> owner = registry.find(course.get());
-    if (owner.isPresent() && asserted.isPresent() && !owner.get().equals(asserted.get())) {
-      OrganizationNotFoundResponse.write(request, response, objectMapper);
+    HttpServletRequest effective = request;
+    CachedBodyRequest cached = null;
+    if (hasJsonBody(request)) {
+      try {
+        cached = new CachedBodyRequest(request, MAX_JSON_BODY_BYTES);
+        effective = cached;
+      } catch (CachedBodyRequest.BodyTooLargeException tooLarge) {
+        writePayloadTooLarge(request, response);
+        return;
+      }
+    }
+    Set<UUID> courses = coursesOf(request, cached);
+    if (courses.isEmpty()) {
+      chain.doFilter(effective, response);
       return;
     }
-    if (owner.isEmpty() && asserted.isPresent()) {
-      UUID winner = registry.claim(course.get(), asserted.get());
-      if (!winner.equals(asserted.get())) {
+    Optional<UUID> asserted = organizationScope.assertedOrganization(request);
+    Set<UUID> owners = new LinkedHashSet<>();
+    for (UUID course : courses) {
+      UUID owner = verifiedOwner(course, asserted, registry);
+      if (owner == null) {
         OrganizationNotFoundResponse.write(request, response, objectMapper);
         return;
       }
-      owner = Optional.of(winner);
+      owners.add(owner);
     }
-    owner.ifPresent(organizationScope::bindRequestOrganization);
-    chain.doFilter(request, response);
+    if (owners.size() != SINGLE_OWNER) {
+      OrganizationNotFoundResponse.write(request, response, objectMapper);
+      return;
+    }
+    organizationScope.bindRequestOrganization(owners.iterator().next());
+    chain.doFilter(effective, response);
+  }
+
+  /** Resolves the owner of one course, recording it only after Cursos confirms it.
+   * @param course course addressed by the request
+   * @param asserted organization the caller states, if any
+   * @param registry persisted owners
+   * @return the owner, or {@code null} when the request must answer 404 */
+  private UUID verifiedOwner(
+      UUID course, Optional<UUID> asserted, CourseOrganizationRegistry registry) {
+    Optional<UUID> owner = registry.find(course);
+    if (owner.isPresent()) {
+      return asserted.isEmpty() || asserted.get().equals(owner.get()) ? owner.get() : null;
+    }
+    if (asserted.isEmpty()) {
+      return null;
+    }
+    CourseOwnershipPort ownership = ownershipProvider.getIfAvailable();
+    if (ownership == null || ownership.verify(course, asserted.get()) != Ownership.OWNED) {
+      return null;
+    }
+    UUID winner = registry.claim(course, asserted.get());
+    return winner.equals(asserted.get()) ? winner : null;
   }
 
   private boolean isPrivate(HttpServletRequest request) {
@@ -116,17 +177,75 @@ public class CourseOrganizationGateFilter extends OncePerRequestFilter {
         && !(path.equals(publicApiPath) || path.startsWith(publicApiPath + "/"));
   }
 
-  private Optional<UUID> courseOf(HttpServletRequest request) {
+  private static boolean hasJsonBody(HttpServletRequest request) {
+    String contentType = request.getContentType();
+    return contentType != null
+        && contentType.toLowerCase(Locale.ROOT).contains("json")
+        && request.getContentLengthLong() != 0
+        && !"GET".equalsIgnoreCase(request.getMethod())
+        && !"HEAD".equalsIgnoreCase(request.getMethod());
+  }
+
+  private void writePayloadTooLarge(HttpServletRequest request, HttpServletResponse response)
+      throws IOException {
+    Map<String, Object> problem = new LinkedHashMap<>();
+    problem.put("type", URI.create("about:blank"));
+    problem.put("title", "Solicitud demasiado grande");
+    problem.put("status", HttpStatus.PAYLOAD_TOO_LARGE.value());
+    problem.put("detail", "El cuerpo de la solicitud supera el límite permitido");
+    problem.put("error", "content_too_large");
+    problem.put("request_id", request.getHeader(IdentityHeaders.REQUEST_ID));
+    response.setStatus(HttpStatus.PAYLOAD_TOO_LARGE.value());
+    response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
+    objectMapper.writeValue(response.getOutputStream(), problem);
+  }
+
+  private Set<UUID> coursesOf(HttpServletRequest request, CachedBodyRequest cached) {
+    Set<UUID> courses = new LinkedHashSet<>();
     Matcher matcher = COURSE_IN_PATH.matcher(request.getRequestURI());
     if (matcher.find()) {
-      return Optional.of(UUID.fromString(matcher.group(1)));
+      courses.add(UUID.fromString(matcher.group(1)));
     }
     for (String name : COURSE_PARAMS) {
-      String value = request.getParameter(name);
-      if (value != null && value.matches(UUID_PATTERN)) {
-        return Optional.of(UUID.fromString(value));
-      }
+      addIfUuid(courses, request.getParameter(name));
     }
-    return Optional.empty();
+    if (cached != null) {
+      collectFromJson(courses, cached.cachedBody());
+    }
+    return courses;
+  }
+
+  private void collectFromJson(Set<UUID> courses, byte[] body) {
+    try {
+      JsonNode root = objectMapper.readTree(body);
+      collectCourseIds(courses, root);
+    } catch (IOException malformed) {
+      // El controller responde 400 por el mismo cuerpo; no hay curso que
+      // persistir, así que la guarda no inventa uno.
+      LOG.debug("El cuerpo no es JSON válido; la guarda no puede inspeccionarlo");
+    }
+  }
+
+  private static void collectCourseIds(Set<UUID> courses, JsonNode node) {
+    if (node == null) {
+      return;
+    }
+    if (node.isObject()) {
+      node.fields().forEachRemaining(field -> {
+        if (COURSE_JSON_FIELDS.contains(field.getKey())) {
+          addIfUuid(courses, field.getValue().asText(null));
+        } else {
+          collectCourseIds(courses, field.getValue());
+        }
+      });
+    } else if (node.isArray()) {
+      node.forEach(child -> collectCourseIds(courses, child));
+    }
+  }
+
+  private static void addIfUuid(Set<UUID> courses, String value) {
+    if (value != null && value.matches(UUID_PATTERN)) {
+      courses.add(UUID.fromString(value));
+    }
   }
 }

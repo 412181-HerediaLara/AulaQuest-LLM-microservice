@@ -17,9 +17,9 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationOutcome;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationNotAssignedException;
-import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationMetrics;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationOutcomeRecorder;
 import ar.edu.utn.frc.tup.piv.llm.application.worker.DeferredEvaluationRetryWorker.RetryPolicy;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
@@ -42,7 +42,7 @@ class DeferredEvaluationRetryWorkerTest {
   private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
   private final RetryPolicy policy =
       new RetryPolicy(10, Duration.ofMinutes(10));
-  private final EvaluationMetrics metrics = new EvaluationMetrics(null);
+  private final OrganizationScopeContext scope = new OrganizationScopeContext("on");
   private final DeferredEvaluationRetryWorker worker;
 
   private final UUID incidentId = UUID.randomUUID();
@@ -56,7 +56,7 @@ class DeferredEvaluationRetryWorkerTest {
     when(deferred.currentPolicy())
         .thenReturn(new DeferredRetryConfiguration(5, Duration.ofMinutes(30), Duration.ofMinutes(240)));
     worker =
-        new DeferredEvaluationRetryWorker(deferred, evaluation, recorder, transactions, policy, metrics);
+        new DeferredEvaluationRetryWorker(deferred, evaluation, recorder, transactions, policy, scope);
     when(deferred.claimDueRetries(10, policy.lease())).thenReturn(List.of(entry));
     when(deferred.renewLease(any(), any(), any())).thenReturn(true);
     when(deferred.lockLease(any(), any())).thenReturn(true);
@@ -74,7 +74,21 @@ class DeferredEvaluationRetryWorkerTest {
             incidentId),
         retryCount,
         state,
+        UUID.randomUUID(),
         UUID.randomUUID());
+  }
+
+  @Test
+  void everyRetryRunsWithTheOrganizationOfItsPersistedRow() {
+    when(evaluation.retry(any())).thenAnswer(invocation -> {
+      assertThat(scope.requireOrganizationId()).isEqualTo(entry.organizationId());
+      return EvaluationOutcome.COMPLETED;
+    });
+
+    worker.retryDue();
+
+    verify(evaluation).retry(any());
+    assertThat(scope.organizationId()).isEmpty();
   }
 
   @Test

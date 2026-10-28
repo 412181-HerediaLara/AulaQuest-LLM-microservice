@@ -17,9 +17,11 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionEventSer
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.MentionSource;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.AgentMentionResolvedPayload;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -43,6 +45,7 @@ class AgentMentionListenerTest {
   private KafkaEventProducer events;
   private AgentMentionListener listener;
   private final EventCourseOwnership ownership = mock(EventCourseOwnership.class);
+  private final OrganizationScopeContext scope = new OrganizationScopeContext("on");
 
   @BeforeEach
   void setUp() {
@@ -52,8 +55,11 @@ class AgentMentionListenerTest {
     events = mock(KafkaEventProducer.class);
     var manager = mock(PlatformTransactionManager.class);
     when(manager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
-    listener = new AgentMentionListener(mentions, new InboundEventGate(consumedEvents, ownership), deadLetters, events, new ObjectMapper(), manager);
+    listener = new AgentMentionListener(mentions,
+        new InboundEventGate(consumedEvents, ownership, scope),
+        deadLetters, events, new ObjectMapper(), manager);
     when(consumedEvents.tryReserve(any(), any(), any(), any())).thenReturn(true);
+    when(ownership.claim(any(), any())).thenReturn(TestOrganization.ID);
   }
 
   private static Map<String, Object> headers() {
@@ -109,6 +115,22 @@ class AgentMentionListenerTest {
     assertThat(resolved.place().messageId()).isEqualTo("msg-1");
     assertThat(resolved.citations()).singleElement()
         .satisfies(c -> assertThat(c.excerpt()).hasSize(AgentMentionListener.EXCERPT_MAX_CHARS));
+  }
+
+  @Test
+  void aMentionIsResolvedInsideTheOrganizationOfTheEvent() {
+    when(mentions.resolve(any(), any())).thenAnswer(invocation -> {
+      assertThat(scope.requireOrganizationId()).isEqualTo(TestOrganization.ID);
+      return new AgentMentionEventService.Resolution(
+          AgentMentionEventService.Status.DISCARDED, null, null, null);
+    });
+
+    listener.onMessage(envelope(AgentMentionListener.CHAT_MENTIONED,
+            AgentMentionListener.CHAT_PRODUCER, payload("COURSE_CHANNEL")),
+        REQUEST.toString(), KafkaTopics.CHAT_EVENTS, headers());
+
+    verify(mentions).resolve(any(), any());
+    assertThat(scope.organizationId()).isEmpty();
   }
 
   @Test

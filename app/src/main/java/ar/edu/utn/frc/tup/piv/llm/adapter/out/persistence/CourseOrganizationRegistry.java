@@ -5,7 +5,9 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-/** Records which organization owns each course cohort the service has seen. */
+/** Records which organization owns each course cohort. The owner always comes
+ * from a verification against Cursos (or a registry row written after that
+ * verification); a request or event never becomes the owner by naming it. */
 @Repository
 public class CourseOrganizationRegistry {
 

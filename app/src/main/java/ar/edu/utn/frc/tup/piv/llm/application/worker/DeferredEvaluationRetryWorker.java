@@ -8,9 +8,9 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationOutcome;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationNotAssignedException;
-import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationMetrics;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationOutcomeRecorder;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationExecution;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import java.time.Duration;
 import java.time.Instant;
@@ -50,39 +50,41 @@ public class DeferredEvaluationRetryWorker {
   private final TransactionTemplate transactions;
   /** Lote, backoff base, tope del backoff y lease. */
   private final RetryPolicy policy;
-  /** Métricas Micrometer del evaluador. */
-  private final EvaluationMetrics metrics;
   /** Propietario del lease durante las fases de evaluación. */
   private final EvaluationExecution execution;
+  /** Organización del intento, instalada mientras se reintenta. */
+  private final OrganizationScopeContext organizationScope;
 
   /** @param deferredParam cola de intentos diferidos
    * @param evaluationParam evaluador de intentos
    * @param recorderParam eventos de salida e incidentes del evaluador
    * @param transactionManager administrador de transacciones del datasource
    * @param policyParam lote, backoff y lease de los reintentos
-   * @param metricsParam métricas Micrometer del evaluador */
+   * @param organizationScopeParam scope de organización de cada reintento */
   public DeferredEvaluationRetryWorker(
       DeferredEvaluationRetryPort deferredParam,
       AttemptEvaluationService evaluationParam,
       EvaluationOutcomeRecorder recorderParam,
       PlatformTransactionManager transactionManager,
       RetryPolicy policyParam,
-      EvaluationMetrics metricsParam) {
-    this(deferredParam, evaluationParam, recorderParam, transactionManager, policyParam, metricsParam, null);
+      OrganizationScopeContext organizationScopeParam) {
+    this(deferredParam, evaluationParam, recorderParam, transactionManager, policyParam,
+        organizationScopeParam, null);
   }
 
   @org.springframework.beans.factory.annotation.Autowired
   DeferredEvaluationRetryWorker(DeferredEvaluationRetryPort deferredParam,
       AttemptEvaluationService evaluationParam, EvaluationOutcomeRecorder recorderParam,
-      PlatformTransactionManager transactionManager, RetryPolicy policyParam, EvaluationMetrics metricsParam,
+      PlatformTransactionManager transactionManager, RetryPolicy policyParam,
+      OrganizationScopeContext organizationScopeParam,
       EvaluationExecution executionParam) {
     this.deferred = deferredParam;
     this.evaluation = evaluationParam;
     this.recorder = recorderParam;
     this.transactions = new TransactionTemplate(transactionManager);
     this.policy = policyParam;
-    this.metrics = metricsParam;
     this.execution = executionParam;
+    this.organizationScope = organizationScopeParam;
   }
 
   /** Recupera las filas vencidas, toma los intentos que toca reintentar y los
@@ -103,7 +105,7 @@ public class DeferredEvaluationRetryWorker {
     if (due != null) {
       due.forEach(entry -> retry(entry, persistedPolicy));
     }
-    metrics.updateQueueCounts(deferred.countsByState());
+    recorder.updateQueueCounts(deferred.countsByState());
   }
 
   /** Una fila {@code RUNNING} vieja vuelve a la cola; si ya no le quedaban
@@ -115,7 +117,9 @@ public class DeferredEvaluationRetryWorker {
           released.attempt().attemptId(),
           released.state());
       if (RETRY_EXHAUSTED_STATE.equals(released.state())) {
-        announceExhausted(released);
+        try (var ignored = organizationScope.bindOrganization(released.organizationId())) {
+          announceExhausted(released);
+        }
       }
     }
   }
@@ -128,25 +132,27 @@ public class DeferredEvaluationRetryWorker {
     // nuevos.
     MDC.put(TraceContext.REQUEST_ID_MDC_KEY, UUID.randomUUID().toString());
     MDC.put(TraceContext.TRACEPARENT_MDC_KEY, TraceContext.newRoot());
-    try {
-      retryClaimed(entry);
-    } catch (CalibrationNotAssignedException unassigned) {
-      // No va a dead-letter: se perdería la transcripción guardada. Cuenta como
-      // reintento fallido y, al agotarse, sale SCORE_DEFERRED_RETRY_EXHAUSTED.
-      LOG.error(
-          "El desafío del intento {} no tiene calibración asignada, no se reintenta"
-              + " [cohorte={}]",
-          entry.attempt().attemptId(),
-          entry.attempt().courseCohortId());
-      transactions.executeWithoutResult(
-          status -> afterFailure(entry, CALIBRATION_NOT_ASSIGNED, persistedPolicy));
-    } catch (RuntimeException unexpected) {
-      LOG.error(
-          "Falla inesperada al reintentar {} [cohorte={}, tipo={}]",
-          entry.attempt().attemptId(),
-          entry.attempt().courseCohortId(),
-          unexpected.getClass().getSimpleName());
-      transactions.executeWithoutResult(status -> afterFailure(entry, RETRY_FAILED, persistedPolicy));
+    try (var ignored = organizationScope.bindOrganization(entry.organizationId())) {
+      try {
+        retryClaimed(entry);
+      } catch (CalibrationNotAssignedException unassigned) {
+        // No va a dead-letter: se perdería la transcripción guardada. Cuenta como
+        // reintento fallido y, al agotarse, sale SCORE_DEFERRED_RETRY_EXHAUSTED.
+        LOG.error(
+            "El desafío del intento {} no tiene calibración asignada, no se reintenta"
+                + " [cohorte={}]",
+            entry.attempt().attemptId(),
+            entry.attempt().courseCohortId());
+        transactions.executeWithoutResult(
+            status -> afterFailure(entry, CALIBRATION_NOT_ASSIGNED, persistedPolicy));
+      } catch (RuntimeException unexpected) {
+        LOG.error(
+            "Falla inesperada al reintentar {} [cohorte={}, tipo={}]",
+            entry.attempt().attemptId(),
+            entry.attempt().courseCohortId(),
+            unexpected.getClass().getSimpleName());
+        transactions.executeWithoutResult(status -> afterFailure(entry, RETRY_FAILED, persistedPolicy));
+      }
     } finally {
       TraceContext.restoreMdc(previousContext);
     }

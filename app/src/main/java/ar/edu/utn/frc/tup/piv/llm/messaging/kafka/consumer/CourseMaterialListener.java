@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIngestionServic
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialRetirementService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.CourseMaterialKafkaConfiguration;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.configuration.RagSourceProperties;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentUploadValidator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
@@ -112,6 +113,8 @@ public class CourseMaterialListener {
   private final RagSourceProperties sources;
   /** Registra la organización dueña del curso que declara el evento. */
   private final EventCourseOwnership ownership;
+  /** Scope de organización instalado durante el procesamiento del evento. */
+  private final OrganizationScopeContext organizationScope;
 
   /** Sección de Cursos de cada material (V180). */
   private final MaterialSectionRecorder sections;
@@ -151,6 +154,7 @@ public class CourseMaterialListener {
     this.mapper = mapperParam;
     this.sources = sourcesParam;
     this.ownership = gateParam.ownership();
+    this.organizationScope = gateParam.organizationScope();
     this.sections = new MaterialSectionRecorder(sectionsParam);
   }
 
@@ -200,7 +204,29 @@ public class CourseMaterialListener {
 
     // Sin organización válida en el envelope el curso no se registra: el evento se
     // reintenta y termina en dead-letter.
-    claimCourse(envelope);
+    UUID organizationId = claimCourse(envelope);
+    if (organizationId == null) {
+      processEvent(envelope, eventType, eventId, correlation, key, rawValue);
+      return;
+    }
+    try (var ignored = organizationScope.bindOrganization(organizationId)) {
+      processEvent(envelope, eventType, eventId, correlation, key, rawValue);
+    }
+  }
+
+  /** @param envelope event envelope
+   * @param eventType supported event type
+   * @param eventId event identifier
+   * @param correlation trace headers
+   * @param key partition key
+   * @param rawValue raw body for dead-letter */
+  private void processEvent(
+      JsonNode envelope,
+      String eventType,
+      UUID eventId,
+      Correlation correlation,
+      String key,
+      String rawValue) {
     boolean isNew =
         consumedEvents.tryReserve(eventId, KafkaTopics.COURSES_EVENTS, eventType, CONSUMER_GROUP);
     if (!isNew) {
@@ -218,19 +244,20 @@ public class CourseMaterialListener {
     }
   }
 
-  /** @param envelope envelope del evento; se registra el dueño del curso */
-  private void claimCourse(JsonNode envelope) {
+  /** @param envelope envelope del evento; se registra el dueño del curso
+   * @return la organización validada, o {@code null} si el evento no trae curso */
+  private UUID claimCourse(JsonNode envelope) {
     String course = text(envelope.path("payload"), COURSE_COHORT_ID_FIELD);
     if (course == null) {
-      return;
+      return null;
     }
     UUID courseId;
     try {
       courseId = UUID.fromString(course);
     } catch (IllegalArgumentException notUuid) {
-      return;
+      return null;
     }
-    ownership.claim(envelope, courseId);
+    return ownership.claim(envelope, courseId);
   }
 
   /** @param payload nodo `payload` de un {@code COURSE_MATERIAL_PUBLISHED}

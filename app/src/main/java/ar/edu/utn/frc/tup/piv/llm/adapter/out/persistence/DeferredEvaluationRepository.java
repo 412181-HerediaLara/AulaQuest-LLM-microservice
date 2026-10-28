@@ -41,7 +41,8 @@ public class DeferredEvaluationRepository {
   private static final String COLUMNS =
       "attempt_id, course_cohort_id, learner_id, challenge_id, transcript, retry_count,"
           + " max_retries,"
-          + " state, last_reason, last_attempt_at, next_retry_at, incident_id, lease_id";
+          + " state, last_reason, last_attempt_at, next_retry_at, incident_id, lease_id,"
+          + " organization_id";
 
   /** Acceso JDBC a la base del servicio. */
   private final JdbcTemplate jdbc;
@@ -337,7 +338,8 @@ public class DeferredEvaluationRepository {
         where d.attempt_id = due.attempt_id
         returning d.attempt_id, d.course_cohort_id, d.learner_id, d.challenge_id,
                   d.transcript, d.retry_count, d.max_retries, d.state, d.last_reason,
-                  d.last_attempt_at, d.next_retry_at, d.incident_id, d.lease_id
+                  d.last_attempt_at, d.next_retry_at, d.incident_id, d.lease_id,
+                  d.organization_id
         """,
         (rs, row) -> mapEntry(rs),
         limit,
@@ -459,7 +461,8 @@ public class DeferredEvaluationRepository {
                - make_interval(secs => cast(? as double precision))))
         returning attempt_id, course_cohort_id, learner_id, challenge_id, transcript,
                   retry_count, max_retries, state, last_reason, last_attempt_at,
-                  next_retry_at, incident_id, lease_id, resume_epoch, next_attempt_at
+                  next_retry_at, incident_id, lease_id, resume_epoch, next_attempt_at,
+                  organization_id
         ), logged as (
           insert into llm.deferred_evaluation_failures
             (attempt_id, resume_epoch, attempt_number, reason_code, next_attempt_at)
@@ -470,7 +473,7 @@ public class DeferredEvaluationRepository {
         )
         select attempt_id, course_cohort_id, learner_id, challenge_id, transcript,
                retry_count, max_retries, state, last_reason, last_attempt_at,
-               next_retry_at, incident_id, lease_id
+               next_retry_at, incident_id, lease_id, organization_id
           from recovered
         """,
         (rs, row) -> mapEntry(rs),
@@ -578,7 +581,8 @@ public class DeferredEvaluationRepository {
         new RetrySchedule(
             toInstant(rs.getTimestamp("last_attempt_at")),
             toInstant(rs.getTimestamp("next_retry_at"))),
-        rs.getObject("lease_id", UUID.class));
+        rs.getObject("lease_id", UUID.class),
+        rs.getObject("organization_id", UUID.class));
   }
 
   private JsonNode readTranscript(String json) {
@@ -614,7 +618,7 @@ public class DeferredEvaluationRepository {
    * @param nextRetryAt desde cuándo se puede reintentar, si corresponde */
   public record RetrySchedule(Instant lastAttemptAt, Instant nextRetryAt) { }
 
-  // Fila de la cola con su estado de reintento y lease.
+  // Fila de la cola con su estado de reintento, lease y organización dueña.
   public record DeferredEvaluationEntry(
       DeferredAttempt attempt,
       int retryCount,
@@ -622,7 +626,8 @@ public class DeferredEvaluationRepository {
       String state,
       String lastReason,
       RetrySchedule schedule,
-      UUID leaseId) { }
+      UUID leaseId,
+      UUID organizationId) { }
 
   /** Política de reintentos leída desde la fila vigente en base.
    * @param maxRetries intentos máximos por época

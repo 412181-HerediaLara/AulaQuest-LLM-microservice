@@ -18,10 +18,12 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIngestionServic
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialRetirementService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagVersionActivationService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.configuration.RagSourceProperties;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -59,6 +61,7 @@ class CourseMaterialListenerTest {
     deadLetterPublisher = mock(DeadLetterPublisher.class);
     listener = newListener(false, false);
     when(consumedEvents.tryReserve(any(), any(), any(), any())).thenReturn(true);
+    when(ownership.claim(any(), any())).thenReturn(TestOrganization.ID);
   }
 
   private CourseMaterialListener newListener(boolean linkEnabled, boolean videoEnabled) {
@@ -70,7 +73,7 @@ class CourseMaterialListenerTest {
     return new CourseMaterialListener(
         materialIngestion,
         new RagMaterialRetirementService(documents, ingestionJobs, versions),
-        new InboundEventGate(consumedEvents, ownership),
+        new InboundEventGate(consumedEvents, ownership, new OrganizationScopeContext("on")),
         deadLetterPublisher,
         new ObjectMapper(),
         new RagSourceProperties(linkEnabled, videoEnabled, repositoryEnabled));

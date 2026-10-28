@@ -18,6 +18,7 @@ import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
@@ -124,6 +125,12 @@ public class EvaluationOutcomeRecorder {
       DeferredEvaluationScopeNotifier scopeNotifierParam) {
     this(eventsParam, deferredParam, incidentsParam, metricsParam, null, null);
     this.scopeNotifier = scopeNotifierParam;
+  }
+
+  /** Actualiza las métricas de la cola con los conteos por estado.
+   * @param countsByState filas activas agrupadas por estado */
+  public void updateQueueCounts(Map<String, Long> countsByState) {
+    metrics.updateQueueCounts(countsByState);
   }
 
   /** Publica el puntaje, cierra la fila diferida del intento (si la había) y
