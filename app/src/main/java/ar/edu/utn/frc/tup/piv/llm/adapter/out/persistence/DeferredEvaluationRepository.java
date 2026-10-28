@@ -361,12 +361,14 @@ public class DeferredEvaluationRepository {
     return jdbc.query("""
         insert into llm.deferred_evaluations
           (attempt_id, course_cohort_id, learner_id, challenge_id, transcript, state,
-           last_reason, retry_count, max_retries, lease_id, lease_until, last_attempt_at)
+           last_reason, retry_count, max_retries, lease_id, lease_until, last_attempt_at,
+           organization_id)
         values (?, ?, ?, ?, ?::jsonb, 'RUNNING', 'INITIAL_EVALUATION', 0, ?, gen_random_uuid(),
-                clock_timestamp() + (? * interval '1 millisecond'), clock_timestamp())
+                clock_timestamp() + (? * interval '1 millisecond'), clock_timestamp(), ?)
         on conflict (attempt_id) do nothing returning lease_id
         """, (rs, row) -> rs.getObject("lease_id", UUID.class), attempt.attemptId(), attempt.courseCohortId(),
-        attempt.learnerId(), attempt.challengeId(), toJson(attempt.transcript()), currentPolicy().maxRetries(), lease.toMillis())
+        attempt.learnerId(), attempt.challengeId(), toJson(attempt.transcript()), currentPolicy().maxRetries(), lease.toMillis(),
+        organizationScope.requireOrganizationId())
         .stream().findFirst();
   }
 

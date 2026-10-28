@@ -96,11 +96,10 @@ class PublishedEvaluationRepositoryTest {
         isNull(),
         eq(OrganizationScopeContext.TUP_ORGANIZATION_ID));
 
-    // Verify 2 dimension insertions
+    // Verify 2 dimension insertions: 8 placeholders, the evaluation id only in the WHERE
     verify(jdbc, times(2)).update(
         anyString(),
         any(UUID.class),
-        eq(evaluationId),
         anyString(),
         anyString(),
         any(java.math.BigDecimal.class),

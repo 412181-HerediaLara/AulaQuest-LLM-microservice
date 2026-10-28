@@ -233,7 +233,6 @@ public class PublishedEvaluationRepository
     jdbc.update(
         INSERT_DIMENSION,
         dim.id() != null ? dim.id() : UUID.randomUUID(),
-        evaluationId,
         dim.dimensionKey(),
         Objects.requireNonNullElse(dim.label(), ""),
         dim.weight(),
