@@ -370,7 +370,7 @@ public class ProviderCredentialController {
    * The calibration pages read it, so it is gated by the calibration read code
    * those packs hold instead of the provider catalog codes.
    * @return 200 con el modelo objetivo, o con cuerpo nulo si no hay ninguno. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.catalog.read", legacyRoles = {"ADMIN"})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibrations.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
   @GetMapping("/evaluator-models/calibration-target")
   public ResponseEntity<DeploymentResponse> calibrationTarget() {
     authorization.requirePermittedUserOrService();

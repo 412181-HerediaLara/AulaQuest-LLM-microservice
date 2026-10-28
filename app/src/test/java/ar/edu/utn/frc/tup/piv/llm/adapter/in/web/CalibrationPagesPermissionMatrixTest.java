@@ -3,6 +3,9 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -18,6 +21,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderInvocationGateway;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRegistry;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationDraftService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AiCredentialFundsService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.PlatformGoldenSetService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricTemplateService;
@@ -50,12 +54,15 @@ class CalibrationPagesPermissionMatrixTest {
   private final UUID manager = UUID.randomUUID();
   private final UUID student = UUID.randomUUID();
   private final UUID catalogReader = UUID.randomUUID();
+  private final UUID templateAdmin = UUID.randomUUID();
+  private final UUID calibrationAdmin = UUID.randomUUID();
   private final UUID organization = UUID.randomUUID();
 
   private AdminGoldenSetController goldenSets;
   private ProviderCredentialController providers;
   private RubricTemplateCatalogController templateCatalog;
   private RubricTemplateController adminTemplates;
+  private AdminCalibrationDraftController adminDrafts;
 
   @BeforeEach
   void setUp() {
@@ -65,7 +72,9 @@ class CalibrationPagesPermissionMatrixTest {
         professor, Set.of("llm.rubric.read", "llm.calibrations.read", "llm.golden-set.read", "llm.golden-set.write"),
         manager, Set.of("llm.rubric.read", "llm.calibrations.read", "llm.golden-set.read"),
         student, Set.of("llm.rag.read", "llm.evaluation.read"),
-        catalogReader, Set.of("llm.catalog.read"));
+        catalogReader, Set.of("llm.catalog.read"),
+        templateAdmin, Set.of("llm.rubric-template.read"),
+        calibrationAdmin, Set.of("llm.calibration-admin.read"));
     PermissionCache cache = new PermissionCache(
         user -> new PermissionSnapshot(user, organization, 1L, held.get(user)),
         Clock.systemUTC(), properties.getCache());
@@ -82,6 +91,11 @@ class CalibrationPagesPermissionMatrixTest {
     when(templates.list()).thenReturn(List.of());
     templateCatalog = proxy(new RubricTemplateCatalogController(templates, authorization), advisor);
     adminTemplates = proxy(new RubricTemplateController(templates, authorization), advisor);
+
+    var draftService = mock(CalibrationDraftService.class);
+    when(draftService.listAdmin(anyInt(), anyInt(), anyString(), any()))
+        .thenReturn(new CalibrationDraftService.AdminDraftPage(List.of(), 0, 20, 0));
+    adminDrafts = proxy(new AdminCalibrationDraftController(draftService), advisor);
 
     var repository = mock(ProviderCredentialRepository.class);
     when(repository.calibrationTarget()).thenReturn(Optional.empty());
@@ -157,40 +171,45 @@ class CalibrationPagesPermissionMatrixTest {
   }
 
   @Test
-  void calibrationReadHoldersListTheEvaluatorModelsAndReadTheActiveOne() {
-    callAs(professor);
-    assertThat(providers.deployments().items()).isEmpty();
-    assertThat(providers.active().getStatusCode()).isEqualTo(HttpStatus.OK);
-
-    callAs(manager);
-    assertThat(providers.deployments().items()).isEmpty();
-    assertThat(providers.active().getStatusCode()).isEqualTo(HttpStatus.OK);
-  }
-
-  @Test
-  void theEvaluatorModelListIsClosedToCallersWithoutTheCalibrationCode() {
-    callAs(student);
-    assertThatThrownBy(() -> providers.deployments()).isInstanceOf(PermissionDeniedException.class);
-    assertThatThrownBy(() -> providers.active()).isInstanceOf(PermissionDeniedException.class);
-
+  void catalogReadHoldersListTheEvaluatorModelsAndReadTheActiveOne() {
     callAs(catalogReader);
-    assertThatThrownBy(() -> providers.deployments()).isInstanceOf(PermissionDeniedException.class);
-    assertThatThrownBy(() -> providers.active()).isInstanceOf(PermissionDeniedException.class);
+    assertThat(providers.deployments().items()).isEmpty();
+    assertThat(providers.active().getStatusCode()).isEqualTo(HttpStatus.OK);
   }
 
   @Test
-  void rubricReadHoldersReadTheAdminTemplatesWithoutTheLegacyAdminRole() {
-    callAs(professor);
-    assertThat(adminTemplates.list().items()).isEmpty();
+  void theEvaluatorModelListIsClosedToCallersWithoutTheCatalogCode() {
+    for (UUID caller : List.of(student, professor, manager)) {
+      callAs(caller);
+      assertThatThrownBy(() -> providers.deployments()).isInstanceOf(PermissionDeniedException.class);
+      assertThatThrownBy(() -> providers.active()).isInstanceOf(PermissionDeniedException.class);
+    }
+  }
 
-    callAs(manager);
+  @Test
+  void theTemplateAdministratorReadsTheAdminTemplatesWithoutTheLegacyAdminRole() {
+    callAs(templateAdmin);
     assertThat(adminTemplates.list().items()).isEmpty();
   }
 
   @Test
-  void theAdminTemplatesAreClosedToCallersWithoutTheRubricCode() {
-    callAs(student);
-    assertThatThrownBy(() -> adminTemplates.list()).isInstanceOf(PermissionDeniedException.class);
+  void rubricReadHoldersCannotReadTheAdminTemplates() {
+    for (UUID caller : List.of(professor, manager, student)) {
+      callAs(caller);
+      assertThatThrownBy(() -> adminTemplates.list()).isInstanceOf(PermissionDeniedException.class);
+    }
+  }
+
+  @Test
+  void theCalibrationAdministratorListsTheDraftsAndTeachersCannot() {
+    callAs(calibrationAdmin);
+    assertThat(adminDrafts.listDrafts("audit reason", 0, 20, "req-1", null).items()).isEmpty();
+
+    for (UUID caller : List.of(professor, manager, student)) {
+      callAs(caller);
+      assertThatThrownBy(() -> adminDrafts.listDrafts("audit reason", 0, 20, "req-1", null))
+          .isInstanceOf(PermissionDeniedException.class);
+    }
   }
 
   @Test

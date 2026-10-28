@@ -38,18 +38,20 @@ public final class AdminCreditController {
   }
 
   /** @return fórmula y política inmutable */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.consumption.read", legacyRoles = {"ADMIN"})
   @GetMapping("/credit-policy")
   public CreditResponses.AdminPolicy policy() {
-    var actor = authorization.requireConsumptionAdmin();
+    var actor = authorization.requirePermittedConsumptionActor();
     service.auditAdministrativePolicy(actor);
     return CreditResponseMapper.administrativePolicy();
   }
 
   /** @param parameters cuenta explícita, no listado global de personas
    * @return saldo respaldado por USD */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.consumption.read", legacyRoles = {"ADMIN"})
   @GetMapping("/credits")
   public CreditResponses.AdminSummary summary(@RequestParam Map<String, String> parameters) {
-    var actor = authorization.requireConsumptionAdmin();
+    var actor = authorization.requirePermittedConsumptionActor();
     var request = new CreditRequestParameters(parameters);
     request.validate(true, false);
     var account = new CreditReadModel.Account(request.requiredUuid("course_cohort_id"), request.requiredUuid("student_id"));
@@ -59,9 +61,10 @@ public final class AdminCreditController {
 
   /** @param parameters cuenta, vista y filtros financieros
    * @return historial auditado */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.consumption.read", legacyRoles = {"ADMIN"})
   @GetMapping("/credits/history")
   public CreditResponses.AdminHistory history(@RequestParam Map<String, String> parameters) {
-    var actor = authorization.requireConsumptionAdmin();
+    var actor = authorization.requirePermittedConsumptionActor();
     var request = new CreditRequestParameters(parameters);
     request.validate(true, true);
     var query = request.history(request.requiredUuid("course_cohort_id"), request.requiredUuid("student_id"), true, clock);
@@ -70,9 +73,10 @@ public final class AdminCreditController {
 
   /** @param parameters período y filtros públicos, no columnas
    * @return intentos persistidos auditados */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.consumption.read", legacyRoles = {"ADMIN"})
   @GetMapping("/calls")
   public CreditResponses.CallPage calls(@RequestParam Map<String, String> parameters) {
-    var actor = authorization.requireConsumptionAdmin();
+    var actor = authorization.requirePermittedConsumptionActor();
     var query = new CreditRequestParameters(parameters).calls(clock);
     return CreditResponseMapper.calls(service.administrativeCalls(query, actor));
   }
