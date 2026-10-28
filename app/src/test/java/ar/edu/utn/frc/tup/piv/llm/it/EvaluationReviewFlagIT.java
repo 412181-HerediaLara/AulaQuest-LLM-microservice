@@ -6,9 +6,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationReviewFlagPort;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.List;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
@@ -19,8 +23,22 @@ class EvaluationReviewFlagIT extends AbstractIntegrationIT {
   private static final String SEEDED_RUBRIC = "10000000-0000-0000-0000-000000000002";
 
   @Autowired private EvaluationReviewFlagPort flags;
+  @Autowired private OrganizationScopeContext organizationScope;
+
+  private OrganizationScopeContext.Binding organizationBinding;
 
   private final UUID course = UUID.randomUUID();
+
+  /** The port runs outside an HTTP request, so the test states its organization. */
+  @BeforeEach
+  void bindTestOrganization() {
+    organizationBinding = organizationScope.bindOrganization(TestOrganization.ID);
+  }
+
+  @AfterEach
+  void closeTestOrganization() {
+    organizationBinding.close();
+  }
 
   /** Un intento diferido con señal que después se reintenta y se publica vuelve a guardar la
    * marca en cada pasada: tiene que seguir habiendo una sola fila, con las señales de la primera. */

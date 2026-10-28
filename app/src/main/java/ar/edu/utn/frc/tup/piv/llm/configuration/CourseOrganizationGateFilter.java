@@ -108,13 +108,11 @@ public class CourseOrganizationGateFilter extends OncePerRequestFilter {
       throws ServletException, IOException {
     OrganizationScopeContext organizationScope = organizationScopeProvider.getIfAvailable();
     CourseOrganizationRegistry registry = registryProvider.getIfAvailable();
-    if (organizationScope == null
-        || registry == null
-        || !organizationScope.isMultiOrgEnabled()
-        || !isPrivate(request)) {
+    if (organizationScope == null || registry == null || !isPrivate(request)) {
       chain.doFilter(request, response);
       return;
     }
+    boolean enforce = organizationScope.isMultiOrgEnabled();
     HttpServletRequest effective = request;
     CachedBodyRequest cached = null;
     if (hasJsonBody(request)) {
@@ -132,33 +130,71 @@ public class CourseOrganizationGateFilter extends OncePerRequestFilter {
       return;
     }
     Optional<UUID> asserted = organizationScope.assertedOrganization(request);
-    Set<UUID> owners = new LinkedHashSet<>();
-    for (UUID course : courses) {
-      UUID owner = verifiedOwner(course, asserted, registry);
-      if (owner == null) {
-        OrganizationNotFoundResponse.write(request, response, objectMapper);
-        return;
-      }
-      owners.add(owner);
-    }
-    if (owners.size() != SINGLE_OWNER) {
+    Optional<Set<UUID>> resolved = ownersOf(courses, asserted, registry, enforce);
+    if (resolved.isEmpty()) {
       OrganizationNotFoundResponse.write(request, response, objectMapper);
       return;
     }
-    organizationScope.bindRequestOrganization(owners.iterator().next());
+    Set<UUID> owners = resolved.get();
+    if (owners.size() > SINGLE_OWNER) {
+      if (enforce) {
+        OrganizationNotFoundResponse.write(request, response, objectMapper);
+        return;
+      }
+      // Con el guard apagado no hay una única organización que fijar: la
+      // request sigue como en develop y cada fila conserva su dueño.
+      owners.clear();
+    }
+    if (owners.size() == SINGLE_OWNER) {
+      organizationScope.bindRequestOrganization(owners.iterator().next());
+    }
     chain.doFilter(effective, response);
   }
 
-  /** Resolves the owner of one course, recording it only after Cursos confirms it.
-   * @param course course addressed by the request
-   * @param asserted organization the caller states, if any
+  /** Resolves every course owner of the request.
+   * @param courses courses addressed by the request
+   * @param asserted organization stated by the caller
    * @param registry persisted owners
-   * @return the owner, or {@code null} when the request must answer 404 */
-  private UUID verifiedOwner(
-      UUID course, Optional<UUID> asserted, CourseOrganizationRegistry registry) {
+   * @param enforce whether mismatches are rejected
+   * @return owners, or empty when the guard must answer 404 */
+  private Optional<Set<UUID>> ownersOf(
+      Set<UUID> courses,
+      Optional<UUID> asserted,
+      CourseOrganizationRegistry registry,
+      boolean enforce) {
+    Set<UUID> owners = new LinkedHashSet<>();
+    for (UUID course : courses) {
+      UUID owner = ownerOfCourse(course, asserted, registry, enforce);
+      if (owner != null) {
+        owners.add(owner);
+      } else if (enforce) {
+        return Optional.empty();
+      }
+    }
+    return Optional.of(owners);
+  }
+
+  /** Resolves a course owner, recording it after Cursos confirms it.
+   * @param course addressed course
+   * @param asserted organization stated by the caller
+   * @param registry persisted owners
+   * @param enforce whether mismatches are rejected
+   * @return owner, or {@code null} when the guard answers 404 */
+  private UUID ownerOfCourse(
+      UUID course,
+      Optional<UUID> asserted,
+      CourseOrganizationRegistry registry,
+      boolean enforce) {
     Optional<UUID> owner = registry.find(course);
     if (owner.isPresent()) {
-      return asserted.isEmpty() || asserted.get().equals(owner.get()) ? owner.get() : null;
+      if (asserted.isEmpty() || asserted.get().equals(owner.get())) {
+        return owner.get();
+      }
+      if (enforce) {
+        return null;
+      }
+      LOG.debug("La organización afirmada no coincide con la dueña; el modo off no bloquea");
+      return owner.get();
     }
     if (asserted.isEmpty()) {
       return null;
@@ -168,7 +204,7 @@ public class CourseOrganizationGateFilter extends OncePerRequestFilter {
       return null;
     }
     UUID winner = registry.claim(course, asserted.get());
-    return winner.equals(asserted.get()) ? winner : null;
+    return winner.equals(asserted.get()) || !enforce ? winner : null;
   }
 
   private boolean isPrivate(HttpServletRequest request) {

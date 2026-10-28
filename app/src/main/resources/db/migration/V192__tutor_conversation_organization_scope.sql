@@ -1,7 +1,8 @@
 -- Scope tutor conversation roots to the Gateway organization. The column has no default:
--- a row written without organization context is rejected instead of landing in a tenant.
+-- a row written without organization context keeps NULL instead of landing in a tenant.
+-- There is no backfill and no fallback: legacy rows from a populated database stay NULL.
 ALTER TABLE llm.conversations
-  ADD COLUMN organization_id UUID NOT NULL;
+  ADD COLUMN organization_id UUID;
 
 CREATE INDEX conversations_organization_learner_idx
   ON llm.conversations (organization_id, learner_id, created_at DESC);

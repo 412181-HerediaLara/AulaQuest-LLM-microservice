@@ -236,11 +236,39 @@ class CourseOrganizationGateFilterTest {
   }
 
   @Test
-  void modeOffLeavesEveryRouteUntouched() throws Exception {
+  void modeOffStillRegistersAConfirmedOwnerWithoutBlocking() throws Exception {
     scope.setMultiOrgMode("off");
+    when(registry.find(COURSE)).thenReturn(Optional.empty());
+    when(ownership.verify(COURSE, UBA)).thenReturn(Ownership.OWNED);
+    when(registry.claim(COURSE, UBA)).thenReturn(UBA);
 
-    assertThat(run(person("/api/llm/courses/" + COURSE + "/rubrics", UBA)).passed).isTrue();
-    verify(registry, never()).find(any());
+    var outcome = run(person("/api/llm/courses/" + COURSE + "/rubrics", UBA));
+
+    assertThat(outcome.passed).isTrue();
+    verify(ownership).verify(COURSE, UBA);
+    verify(registry).claim(COURSE, UBA);
+  }
+
+  @Test
+  void modeOffDoesNotRejectARequestThatContradictsThePersistedOwner() throws Exception {
+    scope.setMultiOrgMode("off");
+    when(registry.find(COURSE)).thenReturn(Optional.of(TUP));
+
+    var outcome = run(person("/api/llm/courses/" + COURSE + "/rubrics", UBA));
+
+    assertThat(outcome.passed).isTrue();
+    verify(ownership, never()).verify(any(), any());
+  }
+
+  @Test
+  void modeOffPassesAnUnknownCourseWithoutAnAssertedOrganization() throws Exception {
+    scope.setMultiOrgMode("off");
+    when(registry.find(COURSE)).thenReturn(Optional.empty());
+
+    var outcome = run(service("/api/llm/v1/courses/" + COURSE + "/code-evaluations"));
+
+    assertThat(outcome.passed).isTrue();
+    verify(registry, never()).claim(any(), any());
   }
 
   private Outcome run(MockHttpServletRequest request) throws Exception {
