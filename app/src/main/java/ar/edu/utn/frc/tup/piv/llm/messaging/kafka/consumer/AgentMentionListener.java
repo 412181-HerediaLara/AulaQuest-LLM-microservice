@@ -73,27 +73,25 @@ public class AgentMentionListener {
   private final EventCourseOwnership ownership;
 
   /** @param mentionsParam resolución de la mención
-   * @param consumedEventsParam deduplicación
+   * @param gateParam deduplicación y organización dueña del curso
    * @param deadLetterPublisherParam destino de eventos inválidos
    * @param eventsParam outbox de llm.events
    * @param mapperParam parser del envelope
-   * @param transactionManager administrador de la transacción corta de cierre
-   * @param ownershipParam registro de la organización dueña del curso */
+   * @param transactionManager transacción corta de cierre */
   public AgentMentionListener(
       AgentMentionEventService mentionsParam,
-      KafkaConsumedEventsRepository consumedEventsParam,
+      InboundEventGate gateParam,
       DeadLetterPublisher deadLetterPublisherParam,
       KafkaEventProducer eventsParam,
       ObjectMapper mapperParam,
-      PlatformTransactionManager transactionManager,
-      EventCourseOwnership ownershipParam) {
+      PlatformTransactionManager transactionManager) {
     this.mentions = mentionsParam;
-    this.consumedEvents = consumedEventsParam;
+    this.consumedEvents = gateParam.consumedEvents();
     this.deadLetterPublisher = deadLetterPublisherParam;
     this.events = eventsParam;
     this.mapper = mapperParam;
     this.transactions = new TransactionTemplate(transactionManager);
-    this.ownership = ownershipParam;
+    this.ownership = gateParam.ownership();
   }
 
   /** @param rawValue cuerpo crudo del mensaje Kafka

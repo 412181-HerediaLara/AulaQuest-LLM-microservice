@@ -70,11 +70,10 @@ class CourseMaterialListenerTest {
     return new CourseMaterialListener(
         materialIngestion,
         new RagMaterialRetirementService(documents, ingestionJobs, versions),
-        consumedEvents,
+        new InboundEventGate(consumedEvents, ownership),
         deadLetterPublisher,
         new ObjectMapper(),
-        new RagSourceProperties(linkEnabled, videoEnabled, repositoryEnabled),
-        ownership);
+        new RagSourceProperties(linkEnabled, videoEnabled, repositoryEnabled));
   }
 
   private Map<String, Object> headers() {

@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer.AgentMentionListener;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer.DeadLetterPublisher;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer.EventCourseOwnership;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer.InboundEventGate;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer.KafkaConsumedEventsRepository;
 import java.util.List;
 import java.util.Map;
@@ -50,11 +51,11 @@ class AgentMentionTransactionIT extends AbstractIntegrationIT {
             "mentioned_at", "2026-10-24T10:00:00Z")));
     Map<String, Object> headers = Map.of(IdentityHeaders.REQUEST_ID, request.toString(),
         IdentityHeaders.TRACEPARENT, "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01");
-    var failed = new AgentMentionListener(mentions, consumed, deadLetters, failingProducer, json, transactionManager, org.mockito.Mockito.mock(EventCourseOwnership.class));
+    var failed = new AgentMentionListener(mentions, new InboundEventGate(consumed, org.mockito.Mockito.mock(EventCourseOwnership.class)), deadLetters, failingProducer, json, transactionManager);
     assertThatThrownBy(() -> failed.onMessage(envelope, request.toString(), KafkaTopics.CHAT_EVENTS, headers))
         .isInstanceOf(org.springframework.dao.DataAccessException.class);
     assertThat(consumed.wasConsumed(event)).isFalse();
-    var retry = new AgentMentionListener(mentions, consumed, deadLetters, producer, json, transactionManager, org.mockito.Mockito.mock(EventCourseOwnership.class));
+    var retry = new AgentMentionListener(mentions, new InboundEventGate(consumed, org.mockito.Mockito.mock(EventCourseOwnership.class)), deadLetters, producer, json, transactionManager);
     retry.onMessage(envelope, request.toString(), KafkaTopics.CHAT_EVENTS, headers);
     retry.onMessage(envelope, request.toString(), KafkaTopics.CHAT_EVENTS, headers);
     assertThat(consumed.wasConsumed(event)).isTrue();
@@ -73,7 +74,7 @@ class AgentMentionTransactionIT extends AbstractIntegrationIT {
       return new AgentMentionEventService.Resolution(
           AgentMentionEventService.Status.NO_SOURCE, "Sin fuentes", List.of(), null);
     });
-    var target = new AgentMentionListener(mentions, consumed, deadLetters, producer, json, transactionManager, org.mockito.Mockito.mock(EventCourseOwnership.class));
+    var target = new AgentMentionListener(mentions, new InboundEventGate(consumed, org.mockito.Mockito.mock(EventCourseOwnership.class)), deadLetters, producer, json, transactionManager);
     var factory = new ProxyFactory(target);
     factory.setProxyTargetClass(true);
     factory.addAdvice(new TransactionInterceptor(transactionManager, new AnnotationTransactionAttributeSource()));

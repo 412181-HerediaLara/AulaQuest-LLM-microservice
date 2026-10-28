@@ -118,21 +118,19 @@ public class CourseMaterialListener {
 
   /** @param materialIngestionParam servicio de encolado de ingesta
    * @param retirementParam retiro del material dado de baja
-   * @param consumedEventsParam repositorio de deduplicación
+   * @param gateParam deduplicación y organización dueña del curso del evento
    * @param deadLetterPublisherParam destino de eventos inválidos
    * @param mapperParam parser del envelope
-   * @param sourcesParam flags de aceptación de LINK/VIDEO (false por defecto)
-   * @param ownershipParam registro de la organización dueña del curso */
+   * @param sourcesParam flags de aceptación de LINK/VIDEO (false por defecto) */
   public CourseMaterialListener(
       RagMaterialIngestionService materialIngestionParam,
       RagMaterialRetirementService retirementParam,
-      KafkaConsumedEventsRepository consumedEventsParam,
+      InboundEventGate gateParam,
       DeadLetterPublisher deadLetterPublisherParam,
       ObjectMapper mapperParam,
-      RagSourceProperties sourcesParam,
-      EventCourseOwnership ownershipParam) {
-    this(materialIngestionParam, retirementParam, consumedEventsParam, deadLetterPublisherParam,
-        mapperParam, sourcesParam, ownershipParam, null);
+      RagSourceProperties sourcesParam) {
+    this(materialIngestionParam, retirementParam, gateParam, deadLetterPublisherParam,
+        mapperParam, sourcesParam, null);
   }
 
   // Constructor de Spring: el de seis parámetros más dónde se guarda la
@@ -141,19 +139,18 @@ public class CourseMaterialListener {
   CourseMaterialListener(
       RagMaterialIngestionService materialIngestionParam,
       RagMaterialRetirementService retirementParam,
-      KafkaConsumedEventsRepository consumedEventsParam,
+      InboundEventGate gateParam,
       DeadLetterPublisher deadLetterPublisherParam,
       ObjectMapper mapperParam,
       RagSourceProperties sourcesParam,
-      EventCourseOwnership ownershipParam,
       MaterialSectionPort sectionsParam) {
     this.materialIngestion = materialIngestionParam;
     this.retirement = retirementParam;
-    this.consumedEvents = consumedEventsParam;
+    this.consumedEvents = gateParam.consumedEvents();
     this.deadLetterPublisher = deadLetterPublisherParam;
     this.mapper = mapperParam;
     this.sources = sourcesParam;
-    this.ownership = ownershipParam;
+    this.ownership = gateParam.ownership();
     this.sections = new MaterialSectionRecorder(sectionsParam);
   }
 
@@ -221,7 +218,7 @@ public class CourseMaterialListener {
     }
   }
 
-  /** @param envelope envelope del evento, cuya organización dueña del curso se registra */
+  /** @param envelope envelope del evento; se registra el dueño del curso */
   private void claimCourse(JsonNode envelope) {
     String course = text(envelope.path("payload"), COURSE_COHORT_ID_FIELD);
     if (course == null) {
@@ -286,9 +283,9 @@ public class CourseMaterialListener {
     long sizeBytes = payload.path("size_bytes").asLong(0);
     String mediaType = normalizeMediaType(text(payload, "media_type"));
     String fileName = text(payload, "file_name");
-    JsonNode ownership = payload.path("ownership");
-    String uploadedBy = text(ownership, "uploaded_by");
-    String ownerService = text(ownership, "owner_service");
+    JsonNode ownershipNode = payload.path("ownership");
+    String uploadedBy = text(ownershipNode, "uploaded_by");
+    String ownerService = text(ownershipNode, "owner_service");
     String publishedAt = text(payload, "published_at");
     String language = text(payload, "language");
 
@@ -366,7 +363,7 @@ public class CourseMaterialListener {
     String path = text(repository, "path");
     String license = text(repository, "license");
     String title = text(payload, "title");
-    JsonNode ownership = payload.path("ownership");
+    JsonNode ownershipNode = payload.path("ownership");
     String rejection =
         rejectExternal(
             sourceType,
@@ -375,8 +372,8 @@ public class CourseMaterialListener {
                 materialId,
                 version,
                 url,
-                text(ownership, "uploaded_by"),
-                text(ownership, "owner_service"),
+                text(ownershipNode, "uploaded_by"),
+                text(ownershipNode, "owner_service"),
                 text(payload, "published_at"),
                 text(payload, "language"),
                 provider,

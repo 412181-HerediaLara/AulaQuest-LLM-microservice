@@ -7,11 +7,9 @@ import java.util.UUID;
 import org.springframework.stereotype.Component;
 
 /**
- * Binds the course of an inbound event to the organization stated by its envelope.
- *
- * <p>An event about a course must carry {@code organization_id}; there is no default
- * organization. A missing, malformed or conflicting organization is refused so the consumer
- * retries and dead-letters the event.
+ * Binds the course of an inbound event to the organization its envelope
+ * states. A missing, malformed or conflicting organization is refused so
+ * the consumer retries and dead-letters the event.
  */
 @Component
 public class EventCourseOwnership {
@@ -25,12 +23,10 @@ public class EventCourseOwnership {
   }
 
   /**
-   * Registers the course under the envelope organization, or confirms the existing owner.
+   * Registers the course under the envelope organization or confirms it.
    *
    * @param envelope event envelope
    * @param courseId course cohort the event is about
-   * @throws MissingOrganizationException if the envelope has no valid organization or it
-   *     differs from the registered owner of the course
    */
   public void claim(JsonNode envelope, UUID courseId) {
     UUID organizationId = organizationOf(envelope);

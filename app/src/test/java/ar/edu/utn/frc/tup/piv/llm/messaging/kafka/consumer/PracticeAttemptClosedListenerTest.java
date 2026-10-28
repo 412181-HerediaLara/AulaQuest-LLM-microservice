@@ -71,12 +71,12 @@ class PracticeAttemptClosedListenerTest {
     when(manager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
     listener =
         new PracticeAttemptClosedListener(
-            consumed,
+            new InboundEventGate(consumed, ownership),
             new AttemptClosedRejectionNotifier(deadLetter, events),
             evaluation,
             availability,
             new ObjectMapper(),
-            new AttemptEvaluationGuard(), manager, ownership);
+            new AttemptEvaluationGuard(), manager);
   }
 
   @Test

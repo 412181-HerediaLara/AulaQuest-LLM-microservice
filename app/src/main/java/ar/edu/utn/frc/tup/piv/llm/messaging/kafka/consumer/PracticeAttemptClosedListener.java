@@ -67,22 +67,21 @@ public class PracticeAttemptClosedListener {
   private final EventCourseOwnership ownership;
 
   PracticeAttemptClosedListener(
-      KafkaConsumedEventsRepository consumedEventsParam,
+      InboundEventGate gateParam,
       AttemptClosedRejectionNotifier rejectionsParam,
       AttemptEvaluationService evaluationParam,
       EvaluationAvailabilityService availabilityParam,
       ObjectMapper mapperParam,
       AttemptEvaluationGuard guardParam,
-      PlatformTransactionManager manager,
-      EventCourseOwnership ownershipParam) {
-    this.consumedEvents = consumedEventsParam;
+      PlatformTransactionManager manager) {
+    this.consumedEvents = gateParam.consumedEvents();
     this.rejections = rejectionsParam;
     this.evaluation = evaluationParam;
     this.availability = availabilityParam;
     this.mapper = mapperParam;
     this.guard = guardParam;
     this.transactions = new TransactionTemplate(manager);
-    this.ownership = ownershipParam;
+    this.ownership = gateParam.ownership();
   }
 
   /** Valida, dedupe y procesa un evento de {@code llm.events}: otro
@@ -183,7 +182,8 @@ public class PracticeAttemptClosedListener {
         consumedEvents.tryReserve(eventId, KafkaTopics.LLM_EVENTS, eventType, CONSUMER_GROUP));
   }
 
-  // Sin organización válida en el envelope el curso no se registra y el aviso se descarta.
+  // Sin organización válida en el envelope el curso no se registra
+  // y el aviso se descarta.
   private String organizationRejection(JsonNode envelope, ClosedAttempt attempt) {
     try {
       ownership.claim(envelope, attempt.courseCohortId());

@@ -31,7 +31,7 @@ public class OrganizationScopeContext {
 
   /** Organization scope bound to the current synchronous request thread. */
   private final ThreadLocal<ScopeState> currentScope = new ThreadLocal<>();
-  /** Whether a row organization that conflicts with the request is rejected (on) or only logged. */
+  /** Whether a conflicting row organization is rejected (on) or only logged. */
   private volatile boolean multiOrgEnabled;
 
   /**

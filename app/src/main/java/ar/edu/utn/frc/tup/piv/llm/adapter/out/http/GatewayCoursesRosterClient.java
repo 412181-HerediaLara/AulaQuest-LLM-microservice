@@ -241,7 +241,8 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
   }
 
   private ParticipantPage page(UUID courseCohortId, int page, CallerIdentity caller) {
-    // Un token de servicio no lleva organización: Cursos exige organization_id o responde 404.
+    // Un token de servicio no lleva organización: Cursos exige
+    // organization_id o responde 404.
     Optional<UUID> organizationId = callOrganization.forCourse(courseCohortId);
     return client
         .get()

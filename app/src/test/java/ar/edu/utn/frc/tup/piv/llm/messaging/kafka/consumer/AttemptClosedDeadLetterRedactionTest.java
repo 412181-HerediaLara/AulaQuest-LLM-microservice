@@ -48,13 +48,13 @@ class AttemptClosedDeadLetterRedactionTest {
   private final EvaluationAvailabilityService availability = mock(EvaluationAvailabilityService.class);
   private final PracticeAttemptClosedListener listener =
       new PracticeAttemptClosedListener(
-          consumed,
+          new InboundEventGate(consumed, mock(EventCourseOwnership.class)),
           new AttemptClosedRejectionNotifier(
               new DeadLetterPublisher(jdbc), mock(KafkaEventProducer.class)),
           evaluation,
           availability,
           new ObjectMapper(),
-          new AttemptEvaluationGuard(), transactionManager(), mock(EventCourseOwnership.class));
+          new AttemptEvaluationGuard(), transactionManager());
   private final List<ListAppender<ILoggingEvent>> appenders = new ArrayList<>();
 
   private static org.springframework.transaction.PlatformTransactionManager transactionManager() {
