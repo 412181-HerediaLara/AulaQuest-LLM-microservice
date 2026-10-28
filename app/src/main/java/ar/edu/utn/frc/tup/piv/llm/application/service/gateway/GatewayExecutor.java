@@ -351,8 +351,17 @@ public class GatewayExecutor {
   /** Observación segura del fallo original y su intención, sin causa técnica.
    * @param facts señal y metadata comprobadas
    * @param decision decisión conceptual para el futuro selector
-   * @param attempts intentos Gateway consumidos, no requests internos del SDK */
-  public record FailureObservation(GatewayFailureSignal facts, Decision decision, int attempts) { }
+   * @param attempts intentos Gateway consumidos, no requests internos del SDK
+   * @param beforeDispatch fallo comprobado durante preparación, antes del adapter */
+  public record FailureObservation(GatewayFailureSignal facts, Decision decision, int attempts, boolean beforeDispatch) {
+    /** Compatibilidad de observadores sin evidencia de preparación.
+     * @param factsParam señal comprobada
+     * @param decisionParam política de failover
+     * @param attemptsParam intentos consumidos */
+    public FailureObservation(GatewayFailureSignal factsParam, Decision decisionParam, int attemptsParam) {
+      this(factsParam, decisionParam, attemptsParam, false);
+    }
+  }
 
   /** Perfil nuevo de TUTOR: un solo candidato e intento, sin routing ni retries.
    * @param <T> tipo del resultado

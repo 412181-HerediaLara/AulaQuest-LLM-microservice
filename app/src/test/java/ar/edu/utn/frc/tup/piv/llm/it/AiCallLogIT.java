@@ -236,6 +236,58 @@ class AiCallLogIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void restartExcludesPersonalAndLocalCallsWithoutDeletingPhysicalEvidence() {
+    var attribution = new AiCallAttribution(AiCallDomain.TUTOR, COURSE, USER);
+    callLog.save(entry(ModelFunction.TUTOR, attribution, "OK", new BigDecimal("0.10")));
+    callLog.save(entry(ModelFunction.EVALUATOR, attribution, "VALID", new BigDecimal("0.20")));
+    jdbc.update("update llm.ai_call_log set credential_scope='COURSE' where function_key='TUTOR'");
+    jdbc.update("update llm.ai_call_log set credential_scope='GLOBAL' where function_key='EVALUATOR'");
+    jdbc.update("insert into llm.ai_call_log (occurred_at,function_key,provider,model,domain,credential_scope,"
+        + "input_tokens,output_tokens,cost_usd,latency_ms,outcome,attempts) values"
+        + " (now(),'TUTOR','acme','personal','tutor','USER',1,1,9,1,'VALID',1),"
+        + " (now(),'EMBEDDING','ONNX-LOCAL','local','rag','GLOBAL',1,0,0,1,'OK',1)");
+    var before = new GatewayBudget();
+    before.record(ModelFunction.TUTOR, new BigDecimal("0.10"));
+    before.record(ModelFunction.EVALUATOR, new BigDecimal("0.20"));
+    ar.edu.utn.frc.tup.piv.llm.application.service.gateway.PersonalKeyCall.with(() -> {
+      before.record(ModelFunction.TUTOR, new BigDecimal("9"));
+      return null;
+    });
+    var restarted = new GatewayBudget();
+    new GatewayBudgetRestorer(restarted, callLog).run(null);
+    new GatewayBudgetRestorer(restarted, callLog).run(null);
+
+    for (var function : ModelFunction.values()) {
+      assertThat(restarted.snapshot(function).calls()).isEqualTo(before.snapshot(function).calls());
+      assertThat(restarted.snapshot(function).costUsd()).isEqualByComparingTo(before.snapshot(function).costUsd());
+    }
+    assertThat(jdbc.queryForObject("select count(*) from llm.ai_call_log", Integer.class)).isEqualTo(4);
+  }
+
+  @Test
+  void restartUsesKnownOwnershipForLegacyRowsAndNeverInventsAnOwnerForUnknownUsage() {
+    UUID personal = UUID.randomUUID();
+    var encrypted = crypto.encrypt("{}");
+    jdbc.update("insert into llm.provider_credentials(id,provider_key,display_name,public_configuration,"
+        + "encrypted_secrets,secret_nonce,secret_mask,created_by_user_id,state,scope,owner_user_id)"
+        + " values (?,'fake',?,'{}'::jsonb,?,?,'synthetic',?,'ACTIVE','USER',?)",
+        personal, "synthetic-" + personal, encrypted.value(), encrypted.nonce(), TEACHER, TEACHER);
+    jdbc.update("insert into llm.ai_call_log(occurred_at,function_key,provider,model,domain,credential_id,"
+        + "input_tokens,output_tokens,cost_usd,latency_ms,outcome,attempts)"
+        + " values (now(),'TUTOR','fake','legacy-personal','tutor',?,1,1,9,1,'OK',1)", personal);
+    jdbc.update("insert into llm.ai_call_log(occurred_at,function_key,provider,model,domain,"
+        + "input_tokens,output_tokens,cost_usd,latency_ms,outcome,attempts)"
+        + " values (now(),'TUTOR','acme','unknown-price','unattributed',null,null,null,1,'VALID',1),"
+        + "(date_trunc('day',now() at time zone 'UTC') at time zone 'UTC' - interval '1 second',"
+        + "'TUTOR','acme','yesterday','tutor',1,1,2,1,'OK',1)");
+    var restarted = new GatewayBudget();
+    new GatewayBudgetRestorer(restarted, callLog).run(null);
+    assertThat(restarted.snapshot(ModelFunction.TUTOR).calls()).isEqualTo(1);
+    assertThat(restarted.snapshot(ModelFunction.TUTOR).costUsd()).isZero();
+    assertThat(jdbc.queryForObject("select count(*) from llm.ai_call_log", Integer.class)).isEqualTo(3);
+  }
+
+  @Test
   @DisplayName("N1: las consultas por día, por curso y por dominio pueden usar sus índices")
   void dailyCourseAndDomainQueriesCanUseTheirIndexes() {
     // Datos variados (30 cursos, 5 dominios, 60 días) para que los índices sean selectivos.
