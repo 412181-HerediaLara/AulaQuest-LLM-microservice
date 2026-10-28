@@ -26,6 +26,8 @@ public final class TutorOperation implements OperationDeadline {
   private final long reserveNanos;
   /** Si después del candidato en curso queda otro que puede responder. */
   private boolean anotherCandidate;
+  /** Si el tope del último intento lo puso la reserva y no el plazo. */
+  private boolean cutByReserve;
   /** Candidatos ya examinados. */
   private int examinedCount;
   /** Intentos ya despachados. */
@@ -101,7 +103,15 @@ public final class TutorOperation implements OperationDeadline {
     if (anotherCandidate && left.toNanos() - reserveNanos >= MIN_ATTEMPT_NANOS) {
       usable = left.minusNanos(reserveNanos);
     }
+    cutByReserve = usable.compareTo(left) < 0 && usable.compareTo(perAttemptTimeout) < 0;
     return usable.compareTo(perAttemptTimeout) < 0 ? usable : perAttemptTimeout;
+  }
+
+  /** Un timeout así lo provocó el reparto del plazo, no el proveedor: no
+   * cuenta como falla para su breaker.
+   * @return si el tope del último intento lo puso la reserva del siguiente */
+  public synchronized boolean attemptCutByReserve() {
+    return cutByReserve;
   }
 
   /** @return candidatos que todavía se pueden examinar */

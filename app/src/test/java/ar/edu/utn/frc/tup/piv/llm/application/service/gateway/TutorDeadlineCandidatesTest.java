@@ -91,6 +91,38 @@ class TutorDeadlineCandidatesTest {
   }
 
   @Test
+  void aTimeoutCausedByTheReserveDoesNotCountAgainstTheBreaker() {
+    var breakers = mock(ProviderBreakers.class);
+    var breaker = mock(CircuitBreaker.class);
+    when(breakers.of("a")).thenReturn(breaker);
+    when(breaker.tryAcquirePermission()).thenReturn(true);
+    var executor = new GatewayExecutor(
+        new GatewayPolicy(3, Duration.ofMillis(200), 2, 50f, Duration.ofSeconds(1)), budget, usage, breakers);
+    var reserved = new TutorOperation(TOTAL, 3, 3, Duration.ofMillis(800), ticker::get);
+    reserved.followedByAnother(true);
+    assertThat(reserved.examineCandidate()).isTrue();
+    assertThatThrownBy(() -> executor.runTutor(spec("A", timeout -> {
+      advance(timeout.toMillis());
+      throw new ProviderException("PROVIDER_TIMEOUT", "safe", null,
+          ProviderFailure.of(ProviderFailureCategory.TIMEOUT));
+    }), reserved, observations::add)).isInstanceOf(ModelUnavailableException.class);
+    assertThat(reserved.attemptCutByReserve()).isTrue();
+    assertThat(observations.getFirst().decision().action()).isEqualTo(Action.NEXT_CANDIDATE);
+    assertThat(observations.getFirst().decision().availability()).isEqualTo(Availability.IGNORE);
+    verify(breaker, never()).onError(anyLong(), eq(TimeUnit.MILLISECONDS), any());
+
+    var alone = new TutorOperation(TOTAL, 3, 3, Duration.ofMillis(800), ticker::get);
+    assertThat(alone.examineCandidate()).isTrue();
+    assertThatThrownBy(() -> executor.runTutor(spec("A", timeout -> {
+      advance(timeout.toMillis() / 2);
+      throw new ProviderException("PROVIDER_TIMEOUT", "safe", null,
+          ProviderFailure.of(ProviderFailureCategory.TIMEOUT));
+    }), alone, observations::add)).isInstanceOf(ModelUnavailableException.class);
+    assertThat(alone.attemptCutByReserve()).isFalse();
+    verify(breaker).onError(anyLong(), eq(TimeUnit.MILLISECONDS), any());
+  }
+
+  @Test
   void firstCandidateMayConsumeTheGlobalDeadlineAndStopsBeforeCandidateB() {
     var operation = operation();
     var breakers = mock(ProviderBreakers.class);

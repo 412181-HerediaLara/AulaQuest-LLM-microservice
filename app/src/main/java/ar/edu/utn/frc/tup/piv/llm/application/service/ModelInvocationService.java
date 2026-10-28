@@ -539,9 +539,8 @@ public class ModelInvocationService {
           systemPrompt, userPrompt, timeout, expectedScoreKeys, outputCapOverride);
       PersonalTutorAttempt.Call call = (candidate, observation) ->
           invokeTutorCandidate(candidate, request, operation, observation);
-      // Detrás de la key personal sigue la cadena del sistema, si alguno puede atender.
-      operation.followedByAnother(
-          chain.candidates().stream().anyMatch(routing.eligibility()::isEligible));
+      // La key personal no guarda reserva: si no responde a tiempo, el resultado
+      // es incierto y no se pasa a la cadena del sistema (PersonalTutorAttempt).
       return personalTutor.attempt(routing.eligibility(), operation, trail, call)
           .orElseGet(() -> invokeTutorChain(chain, routing, operation, trail, call, timeout));
     } finally {

@@ -136,7 +136,7 @@ public class ConversationService {
    * material del curso. Con la misma Idempotency-Key devuelve la conversación
    * original y su bienvenida ya guardada, sin crear otra.
    * @param request datos de la conversación y del solicitante
-   * @param language idioma de la plataforma ("es" o "en")
+   * @param language idioma de la plataforma ("es", "en" o "pt")
    * @return la conversación y su bienvenida */
   public Opened open(CreateRequest request, String language) {
     Created created = createOnce(request);

@@ -28,6 +28,11 @@ public final class OutputAntiLeakGuard {
    * solución esperada (español por defecto). */
   public static final String SAFE_REPLACEMENT = SAFE_REPLACEMENT_ES;
 
+  /** Reemplazo pedagógico en portugués. */
+  public static final String SAFE_REPLACEMENT_PT =
+      "Você poderia tentar explicar com suas próprias palavras como estruturaria o algoritmo "
+          + "antes de revisarmos mais detalhes?";
+
   /** Lo que ve el alumno en lugar de un código largo, en `medium` (español). */
   public static final String HIDDEN_CODE_ES = "[Código oculto: intentá escribirlo vos]";
 
@@ -37,6 +42,9 @@ public final class OutputAntiLeakGuard {
   /** Lo que ve el alumno en lugar de un código largo, en `medium`
    * (español por defecto). */
   public static final String HIDDEN_CODE = HIDDEN_CODE_ES;
+
+  /** Lo que ve el alumno en lugar de un código largo, en `medium` (portugués). */
+  public static final String HIDDEN_CODE_PT = "[Código oculto: tente escrevê-lo você mesmo]";
 
   /** Bloques de código delimitados por triple backtick; el grupo 1 es el
    * contenido. */
@@ -93,17 +101,17 @@ public final class OutputAntiLeakGuard {
   }
 
   /** Resuelve el mensaje de reemplazo según el idioma de la interacción.
-   * @param language idioma ("es" o "en")
+   * @param language idioma ("es", "en" o "pt"); otro valor, español
    * @return reemplazo localizado */
   public static String safeReplacement(String language) {
-    return "en".equalsIgnoreCase(language) ? SAFE_REPLACEMENT_EN : SAFE_REPLACEMENT_ES;
+    return Notices.pick(language, SAFE_REPLACEMENT_ES, SAFE_REPLACEMENT_EN, SAFE_REPLACEMENT_PT);
   }
 
   /** Resuelve el marcador de código oculto según el idioma de la interacción.
-   * @param language idioma ("es" o "en")
+   * @param language idioma ("es", "en" o "pt"); otro valor, español
    * @return marcador de código oculto localizado */
   public static String hiddenCode(String language) {
-    return "en".equalsIgnoreCase(language) ? HIDDEN_CODE_EN : HIDDEN_CODE_ES;
+    return Notices.pick(language, HIDDEN_CODE_ES, HIDDEN_CODE_EN, HIDDEN_CODE_PT);
   }
 
   /** Decide qué ve el alumno; el código no pasa en ningún nivel.

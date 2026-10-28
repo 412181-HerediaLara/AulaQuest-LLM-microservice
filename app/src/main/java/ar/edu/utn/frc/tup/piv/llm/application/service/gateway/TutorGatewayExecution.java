@@ -184,10 +184,8 @@ final class TutorGatewayExecution {
             new Decision(Action.STOP, NextConstraint.ELIGIBLE,
                 ctx.finished().get() ? Availability.RESPONDED : Availability.FAILURE), attempt)
         : original;
-    if (ctx.endpoint().dispatch().preparing()) {
-      observation = new FailureObservation(observation.facts(),
-          new Decision(observation.decision().action(), observation.decision().nextConstraint(), Availability.IGNORE), attempt, true);
-    }
+    observation = ignoredByBreaker(observation, ctx.endpoint().dispatch().preparing(),
+        cutByReserve(timedOut, deadlineExhausted, operation));
     if (!ctx.finished().get()) {
       finish(ctx, observation.decision().availability(), failure);
       executor.recordOutcome(ctx, spec.model(), executor.elapsed(ctx.started()),
@@ -205,6 +203,22 @@ final class TutorGatewayExecution {
       case Transient ignored -> new ModelUnavailableException(spec.failureMessage(), failure);
       default -> failure;
     };
+  }
+
+  // Cortado antes por la reserva del siguiente candidato, no por el plazo.
+  private static boolean cutByReserve(boolean timedOut, boolean deadlineExhausted, TutorOperation operation) {
+    return timedOut && !deadlineExhausted && operation != null && operation.attemptCutByReserve();
+  }
+
+  // Al breaker no le cuenta un fallo previo al despacho ni un corte por la reserva.
+  private static FailureObservation ignoredByBreaker(
+      FailureObservation observation, boolean preparing, boolean cutByReserve) {
+    if (!preparing && !cutByReserve) {
+      return observation;
+    }
+    return new FailureObservation(observation.facts(),
+        new Decision(observation.decision().action(), observation.decision().nextConstraint(), Availability.IGNORE),
+        observation.attempts(), preparing);
   }
 
   private RuntimeException exhausted(Spec<?> spec, Consumer<FailureObservation> observer,

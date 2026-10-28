@@ -345,7 +345,8 @@ class TutorAcceptLanguageAndGuardrailsI18nTest {
           Arguments.of("EN", InputGuard.SAFE_REDIRECT_EN),
           Arguments.of("es", InputGuard.SAFE_REDIRECT_ES),
           Arguments.of("ES", InputGuard.SAFE_REDIRECT_ES),
-          Arguments.of("pt", InputGuard.SAFE_REDIRECT_ES),
+          Arguments.of("pt", InputGuard.SAFE_REDIRECT_PT),
+          Arguments.of("fr", InputGuard.SAFE_REDIRECT_ES),
           Arguments.of("", InputGuard.SAFE_REDIRECT_ES),
           Arguments.of(null, InputGuard.SAFE_REDIRECT_ES));
     }

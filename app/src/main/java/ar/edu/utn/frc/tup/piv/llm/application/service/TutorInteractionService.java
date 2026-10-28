@@ -22,6 +22,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.InputGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.Notices;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.OutputAntiLeakGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
@@ -72,6 +73,9 @@ public class TutorInteractionService {
   /** Aviso fijo en inglés cuando el curso no tiene IA habilitada. */
   public static final String AI_DISABLED_MESSAGE_EN =
       "The AI tutor is not enabled for this course.";
+  /** Aviso fijo en portugués cuando el curso no tiene IA habilitada. */
+  public static final String AI_DISABLED_MESSAGE_PT =
+      "O tutor com IA não está habilitado para este curso.";
 
   /** Aviso fijo en español cuando el servicio o modelo del tutor no está disponible. */
   public static final String UNAVAILABLE_MESSAGE_ES =
@@ -312,10 +316,11 @@ public class TutorInteractionService {
   }
 
   /** Resuelve el mensaje de curso sin IA según el idioma de la plataforma.
-   * @param language código de idioma ("es" o "en")
+   * @param language código de idioma ("es", "en" o "pt"); otro valor, español
    * @return mensaje de curso sin IA en el idioma correspondiente */
   public static String aiDisabledMessage(String language) {
-    return "en".equalsIgnoreCase(language) ? AI_DISABLED_MESSAGE_EN : AI_DISABLED_MESSAGE_ES;
+    return Notices.pick(language, AI_DISABLED_MESSAGE_ES, AI_DISABLED_MESSAGE_EN,
+        AI_DISABLED_MESSAGE_PT);
   }
 
   /** Responde una interacción de tutoría socrática (`POST

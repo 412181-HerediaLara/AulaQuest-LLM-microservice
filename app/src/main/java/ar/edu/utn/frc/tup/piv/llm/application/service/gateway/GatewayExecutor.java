@@ -153,6 +153,7 @@ public class GatewayExecutor {
   public Optional<CircuitBreaker.State> breakerState(String provider) {
     return breakers.stateOf(provider);
   }
+
   /** Destino lógico y proveedor de una llamada.
    * @param function función solicitada
    * @param provider proveedor destino

@@ -57,6 +57,19 @@ class TutorOperationTest {
   }
 
   @Test
+  void remembersWhenTheReserveSetTheAttemptCap() {
+    var operation = new TutorOperation(Duration.ofMillis(3000), 3, 3, Duration.ofMillis(800), now::get);
+    operation.followedByAnother(true);
+    operation.startAttempt(Duration.ofMillis(5000));
+    assertThat(operation.attemptCutByReserve()).isTrue();
+    operation.startAttempt(Duration.ofMillis(1000));
+    assertThat(operation.attemptCutByReserve()).isFalse();
+    operation.followedByAnother(false);
+    operation.startAttempt(Duration.ofMillis(5000));
+    assertThat(operation.attemptCutByReserve()).isFalse();
+  }
+
+  @Test
   void doesNotSplitTimeThatWouldCutBothCandidates() {
     var operation = new TutorOperation(Duration.ofMillis(1700), 3, 3, Duration.ofMillis(800), now::get);
     operation.followedByAnother(true);
