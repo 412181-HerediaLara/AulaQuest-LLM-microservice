@@ -33,7 +33,13 @@ public final class ExcerptExtractor {
     }
     ExcerptBlocks.Block table = ExcerptBlocks.firstTable(classified);
     if (table != null) {
-      return new Excerpt(ExcerptTables.tableExcerpt(table.raw(), maxChars), false);
+      String tableText = ExcerptTables.tableExcerpt(table.raw(), maxChars);
+      if (!tableText.isBlank()) {
+        return new Excerpt(tableText, false);
+      }
+      // Una tabla sin caption ni celdas legibles no aporta extracto: devolver
+      // sus pipes crudos haría que la cita empiece con basura.
+      return new Excerpt("", false);
     }
     String fallback = classified.isEmpty() ? cleaned : classified.get(0).raw();
     return new Excerpt(ExcerptCuts.cutWords(fallback, maxChars), false);

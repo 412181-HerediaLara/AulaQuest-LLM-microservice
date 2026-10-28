@@ -79,7 +79,7 @@ final class ExcerptTables {
   }
 
   private static String cutTable(String text, int maxChars) {
-    String window = text.substring(0, maxChars);
+    String window = text.substring(0, ExcerptCuts.safeEnd(text, maxChars));
     int boundary = window.lastIndexOf(COLLAPSED_SEPARATOR);
     return boundary > 0
         ? window.substring(0, boundary).strip()

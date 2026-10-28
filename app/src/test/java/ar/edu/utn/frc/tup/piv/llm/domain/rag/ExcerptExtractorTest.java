@@ -91,6 +91,17 @@ class ExcerptExtractorTest {
   }
 
   @Test
+  void anEmojiIsNeverCutInTheMiddleOfItsSurrogatePair() {
+    String content = "a" + "😀".repeat(200);
+
+    String excerpt = ExcerptExtractor.extract(content, 100);
+
+    assertThat(excerpt).isNotEmpty();
+    assertThat(excerpt.codePointCount(0, excerpt.length())).isEqualTo(50);
+    assertThat(Character.isHighSurrogate(excerpt.charAt(excerpt.length() - 1))).isFalse();
+  }
+
+  @Test
   void aChunkOfOnlyPipesNeverStartsWithPipes() {
     String content = "||||\n----\n||||\n----";
 

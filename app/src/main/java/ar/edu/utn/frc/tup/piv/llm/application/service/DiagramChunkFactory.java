@@ -58,6 +58,7 @@ final class DiagramChunkFactory {
     if (!decision.removeIds().isEmpty()) {
       chunks.removeIf(chunk -> decision.removeIds().contains(chunk.id()));
       decision.removeIds().forEach(figureTitles::remove);
+      reindex(chunks);
       metrics.recordVisualDuplicateDiscarded();
     }
     if (decision.outcome() == VisualChunkDeduplicator.Outcome.DROP) {
@@ -80,6 +81,18 @@ final class DiagramChunkFactory {
     for (int i = before; i < chunks.size(); i++) {
       if (title != null && !title.isBlank()) {
         figureTitles.put(chunks.get(i).id(), title);
+      }
+    }
+  }
+
+  /** Deja los índices contiguos después de retirar una copia obsoleta: si no,
+   * el fragmento nuevo reutiliza el índice de un superviviente.
+   * @param chunks fragmentos a reindexar en su orden actual */
+  private static void reindex(List<DocumentChunk> chunks) {
+    for (int i = 0; i < chunks.size(); i++) {
+      DocumentChunk chunk = chunks.get(i);
+      if (chunk.chunkIndex() != i) {
+        chunks.set(i, chunk.conIndice(i));
       }
     }
   }

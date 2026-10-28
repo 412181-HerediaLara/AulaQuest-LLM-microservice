@@ -56,6 +56,20 @@ class ChunkSanitizerTest {
   }
 
   @Test
+  void aChunkThatStillCarriesCodeKeepsOnlyItsProse() {
+    String prose = "La explicación previa al ejemplo describe el algoritmo completo. ";
+    String content = prose + "\n\n```java\nfor (int i = 0; i < n; i++) {\n}\n```";
+    DocumentChunk chunk = DocumentChunk.nuevo(
+        UUID.randomUUID(), UUID.randomUUID(), "d", 1, 0, content);
+
+    var result = sanitizer.sanitizeDetailed(List.of(chunk), 20);
+
+    assertThat(result.chunks()).hasSize(1);
+    assertThat(result.chunks().get(0).contentText()).isEqualTo(prose.strip());
+    assertThat(result.chunks().get(0).contentText()).doesNotContain("for (", "```");
+  }
+
+  @Test
   void aTableWithEnoughExplanatoryProseIsKept() {
     String prose = "La tabla siguiente explica cómo se calcula cada indicador del ensayo. ".repeat(4);
     String content = prose + "\n\n| indicador | valor |\n| --- | --- |\n| 1 | 2 |";

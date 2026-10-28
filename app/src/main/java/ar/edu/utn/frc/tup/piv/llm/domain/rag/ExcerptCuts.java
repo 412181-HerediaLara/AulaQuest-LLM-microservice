@@ -15,7 +15,7 @@ final class ExcerptCuts {
     if (text.length() <= maxChars) {
       return text.strip();
     }
-    String window = text.substring(0, maxChars);
+    String window = text.substring(0, safeEnd(text, maxChars));
     int boundary = Math.max(window.lastIndexOf(". "), Math.max(window.lastIndexOf("? "),
         Math.max(window.lastIndexOf("! "), window.lastIndexOf(": "))));
     if (boundary >= MIN_PROSE_CHARS) {
@@ -31,8 +31,21 @@ final class ExcerptCuts {
     if (text.length() <= maxChars) {
       return text.strip();
     }
-    String window = text.substring(0, maxChars);
+    String window = text.substring(0, safeEnd(text, maxChars));
     int space = window.lastIndexOf(' ');
     return space > 0 ? window.substring(0, space).strip() : window.strip();
+  }
+
+  /** @param text texto original
+   * @param end corte tentativo
+   * @return el mismo corte, retrocedido si parte un par surrogate */
+  static int safeEnd(String text, int end) {
+    int bounded = Math.max(0, Math.min(end, text.length()));
+    if (bounded > 0 && bounded < text.length()
+        && Character.isHighSurrogate(text.charAt(bounded - 1))
+        && Character.isLowSurrogate(text.charAt(bounded))) {
+      return bounded - 1;
+    }
+    return bounded;
   }
 }

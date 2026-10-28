@@ -94,7 +94,9 @@ public final class TextChunker {
     String inherited = inheritedSectionTitle;
 
     for (ExtractedPage page : pages) {
-      String pageText = page.text();
+      // El código no es evidencia citable: se quita antes de partir para que no
+      // arrastre el bloque completo ni contamine los índices.
+      String pageText = CodeBlocks.withoutCode(page.text());
       if (pageText == null || pageText.isBlank()) {
         continue;
       }

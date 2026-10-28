@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.CodeBlocks;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDecodeResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
@@ -284,14 +285,19 @@ final class RagVisualIndexer {
     // El encabezado [Fuente: ...] ya no viaja dentro del content (SDD 09, D3):
     // el nombre del documento y la página están en el chunk y el prompt los
     // arma en AgentPromptBuilder. Así cada pieza respeta el tamaño de chunk.
-    List<DocumentChunk> pieces =
-        chunker.createChunks(
+    TextChunker.ChunkingResult chunking =
+        chunker.createChunksDetailed(
             source.courseCohortId(),
             source.documentId(),
             source.fileName(),
-            List.of(new ExtractedPage(pageNumber, text)),
-            0);
+            List.of(new ExtractedPage(pageNumber, text)));
+    metrics.recordTablesWithoutProse(chunking.discardedTableWithoutProse());
+    List<DocumentChunk> pieces = chunking.chunks();
     if (pieces.isEmpty()) {
+      String fallback = CodeBlocks.withoutCode(text);
+      if (fallback == null || fallback.isBlank()) {
+        return;
+      }
       chunks.add(
           DocumentChunk.nuevo(
                   source.courseCohortId(),
@@ -299,7 +305,7 @@ final class RagVisualIndexer {
                   source.fileName(),
                   pageNumber,
                   chunks.size(),
-                  text)
+                  fallback)
               .conClasificacion(pageType, null));
       return;
     }

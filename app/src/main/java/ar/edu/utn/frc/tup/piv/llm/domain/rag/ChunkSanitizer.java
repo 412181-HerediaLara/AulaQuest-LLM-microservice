@@ -33,15 +33,15 @@ public record ChunkSanitizer() {
     List<DocumentChunk> valid = new ArrayList<>(chunks.size());
     int discardedTables = 0;
     for (DocumentChunk chunk : chunks) {
-      String content = chunk.contentText();
-      if (content == null || content.isBlank() || content.length() < minSize) {
+      String cleaned = CodeBlocks.withoutCode(chunk.contentText());
+      if (cleaned == null || cleaned.isBlank() || cleaned.length() < minSize) {
         continue;
       }
-      if (isTableWithoutProse(content)) {
+      if (isTableWithoutProse(cleaned)) {
         discardedTables++;
         continue;
       }
-      valid.add(chunk);
+      valid.add(cleaned.equals(chunk.contentText()) ? chunk : chunk.conContenido(cleaned));
     }
     return new Sanitization(List.copyOf(valid), discardedTables);
   }
