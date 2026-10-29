@@ -219,20 +219,6 @@ public class ProviderCredentialAdminService {
   private RegisteredModel registerModel(CredentialScope scope, UUID id, String modelId, String kind) {
     Credential current = active(scope, id);
     String model = modelId.trim();
-    // Los archivados que una función todavía usa se muestran, pero no ocupan
-    // lugar ni se devuelven como el modelo registrado.
-    var existing = admin.liveModels(id);
-    var same = existing.stream().filter(m -> m.modelId().equals(model)).findFirst();
-    if (same.isPresent()) {
-      return new RegisteredModel(same.get().id(), same.get().modelId(), same.get().kind());
-    }
-    if (!allowlist.allowed(model)) {
-      throw new CodedException(
-              CatalogCodes.LLM_MODEL_NOT_ENABLED,
-              "El modelo " + model + " no está habilitado en este servidor.",
-              Map.of("modelId", model))
-          .withHttpStatus(HTTP_UNPROCESSABLE);
-    }
     // La misma lista que "Probar conexión": por API no se registra un modelo de
     // chat que el selector no ofrece. Los embeddings no pasan por esa lista,
     // pero pedir kind embedding no alcanza: el nombre tiene que decirlo, salvo en
@@ -241,10 +227,30 @@ public class ProviderCredentialAdminService {
     // registra.
     var adapter = registry.required(current.providerKey());
     boolean embeddingOnly = adapter.embeddingOnly();
-    String resolvedKind = kindOf(model, embeddingOnly && (kind == null || kind.isBlank()) ? EMBEDDING : kind);
+    String requestedKind = embeddingOnly && (kind == null || kind.isBlank()) ? EMBEDDING : kind;
+    String resolvedKind = kindOf(model, requestedKind);
     if (embeddingOnly && !EMBEDDING.equals(resolvedKind)) {
       throw new ModelNotRegistrableException(
           "El proveedor de «" + current.displayName() + "» solo genera embeddings.");
+    }
+    // Los archivados que una función todavía usa se muestran, pero no ocupan
+    // lugar ni se devuelven como el modelo registrado.
+    var existing = admin.liveModels(id);
+    var same = existing.stream().filter(m -> m.modelId().equals(model)).findFirst();
+    if (same.isPresent()) {
+      if (!resolvedKind.equals(same.get().kind())) {
+        throw new ModelNotRegistrableException(
+            "El modelo " + model + " ya está registrado como " + same.get().kind()
+                + "; quitalo y volvé a registrarlo como " + resolvedKind + ".");
+      }
+      return new RegisteredModel(same.get().id(), same.get().modelId(), same.get().kind());
+    }
+    if (!allowlist.allowed(model)) {
+      throw new CodedException(
+              CatalogCodes.LLM_MODEL_NOT_ENABLED,
+              "El modelo " + model + " no está habilitado en este servidor.",
+              Map.of("modelId", model))
+          .withHttpStatus(HTTP_UNPROCESSABLE);
     }
     boolean embedding = EMBEDDING.equals(resolvedKind) && (embeddingOnly || ModelKinds.namedEmbedding(model));
     boolean registrable = embedding

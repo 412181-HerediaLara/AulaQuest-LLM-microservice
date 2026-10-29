@@ -158,7 +158,7 @@ responde 400 `validation_error` con `field: model_id`. Los modelos ya registrado
 | Acción | Llamada |
 |---|---|
 | Opciones de cada selector | Los `models` de cada tarjeta, más los que devuelva `connection-test` del proveedor. Agrupados por proveedor y filtrados por `kind`: Embeddings solo `embedding`. Con el proveedor lleno (3 modelos activos), `connection-test` devuelve solo los ya registrados. |
-| Elegir un modelo que todavía no está registrado | `POST /api/llm/admin/provider-credentials/{id}/models` `{model_id, kind?}` → `{id, model_id, kind}`. Si ya existía, devuelve el mismo `id`. |
+| Elegir un modelo que todavía no está registrado | `POST /api/llm/admin/provider-credentials/{id}/models` `{model_id, kind?}` → `{id, model_id, kind}`. Si ya existía con el mismo `kind`, devuelve el mismo `id`; si estaba registrado con otro `kind`, responde 400 y hay que quitarlo y volver a registrarlo. |
 | Guardar Moderador, Evaluador o Embeddings | `PUT /api/llm/model-assignments/{function}` `{model_deployment_id}` + `Idempotency-Key` |
 | Guardar Tutor (principal + hasta 2 respaldos) | `PUT /api/llm/model-assignments/tutor/candidates` `{principal_model_deployment_id, backups: [{model_deployment_id, priority}]}` + `Idempotency-Key`. Los modelos tienen que ser de proveedores configurados distintos (Groq y OpenRouter cuentan como distintos). |
 | Evaluador: candidato y calibración | Las rutas `/api/llm/admin/evaluator-models/**` que ya existen |

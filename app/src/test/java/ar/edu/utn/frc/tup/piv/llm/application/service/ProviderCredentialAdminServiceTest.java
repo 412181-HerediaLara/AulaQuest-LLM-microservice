@@ -441,6 +441,19 @@ class ProviderCredentialAdminServiceTest {
   }
 
   @Test
+  void anEmbeddingOnlyProviderRejectsAnExistingModelWithAnotherKind() {
+    stored("onnx-local", Map.of(), "ACTIVE", null);
+    when(adapter.embeddingOnly()).thenReturn(true);
+    when(admin.liveModels(ID)).thenReturn(List.of(
+        new ProviderCredentialAdminPort.Model(UUID.randomUUID(), "multilingual-e5-base", "chat")));
+
+    assertThatThrownBy(() -> service.registerModel(null, ID, "multilingual-e5-base", "embedding"))
+        .isInstanceOf(ModelNotRegistrableException.class)
+        .hasMessageContaining("ya está registrado como chat");
+    verify(admin, never()).register(any(), any(), any(), any());
+  }
+
+  @Test
   void testingAnEmbeddingOnlyProviderOffersItsModelAsEmbedding() {
     when(registry.required("onnx-local")).thenReturn(adapter);
     when(adapter.embeddingOnly()).thenReturn(true);
