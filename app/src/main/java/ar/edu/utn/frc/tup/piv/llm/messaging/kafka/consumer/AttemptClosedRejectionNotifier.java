@@ -10,9 +10,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
-/** Rechaza un {@code ATTEMPT_CLOSED}: lo deja en dead-letter (sin su contenido)
- * y encola {@code ATTEMPT_CLOSED_REJECTED} en el outbox, en la misma
- * transacción, para que Tema 05 se entere. La correlación sale del MDC. */
+/** Stores rejected {@code ATTEMPT_CLOSED} events in redacted dead-letter storage and notifies
+ * the producer when the course owner has already been validated. */
 @Component
 public class AttemptClosedRejectionNotifier {
 
@@ -40,11 +39,33 @@ public class AttemptClosedRejectionNotifier {
    * @param deadLetterReason motivo que se guarda en {@code event_dead_letter} */
   public void reject(
       RejectedMessage message, AttemptClosedRejection rejection, String deadLetterReason) {
+    reject(message, rejection, deadLetterReason, null);
+  }
+
+  /** @param message rejected event as received
+   * @param rejection stable reason code for the notification
+   * @param deadLetterReason reason stored in {@code event_dead_letter}
+   * @param owningOrganizationId owner established by the listener, or {@code null} when
+   *     ownership could not be validated */
+  public void reject(
+      RejectedMessage message,
+      AttemptClosedRejection rejection,
+      String deadLetterReason,
+      UUID owningOrganizationId) {
     deadLetter.sendRedacted(
         KafkaTopics.LLM_EVENTS, message.key(), message.rawValue(), deadLetterReason);
     RejectedIds ids = ids(message.envelope());
-    // Sin cohorte legible en el aviso rechazado el evento sale sin
-    // organización.
+    if (owningOrganizationId == null || ids.courseCohortId() == null) {
+      LOG.warn(
+          "ATTEMPT_CLOSED rejection stored in dead-letter; notification skipped without a"
+              + " validated course owner [reasonCode={}, attemptId={}, originalEventId={},"
+              + " courseCohortId={}]",
+          rejection,
+          ids.attemptId(),
+          ids.originalEventId(),
+          ids.courseCohortId());
+      return;
+    }
     events.enqueueForCourse(
         KafkaTopics.LLM_EVENTS,
         messageKey(ids).toString(),
@@ -52,10 +73,12 @@ public class AttemptClosedRejectionNotifier {
         AttemptClosedRejected.of(rejection, ids),
         ids.courseCohortId());
     LOG.info(
-        "Rechazo de ATTEMPT_CLOSED anunciado [reasonCode={}, attemptId={}, originalEventId={}]",
+        "ATTEMPT_CLOSED rejection announced [reasonCode={}, attemptId={}, originalEventId={},"
+            + " organizationId={}]",
         rejection,
         ids.attemptId(),
-        ids.originalEventId());
+        ids.originalEventId(),
+        owningOrganizationId);
   }
 
   /** @param envelope envelope leído, o null si el cuerpo no es JSON
