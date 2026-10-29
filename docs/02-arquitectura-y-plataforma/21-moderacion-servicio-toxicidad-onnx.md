@@ -111,12 +111,17 @@ al siguiente proveedor; la cola de re-moderación sí puede esperarla.
 
 Por este camino la key vive en el entorno del servidor, no en el Vault: sirve para probar, pero es transitorio.
 
+Una configuración incompleta o mal escrita no impide que arranque el servicio:
+- sin key, o con una URL que falta o no es HTTPS, el proveedor no se registra y queda un aviso en el log;
+- un `SCORE_MODE` o `FLAG_FLOOR` que no se reconoce usa el valor por defecto, con un aviso (acepta minúsculas y coma decimal).
+
 ### 5.3 Darlo de alta desde Back Office
 
 1. Nueva credencial con el proveedor **«Toxicidad ONNX (moderación)»**: URL base y API key. La key se guarda en el Vault
    (`secret/tpi/g03/llm-providers/...`) por el alta normal; no hace falta operar el Vault a mano.
-2. El alta prueba la key con una clasificación mínima (timeout de 30 s, por el arranque en frío). Una key incorrecta rechaza
-   el alta.
+2. El alta prueba la key con una clasificación mínima (hasta 20 s: cubre el arranque en frío y queda por debajo del corte de
+   25 s del API Gateway; si vence, no se guarda nada). Una key incorrecta, o una URL que no responde como este servicio,
+   rechaza el alta con 422. Los espacios o el salto de línea al final de la key pegada se quitan solos.
 3. Registrar el modelo `multilingual-toxicity-small` (queda como tipo `moderation`).
 4. Elegirlo en el desplegable de la moderación social, en la posición deseada. **Ponerlo primero no se recomienda**: el router
    toma el primer veredicto, y lo que este modelo no detecta saldría como `ALLOW` sin consultar a los demás.
