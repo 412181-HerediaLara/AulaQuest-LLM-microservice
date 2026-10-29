@@ -378,6 +378,7 @@ public class RagIngestionService {
     TextChunker.ChunkingResult chunking =
         chunker.createChunksDetailed(courseCohortId, documentId, fileName, extracted.pages());
     metrics.recordTablesWithoutProse(chunking.discardedTableWithoutProse());
+    metrics.recordFiguresWithoutProse(chunking.discardedFigureWithoutText());
     List<DocumentChunk> chunks = new ArrayList<>(chunking.chunks());
 
     Set<Integer> diagramPages =

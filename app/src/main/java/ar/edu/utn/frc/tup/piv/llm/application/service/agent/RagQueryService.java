@@ -13,7 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaximalMarginalRelevanceSelector;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagReranker;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicyPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import java.time.Duration;
 import java.util.List;
@@ -37,6 +37,10 @@ public class RagQueryService {
   /** Cantidad de fragmentos a recuperar por defecto, si {@code topK} no es
    * positivo. */
   private static final int DEFAULT_TOP_K = 4;
+  /** Factor de sobre-recuperación previo al re-ranking y a MMR (SDD 09). */
+  private static final int RERANK_OVERFETCH_FACTOR = 3;
+  /** Tope de candidatos sobre-recuperados por consulta, para acotar el costo. */
+  private static final int MAX_RERANK_CANDIDATES = 50;
   /** Timeout por defecto de generación del embedding, si no se configura uno
    * explícito. */
   private static final long DEFAULT_TIMEOUT_MS = 8000L;
@@ -54,26 +58,6 @@ public class RagQueryService {
   private final double minScoreThreshold;
   /** Guarda de modo de IA por cohorte. */
   private final CourseAiGuard guard;
-  /** Puerto de la política de respaldo vigente en base de datos. */
-  private final SupportPolicyPort policyPort;
-
-  @Autowired
-  RagQueryService(
-      RagActiveDocumentQueryPort documentsParam,
-      EmbeddingInvocationService embeddingsParam,
-      VectorStorePort vectorStoreParam,
-      @Value("${llm.rag.embedding-timeout-ms:8000}") long timeoutMs,
-      @Value("${llm.rag.min-score-threshold:0.30}") double minScoreThresholdParam,
-      CourseAiGuard guardParam,
-      @Autowired(required = false) SupportPolicyPort policyPortParam) {
-    this.documents = documentsParam;
-    this.embeddings = embeddingsParam;
-    this.vectorStore = vectorStoreParam;
-    this.timeout = Duration.ofMillis(timeoutMs);
-    this.minScoreThreshold = minScoreThresholdParam;
-    this.guard = guardParam;
-    this.policyPort = policyPortParam;
-  }
 
   /** @param documentsParam repositorio de documentos RAG
    * @param embeddingsParam generación de embeddings de la consulta
@@ -81,14 +65,20 @@ public class RagQueryService {
    * @param timeoutMs timeout de generación del embedding, en milisegundos
    * @param minScoreThresholdParam score mínimo de similitud para considerar
    * @param guardParam guarda de modo de IA por cohorte */
+  @Autowired
   public RagQueryService(
       RagActiveDocumentQueryPort documentsParam,
       EmbeddingInvocationService embeddingsParam,
       VectorStorePort vectorStoreParam,
-      long timeoutMs,
-      double minScoreThresholdParam,
+      @Value("${llm.rag.embedding-timeout-ms:8000}") long timeoutMs,
+      @Value("${llm.rag.min-score-threshold:0.30}") double minScoreThresholdParam,
       CourseAiGuard guardParam) {
-    this(documentsParam, embeddingsParam, vectorStoreParam, timeoutMs, minScoreThresholdParam, guardParam, null);
+    this.documents = documentsParam;
+    this.embeddings = embeddingsParam;
+    this.vectorStore = vectorStoreParam;
+    this.timeout = Duration.ofMillis(timeoutMs);
+    this.minScoreThreshold = minScoreThresholdParam;
+    this.guard = guardParam;
   }
 
   /** @param documentsParam repositorio de documentos RAG
@@ -102,7 +92,7 @@ public class RagQueryService {
       VectorStorePort vectorStoreParam,
       long timeoutMs,
       double minScoreThresholdParam) {
-    this(documentsParam, embeddingsParam, vectorStoreParam, timeoutMs, minScoreThresholdParam, null, null);
+    this(documentsParam, embeddingsParam, vectorStoreParam, timeoutMs, minScoreThresholdParam, null);
   }
 
   /** Constructor de conveniencia con timeout y umbral de score por defecto.
@@ -113,57 +103,88 @@ public class RagQueryService {
       RagActiveDocumentQueryPort documentsParam,
       EmbeddingInvocationService embeddingsParam,
       VectorStorePort vectorStoreParam) {
-    this(documentsParam, embeddingsParam, vectorStoreParam, DEFAULT_TIMEOUT_MS, DEFAULT_MIN_SCORE, null, null);
+    this(documentsParam, embeddingsParam, vectorStoreParam, DEFAULT_TIMEOUT_MS, DEFAULT_MIN_SCORE, null);
   }
 
-  /** Determina el umbral mínimo de similitud a partir de la política activa
-   * o el valor configurado por defecto.
-   * @return umbral mínimo de score a exigir */
-  double effectiveMinScore() {
-    if (policyPort != null) {
-      try {
-        var current = policyPort.current();
-        if (current != null) {
-          return current.minScore();
-        }
-      } catch (RuntimeException failure) {
-        LOG.warn("No se pudo leer la política de respaldo activa, usando fallback: {}", failure.getMessage());
-      }
-    }
-    return minScoreThreshold;
-  }
-
-  /** Recupera fragmentos activos de la cohorte indicada; retorna vacío si no
-   * hay documentos o ninguno supera el umbral de similitud.
-   * @param cohortId id de la cohorte a la que se restringe la búsqueda
-   * @param queryText texto de la consulta del alumno, a vectorizar
-   * @param topK cantidad máxima a recuperar ({@link #DEFAULT_TOP_K} si &lt;= 0)
-   * @return fragmentos recuperados con score de similitud suficiente */
+  /** Recupera fragmentos activos de la cohorte y los ordena con MMR.
+   *
+   * @param cohortId cohorte de la búsqueda
+   * @param queryText consulta del alumno, a vectorizar
+   * @param topK máximo a recuperar ({@link #DEFAULT_TOP_K} si &lt;= 0)
+   * @return fragmentos con score de similitud suficiente */
   public List<DocumentChunk> queryCohortContext(UUID cohortId, String queryText, int topK) {
     int targetK = topK > 0 ? topK : DEFAULT_TOP_K;
-    List<DocumentChunk> chunks =
-        retrieveCohortContext(cohortId, queryText, targetK, false);
-    if (chunks.isEmpty()) {
+    return rankedContext(
+        cohortId, queryText, minScoreThreshold, targetK, false, null, null);
+  }
+
+  /** @param cohortId cohorte de la búsqueda
+   * @param queryText consulta a vectorizar
+   * @param policy política de respaldo vigente
+   * @param excludeInstructionSuspect si se excluyen los marcados
+   * @param allowedDocuments documentos permitidos, o {@code null}
+   * @return fragmentos ordenados y acotados a {@code policy.topK()} */
+  public List<DocumentChunk> rankedCohortContext(
+      UUID cohortId,
+      String queryText,
+      SupportPolicy policy,
+      boolean excludeInstructionSuspect,
+      Set<UUID> allowedDocuments) {
+    return rankedContext(cohortId, queryText, policy.minScore(), policy.topK(),
+        excludeInstructionSuspect, allowedDocuments, null);
+  }
+
+  /** @param cohortId cohorte de la búsqueda
+   * @param queryText consulta a vectorizar
+   * @param policy política de respaldo vigente
+   * @param excludeInstructionSuspect si se excluyen los marcados
+   * @param maxUnitOrder tope de orden de unidad
+   * @return fragmentos ordenados y acotados a {@code policy.topK()} */
+  public List<DocumentChunk> rankedCohortContextUpToUnit(
+      UUID cohortId,
+      String queryText,
+      SupportPolicy policy,
+      boolean excludeInstructionSuspect,
+      Integer maxUnitOrder) {
+    return rankedContext(cohortId, queryText, policy.minScore(), policy.topK(),
+        excludeInstructionSuspect, null, maxUnitOrder);
+  }
+
+  // Recupera, re-ordena, filtra por minScore y selecciona topK con MMR
+  // (SDD 09, D2-D4). El score de cada fragmento no se reescribe.
+  private List<DocumentChunk> rankedContext(
+      UUID cohortId,
+      String queryText,
+      double minScore,
+      int topK,
+      boolean excludeInstructionSuspect,
+      Set<UUID> allowedDocuments,
+      Integer maxUnitOrder) {
+    List<DocumentChunk> candidates =
+        retrieve(cohortId, queryText, candidateLimit(topK), excludeInstructionSuspect,
+            allowedDocuments, maxUnitOrder);
+    if (candidates.isEmpty()) {
       return List.of();
     }
-
-    List<DocumentChunk> reranked = RagReranker.rerank(chunks, queryText);
-    double threshold = effectiveMinScore();
-
-    // 4. Filtrar por umbral de suficiencia de respaldo
-    List<DocumentChunk> sufficientChunks =
-        reranked.stream().filter(c -> c.similarityScore() >= threshold).toList();
-
+    List<DocumentChunk> ordered = RagReranker.rerank(candidates, queryText);
+    List<DocumentChunk> sufficient =
+        ordered.stream().filter(chunk -> chunk.similarityScore() >= minScore).toList();
     List<DocumentChunk> selected =
-        MaximalMarginalRelevanceSelector.select(sufficientChunks, targetK);
-
+        MaximalMarginalRelevanceSelector.select(sufficient, topK);
     LOG.debug(
-        "Recuperados {} fragmentos con score >= {} para cohorte '{}'",
+        "Seleccionados {} de {} candidatos con score >= {} para cohorte '{}'",
         selected.size(),
-        threshold,
+        candidates.size(),
+        minScore,
         cohortId);
-
     return selected;
+  }
+
+  /** @param topK cantidad objetivo de fragmentos
+   * @return candidatos a recuperar antes de re-rankear y aplicar MMR */
+  private static int candidateLimit(int topK) {
+    long target = Math.max((long) topK, (long) topK * RERANK_OVERFETCH_FACTOR);
+    return (int) Math.min(MAX_RERANK_CANDIDATES, target);
   }
 
   /** Fragmentos de la cohorte sin umbral propio, para la SupportPolicy (#3961).

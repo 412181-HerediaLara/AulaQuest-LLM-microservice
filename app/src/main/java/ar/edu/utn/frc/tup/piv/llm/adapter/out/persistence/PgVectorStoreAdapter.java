@@ -238,7 +238,7 @@ public class PgVectorStoreAdapter implements VectorStorePort {
             + " source_revision, similarity from ordered"
             + " order by band asc,"
             + " case when page_type in ('TABLE', 'FIGURE', 'DIAGRAM') then 1 else 0 end asc,"
-            + " similarity desc limit ?";
+            + " similarity desc, chunk_index asc, id asc limit ?";
 
     List<Object> params = new ArrayList<>();
     params.add(courseCohortId);

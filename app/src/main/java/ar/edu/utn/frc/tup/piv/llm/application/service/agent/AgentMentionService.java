@@ -493,7 +493,8 @@ public class AgentMentionService {
         replyText,
         citations.stream()
             .map(c -> new AgentMentionLogPort.Citation(
-                c.documentId(), c.documentName(), c.pageNumber(), c.chunkIndex(), c.excerpt()))
+                c.documentId(), c.documentName(), c.pageNumber(), c.chunkIndex(), c.excerpt(),
+                c.pageType(), c.similarity()))
             .toList(),
         actor != null ? actor.requestId() : null,
         actor != null ? actor.traceparent() : null);

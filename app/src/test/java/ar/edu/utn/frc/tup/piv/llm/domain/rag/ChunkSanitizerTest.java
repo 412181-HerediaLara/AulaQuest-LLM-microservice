@@ -107,4 +107,30 @@ class ChunkSanitizerTest {
     assertThat(result.chunks()).hasSize(1);
     assertThat(result.chunks().get(0).contentText()).isEqualTo(longText);
   }
+
+  @Test
+  void aFigureWithCoordinatesButNoProseIsDiscardedAndCounted() {
+    String coordinates = "1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, "
+        + "13.0, 14.0, 15.0, 16.0, 17.0, 18.0, 19.0, 20.0, 21.0, 22.0, 23.0, 24.0";
+    DocumentChunk figure = DocumentChunk.nuevo(
+        UUID.randomUUID(), UUID.randomUUID(), "figura.png", 1, 0, coordinates)
+        .conClasificacion("FIGURE", "figure/1/img.png");
+
+    var result = sanitizer.sanitizeDetailed(List.of(figure), 10);
+
+    assertThat(result.chunks()).isEmpty();
+    assertThat(result.discardedFigureWithoutText()).isEqualTo(1);
+  }
+
+  @Test
+  void theFigureRuleOnlyAppliesToFigurePages() {
+    DocumentChunk text = DocumentChunk.nuevo(
+        UUID.randomUUID(), UUID.randomUUID(), "apunte.pdf", 1, 0, "imagen corta")
+        .conClasificacion("TEXT", null);
+
+    var result = sanitizer.sanitizeDetailed(List.of(text), 10);
+
+    assertThat(result.chunks()).hasSize(1);
+    assertThat(result.discardedFigureWithoutText()).isZero();
+  }
 }

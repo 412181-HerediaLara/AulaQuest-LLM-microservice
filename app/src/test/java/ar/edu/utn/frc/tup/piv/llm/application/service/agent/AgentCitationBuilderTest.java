@@ -5,8 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.AgentMentionResolvedPayload;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import java.lang.reflect.Constructor;
-import java.lang.reflect.InvocationTargetException;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -104,18 +102,5 @@ class AgentCitationBuilderTest {
         new AgentMentionResolvedPayload.Citation(docId, "Doc", 1, 0, "Extracto", "DIAGRAM", 0.89);
     assertThat(full7.pageType()).isEqualTo("DIAGRAM");
     assertThat(full7.similarity()).isEqualTo(0.89);
-  }
-
-  @Test
-  void privateConstructorCoverage() throws Exception {
-    Constructor<AgentCitationBuilder> constructor =
-        AgentCitationBuilder.class.getDeclaredConstructor();
-    constructor.setAccessible(true);
-    try {
-      AgentCitationBuilder instance = constructor.newInstance();
-      assertThat(instance).isNotNull();
-    } catch (InvocationTargetException e) {
-      throw (Exception) e.getCause();
-    }
   }
 }

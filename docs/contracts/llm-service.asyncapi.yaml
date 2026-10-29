@@ -1137,6 +1137,19 @@ components:
                       page_number: { type: [integer, 'null'] }
                       chunk_index: { type: [integer, 'null'] }
                       excerpt: { type: string, maxLength: 300 }
+                      page_type:
+                        type: [string, 'null']
+                        description: >
+                          Extensión aditiva. Tipo de página del fragmento citado (TEXT, SCANNED_TEXT,
+                          TABLE, FIGURE o DIAGRAM). Ausente en eventos anteriores a este campo; los
+                          consumidores antiguos deben ignorarlo.
+                      similarity:
+                        type: [number, 'null']
+                        minimum: -1
+                        maximum: 1
+                        description: >
+                          Extensión aditiva. Similitud vectorial del fragmento citado, sin el ajuste
+                          del re-ranking. Ausente en eventos anteriores a este campo.
                 retry_after_seconds: { type: [integer, 'null'], description: 'Solo con QUOTA_EXCEEDED; orientativo, no habilita un reenvío automático.' }
                 reason_code:
                   type: [string, 'null']

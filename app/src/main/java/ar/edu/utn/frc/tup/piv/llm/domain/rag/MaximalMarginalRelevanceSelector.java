@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Set;
 
 /** Selección de fragmentos con Maximal Marginal Relevance (MMR) en dominio puro
- * (SDD 10, D14). Balancea la relevancia semántica respecto a la consulta con la
+ * (SDD 09, D3-D4). Balancea la relevancia semántica respecto a la consulta con la
  * diversidad entre documentos y páginas para evitar concentrar las citas en un
  * único archivo o sección. */
 public final class MaximalMarginalRelevanceSelector {

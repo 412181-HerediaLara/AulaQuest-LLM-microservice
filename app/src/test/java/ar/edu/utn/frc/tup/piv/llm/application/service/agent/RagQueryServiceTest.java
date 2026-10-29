@@ -19,6 +19,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -89,7 +90,7 @@ class RagQueryServiceTest {
         service.queryCohortContext(cohort, "requerimientos del producto", 3);
 
     assertThat(chunks).hasSize(1);
-    verify(vectorStore).searchTopK(eq(cohort), eq(List.of(docId)), any(), eq(3));
+    verify(vectorStore).searchTopK(eq(cohort), eq(List.of(docId)), any(), eq(9));
   }
 
   @Test
@@ -207,57 +208,61 @@ class RagQueryServiceTest {
   }
 
   @Test
-  void effectiveMinScoreReadsFromPolicyPortWhenAvailable() {
-    var documents = mock(RagDocumentRepository.class);
-    var vectorStore = mock(VectorStorePort.class);
-    var policyPort = mock(ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicyPort.class);
-    when(policyPort.current()).thenReturn(new ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicy(0.818, 5, 2));
-
-    var service = new RagQueryService(
-        documents, embeddingsReturning768(), vectorStore, 8000L, 0.30, null, policyPort);
-
-    assertThat(service.effectiveMinScore()).isEqualTo(0.818);
-  }
-
-  @Test
-  void effectiveMinScoreFallsBackToConfiguredDefaultOnError() {
-    var documents = mock(RagDocumentRepository.class);
-    var vectorStore = mock(VectorStorePort.class);
-    var policyPort = mock(ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicyPort.class);
-    when(policyPort.current()).thenThrow(new IllegalStateException("BD caída"));
-
-    var service = new RagQueryService(
-        documents, embeddingsReturning768(), vectorStore, 8000L, 0.30, null, policyPort);
-
-    assertThat(service.effectiveMinScore()).isEqualTo(0.30);
-  }
-
-  @Test
-  void constructorOverloadsAndRetrieveWithExclusionsCovered() {
-    var documents = mock(RagDocumentRepository.class);
-    var vectorStore = mock(VectorStorePort.class);
-    var guard = mock(ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard.class);
-    when(guard.allows(cohort)).thenReturn(true);
+  void rankedContextOverfetchesThenKeepsOnlyThePolicyTopK() {
     UUID docId = UUID.randomUUID();
-    UUID suspectId = UUID.randomUUID();
-
+    var documents = mock(RagDocumentRepository.class);
     when(documents.findActiveByCourse(cohort)).thenReturn(List.of(activeDocument(docId)));
+    var vectorStore = mock(VectorStorePort.class);
+    List<DocumentChunk> candidates = List.of(
+        DocumentChunk.nuevo(cohort, docId, "doc.pdf", 1, 0, "pila LIFO").conSimilitud(0.91),
+        DocumentChunk.nuevo(cohort, docId, "doc.pdf", 2, 0, "cola FIFO").conSimilitud(0.88),
+        DocumentChunk.nuevo(cohort, docId, "doc.pdf", 3, 0, "árbol AVL").conSimilitud(0.40),
+        DocumentChunk.nuevo(cohort, docId, "doc.pdf", 4, 0, "grafo dirigido").conSimilitud(0.35),
+        DocumentChunk.nuevo(cohort, docId, "doc.pdf", 5, 0, "hash map").conSimilitud(0.30),
+        DocumentChunk.nuevo(cohort, docId, "doc.pdf", 6, 0, "lista enlazada").conSimilitud(0.20));
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(candidates);
 
-    var s1 = new RagQueryService(documents, embeddingsReturning768(), vectorStore, 5000L, 0.40, guard);
-    assertThat(s1.effectiveMinScore()).isEqualTo(0.40);
+    var service = new RagQueryService(documents, embeddingsReturning768(), vectorStore);
+    var policy = new SupportPolicy(0.5, 2, 1);
 
-    var s2 = new RagQueryService(documents, embeddingsReturning768(), vectorStore, 5000L, 0.45);
-    assertThat(s2.effectiveMinScore()).isEqualTo(0.45);
+    List<DocumentChunk> selected =
+        service.rankedCohortContext(cohort, "pila", policy, false, null);
 
-    DocumentChunk chunk = DocumentChunk.nuevo(
-            cohort, docId, "doc.pdf", 1, 0, "contenido relevante")
-        .conSimilitud(0.85);
+    assertThat(selected).hasSize(2);
+    assertThat(selected).allSatisfy(chunk -> assertThat(chunk.similarityScore()).isGreaterThanOrEqualTo(0.5));
+    verify(vectorStore).searchTopK(eq(cohort), eq(List.of(docId)), any(), eq(6));
+  }
 
-    when(vectorStore.searchTopKExcludingSuspects(eq(cohort), eq(List.of(docId)), any(), eq(5)))
-        .thenReturn(List.of(chunk));
+  @Test
+  void rankedContextWithUnitOrderUsesTheSameOverfetch() {
+    UUID docId = UUID.randomUUID();
+    var documents = mock(RagDocumentRepository.class);
+    when(documents.findActiveByCourse(cohort)).thenReturn(List.of(activeDocument(docId)));
+    var vectorStore = mock(VectorStorePort.class);
+    when(vectorStore.searchTopKUpToUnit(any(), any(), any(), anyInt(), anyBoolean(), anyInt()))
+        .thenReturn(List.of());
 
-    List<DocumentChunk> results = s1.retrieveCohortContext(
-        cohort, "pregunta", 5, true, java.util.Set.of(docId));
-    assertThat(results).hasSize(1);
+    var service = new RagQueryService(documents, embeddingsReturning768(), vectorStore);
+    var policy = new SupportPolicy(0.7, 3, 2);
+
+    assertThat(service.rankedCohortContextUpToUnit(cohort, "pregunta", policy, true, 2)).isEmpty();
+    verify(vectorStore)
+        .searchTopKUpToUnit(eq(cohort), eq(List.of(docId)), any(), eq(9), eq(true), eq(2));
+  }
+
+  @Test
+  void constructorOverloadsKeepTheConfiguredThreshold() {
+    var documents = mock(RagDocumentRepository.class);
+    var vectorStore = mock(VectorStorePort.class);
+    when(documents.findActiveByCourse(cohort)).thenReturn(List.of());
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(List.of());
+
+    var withFiveArgs = new RagQueryService(
+        documents, embeddingsReturning768(), vectorStore, 5000L, 0.45);
+    assertThat(withFiveArgs.queryCohortContext(cohort, "pregunta", 3)).isEmpty();
+
+    var withThreeArgs = new RagQueryService(
+        documents, embeddingsReturning768(), vectorStore);
+    assertThat(withThreeArgs.queryCohortContext(cohort, "pregunta", 3)).isEmpty();
   }
 }

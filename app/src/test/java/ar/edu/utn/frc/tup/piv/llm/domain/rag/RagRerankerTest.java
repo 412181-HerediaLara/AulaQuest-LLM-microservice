@@ -31,7 +31,7 @@ class RagRerankerTest {
   }
 
   @Test
-  void boostsChunkWithHigherLexicalCoverage() {
+  void boostsChunkWithHigherLexicalCoverageWithoutRewritingSimilarity() {
     DocumentChunk exact = chunk("El polimorfismo en Java permite sobrecargar métodos.", 0.80, "TEXT");
     DocumentChunk vague = chunk("Un concepto importante de la programación orientada a objetos.", 0.80, "TEXT");
 
@@ -39,7 +39,7 @@ class RagRerankerTest {
 
     assertThat(result).hasSize(2);
     assertThat(result.get(0).contentText()).contains("polimorfismo");
-    assertThat(result.get(0).similarityScore()).isGreaterThan(result.get(1).similarityScore());
+    assertThat(result).extracting(DocumentChunk::similarityScore).containsExactly(0.80, 0.80);
   }
 
   @Test
@@ -50,14 +50,28 @@ class RagRerankerTest {
     List<DocumentChunk> result = RagReranker.rerank(List.of(table, prose), "consulta");
 
     assertThat(result.get(0).contentText()).contains("Explicación");
+    assertThat(result).extracting(DocumentChunk::similarityScore).containsExactly(0.85, 0.85);
   }
 
   @Test
-  void scoreClampedAtOne() {
-    DocumentChunk high = chunk("La pila es una estructura LIFO.", 0.99, "TEXT");
+  void aBoostedCandidateKeepsItsRawScoreSoTheSupportGateDoesNotMove() {
+    DocumentChunk boosted = chunk("La pila es una estructura LIFO.", 0.72, "TEXT");
 
-    List<DocumentChunk> result = RagReranker.rerank(List.of(high), "pila estructura LIFO");
+    List<DocumentChunk> result = RagReranker.rerank(List.of(boosted), "pila estructura LIFO");
 
-    assertThat(result.get(0).similarityScore()).isLessThanOrEqualTo(1.0);
+    assertThat(result.get(0).similarityScore()).isEqualTo(0.72);
+  }
+
+  @Test
+  void equalRankingScoresFallBackToADeterministicOrder() {
+    UUID documentId = UUID.randomUUID();
+    DocumentChunk first = DocumentChunk.nuevo(documentId, documentId, "doc.pdf", 1, 0, "texto")
+        .conSimilitud(0.80);
+    DocumentChunk second = DocumentChunk.nuevo(documentId, documentId, "doc.pdf", 2, 0, "texto")
+        .conSimilitud(0.80);
+
+    List<DocumentChunk> result = RagReranker.rerank(List.of(second, first), "texto");
+
+    assertThat(result).extracting(DocumentChunk::pageNumber).containsExactly(1, 2);
   }
 }

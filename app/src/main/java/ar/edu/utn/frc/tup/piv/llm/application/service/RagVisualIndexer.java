@@ -293,10 +293,17 @@ final class RagVisualIndexer {
             source.courseCohortId(),
             source.documentId(),
             source.fileName(),
-            List.of(new ExtractedPage(pageNumber, text)));
+            List.of(new ExtractedPage(pageNumber, text)),
+            pageType);
     metrics.recordTablesWithoutProse(chunking.discardedTableWithoutProse());
+    metrics.recordFiguresWithoutProse(chunking.discardedFigureWithoutText());
     List<DocumentChunk> pieces = chunking.chunks();
     if (pieces.isEmpty()) {
+      // Si el saneado descartó por tabla/figura sin prosa, el fallback no debe
+      // reinsertar exactamente lo que se quiso descartar (SDD 09, D7).
+      if (chunking.discardedTableWithoutProse() > 0 || chunking.discardedFigureWithoutText() > 0) {
+        return;
+      }
       String fallback = CodeBlocks.withoutCode(text);
       if (fallback == null || fallback.isBlank()) {
         return;

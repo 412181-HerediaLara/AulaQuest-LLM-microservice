@@ -104,6 +104,9 @@ public final class RagMetrics {
   /** Fragmentos descartados por ser tabla sin prosa (SDD 09, D6). */
   static final String TABLE_WITHOUT_PROSE = "llm.rag.ingestion.table.without.prose";
 
+  /** Fragmentos descartados por ser figura sin prosa (SDD 09, D7). */
+  static final String FIGURE_WITHOUT_PROSE = "llm.rag.ingestion.figure.without.prose";
+
   /** Valor del tag {@code failure_reason} de un resultado exitoso: mantiene el
    * mismo set de tags que las series de fallo, para que Prometheus no rechace
    * la métrica por etiquetas inconsistentes. */
@@ -442,6 +445,13 @@ public final class RagMetrics {
   public void recordTablesWithoutProse(int count) {
     if (meters != null && count > 0) {
       meters.counter(TABLE_WITHOUT_PROSE).increment(count);
+    }
+  }
+
+  /** @param count fragmentos descartados por ser figura sin prosa */
+  public void recordFiguresWithoutProse(int count) {
+    if (meters != null && count > 0) {
+      meters.counter(FIGURE_WITHOUT_PROSE).increment(count);
     }
   }
 
