@@ -37,6 +37,8 @@ public class ProviderCredentialAdminService {
   private static final long NANOS_PER_MILLI = 1_000_000L;
   /** Estado HTTP histórico de las entradas inválidas de este servicio (422). */
   private static final int HTTP_UNPROCESSABLE = 422;
+  /** Tipo de los modelos de embeddings. */
+  private static final String EMBEDDING = "embedding";
 
   /** Credenciales y modelos. */
   private final ProviderCredentialPort repository;
@@ -233,12 +235,18 @@ public class ProviderCredentialAdminService {
     }
     // La misma lista que "Probar conexión": por API no se registra un modelo de
     // chat que el selector no ofrece. Los embeddings no pasan por esa lista,
-    // pero pedir kind embedding no alcanza: el nombre tiene que decirlo. Una
+    // pero pedir kind embedding no alcanza: el nombre tiene que decirlo, salvo en
+    // un proveedor que solo genera embeddings (ONNX local). Una
     // credencial reservada a la moderación (OpenAI oficial) tampoco los
     // registra.
-    String resolvedKind = kindOf(model, kind);
-    boolean embedding = "embedding".equals(resolvedKind) && ModelKinds.namedEmbedding(model);
     var adapter = registry.required(current.providerKey());
+    boolean embeddingOnly = adapter.embeddingOnly();
+    String resolvedKind = kindOf(model, embeddingOnly && (kind == null || kind.isBlank()) ? EMBEDDING : kind);
+    if (embeddingOnly && !EMBEDDING.equals(resolvedKind)) {
+      throw new ModelNotRegistrableException(
+          "El proveedor de «" + current.displayName() + "» solo genera embeddings.");
+    }
+    boolean embedding = EMBEDDING.equals(resolvedKind) && (embeddingOnly || ModelKinds.namedEmbedding(model));
     boolean registrable = embedding
         ? adapter.registersEmbeddings(current.configuration())
         : adapter.isRegistrable(current.configuration(), model);
@@ -382,7 +390,8 @@ public class ProviderCredentialAdminService {
     long latency = (System.nanoTime() - start) / NANOS_PER_MILLI;
     return new ConnectionResult(latency, models.stream()
         .filter(m -> allowlist.allowed(m.modelId()))
-        .map(m -> new DiscoveredModel(m.modelId(), m.displayName(), kindOf(m.modelId(), null),
+        .map(m -> new DiscoveredModel(m.modelId(), m.displayName(),
+            kindOf(m.modelId(), adapter.embeddingOnly() ? EMBEDDING : null),
             RecommendedModels.functionsFor(m.modelId()))).toList());
   }
 

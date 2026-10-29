@@ -141,4 +141,17 @@ class ProviderEndpointGuardTest {
     assertThat(guarded.registersEmbeddings(openAi)).isFalse();
     verify(real).registersEmbeddings(openAi);
   }
+
+  @Test
+  void theGuardKeepsTheEmbeddingOnlyDeclarationOfTheProvider() {
+    AiProviderAdapter real = mock(AiProviderAdapter.class);
+    var descriptor = new ProviderDescriptor("onnx-local", "ONNX local", "1", List.of(),
+        mock(ProviderCapabilities.class));
+    when(real.descriptor()).thenReturn(descriptor);
+    when(real.embeddingOnly()).thenReturn(true);
+
+    var guarded = new ProviderRegistry(List.of(real), ProviderEndpointGuard.strict()).required("onnx-local");
+
+    assertThat(guarded.embeddingOnly()).isTrue();
+  }
 }
