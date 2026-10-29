@@ -163,7 +163,8 @@ public class GenerationRequestService {
     metrics.recordRejection(reason);
   }
 
-  // El motivo es untrusted_text solo si alguna violación es de texto no permitido.
+  // El motivo es untrusted_text solo si alguna violación es de texto no
+  // permitido.
   private static String reasonOf(InvalidGenerationRequestException exception) {
     List<String> violations = exception.violations();
     boolean untrusted =
@@ -249,7 +250,8 @@ public class GenerationRequestService {
     return plan;
   }
 
-  // Los documentos deben ser de la cohorte, estar activos y tener el rango pedido.
+  // Los documentos deben ser de la cohorte, estar activos y tener el rango
+  // pedido.
   private void checkMaterial(UUID courseCohortId, MaterialScope scope) {
     List<UUID> requested = scope.documents().stream().map(DocumentRange::documentId).toList();
     Map<UUID, MaterialDocument> active =

@@ -39,7 +39,7 @@ class CalibrationActivationControllerTest {
         locked = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
     CallerIdentity actor = new CallerIdentity("gateway", UUID.randomUUID(), null, null);
-    when(identity.requireHumanTeacherOrService()).thenReturn(actor);
+    when(identity.requirePermittedUserOrService()).thenReturn(actor);
     when(previews.preview(courseId, runId))
         .thenReturn(new CalibrationMigrationPreview(List.of(migrable), List.of(locked)));
 
@@ -65,7 +65,7 @@ class CalibrationActivationControllerTest {
             previews, confirmations, activation, status, identity, courses);
     UUID courseId = UUID.randomUUID(), runId = UUID.randomUUID();
     CallerIdentity actor = new CallerIdentity("gateway", UUID.randomUUID(), null, null);
-    when(identity.requireHumanTeacherOrService()).thenReturn(actor);
+    when(identity.requirePermittedUserOrService()).thenReturn(actor);
     when(status.activeCalibration(courseId)).thenReturn(java.util.Optional.of(
         new ar.edu.utn.frc.tup.piv.llm.domain.evaluation.ActiveCalibration(courseId, runId, java.time.OffsetDateTime.now())));
 
@@ -87,7 +87,7 @@ class CalibrationActivationControllerTest {
             previews, confirmations, activation, status, identity, courses);
     UUID courseId = UUID.randomUUID(), runId = UUID.randomUUID();
     CallerIdentity actor = new CallerIdentity("gateway", UUID.randomUUID(), null, null);
-    when(identity.requireHumanTeacherOrService()).thenReturn(actor);
+    when(identity.requirePermittedUserOrService()).thenReturn(actor);
     org.mockito.Mockito.doThrow(new org.springframework.web.server.ResponseStatusException(
             org.springframework.http.HttpStatus.FORBIDDEN, "El actor no tiene permisos de escritura en este curso"))
         .when(courses).requireCourseMutation(courseId, actor);
@@ -110,7 +110,7 @@ class CalibrationActivationControllerTest {
             mock(CourseEvaluationStatusService.class),
             identity,
             CourseMembershipFixtures.readOnlyTeacher());
-    when(identity.requireHumanTeacherOrService())
+    when(identity.requirePermittedUserOrService())
         .thenReturn(new CallerIdentity("gateway", UUID.randomUUID(), null, null));
 
     CourseMembershipFixtures.assertWriteForbidden(

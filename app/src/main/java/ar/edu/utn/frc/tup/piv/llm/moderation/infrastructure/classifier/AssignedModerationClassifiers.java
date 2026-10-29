@@ -167,7 +167,8 @@ public class AssignedModerationClassifiers {
       return Optional.empty();
     }
     try {
-      // Una key que ya no está en el Vault (o ilegible) inutiliza solo este deployment.
+      // Una key que ya no está en el Vault (o ilegible) inutiliza solo este
+      // deployment.
       String apiKey = secrets.resolve(credential.get().secretHandle()).get(API_KEY);
       String baseUrl = classifierBaseUrl(credential.get().configuration().get(BASE_URL));
       var binding = new ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort.CredentialAttribution(

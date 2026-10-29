@@ -4,10 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
@@ -18,6 +20,11 @@ class CoursePendingEvaluationCountIT extends AbstractIntegrationIT {
   private static final String SCOPE = "llm.evaluation.pending.read";
 
   private final UUID course = UUID.randomUUID();
+
+  @BeforeEach
+  void registerCourseOwner() {
+    owned(course);
+  }
 
   @Test
   void aCourseWithAttemptsWithoutAScoreCannotBeClosedYet() throws Exception {
@@ -231,14 +238,22 @@ class CoursePendingEvaluationCountIT extends AbstractIntegrationIT {
   }
 
   private UUID deferred(UUID courseId, String state, OffsetDateTime createdAt) {
+    owned(courseId);
     UUID attempt = UUID.randomUUID();
     boolean open = "DEFERRED".equals(state) || "RUNNING".equals(state);
     jdbc.update(
         "INSERT INTO llm.deferred_evaluations (attempt_id, course_cohort_id, learner_id,"
-            + " transcript, retry_count, state, last_reason, created_at)"
-            + " VALUES (?, ?, ?, ?::jsonb, 1, ?, 'MODEL_UNAVAILABLE', ?)",
+            + " transcript, retry_count, state, last_reason, created_at, organization_id)"
+            + " VALUES (?, ?, ?, ?::jsonb, 1, ?, 'MODEL_UNAVAILABLE', ?,"
+            + " 'a0000000-0000-4000-8000-000000000001'::uuid)",
         attempt, courseId, UUID.randomUUID(), open ? "[]" : null, state, createdAt);
     return attempt;
+  }
+
+  /** Registers the owner the course gate reads for every addressed course. */
+  private void owned(UUID courseId) {
+    jdbc.update("insert into llm.course_organizations (course_id, organization_id) values (?, ?)"
+        + " on conflict do nothing", courseId, TestOrganization.ID);
   }
 
   private void publish(UUID courseId, UUID attempt) {
@@ -246,9 +261,10 @@ class CoursePendingEvaluationCountIT extends AbstractIntegrationIT {
         "INSERT INTO llm.published_evaluations (id, attempt_id, course_cohort_id, learner_id,"
             + " rubric_version_id, rubric_kind, provider, model_version_id, prompt_version,"
             + " policy_version, evaluated_content_hash, score, confidence, effective_prompt,"
-            + " request_id, traceparent) VALUES (?, ?, ?, ?,"
+            + " request_id, traceparent, organization_id) VALUES (?, ?, ?, ?,"
             + " '10000000-0000-0000-0000-000000000002'::uuid, 'MODULAR_CUSTOM', 'fake',"
-            + " 'fake-evaluator-v1', 'p-1', 'pol-1', ?, 80, 0.90, 'prompt', 'req-1', 'tp-1')",
+            + " 'fake-evaluator-v1', 'p-1', 'pol-1', ?, 80, 0.90, 'prompt', 'req-1', 'tp-1',"
+            + " 'a0000000-0000-4000-8000-000000000001'::uuid)",
         UUID.randomUUID(), attempt, courseId, UUID.randomUUID(), "a".repeat(64));
   }
 

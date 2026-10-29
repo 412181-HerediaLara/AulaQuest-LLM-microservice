@@ -76,7 +76,8 @@ public final class ConfigurableMaterialIndexer implements MaterialIndexPort {
     int count = chunks == null ? 0 : chunks.size();
     long start = System.nanoTime();
     try {
-      // La fila del fragmento materializa ambos artefactos (Opción B): el vector
+      // La fila del fragmento materializa ambos artefactos (Opción B): el
+      // vector
       // si hay embedding y el tsvector siempre.
       vectorStore.indexChunks(documentId, chunks, embeddings, instructionSuspectIds);
     } catch (RuntimeException failure) {

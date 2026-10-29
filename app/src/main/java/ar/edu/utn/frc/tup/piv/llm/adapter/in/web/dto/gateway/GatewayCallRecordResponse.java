@@ -8,7 +8,8 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 
-// DTO de frontera HTTP para GatewayUsageLog.CallRecord; componentes en snake_case.
+// DTO de frontera HTTP para GatewayUsageLog.CallRecord; componentes en
+// snake_case.
 public record GatewayCallRecordResponse(
     Instant at,
     ModelFunction function,

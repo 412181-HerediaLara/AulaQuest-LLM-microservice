@@ -102,7 +102,7 @@ class AiConsumptionRepositoryIT extends AbstractIntegrationIT {
     var at = Timestamp.from(Instant.parse("2026-10-06T12:00:00Z"));
     // Insertar primero el id mayor: el orden de inserción no decide el último reparto.
     for (String[] allocation : new String[][] {
-        {"ffffffff-ffff-4fff-8fff-ffffffffffff", "9"}, {"00000000-0000-4000-8000-000000000001", "2"}}) {
+        {"ffffffff-ffff-4fff-8fff-ffffffffffff", "9"}, {"a0000000-0000-4000-8000-000000000001", "2"}}) {
       jdbc.update("insert into llm.student_ai_allocation"
           + "(id,course_cohort_id,student_id,allocated_usd,source,idempotency_key,created_by,created_at)"
           + " values (?,?,?,?,'ADMIN_POOL',?,?,?)", UUID.fromString(allocation[0]), course, student,

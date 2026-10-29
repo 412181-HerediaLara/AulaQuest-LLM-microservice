@@ -19,8 +19,10 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationAvailabilityService;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
@@ -59,6 +61,8 @@ class PracticeAttemptClosedListenerTest {
   private final EvaluationAvailabilityService availability =
       mock(EvaluationAvailabilityService.class);
   private final KafkaEventProducer events = mock(KafkaEventProducer.class);
+  private final EventCourseOwnership ownership = mock(EventCourseOwnership.class);
+  private final OrganizationScopeContext scope = new OrganizationScopeContext("on");
   private final PracticeAttemptClosedListener listener;
 
   PracticeAttemptClosedListenerTest() throws SQLException {
@@ -70,12 +74,13 @@ class PracticeAttemptClosedListenerTest {
     when(manager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
     listener =
         new PracticeAttemptClosedListener(
-            consumed,
+            new InboundEventGate(consumed, ownership, scope),
             new AttemptClosedRejectionNotifier(deadLetter, events),
             evaluation,
             availability,
             new ObjectMapper(),
             new AttemptEvaluationGuard(), manager);
+    when(ownership.claim(any(), any())).thenReturn(TestOrganization.ID);
   }
 
   @Test
@@ -97,7 +102,37 @@ class PracticeAttemptClosedListenerTest {
     assertThat(attempt.getValue().challengeId()).isEqualTo(challengeId);
     assertThat(attempt.getValue().transcript()).hasSize(1);
     verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
-    verify(events, never()).enqueue(anyString(), anyString(), eq(REJECTED), any());
+    verify(events, never()).enqueueForCourse(anyString(), anyString(), eq(REJECTED), any(), any());
+  }
+
+  @Test
+  void aClosedAttemptIsEvaluatedInsideTheOrganizationOfTheEvent() {
+    when(consumed.tryReserve(
+            eq(eventId),
+            eq(KafkaTopics.LLM_EVENTS),
+            eq("ATTEMPT_CLOSED"),
+            eq(PracticeAttemptClosedListener.CONSUMER_GROUP)))
+        .thenReturn(true);
+    doAnswer(invocation -> {
+      assertThat(scope.requireOrganizationId()).isEqualTo(TestOrganization.ID);
+      return null;
+    }).when(evaluation).evaluate(any());
+
+    receive(attemptClosed("ATTEMPT_CLOSED", validPayload()));
+
+    verify(evaluation).evaluate(any());
+    assertThat(scope.organizationId()).isEmpty();
+  }
+
+  @Test
+  void aClosedAttemptWithoutOrganizationIsDeadLetteredAndNeverEvaluated() {
+    org.mockito.Mockito.doThrow(new EventCourseOwnership.MissingOrganizationException("none"))
+        .when(ownership).claim(any(), eq(cohortId));
+
+    receive(attemptClosed("ATTEMPT_CLOSED", validPayload()));
+
+    verify(evaluation, never()).evaluate(any());
+    verify(deadLetter).sendRedacted(eq(KafkaTopics.LLM_EVENTS), any(), anyString(), anyString());
   }
 
   @Test
@@ -137,8 +172,8 @@ class PracticeAttemptClosedListenerTest {
 
     var payloads = ArgumentCaptor.forClass(Object.class);
     verify(events, times(5))
-        .enqueue(
-            eq(KafkaTopics.LLM_EVENTS), eq(attemptId.toString()), eq(REJECTED), payloads.capture());
+        .enqueueForCourse(
+            eq(KafkaTopics.LLM_EVENTS), eq(attemptId.toString()), eq(REJECTED), payloads.capture(), any());
     assertThat(payloads.getAllValues())
         .extracting(payload -> ((AttemptClosedRejected) payload).reasonCode())
         .containsExactly(
@@ -179,7 +214,7 @@ class PracticeAttemptClosedListenerTest {
 
     receive(attemptClosed("ATTEMPT_CLOSED", validPayload()));
 
-    verify(events, never()).enqueue(anyString(), anyString(), anyString(), any());
+    verify(events, never()).enqueueForCourse(anyString(), anyString(), anyString(), any(), any());
     verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
   }
 
@@ -203,7 +238,7 @@ class PracticeAttemptClosedListenerTest {
   private AttemptClosedRejected announced(AttemptClosedRejection code, String expectedKey) {
     var key = ArgumentCaptor.forClass(String.class);
     var payload = ArgumentCaptor.forClass(Object.class);
-    verify(events).enqueue(eq(KafkaTopics.LLM_EVENTS), key.capture(), eq(REJECTED), payload.capture());
+    verify(events).enqueueForCourse(eq(KafkaTopics.LLM_EVENTS), key.capture(), eq(REJECTED), payload.capture(), any());
     if (expectedKey != null) {
       assertThat(key.getValue()).isEqualTo(expectedKey);
     } else {
@@ -260,7 +295,7 @@ class PracticeAttemptClosedListenerTest {
     verify(consumed, never()).tryReserve(any(), anyString(), anyString(), anyString());
     verify(evaluation, never()).evaluate(any());
     verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
-    verify(events, never()).enqueue(anyString(), anyString(), anyString(), any());
+    verify(events, never()).enqueueForCourse(anyString(), anyString(), anyString(), any(), any());
   }
 
   @Test
@@ -268,7 +303,7 @@ class PracticeAttemptClosedListenerTest {
     receive(attemptClosed(REJECTED, "{\"reason_code\":\"INVALID_PAYLOAD\"}"));
 
     verify(consumed, never()).tryReserve(any(), anyString(), anyString(), anyString());
-    verify(events, never()).enqueue(anyString(), anyString(), anyString(), any());
+    verify(events, never()).enqueueForCourse(anyString(), anyString(), anyString(), any(), any());
     verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
   }
 

@@ -136,8 +136,9 @@ class CorrelationNoHttpFlowIT extends AbstractIntegrationIT {
   private void seedDeferredScope(UUID attemptId, UUID cohortId) {
     jdbc.update("""
         insert into llm.deferred_evaluations
-          (attempt_id, course_cohort_id, learner_id, transcript, state, last_reason)
-        values (?, ?, ?, null, 'RETRY_EXHAUSTED', 'MODEL_UNAVAILABLE')
+          (attempt_id, course_cohort_id, learner_id, transcript, state, last_reason, organization_id)
+        values (?, ?, ?, null, 'RETRY_EXHAUSTED', 'MODEL_UNAVAILABLE',
+                'a0000000-0000-4000-8000-000000000001'::uuid)
         """, attemptId, cohortId, UUID.randomUUID());
   }
 

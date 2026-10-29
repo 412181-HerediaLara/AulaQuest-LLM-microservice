@@ -55,6 +55,20 @@ public class GatewayIdentityFilter extends OncePerRequestFilter {
   @Value("${app.security.trust-unsigned-bearer:false}")
   private boolean trustUnsignedBearer;
 
+  /**
+   * Enables the organization header requirement after rollout.
+   */
+  @Value("${multi-org.mode:off}")
+  private String multiOrgMode = "off";
+
+  /** Private path requiring a Gateway organization identity. */
+  @Value("${app.api.private-path:/api/llm}")
+  private String privateApiPath = "/api/llm";
+
+  /** Public API path remains outside organization selection. */
+  @Value("${app.api.public-path:/api/llm/public}")
+  private String publicApiPath = "/api/llm/public";
+
   /** Usado solo para decodificar el payload del bearer sin firma en {@link
    * #autenticarBearer}. */
   private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
@@ -125,7 +139,51 @@ public class GatewayIdentityFilter extends OncePerRequestFilter {
     }
     // Sin headers y sin workbench -> ruta pública. No autentica y no falla.
 
+    if (requiresOrganization(req, tipo)
+        && !isUuid(req.getHeader(IdentityHeaders.ORGANIZATION_ID))) {
+      organizationContextNotFound(req, res);
+      return;
+    }
+
     chain.doFilter(req, res);
+  }
+
+  private boolean requiresOrganization(HttpServletRequest request, String principalType) {
+    String path = request.getRequestURI();
+    return "on".equalsIgnoreCase(multiOrgMode)
+        && TIPO_USER.equals(principalType)
+        && (path.equals(privateApiPath) || path.startsWith(privateApiPath + "/"))
+        && !(path.equals(publicApiPath) || path.startsWith(publicApiPath + "/"))
+        && !isPlatformRoute(path);
+  }
+
+  /**
+   * Global {@code /admin/**} routes are platform resources: they do not need an
+   * organization,
+   * unless they address a course ({@code /admin/courses/{id}/...}), which is
+   * organization-owned.
+   * @param path request URI
+   * @return true when the route is a platform admin route
+   */
+  private boolean isPlatformRoute(String path) {
+    String admin = privateApiPath + "/admin/";
+    return path.startsWith(admin) && !path.startsWith(admin + "courses/");
+  }
+
+  private boolean isUuid(String value) {
+    return value != null
+        && value.matches("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}");
+  }
+
+  private void organizationContextNotFound(HttpServletRequest request, HttpServletResponse response)
+      throws IOException {
+    OrganizationNotFoundResponse.write(request, response, objectMapper);
+  }
+
+  /** Sets the multi-organization mode in focused filter tests.
+   * @param mode configured multi-organization mode */
+  public void setMultiOrgMode(String mode) {
+    this.multiOrgMode = mode;
   }
 
   /** Lee, una única vez y siempre case-insensitive vía {@link

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ConversationRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.MessageRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
 import java.time.OffsetDateTime;
@@ -84,12 +85,12 @@ class MessageRepositoryIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void savingAMessageForAnUnknownConversationViolatesTheForeignKey() {
+  void savingAMessageForAnUnknownConversationIsRejectedAsNotFound() {
     Message orphan =
         message(UUID.randomUUID(), Message.ROL_ALUMNO, "huerfano", OffsetDateTime.now());
 
     assertThatThrownBy(() -> messageRepository.save(orphan))
-        .isInstanceOf(DataIntegrityViolationException.class);
+        .isInstanceOf(ResourceNotFoundException.class);
   }
 
   @Test

@@ -102,7 +102,7 @@ class EvaluatorSkillsControllerTest {
   void updateCourseSkills_authorizesTeacherAndUpdatesSkills() {
     UUID courseId = UUID.randomUUID();
     when(authorization.isHumanCaller()).thenReturn(true);
-    when(authorization.requireHumanTeacher()).thenReturn(actor);
+    when(authorization.requirePermittedUser()).thenReturn(actor);
     List<String> activeKeys = List.of("rubric-alignment");
     when(repository.allKeysExist(activeKeys, actor.delegatedUserId())).thenReturn(true);
     when(repository.findCourseSkills(courseId))
@@ -126,7 +126,7 @@ class EvaluatorSkillsControllerTest {
   void updateCourseSkills_throwsUnknownSkillKeyExceptionWhenKeyDoesNotExist() {
     UUID courseId = UUID.randomUUID();
     when(authorization.isHumanCaller()).thenReturn(true);
-    when(authorization.requireHumanTeacher()).thenReturn(actor);
+    when(authorization.requirePermittedUser()).thenReturn(actor);
     List<String> activeKeys = List.of("invalid-skill-key");
     when(repository.allKeysExist(activeKeys, actor.delegatedUserId())).thenReturn(false);
 
@@ -167,7 +167,7 @@ class EvaluatorSkillsControllerTest {
 
   @Test
   void getSkillContent_returnsInstructionWhenAuthorized() {
-    when(authorization.requireHumanTeacher()).thenReturn(actor);
+    when(authorization.requirePermittedUser()).thenReturn(actor);
     EvaluatorSkill skill = new EvaluatorSkill("k1", "N1", "D1", "PROMPT", "inst-1", true);
     when(repository.findByKey("k1")).thenReturn(Optional.of(skill));
     when(repository.getSystemInstruction("k1", actor.delegatedUserId()))
@@ -181,7 +181,7 @@ class EvaluatorSkillsControllerTest {
 
   @Test
   void getSkillContent_distinguishesMissingSkillFromUnauthorizedPrivateSkill() {
-    when(authorization.requireHumanTeacher()).thenReturn(actor);
+    when(authorization.requirePermittedUser()).thenReturn(actor);
     when(repository.findByKey("unknown")).thenReturn(Optional.empty());
     when(repository.findByKey("priv")).thenReturn(Optional.of(new EvaluatorSkill(
         "priv", "Priv", "D", "PROMPT", "inst", false, UUID.randomUUID(), 1, "PRIVATE",
@@ -198,7 +198,7 @@ class EvaluatorSkillsControllerTest {
 
   @Test
   void getSkillContent_throwsForbiddenWhenUserNotAuthorizedForPrivateSkill() {
-    when(authorization.requireHumanTeacher()).thenReturn(actor);
+    when(authorization.requirePermittedUser()).thenReturn(actor);
     EvaluatorSkill skill = new EvaluatorSkill("priv", "Priv", "D", "PROMPT", "inst", false);
     when(repository.findByKey("priv")).thenReturn(Optional.of(skill));
     when(repository.getSystemInstruction("priv", actor.delegatedUserId())).thenReturn(Optional.empty());
@@ -210,7 +210,7 @@ class EvaluatorSkillsControllerTest {
 
   @Test
   void cloneSkill_createsPrivateCloneForAuthorizedTeacher() {
-    when(authorization.requireHumanTeacher()).thenReturn(actor);
+    when(authorization.requirePermittedUser()).thenReturn(actor);
     EvaluatorSkill base = new EvaluatorSkill("base", "Base", "Desc", "PROMPT", "inst", true);
     when(repository.findByKey("base")).thenReturn(Optional.of(base));
     EvaluatorSkill clone = new EvaluatorSkill("custom-1", "Custom", "Desc", "PROMPT", "inst", false);
@@ -225,7 +225,7 @@ class EvaluatorSkillsControllerTest {
 
   @Test
   void cloneSkill_validatesInput() {
-    when(authorization.requireHumanTeacher()).thenReturn(actor);
+    when(authorization.requirePermittedUser()).thenReturn(actor);
 
     assertThatThrownBy(() -> controller.cloneSkill("base", new CloneSkillRequest("", "Name")))
         .isInstanceOf(CodedException.class)
@@ -238,7 +238,7 @@ class EvaluatorSkillsControllerTest {
 
   @Test
   void favoriteEndpoints_handleFavoriteFlow() {
-    when(authorization.requireHumanTeacher()).thenReturn(actor);
+    when(authorization.requirePermittedUser()).thenReturn(actor);
     when(repository.findByKey("k1")).thenReturn(Optional.of(new EvaluatorSkill("k1", "N1", "D", "T", "I", true)));
 
     controller.addFavorite("k1");
@@ -258,7 +258,7 @@ class EvaluatorSkillsControllerTest {
 
   @Test
   void addFavorite_allowsExistingPrivateSkillOwnedByAnotherUser() {
-    when(authorization.requireHumanTeacher()).thenReturn(actor);
+    when(authorization.requirePermittedUser()).thenReturn(actor);
     UUID otherAuthor = UUID.randomUUID();
     when(repository.findByKey("private")).thenReturn(Optional.of(new EvaluatorSkill(
         "private", "Private", "D", "T", "I", false, otherAuthor, 1, "PRIVATE",
@@ -271,7 +271,7 @@ class EvaluatorSkillsControllerTest {
 
   @Test
   void addFavorite_allowsPrivateSkillOwnedByCaller() {
-    when(authorization.requireHumanTeacher()).thenReturn(actor);
+    when(authorization.requirePermittedUser()).thenReturn(actor);
     when(repository.findByKey("own-private")).thenReturn(Optional.of(new EvaluatorSkill(
         "own-private", "Private", "D", "T", "I", false, actor.delegatedUserId(), 2, "PRIVATE",
         "AVAILABLE", null, null, 0, null, null, false)));
@@ -283,7 +283,7 @@ class EvaluatorSkillsControllerTest {
 
   @Test
   void listAvailableTags_returnsTagsFromRepository() {
-    when(authorization.requireHumanTeacher()).thenReturn(actor);
+    when(authorization.requirePermittedUser()).thenReturn(actor);
     when(repository.listAvailableTags(actor.delegatedUserId())).thenReturn(List.of("rubric", "code"));
 
     List<String> tags = controller.listTags();

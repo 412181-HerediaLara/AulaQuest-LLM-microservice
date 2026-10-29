@@ -53,7 +53,8 @@ public class TikaDocumentExtractionAdapter implements DocumentExtractionPort {
           "application/vnd.oasis.opendocument.presentation",
           "application/rtf",
           "text/rtf",
-          // Texto del contrato v1.3.0: un binario declarado como texto se detecta
+          // Texto del contrato v1.3.0: un binario declarado como texto se
+          // detecta
           // como application/octet-stream y queda afuera de esta lista.
           "text/csv",
           "text/plain");
@@ -116,7 +117,8 @@ public class TikaDocumentExtractionAdapter implements DocumentExtractionPort {
     Metadata metadata = new Metadata();
     ParseContext context = new ParseContext();
 
-    // B3: para un PDF, el tope de páginas se aplica ANTES del parseo completo de
+    // B3: para un PDF, el tope de páginas se aplica ANTES del parseo completo
+    // de
     // Tika. PDFBox lee el paginado del xref sin extraer el texto, así que un
     // documento enorme se rechaza temprano y no retiene la memoria del parseo.
     if (PDF_MEDIA_TYPE.equals(mediaType)) {
@@ -139,11 +141,13 @@ public class TikaDocumentExtractionAdapter implements DocumentExtractionPort {
 
     List<String> rawPages = handler.getPages();
     List<PageSignals> signals = pageSignals(mediaType, documentBytes, rawPages.size());
-    // PDFBox es la fuente autoritativa del paginado de un PDF: si Tika reportara
+    // PDFBox es la fuente autoritativa del paginado de un PDF: si Tika
+    // reportara
     // menos páginas, se itera hasta el máximo para no perder una escaneada sin
     // capa de texto. Verificado con Tika 3.2.2: el parser PDF emite un div.page
     // por cada página, incluidas las intermedias en blanco, así que el índice
-    // del handler coincide con el número de página y las señales de PDFBox no se
+    // del handler coincide con el número de página y las señales de PDFBox no
+    // se
     // corren (A1 PR #81).
     int pageCount = Math.max(rawPages.size(), signals.size());
     enforcePageCap(pageCount);
@@ -193,7 +197,8 @@ public class TikaDocumentExtractionAdapter implements DocumentExtractionPort {
   private void enforcePageCap(int pageCount) {
     if (pageCount > maxPages) {
       // Un documento enorme no se procesa aguas abajo (OCR, embeddings y
-      // fragmentos en memoria). Es un rechazo permanente: la subida responde 422
+      // fragmentos en memoria). Es un rechazo permanente: la subida responde
+      // 422
       // y el worker lo manda a DLQ sin quedar RUNNING.
       throw new InvalidDocumentSourceException(
           "El documento tiene "

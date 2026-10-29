@@ -62,7 +62,8 @@ public class GatewayCourseContentClient implements CourseContentPort {
     requireInternalPath(path);
     byte[] body;
     try {
-      // ponytail: bufferiza antes de medir; pasar a lectura acotada por stream si Cursos
+      // ponytail: bufferiza antes de medir; pasar a lectura acotada por stream
+      // si Cursos
       // llegara a responder cuerpos de tamaño no confiable.
       body =
           client

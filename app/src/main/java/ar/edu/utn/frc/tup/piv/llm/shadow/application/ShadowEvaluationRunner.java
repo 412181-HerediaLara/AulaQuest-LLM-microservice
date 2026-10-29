@@ -194,7 +194,8 @@ public class ShadowEvaluationRunner {
       JsonNode transcript = RealCaseAnonymizer.anonymize(sample.transcript());
       JsonNode context = RealCaseAnonymizer.anonymize(sample.challengeContext());
       String userPrompt = EvaluatorPrompt.userPrompt(context, transcript);
-      // La sombra es de plataforma: sin curso ni alumno en el registro de consumo.
+      // La sombra es de plataforma: sin curso ni alumno en el registro de
+      // consumo.
       var platform = new AiCallAttribution(AiCallDomain.PLATFORM, null, null);
       var base =
           EvaluatorPrompt.scoresFrom(
@@ -210,7 +211,8 @@ public class ShadowEvaluationRunner {
                       .text()));
       return new ShadowMetrics.CaseOutcome(sample.sourceRef(), base, cand, human.orElse(null), null);
     } catch (Exception failure) {
-      // Un caso fallido no tumba la corrida: queda contado y excluido de las métricas.
+      // Un caso fallido no tumba la corrida: queda contado y excluido de las
+      // métricas.
       LOG.info("Shadow: el caso {} falló: {}", sample.sourceRef(), failure.getMessage());
       return new ShadowMetrics.CaseOutcome(
           sample.sourceRef(), null, null, human.orElse(null), "EVALUATION_FAILED");

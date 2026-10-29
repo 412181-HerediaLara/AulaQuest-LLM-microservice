@@ -212,7 +212,8 @@ public class EvaluationPresetService {
       goldenSetSnapshot.set("cases", goldenSet.cases());
       requireWithinLimit(goldenSetSnapshot);
     }
-    // Microsegundos = precisión de timestamptz: la respuesta iguala lo guardado.
+    // Microsegundos = precisión de timestamptz: la respuesta iguala lo
+    // guardado.
     PresetDetail preset =
         new PresetDetail(
             UUID.randomUUID(),

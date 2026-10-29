@@ -57,7 +57,7 @@ class EventOutboxRetentionIT extends AbstractIntegrationIT {
   private UUID insertPublished(String eventType, String messageKey, int ageDays) {
     UUID eventId = UUID.randomUUID();
     outbox.insert(
-        new EventEnvelope<>(
+        new EventEnvelope(
             eventId,
             eventType,
             OffsetDateTime.now(),

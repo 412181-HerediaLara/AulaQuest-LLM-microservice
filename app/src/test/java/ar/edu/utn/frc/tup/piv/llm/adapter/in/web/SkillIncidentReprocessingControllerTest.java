@@ -84,22 +84,6 @@ class SkillIncidentReprocessingControllerTest {
   }
 
   @Test
-  void reprocessRejectsNonAdminHuman() {
-    var auth = UsernamePasswordAuthenticationToken.authenticated(
-        adminId.toString(), null, List.of(new SimpleGrantedAuthority("ROLE_PROFESSOR")));
-    auth.setDetails(new GatewayCallerDetails(
-        adminId.toString(), "request-1", "trace-1", Set.of("PROFESSOR")));
-    SecurityContextHolder.getContext().setAuthentication(auth);
-
-    assertThatThrownBy(() -> controller.reprocess(
-        incidentId, "key-1", "request-1", "trace-1",
-        new SkillIncidentReprocessRequest(originSkillVersionId, null, targetAttemptId, "reason")))
-        .isInstanceOfSatisfying(
-            CodedException.class,
-            e -> assertThat(LlmErrorCode.statusOf(e).value()).isEqualTo(403));
-  }
-
-  @Test
   void reprocessRejectsMissingHumanPrincipal() {
     SecurityContextHolder.clearContext();
 

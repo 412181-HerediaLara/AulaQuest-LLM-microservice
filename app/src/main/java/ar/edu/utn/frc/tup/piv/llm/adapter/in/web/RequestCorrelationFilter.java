@@ -87,7 +87,8 @@ public class RequestCorrelationFilter extends OncePerRequestFilter {
     boolean traceparentSet = TraceContext.isValidTraceparent(traceparent);
     if (traceparentSet) {
       MDC.put(TraceContext.TRACEPARENT_MDC_KEY, traceparent);
-      // El span id solo se publica de un traceparent W3C válido (16 hex, no nulo).
+      // El span id solo se publica de un traceparent W3C válido (16 hex, no
+      // nulo).
       MDC.put(SPAN_ID_MDC_KEY, extractSpanId(traceparent));
       spanIdSet = true;
     }

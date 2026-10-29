@@ -141,9 +141,9 @@ class EvaluatorOutputGuardTest {
   private void assertDeferredAsInvalidResponseAndNothingPublished() {
     var payload = ArgumentCaptor.forClass(Object.class);
     verify(events)
-        .enqueue(eq(KafkaTopics.LLM_EVENTS), anyString(), eq("SCORE_DEFERRED"), payload.capture());
+        .enqueueForCourse(eq(KafkaTopics.LLM_EVENTS), anyString(), eq("SCORE_DEFERRED"), payload.capture(), any());
     assertThat(((ScoreDeferred) payload.getValue()).reason()).isEqualTo("INVALID_MODEL_RESPONSE");
-    verify(events, never()).enqueue(anyString(), anyString(), eq("SCORE_CALCULATED"), any());
+    verify(events, never()).enqueueForCourse(anyString(), anyString(), eq("SCORE_CALCULATED"), any(), any());
     verify(published, never()).publish(any(), any());
   }
 
@@ -229,7 +229,7 @@ class EvaluatorOutputGuardTest {
     assertThat(service.retry(attempt)).isEqualTo(EvaluationOutcome.COMPLETED);
 
     verify(published, times(1)).publish(any(), any());
-    verify(events, times(1)).enqueue(anyString(), anyString(), eq("SCORE_CALCULATED"), any());
+    verify(events, times(1)).enqueueForCourse(anyString(), anyString(), eq("SCORE_CALCULATED"), any(), any());
     assertThat(leaks()).isEqualTo(1.0);
   }
 

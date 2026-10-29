@@ -35,7 +35,7 @@ class HierarchicalCalibrationControllerTest {
     UUID course = UUID.randomUUID(), challenge = UUID.randomUUID(), run = UUID.randomUUID();
     var actor = new CallerIdentity("gateway", UUID.randomUUID(), "req", "trace");
     var overlay = new ChallengeOverlay(UUID.randomUUID(), course, challenge, UUID.randomUUID(), "READY", 1, "INHERITED");
-    when(identity.requireHumanTeacher()).thenReturn(actor);
+    when(identity.requirePermittedUser()).thenReturn(actor);
     when(challenges.create(any(), any(), any(), any())).thenReturn(overlay);
     when(challenges.update(any(), any(), any(), any())).thenReturn(overlay);
     when(rebase.rebase(any(), any(), any(), anyLong(), any())).thenReturn(overlay);
@@ -61,7 +61,7 @@ class HierarchicalCalibrationControllerTest {
     var controller = new HierarchicalCalibrationController(challenges, hierarchy, rebase, metrics, identity, courses);
     UUID course = UUID.randomUUID(), challenge = UUID.randomUUID(), run = UUID.randomUUID();
     var actor = new CallerIdentity("gateway", UUID.randomUUID(), "req", "trace");
-    when(identity.requireHumanTeacher()).thenReturn(actor);
+    when(identity.requirePermittedUser()).thenReturn(actor);
     org.mockito.Mockito.doThrow(new org.springframework.web.server.ResponseStatusException(
             org.springframework.http.HttpStatus.FORBIDDEN, "El actor no tiene permisos de escritura en este curso"))
         .when(courses).requireCourseMutation(course, actor);
@@ -92,7 +92,7 @@ class HierarchicalCalibrationControllerTest {
     var courses = mock(CourseAuthorization.class);
     var controller = new HierarchicalCalibrationController(challenges, hierarchy, rebase, metrics, identity, courses);
     UUID course = UUID.randomUUID(), run = UUID.randomUUID(), caseId = UUID.randomUUID();
-    when(identity.requireHumanTeacher())
+    when(identity.requirePermittedUser())
         .thenReturn(new CallerIdentity("gateway", UUID.randomUUID(), "req", "trace"));
     when(metrics.findDimensions(course, run))
         .thenReturn(List.of(new DimensionMetric(run, caseId, "PROGRESSION",

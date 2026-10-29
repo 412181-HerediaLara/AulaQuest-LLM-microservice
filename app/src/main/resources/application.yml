@@ -965,6 +965,15 @@ app:
   security:
     # El Bearer se decodifica SIN verificar firma; solo para dev/tests (ver GatewayIdentityFilter).
     trust-unsigned-bearer: ${TRUST_UNSIGNED_BEARER:false}
+authz:
+  mode: ${AUTHZ_MODE:off}
+  users-base-url: ${USERS_AUTHZ_BASE_URL:}
+  catalog-path: ${AUTHZ_CATALOG_PATH:}
+  cache:
+    ttl: ${AUTHZ_CACHE_TTL:PT60S}
+    stale-grace: ${AUTHZ_CACHE_STALE_GRACE:PT5M}
+multi-org:
+  mode: ${MULTI_ORG_MODE:off}
 logging:
   pattern:
     level: "%5p [${spring.application.name},%X{traceId:-},%X{requestId:-}]"

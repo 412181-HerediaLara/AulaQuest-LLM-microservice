@@ -64,9 +64,11 @@ public class RagMaterialRetirementService {
   public int retireMaterial(
       UUID courseCohortId, String contentId, RagVersionAuditPort.Actor actor, String reason) {
     int cancelled = jobs.cancelOpenFor(courseCohortId, contentId);
-    // Dedup de contenido (Fase 2/C3): se toma el candado del contenido (mismo key
+    // Dedup de contenido (Fase 2/C3): se toma el candado del contenido (mismo
+    // key
     // que el indexador) antes de decidir el retiro, para no correr contra una
-    // dedup/activación concurrente. Los documentos compartidos por otro material
+    // dedup/activación concurrente. Los documentos compartidos por otro
+    // material
     // activo no se retiran.
     documents.contentHashesForContent(courseCohortId, contentId)
         .forEach(hash -> documents.lockContentHash(courseCohortId, hash));

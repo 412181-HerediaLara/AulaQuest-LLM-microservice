@@ -63,7 +63,8 @@ public class InstitutionalCalibrationDemoSeed implements ApplicationRunner {
   @Override
   @Transactional
   public void run(ApplicationArguments args) {
-    // La familia PLATFORM no tiene índice único: el lock evita duplicarla si dos
+    // La familia PLATFORM no tiene índice único: el lock evita duplicarla si
+    // dos
     // instancias arrancan a la vez y ambas ven la tabla vacía.
     goldenSets.lockSeeding(LOCK_KEY);
     if (goldenSets.platformFamilyExists(FAMILY_NAME)) {

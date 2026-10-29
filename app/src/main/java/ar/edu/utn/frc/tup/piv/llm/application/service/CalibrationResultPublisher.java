@@ -69,7 +69,8 @@ public class CalibrationResultPublisher {
    * @param detail detalle seguro para mostrar, guardado en la corrida */
   @Transactional
   public void failAndPublish(UUID runId, UUID courseId, String code, String detail) {
-    // Ya cerrada (p. ej. aprobada): una falla posterior no contradice su resultado.
+    // Ya cerrada (p. ej. aprobada): una falla posterior no contradice su
+    // resultado.
     boolean failed = runs.fail(runId, code, detail);
     if (!failed || courseId == null) {
       return;

@@ -14,9 +14,12 @@ import java.util.UUID;
  */
 public record LabPersona(String id, UUID userId, String displayName, List<String> roles) {
 
+    /** Usuario admin de platform-fixtures (un usuario, no una organización). */
+    private static final UUID ADMIN_USER_ID = new UUID(0x4000L, 0x8000000000000001L);
+
     /** Personas fixture del laboratorio; orden estable para la consola. */
     private static final List<LabPersona> FIXTURES = List.of(
-            new LabPersona("admin-plataforma", UUID.fromString("00000000-0000-4000-8000-000000000001"),
+            new LabPersona("admin-plataforma", ADMIN_USER_ID,
                     "Admin de plataforma", List.of("ADMIN")),
             new LabPersona("profesor", UUID.fromString("00000000-0000-4000-8000-000000000002"),
                     "Profesor", List.of("PROFESSOR")),

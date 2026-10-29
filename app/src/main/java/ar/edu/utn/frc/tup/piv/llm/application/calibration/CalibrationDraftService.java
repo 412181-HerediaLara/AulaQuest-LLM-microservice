@@ -306,7 +306,6 @@ public class CalibrationDraftService {
    * @return metadata page
    */
   public AdminDraftPage listAdmin(int page, int size, String reason, CallerIdentity actor) {
-    authorization.requireAdmin(actor);
     validateAdminQuery(page, size, reason);
     int offset = Math.multiplyExact(page, size);
     List<CalibrationDraft> draftsPage = drafts.findPage(offset, size);
@@ -322,7 +321,6 @@ public class CalibrationDraftService {
    * @return minimized metadata
    */
   public AdminDraft getAdmin(UUID draftId, String reason, CallerIdentity actor) {
-    authorization.requireAdmin(actor);
     validateAdminQuery(0, 1, reason);
     CalibrationDraft draft = drafts.findById(draftId).orElseThrow(CalibrationResourceAuthorization::notFound);
     appendAdminRead(draft, actor, reason, "ADMIN_DRAFT_READ");

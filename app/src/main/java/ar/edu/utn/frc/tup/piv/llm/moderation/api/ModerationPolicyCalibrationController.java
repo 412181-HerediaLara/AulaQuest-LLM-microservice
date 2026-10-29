@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.api;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.moderation.api.dto.ModerationPolicyCalibrationResponse;
 import ar.edu.utn.frc.tup.piv.llm.moderation.api.dto.ModerationPolicyCompletionRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.api.dto.ModerationPolicyPreviewResponse;
@@ -55,36 +56,40 @@ public class ModerationPolicyCalibrationController {
   }
 
   /** @return por proveedor, qué hay guardado, qué falta y si hay una corrida */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.policy.read", legacyRoles = {ADMIN_ROLE})
   @GetMapping(BASE + "/responses")
   public ModerationPolicyResponsesResponse responses() {
-    authorization.requireManager();
+    authorization.requireReader();
     return ModerationPolicyCalibrationApiMapper.toResponses(completion.status());
   }
 
   /** Confirma y completa en segundo plano las respuestas que faltan.
    * @param request proveedor, set y las llamadas que el ADMIN vio que faltaban
    * @return 202 con el estado, con la corrida en curso */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.policy.write", legacyRoles = {ADMIN_ROLE})
   @PostMapping(BASE + "/responses/completions")
   public ResponseEntity<ModerationPolicyResponsesResponse> complete(
       @Valid @RequestBody ModerationPolicyCompletionRequest request) {
-    authorization.requireManager();
+    authorization.requirePermittedUserOrManager();
     return ResponseEntity.status(HttpStatus.ACCEPTED).body(
         ModerationPolicyCalibrationApiMapper.toResponses(completion.complete(request.provider(),
             CompletionScope.valueOf(request.dataset()), request.confirmedCalls())));
   }
 
   /** @return lo recomendado por proveedor con las respuestas guardadas */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.policy.write", legacyRoles = {ADMIN_ROLE})
   @PostMapping(BASE + "/calibrations")
   public ModerationPolicyCalibrationResponse calibrate() {
-    authorization.requireManager();
+    authorization.requirePermittedUserOrManager();
     return ModerationPolicyCalibrationApiMapper.toCalibration(calibration.calibrate());
   }
 
   /** @param version versión a examinar
    * @return la diferencia con la que rige y el examen contra su golden pareado */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.policy.read", legacyRoles = {ADMIN_ROLE})
   @GetMapping(BASE + "/versions/{version}/preview")
   public ModerationPolicyPreviewResponse preview(@PathVariable("version") int version) {
-    authorization.requireManager();
+    authorization.requireReader();
     return ModerationPolicyCalibrationApiMapper.toPreview(previews.preview(version));
   }
 }
