@@ -117,7 +117,8 @@ class ExcerptExtractorTest {
         "[Fuente: \"x.pdf\" | Pág. 1 | Tabla]\n| a | b |\n| 0 | 0 |",
         "| a | b |\n| 0 | 0 |\n\n| c | d |",
         "```mermaid\ngraph TD\nA-->B\n```\n\nLa estructura muestra el flujo de datos entre los"
-            + " componentes del sistema completo."
+            + " componentes del sistema completo.",
+        "Un árbol binario de búsqueda mantiene sus claves ordenadas para búsquedas eficientes."
       })
   void everyExtractStartsWithUsefulText(String content) {
     String excerpt = ExcerptExtractor.extract(content, MAX);
@@ -126,5 +127,20 @@ class ExcerptExtractorTest {
     assertThat(excerpt).doesNotStartWith("|");
     assertThat(excerpt).doesNotStartWith("---");
     assertThat(excerpt.length()).isLessThanOrEqualTo(MAX);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Un árbol AVL es un árbol binario de búsqueda auto-balanceable.",
+        "| Operación | Complejidad |\n| Búsqueda | O(log n) |\n\nEl balance garantiza la cota.",
+        "```java\nint x = 1;\n```\n\nTexto explicativo del código mostrado en el apunte.",
+        "Párrafo corto."
+      })
+  void extractIsIdempotent(String content) {
+    String firstPass = ExcerptExtractor.extract(content, MAX);
+    String secondPass = ExcerptExtractor.extract(firstPass, MAX);
+
+    assertThat(secondPass).isEqualTo(firstPass);
   }
 }

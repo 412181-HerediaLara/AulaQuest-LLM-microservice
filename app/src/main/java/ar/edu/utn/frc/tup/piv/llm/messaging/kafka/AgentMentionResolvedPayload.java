@@ -39,18 +39,20 @@ public record AgentMentionResolvedPayload(
       @JsonProperty("page_type") @JsonInclude(JsonInclude.Include.NON_NULL) String pageType,
       @JsonProperty("similarity") @JsonInclude(JsonInclude.Include.NON_NULL) Double similarity) {
 
-    /** @param documentIdParam id
-     * @param documentNameParam nom
-     * @param pageNumberParam pág
-     * @param chunkIndexParam idx
-     * @param excerptParam extracto */
+    /** Compatibilidad con citas persistidas antes de enriquecer el registro.
+     * @param documentIdParam documento citado
+     * @param documentNameParam nombre del documento
+     * @param pageNumberParam página del documento
+     * @param chunkIndexParam índice del fragmento en la página
+     * @param excerptParam extracto citado, sin el ajuste del re-ranking */
     public Citation(
         UUID documentIdParam,
         String documentNameParam,
         Integer pageNumberParam,
         Integer chunkIndexParam,
         String excerptParam) {
-      this(documentIdParam, documentNameParam, pageNumberParam, chunkIndexParam, excerptParam, null, null);
+      this(documentIdParam, documentNameParam, pageNumberParam, chunkIndexParam, excerptParam,
+          null, null);
     }
   }
 }

@@ -39,9 +39,9 @@ public class RagQueryService {
    * positivo. */
   private static final int DEFAULT_TOP_K = 4;
   /** Factor de sobre-recuperación previo al re-ranking y a MMR (SDD 09). */
-  public static final int RERANK_OVERFETCH_FACTOR = 3;
+  static final int RERANK_OVERFETCH_FACTOR = 3;
   /** Tope de candidatos sobre-recuperados por consulta, para acotar el costo. */
-  public static final int MAX_RERANK_CANDIDATES = 50;
+  static final int MAX_RERANK_CANDIDATES = 50;
   /** Timeout por defecto de generación del embedding, si no se configura uno
    * explícito. */
   private static final long DEFAULT_TIMEOUT_MS = 8000L;

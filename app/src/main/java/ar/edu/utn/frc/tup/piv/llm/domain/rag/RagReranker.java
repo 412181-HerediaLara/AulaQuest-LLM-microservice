@@ -13,8 +13,9 @@ public final class RagReranker {
   /** Ponderación máxima otorgada a la cobertura de términos de la consulta. */
   private static final double LEXICAL_WEIGHT = 0.10;
 
-  /** Bonificación estructural para fragmentos de prosa frente a tablas o figuras. */
-  private static final double PROSE_BONUS = 0.02;
+  /** Bonificación estructural para fragmentos de prosa frente a tablas o figuras,
+   * unificada con la banda de tolerancia de dominio (SDD 09, D4, D9). */
+  private static final double PROSE_BONUS = SupportPolicy.TIE_TOLERANCE;
 
   private RagReranker() { }
 
@@ -27,17 +28,12 @@ public final class RagReranker {
     if (candidates == null || candidates.isEmpty()) {
       return List.of();
     }
-    Comparator<DocumentChunk> bySimilarity =
-        Comparator.comparingDouble(DocumentChunk::similarityScore).reversed();
     List<String> queryWords = ExcerptBlocks.words(query);
     if (queryWords.isEmpty()) {
-      return candidates.stream()
-          .sorted(bySimilarity
-              .thenComparingInt(SupportPolicy::pageTypeRank)
-              .thenComparingInt(DocumentChunk::pageNumber)
-              .thenComparingInt(DocumentChunk::chunkIndex))
-          .toList();
+      return SupportPolicy.orderWithinTolerance(candidates);
     }
+    Comparator<DocumentChunk> bySimilarity =
+        Comparator.comparingDouble(DocumentChunk::similarityScore).reversed();
     Set<String> distinctQueryWords = new HashSet<>(queryWords);
     return candidates.stream()
         .sorted(Comparator.comparingDouble(
@@ -58,7 +54,8 @@ public final class RagReranker {
   public static double relevanceScore(DocumentChunk chunk, String query) {
     List<String> queryWords = ExcerptBlocks.words(query);
     if (queryWords.isEmpty()) {
-      return chunk.similarityScore();
+      double bonus = isProse(chunk) ? SupportPolicy.TIE_TOLERANCE : 0.0;
+      return chunk.similarityScore() + bonus;
     }
     return rankScore(chunk, new HashSet<>(queryWords));
   }

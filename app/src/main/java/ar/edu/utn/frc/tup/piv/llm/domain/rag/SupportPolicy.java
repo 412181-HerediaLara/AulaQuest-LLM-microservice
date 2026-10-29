@@ -70,7 +70,7 @@ public record SupportPolicy(double minScore, int topK, int minChunks) {
    * se reordena.
    * @param candidates fragmentos recuperados
    * @return fragmentos ordenados, sin NaN */
-  private static List<DocumentChunk> orderWithinTolerance(List<DocumentChunk> candidates) {
+  static List<DocumentChunk> orderWithinTolerance(List<DocumentChunk> candidates) {
     List<DocumentChunk> sorted =
         candidates.stream()
             .filter(chunk -> !Double.isNaN(chunk.similarityScore()))
@@ -89,7 +89,9 @@ public record SupportPolicy(double minScore, int topK, int minChunks) {
               .sorted(
                   Comparator.<DocumentChunk>comparingInt(SupportPolicy::pageTypeRank)
                       .thenComparing(
-                          Comparator.comparingDouble(DocumentChunk::similarityScore).reversed()))
+                          Comparator.comparingDouble(DocumentChunk::similarityScore).reversed())
+                      .thenComparingInt(DocumentChunk::pageNumber)
+                      .thenComparingInt(DocumentChunk::chunkIndex))
               .toList());
       start = end;
     }

@@ -608,18 +608,20 @@ public class AgentMentionService {
       String pageType,
       Double similarity) {
 
-    /** @param documentIdParam id
-     * @param documentNameParam nom
-     * @param pageNumberParam pág
-     * @param chunkIndexParam idx
-     * @param excerptParam extracto */
+    /** Compatibilidad con citas persistidas antes de enriquecer el registro.
+     * @param documentIdParam documento citado
+     * @param documentNameParam nombre del documento
+     * @param pageNumberParam página del documento
+     * @param chunkIndexParam índice del fragmento en la página
+     * @param excerptParam extracto citado */
     public Citation(
         UUID documentIdParam,
         String documentNameParam,
         int pageNumberParam,
         Integer chunkIndexParam,
         String excerptParam) {
-      this(documentIdParam, documentNameParam, pageNumberParam, chunkIndexParam, excerptParam, null, null);
+      this(documentIdParam, documentNameParam, pageNumberParam, chunkIndexParam, excerptParam,
+          null, null);
     }
 
     /** @param documentNameParam documento citado

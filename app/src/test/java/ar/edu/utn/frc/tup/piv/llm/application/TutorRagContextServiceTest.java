@@ -72,6 +72,9 @@ class TutorRagContextServiceTest {
         new TutorRagContextService(new RagQueryService(documents, embeddings, vectorStore), policies);
   }
 
+  private static final int RERANK_OVERFETCH_FACTOR = 3;
+  private static final int MAX_RERANK_CANDIDATES = 50;
+
   private DocumentChunk chunk(int page, double score) {
     return DocumentChunk.nuevo(cohort, documentId, "apunte.pdf", page, page, "texto " + page)
         .conSimilitud(score);
@@ -79,8 +82,8 @@ class TutorRagContextServiceTest {
 
   private static int candidates(int targetK) {
     return Math.min(
-        RagQueryService.MAX_RERANK_CANDIDATES,
-        Math.max(targetK, targetK * RagQueryService.RERANK_OVERFETCH_FACTOR));
+        MAX_RERANK_CANDIDATES,
+        Math.max(targetK, targetK * RERANK_OVERFETCH_FACTOR));
   }
 
   @Test
