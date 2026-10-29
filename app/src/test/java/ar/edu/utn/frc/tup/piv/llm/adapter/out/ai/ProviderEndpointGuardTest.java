@@ -17,6 +17,7 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderEmbeddingRequest;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ResponseFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -103,26 +104,32 @@ class ProviderEndpointGuardTest {
     var descriptor = new ProviderDescriptor("openai-compatible", "OpenAI compatible", "1", List.of(), capabilities);
     when(real.descriptor()).thenReturn(descriptor);
     when(real.capabilitiesFor("gpt-oss-120b")).thenReturn(capabilities);
+    when(real.isNonBillableLocalModel("local-model")).thenReturn(true);
     var guarded = new ProviderRegistry(List.of(real), ProviderEndpointGuard.strict()).required("openai-compatible");
     var material = withUrl("https://8.8.8.8/openai/v1");
     var invocation = mock(ProviderInvocation.class);
     var request = mock(ProviderEmbeddingRequest.class);
+    var format = mock(ResponseFormat.class);
     @SuppressWarnings("unchecked")
     Consumer<String> onDelta = mock(Consumer.class);
 
     guarded.validate(material);
     guarded.discoverModels(material);
     guarded.invoke(material, invocation);
+    guarded.invoke(material, invocation, format);
     guarded.stream(material, invocation, onDelta);
     guarded.embed(material, request);
 
     assertThat(guarded.descriptor()).isSameAs(descriptor);
     assertThat(guarded.capabilitiesFor("gpt-oss-120b")).isSameAs(capabilities);
+    assertThat(guarded.isNonBillableLocalModel("local-model")).isTrue();
     verify(real).validate(material);
     verify(real).discoverModels(material);
     verify(real).invoke(material, invocation);
+    verify(real).invoke(material, invocation, format);
     verify(real).stream(material, invocation, onDelta);
     verify(real).embed(material, request);
+    verify(real).isNonBillableLocalModel("local-model");
   }
 
   @Test
@@ -140,5 +147,18 @@ class ProviderEndpointGuardTest {
     assertThat(guarded.isRegistrable(openAi, "gpt-4o-mini")).isFalse();
     assertThat(guarded.registersEmbeddings(openAi)).isFalse();
     verify(real).registersEmbeddings(openAi);
+  }
+
+  @Test
+  void theGuardKeepsTheEmbeddingOnlyDeclarationOfTheProvider() {
+    AiProviderAdapter real = mock(AiProviderAdapter.class);
+    var descriptor = new ProviderDescriptor("onnx-local", "ONNX local", "1", List.of(),
+        mock(ProviderCapabilities.class));
+    when(real.descriptor()).thenReturn(descriptor);
+    when(real.embeddingOnly()).thenReturn(true);
+
+    var guarded = new ProviderRegistry(List.of(real), ProviderEndpointGuard.strict()).required("onnx-local");
+
+    assertThat(guarded.embeddingOnly()).isTrue();
   }
 }
