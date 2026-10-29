@@ -7,7 +7,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
-// Payload de AGENT_MENTION_RESOLVED en llm.events (AsyncAPI 9.11.1), en el
+// Payload de AGENT_MENTION_RESOLVED en llm.events (AsyncAPI 9.19.0), en el
 // cable
 // snake_case. Sale siempre: con respuesta o con el motivo por el que no la hay.
 public record AgentMentionResolvedPayload(

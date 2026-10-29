@@ -49,10 +49,26 @@ public final class RagReranker {
         .toList();
   }
 
+  /** Score de ranking de un fragmento para una consulta. No se publica ni se
+   * persiste: sirve para ordenar y para que MMR priorice el mismo criterio con
+   * el que se ordenó la evidencia (SDD 09, D4).
+   * @param chunk fragmento a puntuar
+   * @param query consulta del alumno, o {@code null}
+   * @return similitud más cobertura léxica y bonificación de prosa */
+  public static double relevanceScore(DocumentChunk chunk, String query) {
+    List<String> queryWords = ExcerptBlocks.words(query);
+    if (queryWords.isEmpty()) {
+      return chunk.similarityScore();
+    }
+    return rankScore(chunk, new HashSet<>(queryWords));
+  }
+
   private static double rankScore(DocumentChunk chunk, Set<String> queryWords) {
     double lexicalCoverage = computeCoverage(chunk.contentText(), queryWords);
     double bonus = isProse(chunk) ? PROSE_BONUS : 0.0;
-    return Math.min(1.0, chunk.similarityScore() + (LEXICAL_WEIGHT * lexicalCoverage) + bonus);
+    // Sin tope: recortar a 1.0 borraba el boost justo en los candidatos de
+    // mayor similitud y el re-ranking dejaba de distinguirlos.
+    return chunk.similarityScore() + (LEXICAL_WEIGHT * lexicalCoverage) + bonus;
   }
 
   private static double computeCoverage(String content, Set<String> queryWords) {

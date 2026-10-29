@@ -19,6 +19,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TableExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -293,15 +294,13 @@ final class RagVisualIndexer {
             source.courseCohortId(),
             source.documentId(),
             source.fileName(),
-            List.of(new ExtractedPage(pageNumber, text)),
-            pageType);
+            List.of(new ExtractedPage(pageNumber, text)));
     metrics.recordTablesWithoutProse(chunking.discardedTableWithoutProse());
-    metrics.recordFiguresWithoutProse(chunking.discardedFigureWithoutText());
     List<DocumentChunk> pieces = chunking.chunks();
     if (pieces.isEmpty()) {
-      // Si el saneado descartó por tabla/figura sin prosa, el fallback no debe
-      // reinsertar exactamente lo que se quiso descartar (SDD 09, D7).
-      if (chunking.discardedTableWithoutProse() > 0 || chunking.discardedFigureWithoutText() > 0) {
+      // Si el saneado descartó la página por tabla sin prosa, el fallback no
+      // debe reinsertar exactamente lo que se quiso descartar.
+      if (chunking.discardedTableWithoutProse() > 0) {
         return;
       }
       String fallback = CodeBlocks.withoutCode(text);
@@ -340,7 +339,7 @@ final class RagVisualIndexer {
     if (diagramPages.isEmpty()) {
       return pages;
     }
-    List<ExtractedPage> enriched = new java.util.ArrayList<>(pages.size());
+    List<ExtractedPage> enriched = new ArrayList<>(pages.size());
     for (ExtractedPage page : pages) {
       PageSignals signals = page.signals();
       if (diagramPages.contains(page.pageNumber())) {

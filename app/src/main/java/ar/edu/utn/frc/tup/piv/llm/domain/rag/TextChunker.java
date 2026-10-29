@@ -63,7 +63,7 @@ public final class TextChunker {
       String documentName,
       List<ExtractedPage> pages,
       int reservedChars) {
-    return createChunks(courseCohortId, documentId, documentName, pages, reservedChars, null, null)
+    return createChunks(courseCohortId, documentId, documentName, pages, reservedChars, null)
         .chunks();
   }
 
@@ -78,22 +78,7 @@ public final class TextChunker {
       UUID documentId,
       String documentName,
       List<ExtractedPage> pages) {
-    return createChunks(courseCohortId, documentId, documentName, pages, 0, null, null);
-  }
-
-  /** @param courseCohortId cohorte propietaria
-   * @param documentId documento fuente
-   * @param documentName nombre del documento
-   * @param pages páginas extraídas, en orden
-   * @param pageType tipo de página de origen, o {@code null}
-   * @return fragmentos purificados y descartes por tipo */
-  public ChunkingResult createChunksDetailed(
-      UUID courseCohortId,
-      UUID documentId,
-      String documentName,
-      List<ExtractedPage> pages,
-      String pageType) {
-    return createChunks(courseCohortId, documentId, documentName, pages, 0, null, pageType);
+    return createChunks(courseCohortId, documentId, documentName, pages, 0, null);
   }
 
   private ChunkingResult createChunks(
@@ -102,8 +87,7 @@ public final class TextChunker {
       String documentName,
       List<ExtractedPage> pages,
       int reservedChars,
-      String inheritedSectionTitle,
-      String pageType) {
+      String inheritedSectionTitle) {
     int targetSize = Math.max(1, defaultChunkSize - Math.max(0, reservedChars));
     int overlap = Math.max(0, Math.min(defaultChunkOverlap, targetSize - 1));
     List<DocumentChunk> candidates = new ArrayList<>();
@@ -126,8 +110,7 @@ public final class TextChunker {
         candidates.add(
             DocumentChunk.nuevo(courseCohortId, documentId, documentName, page.pageNumber(), 0, piece)
                 .conSeccion(sectionTitle)
-                .conFuente(page.sourcePath(), page.sourceRevision())
-                .conClasificacion(pageType, null));
+                .conFuente(page.sourcePath(), page.sourceRevision()));
       }
     }
 
@@ -148,27 +131,15 @@ public final class TextChunker {
                   i,
                   chunk.contentText())
               .conSeccion(chunk.sectionTitle())
-              .conFuente(chunk.sourcePath(), chunk.sourceRevision())
-              .conClasificacion(chunk.pageType(), chunk.imageRef()));
+              .conFuente(chunk.sourcePath(), chunk.sourceRevision()));
     }
-    return new ChunkingResult(
-        chunks, sanitization.discardedTableWithoutProse(), sanitization.discardedFigureWithoutText());
+    return new ChunkingResult(chunks, sanitization.discardedTableWithoutProse());
   }
 
   /** Resultado de fragmentar una página.
    * @param chunks fragmentos válidos, con índices contiguos
-   * @param discardedTableWithoutProse descartes por tabla sin prosa
-   * @param discardedFigureWithoutText descartes por figura sin prosa */
-  public record ChunkingResult(
-      List<DocumentChunk> chunks, int discardedTableWithoutProse, int discardedFigureWithoutText) {
-
-    /** Compatibilidad con el resultado de dos contadores.
-     * @param chunksParam fragmentos válidos
-     * @param discardedTableWithoutProseParam descartes por tabla sin prosa */
-    public ChunkingResult(List<DocumentChunk> chunksParam, int discardedTableWithoutProseParam) {
-      this(chunksParam, discardedTableWithoutProseParam, 0);
-    }
-  }
+   * @param discardedTableWithoutProse fragmentos descartados por ser tabla sin prosa */
+  public record ChunkingResult(List<DocumentChunk> chunks, int discardedTableWithoutProse) { }
 
   /** Deriva el título de sección de una página de forma determinística, sin IA
    * (LLM-EP09-H10, tarea T×): la primera línea con pinta de encabezado. Si no

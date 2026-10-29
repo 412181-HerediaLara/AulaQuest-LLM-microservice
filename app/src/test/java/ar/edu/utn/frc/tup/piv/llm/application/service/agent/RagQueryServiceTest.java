@@ -90,7 +90,13 @@ class RagQueryServiceTest {
         service.queryCohortContext(cohort, "requerimientos del producto", 3);
 
     assertThat(chunks).hasSize(1);
-    verify(vectorStore).searchTopK(eq(cohort), eq(List.of(docId)), any(), eq(9));
+    verify(vectorStore).searchTopK(eq(cohort), eq(List.of(docId)), any(), eq(candidates(3)));
+  }
+
+  private static int candidates(int targetK) {
+    return Math.min(
+        RagQueryService.MAX_RERANK_CANDIDATES,
+        Math.max(targetK, targetK * RagQueryService.RERANK_OVERFETCH_FACTOR));
   }
 
   @Test
@@ -230,7 +236,30 @@ class RagQueryServiceTest {
 
     assertThat(selected).hasSize(2);
     assertThat(selected).allSatisfy(chunk -> assertThat(chunk.similarityScore()).isGreaterThanOrEqualTo(0.5));
-    verify(vectorStore).searchTopK(eq(cohort), eq(List.of(docId)), any(), eq(6));
+    verify(vectorStore).searchTopK(eq(cohort), eq(List.of(docId)), any(), eq(candidates(2)));
+  }
+
+  @Test
+  void aChunkWithBetterLexicalCoverageOutranksAHigherSimilarityOne() {
+    UUID docId = UUID.randomUUID();
+    var documents = mock(RagDocumentRepository.class);
+    when(documents.findActiveByCourse(cohort)).thenReturn(List.of(activeDocument(docId)));
+    var vectorStore = mock(VectorStorePort.class);
+    DocumentChunk lexical = DocumentChunk.nuevo(
+        cohort, docId, "doc.pdf", 1, 0, "pila LIFO apilar desapilar").conSimilitud(0.90);
+    DocumentChunk higherSimilarity = DocumentChunk.nuevo(
+        cohort, docId, "doc.pdf", 2, 0, "contenido ajeno a la consulta").conSimilitud(0.95);
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt()))
+        .thenReturn(List.of(higherSimilarity, lexical));
+
+    var service = new RagQueryService(documents, embeddingsReturning768(), vectorStore);
+    var policy = new SupportPolicy(0.5, 1, 1);
+
+    List<DocumentChunk> selected =
+        service.rankedCohortContext(cohort, "pila LIFO apilar desapilar", policy, false, null);
+
+    assertThat(selected).containsExactly(lexical);
+    assertThat(selected.get(0).similarityScore()).isEqualTo(0.90);
   }
 
   @Test
@@ -247,7 +276,7 @@ class RagQueryServiceTest {
 
     assertThat(service.rankedCohortContextUpToUnit(cohort, "pregunta", policy, true, 2)).isEmpty();
     verify(vectorStore)
-        .searchTopKUpToUnit(eq(cohort), eq(List.of(docId)), any(), eq(9), eq(true), eq(2));
+        .searchTopKUpToUnit(eq(cohort), eq(List.of(docId)), any(), eq(candidates(3)), eq(true), eq(2));
   }
 
   @Test

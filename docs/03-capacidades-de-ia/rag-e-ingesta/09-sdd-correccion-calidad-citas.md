@@ -38,7 +38,9 @@ detectó que la funcionalidad no queda consistente de punta a punta:
 
 **D1 — El score publicado es el score vectorial crudo.** El re-ranking ordena, no reescribe
 `similarityScore()`. Así el umbral calibrado de la política, el valor de `similarity` del evento
-y la comparación de `SupportPolicy.evaluate` hablan de la misma magnitud.
+y la comparación de `SupportPolicy.evaluate` hablan de la misma magnitud. El score de ranking
+(similitud + cobertura léxica + bonus de prosa) no se recorta a 1.0: el recorte invertía el orden
+justo entre los candidatos de mayor similitud y borraba el boost léxico.
 
 **D2 — Un solo pipeline de selección.** `RagQueryService` expone la recuperación rankeada y
 `TutorRagContextService` la usa para el tutor, el chat RAG y las menciones. `queryCohortContext`
@@ -54,9 +56,11 @@ si el equipo quiere hacerlo configurable se promueve a `@ConfigurationProperties
 1. recuperar candidatos (sobre-recuperando);
 2. ordenar con `RagReranker` (score de ranking = similitud + 0.10 × cobertura léxica + 0.02 si es prosa);
 3. filtrar por `similarityScore() >= policy.minScore()` (score crudo);
-4. aplicar MMR (`lambda = 0.75`) y quedarse con `policy.topK()`.
+4. aplicar MMR (`lambda = 0.75`) usando **el mismo score de ranking** del paso 2 y quedarse con
+   `policy.topK()`.
 `SupportPolicy.evaluate` sigue siendo la única autoridad de abstención (`minChunks`) y de orden
-final dentro de la tolerancia de 0.02.
+final dentro de la tolerancia de 0.02. Si MMR usara la similitud cruda, descartaría la preferencia
+léxica que el reranker acaba de aplicar (el reranker quedaría decorativo).
 
 **D5 — Idempotencia con citas enriquecidas.** `pageType` y `similarity` se persisten junto con la
 cita en el JSONB `llm.agent_mentions.citations` (sin DDL) y se reconstruyen en el replay. El
@@ -69,10 +73,14 @@ propiedades opcionales (`[string,'null']`, `[number,'null']`) en la cita de
 ignora; no cambia `status` ni ningún campo requerido. Se agrega test de serialización que fija el
 wire name (`page_type`) y la omisión cuando son `null`.
 
-**D7 — Figura sin texto = figura sin prosa.** La regla pasa a contar caracteres alfabéticos en
-líneas no tabulares (mismo criterio que las tablas) y se evalúa antes del descarte por tamaño, para
-que también cuente como descarte de figura. Se agrega contador
-`discardedFigureWithoutText` y métrica `llm.rag.ingestion.figure.without.prose`.
+**D7 — Figuras: se conservan; tablas: cuentan caracteres alfanuméricos.** La regla de "figura sin
+prosa" se retira. En la práctica solo se clasifican como `FIGURE` los chunks de materiales de
+imagen sueltos, donde el caption es la única evidencia citable: descartarlo dejaría al documento
+sin contenido. En PDF, las figuras embebidas no llegan a `ChunkSanitizer` con `pageType = FIGURE`,
+así que la regla tampoco tenía un punto de aplicación seguro. Las tablas siguen descartándose
+cuando no alcanzan `MIN_TABLE_PROSE_CHARS = 200` caracteres **alfanuméricos** en líneas no
+tabulares: contar solo letras descartaba tablas numéricas legítimas (por ejemplo, 40 filas de
+notas o años). Se conserva la métrica `llm.rag.ingestion.table.without.prose`.
 
 **D8 — Orden determinístico en SQL.** Se agrega `chunk_index` e `id` como desempate final. Los
 empates de similitud entre documentos distintos siguen sin ser parte del contrato (el IT lo
@@ -89,11 +97,14 @@ rankedCohortContext(cohort, query, policy, excludeSuspect, allowedDocuments)
   ├─ retrieve(... candidateLimit(policy.topK()) ...)     // sin umbral
   ├─ RagReranker.rerank(candidates, query)               // solo ordena
   ├─ filter(c.similarityScore() >= policy.minScore())    // score crudo
-  └─ MaximalMarginalRelevanceSelector.select(..., policy.topK())
+  └─ MaximalMarginalRelevanceSelector.select(
+         ..., policy.topK(),
+         c -> RagReranker.relevanceScore(c, query))      // mismo score que ordenó
 ```
 
 `RagReranker` conserva la firma pública y el orden esperado; ya no devuelve copias con
-`conSimilitud(...)`.
+`conSimilitud(...)` y su score de ranking no se recorta. `relevanceScore` es la superficie que
+comparte con MMR para que la selección no vuelva a la similitud cruda.
 
 ### 3.2 Contexto del tutor (`TutorRagContextService`)
 
@@ -110,8 +121,9 @@ siete campos.
 
 ### 3.4 Limpieza de fragmentos (`ChunkSanitizer`)
 
-`Sanitization` y `TextChunker.ChunkingResult` suman `discardedFigureWithoutText` con constructor
-de compatibilidad de dos argumentos. `RagIngestionService` y `RagVisualIndexer` publican la métrica.
+`Sanitization` y `TextChunker.ChunkingResult` informan solo `discardedTableWithoutProse`.
+`RagIngestionService` y `RagVisualIndexer` publican esa métrica. El fallback de página vacía no
+reinserta lo que se descartó por tabla.
 
 ### 3.5 Búsqueda vectorial (`PgVectorStoreAdapter`)
 
@@ -168,7 +180,9 @@ similarity: { type: [number, 'null'], minimum: -1, maximum: 1, description: '...
 | `RagReranker` reordena y **no** cambia `similarityScore` | unitario | D1 |
 | `queryCohortContext` sobre-recupera (`3×`) y devuelve `topK` | unitario | D3 |
 | `TutorRagContextService` usa la recuperación rankeada y respeta `minScore/topK/minChunks` | unitario | D2/D4 |
-| Figura con 200 caracteres de coordenadas y sin prosa se descarta y se cuenta | unitario | D7 |
+| Un fragmento con mejor cobertura léxica gana a otro de mayor similitud (rerank + MMR) | unitario | D1/D4 |
+| Una tabla de 40 filas numéricas se conserva; una tabla de ceros sin prosa se descarta | unitario | D7 |
+| Un caption corto de figura se conserva con su `pageType` | unitario | D7 |
 | Serialización del evento: `page_type` en snake_case, omitido si es `null` | unitario | D6 |
 | `PgVectorStoreAdapter` deduplica y ordena con desempate estable | IT | D8 |
 
@@ -179,15 +193,15 @@ similarity: { type: [number, 'null'], minimum: -1, maximum: 1, description: '...
 
 | Control | Resultado |
 |---|---|
-| `./mvnw -o -DskipTests test-compile` | OK |
-| `./mvnw -o test` (suite unitaria completa) | 9174 tests, 0 fallos, 15 skip |
-| Tests unitarios focalizados (14 clases) | 117 tests, 0 fallos |
+| `./mvnw -o -pl app test-compile` | OK |
+| `./mvnw -o -pl app test` (suite unitaria completa) | 9177 tests, 0 fallos, 15 skip |
+| Tests unitarios focalizados (11 clases) | 333 tests, 0 fallos |
 | IT focalizados: `AgentMentionIdempotencyIT`, `TutorRagIT`, `PgVectorStoreAdapterIT` | 46 tests, 0 fallos |
 | `checkstyle:check` | 0 violaciones |
 | `pmd:check` | OK |
-| `jacoco:report` (solo unitarios) | `domain.rag` 97.89 %, `domain` 96.83 % |
+| `jacoco:report` (solo unitarios) | `domain.rag` 97.98 %, `domain` 92.28 % |
 | `git diff --check` | OK |
-| `./mvnw verify` completo | **no completado**: falló en `JevSocialModerationIT.ac11_jevCategoriesPassThroughJevSeverityMap` (esperaba `MEDIUM`, obtuvo `HIGH`). El mismo IT pasa aislado (14/14) y no toca RAG, citas ni moderación modificada por este cambio; se reporta como flake de orden preexistente, fuera del alcance de este SDD. |
+| `./mvnw verify` completo | **no ejecutado de punta a punta** en esta pasada: se corrieron sus componentes por separado (unitarios, IT focalizados, Checkstyle, PMD y JaCoCo). En la pasada anterior falló en `JevSocialModerationIT.ac11_jevCategoriesPassThroughJevSeverityMap` (esperaba `MEDIUM`, obtuvo `HIGH`); el mismo IT pasa aislado (14/14) y no toca RAG, citas ni moderación. Se reporta como flake de orden preexistente, fuera del alcance de este SDD. |
 
 > El gate completo (`verify`) queda pendiente de una corrida limpia cuando el flake ajeno a
 > este cambio esté resuelto o se confirme como intermitente.
@@ -201,7 +215,8 @@ similarity: { type: [number, 'null'], minimum: -1, maximum: 1, description: '...
 3. El umbral de la política se compara contra el score vectorial crudo en todos los caminos.
 4. `AGENT_MENTION_RESOLVED` conserva `page_type` y `similarity` también en replay y están
    declarados en AsyncAPI, con test de serialización.
-5. El descarte de figuras sin prosa es alcanzable con la configuración por defecto y tiene métrica.
+5. Las tablas sin prosa se descartan con métrica y las tablas numéricas con contenido se conservan;
+   las figuras se conservan con su caption y su referencia de imagen.
 6. Checkstyle, PMD y cobertura pasan sin tocar reglas ni umbrales.
 
 ---
@@ -217,3 +232,19 @@ similarity: { type: [number, 'null'], minimum: -1, maximum: 1, description: '...
   unificarlas si divergen.
 - **`CodeBlocks` con fence sin cerrar:** descarta el resto de la página. Se documenta como
   limitación conocida; requiere decisión de producto antes de cambiarlo.
+- **Figuras sin filtro de prosa:** si en el futuro se indexan figuras embebidas como `FIGURE` con
+  texto circundante, hace falta una regla distinta de la de tablas y una calibración de producto
+  antes de descartar captions.
+
+---
+
+## 8. Correcciones posteriores al code review (2026-10-29)
+
+| Hallazgo | Corrección |
+|---|---|
+| **B1** MMR elegía por similitud cruda y el clamp a 1.0 borraba el boost | MMR acepta una función de relevancia y `RagQueryService` le pasa `RagReranker.relevanceScore`; se quitó el clamp. Tests: selección con fragmento léxico de menor similitud y boost con similitudes altas. |
+| **B2** la prosa de tablas contaba solo letras y descartaba tablas numéricas | `ChunkSanitizer` vuelve a contar caracteres alfanuméricos para tablas; test de 40 filas numéricas. |
+| **I1** figuras sin prosa: umbral sin calibrar y regla inalcanzable | Se retira la regla: los materiales de imagen perderían su única evidencia. Documentado en D7 y en riesgos. |
+| **I2** AsyncAPI sin bump ni historial; `similarity` HTTP sin documentar | AsyncAPI `9.19.0` con entrada de historial; el test de contrato fija `page_type`/`similarity` como opcionales; nota en `COBERTURA-DE-CONTRATOS.md`. |
+| **I3** faltaban tests de selección, tabla numérica, JSONB histórico y borde de figuras | Se agregaron los tests de rerank/MMR, tabla numérica, JSONB de 5 campos y caption de figura. |
+| Menores | Constantes de sobre-recuperación públicas para que los tests no dupliquen el `3×`; `retrieveCohortContext*` documentado como API de bajo nivel; Javadoc de compatibilidad con nombres reales; `ArrayList` importado en `RagVisualIndexer`; guardas `Objects.requireNonNull` de `policy` y `Objects.equals` de `documentId`. |

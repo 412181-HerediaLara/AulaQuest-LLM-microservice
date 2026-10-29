@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 9.18.0
+  version: 9.19.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -1411,6 +1411,11 @@ components:
 
 # Historial de versiones
 
+# - **v9.19.0 (2026-10-29):** las citas de `AGENT_MENTION_RESOLVED` suman `page_type` y `similarity` como
+#   extensión aditiva opcional (SDD 09). `page_type` identifica TEXT, SCANNED_TEXT, TABLE, FIGURE o DIAGRAM;
+#   `similarity` es la similitud vectorial cruda del fragmento, sin el ajuste del re-ranking, y puede ser
+#   negativa. Ambos campos también viajan en la respuesta HTTP de `POST /api/llm/v1/agent/mentions`, fuera
+#   del contrato OpenAPI v1: son aditivos y los consumidores deben tolerarlos o ignorarlos.
 # - **v9.18.0 (2026-10-25):** corrige `PARAMETER_CATALOG_DECLARED` para que cumpla el contrato de Backoffice
 #   (`CONTRATOS_PARAMETROS_DINAMICOS.md` §5.3). El payload suma `owner_microservice` (`T07_LLM`, igual a la
 #   Message Key) y cada parámetro pasa a `param_key`, `name` y `description` (en español), `parameter_type`,

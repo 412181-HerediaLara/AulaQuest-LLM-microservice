@@ -68,6 +68,11 @@ POST   /api/llm/v1/agent/mentions
 > control del llamador está en modo observación (`LLM_AGENT_ENFORCE_GATEWAY_IDENTITY=false`): documentarlo
 > como `gatewayService` prometería una protección que no se aplica.
 >
+> 2026-10-29: la respuesta de `POST /v1/agent/mentions` suma `page_type` y `similarity` en cada cita
+> (SDD 09). Son campos aditivos y opcionales, y `similarity` es la similitud vectorial cruda, sin el
+> ajuste del re-ranking. El evento `AGENT_MENTION_RESOLVED` los declara en AsyncAPI 9.19.0; los
+> consumidores deben tolerarlos o ignorarlos. La ruta HTTP sigue fuera del contrato OpenAPI v1.
+>
 > Las rutas `GET`/`PUT /api/llm/courses/{courseId}/agent` (OpenAPI 4.13.0) están documentadas en el
 > contrato principal; no forman parte de esta clasificación de rutas sin documentar.
 

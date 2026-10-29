@@ -55,6 +55,20 @@ class MaximalMarginalRelevanceSelectorTest {
   }
 
   @Test
+  void aCustomRelevanceFunctionDrivesTheSelection() {
+    UUID docA = UUID.randomUUID();
+    UUID docB = UUID.randomUUID();
+    DocumentChunk lexical = chunk(docA, 1, "pila LIFO apilar desapilar", 0.90);
+    DocumentChunk higherSimilarity = chunk(docB, 1, "contenido ajeno", 0.99);
+
+    List<DocumentChunk> selected = MaximalMarginalRelevanceSelector.select(
+        List.of(higherSimilarity, lexical), 1,
+        candidate -> candidate.contentText().contains("pila") ? 1.2 : 0.5);
+
+    assertThat(selected).containsExactly(lexical);
+  }
+
+  @Test
   void singleCandidateReturnsSingleCandidate() {
     DocumentChunk single = chunk(UUID.randomUUID(), 1, "Texto", 0.85);
 

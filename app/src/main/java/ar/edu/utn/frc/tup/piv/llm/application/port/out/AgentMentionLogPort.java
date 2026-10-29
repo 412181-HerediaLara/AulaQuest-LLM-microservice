@@ -185,9 +185,9 @@ public interface AgentMentionLogPort {
     /** Compatibilidad con citas persistidas antes de enriquecer el registro.
      * @param documentIdParam documento citado
      * @param documentNameParam nombre del documento
-     * @param pageNumberParam página
-     * @param chunkIndexParam fragmento
-     * @param excerptParam extracto citado */
+     * @param pageNumberParam página del documento
+     * @param chunkIndexParam índice del fragmento en la página
+     * @param excerptParam extracto citado, sin el ajuste del re-ranking */
     public Citation(
         UUID documentIdParam,
         String documentNameParam,
@@ -199,11 +199,11 @@ public interface AgentMentionLogPort {
     }
 
     /** Compatibilidad mínima: documento, página y extracto.
-     * @param documentNameParam documento citado
-     * @param page página
+     * @param documentNameParam nombre del documento citado
+     * @param pageNumberParam página del documento
      * @param excerptParam extracto citado */
-    public Citation(String documentNameParam, int page, String excerptParam) {
-      this(null, documentNameParam, page, null, excerptParam, null, null);
+    public Citation(String documentNameParam, int pageNumberParam, String excerptParam) {
+      this(null, documentNameParam, pageNumberParam, null, excerptParam, null, null);
     }
   }
 }

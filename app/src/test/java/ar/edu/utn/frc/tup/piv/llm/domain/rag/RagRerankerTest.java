@@ -54,12 +54,30 @@ class RagRerankerTest {
   }
 
   @Test
+  void theLexicalBoostStillAppliesWhenBothCandidatesAreHighSimilarity() {
+    DocumentChunk matching = chunk("pila LIFO apilar desapilar", 0.90, "TEXT");
+    DocumentChunk noMatch = chunk("contenido ajeno a la pregunta", 0.99, "TEXT");
+
+    List<DocumentChunk> result =
+        RagReranker.rerank(List.of(noMatch, matching), "pila LIFO apilar desapilar");
+
+    assertThat(result.get(0).contentText()).contains("pila");
+  }
+
+  @Test
   void aBoostedCandidateKeepsItsRawScoreSoTheSupportGateDoesNotMove() {
     DocumentChunk boosted = chunk("La pila es una estructura LIFO.", 0.72, "TEXT");
 
     List<DocumentChunk> result = RagReranker.rerank(List.of(boosted), "pila estructura LIFO");
 
     assertThat(result.get(0).similarityScore()).isEqualTo(0.72);
+  }
+
+  @Test
+  void relevanceScoreIsTheOneUsedForRankingAndCanExceedOne() {
+    DocumentChunk chunk = chunk("pila LIFO apilar", 0.99, "TEXT");
+
+    assertThat(RagReranker.relevanceScore(chunk, "pila LIFO apilar")).isGreaterThan(1.0);
   }
 
   @Test
