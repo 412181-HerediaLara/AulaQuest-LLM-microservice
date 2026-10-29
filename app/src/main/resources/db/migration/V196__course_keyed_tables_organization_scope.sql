@@ -1,8 +1,8 @@
 -- Every table keyed by a course cohort can carry the owning organization. The trigger copies it
 -- from llm.course_organizations when the course has a registered owner; when it does not, the row
--- keeps organization_id NULL. There is no default, no backfill and no fallback to any tenant:
--- a row written without organization context is stored as an unscoped legacy row, not as TUP.
--- Volumes are recreated empty before deploying, so the supported path writes the owner first.
+-- keeps organization_id NULL. No tenant is assumed and no old rows are rewritten: a row written
+-- without organization context stays unscoped and is never mapped to TUP. Volumes are recreated
+-- empty before deploying, so the supported path writes the owner first.
 CREATE OR REPLACE FUNCTION llm.fill_organization_id() RETURNS trigger AS $$
 DECLARE
   course_text TEXT;
