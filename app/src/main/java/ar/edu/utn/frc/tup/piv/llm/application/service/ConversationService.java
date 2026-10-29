@@ -21,8 +21,6 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -36,8 +34,6 @@ import org.springframework.stereotype.Service;
 public class ConversationService {
   /** Nombre de operación usado para idempotencia y auditoría de la creación. */
   private static final String OPERATION = "tutor.conversation.create";
-  /** Bienvenidas que no se pudieron armar, sin datos del alumno. */
-  private static final Logger LOG = LoggerFactory.getLogger(ConversationService.class);
 
   /** Repositorio de conversaciones. */
   private final ConversationRepository conversations;
@@ -145,36 +141,10 @@ public class ConversationService {
       return new Opened(conversation, null);
     }
     if (created.replayed()) {
-      return new Opened(conversation, savedWelcome(conversation.id()));
+      return new Opened(conversation, ConversationWelcomeMessage.saved(messageRepository, conversation.id()));
     }
-    String traceId = request.actor() != null ? request.actor().traceId() : null;
-    // La conversación ya quedó creada: si falla la bienvenida, se responde sin ella.
-    try {
-      String text = welcome.message(conversation.courseCohortId(), language);
-      // Sin texto: el curso tiene la IA apagada y el tutor no va a responder.
-      if (text == null) {
-        return new Opened(conversation, null);
-      }
-      Message greeting =
-          Message.deTutor(
-              conversation.id(),
-              text,
-              null,
-              new Message.AuditMetadata(null, traceId, null, null, null, null));
-      return new Opened(conversation, messageRepository.save(greeting));
-    } catch (RuntimeException failure) {
-      LOG.warn("Tutor: conversación {} creada sin bienvenida", conversation.id(), failure);
-      return new Opened(conversation, null);
-    }
-  }
-
-  // La bienvenida es el primer mensaje del tutor sin origen: no salió del modelo,
-  // de un guardarraíl ni de las reglas.
-  private Message savedWelcome(UUID conversationId) {
-    return messageRepository.findByConversationId(conversationId).stream()
-        .filter(message -> Message.ROL_TUTOR.equals(message.rol()) && message.origen() == null)
-        .findFirst()
-        .orElse(null);
+    return new Opened(conversation,
+        ConversationWelcomeMessage.create(welcome, messageRepository, conversation, request.actor(), language));
   }
 
   private Created createOnce(CreateRequest request) {

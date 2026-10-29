@@ -61,7 +61,7 @@ class ConversationWelcomeTest {
         .thenReturn(Optional.of(mapper.valueToTree(original)));
     var student = Message.deAlumno(original.id(), "hola", null, null);
     var saved = Message.deTutor(original.id(), "¡Hola!", null, null);
-    when(messages.findByConversationId(original.id())).thenReturn(List.of(student, saved));
+    when(messages.findByConversationId(original.id())).thenReturn(List.of(saved, student));
 
     var opened = service(new TutorWelcome(documents)).open(request(), "es");
 
@@ -78,6 +78,18 @@ class ConversationWelcomeTest {
         .thenReturn(Optional.of(mapper.valueToTree(original)));
     var answer = Message.deTutor(original.id(), "respuesta", Message.ORIGEN_MODELO, null);
     when(messages.findByConversationId(original.id())).thenReturn(List.of(answer));
+
+    assertThat(service(new TutorWelcome(documents)).open(request(), "es").welcome()).isNull();
+  }
+
+  @Test
+  void replayDoesNotTreatALaterTutorMessageWithoutOriginAsWelcome() {
+    var original = Conversation.nueva(course, UUID.randomUUID(), null, "t");
+    when(idempotency.replay(any(), any(), any(), any()))
+        .thenReturn(Optional.of(mapper.valueToTree(original)));
+    var first = Message.deAlumno(original.id(), "hola", null, null);
+    var laterTutorMessage = Message.deTutor(original.id(), "respuesta", null, null);
+    when(messages.findByConversationId(original.id())).thenReturn(List.of(first, laterTutorMessage));
 
     assertThat(service(new TutorWelcome(documents)).open(request(), "es").welcome()).isNull();
   }
