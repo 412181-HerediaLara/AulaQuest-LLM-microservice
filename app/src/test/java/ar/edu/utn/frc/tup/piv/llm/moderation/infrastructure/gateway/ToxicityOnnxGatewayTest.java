@@ -22,6 +22,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationResult;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.ToxicityOnnxAdapter;
+import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.ToxicityOnnxConfig;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import java.math.BigDecimal;
@@ -76,8 +77,8 @@ class ToxicityOnnxGatewayTest {
     executor = new GatewayExecutor(
         new GatewayPolicy(1, Duration.ZERO, 2, 50f, Duration.ofSeconds(30)), new GatewayBudget(), usageLog);
     ToxicityOnnxAdapter adapter = new ToxicityOnnxAdapter(
-        "http://127.0.0.1:" + server.port(), "test-onnx-key", "multilingual-toxicity-small", 1000,
-        ToxicityOnnxAdapter.ScoreMode.CATEGORY_MAX, 0.10, unauthorized::incrementAndGet);
+        "http://127.0.0.1:" + server.port(), "test-onnx-key", "multilingual-toxicity-small",
+        new ToxicityOnnxConfig(1000, ToxicityOnnxAdapter.ScoreMode.CATEGORY_MAX, 0.10, unauthorized::incrementAndGet));
     classifier = new GatewayModerationClassifier(
         // Holgado: el primer pedido de un JVM recién arrancado puede pasar los 1800 ms del chat.
         adapter, executor, ModelFunction.SOCIAL_MODERATION, Duration.ofSeconds(10));

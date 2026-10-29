@@ -16,7 +16,7 @@ public enum ModerationClassifierKind {
   OPENAI_MODERATION("omni-moderation", "omni-moderation"),
   /** Jev de TypeSafe vía OpenRouter ({@code typesafe/jev-*}): decisión tipada. */
   JEV("jev", null),
-  /** Servicio propio de toxicidad ({@code multilingual-toxicity-small}, ONNX): siete scores. */
+  /** Servicio de toxicidad propio (ONNX {@code multilingual-toxicity-small}). */
   ONNX_TOXICITY("onnx-toxicity", "multilingual-toxicity");
 
   /** Id de proveedor de moderación. */

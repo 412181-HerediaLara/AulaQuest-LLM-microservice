@@ -10,11 +10,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
-import java.net.InetAddress;
-import java.net.URI;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,20 +22,18 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
-/** Clasificador de toxicidad propio (modelo ONNX {@code multilingual-toxicity-small}
- * en su servicio aparte). El servicio solo devuelve siete probabilidades
- * independientes y no decide nada: este adapter las reduce a un score y una
- * categoría, y la severidad sale de los umbrales calibrados de
- * {@code onnx-toxicity} (ver SeverityClassifier). Manda solo el texto del
- * candidato: el contexto y los ids de los emisores no salen del servicio.
- * Un fallo se relanza para que el Round Robin pruebe el siguiente; nunca se
- * convierte en un resultado limpio. Sin API key no se registra.
- * La fábrica M1 aporta resiliencia y sesión física al transporte. */
+/** Servicio de toxicidad propio (ONNX, aparte): reduce sus siete
+ * probabilidades a un score y una categoría; la severidad sale de los umbrales
+ * de {@code onnx-toxicity}. Manda solo el candidato, sin contexto ni ids. Un
+ * fallo se relanza para que el Round Robin pruebe el siguiente: nunca es un
+ * resultado limpio. Sin key o con URL insegura no se registra. */
 @Component
 @Profile("!demo")
 @ConditionalOnExpression(
     "${llm.moderation.classifiers.onnx-toxicity.enabled:false}"
-        + " and '${llm.moderation.classifiers.onnx-toxicity.api-key:}'.trim().length() > 0")
+        + " and '${llm.moderation.classifiers.onnx-toxicity.api-key:}'.trim().length() > 0"
+        + " and T(ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.ToxicityOnnxSettings)"
+        + ".isSafeUrl('${llm.moderation.classifiers.onnx-toxicity.base-url:}')")
 public class ToxicityOnnxAdapter implements MeteredClassifier {
 
   /** Id del proveedor (claves de severidad, breaker y grabaciones). */
@@ -51,7 +46,7 @@ public class ToxicityOnnxAdapter implements MeteredClassifier {
   static final String API_KEY_HEADER = "X-API-Key";
   /** Tope de caracteres que acepta el servicio por pedido. */
   static final int MAX_TEXT_CHARS = 5000;
-  /** Score mínimo para marcar el candidato; la severidad la decide el umbral calibrado. */
+  /** Score mínimo para marcar; la severidad la decide el umbral. */
   static final double DEFAULT_FLAG_FLOOR = 0.10;
   /** Categoría cuando el score mayor no es de una categoría pública. */
   static final String OTHER = "OTHER";
@@ -103,54 +98,27 @@ public class ToxicityOnnxAdapter implements MeteredClassifier {
   /** Se invoca en cada 401 del servicio. */
   private final Runnable onUnauthorized;
 
-  /** Constructor del bean registrado por configuración.
-   * @param baseUrl URL base del servicio
-   * @param apiKey API key, solo desde el entorno
+  /** Lo usan el bean por configuración y la asignación de Back Office.
+   * @param baseUrl URL base del servicio (HTTPS, o HTTP hacia localhost)
+   * @param apiKey API key
    * @param modelParam modelo del servicio
-   * @param timeoutMs timeout de lectura, en ms
-   * @param modeParam cómo se forma el score
-   * @param flagFloorParam score mínimo para marcar
-   * @param registry registro de métricas, o {@code null}
-   * @throws IllegalStateException si falta la URL, el modelo o la API key, o si la URL no es HTTPS */
+   * @param config timeout, modo de score, piso y métrica de 401
+   * @throws IllegalStateException si falta algo o la URL no es segura */
   @Autowired
   public ToxicityOnnxAdapter(
       @Value("${llm.moderation.classifiers.onnx-toxicity.base-url:}") String baseUrl,
       @Value("${llm.moderation.classifiers.onnx-toxicity.api-key:}") String apiKey,
       @Value("${llm.moderation.classifiers.onnx-toxicity.model:multilingual-toxicity-small}")
           String modelParam,
-      @Value("${llm.moderation.classifiers.onnx-toxicity.timeout-ms:5000}") int timeoutMs,
-      @Value("${llm.moderation.classifiers.onnx-toxicity.score-mode:CATEGORY_MAX}")
-          ScoreMode modeParam,
-      @Value("${llm.moderation.classifiers.onnx-toxicity.flag-floor:0.10}") double flagFloorParam,
-      @Autowired(required = false) MeterRegistry registry) {
-    this(baseUrl, apiKey, modelParam, timeoutMs, modeParam, flagFloorParam,
-        unauthorizedCounter(registry));
-  }
-
-  /** Constructor para quien arma el adapter desde una asignación.
-   * @param baseUrl URL base del servicio
-   * @param apiKey API key
-   * @param modelParam modelo del servicio
-   * @param timeoutMs timeout de lectura, en ms
-   * @param modeParam cómo se forma el score
-   * @param flagFloorParam score mínimo para marcar
-   * @param onUnauthorizedParam se invoca en cada 401 del servicio
-   * @throws IllegalStateException si falta la URL, el modelo o la API key */
-  public ToxicityOnnxAdapter(
-      String baseUrl,
-      String apiKey,
-      String modelParam,
-      int timeoutMs,
-      ScoreMode modeParam,
-      double flagFloorParam,
-      Runnable onUnauthorizedParam) {
+      ToxicityOnnxConfig config) {
     this(
         ClassifierHttp.clientWithApiKeyHeader(
-            requireSafeUrl(baseUrl), API_KEY_HEADER, required(apiKey, "apiKey"), timeoutMs),
+            ToxicityOnnxSettings.requireSafeUrl(baseUrl), API_KEY_HEADER,
+            ToxicityOnnxSettings.requireHeaderSafeKey(apiKey), config.getTimeoutMs()),
         required(modelParam, "model"),
-        modeParam,
-        flagFloorParam,
-        onUnauthorizedParam);
+        config.getScoreMode(),
+        config.getFlagFloor(),
+        config.getOnUnauthorized());
   }
 
   /** @param restClientParam cliente HTTP ya configurado
@@ -298,33 +266,6 @@ public class ToxicityOnnxAdapter implements MeteredClassifier {
       category = topScore > MIN_SCORE ? CATEGORY_BY_SCORE.get(topName) : OTHER;
     }
     return new ClassificationResult(score, flagged, category, PROVIDER);
-  }
-
-  /** La key viaja en una cabecera: HTTPS siempre, y HTTP solo hacia loopback
-   * (servicio local de desarrollo). Misma regla que el proveedor de Back Office.
-   * @param baseUrl URL base configurada
-   * @return la URL, sin espacios alrededor
-   * @throws IllegalStateException si falta, no es una URL o mandaría la key sin cifrar */
-  static String requireSafeUrl(String baseUrl) {
-    String url = required(baseUrl, "baseUrl").trim();
-    URI uri;
-    try {
-      uri = URI.create(url);
-    } catch (IllegalArgumentException malformed) {
-      throw new IllegalStateException(PROVIDER + ": baseUrl no es una URL válida", malformed);
-    }
-    String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
-    String host = uri.getHost();
-    boolean safe = host != null
-        && ("https".equals(scheme) || ("http".equals(scheme) && isLoopbackHost(host)));
-    if (!safe) {
-      throw new IllegalStateException(PROVIDER + ": baseUrl debe ser HTTPS (HTTP solo hacia localhost)");
-    }
-    return url;
-  }
-
-  private static boolean isLoopbackHost(String host) {
-    return "localhost".equalsIgnoreCase(host) || InetAddress.getLoopbackAddress().getHostAddress().equals(host);
   }
 
   private static String required(String value, String name) {

@@ -9,7 +9,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionModelNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModerationClassifierKind;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationClassifierPort;
-import io.micrometer.core.instrument.MeterRegistry;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -56,8 +55,8 @@ public class AssignedModerationClassifiers {
   private final ProviderSecretStorePort secrets;
   /** Techo HTTP de cada tipo de clasificador, en ms. */
   private final Timeouts timeouts;
-  /** Parámetros del servicio de toxicidad. */
-  private final OnnxSettings onnx;
+  /** Parámetros del servicio de toxicidad (inyectados después de construir). */
+  private ToxicityOnnxConfig onnx = ToxicityOnnxConfig.defaults();
   /** Clasificadores de la última lectura; vacío si rige la configuración. */
   private final AtomicReference<Optional<List<ModerationClassifierPort>>> snapshot =
       new AtomicReference<>(Optional.empty());
@@ -77,38 +76,12 @@ public class AssignedModerationClassifiers {
     this(chainsParam, credentialsParam, secretsParam, safeguardTimeoutMs, omniTimeoutMs, DEFAULT_TIMEOUT_MS);
   }
 
-  /** Constructor compatible para pruebas sin el servicio de toxicidad.
-   * @param chainsParam asignación de las funciones
-   * @param credentialsParam credenciales de proveedor
-   * @param secretsParam almacén de las API keys
-   * @param safeguardTimeoutMs techo HTTP del safeguard, en ms
-   * @param omniTimeoutMs techo HTTP de omni-moderation, en ms
-   * @param jevTimeoutMs techo HTTP de jev, en ms */
-  public AssignedModerationClassifiers(
-      ModelCandidateChainPort chainsParam,
-      ProviderCredentialPort credentialsParam,
-      ProviderSecretStorePort secretsParam,
-      int safeguardTimeoutMs,
-      int omniTimeoutMs,
-      int jevTimeoutMs) {
-    this(chainsParam, credentialsParam, secretsParam,
-        new Timeouts(safeguardTimeoutMs, omniTimeoutMs, jevTimeoutMs, DEFAULT_TIMEOUT_MS),
-        new OnnxSettings(
-            ToxicityOnnxAdapter.ScoreMode.CATEGORY_MAX,
-            ToxicityOnnxAdapter.DEFAULT_FLAG_FLOOR,
-            null));
-  }
-
   /** @param chainsParam asignación de las funciones
    * @param credentialsParam credenciales de proveedor
    * @param secretsParam almacén de las API keys
    * @param safeguardTimeoutMs techo HTTP del safeguard, en ms
    * @param omniTimeoutMs techo HTTP de omni-moderation, en ms
-   * @param jevTimeoutMs techo HTTP de jev, en ms
-   * @param onnxTimeoutMs techo HTTP del servicio de toxicidad, en ms
-   * @param onnxScoreMode cómo se forma el score del servicio de toxicidad
-   * @param onnxFlagFloor score mínimo para marcar con el servicio de toxicidad
-   * @param registry registro de métricas, o {@code null} */
+   * @param jevTimeoutMs techo HTTP de jev, en ms */
   @Autowired
   public AssignedModerationClassifiers(
       ModelCandidateChainPort chainsParam,
@@ -116,28 +89,17 @@ public class AssignedModerationClassifiers {
       ProviderSecretStorePort secretsParam,
       @Value("${llm.moderation.classifiers.llama-guard.timeout-ms:5000}") int safeguardTimeoutMs,
       @Value("${llm.moderation.classifiers.omni.timeout-ms:5000}") int omniTimeoutMs,
-      @Value("${llm.moderation.classifiers.jev.timeout-ms:5000}") int jevTimeoutMs,
-      @Value("${llm.moderation.classifiers.onnx-toxicity.timeout-ms:5000}") int onnxTimeoutMs,
-      @Value("${llm.moderation.classifiers.onnx-toxicity.score-mode:CATEGORY_MAX}")
-          ToxicityOnnxAdapter.ScoreMode onnxScoreMode,
-      @Value("${llm.moderation.classifiers.onnx-toxicity.flag-floor:0.10}") double onnxFlagFloor,
-      @Autowired(required = false) MeterRegistry registry) {
-    this(chainsParam, credentialsParam, secretsParam,
-        new Timeouts(safeguardTimeoutMs, omniTimeoutMs, jevTimeoutMs, onnxTimeoutMs),
-        new OnnxSettings(
-            onnxScoreMode, onnxFlagFloor, ToxicityOnnxAdapter.unauthorizedCounter(registry)));
-  }
-
-  private AssignedModerationClassifiers(
-      ModelCandidateChainPort chainsParam,
-      ProviderCredentialPort credentialsParam,
-      ProviderSecretStorePort secretsParam,
-      Timeouts timeoutsParam,
-      OnnxSettings onnxParam) {
+      @Value("${llm.moderation.classifiers.jev.timeout-ms:5000}") int jevTimeoutMs) {
     this.chains = chainsParam;
     this.credentials = credentialsParam;
     this.secrets = secretsParam;
-    this.timeouts = timeoutsParam;
+    this.timeouts = new Timeouts(safeguardTimeoutMs, omniTimeoutMs, jevTimeoutMs);
+  }
+
+  /** Parámetros del servicio de toxicidad; sin él rigen los de por defecto.
+   * @param onnxParam timeout, modo de score, piso y métrica de 401 */
+  @Autowired(required = false)
+  void setToxicityOnnxConfig(ToxicityOnnxConfig onnxParam) {
     this.onnx = onnxParam;
   }
 
@@ -248,9 +210,7 @@ public class AssignedModerationClassifiers {
         yield new JevModerationAdapter(baseUrl, apiKey, model, timeouts.jevMs());
       }
       case ONNX_TOXICITY ->
-          new ToxicityOnnxAdapter(
-              baseUrl, apiKey, model, timeouts.onnxMs(),
-              onnx.scoreMode(), onnx.flagFloor(), onnx.onUnauthorized());
+          new ToxicityOnnxAdapter(baseUrl, apiKey, model, onnx);
     };
   }
 
@@ -271,11 +231,5 @@ public class AssignedModerationClassifiers {
   /** @param safeguardMs techo HTTP del safeguard, en ms
    * @param omniMs techo HTTP de omni-moderation, en ms
    * @param jevMs techo HTTP de jev, en ms */
-  private record Timeouts(int safeguardMs, int omniMs, int jevMs, int onnxMs) { }
-
-  /** @param scoreMode cómo se forma el score del servicio de toxicidad
-   * @param flagFloor score mínimo para marcar
-   * @param onUnauthorized se invoca en cada 401 del servicio (puede ser null) */
-  private record OnnxSettings(
-      ToxicityOnnxAdapter.ScoreMode scoreMode, double flagFloor, Runnable onUnauthorized) { }
+  private record Timeouts(int safeguardMs, int omniMs, int jevMs) { }
 }

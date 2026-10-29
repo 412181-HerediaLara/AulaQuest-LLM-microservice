@@ -19,7 +19,9 @@ class ToxicityOnnxWiringTest {
   private static final String SECRET = "sk-onnx-wiring-secret";
 
   private final ApplicationContextRunner runner = new ApplicationContextRunner()
-      .withUserConfiguration(ToxicityOnnxAdapter.class, ToxicityOnnxMissingKeyWarning.class);
+      .withUserConfiguration(
+          ToxicityOnnxConfig.class, ToxicityOnnxAdapter.class, ToxicityOnnxMissingKeyWarning.class,
+          ToxicityOnnxUnsafeUrlWarning.class);
 
   @Test
   void itIsOffByDefault() {
@@ -76,17 +78,47 @@ class ToxicityOnnxWiringTest {
   }
 
   @Test
-  void anHttpUrlToARemoteHostStopsTheStartupInsteadOfSendingTheKeyInClear(CapturedOutput output) {
+  void anUnsafeOrMissingUrlIsNotRegisteredWarnsAndTheServiceStillStarts(CapturedOutput output) {
+    for (String url : new String[] {"http://tpi-llm-toxicity.example.azurecontainerapps.io", ""}) {
+      runner
+          .withPropertyValues(PREFIX + "enabled=true", PREFIX + "api-key=" + SECRET, PREFIX + "base-url=" + url)
+          .run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(context).doesNotHaveBean(ToxicityOnnxAdapter.class);
+            assertThat(context).hasSingleBean(ToxicityOnnxUnsafeUrlWarning.class);
+          });
+    }
+    assertThat(output).contains("no es HTTPS").doesNotContain(SECRET);
+  }
+
+  @Test
+  void aMisspelledScoreModeOrFloorFallsBackToTheDefaultsInsteadOfFailing(CapturedOutput output) {
     runner
         .withPropertyValues(
             PREFIX + "enabled=true",
             PREFIX + "api-key=" + SECRET,
-            PREFIX + "base-url=http://tpi-llm-toxicity.example.azurecontainerapps.io")
+            PREFIX + "base-url=https://tpi-llm-toxicity.example.azurecontainerapps.io",
+            PREFIX + "score-mode=por-categoria",
+            PREFIX + "flag-floor=mucho")
         .run(context -> {
-          assertThat(context).hasFailed();
-          assertThat(context.getStartupFailure()).rootCause().hasMessageContaining("HTTPS");
+          assertThat(context).hasNotFailed();
+          assertThat(context.getBean(ToxicityOnnxAdapter.class).config())
+              .hasValueSatisfying(config -> assertThat(config.fingerprint()).isEqualTo("CATEGORY_MAX|0.1"));
         });
-    assertThat(output).doesNotContain(SECRET);
+    assertThat(output).contains("score-mode").contains("flag-floor");
+  }
+
+  @Test
+  void aLowercaseModeAndADecimalCommaAreAccepted() {
+    runner
+        .withPropertyValues(
+            PREFIX + "enabled=true",
+            PREFIX + "api-key=" + SECRET,
+            PREFIX + "base-url=https://tpi-llm-toxicity.example.azurecontainerapps.io",
+            PREFIX + "score-mode=global_toxicity",
+            PREFIX + "flag-floor=0,25")
+        .run(context -> assertThat(context.getBean(ToxicityOnnxAdapter.class).config())
+            .hasValueSatisfying(config -> assertThat(config.fingerprint()).isEqualTo("GLOBAL_TOXICITY|0.25")));
   }
 
   @Test

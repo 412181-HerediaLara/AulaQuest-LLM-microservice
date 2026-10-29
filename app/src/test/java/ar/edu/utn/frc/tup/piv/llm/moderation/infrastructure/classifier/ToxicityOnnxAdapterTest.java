@@ -60,8 +60,8 @@ class ToxicityOnnxAdapterTest {
 
   private ToxicityOnnxAdapter adapter(ToxicityOnnxAdapter.ScoreMode mode, int timeoutMs) {
     return new ToxicityOnnxAdapter(
-        "http://127.0.0.1:" + server.port(), API_KEY, MODEL, timeoutMs, mode,
-        ToxicityOnnxAdapter.DEFAULT_FLAG_FLOOR, unauthorized::incrementAndGet);
+        "http://127.0.0.1:" + server.port(), API_KEY, MODEL,
+        new ToxicityOnnxConfig(timeoutMs, mode, ToxicityOnnxAdapter.DEFAULT_FLAG_FLOOR, unauthorized::incrementAndGet));
   }
 
   private static String scores(
@@ -320,8 +320,8 @@ class ToxicityOnnxAdapterTest {
   void aMissingModeOrCallbackFallsBackToTheDefaults() {
     respond(scores(0.0, 0.0, 0.0, 0.0, 0.9, 0.0, 0.0));
     ToxicityOnnxAdapter plain = new ToxicityOnnxAdapter(
-        "http://127.0.0.1:" + server.port(), API_KEY, MODEL, 500, null,
-        ToxicityOnnxAdapter.DEFAULT_FLAG_FLOOR, (Runnable) null);
+        "http://127.0.0.1:" + server.port(), API_KEY, MODEL,
+        new ToxicityOnnxConfig(500, null, ToxicityOnnxAdapter.DEFAULT_FLAG_FLOOR, (Runnable) null));
 
     assertThat(plain.classifyMetered(REQUEST).result().score()).isEqualTo(0.9);
     assertThat(plain.config().orElseThrow().fingerprint()).contains("CATEGORY_MAX");
@@ -331,9 +331,7 @@ class ToxicityOnnxAdapterTest {
   void aBlankUrlKeyOrModelIsRefusedAtConstruction() {
     for (String[] bad : new String[][] {
         {"", API_KEY, MODEL}, {"http://x", " ", MODEL}, {"http://x", API_KEY, null}}) {
-      assertThatThrownBy(() -> new ToxicityOnnxAdapter(
-          bad[0], bad[1], bad[2], 500, ToxicityOnnxAdapter.ScoreMode.CATEGORY_MAX,
-          ToxicityOnnxAdapter.DEFAULT_FLAG_FLOOR, () -> { }))
+      assertThatThrownBy(() -> new ToxicityOnnxAdapter(bad[0], bad[1], bad[2], ToxicityOnnxConfig.defaults()))
           .isInstanceOf(IllegalStateException.class);
     }
   }
@@ -346,9 +344,7 @@ class ToxicityOnnxAdapterTest {
       "no-es-una-url",
       "https://"})
   void aUrlThatWouldSendTheKeyInClearOrIsNotAUrlIsRefused(String baseUrl) {
-    assertThatThrownBy(() -> new ToxicityOnnxAdapter(
-        baseUrl, API_KEY, MODEL, 500, ToxicityOnnxAdapter.ScoreMode.CATEGORY_MAX,
-        ToxicityOnnxAdapter.DEFAULT_FLAG_FLOOR, () -> { }))
+    assertThatThrownBy(() -> new ToxicityOnnxAdapter(baseUrl, API_KEY, MODEL, ToxicityOnnxConfig.defaults()))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageNotContaining(API_KEY);
   }
@@ -360,6 +356,47 @@ class ToxicityOnnxAdapterTest {
       "http://localhost:8080",
       "http://127.0.0.1:8080"})
   void httpsOrHttpToLoopbackIsAccepted(String baseUrl) {
-    assertThat(ToxicityOnnxAdapter.requireSafeUrl(baseUrl)).isEqualTo(baseUrl.trim());
+    assertThat(ToxicityOnnxSettings.requireSafeUrl(baseUrl)).isEqualTo(baseUrl.trim());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"http://[::1]:8080", "http://127.0.0.2:8080", "http://LOCALHOST:8080"})
+  void loopbackOverHttpIsAcceptedIncludingIpv6(String baseUrl) {
+    assertThat(ToxicityOnnxSettings.isSafeUrl(baseUrl)).isTrue();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"http://127.example.com", "http://[2001:db8::1]:8080", "http://10.0.0.1", ""})
+  void otherHostsOverHttpAreRefused(String baseUrl) {
+    assertThat(ToxicityOnnxSettings.isSafeUrl(baseUrl)).isFalse();
+  }
+
+  @Test
+  void aKeyCopiedWithANewlineIsSentClean() {
+    respond(scores(0.0, 0.0, 0.0, 0.0, 0.9, 0.0, 0.0));
+    ToxicityOnnxAdapter pasted = new ToxicityOnnxAdapter(
+        "http://127.0.0.1:" + server.port(), "  " + API_KEY + "\n", MODEL, ToxicityOnnxConfig.defaults());
+
+    pasted.classifyMetered(REQUEST);
+
+    server.verify(postRequestedFor(urlEqualTo(ToxicityOnnxAdapter.ENDPOINT)).withHeader("X-API-Key", equalTo(API_KEY)));
+  }
+
+  @Test
+  void aKeyWithControlCharactersInsideIsRefusedWithoutShowingIt() {
+    assertThatThrownBy(() -> ToxicityOnnxSettings.requireHeaderSafeKey("abc\r\ndef"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageNotContaining("abc");
+  }
+
+  @Test
+  void theModeAndFloorAreReadTolerantly() {
+    assertThat(ToxicityOnnxSettings.parseScoreMode(" global_toxicity ")).isEqualTo(ToxicityOnnxAdapter.ScoreMode.GLOBAL_TOXICITY);
+    assertThat(ToxicityOnnxSettings.parseScoreMode("otra-cosa")).isEqualTo(ToxicityOnnxAdapter.ScoreMode.CATEGORY_MAX);
+    assertThat(ToxicityOnnxSettings.parseScoreMode(null)).isEqualTo(ToxicityOnnxAdapter.ScoreMode.CATEGORY_MAX);
+    assertThat(ToxicityOnnxSettings.parseFlagFloor("0,3")).isEqualTo(0.3);
+    assertThat(ToxicityOnnxSettings.parseFlagFloor("1.5")).isEqualTo(ToxicityOnnxAdapter.DEFAULT_FLAG_FLOOR);
+    assertThat(ToxicityOnnxSettings.parseFlagFloor("NaN")).isEqualTo(ToxicityOnnxAdapter.DEFAULT_FLAG_FLOOR);
+    assertThat(ToxicityOnnxSettings.parseFlagFloor("  ")).isEqualTo(ToxicityOnnxAdapter.DEFAULT_FLAG_FLOOR);
   }
 }

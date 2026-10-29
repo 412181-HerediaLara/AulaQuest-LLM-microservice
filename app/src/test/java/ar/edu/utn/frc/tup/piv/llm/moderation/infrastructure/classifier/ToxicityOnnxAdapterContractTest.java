@@ -43,13 +43,9 @@ class ToxicityOnnxAdapterContractTest extends ModerationClassifierContract {
         .withHeader("Content-Type", "application/json")
         .withBody(scenario == Scenario.THREAT ? THREAT : CLEAN)));
     return new ToxicityOnnxAdapter(
-        "http://127.0.0.1:" + server.port(),
-        "test-onnx-key",
-        "multilingual-toxicity-small",
-        2000,
-        ToxicityOnnxAdapter.ScoreMode.CATEGORY_MAX,
-        ToxicityOnnxAdapter.DEFAULT_FLAG_FLOOR,
-        () -> { });
+        "http://127.0.0.1:" + server.port(), "test-onnx-key", "multilingual-toxicity-small",
+        new ToxicityOnnxConfig(2000, ToxicityOnnxAdapter.ScoreMode.CATEGORY_MAX,
+            ToxicityOnnxAdapter.DEFAULT_FLAG_FLOOR, () -> { }));
   }
 
   @Override

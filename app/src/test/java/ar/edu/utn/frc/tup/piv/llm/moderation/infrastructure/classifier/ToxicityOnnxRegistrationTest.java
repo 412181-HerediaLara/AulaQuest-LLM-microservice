@@ -128,4 +128,17 @@ class ToxicityOnnxRegistrationTest {
         new ProviderCredentialPort.CredentialStatus(configuration, state, Instant.now()))));
     when(secrets.resolve(any())).thenReturn(apiKey == null ? Map.of() : Map.of("apiKey", apiKey));
   }
+
+  @Test
+  void aMisspelledScoreModeOrFloorDoesNotPreventBuildingTheAssignment() {
+    var tolerant = new AssignedModerationClassifiers(chains, credentials, secrets, 5000, 5000, 5000);
+    tolerant.setToxicityOnnxConfig(new ToxicityOnnxConfig(5000, "CATEGORY-MAX", "0.1O", null));
+    credential(BASE_URL, "ACTIVE", SECRET_KEY);
+    chain(candidate(MODEL, "ENABLED"));
+
+    tolerant.refresh();
+
+    assertThat(tolerant.current()).hasValueSatisfying(list -> assertThat(list.getFirst().config())
+        .hasValueSatisfying(config -> assertThat(config.fingerprint()).isEqualTo("CATEGORY_MAX|0.1")));
+  }
 }
