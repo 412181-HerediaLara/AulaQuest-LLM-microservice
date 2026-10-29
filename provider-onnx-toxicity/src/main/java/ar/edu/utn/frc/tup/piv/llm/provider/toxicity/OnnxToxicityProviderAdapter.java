@@ -112,9 +112,10 @@ final class OnnxToxicityProviderAdapter implements AiProviderAdapter {
     validate(credential);
     String body = post(credential, PROBE_TEXT, probeTimeout);
     if (!hasScores(body)) {
-      throw new ProviderException(
-          "MODEL_DISCOVERY_FAILED", "El servicio no respondió como un clasificador de toxicidad", null,
-          ProviderFailure.of(ProviderFailureCategory.PROVIDER_FAILURE));
+      // Un 200 que no trae scores es otro servidor detrás de la URL: es un error de
+      // configuración (422), no un proveedor caído (503).
+      throw invalidConfiguration(
+          "INVALID_CONFIGURATION", "La URL no responde como el servicio de toxicidad");
     }
     return List.of(new ModelDescriptor(MODEL_ID, MODEL_ID, null, CAPABILITIES, Map.of()));
   }

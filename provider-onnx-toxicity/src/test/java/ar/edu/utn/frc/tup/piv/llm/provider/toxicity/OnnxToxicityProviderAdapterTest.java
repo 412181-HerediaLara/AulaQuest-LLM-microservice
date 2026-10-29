@@ -181,13 +181,15 @@ class OnnxToxicityProviderAdapterTest {
 
   @ParameterizedTest
   @ValueSource(strings = {"", "no es json", "[]", "{}", "{\"scores\":[]}", "{\"scores\":\"alto\"}"})
-  void aResponseThatIsNotAToxicityClassifierIsNotAcceptedAsAProvider(String body) {
+  void aUrlThatIsNotTheToxicityServiceIsAConfigurationErrorNotAnOutage(String body) {
     responseBody = body;
 
     assertThatThrownBy(() -> adapter.discoverModels(credential()))
         .isInstanceOfSatisfying(ProviderException.class, failure -> {
-          assertThat(failure.code()).isEqualTo("MODEL_DISCOVERY_FAILED");
-          assertThat(failure.category()).isEqualTo(ProviderFailureCategory.PROVIDER_FAILURE);
+          // INVALID_CONFIGURATION es uno de los códigos que la API responde con 422.
+          assertThat(failure.code()).isEqualTo("INVALID_CONFIGURATION");
+          assertThat(failure.category()).isEqualTo(ProviderFailureCategory.INVALID_CONFIGURATION);
+          assertThat(failure.metadata().httpStatus()).isNull();
         });
   }
 
