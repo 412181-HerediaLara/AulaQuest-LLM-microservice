@@ -12,7 +12,6 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -235,16 +234,14 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
   }
 
   private ParticipantPage page(UUID courseCohortId, int page, CallerIdentity caller) {
-    // Un token de servicio no lleva organización: Cursos exige
-    // organization_id o responde 404.
-    Optional<UUID> organizationId = callOrganization.forCourse(courseCohortId);
+    // Resolve the course owner explicitly; never issue an unscoped service call.
+    UUID organizationId = callOrganization.requireForCourse(courseCohortId);
     return client
         .get()
         .uri(uri -> {
           uri.path("/api/course/course-cohorts/{courseCohortId}/participants")
-              .queryParam("page", page).queryParam("size", PAGE_SIZE);
-          organizationId.ifPresent(
-              id -> uri.queryParam(CourseCallOrganization.ORGANIZATION_PARAM, id));
+              .queryParam("page", page).queryParam("size", PAGE_SIZE)
+              .queryParam(CourseCallOrganization.ORGANIZATION_PARAM, organizationId);
           return uri.build(courseCohortId);
         })
         .headers(headers -> propagateCorrelation(headers, caller))

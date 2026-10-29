@@ -12,7 +12,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -112,7 +111,7 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
   public Map<String, UUID> materialSections(UUID courseCohortId, List<UUID> sectionIds) {
     Map<String, UUID> bySection = new HashMap<>();
     try {
-      Optional<UUID> organizationId = callOrganization.forCourse(courseCohortId);
+      UUID organizationId = callOrganization.requireForCourse(courseCohortId);
       for (int from = 0; from < sectionIds.size(); from += SECTIONS_PER_BATCH) {
         List<UUID> batch = sectionIds.subList(from, Math.min(sectionIds.size(), from + SECTIONS_PER_BATCH));
         List<MaterialItem> items = client.get()
@@ -138,7 +137,7 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
 
   private List<PublicSections.Section> sections(UUID courseCohortId) {
     List<PublicSections.Section> sections = new ArrayList<>();
-    Optional<UUID> organizationId = callOrganization.forCourse(courseCohortId);
+    UUID organizationId = callOrganization.requireForCourse(courseCohortId);
     for (int page = 0; page < MAX_PAGES; page++) {
       int current = page;
       SectionPage body = client.get()
@@ -167,7 +166,7 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
   }
 
   private Map<UUID, PublicSections.Restriction> restrictions(UUID courseCohortId) {
-    Optional<UUID> organizationId = callOrganization.forCourse(courseCohortId);
+    UUID organizationId = callOrganization.requireForCourse(courseCohortId);
     CohortRestrictions body = client.get()
         .uri(uri -> withOrganization(uri.path("/api/course/course-cohorts/{id}/restrictions"), organizationId)
             .build(courseCohortId))
@@ -199,14 +198,13 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
   }
 
   /**
-   * A service token carries no organization: Courses needs organization_id or
-   * answers 404.
+   * M2M calls must state the organization required by Courses.
    * @param uri request URI being built
-   * @param organizationId organization to state, if known
-   * @return the same builder, with {@code organization_id} when known
+   * @param organizationId organization to state
+   * @return the same builder with {@code organization_id}
    */
-  private static UriBuilder withOrganization(UriBuilder uri, Optional<UUID> organizationId) {
-    organizationId.ifPresent(id -> uri.queryParam(CourseCallOrganization.ORGANIZATION_PARAM, id));
+  private static UriBuilder withOrganization(UriBuilder uri, UUID organizationId) {
+    uri.queryParam(CourseCallOrganization.ORGANIZATION_PARAM, organizationId);
     return uri;
   }
 

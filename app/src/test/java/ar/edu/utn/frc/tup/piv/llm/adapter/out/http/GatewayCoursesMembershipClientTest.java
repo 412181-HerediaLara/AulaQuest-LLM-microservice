@@ -31,6 +31,7 @@ class GatewayCoursesMembershipClientTest {
 
   private static final UUID COURSE = UUID.randomUUID();
   private static final UUID USER = UUID.randomUUID();
+  private static final UUID ORGANIZATION = UUID.randomUUID();
   private static final CallerIdentity CALLER =
       new CallerIdentity("workbench", USER, "req-1", "tp-1");
 
@@ -54,12 +55,13 @@ class GatewayCoursesMembershipClientTest {
     when(builder.baseUrl(anyString())).thenReturn(builder);
     when(builder.build()).thenReturn(client);
     when(client.get()).thenReturn(uriSpec);
-    when(uriSpec.uri(anyString(), any(), any())).thenReturn(headersSpec);
+    when(uriSpec.uri(anyString(), any(Object[].class))).thenReturn(headersSpec);
     when(headersSpec.headers(any())).thenReturn(headersSpec);
     when(headersSpec.accept(any(MediaType.class))).thenReturn(headersSpec);
     when(headersSpec.retrieve()).thenReturn(responseSpec);
     return new Chain(
-        new GatewayCoursesMembershipClient(builder, "http://gateway", "service-token"),
+        new GatewayCoursesMembershipClient(builder, "http://gateway", "service-token", null,
+            CourseCallOrganization.fixed(ORGANIZATION)),
         uriSpec,
         headersSpec,
         responseSpec);
@@ -92,7 +94,8 @@ class GatewayCoursesMembershipClientTest {
     CourseServiceTokenProvider provider = mock(CourseServiceTokenProvider.class);
     when(provider.getAccessToken()).thenReturn("issued-token");
     GatewayCoursesMembershipClient client =
-        new GatewayCoursesMembershipClient(builder, "http://gateway", "  ", provider);
+        new GatewayCoursesMembershipClient(builder, "http://gateway", "  ", provider,
+            CourseCallOrganization.fixed(ORGANIZATION));
     HttpHeaders sent = new HttpHeaders();
     ReflectionTestUtils.invokeMethod(client, "propagateCorrelation", sent, CALLER);
 

@@ -258,19 +258,14 @@ public class GatewayCourseAiEnabledClient
   private CourseAiEnabledEntries.CachedValue refresh(UUID courseCohortId, CourseAiEnabledEntries.CachedValue stale) {
     Instant now = clock.instant();
     try {
-      // A service token carries no organization: Courses needs organization_id
-      // or answers 404.
-      Optional<UUID> organizationId = callOrganization.forCourse(courseCohortId);
+      // Service-token requests to Courses must always state their organization.
+      UUID organizationId = callOrganization.requireForCourse(courseCohortId);
       CohortResponse response =
           client
               .get()
-              .uri(organizationId.isPresent()
-                      ? "/api/course/course-cohorts/{courseCohortId}?"
-                          + CourseCallOrganization.ORGANIZATION_PARAM + "={organizationId}"
-                      : "/api/course/course-cohorts/{courseCohortId}",
-                  organizationId.isPresent()
-                      ? new Object[] {courseCohortId, organizationId.get()}
-                      : new Object[] {courseCohortId})
+              .uri("/api/course/course-cohorts/{courseCohortId}?"
+                      + CourseCallOrganization.ORGANIZATION_PARAM + "={organizationId}",
+                  courseCohortId, organizationId)
               .headers(this::propagateCorrelation)
               .accept(MediaType.APPLICATION_JSON)
               .retrieve()

@@ -41,6 +41,7 @@ import org.springframework.web.client.RestClient;
 class GatewayCoursesRosterClientHttpTest {
 
   private static final UUID COHORT = UUID.randomUUID();
+  private static final UUID DEFAULT_ORGANIZATION = UUID.fromString("a0000000-0000-4000-8000-000000000001");
   private static final String TRACEPARENT = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
   private static final CallerIdentity CALLER =
       new CallerIdentity("backoffice-service", UUID.randomUUID(), "req-1", TRACEPARENT);
@@ -88,7 +89,8 @@ class GatewayCoursesRosterClientHttpTest {
     return new GatewayCoursesRosterClient(
         RestClient.builder(),
         "http://127.0.0.1:" + server.getAddress().getPort(),
-        new CourseServiceBearerToken(token, provider));
+        new CourseServiceBearerToken(token, provider), 30, 5000,
+        java.time.Clock.systemUTC(), CourseCallOrganization.fixed(DEFAULT_ORGANIZATION));
   }
 
   /** Emisor fijo, para el caso sin token estático. */
@@ -123,7 +125,8 @@ class GatewayCoursesRosterClientHttpTest {
 
     assertThat(roles).containsOnly(Map.entry(student, "STUDENT"), Map.entry(teacher, "PROFESSOR_READ_ONLY"));
     assertThat(requests)
-        .containsExactly("/api/course/course-cohorts/" + COHORT + "/participants?page=0&size=100");
+        .containsExactly("/api/course/course-cohorts/" + COHORT
+            + "/participants?page=0&size=100&organization_id=" + DEFAULT_ORGANIZATION);
     assertThat(authorization.get()).isEqualTo("Bearer service-token");
     assertThat(requestId.get()).isEqualTo("req-1");
     assertThat(traceparent.get()).isEqualTo(TRACEPARENT);
@@ -282,7 +285,7 @@ class GatewayCoursesRosterClientHttpTest {
         new CourseServiceBearerToken("service-token", null),
         30,
         200,
-        Clock.systemUTC());
+        Clock.systemUTC(), CourseCallOrganization.fixed(DEFAULT_ORGANIZATION));
     Instant started = Instant.now();
 
     assertThatThrownBy(() -> bounded.rolesOf(COHORT, CALLER))
@@ -308,7 +311,8 @@ class GatewayCoursesRosterClientHttpTest {
         "http://127.0.0.1:" + server.getAddress().getPort(),
         new CourseServiceBearerToken("service-token", null),
         30,
-        clock);
+        5000,
+        clock, CourseCallOrganization.fixed(DEFAULT_ORGANIZATION));
   }
 
   @Test

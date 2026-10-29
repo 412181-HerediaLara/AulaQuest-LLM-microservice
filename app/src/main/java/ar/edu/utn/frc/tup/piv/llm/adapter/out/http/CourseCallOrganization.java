@@ -67,6 +67,18 @@ public class CourseCallOrganization {
     return courseCohortId == null ? Optional.empty() : resolver.apply(courseCohortId);
   }
 
+  /**
+   * Resolves the organization required on every service-token call to Courses.
+   *
+   * @param courseCohortId course cohort being requested
+   * @return organization that must be sent as {@code organization_id}
+   * @throws IllegalStateException when the course has no known owner
+   */
+  public UUID requireForCourse(UUID courseCohortId) {
+    return forCourse(courseCohortId)
+        .orElseThrow(() -> new IllegalStateException("Course organization is required"));
+  }
+
   private static Optional<UUID> registeredOwner(
       CourseOrganizationRegistry registry, UUID courseCohortId) {
     if (registry == null) {
@@ -75,9 +87,8 @@ public class CourseCallOrganization {
     try {
       return registry.find(courseCohortId);
     } catch (RuntimeException failure) {
-      // Without the owner the call goes out without organization_id: Courses
-      // answers 404.
-      LOG.debug("Could not read the course owner organization: {}",
+      // Fail closed; callers requiring an organization will not issue the call.
+      LOG.debug("Could not resolve the course owner organization: {}",
           failure.getClass().getSimpleName());
       return Optional.empty();
     }

@@ -89,6 +89,7 @@ services:
       # TUTOR y EVALUATOR, y nunca pisa una existente. Apagar el flag (o sumar compose.groq.yaml) no la cambia:
       # hay que reasignar con PUT /api/llm/model-assignments/{function} o arrancar con el volumen borrado.
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      DEV_ORGANIZATION_ID: ${DEV_ORGANIZATION_ID:?Set DEV_ORGANIZATION_ID to the organization seeded by Users}
       LLM_PROVIDER_FAKE_ENABLED: ${LLM_PROVIDER_FAKE_ENABLED:-true}
       # Modelos que ofrece "Probar conexión", separados por coma; vacío ofrece el catálogo entero.
       LLM_PROVIDERS_DISCOVERY_ALLOWED_MODELS: "${LLM_PROVIDERS_DISCOVERY_ALLOWED_MODELS:-}"

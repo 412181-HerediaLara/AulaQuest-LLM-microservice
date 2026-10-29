@@ -1,0 +1,6 @@
+spring:
+  flyway:
+    placeholders:
+      # Development-only tenant fixtures must use the organization seeded by Users.
+      # There is deliberately no default: this service never seeds or assumes TUP.
+      dev_organization_id: ${DEV_ORGANIZATION_ID}
