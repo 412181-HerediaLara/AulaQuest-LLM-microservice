@@ -180,7 +180,12 @@ class OnnxToxicityProviderAdapterTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"", "no es json", "[]", "{}", "{\"scores\":[]}", "{\"scores\":\"alto\"}"})
+  @ValueSource(strings = {"", "no es json", "[]", "{}", "{\"scores\":[]}", "{\"scores\":\"alto\"}",
+      "{\"scores\":{}}", "{\"scores\":{\"toxicity\":0.1}}",
+      "{\"scores\":{\"toxicity\":\"0.1\",\"severe_toxicity\":0,\"obscene\":0,\"threat\":0,\"insult\":0,"
+          + "\"identity_attack\":0,\"sexual_explicit\":0}}",
+      "{\"scores\":{\"toxicity\":1.5,\"severe_toxicity\":0,\"obscene\":0,\"threat\":0,\"insult\":0,"
+          + "\"identity_attack\":0,\"sexual_explicit\":0}}"})
   void aUrlThatIsNotTheToxicityServiceIsAConfigurationErrorNotAnOutage(String body) {
     responseBody = body;
 
@@ -249,5 +254,27 @@ class OnnxToxicityProviderAdapterTest {
     assertThat(adapter.isRegistrable(Map.of(), "gpt-4o")).isFalse();
     assertThat(adapter.isRegistrable(Map.of(), null)).isFalse();
     assertThat(adapter.registersEmbeddings(Map.of())).isFalse();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"http://[::1]:8080", "http://127.0.0.2:8080"})
+  void loopbackOverHttpIsAcceptedIncludingIpv6(String baseUrl) {
+    adapter.validate(credential(baseUrl, API_KEY));
+  }
+
+  @Test
+  void aKeyPastedWithANewlineIsSentClean() {
+    adapter.discoverModels(credential("http://127.0.0.1:" + server.getAddress().getPort(), " " + API_KEY + "\n"));
+
+    assertThat(requestKey.get()).isEqualTo(API_KEY);
+  }
+
+  @Test
+  void aKeyWithControlCharactersInsideIsRejectedAsACredentialError() {
+    assertThatThrownBy(() -> adapter.validate(credential("https://x.example.com", "abc\r\ndef")))
+        .isInstanceOfSatisfying(ProviderException.class, failure -> {
+          assertThat(failure.code()).isEqualTo("INVALID_CREDENTIAL");
+          assertThat(failure.getMessage()).doesNotContain("abc");
+        });
   }
 }

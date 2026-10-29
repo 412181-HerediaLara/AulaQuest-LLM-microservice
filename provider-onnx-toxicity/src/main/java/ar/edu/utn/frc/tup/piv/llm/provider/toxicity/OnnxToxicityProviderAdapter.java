@@ -12,9 +12,9 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureNormalizer;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
-import java.net.InetAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -49,8 +49,18 @@ final class OnnxToxicityProviderAdapter implements AiProviderAdapter {
   private static final String PROBE_TEXT = "ok";
   /** Timeout de conexión para todas las llamadas. */
   private static final int CONNECT_TIMEOUT_SECONDS = 10;
-  /** Cubre el arranque en frío del servicio (unos 11 s con 0 réplicas). */
-  private static final int PROBE_TIMEOUT_SECONDS = 30;
+  /** Cubre el arranque en frío del servicio (11 a 13 s con 0 réplicas) y queda por
+   * debajo del corte de 25 s del API Gateway: si el alta tarda más, el cliente ya
+   * cortó y la credencial se guardaría igual. Vencido, no se guarda nada. */
+  private static final int PROBE_TIMEOUT_SECONDS = 20;
+  /** Las siete probabilidades del contrato v1 (las mismas que exige el
+   * clasificador). */
+  static final List<String> SCORE_NAMES = List.of(
+      "toxicity", "severe_toxicity", "obscene", "threat", "insult", "identity_attack", "sexual_explicit");
+  /** Cota mínima de una probabilidad. */
+  private static final double MIN_SCORE = 0.0;
+  /** Cota máxima de una probabilidad. */
+  private static final double MAX_SCORE = 1.0;
   /** Límite inferior (inclusive) de los códigos HTTP de éxito. */
   private static final int HTTP_SUCCESS_LOWER_BOUND = 200;
   /** Límite superior (exclusivo) de los códigos HTTP de éxito. */
@@ -94,12 +104,16 @@ final class OnnxToxicityProviderAdapter implements AiProviderAdapter {
       throw invalidConfiguration("INVALID_CREDENTIAL", "La credencial debe usar provider_key=" + PROVIDER_KEY);
     }
     String baseUrl = credential.configuration(BASE_URL_FIELD);
-    if (baseUrl == null || baseUrl.isBlank() || !isSafe(baseUrl.trim())) {
+    if (baseUrl == null || baseUrl.isBlank() || !ToxicityUrls.isSafe(baseUrl.trim())) {
       throw invalidConfiguration("INVALID_CONFIGURATION", "baseUrl debe ser una URL HTTPS válida");
     }
     String apiKey = credential.secret(API_KEY_FIELD);
     if (apiKey == null || apiKey.isBlank()) {
       throw invalidConfiguration("INVALID_CREDENTIAL", "apiKey es obligatoria");
+    }
+    if (apiKey.strip().chars().anyMatch(Character::isISOControl)) {
+      throw invalidConfiguration(
+          "INVALID_CREDENTIAL", "apiKey tiene caracteres que no pueden ir en una cabecera");
     }
   }
 
@@ -143,7 +157,8 @@ final class OnnxToxicityProviderAdapter implements AiProviderAdapter {
           HttpRequest.newBuilder(URI.create(endpoint(credential)))
               .timeout(timeout)
               .header("Content-Type", "application/json")
-              .header(API_KEY_HEADER, credential.secret(API_KEY_FIELD))
+              // Sin espacios ni salto de línea en los extremos (al pegar la key).
+              .header(API_KEY_HEADER, credential.secret(API_KEY_FIELD).strip())
               .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(Map.of("text", text))))
               .build();
       HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
@@ -161,9 +176,24 @@ final class OnnxToxicityProviderAdapter implements AiProviderAdapter {
     }
   }
 
+  /** Misma exigencia que el clasificador: las siete probabilidades,
+   * numéricas y en [0, 1].
+   * @param body respuesta del servicio
+   * @return si responde como el servicio de toxicidad */
   private boolean hasScores(String body) {
     try {
-      return body != null && json.readTree(body).path("scores").isObject();
+      JsonNode scores = body == null ? null : json.readTree(body).path("scores");
+      if (scores == null || !scores.isObject()) {
+        return false;
+      }
+      for (String name : SCORE_NAMES) {
+        JsonNode value = scores.get(name);
+        if (value == null || !value.isNumber() || !Double.isFinite(value.doubleValue())
+            || value.doubleValue() < MIN_SCORE || value.doubleValue() > MAX_SCORE) {
+          return false;
+        }
+      }
+      return true;
     } catch (IOException unreadable) {
       return false;
     }
@@ -171,28 +201,6 @@ final class OnnxToxicityProviderAdapter implements AiProviderAdapter {
 
   private static String endpoint(ProviderCredentialMaterial credential) {
     return credential.configuration(BASE_URL_FIELD).trim().replaceFirst("/+$", "") + CLASSIFY_PATH;
-  }
-
-  /** HTTPS siempre; HTTP solo contra loopback, para un servicio local de desarrollo.
-   * @param baseUrl URL base ya recortada
-   * @return si la URL es aceptable */
-  private static boolean isSafe(String baseUrl) {
-    URI uri;
-    try {
-      uri = URI.create(baseUrl);
-    } catch (IllegalArgumentException malformed) {
-      return false;
-    }
-    String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
-    String host = uri.getHost();
-    if (host == null) {
-      return false;
-    }
-    return "https".equals(scheme) || ("http".equals(scheme) && isLoopbackHost(host));
-  }
-
-  private static boolean isLoopbackHost(String host) {
-    return "localhost".equalsIgnoreCase(host) || InetAddress.getLoopbackAddress().getHostAddress().equals(host);
   }
 
   private static ProviderException invalidConfiguration(String code, String message) {
