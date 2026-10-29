@@ -394,10 +394,14 @@ public class ProviderCredentialAdminService {
     long start = System.nanoTime();
     var models = adapter.discoverModels(material);
     long latency = (System.nanoTime() - start) / NANOS_PER_MILLI;
+    // Un proveedor embedding-only vectoriza todo lo que publica: no se infiere
+    // el tipo por nombre ni se lo valida como clasificador, porque el
+    // descubrimiento nunca debe fallar por cómo se llama el modelo.
+    boolean embeddingOnly = adapter.embeddingOnly();
     return new ConnectionResult(latency, models.stream()
         .filter(m -> allowlist.allowed(m.modelId()))
         .map(m -> new DiscoveredModel(m.modelId(), m.displayName(),
-            kindOf(m.modelId(), adapter.embeddingOnly() ? EMBEDDING : null),
+            embeddingOnly ? EMBEDDING : kindOf(m.modelId(), null),
             RecommendedModels.functionsFor(m.modelId()))).toList());
   }
 

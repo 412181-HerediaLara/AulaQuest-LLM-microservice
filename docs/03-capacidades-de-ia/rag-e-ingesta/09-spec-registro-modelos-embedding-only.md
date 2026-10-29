@@ -6,8 +6,9 @@
 > **Servicio:** `llm-service` (Tema 07).
 > **Rama de referencia:** `fix/onnx-embedding-kind` (base `origin/develop` `fee2f1010`).
 > **PR de referencia:** [#355](https://github.com/2026-P4-BE/tpi-llm/pull/355).
-> **Estado:** implementado en esta rama; la verificación completa (`verify`) queda pendiente por
-> pedido explícito. No crea tablas, columnas ni dependencias.
+> **Estado:** implementado en esta rama, con tests unitarios y un IT HTTP contra PostgreSQL.
+> La verificación completa (`verify`, suite entera y cobertura de bundle) queda a cargo del autor.
+> No crea tablas, columnas ni dependencias.
 > **Regla:** ningún agente hace `git push`; el push y el merge los hace una persona.
 
 ---
@@ -80,8 +81,7 @@ depender del nombre del modelo y no obliga a mantener una lista de nombres espec
 - Agregar un flag de runtime o un feature toggle nuevo para `embeddingOnly`.
 - Cambiar el comportamiento de proveedores que ya declaran embeddings pero no son embedding-only
   (por ejemplo OpenAI-compatible).
-- Corregir el javadoc preexistente de `TutorInteractionController` que hace fallar
-  `mvn javadoc:javadoc`; se registra como deuda separada.
+- Corregir los warnings de javadoc preexistentes que no impiden generar la documentación.
 - Tocar el frontend Angular: el contrato de `connection-test` ya devuelve `kind`.
 
 ---
@@ -165,24 +165,23 @@ futuro se usa con un delegate embedding-only, debe reenviar el flag.
 
 Archivo: `app/src/main/java/ar/edu/utn/frc/tup/piv/llm/application/service/ProviderCredentialAdminService.java`
 
-Secuencia objetivo de `registerModel`:
+Secuencia implementada de `registerModel`:
 
 1. Cargar la credencial activa y normalizar `modelId`.
-2. Cargar los modelos vivos (`admin.liveModels(id)`).
-3. Si ya existe el mismo `modelId`:
-   - resolver el `kind` efectivo con el flag del adapter;
-   - si el `kind` existente coincide, devolver el existente (idempotencia);
-   - si no coincide, lanzar `ModelNotRegistrableException` con un mensaje del estilo
-     “El modelo ya está registrado como chat; quitalo y volvé a registrarlo como embedding.”
-     No modificar la fila.
-4. Validar la allowlist (`allowlist.allowed(model)`).
-5. Resolver el adapter y `embeddingOnly`.
-6. Resolver `resolvedKind`:
+2. Resolver el adapter y `embeddingOnly`.
+3. Resolver `resolvedKind`:
    - si `embeddingOnly` y `kind` es nulo o blank → `embedding`;
    - si hay `kind` explícito → respetarlo, normalizado por `ModelKinds.of`;
    - si no → inferir por nombre, como hoy.
-7. Si `embeddingOnly` y `resolvedKind != embedding` → `ModelNotRegistrableException`
+4. Si `embeddingOnly` y `resolvedKind != embedding` → `ModelNotRegistrableException`
    (“El proveedor de «…» solo genera embeddings.”).
+5. Cargar los modelos vivos (`admin.liveModels(id)`).
+6. Si ya existe el mismo `modelId`:
+   - si el `kind` existente coincide con `resolvedKind`, devolver el existente (idempotencia);
+   - si no coincide, lanzar `ModelNotRegistrableException` con un mensaje del estilo
+     “El modelo ya está registrado como chat; quitalo y volvé a registrarlo como embedding.”
+     No modificar la fila.
+7. Validar la allowlist (`allowlist.allowed(model)`).
 8. Calcular `embedding`:
    - `true` si `resolvedKind == embedding` y (`embeddingOnly` o el nombre contiene `embed`).
 9. Validar `adapter.registersEmbeddings(...)` o `adapter.isRegistrable(...)` según corresponda.
@@ -220,12 +219,20 @@ Archivo: el mismo servicio.
 En `probe(...)`:
 
 ```java
-.map(m -> new DiscoveredModel(
-    m.modelId(),
-    m.displayName(),
-    kindOf(m.modelId(), adapter.embeddingOnly() ? EMBEDDING : null),
-    RecommendedModels.functionsFor(m.modelId())))
+boolean embeddingOnly = adapter.embeddingOnly();
+return new ConnectionResult(latency, models.stream()
+    .filter(m -> allowlist.allowed(m.modelId()))
+    .map(m -> new DiscoveredModel(
+        m.modelId(),
+        m.displayName(),
+        embeddingOnly ? EMBEDDING : kindOf(m.modelId(), null),
+        RecommendedModels.functionsFor(m.modelId())))
+    .toList());
 ```
+
+Un proveedor embedding-only no necesita inferir ni validar el tipo por nombre: todo lo que
+publica es embedding. Así “Probar conexión” no falla si el nombre del modelo coincide con un
+clasificador de moderación o de decisión.
 
 Esto hace que la pantalla de Proveedores ofrezca `multilingual-e5-base` como `embedding` y que el
 selector de Embeddings lo muestre.
@@ -290,8 +297,10 @@ UI sigue infiriendo el tipo por nombre, el registro de ONNX fallará o quedará 
 - **AC-8:** si el modelo ya existe con otro `kind`, el endpoint no devuelve éxito silencioso; informa
   el conflicto y no modifica la fila.
 - **AC-9:** el contrato OpenAPI describe el caso embedding-only y no cambia el enum `kind`.
-- **AC-10:** una ingesta de prueba con el deployment asignado deja
-  `rag_chunks.embedding_model = 'onnx-local:multilingual-e5-base'`.
+- **AC-10:** el flujo HTTP completo (alta de credencial, `connection-test`, registro y asignación
+  a `EMBEDDING`) funciona con un proveedor embedding-only. El IT usa un adapter sintético que
+  replica la declaración de ONNX; una ingesta real con el motor cargado sigue sin cubrirse
+  automáticamente y queda como verificación manual.
 - **AC-11:** no se agregan migraciones, dependencias ni secretos.
 - **AC-12:** Checkstyle, PMD y la cobertura ≥ 90 % siguen en verde.
 
@@ -314,8 +323,11 @@ UI sigue infiriendo el tipo por nombre, el registro de ONNX fallará o quedará 
 | `ProviderCredentialAdminServiceTest.anEmbeddingOnlyProviderDoesNotRegisterAChatModel` | `kind=chat` | se permite el registro o se llama a `admin.register` |
 | `ProviderCredentialAdminServiceTest.testingAnEmbeddingOnlyProviderOffersItsModelAsEmbedding` | `connection-test` | el modelo se ofrece como `chat` |
 | `ProviderCredentialAdminServiceTest.anEmbeddingOnlyProviderRejectsAnExistingModelWithAnotherKind` **nuevo** | `liveModels` contiene el mismo `modelId` con `kind=chat` | el servicio devuelve 200 con `kind=chat` o muta la fila |
+| `ProviderCredentialAdminServiceTest.anEmbeddingOnlyProviderReturnsTheExistingModelWhenTheKindMatches` | modelo existente con `kind=embedding` | el servicio vuelve a insertar o rechaza un re-registro válido |
+| `ProviderCredentialAdminServiceTest.anyProviderRejectsAnExistingModelWithAnotherKind` | proveedor no embedding-only con un modelo existente de otro `kind` | el rechazo queda limitado a ONNX y el resto sigue devolviendo éxito engañoso |
 | `ProviderEndpointGuardTest.theGuardKeepsTheEmbeddingOnlyDeclarationOfTheProvider` | wrapper | el flag se pierde |
 | `OnnxLocalProviderAdapterTest.declaresItselfEmbeddingOnlySoItsModelIsNotTakenForChat` | adapter ONNX | el adapter no declara el flag |
+| `EmbeddingOnlyProviderRegistrationIT` **nuevo (IT HTTP)** | credencial `onnx-local`, `connection-test`, registro sin `kind`, re-registro con el mismo `kind`, conflicto con un `chat` legado y `PUT /model-assignments/embedding` | el flujo HTTP no asigna el deployment o el conflicto responde 200 |
 
 ### 7.3. Cobertura
 
@@ -349,8 +361,9 @@ UI sigue infiriendo el tipo por nombre, el registro de ONNX fallará o quedará 
 | T5 | Corregir el caso de modelo existente con `kind` distinto | T4 |
 | T6 | Ajustar `probe` para `connection-test` | T4 |
 | T7 | Agregar/ajustar tests unitarios | T1–T6 |
+| T7b | Agregar el IT HTTP de registro y asignación con un proveedor embedding-only | T4, T7 |
 | T8 | Actualizar OpenAPI y guía operativa | T4 |
-| T9 | Correr gate de calidad y actualizar PR | T7, T8 |
+| T9 | Correr gate de calidad y actualizar PR | T7, T7b, T8 |
 
 ---
 
@@ -382,8 +395,8 @@ Javadoc:
 ./mvnw -B -pl app,provider-spi,provider-onnx-local -am -DskipTests javadoc:javadoc
 ```
 
-Si `app` sigue fallando por `TutorInteractionController.java:161`, registrar el fallo como deuda
-preexistente y no corregirlo dentro de este PR salvo autorización explícita.
+`javadoc:javadoc` debe terminar en BUILD SUCCESS. Los warnings de javadoc preexistentes no
+bloquean la generación, pero conviene reducirlos en una tarea aparte.
 
 ---
 
