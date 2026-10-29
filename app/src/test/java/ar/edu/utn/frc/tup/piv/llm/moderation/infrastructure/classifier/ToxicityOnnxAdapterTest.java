@@ -1,0 +1,365 @@
+package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier;
+
+import static com.github.tomakehurst.wiremock.client.WireMock.absent;
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath;
+import static com.github.tomakehurst.wiremock.client.WireMock.post;
+import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationResult;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ContextMessage;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationCategory;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationReasonCode;
+import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.http.Fault;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
+
+/** Pruebas del adapter del servicio de toxicidad (contrato v1 del servicio). */
+class ToxicityOnnxAdapterTest {
+
+  private static final String MODEL = "multilingual-toxicity-small";
+  private static final String API_KEY = "test-onnx-key";
+  private static final String CONTEXT_TEXT = "que onda con el tp";
+  private static final ClassificationRequest REQUEST = new ClassificationRequest(
+      "sos un inutil",
+      List.of(new ContextMessage(-1, "alumno-1", CONTEXT_TEXT)),
+      "curso-42",
+      "student");
+
+  private WireMockServer server;
+  private AtomicInteger unauthorized;
+  private ToxicityOnnxAdapter adapter;
+
+  @BeforeEach
+  void setUp() {
+    server = new WireMockServer(wireMockConfig().bindAddress("127.0.0.1").dynamicPort());
+    server.start();
+    unauthorized = new AtomicInteger();
+    adapter = adapter(ToxicityOnnxAdapter.ScoreMode.CATEGORY_MAX, 500);
+  }
+
+  @AfterEach
+  void tearDown() {
+    server.stop();
+  }
+
+  private ToxicityOnnxAdapter adapter(ToxicityOnnxAdapter.ScoreMode mode, int timeoutMs) {
+    return new ToxicityOnnxAdapter(
+        "http://127.0.0.1:" + server.port(), API_KEY, MODEL, timeoutMs, mode,
+        ToxicityOnnxAdapter.DEFAULT_FLAG_FLOOR, unauthorized::incrementAndGet);
+  }
+
+  private static String scores(
+      double toxicity, double severe, double obscene, double threat,
+      double insult, double identity, double sexual) {
+    return "{\"model\":\"" + MODEL + "\",\"scores\":{\"toxicity\":" + toxicity
+        + ",\"severe_toxicity\":" + severe + ",\"obscene\":" + obscene + ",\"threat\":" + threat
+        + ",\"insult\":" + insult + ",\"identity_attack\":" + identity
+        + ",\"sexual_explicit\":" + sexual + "}}";
+  }
+
+  private void respond(String body) {
+    server.stubFor(post(urlEqualTo(ToxicityOnnxAdapter.ENDPOINT))
+        .willReturn(aResponse().withHeader("Content-Type", "application/json").withBody(body)));
+  }
+
+  private void respondStatus(int status) {
+    server.stubFor(post(urlEqualTo(ToxicityOnnxAdapter.ENDPOINT))
+        .willReturn(aResponse()
+            .withStatus(status)
+            .withHeader("Content-Type", "application/json")
+            .withBody("{\"error\":\"x\",\"message\":\"x\"}")));
+  }
+
+  private ClassificationResult classify() {
+    return adapter.classifyMetered(REQUEST).result();
+  }
+
+  @Test
+  void sendsOnlyTheCandidateWithTheApiKeyHeaderAndNoBearer() {
+    respond(scores(0.9, 0.0, 0.0, 0.0, 0.9, 0.0, 0.0));
+
+    adapter.classifyMetered(REQUEST);
+
+    server.verify(postRequestedFor(urlEqualTo(ToxicityOnnxAdapter.ENDPOINT))
+        .withHeader("X-API-Key", equalTo(API_KEY))
+        .withHeader("Authorization", absent())
+        .withHeader("Content-Type", equalTo("application/json"))
+        .withRequestBody(matchingJsonPath("$.text", equalTo("sos un inutil"))));
+    String body = server.getAllServeEvents().getFirst().getRequest().getBodyAsString();
+    assertThat(body).doesNotContain(CONTEXT_TEXT).doesNotContain("alumno-1").doesNotContain("curso-42");
+  }
+
+  @Test
+  void anInsultIsFlaggedAsPublicOffensiveCategoryWithoutUsage() {
+    respond(scores(0.92, 0.04, 0.17, 0.0, 0.92, 0.02, 0.0));
+
+    MeteredClassifier.Metered metered = adapter.classifyMetered(REQUEST);
+
+    assertThat(metered.usage()).isNull();
+    assertThat(metered.result().flagged()).isTrue();
+    assertThat(metered.result().score()).isEqualTo(0.92);
+    assertThat(metered.result().category()).isEqualTo("INSULT");
+    assertThat(metered.result().provider()).isEqualTo(ToxicityOnnxAdapter.PROVIDER);
+    assertThat(ModerationCategory.fromProvider(metered.result().category()))
+        .isEqualTo(ModerationCategory.OFFENSIVE);
+  }
+
+  @Test
+  void theScoreIsTheHighestOfTheScoredCategoriesAndNamesItsCategory() {
+    respond(scores(0.7, 0.1, 0.0, 0.6, 0.3, 0.8, 0.0));
+
+    ClassificationResult result = classify();
+
+    assertThat(result.score()).isEqualTo(0.8);
+    assertThat(result.category()).isEqualTo("HATE");
+    assertThat(ModerationCategory.fromProvider(result.category())).isEqualTo(ModerationCategory.OFFENSIVE);
+  }
+
+  @Test
+  void aTieIsBrokenByTheMoreSeriousCategory() {
+    respond(scores(0.7, 0.0, 0.0, 0.7, 0.7, 0.0, 0.0));
+
+    assertThat(classify().category()).isEqualTo("THREAT");
+    assertThat(ModerationCategory.fromProvider("THREAT")).isEqualTo(ModerationCategory.THREAT);
+  }
+
+  @Test
+  void sexualContentMapsToTheSexualCategory() {
+    respond(scores(0.8, 0.0, 0.3, 0.0, 0.1, 0.0, 0.88));
+
+    ClassificationResult result = classify();
+
+    assertThat(ModerationCategory.fromProvider(result.category())).isEqualTo(ModerationCategory.SEXUAL);
+  }
+
+  @Test
+  void severeToxicityAloneIsOtherNotHarassment() {
+    respond(scores(0.9, 0.9, 0.0, 0.0, 0.1, 0.0, 0.0));
+
+    ClassificationResult result = classify();
+
+    assertThat(result.flagged()).isTrue();
+    assertThat(result.category()).isEqualTo("OTHER");
+    assertThat(ModerationCategory.fromProvider(result.category())).isEqualTo(ModerationCategory.OTHER);
+  }
+
+  @Test
+  void profanityAloneDoesNotRaiseTheScore() {
+    respond(scores(0.6, 0.0, 0.99, 0.0, 0.02, 0.0, 0.0));
+
+    ClassificationResult result = classify();
+
+    assertThat(result.flagged()).isFalse();
+    assertThat(result.category()).isEqualTo(ModerationReasonCode.CLEAN);
+    assertThat(result.score()).isEqualTo(0.02);
+  }
+
+  @Test
+  void aScoreBelowTheFloorIsNotFlagged() {
+    respond(scores(0.05, 0.0, 0.0, 0.0, 0.05, 0.0, 0.0));
+
+    ClassificationResult result = classify();
+
+    assertThat(result.flagged()).isFalse();
+    assertThat(result.category()).isEqualTo(ModerationReasonCode.CLEAN);
+  }
+
+  @Test
+  void globalToxicityModeUsesTheGlobalScoreAndKeepsTheTopCategory() {
+    respond(scores(0.8, 0.0, 0.0, 0.0, 0.3, 0.0, 0.0));
+    adapter = adapter(ToxicityOnnxAdapter.ScoreMode.GLOBAL_TOXICITY, 500);
+
+    ClassificationResult result = classify();
+
+    assertThat(result.score()).isEqualTo(0.8);
+    assertThat(result.flagged()).isTrue();
+    assertThat(result.category()).isEqualTo("INSULT");
+  }
+
+  @Test
+  void globalToxicityWithNoCategoryScoreIsOther() {
+    respond(scores(0.8, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0));
+    adapter = adapter(ToxicityOnnxAdapter.ScoreMode.GLOBAL_TOXICITY, 500);
+
+    assertThat(classify().category()).isEqualTo("OTHER");
+  }
+
+  @Test
+  void aBlankCandidateIsNotSentAndHasNothingToJudge() {
+    ClassificationResult result =
+        adapter.classifyMetered(new ClassificationRequest("   ", List.of(), "curso-42", "student"))
+            .result();
+
+    assertThat(result.flagged()).isFalse();
+    assertThat(server.getAllServeEvents()).isEmpty();
+  }
+
+  @Test
+  void aLongCandidateIsCutToTheLimitOfTheService() {
+    respond(scores(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0));
+
+    adapter.classifyMetered(
+        new ClassificationRequest("a".repeat(6000), List.of(), "curso-42", "student"));
+
+    server.verify(postRequestedFor(urlEqualTo(ToxicityOnnxAdapter.ENDPOINT))
+        .withRequestBody(matchingJsonPath(
+            "$.text", com.github.tomakehurst.wiremock.client.WireMock.matching("a{5000}"))));
+  }
+
+  @Test
+  void truncatingNeverSplitsASurrogatePair() {
+    String text = "a".repeat(ToxicityOnnxAdapter.MAX_TEXT_CHARS - 1) + "😀" + "bbb";
+
+    String cut = ToxicityOnnxAdapter.truncate(text);
+
+    assertThat(cut).hasSize(ToxicityOnnxAdapter.MAX_TEXT_CHARS - 1);
+    assertThat(ToxicityOnnxAdapter.truncate("corto")).isEqualTo("corto");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+      "",
+      "no es json",
+      "[]",
+      "{}",
+      "{\"scores\":[]}",
+      "{\"scores\":{\"toxicity\":0.1}}",
+      "{\"scores\":{\"toxicity\":\"alto\",\"severe_toxicity\":0,\"obscene\":0,\"threat\":0,"
+          + "\"insult\":0,\"identity_attack\":0,\"sexual_explicit\":0}}",
+      "{\"scores\":{\"toxicity\":1.2,\"severe_toxicity\":0,\"obscene\":0,\"threat\":0,"
+          + "\"insult\":0,\"identity_attack\":0,\"sexual_explicit\":0}}",
+      "{\"scores\":{\"toxicity\":-0.1,\"severe_toxicity\":0,\"obscene\":0,\"threat\":0,"
+          + "\"insult\":0,\"identity_attack\":0,\"sexual_explicit\":0}}",
+      "{\"scores\":{\"toxicity\":0.1,\"severe_toxicity\":0,\"obscene\":0,\"threat\":0,"
+          + "\"insult\":0,\"identity_attack\":0,\"sexual_explicit\":0}} basura"
+  })
+  void anInvalidResponseIsAFailureNeverAnAllow(String body) {
+    respond(body);
+
+    assertThatThrownBy(this::classify).isInstanceOf(IllegalStateException.class);
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {400, 401, 404, 405, 413, 415, 429, 500, 502, 503, 504})
+  void anHttpErrorIsRaisedSoTheRouterTriesTheNextProvider(int status) {
+    respondStatus(status);
+
+    assertThatThrownBy(this::classify)
+        .isInstanceOfSatisfying(
+            RestClientResponseException.class,
+            failure -> assertThat(failure.getStatusCode().value()).isEqualTo(status));
+  }
+
+  @Test
+  void onlyA401CountsAsUnauthorized() {
+    respondStatus(503);
+    assertThatThrownBy(this::classify).isInstanceOf(RestClientResponseException.class);
+    assertThat(unauthorized.get()).isZero();
+
+    respondStatus(401);
+    assertThatThrownBy(this::classify).isInstanceOf(RestClientResponseException.class);
+    assertThat(unauthorized.get()).isEqualTo(1);
+  }
+
+  @Test
+  void aSlowServiceThrowsInsteadOfWaiting() {
+    server.stubFor(post(urlEqualTo(ToxicityOnnxAdapter.ENDPOINT))
+        .willReturn(aResponse().withFixedDelay(1500).withBody(scores(0, 0, 0, 0, 0, 0, 0))));
+    adapter = adapter(ToxicityOnnxAdapter.ScoreMode.CATEGORY_MAX, 200);
+
+    assertThatThrownBy(this::classify).isInstanceOf(RestClientException.class);
+  }
+
+  @Test
+  void aDroppedConnectionThrows() {
+    server.stubFor(post(urlEqualTo(ToxicityOnnxAdapter.ENDPOINT))
+        .willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
+
+    assertThatThrownBy(this::classify).isInstanceOf(RestClientException.class);
+  }
+
+  @Test
+  void theCounterOfUnauthorizedResponsesIsRegisteredByProvider() {
+    SimpleMeterRegistry registry = new SimpleMeterRegistry();
+
+    ToxicityOnnxAdapter.unauthorizedCounter(registry).run();
+    ToxicityOnnxAdapter.unauthorizedCounter(registry).run();
+
+    assertThat(registry.get(ToxicityOnnxAdapter.UNAUTHORIZED_METRIC)
+        .tag("provider", ToxicityOnnxAdapter.PROVIDER).counter().count()).isEqualTo(2.0);
+    ToxicityOnnxAdapter.unauthorizedCounter(null).run();
+  }
+
+  @Test
+  void reportsProviderIdAndConfiguration() {
+    assertThat(adapter.providerId()).isEqualTo("onnx-toxicity");
+    assertThat(adapter.config()).hasValueSatisfying(config -> {
+      assertThat(config.provider()).isEqualTo("onnx-toxicity");
+      assertThat(config.model()).isEqualTo(MODEL);
+      assertThat(config.fingerprint()).contains("CATEGORY_MAX");
+    });
+  }
+
+  @Test
+  void aMissingModeOrCallbackFallsBackToTheDefaults() {
+    respond(scores(0.0, 0.0, 0.0, 0.0, 0.9, 0.0, 0.0));
+    ToxicityOnnxAdapter plain = new ToxicityOnnxAdapter(
+        "http://127.0.0.1:" + server.port(), API_KEY, MODEL, 500, null,
+        ToxicityOnnxAdapter.DEFAULT_FLAG_FLOOR, (Runnable) null);
+
+    assertThat(plain.classifyMetered(REQUEST).result().score()).isEqualTo(0.9);
+    assertThat(plain.config().orElseThrow().fingerprint()).contains("CATEGORY_MAX");
+  }
+
+  @Test
+  void aBlankUrlKeyOrModelIsRefusedAtConstruction() {
+    for (String[] bad : new String[][] {
+        {"", API_KEY, MODEL}, {"http://x", " ", MODEL}, {"http://x", API_KEY, null}}) {
+      assertThatThrownBy(() -> new ToxicityOnnxAdapter(
+          bad[0], bad[1], bad[2], 500, ToxicityOnnxAdapter.ScoreMode.CATEGORY_MAX,
+          ToxicityOnnxAdapter.DEFAULT_FLAG_FLOOR, () -> { }))
+          .isInstanceOf(IllegalStateException.class);
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+      "http://tpi-llm-toxicity.example.azurecontainerapps.io",
+      "http://10.0.0.5:8080",
+      "ftp://tpi-llm-toxicity.example.com",
+      "no-es-una-url",
+      "https://"})
+  void aUrlThatWouldSendTheKeyInClearOrIsNotAUrlIsRefused(String baseUrl) {
+    assertThatThrownBy(() -> new ToxicityOnnxAdapter(
+        baseUrl, API_KEY, MODEL, 500, ToxicityOnnxAdapter.ScoreMode.CATEGORY_MAX,
+        ToxicityOnnxAdapter.DEFAULT_FLAG_FLOOR, () -> { }))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageNotContaining(API_KEY);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+      "https://tpi-llm-toxicity.example.azurecontainerapps.io",
+      "  https://tpi-llm-toxicity.example.azurecontainerapps.io/  ",
+      "http://localhost:8080",
+      "http://127.0.0.1:8080"})
+  void httpsOrHttpToLoopbackIsAccepted(String baseUrl) {
+    assertThat(ToxicityOnnxAdapter.requireSafeUrl(baseUrl)).isEqualTo(baseUrl.trim());
+  }
+}
