@@ -121,10 +121,10 @@ final class TutorPrimaryProbe {
     start(breakerKey(candidate), candidate.deployment().modelId(), () -> run(candidate, check));
   }
 
-  // Con el mismo plazo que tendría atendiendo con otro candidato detrás.
+  // La prueba no comparte el plazo con un candidato de reserva.
   private void run(ModelCandidate candidate, Check check) {
     TutorOperation operation = executor.startTutorOperation(check.timeout());
-    operation.followedByAnother(true);
+    operation.followedByAnother(false);
     var trail = new RoutingAuditTrail();
     long started = trail.startCandidate();
     var observation = new AtomicReference<GatewayExecutor.FailureObservation>();

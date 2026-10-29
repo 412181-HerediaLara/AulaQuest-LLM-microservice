@@ -9,10 +9,13 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayTargetRevision;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.RoutingObservability;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.TutorOperation;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort.ModelCandidate;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.util.UUID;
+import java.time.Duration;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
@@ -71,6 +74,22 @@ class TutorPrimaryProbeTest {
 
     probe.start("a", "model-a", () -> { });
     assertThat(queued).hasSize(2);
+  }
+
+  @Test
+  void aProbeDoesNotReserveTimeForAnotherCandidate() {
+    Duration timeout = Duration.ofSeconds(6);
+    var operation = new TutorOperation(timeout, 2, 2, Duration.ofSeconds(2), System::nanoTime);
+    when(executor.startTutorOperation(timeout)).thenReturn(operation);
+    var candidate = candidate("provider-a", "model-a");
+    var check = new TutorPrimaryProbe.Check(mock(RoutingObservability.class), timeout,
+        (prompts, actualOperation, observation) -> {
+          actualOperation.startAttempt(timeout);
+          assertThat(actualOperation.attemptCutByReserve()).isFalse();
+        });
+
+    probe.start(candidate, check);
+    queued.getFirst().run();
   }
 
   @Test
