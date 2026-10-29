@@ -100,7 +100,8 @@ public class AuthoringJobRunner {
     }
   }
 
-  // Si no se aplicó, otro intento retomó el trabajo y este resultado se descarta.
+  // Si no se aplicó, otro intento retomó el trabajo y este resultado se
+  // descarta.
   private static void settle(AuthoringJob job, boolean applied) {
     if (!applied) {
       LOG.warn("El trabajo {} ya no es del intento {}", job.id(), job.attempts());

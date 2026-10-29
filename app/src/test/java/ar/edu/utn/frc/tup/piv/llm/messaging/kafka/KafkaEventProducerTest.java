@@ -46,7 +46,7 @@ class KafkaEventProducerTest {
               eq("k1"),
               eq("req-1"),
               traceparent.capture());
-      EventEnvelope<?> envelope = captor.getValue();
+      EventEnvelope envelope = captor.getValue();
       assertThat(envelope.eventId()).isEqualTo(eventId);
       assertThat(envelope.eventType()).isEqualTo("SCORE_CALCULATED");
       assertThat(envelope.producer()).isEqualTo("tema-07-llm-service");
@@ -125,6 +125,30 @@ class KafkaEventProducerTest {
     assertThat(requestIdOf(outbox)).isEqualTo(incoming);
     assertThat(traceparentOf(outbox))
         .matches("00-4bf92f3577b34da6a3ce929d0e0e4736-[0-9a-f]{16}-01");
+  }
+
+  @Test
+  void aCourseEventCarriesTheOrganizationOfItsCourseAndAPlatformEventNone() {
+    var outbox = mock(EventOutboxRepository.class);
+    var producer = new KafkaEventProducer(outbox, environment());
+    UUID courseId = UUID.randomUUID();
+    UUID organizationId = UUID.randomUUID();
+    when(outbox.organizationOfCourse(courseId)).thenReturn(organizationId);
+    when(outbox.insert(any(), any(), any(), any(), any())).thenReturn(true);
+
+    boolean inserted =
+        producer.enqueueResultForCourse(
+            KafkaTopics.LLM_EVENTS, "k1", "MATERIAL_INDEXING_FAILED", Map.of("version", 1), courseId);
+    producer.enqueueForCourse(
+        KafkaTopics.LLM_EVENTS, "k2", "SCORE_CALCULATED", Map.of("attemptId", "a-1"), courseId);
+    producer.enqueue(KafkaTopics.LLM_EVENTS, "k3", "EVALUATOR_RECOVERED", Map.of());
+
+    assertThat(inserted).isTrue();
+    ArgumentCaptor<EventEnvelope> captor = ArgumentCaptor.forClass(EventEnvelope.class);
+    verify(outbox, org.mockito.Mockito.times(3)).insert(captor.capture(), any(), any(), any(), any());
+    assertThat(captor.getAllValues())
+        .extracting(EventEnvelope::organizationId)
+        .containsExactly(organizationId, organizationId, null);
   }
 
   private static Environment environment() {

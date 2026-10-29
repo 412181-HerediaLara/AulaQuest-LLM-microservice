@@ -204,7 +204,8 @@ public class PgVectorStoreAdapter implements VectorStorePort {
     // documentos de unidades posteriores se calculan una vez, no por fragmento.
     // Sin MATERIALIZED, el planner puede reescribir
     // la consulta y volver a resolver el ORDER BY/LIMIT con el índice HNSW,
-    // post-filtrando vecinos globales: con poco material en la cohorte, el top-K
+    // post-filtrando vecinos globales: con poco material en la cohorte, el
+    // top-K
     // podía quedar vacío o incompleto aunque existieran fragmentos válidos. La
     // búsqueda exacta sobre el conjunto ya filtrado garantiza el recall.
     String sql =

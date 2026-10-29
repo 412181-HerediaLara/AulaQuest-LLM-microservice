@@ -121,7 +121,7 @@ class ProviderErrorRedactionTest {
     var gateway = new ProviderInvocationGateway(
         new ProviderRegistry(List.of(adapter)), crypto, new ObjectMapper());
     var auth = mock(GoldenSetAuthorization.class);
-    when(auth.requireHumanAdmin())
+    when(auth.requirePermittedUser())
         .thenReturn(new CallerIdentity("admin", UUID.randomUUID(), "req-test", null));
     var controller = new ProviderCredentialController(
         new ProviderStack(repository,

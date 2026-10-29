@@ -211,7 +211,8 @@ public class RagQueryService {
       boolean excludeInstructionSuspect,
       Set<UUID> allowedDocuments,
       Integer maxUnitOrder) {
-    // Mismo aislamiento por cohorte y documentos activos que queryCohortContext.
+    // Mismo aislamiento por cohorte y documentos activos que
+    // queryCohortContext.
     if (cohortId == null || queryText == null || queryText.isBlank() || topK <= 0) {
       return List.of();
     }
@@ -240,7 +241,8 @@ public class RagQueryService {
     // 2. Vectorizar la consulta
     float[] queryVector;
     try {
-      // ADR-027: la consulta se vectoriza con el modelo de embeddings del curso.
+      // ADR-027: la consulta se vectoriza con el modelo de embeddings del
+      // curso.
       var current = AiCallScope.current();
       var attribution = cohortId.equals(current.courseCohortId()) ? current
           : new AiCallAttribution(AiCallDomain.AGENT, cohortId, null);

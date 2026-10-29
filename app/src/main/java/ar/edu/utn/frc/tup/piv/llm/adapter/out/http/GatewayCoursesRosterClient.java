@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -71,11 +72,13 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
   private final ConcurrentMap<UUID, CachedRoster> cache = new ConcurrentHashMap<>();
   /** Candados que dejan una sola lectura en vuelo por cohorte. */
   private final ReentrantLock[] locks = new ReentrantLock[LOCK_STRIPES];
+  /** Organización que la llamada M2M declara a Cursos como {@code organization_id}. */
+  private final CourseCallOrganization callOrganization;
 
   /** @param builder builder de {@link RestClient}
    * @param gatewayBaseUrl URL base del Gateway para llamadas a Courses
    * @param bearerTokenParam token Bearer M2M hacia Courses */
-  public GatewayCoursesRosterClient(
+  GatewayCoursesRosterClient(
       RestClient.Builder builder, String gatewayBaseUrl, CourseServiceBearerToken bearerTokenParam) {
     this(builder, gatewayBaseUrl, bearerTokenParam, DEFAULT_TTL_SECONDS, Clock.systemUTC());
   }
@@ -100,14 +103,28 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
    * @param ttlSeconds vigencia del roster cacheado, en segundos
    * @param timeoutMs timeout de conexión y de lectura, en milisegundos
    * @param clockParam reloj del servicio */
+  GatewayCoursesRosterClient(
+      RestClient.Builder builder,
+      String gatewayBaseUrl,
+      CourseServiceBearerToken bearerTokenParam,
+      long ttlSeconds,
+      long timeoutMs,
+      Clock clockParam) {
+    this(builder, gatewayBaseUrl, bearerTokenParam, ttlSeconds, timeoutMs, clockParam,
+        CourseCallOrganization.NONE);
+  }
+
+  // Constructor de Spring: los seis parámetros del anterior más la
+  // organización que se declara a Cursos como organization_id.
   @Autowired
-  public GatewayCoursesRosterClient(
+  GatewayCoursesRosterClient(
       RestClient.Builder builder,
       @Value("${llm.courses.base-url}") String gatewayBaseUrl,
       CourseServiceBearerToken bearerTokenParam,
       @Value("${llm.courses.roster-cache-ttl-seconds:30}") long ttlSeconds,
       @Value("${llm.courses.roster-timeout-ms:5000}") long timeoutMs,
-      Clock clockParam) {
+      Clock clockParam,
+      CourseCallOrganization callOrganizationParam) {
     this.client = builder
         .baseUrl(gatewayBaseUrl)
         .requestFactory(bounded(Duration.ofMillis(timeoutMs)))
@@ -118,6 +135,7 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
       locks[i] = new ReentrantLock();
     }
     this.bearerToken = bearerTokenParam;
+    this.callOrganization = callOrganizationParam;
   }
 
   /** @param timeout límite de conexión y de lectura
@@ -217,10 +235,18 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
   }
 
   private ParticipantPage page(UUID courseCohortId, int page, CallerIdentity caller) {
+    // Un token de servicio no lleva organización: Cursos exige
+    // organization_id o responde 404.
+    Optional<UUID> organizationId = callOrganization.forCourse(courseCohortId);
     return client
         .get()
-        .uri(uri -> uri.path("/api/course/course-cohorts/{courseCohortId}/participants")
-            .queryParam("page", page).queryParam("size", PAGE_SIZE).build(courseCohortId))
+        .uri(uri -> {
+          uri.path("/api/course/course-cohorts/{courseCohortId}/participants")
+              .queryParam("page", page).queryParam("size", PAGE_SIZE);
+          organizationId.ifPresent(
+              id -> uri.queryParam(CourseCallOrganization.ORGANIZATION_PARAM, id));
+          return uri.build(courseCohortId);
+        })
         .headers(headers -> propagateCorrelation(headers, caller))
         .accept(MediaType.APPLICATION_JSON)
         .retrieve()

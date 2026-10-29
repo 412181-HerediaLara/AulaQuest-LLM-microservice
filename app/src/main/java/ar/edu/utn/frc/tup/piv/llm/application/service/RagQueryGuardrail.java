@@ -223,7 +223,8 @@ public class RagQueryGuardrail {
               + " ayudarte?");
     }
 
-    // El cooldown se registra recién cuando la consulta es aceptable: un intento
+    // El cooldown se registra recién cuando la consulta es aceptable: un
+    // intento
     // bloqueado (profanidad, inyección) no consume la ventana ni le impide al
     // alumno formular enseguida una pregunta válida.
     lastRequestTimes.put(key, now);

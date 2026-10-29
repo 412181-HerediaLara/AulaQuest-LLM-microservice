@@ -75,7 +75,8 @@ public class ExecuteInference {
     if (!operations.replace(current, dispatched)) {
       var actual = operations.find(current.key()).orElse(current);
       if (actual.status().terminal()) {
-        // Otro intento (p. ej. una cancelación) ganó el CAS: no dejar la reserva tomada.
+        // Otro intento (p. ej. una cancelación) ganó el CAS: no dejar la
+        // reserva tomada.
         budget.release(current.key());
       }
       return actual;

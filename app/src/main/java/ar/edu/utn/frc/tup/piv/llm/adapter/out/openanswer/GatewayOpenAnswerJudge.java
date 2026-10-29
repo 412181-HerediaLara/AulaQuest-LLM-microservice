@@ -202,7 +202,8 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
   private RubricEvaluation run(ModelFunction function, ModelDeploymentSummary deployment, UUID credentialId,
       String userPrompt, OperationDeadline deadline) {
     String modelId = deployment.modelId();
-    // La función del pedido solo fija el tope de tokens de salida: el del evaluador.
+    // La función del pedido solo fija el tope de tokens de salida: el del
+    // evaluador.
     var invocation = new ResolvedModelInvocation(
         new ModelInvocationRequest(
             ModelFunction.EVALUATOR, SYSTEM_PROMPT, userPrompt, timeout, modelId),

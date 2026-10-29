@@ -52,6 +52,7 @@ class EventOutboxRelayPublishPendingTest {
         .thenReturn(CompletableFuture.<SendResult<String, String>>completedFuture(null));
     UUID idOne = UUID.randomUUID();
     UUID idTwo = UUID.randomUUID();
+    UUID organizationId = UUID.randomUUID();
     when(outbox.findUnpublished(anyInt()))
         .thenReturn(
             List.of(
@@ -59,7 +60,8 @@ class EventOutboxRelayPublishPendingTest {
                     new EventOutboxRepository.EventIdentity(
                         idOne, KafkaTopics.LLM_EVENTS, "k1"),
                     new EventOutboxRepository.EventMetadata(
-                        "SCORE_CALCULATED", "tema-07-llm-service", OffsetDateTime.now()),
+                        "SCORE_CALCULATED", "tema-07-llm-service", OffsetDateTime.now(),
+                        organizationId),
                     new EventOutboxRepository.Delivery(
                         "{\"attemptId\":\"a-1\",\"score\":77}",
                         new EventOutboxRepository.OutboxRow.Correlation("req-1", TRACEPARENT),
@@ -87,6 +89,9 @@ class EventOutboxRelayPublishPendingTest {
     assertThat(first.getHeaders().get("eventType")).isEqualTo("SCORE_CALCULATED");
     assertThat(first.getHeaders().get("traceparent")).isEqualTo(TRACEPARENT);
     assertThat(first.getHeaders().get("X-Request-Id")).isEqualTo("req-1");
+    // Header opcional con el mismo valor que el campo del sobre; sin organización no va.
+    assertThat(first.getHeaders().get("organization_id")).isEqualTo(organizationId.toString());
+    assertThat(second.getHeaders().containsKey("organization_id")).isFalse();
     // Sin correlación guardada, los headers obligatorios no salen vacíos.
     assertThat(TraceContext.isValidTraceparent((String) second.getHeaders().get("traceparent")))
         .isTrue();

@@ -32,6 +32,18 @@ class ModerationDecisionJdbcRepositoryTest {
   }
 
   @Test
+  @SuppressWarnings("unchecked")
+  void theCourseOfADecisionIsReadFromItsLatestRowAndIsEmptyWithoutOne() {
+    when(jdbcTemplate.query(anyString(), any(RowMapper.class), eq("msg-1")))
+        .thenReturn(java.util.Collections.singletonList("curso-42"));
+    when(jdbcTemplate.query(anyString(), any(RowMapper.class), eq("msg-2")))
+        .thenReturn(java.util.Collections.singletonList(null));
+
+    assertThat(repository.findCourseIdByKey("msg-1")).contains("curso-42");
+    assertThat(repository.findCourseIdByKey("msg-2")).isEmpty();
+  }
+
+  @Test
   void saveWithAllowDecisionStrictlyPassesNullForMessageText() {
     ModerationDecision allowDecision =
         ModerationDecision.allow(

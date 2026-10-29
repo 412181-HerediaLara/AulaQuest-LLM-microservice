@@ -23,11 +23,11 @@ class GoldenSetUpdateProposalControllerTest {
     UUID course = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
     CallerIdentity actor = new CallerIdentity("gateway", UUID.randomUUID(), null, null);
-    when(identity.requireHumanTeacher()).thenReturn(actor);
+    when(identity.requirePermittedUser()).thenReturn(actor);
     when(service.pendingForCourse(course)).thenReturn(List.of());
     assertThat(controller.pending(course)).isEmpty();
     var order = org.mockito.Mockito.inOrder(identity, courses, service);
-    order.verify(identity).requireHumanTeacher();
+    order.verify(identity).requirePermittedUser();
     order.verify(courses).requireCourseTeacher(course, actor);
     order.verify(service).pendingForCourse(course);
   }

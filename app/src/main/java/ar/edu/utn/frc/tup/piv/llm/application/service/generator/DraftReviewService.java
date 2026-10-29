@@ -201,7 +201,8 @@ public class DraftReviewService {
       String expectedAnswer,
       NumericEdit numeric) {
 
-    // El hueco con las claves que pide el prompt; el lector valida según el tipo.
+    // El hueco con las claves que pide el prompt; el lector valida según el
+    // tipo.
     Map<String, Object> model() {
       Map<String, Object> model = new LinkedHashMap<>();
       model.put("type", type);
@@ -311,7 +312,8 @@ public class DraftReviewService {
 
   // Una regeneración fallida consume un intento y deja la pregunta como estaba;
   // un fallo del proveedor o del cupo no consume nada. El modelo se llama sin
-  // transacción ni lock: se valida y se lee la pregunta en una transacción corta,
+  // transacción ni lock: se valida y se lee la pregunta en una transacción
+  // corta,
   // y se vuelve a bloquear para persistir, verificando que nadie la cambió.
   /** @param courseCohortId curso-cohorte
    * @param generationRequestId pedido de generación

@@ -1,5 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.GESTOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_READ_ONLY_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProviderCredentialAdminController.ConnectionTestRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProviderCredentialAdminController.ConnectionTestResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProviderCredentialAdminController.DiscoveredModel;
@@ -46,6 +52,10 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}")
 public class CourseProviderCredentialController {
+
+  /** Authorization code of these routes. */
+  private static final String AUTHZ_PERMISSION_LLM_COURSE_AI_WRITE = "llm.course-ai.write";
+
   /** Alta con la key en el Vault. */
   private final ProviderCredentialService credentials;
 
@@ -86,6 +96,9 @@ public class CourseProviderCredentialController {
    * de ADMIN, así que el curso expone los mismos protocolos.
    * @param courseId curso
    * @return los protocolos instalados y los campos que pide cada uno */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.provider-credential.read",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping("/providers")
   public ProviderPage providers(@PathVariable UUID courseId) {
     courses.requireCourseManager(courseId, authorization::require);
@@ -96,6 +109,9 @@ public class CourseProviderCredentialController {
    * bloquean el alta y la rotación.
    * @param courseId curso
    * @return almacén y disponibilidad */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.provider-credential.read",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping("/secret-store/status")
   public SecretStoreStatusResponse status(@PathVariable UUID courseId) {
     courses.requireCourseManager(courseId, authorization::require);
@@ -105,6 +121,9 @@ public class CourseProviderCredentialController {
 
   /** @param courseId curso
    * @return las tarjetas de las keys del curso */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.provider-credential.read",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping("/provider-credentials")
   public CourseCredentialPage list(@PathVariable UUID courseId) {
     courses.requireCourseManager(courseId, authorization::require);
@@ -116,6 +135,7 @@ public class CourseProviderCredentialController {
   /** @param courseId curso
    * @param request protocolo, nombre, configuración y key
    * @return la tarjeta creada */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_COURSE_AI_WRITE, legacyRoles = {ADMIN_ROLE})
   @PostMapping("/provider-credentials")
   public CredentialSummaryResponse create(@PathVariable UUID courseId, @Valid @RequestBody CreateCourseCredential request) {
     var actor = courses.requireCourseAiAdmin(courseId, authorization::require);
@@ -130,6 +150,7 @@ public class CourseProviderCredentialController {
   /** @param courseId curso
    * @param request protocolo, configuración y key a probar; no se guarda nada
    * @return latencia y modelos */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_COURSE_AI_WRITE, legacyRoles = {ADMIN_ROLE})
   @PostMapping("/provider-credentials/connection-test")
   public ConnectionTestResponse testNew(@PathVariable UUID courseId, @Valid @RequestBody ConnectionTestRequest request) {
     courses.requireCourseAiAdmin(courseId, authorization::require);
@@ -141,6 +162,7 @@ public class CourseProviderCredentialController {
   /** @param courseId curso
    * @param id key del curso
    * @return latencia y modelos */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_COURSE_AI_WRITE, legacyRoles = {ADMIN_ROLE})
   @PostMapping("/provider-credentials/{id}/connection-test")
   public ConnectionTestResponse testExisting(@PathVariable UUID courseId, @PathVariable UUID id) {
     courses.requireCourseAiAdmin(courseId, authorization::require);
@@ -151,6 +173,7 @@ public class CourseProviderCredentialController {
    * @param id key del curso
    * @param request nombre y/o configuración
    * @return la tarjeta actualizada */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_COURSE_AI_WRITE, legacyRoles = {ADMIN_ROLE})
   @PatchMapping("/provider-credentials/{id}")
   public CredentialSummaryResponse update(
       @PathVariable UUID courseId, @PathVariable UUID id, @RequestBody UpdateCredential request) {
@@ -165,6 +188,7 @@ public class CourseProviderCredentialController {
    * @param id key del curso
    * @param request key nueva
    * @return la tarjeta con la key rotada */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_COURSE_AI_WRITE, legacyRoles = {ADMIN_ROLE})
   @PutMapping("/provider-credentials/{id}/secret")
   public CredentialSummaryResponse rotate(
       @PathVariable UUID courseId, @PathVariable UUID id, @Valid @RequestBody RotateSecret request) {
@@ -175,6 +199,7 @@ public class CourseProviderCredentialController {
 
   /** @param courseId curso
    * @param id key del curso; 409 si una función del curso la usa */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_COURSE_AI_WRITE, legacyRoles = {ADMIN_ROLE})
   @DeleteMapping("/provider-credentials/{id}")
   public void remove(@PathVariable UUID courseId, @PathVariable UUID id) {
     courses.requireCourseAiAdmin(courseId, authorization::require);
@@ -185,6 +210,7 @@ public class CourseProviderCredentialController {
    * @param id key del curso
    * @param request modelo y tipo
    * @return el modelo registrado */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_COURSE_AI_WRITE, legacyRoles = {ADMIN_ROLE})
   @PostMapping("/provider-credentials/{id}/models")
   public CredentialSummaryResponse.Model registerModel(
       @PathVariable UUID courseId, @PathVariable UUID id, @Valid @RequestBody RegisterModel request) {
@@ -195,6 +221,7 @@ public class CourseProviderCredentialController {
 
   /** @param courseId curso
    * @param id modelo de una key del curso; 409 si una función lo usa */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_COURSE_AI_WRITE, legacyRoles = {ADMIN_ROLE})
   @DeleteMapping("/model-deployments/{id}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void removeModel(@PathVariable UUID courseId, @PathVariable UUID id) {
@@ -219,6 +246,7 @@ public class CourseProviderCredentialController {
    * @param idempotencyKey UUID que identifica el pedido; obligatorio
    * @param body saldo actual y motivo
    * @return el saldo de la key tras la corrección */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_COURSE_AI_WRITE, legacyRoles = {ADMIN_ROLE})
   @PutMapping("/provider-credentials/{id}/funds")
   public CredentialFundsItem correctFunds(@PathVariable UUID courseId, @PathVariable UUID id,
       @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
@@ -234,6 +262,7 @@ public class CourseProviderCredentialController {
    * @param idempotencyKey UUID que identifica el pedido; obligatorio
    * @param body monto recargado y motivo
    * @return el saldo de la key tras la recarga */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_COURSE_AI_WRITE, legacyRoles = {ADMIN_ROLE})
   @PostMapping("/provider-credentials/{id}/funds/top-ups")
   @ResponseStatus(HttpStatus.CREATED)
   public CredentialFundsItem topUpFunds(@PathVariable UUID courseId, @PathVariable UUID id,

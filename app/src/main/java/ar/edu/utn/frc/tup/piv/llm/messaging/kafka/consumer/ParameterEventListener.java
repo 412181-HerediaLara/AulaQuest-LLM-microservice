@@ -59,7 +59,8 @@ public class ParameterEventListener implements ConsumerSeekAware {
   public void onPartitionsAssigned(Map<TopicPartition, Long> assignments,
       ConsumerSeekCallback callback) {
     // La caché vive en memoria: tras un reinicio el offset commiteado
-    // saltaría los valores ya publicados. La versión vuelve idempotente la relectura.
+    // saltaría los valores ya publicados. La versión vuelve idempotente la
+    // relectura.
     callback.seekToBeginning(assignments.keySet());
   }
 

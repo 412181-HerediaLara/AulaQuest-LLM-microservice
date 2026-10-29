@@ -1,0 +1,197 @@
+{
+  "source": "registry/generated/permissions.json (llm-service block) plus the PERM17-M3/M8 requests in reports10/CAT17-requests/llm.yml",
+  "permissions": [
+    {
+      "code": "llm.budget-admin.write",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.budget.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.budget.write",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.calibration-admin.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.calibration-admin.write",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.calibration.write",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.calibrations.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.catalog.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.catalog.write",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.consumption.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.consumption.write",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.conversation.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.conversation.write",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.course-admin.write",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.course-agent.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.course-agent.write",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.course-ai.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.course-ai.write",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.evaluation.appeal",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.evaluation.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.evaluation.write",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.generation.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.generation.write",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.golden-set.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.golden-set.write",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.moderation.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.moderation.write",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.my-budget.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.my-evaluation.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.personal-key.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.personal-key.write",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.policy.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.policy.write",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.provider-credential.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.provider-credential.write",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.provider.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.provider.write",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.rag-admin.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.rag-admin.write",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.rag.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.rag.write",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.rubric-template.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.rubric-template.write",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.rubric.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.rubric.write",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.skill-admin.write",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.skill.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.skill.write",
+      "scope": "organization"
+    }
+  ]
+}

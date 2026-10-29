@@ -62,7 +62,8 @@ public class ChallengeSubcalibrationService {
             "Creá primero el borrador de calibración del desafío"));
     if (!overlay.skills().isEmpty() || !overlay.dimensions().isEmpty()) {
       // El perfil efectivo con skills y pesos propios (D-49, D-160) todavía no
-      // existe: correr ignorándolos mostraría una calibración que no es la que rige.
+      // existe: correr ignorándolos mostraría una calibración que no es la que
+      // rige.
       throw new CalibrationRejectedException("CALIBRATION_OVERLAY_CHANGE_UNSUPPORTED",
           "Por ahora la calibración propia del desafío solo admite reemplazar el Golden Set");
     }

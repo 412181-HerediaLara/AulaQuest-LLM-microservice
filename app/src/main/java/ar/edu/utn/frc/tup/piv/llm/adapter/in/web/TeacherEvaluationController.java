@@ -1,5 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.GESTOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_READ_ONLY_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.evaluation.TeacherAttemptEvaluationResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.evaluation.TeacherEvaluationPageResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.evaluation.TeacherEvaluationQuery;
@@ -44,6 +50,9 @@ public class TeacherEvaluationController {
    * @param courseId curso a consultar
    * @param query filtros (estado y rango de puntaje) y página
    * @return la página de evaluaciones */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.evaluation.read",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping("/evaluations")
   public TeacherEvaluationPageResponse list(
       @PathVariable UUID courseId, @ModelAttribute TeacherEvaluationQuery query) {
@@ -59,6 +68,9 @@ public class TeacherEvaluationController {
    * @param page página de la transcripción, desde 0
    * @param size tamaño de página de la transcripción, de 1 a 100
    * @return el detalle del intento */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.evaluation.read",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping("/attempts/{attemptId}/evaluation")
   public TeacherAttemptEvaluationResponse detail(
       @PathVariable UUID courseId,

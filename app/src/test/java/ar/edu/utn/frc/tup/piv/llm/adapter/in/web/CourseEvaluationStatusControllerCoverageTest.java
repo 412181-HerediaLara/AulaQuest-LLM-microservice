@@ -34,12 +34,12 @@ class CourseEvaluationStatusControllerCoverageTest {
     var controller = new CourseEvaluationStatusController(status, identity, courses);
     UUID courseId = UUID.randomUUID();
     when(identity.isHumanCaller()).thenReturn(true);
-    when(identity.requireHumanTeacher()).thenReturn(actor);
+    when(identity.requirePermittedUser()).thenReturn(actor);
     when(status.assignments(courseId)).thenReturn(List.of());
 
     controller.assignments(courseId);
 
-    verify(identity).requireHumanTeacher();
+    verify(identity).requirePermittedUser();
     verify(identity, never()).require();
     verify(courses).requireCourseTeacher(courseId, actor);
   }

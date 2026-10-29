@@ -188,7 +188,8 @@ final class RagVisualIndexer {
    * @return {@code true} si quedaron páginas escaneadas sin reconocer */
   private boolean appendOcrChunksInScope(
       Source source, byte[] bytes, List<RagPage> classified, List<DocumentChunk> chunks) {
-    // Sin páginas escaneadas el OCR no aporta nada: ni se invoca ni se reporta su
+    // Sin páginas escaneadas el OCR no aporta nada: ni se invoca ni se reporta
+    // su
     // indisponibilidad (un PDF 100 % texto nativo no debe contar).
     boolean hasScannedPages =
         classified.stream().anyMatch(page -> page.pageType() == PageType.SCANNED_TEXT);

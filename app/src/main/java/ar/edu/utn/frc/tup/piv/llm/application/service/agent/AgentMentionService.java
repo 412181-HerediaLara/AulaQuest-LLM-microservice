@@ -332,7 +332,8 @@ public class AgentMentionService {
     // 3. Recuperación RAG aislada estrictamente por cohorte (CA1, T2)
     List<DocumentChunk> chunks = supportingChunks(request);
 
-    // 4. Abstención explícita si no hay respaldo suficiente (CA2, Escenario 2, T3)
+    // 4. Abstención explícita si no hay respaldo suficiente (CA2, Escenario 2,
+    // T3)
     if (chunks.isEmpty()) {
       LOG.info(
           "Abstención explícita (BLOCKED_NO_SOURCE) para consulta en cohorte '{}': 0 tokens LLM"

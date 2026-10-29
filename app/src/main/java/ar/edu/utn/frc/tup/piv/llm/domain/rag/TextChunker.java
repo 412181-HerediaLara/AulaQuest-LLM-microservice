@@ -114,7 +114,8 @@ public final class TextChunker {
       }
     }
 
-    // Se numera DESPUÉS de descartar basura: si un fragmento se filtra, los índices
+    // Se numera DESPUÉS de descartar basura: si un fragmento se filtra, los
+    // índices
     // conservados quedan contiguos (0..n-1) en vez de dejar huecos.
     ChunkSanitizer.Sanitization sanitization = sanitizer.sanitizeDetailed(candidates, minChunkSize);
     List<DocumentChunk> valid = sanitization.chunks();

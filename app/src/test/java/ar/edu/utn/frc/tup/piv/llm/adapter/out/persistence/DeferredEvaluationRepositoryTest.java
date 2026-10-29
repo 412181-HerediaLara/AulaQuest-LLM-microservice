@@ -11,8 +11,11 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository.DeferredAttempt;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository.DeferredEvaluationEntry;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository.DeferredRetryPolicy;
+import ar.edu.utn.frc.tup.piv.llm.support.FixedOrganizationScope;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -45,9 +48,11 @@ class DeferredEvaluationRepositoryTest {
   void setUp() {
     jdbc = mock(JdbcTemplate.class);
     mapper = new ObjectMapper();
-    repository = new DeferredEvaluationRepository(jdbc, mapper);
+    repository = new DeferredEvaluationRepository(jdbc, mapper, new FixedOrganizationScope());
     when(jdbc.queryForObject(anyString(), any(RowMapper.class)))
         .thenReturn(new DeferredRetryPolicy(5, Duration.ofMinutes(30), Duration.ofMinutes(240)));
+    // El upsert real escribe una fila; con 0 el repositorio corta (fila de otra organización).
+    when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
   }
 
   private static DeferredAttempt attempt(
@@ -57,7 +62,7 @@ class DeferredEvaluationRepositoryTest {
 
   @Test
   void constructor_rejectsANonPositiveRetryLimit() {
-    assertThat(new DeferredEvaluationRepository(jdbc, mapper)).isNotNull();
+    assertThat(new DeferredEvaluationRepository(jdbc, mapper, new FixedOrganizationScope())).isNotNull();
   }
 
   @Test
@@ -87,7 +92,23 @@ class DeferredEvaluationRepositoryTest {
             eq(Timestamp.from(retryAt)),
             eq(incidentId),
             eq(MAX_RETRIES),
-            eq("EVALUATOR_UNAVAILABLE"));
+            eq("EVALUATOR_UNAVAILABLE"),
+            eq(TestOrganization.ID),
+            eq(TestOrganization.ID));
+  }
+
+  // ON CONFLICT ... WHERE organization_id = excluded.organization_id no toca la
+  // fila de otra organización: el repositorio no sigue como si la hubiera diferido.
+  @Test
+  void enqueueAndPark_whenTheExistingRowBelongsToAnotherOrganization_failWithTheUniform404() {
+    when(jdbc.update(anyString(), any(Object[].class))).thenReturn(0);
+    DeferredAttempt attempt =
+        attempt(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), null, null);
+
+    assertThatThrownBy(() -> repository.enqueue(attempt, "MODEL_UNAVAILABLE", Instant.now()))
+        .isInstanceOf(OrganizationScopeContext.OrganizationScopeUnavailableException.class);
+    assertThatThrownBy(() -> repository.park(attempt, "COURSE_BUDGET_EXHAUSTED"))
+        .isInstanceOf(OrganizationScopeContext.OrganizationScopeUnavailableException.class);
   }
 
   @Test
@@ -114,7 +135,9 @@ class DeferredEvaluationRepositoryTest {
             any(Timestamp.class),
             any(),
             eq(MAX_RETRIES),
-            isNull());
+            isNull(),
+            eq(TestOrganization.ID),
+            eq(TestOrganization.ID));
     assertThat(json.getValue().toString()).contains("alumno").contains("hola");
   }
 

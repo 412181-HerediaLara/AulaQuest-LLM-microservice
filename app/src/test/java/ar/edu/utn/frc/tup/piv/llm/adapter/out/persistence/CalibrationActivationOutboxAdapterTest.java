@@ -74,7 +74,7 @@ class CalibrationActivationOutboxAdapterTest {
         .doesNotContainIgnoringCase("prompt", "transcript", "secret");
 
     Object[] values = arguments.getValue();
-    assertThat(values).hasSize(12);
+    assertThat(values).hasSize(13);
     assertThat(values[0]).isEqualTo(EVENT);
     assertThat(values[0]).isNotEqualTo(values[4]);
     assertThat(values[1]).isEqualTo("calibration-events");
@@ -88,6 +88,8 @@ class CalibrationActivationOutboxAdapterTest {
     assertThat(values[9]).isEqualTo(OCCURRED.toString());
     assertThat(values[10]).isEqualTo("req-1");
     assertThat(values[11]).isEqualTo(TRACEPARENT);
+    assertThat(sql.getValue()).contains("organization_id", "llm.course_organizations");
+    assertThat(values[12]).isEqualTo(COURSE);
   }
 
   @Test
@@ -113,11 +115,13 @@ class CalibrationActivationOutboxAdapterTest {
         .doesNotContainIgnoringCase("reason_detail", "stacktrace", "secret");
 
     Object[] values = arguments.getValue();
-    assertThat(values).hasSize(12);
+    assertThat(values).hasSize(13);
     assertThat(values[2]).isEqualTo(COURSE.toString());
     assertThat(values[7]).isEqualTo(CHALLENGE.toString());
     assertThat(values[8]).isEqualTo("RECALIBRATION_REQUIRED");
     assertThat(values[11]).isEqualTo(TRACEPARENT);
+    assertThat(sql.getValue()).contains("organization_id", "llm.course_organizations");
+    assertThat(values[12]).isEqualTo(COURSE);
   }
 
   @Test
@@ -158,6 +162,8 @@ class CalibrationActivationOutboxAdapterTest {
     assertThat(values[7]).isEqualTo(OCCURRED.toString());
     assertThat(values[8]).isEqualTo("req-4");
     assertThat(values[9]).isEqualTo(TRACEPARENT);
+    // A platform fact has no organization.
+    assertThat(sql.getValue()).doesNotContain("organization_id");
   }
 
   @Test

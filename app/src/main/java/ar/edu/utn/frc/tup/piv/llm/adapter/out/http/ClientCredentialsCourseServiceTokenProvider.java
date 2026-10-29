@@ -221,7 +221,8 @@ public class ClientCredentialsCourseServiceTokenProvider implements CourseServic
       if (isTokenValid(now)) {
         return cachedToken;
       }
-      // Quien esperaba el candado mientras otro hilo fallaba no vuelve a intentar.
+      // Quien esperaba el candado mientras otro hilo fallaba no vuelve a
+      // intentar.
       failFastWhileBackingOff(now);
       try {
         return fetchNewToken(now);

@@ -1,5 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.GESTOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_READ_ONLY_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.CalibrationProfileDtos.ActivationInput;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.CalibrationProfileDtos.CalibrationActivationPreviewResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.CalibrationProfileDtos.OperationResponse;
@@ -34,7 +40,7 @@ import org.springframework.web.bind.annotation.RestController;
 /** HTTP contract endpoints for calibration profiles and lifecycle operations. */
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}")
-public final class CalibrationProfileContractController {
+public class CalibrationProfileContractController {
   /** Request correlation header name. */
   private static final String REQUEST_ID_HEADER = "X-Request-Id";
   /** W3C trace context header name. */
@@ -95,6 +101,9 @@ public final class CalibrationProfileContractController {
    * @param runId calibration run to preview
    * @param request HTTP request headers
    * @return created preview receipt */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.calibration.write",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/calibration-runs/{runId}/activation-previews")
   public ResponseEntity<CalibrationActivationPreviewResponse> activationPreview(
       @PathVariable UUID courseId, @PathVariable UUID runId,
@@ -125,6 +134,9 @@ public final class CalibrationProfileContractController {
    * @param input activation command
    * @param request HTTP request headers
    * @return created activation receipt */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.calibration.write",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/calibration-activations")
   public ResponseEntity<OperationResponse> activate(
       @PathVariable UUID courseId, @Valid @RequestBody ActivationInput input,
@@ -188,7 +200,7 @@ public final class CalibrationProfileContractController {
   }
 
   private CallerIdentity requireTeacherMutation(UUID courseId) {
-    CallerIdentity actor = identity.requireHumanTeacher();
+    CallerIdentity actor = identity.requirePermittedUser();
     authorizedTeacherMutation(courseId, actor);
     return actor;
   }

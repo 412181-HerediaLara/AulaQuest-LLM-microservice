@@ -57,8 +57,8 @@ class CalibrationProfileContractControllerTest {
     UUID key = UUID.randomUUID();
     UUID challenge = UUID.randomUUID();
     var actor = actor();
-    when(identity.requireHumanTeacher()).thenReturn(actor);
-    when(identity.requireHumanTeacher()).thenReturn(actor);
+    when(identity.requirePermittedUser()).thenReturn(actor);
+    when(identity.requirePermittedUser()).thenReturn(actor);
     Instant expiry = Instant.now().plusSeconds(600);
     var preview = new CalibrationMigrationPreview(List.of(challenge), List.of());
     when(idempotency.replay(eq("calibration_profile.activation_preview"), eq(actor), eq(key),
@@ -81,8 +81,8 @@ class CalibrationProfileContractControllerTest {
     UUID runId = UUID.randomUUID();
     UUID key = UUID.randomUUID();
     var actor = actor();
-    when(identity.requireHumanTeacher()).thenReturn(actor);
-    when(identity.requireHumanTeacher()).thenReturn(actor);
+    when(identity.requirePermittedUser()).thenReturn(actor);
+    when(identity.requirePermittedUser()).thenReturn(actor);
     when(idempotency.replay(eq("calibration_profile.activation_preview"), eq(actor), eq(key),
         org.mockito.ArgumentMatchers.anyString())).thenReturn(Optional.empty());
     RuntimeException failure = new IllegalStateException("preview-not-available");
@@ -101,8 +101,8 @@ class CalibrationProfileContractControllerTest {
     UUID runId = UUID.randomUUID();
     UUID key = UUID.randomUUID();
     var actor = actor();
-    when(identity.requireHumanTeacher()).thenReturn(actor);
-    when(identity.requireHumanTeacher()).thenReturn(actor);
+    when(identity.requirePermittedUser()).thenReturn(actor);
+    when(identity.requirePermittedUser()).thenReturn(actor);
     var cached = new CalibrationActivationPreviewResponse(
         runId, "token", Instant.now(), Instant.now().plusSeconds(600), List.of(), List.of());
     when(idempotency.replay(eq("calibration_profile.activation_preview"), eq(actor), eq(key),
@@ -124,8 +124,8 @@ class CalibrationProfileContractControllerTest {
     UUID key = UUID.randomUUID();
     UUID challenge = UUID.randomUUID();
     var actor = actor();
-    when(identity.requireHumanTeacher()).thenReturn(actor);
-    when(identity.requireHumanTeacher()).thenReturn(actor);
+    when(identity.requirePermittedUser()).thenReturn(actor);
+    when(identity.requirePermittedUser()).thenReturn(actor);
     var input = new ActivationInput(runId, "preview-token", Set.of(challenge));
     when(idempotency.replay(eq("calibration_profile.activate"), eq(actor), eq(key),
         org.mockito.ArgumentMatchers.anyString())).thenReturn(Optional.empty());
@@ -146,8 +146,8 @@ class CalibrationProfileContractControllerTest {
     UUID runId = UUID.randomUUID();
     UUID key = UUID.randomUUID();
     var actor = actor();
-    when(identity.requireHumanTeacher()).thenReturn(actor);
-    when(identity.requireHumanTeacher()).thenReturn(actor);
+    when(identity.requirePermittedUser()).thenReturn(actor);
+    when(identity.requirePermittedUser()).thenReturn(actor);
     var input = new ActivationInput(runId, "preview-token", Set.of());
     doThrow(LlmErrorCode.FORBIDDEN.exception("El actor no tiene permisos de escritura en este curso"))
         .when(authorization).requireCourseMutation(course, actor);
@@ -163,8 +163,8 @@ class CalibrationProfileContractControllerTest {
     UUID runId = UUID.randomUUID();
     UUID key = UUID.randomUUID();
     var actor = actor();
-    when(identity.requireHumanTeacher()).thenReturn(actor);
-    when(identity.requireHumanTeacher()).thenReturn(actor);
+    when(identity.requirePermittedUser()).thenReturn(actor);
+    when(identity.requirePermittedUser()).thenReturn(actor);
     var input = new ActivationInput(runId, "preview-token", Set.of());
     var cached = new OperationResponse(runId, "ACTIVE", Instant.now(), List.of(), List.of());
     when(idempotency.replay(eq("calibration_profile.activate"), eq(actor), eq(key),
@@ -184,8 +184,8 @@ class CalibrationProfileContractControllerTest {
     UUID runId = UUID.randomUUID();
     UUID key = UUID.randomUUID();
     var actor = actor();
-    when(identity.requireHumanTeacher()).thenReturn(actor);
-    when(identity.requireHumanTeacher()).thenReturn(actor);
+    when(identity.requirePermittedUser()).thenReturn(actor);
+    when(identity.requirePermittedUser()).thenReturn(actor);
     var input = new ActivationInput(runId, "preview-token", Set.of());
     when(idempotency.replay(eq("calibration_profile.activate"), eq(actor), eq(key),
         org.mockito.ArgumentMatchers.anyString())).thenReturn(Optional.empty());
@@ -205,8 +205,8 @@ class CalibrationProfileContractControllerTest {
     UUID course = UUID.randomUUID();
     UUID runId = UUID.randomUUID();
     var actor = actor();
-    when(identity.requireHumanTeacher()).thenReturn(actor);
-    when(identity.requireHumanTeacher()).thenReturn(actor);
+    when(identity.requirePermittedUser()).thenReturn(actor);
+    when(identity.requirePermittedUser()).thenReturn(actor);
     var requestWithoutKey = new MockHttpServletRequest();
     requestWithoutKey.addHeader("X-Request-Id", "request-123");
 
@@ -222,8 +222,8 @@ class CalibrationProfileContractControllerTest {
     UUID course = UUID.randomUUID();
     UUID runId = UUID.randomUUID();
     var actor = actor();
-    when(identity.requireHumanTeacher()).thenReturn(actor);
-    when(identity.requireHumanTeacher()).thenReturn(actor);
+    when(identity.requirePermittedUser()).thenReturn(actor);
+    when(identity.requirePermittedUser()).thenReturn(actor);
     var badRequest = new MockHttpServletRequest();
     badRequest.addHeader("Idempotency-Key", "not-a-uuid");
     badRequest.addHeader("X-Request-Id", "request-123");
@@ -239,8 +239,8 @@ class CalibrationProfileContractControllerTest {
   void activateRejectsMissingRequestIdHeader() {
     UUID course = UUID.randomUUID();
     var actor = actor();
-    when(identity.requireHumanTeacher()).thenReturn(actor);
-    when(identity.requireHumanTeacher()).thenReturn(actor);
+    when(identity.requirePermittedUser()).thenReturn(actor);
+    when(identity.requirePermittedUser()).thenReturn(actor);
     var input = new ActivationInput(UUID.randomUUID(), "preview-token", Set.of());
     var requestWithoutRequestId = new MockHttpServletRequest();
     requestWithoutRequestId.addHeader("Idempotency-Key", UUID.randomUUID().toString());

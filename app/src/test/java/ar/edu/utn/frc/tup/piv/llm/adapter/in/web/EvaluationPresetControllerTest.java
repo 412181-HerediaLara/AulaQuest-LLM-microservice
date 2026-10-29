@@ -49,7 +49,7 @@ class EvaluationPresetControllerTest {
   @Test
   void listResolvesTheCallerAndDelegates() {
     var page = new PresetPage(List.of(), 0, 0, 20);
-    when(authorization.requireHumanTeacher()).thenReturn(actor);
+    when(authorization.requirePermittedUser()).thenReturn(actor);
     when(service.findAvailable(eq(actor), isNull(), eq("java"), eq(0), eq(20))).thenReturn(page);
 
     assertThat(controller.list("java", null, 0, 20)).isEqualTo(PresetPageResponse.from(page));
@@ -58,7 +58,7 @@ class EvaluationPresetControllerTest {
   @Test
   void getResolvesTheCallerAndDelegates() {
     PresetDetail preset = preset();
-    when(authorization.requireHumanTeacher()).thenReturn(actor);
+    when(authorization.requirePermittedUser()).thenReturn(actor);
     when(service.findById(preset.id(), null, actor)).thenReturn(preset);
 
     assertThat(controller.get(preset.id(), null)).isEqualTo(PresetDetailResponse.from(preset));
@@ -71,7 +71,7 @@ class EvaluationPresetControllerTest {
     UUID rubric = UUID.randomUUID();
     UUID goldenSet = UUID.randomUUID();
     UUID course = UUID.randomUUID();
-    when(authorization.requireHumanTeacher()).thenReturn(actor);
+    when(authorization.requirePermittedUser()).thenReturn(actor);
     when(service.publish(any(), any(), any())).thenReturn(preset);
 
     var response =
@@ -95,7 +95,7 @@ class EvaluationPresetControllerTest {
     UUID course = UUID.randomUUID();
     UUID key = UUID.randomUUID();
     var cloned = new ClonedRubric(UUID.randomUUID(), UUID.randomUUID(), 1, "T", "DRAFT", 1, "MODULAR_CUSTOM", "", List.of());
-    when(authorization.requireHumanTeacher()).thenReturn(actor);
+    when(authorization.requirePermittedUser()).thenReturn(actor);
     when(service.clonePresetToCourse(presetId, course, actor, key)).thenReturn(cloned);
 
     var response = controller.cloneToCourse(presetId, course, key);
@@ -110,7 +110,7 @@ class EvaluationPresetControllerTest {
   @Test
   void cloneByANonTeacherIsRejectedBeforeTouchingTheService() {
     UUID course = UUID.randomUUID();
-    when(authorization.requireHumanTeacher()).thenReturn(actor);
+    when(authorization.requirePermittedUser()).thenReturn(actor);
     doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN))
         .when(courseAuthorization)
         .requireCourseMutation(course, actor);
@@ -125,7 +125,7 @@ class EvaluationPresetControllerTest {
     UUID presetId = UUID.randomUUID();
     UUID course = UUID.randomUUID();
     UUID key = UUID.randomUUID();
-    when(authorization.requireHumanTeacher()).thenReturn(actor);
+    when(authorization.requirePermittedUser()).thenReturn(actor);
     var localController = new EvaluationPresetController(service, authorization, readOnlyTeacher());
 
     assertWriteForbidden(() -> localController.cloneToCourse(presetId, course, key));
@@ -138,7 +138,7 @@ class EvaluationPresetControllerTest {
     UUID course = UUID.randomUUID();
     UUID key = UUID.randomUUID();
     var cloned = new ClonedRubric(UUID.randomUUID(), UUID.randomUUID(), 1, "T", "DRAFT", 1, "MODULAR_CUSTOM", "", List.of());
-    when(authorization.requireHumanTeacher()).thenReturn(actor);
+    when(authorization.requirePermittedUser()).thenReturn(actor);
     when(service.clonePresetToCourse(presetId, course, actor, key)).thenReturn(cloned);
     var localController = new EvaluationPresetController(service, authorization, writerTeacher());
 
@@ -151,7 +151,7 @@ class EvaluationPresetControllerTest {
   @Test
   void publishToCourseByAReadOnlyTeacherIsForbiddenAndNeverReachesTheService() {
     UUID course = UUID.randomUUID();
-    when(authorization.requireHumanTeacher()).thenReturn(actor);
+    when(authorization.requirePermittedUser()).thenReturn(actor);
     var localController = new EvaluationPresetController(service, authorization, readOnlyTeacher());
     var request = new PublishPresetRequest(
         "T", "D", "Ana", PresetVisibility.COURSE, course, UUID.randomUUID(), null);
@@ -164,7 +164,7 @@ class EvaluationPresetControllerTest {
   void publishToCourseByAWriterTeacherAnswers201() {
     PresetDetail preset = preset();
     UUID course = UUID.randomUUID();
-    when(authorization.requireHumanTeacher()).thenReturn(actor);
+    when(authorization.requirePermittedUser()).thenReturn(actor);
     when(service.publish(any(), any(), any())).thenReturn(preset);
     var localController = new EvaluationPresetController(service, authorization, writerTeacher());
     var request = new PublishPresetRequest(
@@ -179,7 +179,7 @@ class EvaluationPresetControllerTest {
   @Test
   void publishWithoutCourseByAReadOnlyTeacherStillAnswers201() {
     PresetDetail preset = preset();
-    when(authorization.requireHumanTeacher()).thenReturn(actor);
+    when(authorization.requirePermittedUser()).thenReturn(actor);
     when(service.publish(any(), any(), any())).thenReturn(preset);
     var localController = new EvaluationPresetController(service, authorization, readOnlyTeacher());
     var request = new PublishPresetRequest(

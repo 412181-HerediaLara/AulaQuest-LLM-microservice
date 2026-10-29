@@ -9,6 +9,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import ar.edu.utn.frc.tup.piv.llm.support.FixedOrganizationScope;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -24,7 +27,7 @@ class ConversationRepositoryTest {
   @DisplayName("save: ejecuta el INSERT con todos los campos de la conversación")
   void saveInsertsAllFields() {
     JdbcTemplate jdbc = mock(JdbcTemplate.class);
-    ConversationRepository repository = new ConversationRepository(jdbc);
+    ConversationRepository repository = new ConversationRepository(jdbc, new FixedOrganizationScope());
 
     UUID id = UUID.randomUUID();
     UUID courseCohortId = UUID.randomUUID();
@@ -50,7 +53,8 @@ class ConversationRepositoryTest {
             eq(challengeId),
             eq("Mi consulta"),
             eq("ABIERTA"),
-            eq(now));
+            eq(now),
+            eq(TestOrganization.ID));
   }
 
   @Test
@@ -58,18 +62,73 @@ class ConversationRepositoryTest {
   @SuppressWarnings("unchecked")
   void findByIdQueriesById() {
     JdbcTemplate jdbc = mock(JdbcTemplate.class);
-    ConversationRepository repository = new ConversationRepository(jdbc);
+    ConversationRepository repository = new ConversationRepository(jdbc, new FixedOrganizationScope());
 
     UUID id = UUID.randomUUID();
     Conversation expected = Conversation.nueva(UUID.randomUUID(), UUID.randomUUID(), null, "Test");
 
-    when(jdbc.query(contains("where id = ?"), any(RowMapper.class), eq(id)))
+    when(jdbc.query(
+            contains("where id = ? and organization_id is not distinct from coalesce(?::uuid, organization_id)"),
+            any(RowMapper.class),
+            eq(id),
+            eq(TestOrganization.ID)))
         .thenReturn(List.of(expected));
 
     Optional<Conversation> found = repository.findById(id);
 
     assertThat(found).contains(expected);
-    verify(jdbc).query(contains("where id = ?"), any(RowMapper.class), eq(id));
+    verify(jdbc)
+        .query(
+            contains("where id = ? and organization_id is not distinct from coalesce(?::uuid, organization_id)"),
+            any(RowMapper.class),
+            eq(id),
+            eq(TestOrganization.ID));
+  }
+
+  @Test
+  @DisplayName("findById: scopes A-to-B and B-to-A lookups by the active organization")
+  @SuppressWarnings("unchecked")
+  void findByIdScopesForeignConversationsInBothDirections() {
+    JdbcTemplate jdbc = mock(JdbcTemplate.class);
+    OrganizationScopeContext scope = new OrganizationScopeContext("on");
+    ConversationRepository repository = new ConversationRepository(jdbc, scope);
+    UUID organizationA = UUID.randomUUID();
+    UUID organizationB = UUID.randomUUID();
+    UUID conversationInA = UUID.randomUUID();
+    UUID conversationInB = UUID.randomUUID();
+
+    when(jdbc.query(
+            contains("where id = ? and organization_id is not distinct from coalesce(?::uuid, organization_id)"),
+            any(RowMapper.class),
+            eq(conversationInB),
+            eq(organizationA)))
+        .thenReturn(List.of());
+    when(jdbc.query(
+            contains("where id = ? and organization_id is not distinct from coalesce(?::uuid, organization_id)"),
+            any(RowMapper.class),
+            eq(conversationInA),
+            eq(organizationB)))
+        .thenReturn(List.of());
+
+    try (var binding = scope.bindRequest("user", organizationA.toString())) {
+      assertThat(repository.findById(conversationInB)).isEmpty();
+    }
+    try (var binding = scope.bindRequest("user", organizationB.toString())) {
+      assertThat(repository.findById(conversationInA)).isEmpty();
+    }
+
+    verify(jdbc)
+        .query(
+            contains("where id = ? and organization_id is not distinct from coalesce(?::uuid, organization_id)"),
+            any(RowMapper.class),
+            eq(conversationInB),
+            eq(organizationA));
+    verify(jdbc)
+        .query(
+            contains("where id = ? and organization_id is not distinct from coalesce(?::uuid, organization_id)"),
+            any(RowMapper.class),
+            eq(conversationInA),
+            eq(organizationB));
   }
 
   @Test
@@ -77,7 +136,7 @@ class ConversationRepositoryTest {
   @SuppressWarnings("unchecked")
   void findFiltersByAllParameters() {
     JdbcTemplate jdbc = mock(JdbcTemplate.class);
-    ConversationRepository repository = new ConversationRepository(jdbc);
+    ConversationRepository repository = new ConversationRepository(jdbc, new FixedOrganizationScope());
 
     UUID learnerId = UUID.randomUUID();
     UUID courseCohortId = UUID.randomUUID();
@@ -92,11 +151,13 @@ class ConversationRepositoryTest {
         .query(
             org.mockito.ArgumentMatchers.argThat(
                 (String sql) ->
-                    sql.contains("learner_id = ?")
+                    sql.contains("where organization_id is not distinct from coalesce(?::uuid, organization_id)")
+                        && sql.contains("learner_id = ?")
                         && sql.contains("course_cohort_id = ?")
                         && sql.contains("challenge_id = ?")
                         && sql.contains("order by created_at desc")),
             any(RowMapper.class),
+            eq(TestOrganization.ID),
             eq(learnerId),
             eq(courseCohortId),
             eq(challengeId));
@@ -107,7 +168,7 @@ class ConversationRepositoryTest {
   @SuppressWarnings("unchecked")
   void findFiltersByLearnerOnly() {
     JdbcTemplate jdbc = mock(JdbcTemplate.class);
-    ConversationRepository repository = new ConversationRepository(jdbc);
+    ConversationRepository repository = new ConversationRepository(jdbc, new FixedOrganizationScope());
 
     UUID learnerId = UUID.randomUUID();
 
@@ -120,11 +181,13 @@ class ConversationRepositoryTest {
         .query(
             org.mockito.ArgumentMatchers.argThat(
                 (String sql) ->
-                    sql.contains("learner_id = ?")
+                    sql.contains("where organization_id is not distinct from coalesce(?::uuid, organization_id)")
+                        && sql.contains("learner_id = ?")
                         && !sql.contains("course_cohort_id = ?")
                         && !sql.contains("challenge_id = ?")
                         && sql.contains("order by created_at desc")),
             any(RowMapper.class),
+            eq(TestOrganization.ID),
             eq(learnerId));
   }
 }

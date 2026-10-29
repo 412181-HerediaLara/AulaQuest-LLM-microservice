@@ -96,7 +96,8 @@ public class CourseModelAssignmentService {
     return views;
   }
 
-  // El agente hereda del Tutor: curso -> global -> Tutor del curso -> Tutor global.
+  // El agente hereda del Tutor: curso -> global -> Tutor del curso -> Tutor
+  // global.
   private FunctionView inheritedForCourse(UUID course, ModelFunction function) {
     if (function != ModelFunction.AGENT) {
       return global(function);

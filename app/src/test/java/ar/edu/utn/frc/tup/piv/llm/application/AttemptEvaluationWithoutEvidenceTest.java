@@ -105,8 +105,8 @@ class AttemptEvaluationWithoutEvidenceTest {
     verify(published, never()).publish(
         any(ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluation.class),
         any(EvaluationExplanation.class));
-    verify(events, never()).enqueue(any(), anyString(), eq("SCORE_CALCULATED"), any());
-    verify(events, never()).enqueue(any(), anyString(), eq("SCORE_DEFERRED"), any());
+    verify(events, never()).enqueueForCourse(any(), anyString(), eq("SCORE_CALCULATED"), any(), any());
+    verify(events, never()).enqueueForCourse(any(), anyString(), eq("SCORE_DEFERRED"), any(), any());
     verify(deferredQueue, never()).enqueue(any(), anyString(), any());
   }
 
@@ -148,7 +148,7 @@ class AttemptEvaluationWithoutEvidenceTest {
     var explanation = ArgumentCaptor.forClass(EvaluationExplanation.class);
     verify(published).publish(any(), explanation.capture());
     assertThat(explanation.getValue().transcriptJson()).contains("pregunta caída");
-    verify(events, never()).enqueue(any(), anyString(), eq(NOT_EVALUATED), any());
+    verify(events, never()).enqueueForCourse(any(), anyString(), eq(NOT_EVALUATED), any(), any());
   }
 
   @Test
@@ -160,6 +160,7 @@ class AttemptEvaluationWithoutEvidenceTest {
 
     assertThat(outcome).isEqualTo(EvaluationOutcome.COMPLETED);
     verify(events, never()).enqueue(any(), anyString(), anyString(), any());
+    verify(events, never()).enqueueForCourse(any(), anyString(), anyString(), any(), any());
     verify(deferredQueue).markCompleted(attempt.attemptId());
   }
 
@@ -174,6 +175,7 @@ class AttemptEvaluationWithoutEvidenceTest {
     assertThat(outcome).isEqualTo(EvaluationOutcome.COMPLETED);
     verify(models, never()).invoke(any(), anyString(), anyString(), any(), any());
     verify(events, never()).enqueue(any(), anyString(), anyString(), any());
+    verify(events, never()).enqueueForCourse(any(), anyString(), anyString(), any(), any());
   }
 
   @Test
@@ -202,6 +204,7 @@ class AttemptEvaluationWithoutEvidenceTest {
 
     assertThat(outcome).isEqualTo(EvaluationOutcome.COMPLETED);
     verify(events, never()).enqueue(any(), anyString(), anyString(), any());
+    verify(events, never()).enqueueForCourse(any(), anyString(), anyString(), any(), any());
   }
 
   @Test
@@ -215,7 +218,7 @@ class AttemptEvaluationWithoutEvidenceTest {
     var outcome = service.retry(attempt);
 
     assertThat(outcome).isEqualTo(EvaluationOutcome.COMPLETED);
-    verify(events).enqueue(any(), anyString(), eq("SCORE_CALCULATED"), any());
+    verify(events).enqueueForCourse(any(), anyString(), eq("SCORE_CALCULATED"), any(), any());
   }
 
   @Test
@@ -242,11 +245,11 @@ class AttemptEvaluationWithoutEvidenceTest {
   private ScoreNotEvaluated publishedNotEvaluated(ClosedAttempt attempt) {
     var payload = ArgumentCaptor.forClass(Object.class);
     verify(events)
-        .enqueue(
+        .enqueueForCourse(
             eq(KafkaTopics.LLM_EVENTS),
             eq(attempt.attemptId().toString()),
             eq(NOT_EVALUATED),
-            payload.capture());
+            payload.capture(), any());
     return (ScoreNotEvaluated) payload.getValue();
   }
 

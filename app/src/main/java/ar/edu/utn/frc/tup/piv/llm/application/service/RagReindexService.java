@@ -130,7 +130,8 @@ public class RagReindexService {
   }
 
   private int process(List<PendingChunk> batch, Instant now) {
-    // ADR-027: cada curso puede tener su modelo de embeddings; se vectoriza por curso.
+    // ADR-027: cada curso puede tener su modelo de embeddings; se vectoriza por
+    // curso.
     Map<UUID, List<PendingChunk>> byCourse = new LinkedHashMap<>();
     batch.forEach(chunk -> byCourse.computeIfAbsent(chunk.courseCohortId(), k -> new ArrayList<>()).add(chunk));
     Duration perCourse = timeout.multipliedBy(LEASE_TIMEOUT_MULTIPLIER).plus(LEASE_MARGIN);
