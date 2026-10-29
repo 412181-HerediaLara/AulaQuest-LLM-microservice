@@ -92,4 +92,12 @@ public interface AiProviderAdapter {
   default boolean registersEmbeddings(Map<String, String> configuration) {
     return true;
   }
+
+  /** Por defecto un proveedor sirve texto; el que solo vectoriza (p. ej. un
+   * motor en proceso) lo declara para que sus modelos se registren como
+   * embeddings aunque el nombre no lo diga (multilingual-e5-base).
+   * @return {@code true} si todos sus modelos son de embeddings */
+  default boolean embeddingOnly() {
+    return false;
+  }
 }

@@ -37,6 +37,8 @@ public class ProviderCredentialAdminService {
   private static final long NANOS_PER_MILLI = 1_000_000L;
   /** Estado HTTP histórico de las entradas inválidas de este servicio (422). */
   private static final int HTTP_UNPROCESSABLE = 422;
+  /** Tipo de los modelos de embeddings. */
+  private static final String EMBEDDING = "embedding";
 
   /** Credenciales y modelos. */
   private final ProviderCredentialPort repository;
@@ -217,11 +219,30 @@ public class ProviderCredentialAdminService {
   private RegisteredModel registerModel(CredentialScope scope, UUID id, String modelId, String kind) {
     Credential current = active(scope, id);
     String model = modelId.trim();
+    // La misma lista que "Probar conexión": por API no se registra un modelo de
+    // chat que el selector no ofrece. Los embeddings no pasan por esa lista,
+    // pero pedir kind embedding no alcanza: el nombre tiene que decirlo, salvo en
+    // un proveedor que solo genera embeddings (ONNX local). Una
+    // credencial reservada a la moderación (OpenAI oficial) tampoco los
+    // registra.
+    var adapter = registry.required(current.providerKey());
+    boolean embeddingOnly = adapter.embeddingOnly();
+    String requestedKind = embeddingOnly && (kind == null || kind.isBlank()) ? EMBEDDING : kind;
+    String resolvedKind = kindOf(model, requestedKind);
+    if (embeddingOnly && !EMBEDDING.equals(resolvedKind)) {
+      throw new ModelNotRegistrableException(
+          "El proveedor de «" + current.displayName() + "» solo genera embeddings.");
+    }
     // Los archivados que una función todavía usa se muestran, pero no ocupan
     // lugar ni se devuelven como el modelo registrado.
     var existing = admin.liveModels(id);
     var same = existing.stream().filter(m -> m.modelId().equals(model)).findFirst();
     if (same.isPresent()) {
+      if (!resolvedKind.equals(same.get().kind())) {
+        throw new ModelNotRegistrableException(
+            "El modelo " + model + " ya está registrado como " + same.get().kind()
+                + "; quitalo y volvé a registrarlo como " + resolvedKind + ".");
+      }
       return new RegisteredModel(same.get().id(), same.get().modelId(), same.get().kind());
     }
     if (!allowlist.allowed(model)) {
@@ -231,14 +252,7 @@ public class ProviderCredentialAdminService {
               Map.of("modelId", model))
           .withHttpStatus(HTTP_UNPROCESSABLE);
     }
-    // La misma lista que "Probar conexión": por API no se registra un modelo de
-    // chat que el selector no ofrece. Los embeddings no pasan por esa lista,
-    // pero pedir kind embedding no alcanza: el nombre tiene que decirlo. Una
-    // credencial reservada a la moderación (OpenAI oficial) tampoco los
-    // registra.
-    String resolvedKind = kindOf(model, kind);
-    boolean embedding = "embedding".equals(resolvedKind) && ModelKinds.namedEmbedding(model);
-    var adapter = registry.required(current.providerKey());
+    boolean embedding = EMBEDDING.equals(resolvedKind) && (embeddingOnly || ModelKinds.namedEmbedding(model));
     boolean registrable = embedding
         ? adapter.registersEmbeddings(current.configuration())
         : adapter.isRegistrable(current.configuration(), model);
@@ -380,9 +394,14 @@ public class ProviderCredentialAdminService {
     long start = System.nanoTime();
     var models = adapter.discoverModels(material);
     long latency = (System.nanoTime() - start) / NANOS_PER_MILLI;
+    // Un proveedor embedding-only vectoriza todo lo que publica: no se infiere
+    // el tipo por nombre ni se lo valida como clasificador, porque el
+    // descubrimiento nunca debe fallar por cómo se llama el modelo.
+    boolean embeddingOnly = adapter.embeddingOnly();
     return new ConnectionResult(latency, models.stream()
         .filter(m -> allowlist.allowed(m.modelId()))
-        .map(m -> new DiscoveredModel(m.modelId(), m.displayName(), kindOf(m.modelId(), null),
+        .map(m -> new DiscoveredModel(m.modelId(), m.displayName(),
+            embeddingOnly ? EMBEDDING : kindOf(m.modelId(), null),
             RecommendedModels.functionsFor(m.modelId()))).toList());
   }
 

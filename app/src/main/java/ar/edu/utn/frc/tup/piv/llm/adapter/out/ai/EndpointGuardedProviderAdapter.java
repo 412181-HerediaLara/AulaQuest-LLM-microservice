@@ -96,4 +96,9 @@ final class EndpointGuardedProviderAdapter implements AiProviderAdapter {
   public boolean registersEmbeddings(Map<String, String> configuration) {
     return delegate.registersEmbeddings(configuration);
   }
+
+  @Override
+  public boolean embeddingOnly() {
+    return delegate.embeddingOnly();
+  }
 }
