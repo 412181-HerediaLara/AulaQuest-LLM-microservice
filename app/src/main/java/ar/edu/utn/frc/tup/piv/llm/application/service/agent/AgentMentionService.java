@@ -598,12 +598,33 @@ public class AgentMentionService {
   }
 
   public record Citation(
-      UUID documentId, String documentName, int pageNumber, Integer chunkIndex, String excerpt) {
+      UUID documentId,
+      String documentName,
+      int pageNumber,
+      Integer chunkIndex,
+      String excerpt,
+      String pageType,
+      Double similarity) {
+
+    /** @param documentIdParam id
+     * @param documentNameParam nom
+     * @param pageNumberParam pág
+     * @param chunkIndexParam idx
+     * @param excerptParam extracto */
+    public Citation(
+        UUID documentIdParam,
+        String documentNameParam,
+        int pageNumberParam,
+        Integer chunkIndexParam,
+        String excerptParam) {
+      this(documentIdParam, documentNameParam, pageNumberParam, chunkIndexParam, excerptParam, null, null);
+    }
+
     /** @param documentNameParam documento citado
      * @param page página
      * @param excerptParam extracto */
     public Citation(String documentNameParam, int page, String excerptParam) {
-      this(null, documentNameParam, page, null, excerptParam);
+      this(null, documentNameParam, page, null, excerptParam, null, null);
     }
   }
 }

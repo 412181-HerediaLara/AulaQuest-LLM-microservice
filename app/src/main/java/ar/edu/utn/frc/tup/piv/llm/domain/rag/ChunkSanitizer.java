@@ -2,16 +2,21 @@ package ar.edu.utn.frc.tup.piv.llm.domain.rag;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /** Aísla la responsabilidad de descartar fragmentos basura. Sin estado: cada
  * llamada recibe el tamaño mínimo que debe cumplir el fragmento. También
- * descarta las tablas que no tienen prosa suficiente para citarse (SDD 09, D6). */
+ * descarta las tablas y figuras que no tienen prosa suficiente para citarse
+ * (SDD 09, D6; SDD 10, D11). */
 public record ChunkSanitizer() {
   /** Proporción de símbolos no alfanuméricos que identifica una tabla. */
   public static final double TABLE_RATIO = 0.30;
 
   /** Caracteres de prosa que debe tener una tabla para conservarse. */
   public static final int MIN_TABLE_PROSE_CHARS = 200;
+
+  /** Caracteres mínimos de texto descriptivo para conservar una figura. */
+  public static final int MIN_FIGURE_PROSE_CHARS = 80;
 
   /** Filtra los fragmentos que no cumplen con la longitud mínima o son puro ruido.
    * @param chunks lista original de fragmentos
@@ -41,9 +46,24 @@ public record ChunkSanitizer() {
         discardedTables++;
         continue;
       }
+      if (isFigureWithoutText(chunk, cleaned)) {
+        continue;
+      }
       valid.add(cleaned.equals(chunk.contentText()) ? chunk : chunk.conContenido(cleaned));
     }
     return new Sanitization(List.copyOf(valid), discardedTables);
+  }
+
+  /** @param chunk fragmento candidato
+   * @param content contenido textual limpio
+   * @return {@code true} si es figura sin descripción sustantiva */
+  static boolean isFigureWithoutText(DocumentChunk chunk, String content) {
+    if (chunk == null || chunk.pageType() == null) {
+      return false;
+    }
+    String pageType = chunk.pageType().trim().toUpperCase(Locale.ROOT);
+    return "FIGURE".equals(pageType)
+        && (content == null || content.strip().length() < MIN_FIGURE_PROSE_CHARS);
   }
 
   /** @param content texto del fragmento

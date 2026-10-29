@@ -10,7 +10,10 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.StudentBudgetRejected;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaximalMarginalRelevanceSelector;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagReranker;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicyPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import java.time.Duration;
 import java.util.List;
@@ -51,6 +54,26 @@ public class RagQueryService {
   private final double minScoreThreshold;
   /** Guarda de modo de IA por cohorte. */
   private final CourseAiGuard guard;
+  /** Puerto de la política de respaldo vigente en base de datos. */
+  private final SupportPolicyPort policyPort;
+
+  @Autowired
+  RagQueryService(
+      RagActiveDocumentQueryPort documentsParam,
+      EmbeddingInvocationService embeddingsParam,
+      VectorStorePort vectorStoreParam,
+      @Value("${llm.rag.embedding-timeout-ms:8000}") long timeoutMs,
+      @Value("${llm.rag.min-score-threshold:0.30}") double minScoreThresholdParam,
+      CourseAiGuard guardParam,
+      @Autowired(required = false) SupportPolicyPort policyPortParam) {
+    this.documents = documentsParam;
+    this.embeddings = embeddingsParam;
+    this.vectorStore = vectorStoreParam;
+    this.timeout = Duration.ofMillis(timeoutMs);
+    this.minScoreThreshold = minScoreThresholdParam;
+    this.guard = guardParam;
+    this.policyPort = policyPortParam;
+  }
 
   /** @param documentsParam repositorio de documentos RAG
    * @param embeddingsParam generación de embeddings de la consulta
@@ -58,20 +81,14 @@ public class RagQueryService {
    * @param timeoutMs timeout de generación del embedding, en milisegundos
    * @param minScoreThresholdParam score mínimo de similitud para considerar
    * @param guardParam guarda de modo de IA por cohorte */
-  @Autowired
   public RagQueryService(
       RagActiveDocumentQueryPort documentsParam,
       EmbeddingInvocationService embeddingsParam,
       VectorStorePort vectorStoreParam,
-      @Value("${llm.rag.embedding-timeout-ms:8000}") long timeoutMs,
-      @Value("${llm.rag.min-score-threshold:0.30}") double minScoreThresholdParam,
+      long timeoutMs,
+      double minScoreThresholdParam,
       CourseAiGuard guardParam) {
-    this.documents = documentsParam;
-    this.embeddings = embeddingsParam;
-    this.vectorStore = vectorStoreParam;
-    this.timeout = Duration.ofMillis(timeoutMs);
-    this.minScoreThreshold = minScoreThresholdParam;
-    this.guard = guardParam;
+    this(documentsParam, embeddingsParam, vectorStoreParam, timeoutMs, minScoreThresholdParam, guardParam, null);
   }
 
   /** @param documentsParam repositorio de documentos RAG
@@ -85,7 +102,7 @@ public class RagQueryService {
       VectorStorePort vectorStoreParam,
       long timeoutMs,
       double minScoreThresholdParam) {
-    this(documentsParam, embeddingsParam, vectorStoreParam, timeoutMs, minScoreThresholdParam, null);
+    this(documentsParam, embeddingsParam, vectorStoreParam, timeoutMs, minScoreThresholdParam, null, null);
   }
 
   /** Constructor de conveniencia con timeout y umbral de score por defecto.
@@ -96,7 +113,24 @@ public class RagQueryService {
       RagActiveDocumentQueryPort documentsParam,
       EmbeddingInvocationService embeddingsParam,
       VectorStorePort vectorStoreParam) {
-    this(documentsParam, embeddingsParam, vectorStoreParam, DEFAULT_TIMEOUT_MS, DEFAULT_MIN_SCORE, null);
+    this(documentsParam, embeddingsParam, vectorStoreParam, DEFAULT_TIMEOUT_MS, DEFAULT_MIN_SCORE, null, null);
+  }
+
+  /** Determina el umbral mínimo de similitud a partir de la política activa
+   * o el valor configurado por defecto.
+   * @return umbral mínimo de score a exigir */
+  double effectiveMinScore() {
+    if (policyPort != null) {
+      try {
+        var current = policyPort.current();
+        if (current != null) {
+          return current.minScore();
+        }
+      } catch (RuntimeException failure) {
+        LOG.warn("No se pudo leer la política de respaldo activa, usando fallback: {}", failure.getMessage());
+      }
+    }
+    return minScoreThreshold;
   }
 
   /** Recupera fragmentos activos de la cohorte indicada; retorna vacío si no
@@ -106,23 +140,30 @@ public class RagQueryService {
    * @param topK cantidad máxima a recuperar ({@link #DEFAULT_TOP_K} si &lt;= 0)
    * @return fragmentos recuperados con score de similitud suficiente */
   public List<DocumentChunk> queryCohortContext(UUID cohortId, String queryText, int topK) {
+    int targetK = topK > 0 ? topK : DEFAULT_TOP_K;
     List<DocumentChunk> chunks =
-        retrieveCohortContext(cohortId, queryText, topK > 0 ? topK : DEFAULT_TOP_K, false);
+        retrieveCohortContext(cohortId, queryText, targetK, false);
     if (chunks.isEmpty()) {
       return List.of();
     }
 
+    List<DocumentChunk> reranked = RagReranker.rerank(chunks, queryText);
+    double threshold = effectiveMinScore();
+
     // 4. Filtrar por umbral de suficiencia de respaldo
     List<DocumentChunk> sufficientChunks =
-        chunks.stream().filter(c -> c.similarityScore() >= minScoreThreshold).toList();
+        reranked.stream().filter(c -> c.similarityScore() >= threshold).toList();
+
+    List<DocumentChunk> selected =
+        MaximalMarginalRelevanceSelector.select(sufficientChunks, targetK);
 
     LOG.debug(
         "Recuperados {} fragmentos con score >= {} para cohorte '{}'",
-        sufficientChunks.size(),
-        minScoreThreshold,
+        selected.size(),
+        threshold,
         cohortId);
 
-    return sufficientChunks;
+    return selected;
   }
 
   /** Fragmentos de la cohorte sin umbral propio, para la SupportPolicy (#3961).

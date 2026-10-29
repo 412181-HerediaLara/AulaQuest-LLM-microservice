@@ -205,4 +205,59 @@ class RagQueryServiceTest {
         .searchTopKUpToUnit(any(), any(), any(), anyInt(), anyBoolean(), anyInt());
     verify(vectorStore, never()).searchTopK(any(), any(), any(), anyInt());
   }
+
+  @Test
+  void effectiveMinScoreReadsFromPolicyPortWhenAvailable() {
+    var documents = mock(RagDocumentRepository.class);
+    var vectorStore = mock(VectorStorePort.class);
+    var policyPort = mock(ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicyPort.class);
+    when(policyPort.current()).thenReturn(new ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicy(0.818, 5, 2));
+
+    var service = new RagQueryService(
+        documents, embeddingsReturning768(), vectorStore, 8000L, 0.30, null, policyPort);
+
+    assertThat(service.effectiveMinScore()).isEqualTo(0.818);
+  }
+
+  @Test
+  void effectiveMinScoreFallsBackToConfiguredDefaultOnError() {
+    var documents = mock(RagDocumentRepository.class);
+    var vectorStore = mock(VectorStorePort.class);
+    var policyPort = mock(ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicyPort.class);
+    when(policyPort.current()).thenThrow(new IllegalStateException("BD caída"));
+
+    var service = new RagQueryService(
+        documents, embeddingsReturning768(), vectorStore, 8000L, 0.30, null, policyPort);
+
+    assertThat(service.effectiveMinScore()).isEqualTo(0.30);
+  }
+
+  @Test
+  void constructorOverloadsAndRetrieveWithExclusionsCovered() {
+    var documents = mock(RagDocumentRepository.class);
+    var vectorStore = mock(VectorStorePort.class);
+    var guard = mock(ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard.class);
+    when(guard.allows(cohort)).thenReturn(true);
+    UUID docId = UUID.randomUUID();
+    UUID suspectId = UUID.randomUUID();
+
+    when(documents.findActiveByCourse(cohort)).thenReturn(List.of(activeDocument(docId)));
+
+    var s1 = new RagQueryService(documents, embeddingsReturning768(), vectorStore, 5000L, 0.40, guard);
+    assertThat(s1.effectiveMinScore()).isEqualTo(0.40);
+
+    var s2 = new RagQueryService(documents, embeddingsReturning768(), vectorStore, 5000L, 0.45);
+    assertThat(s2.effectiveMinScore()).isEqualTo(0.45);
+
+    DocumentChunk chunk = DocumentChunk.nuevo(
+            cohort, docId, "doc.pdf", 1, 0, "contenido relevante")
+        .conSimilitud(0.85);
+
+    when(vectorStore.searchTopKExcludingSuspects(eq(cohort), eq(List.of(docId)), any(), eq(5)))
+        .thenReturn(List.of(chunk));
+
+    List<DocumentChunk> results = s1.retrieveCohortContext(
+        cohort, "pregunta", 5, true, java.util.Set.of(docId));
+    assertThat(results).hasSize(1);
+  }
 }

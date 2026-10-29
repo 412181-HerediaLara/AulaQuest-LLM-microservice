@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.messaging.kafka;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import java.time.OffsetDateTime;
@@ -28,15 +29,27 @@ public record AgentMentionResolvedPayload(
       @JsonProperty("context_id") String contextId,
       @JsonProperty("message_id") String messageId) { }
 
-  /** @param documentId documento citado
-   * @param documentName nombre del documento
-   * @param pageNumber página, o {@code null}
-   * @param chunkIndex fragmento
-   * @param excerpt extracto, hasta 300 caracteres */
   public record Citation(
       @JsonProperty("document_id") UUID documentId,
       @JsonProperty("document_name") String documentName,
       @JsonProperty("page_number") Integer pageNumber,
       @JsonProperty("chunk_index") Integer chunkIndex,
-      String excerpt) { }
+      String excerpt,
+      @JsonProperty("page_type") @JsonInclude(JsonInclude.Include.NON_NULL) String pageType,
+      @JsonProperty("similarity") @JsonInclude(JsonInclude.Include.NON_NULL) Double similarity) {
+
+    /** @param documentIdParam id
+     * @param documentNameParam nom
+     * @param pageNumberParam pág
+     * @param chunkIndexParam idx
+     * @param excerptParam extracto */
+    public Citation(
+        UUID documentIdParam,
+        String documentNameParam,
+        Integer pageNumberParam,
+        Integer chunkIndexParam,
+        String excerptParam) {
+      this(documentIdParam, documentNameParam, pageNumberParam, chunkIndexParam, excerptParam, null, null);
+    }
+  }
 }

@@ -83,4 +83,28 @@ class ChunkSanitizerTest {
     assertThat(result.chunks()).hasSize(1);
     assertThat(result.discardedTableWithoutProse()).isZero();
   }
+
+  @Test
+  void aFigureWithoutEnoughTextIsDiscarded() {
+    DocumentChunk figure = DocumentChunk.nuevo(
+        UUID.randomUUID(), UUID.randomUUID(), "figura.png", 1, 0, "imagen corta")
+        .conClasificacion("FIGURE", "figure/1/img.png");
+
+    var result = sanitizer.sanitizeDetailed(List.of(figure), 10);
+
+    assertThat(result.chunks()).isEmpty();
+  }
+
+  @Test
+  void aFigureWithSufficientTextIsKept() {
+    String longText = "Esta figura ilustra la topología completa de la red y los puertos asignados a cada nodo de cómputo.";
+    DocumentChunk figure = DocumentChunk.nuevo(
+        UUID.randomUUID(), UUID.randomUUID(), "figura.png", 1, 0, longText)
+        .conClasificacion("FIGURE", "figure/1/img.png");
+
+    var result = sanitizer.sanitizeDetailed(List.of(figure), 10);
+
+    assertThat(result.chunks()).hasSize(1);
+    assertThat(result.chunks().get(0).contentText()).isEqualTo(longText);
+  }
 }

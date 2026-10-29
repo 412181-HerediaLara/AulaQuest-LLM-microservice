@@ -37,7 +37,8 @@ final class AgentCitationBuilder {
       }
       metrics.recordCitationByPageType(chunk.pageType());
       citations.add(new AgentMentionService.Citation(chunk.documentId(), documentName,
-          chunk.pageNumber(), chunk.chunkIndex(), excerpt.text()));
+          chunk.pageNumber(), chunk.chunkIndex(), excerpt.text(), chunk.pageType(),
+          chunk.similarityScore()));
     }
     return citations;
   }
