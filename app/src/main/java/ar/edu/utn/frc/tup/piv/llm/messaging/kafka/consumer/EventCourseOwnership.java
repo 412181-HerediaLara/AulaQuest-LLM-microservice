@@ -3,16 +3,20 @@ package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseOrganizationRegistry;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseOwnershipPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseOwnershipPort.Ownership;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventEnvelope;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
  * Confirms that the event organization owns its course before anything is
  * written. A course with no persisted owner is registered only after Cursos
- * confirms it, so the first event that names a course cannot keep it.
+ * confirms it, so the first event that names a course cannot keep it. With
+ * multi-org off nothing is refused or registered: the event keeps only an
+ * owner already registered for its course, or none.
  */
 @Component
 public class EventCourseOwnership {
@@ -21,6 +25,8 @@ public class EventCourseOwnership {
   private final CourseOrganizationRegistry registry;
   /** Authoritative owner check against Cursos. */
   private final CourseOwnershipPort ownership;
+  /** Multi-organization mode; without it the check is always enforced. */
+  private final OrganizationScopeContext organizationScope;
 
   /**
    * @param registryParam owners of the course cohorts the service has seen
@@ -28,10 +34,25 @@ public class EventCourseOwnership {
    */
   public EventCourseOwnership(
       CourseOrganizationRegistry registryParam, CourseOwnershipPort ownershipParam) {
-    this.registry = registryParam;
-    this.ownership = ownershipParam;
+    this(registryParam, ownershipParam, null);
   }
 
+  /**
+   * @param registryParam owners of the course cohorts the service has seen
+   * @param ownershipParam authoritative owner check against Cursos
+   * @param organizationScopeParam multi-organization mode in force
+   */
+  @Autowired
+  public EventCourseOwnership(
+      CourseOrganizationRegistry registryParam, CourseOwnershipPort ownershipParam,
+      OrganizationScopeContext organizationScopeParam) {
+    this.registry = registryParam;
+    this.ownership = ownershipParam;
+    this.organizationScope = organizationScopeParam;
+  }
+
+  // Con multi-org apagado devuelve el dueño registrado que coincide, o null:
+  // no rechaza el evento ni consulta a Cursos.
   /** Confirms the course under the envelope organization or refuses the event.
    * @param envelope event envelope
    * @param courseId course cohort the event is about
@@ -40,6 +61,11 @@ public class EventCourseOwnership {
    * @throws OwnershipUnavailableException if Cursos could not confirm the owner */
   public UUID claim(JsonNode envelope, UUID courseId) {
     UUID organizationId = organizationOf(envelope);
+    if (organizationScope != null && !organizationScope.isMultiOrgEnabled()) {
+      return organizationId == null || courseId == null
+          ? null
+          : registry.find(courseId).filter(organizationId::equals).orElse(null);
+    }
     if (organizationId == null) {
       throw new MissingOrganizationException("Event without a valid organization_id");
     }

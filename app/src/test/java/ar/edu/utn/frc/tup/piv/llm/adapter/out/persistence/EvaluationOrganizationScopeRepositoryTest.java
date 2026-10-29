@@ -46,7 +46,7 @@ class EvaluationOrganizationScopeRepositoryTest {
     ArgumentCaptor<Object[]> parameters = ArgumentCaptor.forClass(Object[].class);
     verify(jdbc).update(sql.capture(), parameters.capture());
     assertThat(sql.getValue())
-        .contains("p.organization_id = ?")
+        .contains("p.organization_id is not distinct from coalesce(?::uuid, p.organization_id)")
         .contains("p.attempt_id = ?")
         .contains("p.course_cohort_id = ?")
         .contains("p.learner_id = ?");
@@ -73,14 +73,14 @@ class EvaluationOrganizationScopeRepositoryTest {
     ArgumentCaptor<Object[]> insertParameters = ArgumentCaptor.forClass(Object[].class);
     verify(jdbc).update(insertSql.capture(), insertParameters.capture());
     assertThat(insertSql.getValue())
-        .contains("p.organization_id = ?")
+        .contains("p.organization_id is not distinct from coalesce(?::uuid, p.organization_id)")
         .contains("p.attempt_id = ?")
         .contains("p.course_cohort_id = ?")
         .contains("p.learner_id = ?");
     assertThat(insertParameters.getValue()).contains(organization);
     verify(jdbc)
         .query(
-            org.mockito.ArgumentMatchers.contains("organization_id = ? for update"),
+            org.mockito.ArgumentMatchers.contains("organization_id is not distinct from coalesce(?::uuid, organization_id) for update"),
             any(RowMapper.class),
             eq(correction.target().evaluationId()),
             eq(organization));

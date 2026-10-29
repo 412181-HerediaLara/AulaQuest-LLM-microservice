@@ -86,7 +86,7 @@ class MessageRepositoryTest {
         contains("select organization_id"), eq(UUID.class), eq(conversationId));
     verify(jdbc)
         .update(
-            contains("where c.id = ? and c.organization_id = ?"),
+            contains("where c.id = ? and c.organization_id is not distinct from coalesce(?::uuid, c.organization_id)"),
             eq(message.id()),
             eq("alumno"),
             eq("hola"),
@@ -140,7 +140,7 @@ class MessageRepositoryTest {
             OffsetDateTime.now());
 
     when(jdbc.query(
-            contains("where m.conversation_id = ? and c.organization_id = ? order by m.created_at asc"),
+            contains("where m.conversation_id = ? and c.organization_id is not distinct from coalesce(?::uuid, c.organization_id) order by m.created_at asc"),
             any(RowMapper.class),
             eq(conversationId),
             eq(TestOrganization.ID)))
@@ -151,7 +151,7 @@ class MessageRepositoryTest {
     assertThat(messages).containsExactly(m1, m2);
     verify(jdbc)
         .query(
-            contains("where m.conversation_id = ? and c.organization_id = ? order by m.created_at asc"),
+            contains("where m.conversation_id = ? and c.organization_id is not distinct from coalesce(?::uuid, c.organization_id) order by m.created_at asc"),
             any(RowMapper.class),
             eq(conversationId),
             eq(TestOrganization.ID));
@@ -165,7 +165,7 @@ class MessageRepositoryTest {
     MessageRepository repository = new MessageRepository(jdbc, new FixedOrganizationScope());
     UUID convId = UUID.randomUUID();
     when(jdbc.query(
-            contains("where m.conversation_id = ? and c.organization_id = ?"),
+            contains("where m.conversation_id = ? and c.organization_id is not distinct from coalesce(?::uuid, c.organization_id)"),
             any(RowMapper.class),
             eq(convId),
             eq(TestOrganization.ID),
@@ -191,7 +191,7 @@ class MessageRepositoryTest {
     MessageRepository repository = new MessageRepository(jdbc, new FixedOrganizationScope());
     UUID attemptId = UUID.randomUUID();
     when(jdbc.query(
-            contains("where m.attempt_id = ? and c.organization_id = ?"),
+            contains("where m.attempt_id = ? and c.organization_id is not distinct from coalesce(?::uuid, c.organization_id)"),
             any(RowMapper.class),
             eq(attemptId),
             eq(TestOrganization.ID)))
@@ -201,7 +201,7 @@ class MessageRepositoryTest {
 
     verify(jdbc)
         .query(
-            contains("where m.attempt_id = ? and c.organization_id = ?"),
+            contains("where m.attempt_id = ? and c.organization_id is not distinct from coalesce(?::uuid, c.organization_id)"),
             any(RowMapper.class),
             eq(attemptId),
             eq(TestOrganization.ID));

@@ -24,7 +24,7 @@ public class PendingEvaluationCountAdapter implements PendingEvaluationCountPort
           + " on a.challenge_id = p.assignment_challenge_id where a.course_id = ?"
           + " and p.state in ('QUEUED', 'RUNNING')"
           + " and not exists (select 1 from llm.published_evaluations x"
-          + " where x.attempt_id = p.attempt_id and x.organization_id = ?)) waiting";
+          + " where x.attempt_id = p.attempt_id and x.organization_id is not distinct from coalesce(?::uuid, x.organization_id))) waiting";
 
   /** Acceso JDBC a la base del servicio. */
   private final JdbcTemplate jdbc;
@@ -45,7 +45,7 @@ public class PendingEvaluationCountAdapter implements PendingEvaluationCountPort
    * @return cantidad de intentos sin nota y fecha del más antiguo */
   @Override
   public PendingEvaluationCount countFor(UUID courseCohortId) {
-    UUID organizationId = organizationScope.requireOrganizationId();
+    UUID organizationId = organizationScope.organizationFilter();
     return jdbc.queryForObject(
         COUNT,
         (rs, row) -> {

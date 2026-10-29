@@ -68,7 +68,7 @@ class ConversationRepositoryTest {
     Conversation expected = Conversation.nueva(UUID.randomUUID(), UUID.randomUUID(), null, "Test");
 
     when(jdbc.query(
-            contains("where id = ? and organization_id = ?"),
+            contains("where id = ? and organization_id is not distinct from coalesce(?::uuid, organization_id)"),
             any(RowMapper.class),
             eq(id),
             eq(TestOrganization.ID)))
@@ -79,7 +79,7 @@ class ConversationRepositoryTest {
     assertThat(found).contains(expected);
     verify(jdbc)
         .query(
-            contains("where id = ? and organization_id = ?"),
+            contains("where id = ? and organization_id is not distinct from coalesce(?::uuid, organization_id)"),
             any(RowMapper.class),
             eq(id),
             eq(TestOrganization.ID));
@@ -98,13 +98,13 @@ class ConversationRepositoryTest {
     UUID conversationInB = UUID.randomUUID();
 
     when(jdbc.query(
-            contains("where id = ? and organization_id = ?"),
+            contains("where id = ? and organization_id is not distinct from coalesce(?::uuid, organization_id)"),
             any(RowMapper.class),
             eq(conversationInB),
             eq(organizationA)))
         .thenReturn(List.of());
     when(jdbc.query(
-            contains("where id = ? and organization_id = ?"),
+            contains("where id = ? and organization_id is not distinct from coalesce(?::uuid, organization_id)"),
             any(RowMapper.class),
             eq(conversationInA),
             eq(organizationB)))
@@ -119,13 +119,13 @@ class ConversationRepositoryTest {
 
     verify(jdbc)
         .query(
-            contains("where id = ? and organization_id = ?"),
+            contains("where id = ? and organization_id is not distinct from coalesce(?::uuid, organization_id)"),
             any(RowMapper.class),
             eq(conversationInB),
             eq(organizationA));
     verify(jdbc)
         .query(
-            contains("where id = ? and organization_id = ?"),
+            contains("where id = ? and organization_id is not distinct from coalesce(?::uuid, organization_id)"),
             any(RowMapper.class),
             eq(conversationInA),
             eq(organizationB));
@@ -151,7 +151,7 @@ class ConversationRepositoryTest {
         .query(
             org.mockito.ArgumentMatchers.argThat(
                 (String sql) ->
-                    sql.contains("where organization_id = ?")
+                    sql.contains("where organization_id is not distinct from coalesce(?::uuid, organization_id)")
                         && sql.contains("learner_id = ?")
                         && sql.contains("course_cohort_id = ?")
                         && sql.contains("challenge_id = ?")
@@ -181,7 +181,7 @@ class ConversationRepositoryTest {
         .query(
             org.mockito.ArgumentMatchers.argThat(
                 (String sql) ->
-                    sql.contains("where organization_id = ?")
+                    sql.contains("where organization_id is not distinct from coalesce(?::uuid, organization_id)")
                         && sql.contains("learner_id = ?")
                         && !sql.contains("course_cohort_id = ?")
                         && !sql.contains("challenge_id = ?")

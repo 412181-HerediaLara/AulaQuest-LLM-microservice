@@ -94,9 +94,10 @@ public class OrganizationScopeContext {
    * The caller closes the binding when the processing ends.
    * @param organizationId organization validated for the event or job
    * @return binding that restores the prior thread scope
-   * @throws OrganizationScopeUnavailableException if no organization was given */
+   * @throws OrganizationScopeUnavailableException if multi-org is on and no
+   *     organization was given */
   public Binding bindOrganization(UUID organizationId) {
-    if (organizationId == null) {
+    if (organizationId == null && multiOrgEnabled) {
       throw new OrganizationScopeUnavailableException();
     }
     ScopeState previous = currentScope.get();
@@ -147,6 +148,28 @@ public class OrganizationScopeContext {
     return organizationId().orElseThrow(OrganizationScopeUnavailableException::new);
   }
 
+  /** Organization a row is written with: required with multi-org on, the known
+   * one (or none) with it off, so an unowned course can still be written.
+   * @return the organization to store, or {@code null} with multi-org off */
+  public UUID organizationForWrite() {
+    return multiOrgEnabled ? requireOrganizationId() : organizationId().orElse(null);
+  }
+
+  // Se compara con "organization_id is not distinct from
+  // coalesce(?::uuid, organization_id)": null no filtra, porque con
+  // multi-org apagado una fila puede no tener organización.
+  /** Organization a read filters by: required with multi-org on, none off.
+   * @return the organization to filter by, or {@code null} with multi-org off */
+  public UUID organizationFilter() {
+    return multiOrgEnabled ? requireOrganizationId() : null;
+  }
+
+  /** Optional variant of {@link #organizationFilter()}.
+   * @return the organization to filter by; empty with multi-org off */
+  public Optional<UUID> optionalOrganizationFilter() {
+    return multiOrgEnabled ? organizationId() : Optional.empty();
+  }
+
   /**
    * Binds an organization read from a persisted row.
    *
@@ -156,7 +179,11 @@ public class OrganizationScopeContext {
    */
   public void bindResourceOrganization(UUID organizationId) {
     if (organizationId == null) {
-      throw new OrganizationScopeUnavailableException();
+      // Con multi-org apagado una fila puede no tener organización.
+      if (multiOrgEnabled) {
+        throw new OrganizationScopeUnavailableException();
+      }
+      return;
     }
     Optional<UUID> requestOrganization = explicitOrganizationId();
     if (requestOrganization.isPresent() && !requestOrganization.get().equals(organizationId)) {

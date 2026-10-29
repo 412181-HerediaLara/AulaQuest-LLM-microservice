@@ -23,7 +23,7 @@ import org.springframework.stereotype.Repository;
 public class ConversationRepository
     implements ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationRepository {
   /** Capacidad inicial del SQL armado dinámicamente en {@link #find}. */
-  private static final int SELECT_BASE_CAPACITY = 256;
+  private static final int SELECT_BASE_CAPACITY = 384;
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
@@ -55,7 +55,7 @@ public class ConversationRepository
         conversation.titulo(),
         conversation.estado(),
         conversation.createdAt(),
-        organizationScope.requireOrganizationId());
+        organizationScope.organizationForWrite());
     return conversation;
   }
 
@@ -64,14 +64,14 @@ public class ConversationRepository
    * @return la conversación si existe. */
   @Override
   public Optional<Conversation> findById(UUID id) {
-    Optional<UUID> organizationId = organizationScope.organizationId();
+    Optional<UUID> organizationId = organizationScope.optionalOrganizationFilter();
     String sql =
         "select id, course_cohort_id, learner_id, challenge_id, titulo, estado, created_at, "
             + "organization_id from llm.conversations where id = ?";
     List<Object> params = new ArrayList<>();
     params.add(id);
     if (organizationId.isPresent()) {
-      sql += " and organization_id = ?";
+      sql += " and organization_id is not distinct from coalesce(?::uuid, organization_id)";
       params.add(organizationId.get());
     }
     return jdbc.query(sql, this::mapConversation, params.toArray()).stream().findFirst();
@@ -97,9 +97,10 @@ public class ConversationRepository
         new StringBuilder(SELECT_BASE_CAPACITY)
             .append(
                 "select id, course_cohort_id, learner_id, challenge_id, titulo, estado,"
-                    + " created_at, organization_id from llm.conversations where organization_id = ?");
+                    + " created_at, organization_id from llm.conversations where organization_id"
+                    + " is not distinct from coalesce(?::uuid, organization_id)");
     List<Object> params = new ArrayList<>();
-    params.add(organizationScope.requireOrganizationId());
+    params.add(organizationScope.organizationFilter());
     if (learnerId != null) {
       sql.append(" and learner_id = ?");
       params.add(learnerId);

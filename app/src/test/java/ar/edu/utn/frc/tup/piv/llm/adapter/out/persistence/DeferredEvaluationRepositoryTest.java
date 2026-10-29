@@ -93,6 +93,7 @@ class DeferredEvaluationRepositoryTest {
             eq(incidentId),
             eq(MAX_RETRIES),
             eq("EVALUATOR_UNAVAILABLE"),
+            eq(TestOrganization.ID),
             eq(TestOrganization.ID));
   }
 
@@ -135,6 +136,7 @@ class DeferredEvaluationRepositoryTest {
             any(),
             eq(MAX_RETRIES),
             isNull(),
+            eq(TestOrganization.ID),
             eq(TestOrganization.ID));
     assertThat(json.getValue().toString()).contains("alumno").contains("hola");
   }

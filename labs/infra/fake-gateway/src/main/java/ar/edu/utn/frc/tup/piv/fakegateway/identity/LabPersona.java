@@ -14,7 +14,7 @@ import java.util.UUID;
  */
 public record LabPersona(String id, UUID userId, String displayName, List<String> roles) {
 
-    /** Id del usuario admin sembrado por platform-fixtures; es un usuario, no una organización. */
+    /** Usuario admin de platform-fixtures (un usuario, no una organización). */
     private static final UUID ADMIN_USER_ID = new UUID(0x4000L, 0x8000000000000001L);
 
     /** Personas fixture del laboratorio; orden estable para la consola. */

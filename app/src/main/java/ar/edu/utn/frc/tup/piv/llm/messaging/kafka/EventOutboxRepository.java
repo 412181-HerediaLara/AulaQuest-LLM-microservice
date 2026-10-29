@@ -1,11 +1,13 @@
 package ar.edu.utn.frc.tup.piv.llm.messaging.kafka;
 
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import java.sql.Timestamp;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -45,12 +47,25 @@ public class EventOutboxRepository {
   private final JdbcTemplate jdbc;
   /** Serializa el payload del evento a JSON con los nombres del cable en snake_case. */
   private final ObjectMapper mapper;
+  /** Modo multi-organización; sin él, un curso sin dueño siempre es un error. */
+  private final OrganizationScopeContext organizationScope;
 
   /** @param jdbcParam acceso JDBC a usar
    * @param mapperParam serializador JSON a usar */
   public EventOutboxRepository(JdbcTemplate jdbcParam, ObjectMapper mapperParam) {
+    this(jdbcParam, mapperParam, null);
+  }
+
+  /** @param jdbcParam acceso JDBC a usar
+   * @param mapperParam serializador JSON a usar
+   * @param organizationScopeParam modo multi-organización vigente */
+  @Autowired
+  public EventOutboxRepository(
+      JdbcTemplate jdbcParam, ObjectMapper mapperParam,
+      OrganizationScopeContext organizationScopeParam) {
     this.jdbc = jdbcParam;
     this.mapper = snakeCasePayloadMapper(mapperParam);
+    this.organizationScope = organizationScopeParam;
   }
 
   /** El cable va en snake_case y el interior en camelCase: el nombre se decide
@@ -98,16 +113,17 @@ public class EventOutboxRepository {
   /** @param courseId curso del agregado que reporta el evento, o {@code null}
    *     si el evento es de plataforma
    * @return la organización dueña del curso, o {@code null} para un evento de
-   *     plataforma
-   * @throws IllegalStateException si el curso nunca se registró: no hay
-   *     organización por defecto */
+   *     plataforma o de un curso sin dueño registrado con multi-org apagado
+   * @throws IllegalStateException si el curso nunca se registró y multi-org
+   *     está encendido: no hay organización por defecto */
   public UUID organizationOfCourse(Object courseId) {
     if (courseId == null) {
       return null;
     }
     UUID organizationId = jdbc.queryForObject(
         "select " + ORGANIZATION_OF_COURSE_SQL, UUID.class, courseId.toString());
-    if (organizationId == null) {
+    if (organizationId == null
+        && (organizationScope == null || organizationScope.isMultiOrgEnabled())) {
       throw new IllegalStateException("Course has no owning organization");
     }
     return organizationId;

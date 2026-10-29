@@ -41,6 +41,6 @@ public class EvaluationReviewFlagAdapter implements EvaluationReviewFlagPort {
         attemptId,
         courseCohortId,
         String.join(",", signals),
-        organizationScope.requireOrganizationId());
+        organizationScope.organizationForWrite());
   }
 }

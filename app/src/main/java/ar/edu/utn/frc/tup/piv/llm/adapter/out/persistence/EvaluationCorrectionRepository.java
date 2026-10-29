@@ -26,7 +26,8 @@ import org.springframework.stereotype.Repository;
 public class EvaluationCorrectionRepository implements EvaluationCorrectionPort {
   /** Candado de la evaluación; no dispara el trigger de solo inserción. */
   private static final String LOCK_SQL =
-      "select id from llm.published_evaluations where id = ? and organization_id = ? for update";
+      "select id from llm.published_evaluations where id = ? and organization_id"
+          + " is not distinct from coalesce(?::uuid, organization_id) for update";
 
   /** Inserta la corrección; una apelación ya resuelta no inserta nada.
    * Usa el reloj de la base y no el inicio de la transacción, para ordenar
@@ -37,7 +38,7 @@ public class EvaluationCorrectionRepository implements EvaluationCorrectionPort 
           + " previous_dimensions, new_dimensions, reason, created_at)"
           + " select ?, p.id, ?, ?, p.course_cohort_id, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?,"
           + " clock_timestamp() from llm.published_evaluations p"
-          + " where p.id = ? and p.organization_id = ? and p.attempt_id = ?"
+          + " where p.id = ? and p.organization_id is not distinct from coalesce(?::uuid, p.organization_id) and p.attempt_id = ?"
           + " and p.course_cohort_id = ? and p.learner_id = ?"
           + " on conflict (appeal_id) where appeal_id is not null do nothing";
 
@@ -49,13 +50,13 @@ public class EvaluationCorrectionRepository implements EvaluationCorrectionPort 
           + " c.new_dimensions::text as new_dimensions, c.reason, c.created_at"
           + " from llm.evaluation_corrections c"
           + " join llm.published_evaluations p on p.id = c.evaluation_id"
-          + " where c.evaluation_id = ? and p.organization_id = ?";
+          + " where c.evaluation_id = ? and p.organization_id is not distinct from coalesce(?::uuid, p.organization_id)";
 
   /** Nota de la última corrección que cambió la nota. */
   private static final String CURRENT_SCORE =
       "select c.new_score from llm.evaluation_corrections c"
           + " join llm.published_evaluations p on p.id = c.evaluation_id"
-          + " where c.evaluation_id = ? and p.organization_id = ?"
+          + " where c.evaluation_id = ? and p.organization_id is not distinct from coalesce(?::uuid, p.organization_id)"
           + " and c.outcome = 'CORRECTED' order by c.created_at desc, c.id desc limit 1";
 
   /** Clave de la dimensión dentro del JSON guardado. */
@@ -93,7 +94,7 @@ public class EvaluationCorrectionRepository implements EvaluationCorrectionPort 
         LOCK_SQL,
         (rs, row) -> rs.getObject(1),
         evaluationId,
-        organizationScope.requireOrganizationId());
+        organizationScope.organizationFilter());
   }
 
   /** {@inheritDoc} */
@@ -116,7 +117,7 @@ public class EvaluationCorrectionRepository implements EvaluationCorrectionPort 
             toJson(correction.next().dimensions()),
             decision.reason(),
             target.evaluationId(),
-            organizationScope.requireOrganizationId(),
+            organizationScope.organizationFilter(),
             target.attemptId(),
             target.courseCohortId(),
             target.learnerId());
@@ -136,7 +137,7 @@ public class EvaluationCorrectionRepository implements EvaluationCorrectionPort 
             SELECT + " order by c.created_at desc, c.id desc limit 1",
             (rs, row) -> map(rs),
             evaluationId,
-            organizationScope.requireOrganizationId())
+            organizationScope.organizationFilter())
         .stream()
         .findFirst();
   }
@@ -148,7 +149,7 @@ public class EvaluationCorrectionRepository implements EvaluationCorrectionPort 
         SELECT + " order by c.created_at, c.id",
         (rs, row) -> map(rs),
         evaluationId,
-        organizationScope.requireOrganizationId());
+        organizationScope.organizationFilter());
   }
 
   /** {@inheritDoc} */
@@ -158,7 +159,7 @@ public class EvaluationCorrectionRepository implements EvaluationCorrectionPort 
             CURRENT_SCORE,
             (rs, row) -> rs.getInt(1),
             evaluationId,
-            organizationScope.requireOrganizationId())
+            organizationScope.organizationFilter())
         .stream()
         .findFirst();
   }

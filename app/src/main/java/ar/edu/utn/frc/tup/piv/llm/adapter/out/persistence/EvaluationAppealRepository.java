@@ -25,7 +25,8 @@ public class EvaluationAppealRepository implements EvaluationAppealPort {
       "insert into llm.evaluation_appeals (id, evaluation_id, attempt_id, course_cohort_id,"
           + " learner_id, reason, created_at)"
           + " select ?, p.id, ?, p.course_cohort_id, p.learner_id, ?, ?"
-          + " from llm.published_evaluations p where p.id = ? and p.organization_id = ?"
+          + " from llm.published_evaluations p where p.id = ? and p.organization_id"
+          + " is not distinct from coalesce(?::uuid, p.organization_id)"
           + " and p.attempt_id = ? and p.course_cohort_id = ? and p.learner_id = ?"
           + " on conflict (evaluation_id) do nothing";
 
@@ -34,7 +35,8 @@ public class EvaluationAppealRepository implements EvaluationAppealPort {
       "select a.id, a.evaluation_id, a.attempt_id, a.course_cohort_id, a.learner_id,"
           + " a.reason, a.created_at"
           + " from llm.evaluation_appeals a join llm.published_evaluations p"
-          + " on p.id = a.evaluation_id where a.evaluation_id = ? and p.organization_id = ?";
+          + " on p.id = a.evaluation_id where a.evaluation_id = ? and p.organization_id"
+          + " is not distinct from coalesce(?::uuid, p.organization_id)";
 
   /** Apelaciones del curso con su nota original y el resultado que las resolvió. */
   private static final String LISTING =
@@ -42,7 +44,7 @@ public class EvaluationAppealRepository implements EvaluationAppealPort {
           + " a.created_at, p.score::int as score, c.outcome from llm.evaluation_appeals a"
           + " join llm.published_evaluations p on p.id = a.evaluation_id"
           + " left join llm.evaluation_corrections c on c.appeal_id = a.id"
-          + " where a.course_cohort_id = ? and p.organization_id = ?";
+          + " where a.course_cohort_id = ? and p.organization_id is not distinct from coalesce(?::uuid, p.organization_id)";
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
@@ -70,7 +72,7 @@ public class EvaluationAppealRepository implements EvaluationAppealPort {
             appeal.reason(),
             Timestamp.from(appeal.createdAt()),
             appeal.evaluationId(),
-            organizationScope.requireOrganizationId(),
+            organizationScope.organizationFilter(),
             appeal.owner().attemptId(),
             appeal.owner().courseCohortId(),
             appeal.owner().learnerId());
@@ -84,7 +86,7 @@ public class EvaluationAppealRepository implements EvaluationAppealPort {
             BY_EVALUATION,
             (rs, row) -> appeal(rs),
             evaluationId,
-            organizationScope.requireOrganizationId())
+            organizationScope.organizationFilter())
         .stream()
         .findFirst();
   }
@@ -98,13 +100,13 @@ public class EvaluationAppealRepository implements EvaluationAppealPort {
             "select count(*) from (" + LISTING + filter + ") u",
             Integer.class,
             courseId,
-            organizationScope.requireOrganizationId());
+            organizationScope.organizationFilter());
     List<AppealSummary> items =
         jdbc.query(
             LISTING + filter + " order by a.created_at desc, a.id limit ? offset ?",
             (rs, row) -> summary(rs),
             courseId,
-            organizationScope.requireOrganizationId(),
+            organizationScope.organizationFilter(),
             size,
             (long) page * size);
     return new AppealPage(items, total == null ? 0 : total, page, size);

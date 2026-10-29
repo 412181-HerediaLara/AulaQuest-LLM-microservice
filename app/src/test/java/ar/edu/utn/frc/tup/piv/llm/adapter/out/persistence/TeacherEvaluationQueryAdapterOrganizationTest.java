@@ -53,8 +53,8 @@ class TeacherEvaluationQueryAdapterOrganizationTest {
         listSql.capture(), eq(Integer.class), listParameters.capture());
     assertThat(listSql.getAllValues())
         .allSatisfy(sql -> {
-          assertThat(sql).contains("d.organization_id = ?");
-          assertThat(sql).contains("x.organization_id = d.organization_id");
+          assertThat(sql).contains("d.organization_id is not distinct from coalesce(?::uuid, d.organization_id)");
+          assertThat(sql).contains("x.organization_id is not distinct from d.organization_id");
         });
     assertThat(listParameters.getAllValues()).hasSize(2);
     assertThat(listParameters.getAllValues().get(0))
@@ -71,7 +71,7 @@ class TeacherEvaluationQueryAdapterOrganizationTest {
       String sql = detailSql.getAllValues().get(index);
       if (sql.contains("from llm.deferred_evaluations d")
           && sql.contains("where d.attempt_id = ?")
-          && sql.contains("d.organization_id = ?")) {
+          && sql.contains("d.organization_id is not distinct from coalesce(?::uuid, d.organization_id)")) {
         assertThat(detailParameters.getAllValues().get(index))
             .containsExactly(attemptId, courseId, deferredDetails == 0 ? organizationA : organizationB);
         deferredDetails++;

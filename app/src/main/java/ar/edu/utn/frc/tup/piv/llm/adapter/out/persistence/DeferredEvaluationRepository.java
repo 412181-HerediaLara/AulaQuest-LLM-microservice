@@ -74,7 +74,7 @@ public class DeferredEvaluationRepository {
   @Transactional
   public void enqueue(DeferredAttempt attempt, String reason, Instant nextRetryAt) {
     int maxRetries = currentPolicy().maxRetries();
-    UUID organizationId = organizationScope.requireOrganizationId();
+    UUID organizationId = organizationScope.organizationForWrite();
     int rows = jdbc.update(
         """
         insert into llm.deferred_evaluations (
@@ -103,7 +103,8 @@ public class DeferredEvaluationRepository {
           deferral_cause = excluded.deferral_cause,
           incident_id = coalesce(excluded.incident_id, deferred_evaluations.incident_id),
           updated_at = now()
-        where deferred_evaluations.organization_id = excluded.organization_id
+        where ?::uuid is null or deferred_evaluations.organization_id is null
+           or deferred_evaluations.organization_id = excluded.organization_id
         """,
         attempt.attemptId(),
         attempt.courseCohortId(),
@@ -116,9 +117,10 @@ public class DeferredEvaluationRepository {
         attempt.incidentId(),
         maxRetries,
         deferralCause(reason),
-        organizationId);
+        organizationId,
+        organizationScope.organizationFilter());
     requireOwnedRow(rows);
-    resumeWaitingReprocessing(attempt.attemptId(), organizationId);
+    resumeWaitingReprocessing(attempt.attemptId(), organizationScope.organizationFilter());
   }
 
   /** Estaciona un intento que espera algo externo (la bolsa del curso): queda
@@ -155,7 +157,8 @@ public class DeferredEvaluationRepository {
           lease_id = null,
           lease_until = null,
           updated_at = now()
-        where deferred_evaluations.organization_id = excluded.organization_id
+        where ?::uuid is null or deferred_evaluations.organization_id is null
+           or deferred_evaluations.organization_id = excluded.organization_id
         """,
         attempt.attemptId(),
         attempt.courseCohortId(),
@@ -164,12 +167,14 @@ public class DeferredEvaluationRepository {
         toJson(attempt.transcript()),
         reason,
         maxRetries,
-        organizationScope.requireOrganizationId());
+        organizationScope.organizationForWrite(),
+        organizationScope.organizationFilter());
     requireOwnedRow(rows);
   }
 
-  /** El upsert no toca una fila de otra organización: en vez de seguir como si
-   * se hubiera diferido (y perder el reintento), se corta con el 404 uniforme.
+  /** Con multi-org encendido el upsert no toca una fila de otra organización:
+   * en vez de seguir como si se hubiera diferido (y perder el reintento), se
+   * corta con el 404 uniforme. Con multi-org apagado no compara organizaciones.
    * @param rows filas que insertó o actualizó el upsert */
   private static void requireOwnedRow(int rows) {
     if (rows == 0) {
@@ -271,7 +276,7 @@ public class DeferredEvaluationRepository {
                  origin_incident_id = waiting.origin_incident_id,
                  updated_at = now()
             from waiting
-           where d.attempt_id = ? and d.organization_id = ? and d.state = 'DEFERRED'
+           where d.attempt_id = ? and d.organization_id is not distinct from coalesce(?::uuid, d.organization_id) and d.state = 'DEFERRED'
              and d.transcript is not null
           returning d.attempt_id, d.resume_epoch - 1 as previous_epoch,
                     d.resume_epoch as new_epoch, waiting.reprocessing_run_id,
@@ -377,7 +382,7 @@ public class DeferredEvaluationRepository {
         on conflict (attempt_id) do nothing returning lease_id
         """, (rs, row) -> rs.getObject("lease_id", UUID.class), attempt.attemptId(), attempt.courseCohortId(),
         attempt.learnerId(), attempt.challengeId(), toJson(attempt.transcript()), currentPolicy().maxRetries(), lease.toMillis(),
-        organizationScope.requireOrganizationId())
+        organizationScope.organizationForWrite())
         .stream().findFirst();
   }
 

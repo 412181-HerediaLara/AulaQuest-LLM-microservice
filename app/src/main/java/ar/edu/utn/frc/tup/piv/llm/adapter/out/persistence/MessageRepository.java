@@ -45,13 +45,13 @@ public class MessageRepository
   @Override
   public Message save(Message message) {
     UUID organizationId =
-        organizationScope.organizationId().orElseGet(() -> findConversationOrganization(message));
+        organizationScope.optionalOrganizationFilter().orElseGet(() -> findConversationOrganization(message));
     int inserted =
         jdbc.update(
             "insert into llm.messages (id, conversation_id, rol, contenido, created_at, "
                 + "attempt_id, trace_id, origen, modelo, prompt_version, latencia_ms, motivo_incidente) "
                 + "select ?, c.id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? from llm.conversations c "
-                + "where c.id = ? and c.organization_id = ?",
+                + "where c.id = ? and c.organization_id is not distinct from coalesce(?::uuid, c.organization_id)",
         message.id(),
         message.rol(),
         message.contenido(),
@@ -106,7 +106,7 @@ public class MessageRepository
    * @return los mensajes de la conversación. */
   @Override
   public List<Message> findByConversationId(UUID conversationId) {
-    Optional<UUID> organizationId = organizationScope.organizationId();
+    Optional<UUID> organizationId = organizationScope.optionalOrganizationFilter();
     String sql =
         "select m.id, m.conversation_id, m.rol, m.contenido, m.created_at, m.attempt_id, "
             + "m.trace_id, m.origen, m.modelo, m.prompt_version, m.latencia_ms, "
@@ -114,7 +114,7 @@ public class MessageRepository
             + "from llm.messages m join llm.conversations c on c.id = m.conversation_id "
             + "where m.conversation_id = ?";
     if (organizationId.isPresent()) {
-      sql += " and c.organization_id = ?";
+      sql += " and c.organization_id is not distinct from coalesce(?::uuid, c.organization_id)";
       return jdbc.query(sql + " order by m.created_at asc", this::mapMessage,
           conversationId, organizationId.get());
     }
@@ -127,7 +127,7 @@ public class MessageRepository
    * @return los últimos mensajes en orden cronológico. */
   @Override
   public List<Message> findRecentByConversationId(UUID conversationId, int limit) {
-    Optional<UUID> organizationId = organizationScope.organizationId();
+    Optional<UUID> organizationId = organizationScope.optionalOrganizationFilter();
     StringBuilder sql =
         new StringBuilder(RECENT_SELECT_INITIAL_CAPACITY)
             .append(
@@ -140,7 +140,7 @@ public class MessageRepository
                     + "join llm.conversations c on c.id = m.conversation_id "
                     + "where m.conversation_id = ?");
     if (organizationId.isPresent()) {
-      sql.append(" and c.organization_id = ?");
+      sql.append(" and c.organization_id is not distinct from coalesce(?::uuid, c.organization_id)");
     }
     sql.append(" order by m.created_at desc limit ?) sub order by created_at asc");
     if (organizationId.isPresent()) {
@@ -155,13 +155,14 @@ public class MessageRepository
    * @return los mensajes del intento. */
   @Override
   public List<Message> findByAttemptId(UUID attemptId) {
-    UUID organizationId = organizationScope.requireOrganizationId();
+    UUID organizationId = organizationScope.organizationFilter();
     return jdbc.query(
         "select m.id, m.conversation_id, m.rol, m.contenido, m.created_at, m.attempt_id, "
             + "m.trace_id, m.origen, m.modelo, m.prompt_version, m.latencia_ms, "
             + "m.motivo_incidente, c.organization_id as conversation_organization_id "
             + "from llm.messages m join llm.conversations c on c.id = m.conversation_id "
-            + "where m.attempt_id = ? and c.organization_id = ? order by m.created_at asc",
+            + "where m.attempt_id = ? and c.organization_id"
+            + " is not distinct from coalesce(?::uuid, c.organization_id) order by m.created_at asc",
         this::mapMessage,
         attemptId,
         organizationId);
@@ -179,12 +180,13 @@ public class MessageRepository
       UUID courseCohortId,
       UUID challengeId,
       ConversationRepository conversations) {
-    UUID organizationId = organizationScope.requireOrganizationId();
+    UUID organizationId = organizationScope.organizationFilter();
     if (courseCohortId == null) {
       String sql =
           "select count(m.id) from llm.messages m "
               + "join llm.conversations c on m.conversation_id = c.id "
-              + "where c.organization_id = ? and c.learner_id = ? and c.challenge_id = ? "
+              + "where c.organization_id"
+              + " is not distinct from coalesce(?::uuid, c.organization_id) and c.learner_id = ? and c.challenge_id = ? "
               + "and m.rol = 'alumno' "
               + "and (m.origen is null or m.origen != 'guardrail_input')";
       Long count = jdbc.queryForObject(sql, Long.class, organizationId, learnerId, challengeId);
@@ -193,7 +195,8 @@ public class MessageRepository
     String sql =
         "select count(m.id) from llm.messages m "
             + "join llm.conversations c on m.conversation_id = c.id "
-            + "where c.organization_id = ? and c.learner_id = ? and c.challenge_id = ? "
+            + "where c.organization_id"
+            + " is not distinct from coalesce(?::uuid, c.organization_id) and c.learner_id = ? and c.challenge_id = ? "
             + "and c.course_cohort_id = ? "
             + "and m.rol = 'alumno' and (m.origen is null or m.origen != 'guardrail_input')";
     Long count =

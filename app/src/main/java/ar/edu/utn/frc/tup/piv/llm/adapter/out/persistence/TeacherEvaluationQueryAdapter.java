@@ -30,7 +30,7 @@ public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort
   private static final String REVIEW_SIGNALS =
       ", (select array_to_string(f.signals, ',') from llm.evaluation_review_flags f"
           + " where f.attempt_id = %1$s.attempt_id and f.course_cohort_id = %1$s.course_cohort_id"
-          + " and f.organization_id = ?)"
+          + " and f.organization_id is not distinct from coalesce(?::uuid, f.organization_id))"
           + " as review_signals";
 
   /** Intentos publicados del curso; el filtro de puntaje se agrega después. */
@@ -40,15 +40,16 @@ public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort
           + " null::varchar as last_reason"
           + REVIEW_SIGNALS.formatted("p")
           + " from llm.published_evaluations p"
-          + " where p.course_cohort_id = ? and p.organization_id = ?";
+          + " where p.course_cohort_id = ? and p.organization_id is not distinct from coalesce(?::uuid, p.organization_id)";
 
   /** Qué es un intento sin nota en un curso: diferido, no completado y sin
    * evaluación publicada. Lo comparte el conteo del bloqueo de cierre de curso
    * (US #4996) para que los dos números no puedan desalinearse. */
   static final String UNSCORED_DEFERRED =
-      " from llm.deferred_evaluations d where d.course_cohort_id = ? and d.organization_id = ?"
+      " from llm.deferred_evaluations d where d.course_cohort_id = ? and d.organization_id"
+          + " is not distinct from coalesce(?::uuid, d.organization_id)"
           + " and d.state <> 'COMPLETED' and not exists (select 1 from llm.published_evaluations x"
-          + " where x.attempt_id = d.attempt_id and x.organization_id = d.organization_id)";
+          + " where x.attempt_id = d.attempt_id and x.organization_id is not distinct from d.organization_id)";
 
   /** Intentos diferidos del curso que todavía no tienen nota publicada. */
   private static final String DEFERRED_ROWS =
@@ -63,13 +64,15 @@ public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort
           + " p.evaluated_content_hash, p.score::int as score, p.confidence, p.request_id,"
           + " p.traceparent, p.rubric_version_id, p.rubric_kind, p.provider, p.model_version_id,"
           + " p.prompt_version, p.policy_version from llm.published_evaluations p"
-          + " where p.attempt_id = ? and p.course_cohort_id = ? and p.organization_id = ?";
+          + " where p.attempt_id = ? and p.course_cohort_id = ? and p.organization_id"
+          + " is not distinct from coalesce(?::uuid, p.organization_id)";
 
   /** Cabecera de un intento diferido del curso que todavía no tiene nota. */
   private static final String DEFERRED_DETAIL =
       "select d.attempt_id, d.course_cohort_id, d.learner_id, d.created_at, d.state,"
           + " d.retry_count, d.last_reason, d.incident_id from llm.deferred_evaluations d"
-          + " where d.attempt_id = ? and d.course_cohort_id = ? and d.organization_id = ?"
+          + " where d.attempt_id = ? and d.course_cohort_id = ? and d.organization_id"
+          + " is not distinct from coalesce(?::uuid, d.organization_id)"
           + " and d.state <> 'COMPLETED'";
 
   /** Dimensiones con su justificación, en el orden de la rúbrica. */
@@ -115,7 +118,7 @@ public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort
     var minScore = criteria.minScore();
     var maxScore = criteria.maxScore();
     boolean scored = minScore != null || maxScore != null;
-    UUID organizationId = organizationScope.requireOrganizationId();
+    UUID organizationId = organizationScope.organizationFilter();
     List<Object> params = new ArrayList<>();
     List<String> parts = new ArrayList<>();
     if (state == null || state == TeacherEvaluationState.PUBLISHED) {
@@ -157,7 +160,7 @@ public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort
             (rs, row) -> deferredDetail(rs, page, size),
             attemptId,
             courseId,
-            organizationScope.requireOrganizationId())
+            organizationScope.organizationFilter())
         .stream()
         .findFirst();
   }
@@ -223,7 +226,7 @@ public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort
             (rs, row) -> publishedDetail(rs, page, size),
             attemptId,
             courseId,
-            organizationScope.requireOrganizationId())
+            organizationScope.organizationFilter())
         .stream()
         .findFirst();
   }
@@ -300,9 +303,9 @@ public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort
     return transcript(
         "select t.transcript::text from llm.published_evaluation_transcripts t"
             + " join llm.published_evaluations p on p.id = t.evaluation_id"
-            + " where t.evaluation_id = ? and p.organization_id = ?",
+            + " where t.evaluation_id = ? and p.organization_id is not distinct from coalesce(?::uuid, p.organization_id)",
         evaluationId,
-        organizationScope.requireOrganizationId(),
+        organizationScope.organizationFilter(),
         page,
         size);
   }
@@ -310,9 +313,10 @@ public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort
   private TeacherEvaluationDetail.Transcript deferredTranscript(
       UUID attemptId, int page, int size) {
     return transcript(
-        "select transcript::text from llm.deferred_evaluations where attempt_id = ? and organization_id = ?",
+        "select transcript::text from llm.deferred_evaluations where attempt_id = ? and organization_id"
+            + " is not distinct from coalesce(?::uuid, organization_id)",
         attemptId,
-        organizationScope.requireOrganizationId(),
+        organizationScope.organizationFilter(),
         page,
         size);
   }

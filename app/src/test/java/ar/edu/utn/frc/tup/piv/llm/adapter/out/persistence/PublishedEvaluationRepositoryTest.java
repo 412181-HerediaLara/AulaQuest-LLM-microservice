@@ -278,13 +278,13 @@ class PublishedEvaluationRepositoryTest {
 
     verify(jdbc)
         .query(
-            org.mockito.ArgumentMatchers.contains("WHERE attempt_id = ? AND organization_id = ?"),
+            org.mockito.ArgumentMatchers.contains("WHERE attempt_id = ? AND organization_id is not distinct from coalesce(?::uuid, organization_id)"),
             any(RowMapper.class),
             eq(attemptInB),
             eq(organizationA));
     verify(jdbc)
         .query(
-            org.mockito.ArgumentMatchers.contains("WHERE attempt_id = ? AND organization_id = ?"),
+            org.mockito.ArgumentMatchers.contains("WHERE attempt_id = ? AND organization_id is not distinct from coalesce(?::uuid, organization_id)"),
             any(RowMapper.class),
             eq(attemptInA),
             eq(organizationB));
