@@ -33,7 +33,8 @@ public enum MaterialVersionState {
           case RUNNING -> EnumSet.of(READY, FAILED);
           case FAILED -> EnumSet.of(QUEUED, RETIRED);
           case READY -> EnumSet.of(ACTIVE, RETIRED);
-          // Reemplazada por una versión más nueva: queda lista para un rollback.
+          // Reemplazada por una versión más nueva: queda lista para un
+          // rollback.
           case ACTIVE -> EnumSet.of(READY, RETIRED);
           case RETIRED -> EnumSet.noneOf(MaterialVersionState.class);
         });

@@ -427,6 +427,11 @@ components:
         eventId: { type: string, format: uuid, description: "Repite envelope.event_id." }
         eventType: { type: string, description: "Repite envelope.event_type." }
         traceparent: { type: string, description: "W3C trace context válido." }
+        organization_id:
+          type: string
+          format: uuid
+          description: >
+            Opcional (9.13.0). Repite envelope.organization_id; solo viaja cuando el evento tiene organización.
         X-Request-Id:
           type: string
           minLength: 1
@@ -437,8 +442,9 @@ components:
       type: object
       description: >
         Envelope común de plataforma (skill `contratos-kafka` v8 de Notificaciones) de los eventos que publica
-        llm-service. Son exactamente estos seis campos en snake_case, todos obligatorios. No renombrar, quitar ni
-        agregar campos. El valor de `event_type` sigue en MAYÚSCULAS_CON_GUION_BAJO.
+        llm-service. Son estos seis campos en snake_case, todos obligatorios, más `organization_id`, opcional
+        (9.13.0, contratos-kafka §2). No renombrar ni quitar campos. El valor de `event_type` sigue en
+        MAYÚSCULAS_CON_GUION_BAJO.
       required: [event_id, event_type, event_version, timestamp, producer, payload]
       additionalProperties: false
       properties:
@@ -459,6 +465,14 @@ components:
             Microservicio emisor con formato `tema-XX-service-name` (contratos-kafka v8 §2). llm-service publica
             `tema-07-llm-service` (propiedad llm.kafka.producer).
         payload: { type: object, description: "Datos específicos del event_type (§2)." }
+        organization_id:
+          type: string
+          format: uuid
+          description: >
+            Opcional, después de `payload`: organización dueña del curso del agregado que reporta el evento
+            (la registrada para el curso; un evento de curso sin dueño registrado no se publica). Se omite en
+            los hechos de plataforma (EVALUATOR_UNAVAILABLE, EVALUATOR_RECOVERED, PARAMETER_CATALOG_DECLARED,
+            CALIBRATION_RECALIBRATION_REQUIRED). Si viaja, el header `organization_id` lleva el mismo valor.
     EnvelopeEntrante:
       type: object
       description: >

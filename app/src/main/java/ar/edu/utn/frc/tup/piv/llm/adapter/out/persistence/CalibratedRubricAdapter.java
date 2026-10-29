@@ -25,7 +25,8 @@ public class CalibratedRubricAdapter implements CalibratedRubricPort {
   public Optional<UUID> rubricVersionOf(UUID challengeId, UUID courseCohortId) {
     if (challengeId != null) {
       // Una asignación manda sobre la del curso: si no está aprobada no se cae
-      // a la del curso, que cambiaría la rúbrica con la que se calificó al resto.
+      // a la del curso, que cambiaría la rúbrica con la que se calificó al
+      // resto.
       var assigned =
           jdbc.query(
               "select r.state::text, r.rubric_version_id"

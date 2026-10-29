@@ -138,8 +138,10 @@ public final class ProtectedMentionExecutor {
     }
   }
 
-  // La generación que saldrá primero con la key de un docente no se cotiza contra
-  // el saldo del alumno; M1 vuelve a validar la key antes del despacho y, si cae
+  // La generación que saldrá primero con la key de un docente no se cotiza
+  // contra
+  // el saldo del alumno; M1 vuelve a validar la key antes del despacho y, si
+  // cae
   // al modelo del sistema, obtiene la capacidad adicional como en el tutor.
   private List<ModelFunction> stages(AiCallAttribution attribution) {
     boolean personalGeneration = personalKeys != null

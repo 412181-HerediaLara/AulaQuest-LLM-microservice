@@ -7,10 +7,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseOwnershipPort;
 import ar.edu.utn.frc.tup.piv.llm.application.worker.CalibrationRunWorker;
 import ar.edu.utn.frc.tup.piv.llm.application.worker.PendingEvaluationWorker;
 import ar.edu.utn.frc.tup.piv.llm.application.worker.RecalibrationScheduler;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -38,11 +40,20 @@ class CalibrationFlowE2EIT {
 
   @MockitoBean private CourseMembershipPort courseMembershipPort;
 
+  @MockitoBean private CourseOwnershipPort courseOwnershipPort;
+
   @MockitoBean private CalibrationRunWorker calibrationRunWorker;
 
   @MockitoBean private PendingEvaluationWorker pendingEvaluationWorker;
 
   @MockitoBean private RecalibrationScheduler recalibrationScheduler;
+
+  /** Courses is outside this end-to-end slice: every course is owned by the caller. */
+  @BeforeEach
+  void confirmCourseOwnership() {
+    when(courseOwnershipPort.verify(any(), any()))
+        .thenReturn(CourseOwnershipPort.Ownership.OWNED);
+  }
 
   @Test
   void completeGoldenSetDraftFlow_shouldSucceed() throws Exception {

@@ -254,8 +254,10 @@ class TeacherEvaluationReadIT extends AbstractIntegrationIT {
         "INSERT INTO llm.published_evaluations (id, attempt_id, course_cohort_id, learner_id,"
             + " rubric_version_id, rubric_kind, provider, model_version_id, prompt_version,"
             + " policy_version, evaluated_content_hash, score, confidence, effective_prompt,"
-            + " request_id, traceparent) VALUES (?, ?, ?, ?, ?::uuid, 'MODULAR_CUSTOM', 'fake',"
-            + " 'fake-evaluator-v1', 'p-1', 'pol-1', ?, ?, ?::numeric, ?, 'req-1', ?)",
+            + " request_id, traceparent, organization_id)"
+            + " VALUES (?, ?, ?, ?, ?::uuid, 'MODULAR_CUSTOM', 'fake',"
+            + " 'fake-evaluator-v1', 'p-1', 'pol-1', ?, ?, ?::numeric, ?, 'req-1', ?, '"
+            + "a0000000-0000-4000-8000-000000000001'::uuid)",
         evaluation, attempt, courseId, UUID.randomUUID(), SEEDED_RUBRIC, "a".repeat(64), score,
         confidence, PROMPT, "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01");
     jdbc.update(
@@ -284,8 +286,9 @@ class TeacherEvaluationReadIT extends AbstractIntegrationIT {
     boolean withTranscript = "DEFERRED".equals(state) || "RUNNING".equals(state);
     jdbc.update(
         "INSERT INTO llm.deferred_evaluations (attempt_id, course_cohort_id, learner_id,"
-            + " transcript, retry_count, state, last_reason, incident_id)"
-            + " VALUES (?, ?, ?, ?::jsonb, 2, ?, 'PROVIDER_DOWN', ?)",
+            + " transcript, retry_count, state, last_reason, incident_id, organization_id)"
+            + " VALUES (?, ?, ?, ?::jsonb, 2, ?, 'PROVIDER_DOWN', ?,"
+            + " 'a0000000-0000-4000-8000-000000000001'::uuid)",
         attempt, courseId, UUID.randomUUID(), withTranscript ? transcript(2) : null, state, incident);
   }
 

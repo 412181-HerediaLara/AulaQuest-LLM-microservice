@@ -186,7 +186,8 @@ final class RagVisualIndexer {
    * @return {@code true} si quedaron páginas escaneadas sin reconocer */
   private boolean appendOcrChunksInScope(
       Source source, byte[] bytes, List<RagPage> classified, List<DocumentChunk> chunks) {
-    // Sin páginas escaneadas el OCR no aporta nada: ni se invoca ni se reporta su
+    // Sin páginas escaneadas el OCR no aporta nada: ni se invoca ni se reporta
+    // su
     // indisponibilidad (un PDF 100 % texto nativo no debe contar).
     boolean hasScannedPages =
         classified.stream().anyMatch(page -> page.pageType() == PageType.SCANNED_TEXT);
@@ -282,7 +283,8 @@ final class RagVisualIndexer {
       String text,
       String pageType,
       List<DocumentChunk> chunks) {
-    // El encabezado de cita se antepone a CADA fragmento, no solo al primero: si
+    // El encabezado de cita se antepone a CADA fragmento, no solo al primero:
+    // si
     // se fragmenta, la cita de la segunda mitad de una página quedaría sin su
     // origen. Se calcula por tipo de página para no sumar otro parámetro.
     String label = PageType.TABLE.name().equals(pageType) ? "Tabla" : "OCR";

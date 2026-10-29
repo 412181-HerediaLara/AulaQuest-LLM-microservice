@@ -21,7 +21,8 @@ public final class RagCommittedObservation {
     TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
       @Override
       public void afterCommit() {
-        // El cambio ya se confirmó: una falla de observación no debe presentarse
+        // El cambio ya se confirmó: una falla de observación no debe
+        // presentarse
         // al llamador como un error de la operación.
         try {
           observation.run();

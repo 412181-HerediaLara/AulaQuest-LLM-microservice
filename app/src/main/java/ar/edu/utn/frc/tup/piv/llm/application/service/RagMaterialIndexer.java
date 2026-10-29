@@ -195,7 +195,8 @@ public class RagMaterialIndexer {
         job.source().mediaType(),
         bytes,
         chunks);
-    // Diagramas, tablas y OCR de páginas leen un PDF con PDFBox (contrato v1.3.0).
+    // Diagramas, tablas y OCR de páginas leen un PDF con PDFBox (contrato
+    // v1.3.0).
     byte[] pdf = SupportedMediaTypes.pdfOnly(job.source().mediaType(), bytes);
     List<ExtractedPage> classifiedPages =
         appendVisualChunks(courseCohortId, documentId, fileName, pdf, pages, chunks);
@@ -207,8 +208,10 @@ public class RagMaterialIndexer {
     String preview =
         text.length() > PREVIEW_LENGTH ? text.substring(0, PREVIEW_LENGTH) + "..." : text;
     List<String> chunkTexts = chunks.stream().map(DocumentChunk::contentText).toList();
-    // La red (embeddings) queda FUERA de la transacción. Se vectoriza por lotes:
-    // un lote fallido deja sus fragmentos sin vector, sin abortar todo el job. En
+    // La red (embeddings) queda FUERA de la transacción. Se vectoriza por
+    // lotes:
+    // un lote fallido deja sus fragmentos sin vector, sin abortar todo el job.
+    // En
     // modo léxico no se invoca al proveedor (LLM-EP09-H10, CA2).
     List<EmbeddingResult> chunkEmbeddings =
         RagEmbeddingPolicy.whenEnabledForCourse(
@@ -234,8 +237,10 @@ public class RagMaterialIndexer {
     Function<RagDocument, RagDocument> write =
         toWrite -> transactionTemplate.<RagDocument>execute(
         status -> {
-          // Última comprobación antes de escribir: si el material se dio de baja
-          // mientras se generaban los embeddings, el trabajo ya no está RUNNING y
+          // Última comprobación antes de escribir: si el material se dio de
+          // baja
+          // mientras se generaban los embeddings, el trabajo ya no está RUNNING
+          // y
           // persistir aquí lo resucitaría por encima de la baja.
           if (!ingestionJobs.lockClaim(job)) {
             throw new MaterialRemovedException(contentId);
@@ -288,7 +293,8 @@ public class RagMaterialIndexer {
       if (!RagActiveVersionCollision.causedByActiveVersion(collision)) {
         throw collision;
       }
-      // La transacción fallida quedó abortada: se rehace en una nueva, igual que
+      // La transacción fallida quedó abortada: se rehace en una nueva, igual
+      // que
       // haría el reintento del job pero sin volver a vectorizar.
       LOG.info(
           "Versión concurrente del mismo material; se reevalúa sin reintentar el job"

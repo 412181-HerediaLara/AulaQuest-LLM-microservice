@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayIdentitySupport;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.HumanPrincipalSupport;
 import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationDraftService;
@@ -15,17 +16,27 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Consulta ADMIN de borradores de calibración minimizados. */
+/**
+ * Consulta ADMIN de borradores de calibración minimizados.
+ */
 @RestController
 @RequestMapping("${app.api.private-path}/admin")
 public class AdminCalibrationDraftController {
-  /** HTTP correlation header names. */
+  /**
+   * HTTP correlation header names.
+   */
   private static final String REQUEST_ID_HEADER = "X-Request-Id";
-  /** W3C trace correlation header name. */
+  /**
+   * W3C trace correlation header name.
+   */
   private static final String TRACEPARENT_HEADER = "traceparent";
-  /** Stable invalid-request code for draft paging. */
+  /**
+   * Stable invalid-request code for draft paging.
+   */
   private static final String DRAFT_REQUEST_INVALID = "DRAFT_REQUEST_INVALID";
-  /** Calibration drafts application service. */
+  /**
+   * Calibration drafts application service.
+   */
   private final CalibrationDraftService drafts;
 
   /**
@@ -44,6 +55,7 @@ public class AdminCalibrationDraftController {
    * @param requestId request correlation
    * @param traceparent trace context
    * @return minimized draft page */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibration-admin.read", legacyRoles = {ADMIN_ROLE})
   @GetMapping("/calibration-drafts")
   public AdminDraftPageResponse listDrafts(
       @RequestParam String reason,
@@ -59,13 +71,14 @@ public class AdminCalibrationDraftController {
   }
 
   /**
-   * Reads one minimized administrative draft projection for the supplied purpose.
+   * Reads one minimized administrative draft projection for the supplied.
    * @param draftId draft identifier
    * @param reason mandatory access purpose
    * @param requestId request correlation
    * @param traceparent trace context
    * @return minimized draft metadata
    */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibration-admin.read", legacyRoles = {ADMIN_ROLE})
   @GetMapping("/calibration-drafts/{draftId}")
   public AdminDraftResponse getDraft(
       @PathVariable UUID draftId, @RequestParam String reason,
@@ -119,7 +132,7 @@ public class AdminCalibrationDraftController {
     org.springframework.security.core.Authentication authentication =
         org.springframework.security.core.context.SecurityContextHolder.getContext()
             .getAuthentication();
-    HumanPrincipalSupport.requireUserWithRole("ADMIN");
+    HumanPrincipalSupport.requireUser();
     var details = GatewayIdentitySupport.detailsOf(authentication);
     String authenticatedUser = details.authenticatedUser();
     UUID userId;

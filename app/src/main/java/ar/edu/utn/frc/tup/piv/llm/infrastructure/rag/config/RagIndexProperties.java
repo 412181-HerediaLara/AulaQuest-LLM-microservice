@@ -26,7 +26,8 @@ public record RagIndexProperties(String mode, Lexical lexical) {
     if (lexical == null || lexical.motor() == null || lexical.motor().isBlank()) {
       lexical = new Lexical(DEFAULT_MOTOR);
     }
-    // Falla temprano ante un valor inválido en vez de arrancar con una modalidad
+    // Falla temprano ante un valor inválido en vez de arrancar con una
+    // modalidad
     // silenciosamente distinta a la pedida.
     RagIndexMode.from(mode);
   }

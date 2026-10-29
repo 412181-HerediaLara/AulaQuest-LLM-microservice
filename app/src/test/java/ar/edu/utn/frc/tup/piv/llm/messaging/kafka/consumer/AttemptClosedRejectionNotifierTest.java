@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -106,11 +107,11 @@ class AttemptClosedRejectionNotifierTest {
   private AttemptClosedRejected captured(String expectedKey) {
     var payload = ArgumentCaptor.forClass(Object.class);
     verify(events)
-        .enqueue(
+        .enqueueForCourse(
             eq(KafkaTopics.LLM_EVENTS),
             eq(expectedKey),
             eq(AttemptClosedRejectionNotifier.ATTEMPT_CLOSED_REJECTED),
-            payload.capture());
+            payload.capture(), any());
     return (AttemptClosedRejected) payload.getValue();
   }
 
@@ -118,11 +119,11 @@ class AttemptClosedRejectionNotifierTest {
     var key = ArgumentCaptor.forClass(String.class);
     var payload = ArgumentCaptor.forClass(Object.class);
     verify(events)
-        .enqueue(
+        .enqueueForCourse(
             eq(KafkaTopics.LLM_EVENTS),
             key.capture(),
             eq(AttemptClosedRejectionNotifier.ATTEMPT_CLOSED_REJECTED),
-            payload.capture());
+            payload.capture(), any());
     assertThat(UUID.fromString(key.getValue())).isNotNull();
     return (AttemptClosedRejected) payload.getValue();
   }

@@ -13,6 +13,7 @@ import java.util.Objects;
 import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -138,6 +139,41 @@ class ApiExceptionHandlerTest {
     assertThat(problem.getDetail()).isEqualTo("Conversación no encontrada: " + conversationId);
     assertThat(problem.getProperties()).containsEntry("error", "not_found");
     assertThat(problem.getProperties()).containsEntry("request_id", "req-test-ownership");
+  }
+
+  @Test
+  void missingAndForeignConversationsProduceTheSameNotFoundBody() throws Exception {
+    request.addHeader("X-Request-Id", "req-conversation-404");
+    java.util.UUID conversationId = java.util.UUID.randomUUID();
+    String detail = "Conversación no encontrada: " + conversationId;
+    var missing =
+        handler.notFound(
+            new ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException(detail),
+            request);
+    var foreign =
+        handler.notFound(
+            new ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException(detail),
+            request);
+
+    ObjectMapper mapper = new ObjectMapper();
+    assertThat(mapper.writeValueAsString(foreign)).isEqualTo(mapper.writeValueAsString(missing));
+  }
+
+  @Test
+  void unresolvedOrganizationContextIsHiddenAsGenericNotFound() {
+    request.addHeader("X-Request-Id", "req-no-organization");
+
+    ProblemDetail problem =
+        handler.organizationScopeUnavailable(
+            new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext
+                    .OrganizationScopeUnavailableException(),
+            request);
+
+    assertThat(problem.getStatus()).isEqualTo(404);
+    assertThat(problem.getDetail()).isEqualTo("El recurso solicitado no está disponible");
+    assertThat(problem.getProperties())
+        .containsEntry("error", "not_found")
+        .containsEntry("request_id", "req-no-organization");
   }
 
   @Test

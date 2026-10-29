@@ -15,8 +15,10 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIngestionServic
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialRetirementService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagVersionActivationService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.configuration.RagSourceProperties;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialPlacement;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Map;
 import java.util.Optional;
@@ -36,6 +38,7 @@ class CourseMaterialListenerSectionTest {
   private final KafkaConsumedEventsRepository consumed = mock(KafkaConsumedEventsRepository.class);
   private final DeadLetterPublisher deadLetters = mock(DeadLetterPublisher.class);
   private final MaterialSectionPort sections = mock(MaterialSectionPort.class);
+  private final EventCourseOwnership ownership = mock(EventCourseOwnership.class);
   private CourseMaterialListener listener;
 
   @BeforeEach
@@ -43,9 +46,11 @@ class CourseMaterialListenerSectionTest {
     listener = new CourseMaterialListener(ingestion,
         new RagMaterialRetirementService(mock(RagDocumentRepository.class), mock(RagIngestionJobRepository.class),
             mock(RagVersionActivationService.class)),
-        consumed, deadLetters, new ObjectMapper(), new RagSourceProperties(true, false, false), sections);
+        new InboundEventGate(consumed, ownership, new OrganizationScopeContext("on")),
+        deadLetters, new ObjectMapper(), new RagSourceProperties(true, false, false), sections);
     when(consumed.tryReserve(any(), any(), any(), any())).thenReturn(true);
     when(ingestion.enqueue(any(), any())).thenReturn(Optional.empty());
+    when(ownership.claim(any(), any())).thenReturn(TestOrganization.ID);
   }
 
   private static String envelope(String payload) {

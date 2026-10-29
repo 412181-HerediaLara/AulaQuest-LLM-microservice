@@ -135,7 +135,8 @@ public final class Tess4jOcrAdapter implements OcrPort {
    * @throws TesseractException si Tesseract falla */
   private Optional<String> ocr(BufferedImage image) throws TesseractException {
     if (!available()) {
-      // Sin tessdata válido, Tesseract hace SIGSEGV en recog_all_words y mata la
+      // Sin tessdata válido, Tesseract hace SIGSEGV en recog_all_words y mata
+      // la
       // JVM (no es una excepción atrapable). Se degrada a "sin texto" sin
       // invocar el nativo (RNF1).
       return Optional.empty();
@@ -163,8 +164,10 @@ public final class Tess4jOcrAdapter implements OcrPort {
       LOG.warn("OCR no disponible en la página {}: {}", pageNumber, notAvailable.getMessage());
       return Optional.empty();
     } catch (Error nativeFailure) {
-      // JNA lanza java.lang.Error ("Invalid memory access") cuando tessdata o la
-      // librería están a medias; los errores que comprometen la JVM se propagan.
+      // JNA lanza java.lang.Error ("Invalid memory access") cuando tessdata o
+      // la
+      // librería están a medias; los errores que comprometen la JVM se
+      // propagan.
       OcrBudget.rethrowIfFatal(nativeFailure);
       LOG.warn(
           "OCR falló por error nativo en la página {}: {}",

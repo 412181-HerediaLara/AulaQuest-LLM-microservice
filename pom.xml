@@ -26,6 +26,22 @@
     <maven-pmd-plugin.version>3.26.0</maven-pmd-plugin.version>
     <jacoco-maven-plugin.version>0.8.12</jacoco-maven-plugin.version>
   </properties>
+  <repositories>
+    <!-- Platform libraries (Identity's authz-starter-boot3) vendored as a file-based Maven
+         repository; verify them with `cd .mvn/tpi-libs && sha256sum -c SHA256SUMS`. -->
+    <repository>
+      <id>tpi-libs</id>
+      <url>file://${maven.multiModuleProjectDirectory}/.mvn/tpi-libs</url>
+      <releases>
+        <enabled>true</enabled>
+        <checksumPolicy>fail</checksumPolicy>
+      </releases>
+      <snapshots>
+        <enabled>false</enabled>
+      </snapshots>
+    </repository>
+  </repositories>
+
   <dependencyManagement>
     <dependencies>
       <dependency>

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.DomainDetailResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.DomainsResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.ProviderFundsRequest;
@@ -37,26 +38,48 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/admin/consumption")
 public class AiConsumptionController {
-  /** Parametro con el primer dia del rango. */
+
+  /**
+   * Authorization code of these routes.
+   */
+  private static final String AUTHZ_PERMISSION_LLM_CONSUMPTION_READ = "llm.consumption.read";
+
+  /**
+   * Parametro con el primer dia del rango.
+   */
   private static final String PARAM_FROM = "from";
-  /** Parametro con el ultimo dia del rango. */
+  /**
+   * Parametro con el ultimo dia del rango.
+   */
   private static final String PARAM_TO = "to";
-  /** Parametro que incluye los cursos sin IA. */
+  /**
+   * Parametro que incluye los cursos sin IA.
+   */
   private static final String PARAM_INCLUDE_NON_AI = "include_non_ai";
 
-  /** Consultas de consumo y costo. */
+  /**
+   * Consultas de consumo y costo.
+   */
   private final AiConsumptionService service;
 
-  /** Saldo por proveedor y carga de fondos. */
+  /**
+   * Saldo por proveedor y carga de fondos.
+   */
   private final AiProviderFundsService funds;
 
-  /** Consumo y dinero por profesor y por alumno. */
+  /**
+   * Consumo y dinero por profesor y por alumno.
+   */
   private final UserConsumptionService userConsumption;
 
-  /** Exige el rol ADMIN y la identidad que llega por el Gateway. */
+  /**
+   * Exige el rol ADMIN y la identidad que llega por el Gateway.
+   */
   private final GoldenSetAuthorization authorization;
 
-  /** Reloj que fija el dia de hoy en UTC. */
+  /**
+   * Reloj que fija el dia de hoy en UTC.
+   */
   private final Clock clock;
 
   /** @param serviceParam consultas de consumo y costo
@@ -81,24 +104,28 @@ public class AiConsumptionController {
    * @param to ultimo dia, ISO-8601; por defecto hoy
    * @param includeNonAi si incluye cursos sin IA; por defecto false
    * @return el consumo del mes en curso frente al techo mensual */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_CONSUMPTION_READ, legacyRoles = {ADMIN_ROLE})
   @GetMapping("/summary")
   public SummaryResponse summary(
       @RequestParam(name = PARAM_FROM, required = false) String from,
       @RequestParam(name = PARAM_TO, required = false) String to,
       @RequestParam(name = PARAM_INCLUDE_NON_AI, required = false) String includeNonAi) {
-    authorization.requireConsumptionAdmin();
+    authorization.requirePermittedConsumptionActor();
     var filter = ConsumptionFilter.parse(from, to, includeNonAi, clock);
     var today = LocalDate.now(clock.withZone(ZoneOffset.UTC));
     return SummaryResponse.of(
         filter, service.monthSummary(filter, today), funds.balance(filter.includeNonAi()));
   }
 
-  /** @param role {@code PROFESSOR} o {@code STUDENT}; obligatorio
+  /**
+   * @param role {@code PROFESSOR} o {@code STUDENT}; obligatorio
    * @param courseCohortId curso al que se acota; por defecto todos
-   * @param includeNonAi si cuenta el consumo de cursos sin IA; por defecto false
+   * @param includeNonAi si cuenta el consumo de cursos sin IA; por defecto
    * @param page numero de pagina, desde cero
    * @param size filas por pagina, hasta 100
-   * @return asignado, consumido y restante de cada usuario, solo UUID */
+   * @return asignado, consumido y restante de cada usuario, solo UUID
+   */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_CONSUMPTION_READ, legacyRoles = {ADMIN_ROLE})
   @GetMapping("/users")
   public UsersResponse users(
       @RequestParam(name = "role", required = false) String role,
@@ -106,22 +133,23 @@ public class AiConsumptionController {
       @RequestParam(name = PARAM_INCLUDE_NON_AI, required = false) String includeNonAi,
       @RequestParam(name = "page", required = false) String page,
       @RequestParam(name = "size", required = false) String size) {
-    CallerIdentity actor = authorization.requireConsumptionAdmin();
+    CallerIdentity actor = authorization.requirePermittedConsumptionActor();
     var query = UserQuery.parse(role, courseCohortId, includeNonAi, page, size);
     return UsersResponse.of(query, userConsumption.users(query, actor));
   }
 
-  /** @param from primer dia del gasto, ISO-8601; por defecto el inicio del mes
+  /** Saldo de cada proveedor con su uso y el gasto de sus keys en el período.
+   * @param from primer dia del gasto, ISO-8601; por defecto el inicio del mes
    * @param to ultimo dia del gasto, ISO-8601; por defecto hoy
-   * @param includeNonAi si cuenta el consumo de cursos sin IA; por defecto false
-   * @return el saldo de cada proveedor con uso y el gasto de sus keys en el
-   *     periodo; el saldo no depende del periodo */
+   * @param includeNonAi si cuenta el consumo de cursos sin IA
+   * @return el saldo de cada proveedor con uso y gasto de sus keys */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_CONSUMPTION_READ, legacyRoles = {ADMIN_ROLE})
   @GetMapping("/providers")
   public ProvidersResponse providers(
       @RequestParam(name = PARAM_FROM, required = false) String from,
       @RequestParam(name = PARAM_TO, required = false) String to,
       @RequestParam(name = PARAM_INCLUDE_NON_AI, required = false) String includeNonAi) {
-    authorization.requireConsumptionAdmin();
+    authorization.requirePermittedConsumptionActor();
     var filter = ConsumptionFilter.parse(from, to, includeNonAi, clock);
     return ProvidersResponse.of(filter, funds.providersInPeriod(filter));
   }
@@ -132,12 +160,13 @@ public class AiConsumptionController {
    * @param idempotencyKey UUID que identifica el pedido; obligatorio
    * @param body monto vigente y motivo
    * @return el saldo del proveedor tras la carga */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.consumption.write", legacyRoles = {ADMIN_ROLE})
   @PutMapping("/providers/{provider_key}/funds")
   public ProviderItemResponse declareFunds(
       @PathVariable("provider_key") String providerKey,
       @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
       @RequestBody ProviderFundsRequest body) {
-    CallerIdentity actor = authorization.requireConsumptionAdmin();
+    CallerIdentity actor = authorization.requirePermittedConsumptionActor();
     var command =
         new DeclareFunds(providerKey, body.amountUsd(), body.reason(), parseKey(idempotencyKey), actor);
     return ProviderItemResponse.from(funds.declareFunds(command));
@@ -156,12 +185,13 @@ public class AiConsumptionController {
    * @param to ultimo dia, ISO-8601; por defecto hoy
    * @param includeNonAi si incluye cursos sin IA; por defecto false
    * @return el consumo por dominio, del que mas cuesta al que menos */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_CONSUMPTION_READ, legacyRoles = {ADMIN_ROLE})
   @GetMapping("/domains")
   public DomainsResponse domains(
       @RequestParam(name = PARAM_FROM, required = false) String from,
       @RequestParam(name = PARAM_TO, required = false) String to,
       @RequestParam(name = PARAM_INCLUDE_NON_AI, required = false) String includeNonAi) {
-    authorization.requireConsumptionAdmin();
+    authorization.requirePermittedConsumptionActor();
     var filter = ConsumptionFilter.parse(from, to, includeNonAi, clock);
     return DomainsResponse.of(filter, service.domains(filter));
   }
@@ -172,6 +202,7 @@ public class AiConsumptionController {
    * @param to ultimo dia, ISO-8601; por defecto hoy
    * @param includeNonAi si incluye cursos sin IA; por defecto false
    * @return la evolucion del consumo, con todos los periodos del rango */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_CONSUMPTION_READ, legacyRoles = {ADMIN_ROLE})
   @GetMapping("/timeseries")
   public TimeseriesResponse timeseries(
       @RequestParam(name = "granularity", required = false) String granularity,
@@ -179,7 +210,7 @@ public class AiConsumptionController {
       @RequestParam(name = PARAM_FROM, required = false) String from,
       @RequestParam(name = PARAM_TO, required = false) String to,
       @RequestParam(name = PARAM_INCLUDE_NON_AI, required = false) String includeNonAi) {
-    authorization.requireConsumptionAdmin();
+    authorization.requirePermittedConsumptionActor();
     var filter = ConsumptionFilter.parse(from, to, includeNonAi, clock);
     var query =
         new TimeseriesQuery(filter, Granularity.parse(granularity), service.optionalDomain(domain));
@@ -192,13 +223,14 @@ public class AiConsumptionController {
    * @param to ultimo dia, ISO-8601; por defecto hoy
    * @param includeNonAi si incluye cursos sin IA; por defecto false
    * @return el detalle del dominio, con su latencia y sus modelos */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_CONSUMPTION_READ, legacyRoles = {ADMIN_ROLE})
   @GetMapping("/domains/{domain}")
   public DomainDetailResponse domain(
       @PathVariable("domain") String domain,
       @RequestParam(name = PARAM_FROM, required = false) String from,
       @RequestParam(name = PARAM_TO, required = false) String to,
       @RequestParam(name = PARAM_INCLUDE_NON_AI, required = false) String includeNonAi) {
-    authorization.requireConsumptionAdmin();
+    authorization.requirePermittedConsumptionActor();
     var filter = ConsumptionFilter.parse(from, to, includeNonAi, clock);
     return DomainDetailResponse.of(filter, service.domain(filter, domain));
   }

@@ -1,5 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.GESTOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_READ_ONLY_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.CalibrationVerificationDtos.TriggerManualVerificationRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.CalibrationProfileDtos.OperationResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CalibrationVerificationAuthorization;
@@ -21,7 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
 /** Enqueues a manual verification for an active calibration run. */
 @RestController
 @RequestMapping("/api/llm/admin/calibration-activations")
-public final class CalibrationManualVerificationController {
+public class CalibrationManualVerificationController {
   /** Gateway scope and course authorization. */
   private final CalibrationVerificationAuthorization authorization;
   /** Active run ownership lookup and idempotent window lookup. */
@@ -49,6 +55,9 @@ public final class CalibrationManualVerificationController {
    * @param traceparent W3C trace context
    * @return durable verification window
    */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.calibration.write",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/{activationId}/verifications")
   public ResponseEntity<OperationResponse> verify(
       @PathVariable UUID activationId,

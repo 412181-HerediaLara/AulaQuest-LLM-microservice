@@ -36,7 +36,7 @@ class RagSupportPolicyControllerTest {
   void setUp() {
     policies = mock(RagSupportPolicyService.class);
     authorization = mock(GoldenSetAuthorization.class);
-    when(authorization.requireAdmin())
+    when(authorization.requirePermittedAdminOrService())
         .thenReturn(new CallerIdentity("admin-service", UUID.randomUUID(), "req-1", null));
     mvc =
         MockMvcBuilders.standaloneSetup(new RagSupportPolicyController(policies, authorization))

@@ -209,7 +209,8 @@ public class PlatformGoldenSetService {
   }
 
   // Los puntajes de un caso institucional son exactamente las cinco dimensiones
-  // de la rúbrica de plataforma: un caso con otras claves no calibra esa rúbrica.
+  // de la rúbrica de plataforma: un caso con otras claves no calibra esa
+  // rúbrica.
   private static void validateScores(JsonNode scores) {
     ReferenceScoreRules.validate(scores, List.of());
     Set<String> keys = new HashSet<>();
@@ -229,7 +230,8 @@ public class PlatformGoldenSetService {
         input.scoreJustifications());
   }
 
-  // Una versión que no existe (o es de un curso) es 404, no "no es borrador" (409).
+  // Una versión que no existe (o es de un curso) es 404, no "no es borrador"
+  // (409).
   private void requireVersion(UUID versionId) {
     if (goldenSets.findVersion(versionId).isEmpty()) {
       throw new ResourceNotFoundException(NOT_FOUND);

@@ -595,7 +595,8 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
             .findFirst()
             .orElseThrow(
                 () -> new IllegalStateException("El candidato no tiene credencial activa"));
-    // Las instrucciones del evaluador son el prompt detallado que aprobó el docente
+    // Las instrucciones del evaluador son el prompt detallado que aprobó el
+    // docente
     // (V172) o, si no aprobó ninguno, su prompt crudo.
     var rubricMeta =
         jdbc

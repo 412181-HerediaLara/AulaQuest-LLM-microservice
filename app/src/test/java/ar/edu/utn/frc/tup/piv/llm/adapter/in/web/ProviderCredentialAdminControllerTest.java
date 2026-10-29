@@ -28,7 +28,7 @@ class ProviderCredentialAdminControllerTest {
 
   @BeforeEach
   void setUp() {
-    when(authorization.requireModelAdmin()).thenReturn(CallerIdentity.ofUser(ACTOR, "req", "tp"));
+    when(authorization.requirePermittedAccountOrService()).thenReturn(CallerIdentity.ofUser(ACTOR, "req", "tp"));
   }
 
   private static ProviderCredentialAdminService.CredentialView view(Instant rotatedAt) {
@@ -102,7 +102,7 @@ class ProviderCredentialAdminControllerTest {
     verify(service).removeModel(null, deployment);
     assertThat(status.store()).isEqualTo("VAULT");
     assertThat(status.reachable()).isTrue();
-    verify(authorization, org.mockito.Mockito.times(3)).requireModelAdmin();
+    verify(authorization, org.mockito.Mockito.times(3)).requirePermittedAccountOrService();
     verify(service, org.mockito.Mockito.never()).testConnection(any(UUID.class), any(UUID.class));
   }
 }

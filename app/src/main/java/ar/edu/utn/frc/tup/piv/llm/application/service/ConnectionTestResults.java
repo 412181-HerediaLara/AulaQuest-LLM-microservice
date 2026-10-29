@@ -43,7 +43,8 @@ public class ConnectionTestResults {
   /** Código del 429 del proveedor: es pasajero aunque sea un 4xx. */
   private static final String HTTP_429 = "PROVIDER_HTTP_429";
 
-  // Se guarda la prueba en curso como futuro: compute solo elige cuál vale, y la
+  // Se guarda la prueba en curso como futuro: compute solo elige cuál vale, y
+  // la
   // llamada al proveedor corre fuera del lock del mapa, sin frenar a otras
   // credenciales ni a invalidate.
   /** Última prueba de cada credencial, terminada o en curso. */

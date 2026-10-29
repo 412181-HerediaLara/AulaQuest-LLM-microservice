@@ -45,9 +45,12 @@ public final class RagErrorClassifier {
       }
       cause = cause.getCause();
     }
-    // Regla cerrada (US #4446): solo se reintenta lo que se sabe transitorio. Un
-    // fallo no tipificado va a DLQ, porque reintentarlo tres veces no lo arregla y
-    // multiplica la carga sobre el gateway. El motivo crudo queda en last_error.
+    // Regla cerrada (US #4446): solo se reintenta lo que se sabe transitorio.
+    // Un
+    // fallo no tipificado va a DLQ, porque reintentarlo tres veces no lo
+    // arregla y
+    // multiplica la carga sobre el gateway. El motivo crudo queda en
+    // last_error.
     return false;
   }
 
@@ -75,21 +78,27 @@ public final class RagErrorClassifier {
       // vencida o con firma inválida (400/403) no se arregla reintentando.
       case ObjectDownloadException download ->
           download.httpStatus() == NOT_FOUND || isTransientHttpStatus(download.httpStatus());
-      // El proveedor no respondió a tiempo: es saturación, no un fallo del material.
+      // El proveedor no respondió a tiempo: es saturación, no un fallo del
+      // material.
       case SocketTimeoutException ignored -> Boolean.TRUE;
       case EmbeddingTimeoutException ignored -> Boolean.TRUE;
       // Configuración inválida del modelo de embeddings o vector de dimensión
-      // incorrecta: reintentar devuelve lo mismo hasta corregir la configuración.
+      // incorrecta: reintentar devuelve lo mismo hasta corregir la
+      // configuración.
       case EmbeddingConfigurationException ignored -> Boolean.FALSE;
       case InvalidEmbeddingException ignored -> Boolean.FALSE;
       case OcrTimeoutException ignored -> Boolean.TRUE;
-      // El AI Gateway (M1) ya distinguió caída del proveedor y timeout de modelo.
-      // ProviderException es final y estas dos no la extienden, así que sin este
+      // El AI Gateway (M1) ya distinguió caída del proveedor y timeout de
+      // modelo.
+      // ProviderException es final y estas dos no la extienden, así que sin
+      // este
       // caso caían al default y mandaban el trabajo a DLQ en el primer intento.
       case ProviderUnavailableException ignored -> Boolean.TRUE;
       case ModelTimeoutException ignored -> Boolean.TRUE;
-      // Presupuesto diario (GatewayBudget): no se recupera en los minutos que dura
-      // el backoff, así que reintentar solo consume los cuatro intentos y termina
+      // Presupuesto diario (GatewayBudget): no se recupera en los minutos que
+      // dura
+      // el backoff, así que reintentar solo consume los cuatro intentos y
+      // termina
       // en el mismo DLQ con un motivo engañoso de "agotamiento de reintentos".
       case BudgetExceededException ignored -> Boolean.FALSE;
       case ProviderException provider -> isTransientProviderCategory(provider.category());
