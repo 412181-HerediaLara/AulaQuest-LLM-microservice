@@ -102,6 +102,23 @@ class EventOutboxRepositoryTest {
   }
 
   @Test
+  void missingOrganizationEventIsStoredInDeadLetterWithReplayableEnvelope() {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new EventOutboxRepository(jdbc, new ObjectMapper());
+    var envelope = new EventEnvelope(
+        UUID.randomUUID(), "SCORE_CALCULATED", OffsetDateTime.now(), "p", Map.of("score", 70));
+
+    repository.deadLetterMissingOrganization(KafkaTopics.LLM_EVENTS, "course-1", envelope);
+
+    verify(jdbc).update(
+        contains("insert into llm.event_dead_letter"),
+        eq(KafkaTopics.LLM_EVENTS),
+        eq("course-1"),
+        contains("\"event_id\""),
+        eq("MISSING_ORGANIZATION_ID"));
+  }
+
+  @Test
   void insertWritesTheNamesOfAnObjectPayloadInSnakeCaseAndLeavesTheMapKeysAlone() {
     var jdbc = mock(JdbcTemplate.class);
     var repository = new EventOutboxRepository(jdbc, new ObjectMapper());

@@ -45,7 +45,7 @@ class EventOutboxRelayPublishPendingTest {
   }
 
   @Test
-  void publishPendingPublishesRowsWithTheirCorrelationHeadersAndMarksThemPublished() {
+  void publishPendingDeadLettersRowsWithoutAnOrganizationAndPublishesScopedRows() {
     var outbox = mock(EventOutboxRepository.class);
     KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
     when(kafka.send(any(Message.class)))
@@ -80,9 +80,8 @@ class EventOutboxRelayPublishPendingTest {
     relay.publishPending();
 
     ArgumentCaptor<Message<String>> captor = ArgumentCaptor.forClass(Message.class);
-    verify(kafka, times(2)).send(captor.capture());
+    verify(kafka, times(1)).send(captor.capture());
     Message<String> first = captor.getAllValues().get(0);
-    Message<String> second = captor.getAllValues().get(1);
     assertThat(first.getHeaders().get(KafkaHeaders.TOPIC)).isEqualTo(KafkaTopics.LLM_EVENTS);
     assertThat(first.getHeaders().get(KafkaHeaders.KEY)).isEqualTo("k1");
     assertThat(first.getHeaders().get("eventId")).isEqualTo(idOne.toString());
@@ -91,13 +90,12 @@ class EventOutboxRelayPublishPendingTest {
     assertThat(first.getHeaders().get("X-Request-Id")).isEqualTo("req-1");
     // Header opcional con el mismo valor que el campo del sobre; sin organización no va.
     assertThat(first.getHeaders().get("organization_id")).isEqualTo(organizationId.toString());
-    assertThat(second.getHeaders().containsKey("organization_id")).isFalse();
-    // Sin correlación guardada, los headers obligatorios no salen vacíos.
-    assertThat(TraceContext.isValidTraceparent((String) second.getHeaders().get("traceparent")))
-        .isTrue();
-    assertThat(second.getHeaders().get("X-Request-Id")).isEqualTo(idTwo.toString());
     verify(outbox).markPublished(idOne);
-    verify(outbox).markPublished(idTwo);
+    verify(outbox).deadLetterMissingOrganization(
+        org.mockito.ArgumentMatchers.eq(KafkaTopics.LLM_EVENTS),
+        org.mockito.ArgumentMatchers.eq("k2"),
+        org.mockito.ArgumentMatchers.contains("SCORE_DEFERRED"));
+    verify(outbox).markDeadLettered(idTwo);
   }
 
   @Test
@@ -128,7 +126,8 @@ class EventOutboxRelayPublishPendingTest {
                     new EventOutboxRepository.EventIdentity(
                         idOne, KafkaTopics.LLM_EVENTS, "k1"),
                     new EventOutboxRepository.EventMetadata(
-                        "SCORE_CALCULATED", "tema-07-llm-service", OffsetDateTime.now()),
+                        "SCORE_CALCULATED", "tema-07-llm-service", OffsetDateTime.now(),
+                        UUID.randomUUID()),
                     new EventOutboxRepository.Delivery(
                         "{\"attemptId\":\"a-1\"}",
                         new EventOutboxRepository.OutboxRow.Correlation("req-1", "tp-1"),
@@ -157,7 +156,8 @@ class EventOutboxRelayPublishPendingTest {
                     new EventOutboxRepository.EventIdentity(
                         corruptId, KafkaTopics.LLM_EVENTS, "k1"),
                     new EventOutboxRepository.EventMetadata(
-                        "SCORE_CALCULATED", "tema-07-llm-service", OffsetDateTime.now()),
+                        "SCORE_CALCULATED", "tema-07-llm-service", OffsetDateTime.now(),
+                        UUID.randomUUID()),
                     new EventOutboxRepository.Delivery(
                         "not valid json {{{",
                         new EventOutboxRepository.OutboxRow.Correlation("req-1", TRACEPARENT),
@@ -166,7 +166,8 @@ class EventOutboxRelayPublishPendingTest {
                     new EventOutboxRepository.EventIdentity(
                         goodId, KafkaTopics.LLM_EVENTS, "k2"),
                     new EventOutboxRepository.EventMetadata(
-                        "SCORE_CALCULATED", "tema-07-llm-service", OffsetDateTime.now()),
+                        "SCORE_CALCULATED", "tema-07-llm-service", OffsetDateTime.now(),
+                        UUID.randomUUID()),
                     new EventOutboxRepository.Delivery(
                         "{\"score\":77}",
                         new EventOutboxRepository.OutboxRow.Correlation("req-2", TRACEPARENT),
@@ -194,7 +195,8 @@ class EventOutboxRelayPublishPendingTest {
                     new EventOutboxRepository.EventIdentity(
                         validId, KafkaTopics.LLM_EVENTS, "k1"),
                     new EventOutboxRepository.EventMetadata(
-                        "SCORE_CALCULATED", "tema-07-llm-service", OffsetDateTime.now()),
+                        "SCORE_CALCULATED", "tema-07-llm-service", OffsetDateTime.now(),
+                        UUID.randomUUID()),
                     new EventOutboxRepository.Delivery(
                         "{\"score\":77}",
                         new EventOutboxRepository.OutboxRow.Correlation("req-1", TRACEPARENT),
