@@ -81,7 +81,8 @@ public final class PublicSections {
       if (current.parentId() == null) {
         return true;
       }
-      // Un padre que Cursos no listó está dado de baja u oculto: cierra la rama.
+      // Un padre que Cursos no listó está dado de baja u oculto: cierra la
+      // rama.
       current = byId.get(current.parentId());
     }
     return false;

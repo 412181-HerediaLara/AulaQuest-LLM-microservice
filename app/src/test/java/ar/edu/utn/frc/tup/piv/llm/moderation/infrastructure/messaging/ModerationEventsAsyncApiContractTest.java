@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.messaging;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionExpiredEvent;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionResolvedEvent;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationDecisionRepositoryPort;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -33,7 +34,9 @@ class ModerationEventsAsyncApiContractTest {
 
     private final KafkaEventProducer producer = mock(KafkaEventProducer.class);
     private final ModerationEventPublisher publisher =
-            new ModerationEventPublisher(mock(ApplicationEventPublisher.class), producer);
+            new ModerationEventPublisher(
+                    mock(ApplicationEventPublisher.class), producer,
+                    mock(ModerationDecisionRepositoryPort.class));
 
     /** Sube desde el directorio de trabajo hasta encontrar docs/contracts: sirve desde la raíz, desde app/ o un IDE. */
     private static Path findContract() {
@@ -69,7 +72,7 @@ class ModerationEventsAsyncApiContractTest {
     @SuppressWarnings("unchecked")
     private Map<String, Object> emittedPayload(String eventType) {
         ArgumentCaptor<Object> payload = ArgumentCaptor.forClass(Object.class);
-        verify(producer).enqueue(eq("llm.events"), any(), eq(eventType), payload.capture());
+        verify(producer).enqueueForCourse(eq("llm.events"), any(), eq(eventType), payload.capture(), any());
         return (Map<String, Object>) payload.getValue();
     }
 

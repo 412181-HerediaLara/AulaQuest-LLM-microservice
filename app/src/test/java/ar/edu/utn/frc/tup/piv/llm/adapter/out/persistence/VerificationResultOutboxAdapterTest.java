@@ -74,7 +74,7 @@ class VerificationResultOutboxAdapterTest {
         .doesNotContainIgnoringCase("prompt", "transcript", "score", "secret");
 
     Object[] values = argument.getValue();
-    assertThat(values).hasSize(10);
+    assertThat(values).hasSize(11);
     assertThat(values[0]).isEqualTo(result.verificationResultId());
     assertThat(values[1]).isEqualTo("evaluation-events");
     assertThat(values[2]).isEqualTo(COURSE.toString());
@@ -85,6 +85,9 @@ class VerificationResultOutboxAdapterTest {
     assertThat(values[7]).isEqualTo(INCIDENT.toString());
     assertThat(values[8]).isEqualTo("req-42");
     assertThat(values[9]).isEqualTo(TRACEPARENT);
+    // The row carries the organization that owns the verified course.
+    assertThat(sql.getValue()).contains("organization_id", "llm.course_organizations");
+    assertThat(values[10]).isEqualTo(COURSE);
   }
 
   @Test

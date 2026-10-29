@@ -21,17 +21,22 @@ class ModerationConsumerCompatibilityTest {
   @Test
   void actualPublisherProducesPayloadReadableByPreviousListener() throws Exception {
     var producer = org.mockito.Mockito.mock(ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer.class);
+    var decisions = org.mockito.Mockito.mock(
+        ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationDecisionRepositoryPort.class);
     var publisher = new ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.messaging.ModerationEventPublisher(
-        org.mockito.Mockito.mock(org.springframework.context.ApplicationEventPublisher.class), producer);
+        org.mockito.Mockito.mock(org.springframework.context.ApplicationEventPublisher.class), producer, decisions);
     UUID message = UUID.randomUUID();
     UUID decision = UUID.randomUUID();
+    org.mockito.Mockito.when(decisions.findCourseIdByKey(message.toString()))
+        .thenReturn(java.util.Optional.of("course-id"));
     publisher.publishDecisionResolved(
         new ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionResolvedEvent(
             message.toString(), "BLOCK", "HIGH", "THREAT", decision, null).withDiagnostic("QUOTA_EXHAUSTED"));
     var payload = org.mockito.ArgumentCaptor.forClass(java.util.Map.class);
-    org.mockito.Mockito.verify(producer).enqueue(org.mockito.ArgumentMatchers.eq("llm.events"),
+    org.mockito.Mockito.verify(producer).enqueueForCourse(org.mockito.ArgumentMatchers.eq("llm.events"),
         org.mockito.ArgumentMatchers.eq(message.toString()),
-        org.mockito.ArgumentMatchers.eq("MODERATION_DECISION_RESOLVED"), payload.capture());
+        org.mockito.ArgumentMatchers.eq("MODERATION_DECISION_RESOLVED"), payload.capture(),
+        org.mockito.ArgumentMatchers.eq("course-id"));
     LlmDecisionResolvedPayload old = mapper.readValue(mapper.writeValueAsString(payload.getValue()),
         LlmDecisionResolvedPayload.class);
     assertThat(old.messageId()).isEqualTo(message);

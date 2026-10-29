@@ -39,7 +39,7 @@ class EventOutboxAttemptsIT extends AbstractIntegrationIT {
   private UUID insertRow() {
     UUID eventId = UUID.randomUUID();
     outbox.insert(
-        new EventEnvelope<>(
+        new EventEnvelope(
             eventId,
             "SCORE_CALCULATED",
             OffsetDateTime.now(),

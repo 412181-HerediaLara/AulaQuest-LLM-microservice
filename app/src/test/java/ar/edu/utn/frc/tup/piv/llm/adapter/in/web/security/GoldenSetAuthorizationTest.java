@@ -63,7 +63,7 @@ class GoldenSetAuthorizationTest {
     UUID delegatedTeacher = UUID.randomUUID();
     authenticateAs("gateway-service", "llm:admin", delegatedTeacher.toString());
 
-    var identity = authorization.requireHumanTeacherOrService();
+    var identity = authorization.requirePermittedUserOrService();
 
     assertThat(identity.serviceId()).isEqualTo("gateway-service");
     assertThat(identity.delegatedUserId()).isEqualTo(delegatedTeacher);
@@ -83,9 +83,57 @@ class GoldenSetAuthorizationTest {
     UUID delegatedAdmin = UUID.randomUUID();
     authenticateAs("gateway-service", "llm:templates", delegatedAdmin.toString());
 
-    var identity = authorization.requireHumanAdminOrTemplateManager();
+    var identity = authorization.requirePermittedUserOrTemplateManager();
 
     assertThat(identity.delegatedUserId()).isEqualTo(delegatedAdmin);
+  }
+
+  @Test
+  void adminReaderAcceptsAHumanCallerWithoutTheAdminRole() {
+    UUID user = UUID.randomUUID();
+    var token = UsernamePasswordAuthenticationToken.authenticated(user.toString(), null, List.of());
+    token.setDetails(new GatewayCallerDetails(user.toString(), null, null, Set.of(), Set.of()));
+    SecurityContextHolder.getContext().setAuthentication(token);
+
+    var identity = authorization.requireAdminReader();
+
+    assertThat(identity.delegatedUserId()).isEqualTo(user);
+  }
+
+  @Test
+  void permittedUserAcceptsAHumanCallerWithoutAnyLegacyRole() {
+    UUID user = UUID.randomUUID();
+    authenticateAs(user.toString(), null, user.toString());
+
+    assertThat(authorization.requirePermittedUser().delegatedUserId()).isEqualTo(user);
+    assertThat(authorization.requirePermittedUserOrService().delegatedUserId()).isEqualTo(user);
+    assertThat(authorization.requirePermittedConsumptionActor().delegatedUserId()).isEqualTo(user);
+  }
+
+  @Test
+  void permittedUserRejectsAServiceCaller() {
+    authenticateAs("gateway-service", "llm:admin", UUID.randomUUID().toString());
+
+    assertForbidden(authorization::requirePermittedUser);
+  }
+
+  @Test
+  void permittedConsumptionActorKeepsTheAdminAndScopeRuleForServices() {
+    authenticateAs("gateway-service", "llm:admin", UUID.randomUUID().toString(), "ADMIN");
+    assertThat(authorization.requirePermittedConsumptionActor().serviceId())
+        .isEqualTo("gateway-service");
+
+    authenticateAs("gateway-service", "llm:admin", UUID.randomUUID().toString());
+    assertForbidden(authorization::requirePermittedConsumptionActor);
+  }
+
+  @Test
+  void adminReaderKeepsTheServiceRuleForServiceCallers() {
+    authenticateAs("gateway-service", "llm:admin", UUID.randomUUID().toString());
+    assertThat(authorization.requireAdminReader().serviceId()).isEqualTo("gateway-service");
+
+    authenticateAs("other", "llm:admin", UUID.randomUUID().toString());
+    assertUnauthorized(authorization::requireAdminReader);
   }
 
   @Test
@@ -122,6 +170,101 @@ class GoldenSetAuthorizationTest {
   void requireTemplateManagerRejectsTheEvaluationScope() {
     authenticateAs("gateway-service", "llm:admin", UUID.randomUUID().toString());
     assertUnauthorized(authorization::requireTemplateManager);
+  }
+
+  @Test
+  void institutionalReaderAcceptsAProfessorBecauseTheRoutePermissionDecidesTheRole() {
+    UUID user = UUID.randomUUID();
+    var token = UsernamePasswordAuthenticationToken.authenticated(user.toString(), null, List.of());
+    token.setDetails(
+        new GatewayCallerDetails(user.toString(), null, null, Set.of(), Set.of("PROFESSOR")));
+    SecurityContextHolder.getContext().setAuthentication(token);
+
+    assertThat(authorization.requireInstitutionalReader().delegatedUserId()).isEqualTo(user);
+  }
+
+  @Test
+  void institutionalReaderKeepsTheAdminAndScopeRuleForServiceCallers() {
+    authenticateAs(
+        "gateway-service", "llm.institutional-calibration.manage", UUID.randomUUID().toString());
+    assertForbidden(authorization::requireInstitutionalReader);
+
+    authenticateAs(
+        "gateway-service",
+        "llm.institutional-calibration.manage",
+        UUID.randomUUID().toString(),
+        "ADMIN");
+    assertThat(authorization.requireInstitutionalReader().serviceId()).isEqualTo("gateway-service");
+
+    authenticateAs("gateway-service", "llm:admin", UUID.randomUUID().toString(), "ADMIN");
+    assertUnauthorized(authorization::requireInstitutionalReader);
+  }
+
+  @Test
+  void institutionalWriterAcceptsAHumanWithoutTheLegacyAdminRole() {
+    UUID user = UUID.randomUUID();
+    var token = UsernamePasswordAuthenticationToken.authenticated(user.toString(), null, List.of());
+    token.setDetails(new GatewayCallerDetails(user.toString(), null, null, Set.of(), Set.of()));
+    SecurityContextHolder.getContext().setAuthentication(token);
+
+    assertThat(authorization.requireInstitutionalWriter().delegatedUserId()).isEqualTo(user);
+    assertThat(authorization.requireInstitutionalReader().delegatedUserId()).isEqualTo(user);
+  }
+
+  @Test
+  void institutionalWriterKeepsTheAdminAndScopeRuleForServiceCallers() {
+    authenticateAs(
+        "gateway-service", "llm.institutional-calibration.manage", UUID.randomUUID().toString());
+    assertForbidden(authorization::requireInstitutionalWriter);
+
+    authenticateAs(
+        "gateway-service",
+        "llm.institutional-calibration.manage",
+        UUID.randomUUID().toString(),
+        "ADMIN");
+    assertThat(authorization.requireInstitutionalWriter().serviceId()).isEqualTo("gateway-service");
+
+    authenticateAs("other-service", "llm.institutional-calibration.manage",
+        UUID.randomUUID().toString(), "ADMIN");
+    assertUnauthorized(authorization::requireInstitutionalWriter);
+  }
+
+  @Test
+  void aDelegatingServiceStillWritesTheInstitutionalGoldenSet() {
+    UUID delegatedAdmin = UUID.randomUUID();
+    authenticateAs("backoffice-service", "llm.institutional-calibration.manage", delegatedAdmin.toString());
+
+    assertThat(delegating.requireInstitutionalWriter().delegatedUserId()).isEqualTo(delegatedAdmin);
+  }
+
+  @Test
+  void permittedUserOrServiceAcceptsAHumanWithoutAnyRole() {
+    UUID user = UUID.randomUUID();
+    var token = UsernamePasswordAuthenticationToken.authenticated(user.toString(), null, List.of());
+    token.setDetails(new GatewayCallerDetails(user.toString(), null, null, Set.of(), Set.of()));
+    SecurityContextHolder.getContext().setAuthentication(token);
+
+    assertThat(authorization.requirePermittedUserOrService().delegatedUserId()).isEqualTo(user);
+  }
+
+  @Test
+  void permittedUserOrServiceKeepsTheServiceRule() {
+    UUID delegated = UUID.randomUUID();
+    authenticateAs("gateway-service", "llm:admin", delegated.toString());
+    var identity = authorization.requirePermittedUserOrService();
+    assertThat(identity.serviceId()).isEqualTo("gateway-service");
+    assertThat(identity.delegatedUserId()).isEqualTo(delegated);
+
+    authenticateAs("gateway-service", "llm:templates", UUID.randomUUID().toString());
+    assertUnauthorized(authorization::requirePermittedUserOrService);
+
+    authenticateAs("other", "llm:admin", UUID.randomUUID().toString());
+    assertUnauthorized(authorization::requirePermittedUserOrService);
+  }
+
+  @Test
+  void permittedUserOrServiceRejectsAMissingIdentity() {
+    assertUnauthorized(authorization::requirePermittedUserOrService);
   }
 
   @Test
@@ -165,7 +308,7 @@ class GoldenSetAuthorizationTest {
     UUID delegatedAdmin = UUID.randomUUID();
     authenticateAs("backoffice-service", "llm.institutional-calibration.manage", delegatedAdmin.toString());
 
-    var identity = delegating.requireHumanAdminOrInstitutionalManager();
+    var identity = delegating.requirePermittedUserOrInstitutionalManager();
 
     assertThat(identity.delegatedUserId()).isEqualTo(delegatedAdmin);
   }

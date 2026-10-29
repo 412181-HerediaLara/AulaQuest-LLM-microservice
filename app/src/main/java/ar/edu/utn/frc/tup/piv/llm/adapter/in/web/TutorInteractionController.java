@@ -1,5 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.STUDENT_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.tutor.TutorInteractionResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.TutorGatewayAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
@@ -25,17 +28,27 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/tutor")
 public class TutorInteractionController {
-  /** Valores válidos de {@code riskLevel} en la petición. */
+  /**
+   * Valores válidos de {@code riskLevel} en la petición.
+   */
   private static final List<String> RISK_LEVEL_NAMES = List.of("high", "medium", "low");
-  /** Los mismos valores, para consultar pertenencia. */
+  /**
+   * Los mismos valores, para consultar pertenencia.
+   */
   private static final Set<String> RISK_LEVELS = Set.copyOf(RISK_LEVEL_NAMES);
-  /** Límite de longitud segura para procesar la cabecera Accept-Language. */
+  /**
+   * Límite de longitud segura para procesar la cabecera Accept-Language.
+   */
   private static final int MAX_ACCEPT_LANGUAGE_LENGTH = 256;
 
-  /** Resuelve la respuesta del tutor a una interacción del alumno. */
+  /**
+   * Resuelve la respuesta del tutor a una interacción del alumno.
+   */
   private final TutorInteractionService service;
 
-  /** Resuelve el servicio llamador y el alumno (delegado o learnerId). */
+  /**
+   * Resuelve el servicio llamador y el alumno (delegado o learnerId).
+   */
   private final TutorGatewayAuthorization authorization;
 
   /** @param serviceParam servicio de interacciones del tutor.
@@ -46,11 +59,12 @@ public class TutorInteractionController {
     this.authorization = authorizationParam;
   }
 
-  /** @param body datos de la interacción.
+  /** Resuelve la respuesta del tutor a una interacción del alumno.
+   * @param body datos de la interacción.
    * @param idempotencyKey clave de idempotencia para evitar duplicados.
-   * @param acceptLanguage cabecera HTTP estándar de idioma del alumno/plataforma.
-   * @return la respuesta del tutor; si faltan campos o {@code riskLevel} es
-   *     inválido responde 422 con una falla codificada */
+   * @param acceptLanguage idioma del alumno o de la plataforma.
+   * @return la respuesta del tutor; un pedido inválido responde 422 */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.conversation.write", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
   @PostMapping("/interactions")
   public TutorInteractionResponse create(
       @RequestBody Request body,
@@ -138,12 +152,14 @@ public class TutorInteractionController {
       @JsonUnwrapped Content content,
       @JsonUnwrapped Safety safety) {
 
-    /** Identificadores de la interacción.
+    /**
+     * Identificadores de la interacción.
      * @param attemptId intento al que pertenece
      * @param challengeId desafío sobre el que se interactúa
      * @param courseCohortId cohorte del curso
      * @param learnerId alumno que interactúa
-     * @param courseSectionId sección del curso donde está el desafío, o {@code null} */
+     * @param courseSectionId sección del curso donde está el desafío, o {@code
+     */
     public record Identity(
         @JsonProperty("attempt_id") UUID attemptId,
         @JsonProperty("challenge_id") UUID challengeId,
@@ -178,47 +194,65 @@ public class TutorInteractionController {
         @JsonProperty("risk_level") String riskLevel,
         @JsonProperty("expected_solution") String expectedSolution) { }
 
-    /** @return identificador del intento */
+    /**
+     * @return identificador del intento
+     */
     public UUID attemptId() {
       return identity.attemptId();
     }
 
-    /** @return identificador del desafío */
+    /**
+     * @return identificador del desafío
+     */
     public UUID challengeId() {
       return identity.challengeId();
     }
 
-    /** @return identificador de cohorte */
+    /**
+     * @return identificador de cohorte
+     */
     public UUID courseCohortId() {
       return identity.courseCohortId();
     }
 
-    /** @return identificador del alumno */
+    /**
+     * @return identificador del alumno
+     */
     public UUID learnerId() {
       return identity.learnerId();
     }
 
-    /** @return identificador de sección del curso, o {@code null} */
+    /**
+     * @return identificador de sección del curso, o {@code null}
+     */
     public UUID courseSectionId() {
       return identity.courseSectionId();
     }
 
-    /** @return mensaje del alumno */
+    /**
+     * @return mensaje del alumno
+     */
     public String message() {
       return content.message();
     }
 
-    /** @return nivel de riesgo */
+    /**
+     * @return nivel de riesgo
+     */
     public String riskLevel() {
       return safety.riskLevel();
     }
 
-    /** @return identificador de conversación */
+    /**
+     * @return identificador de conversación
+     */
     public UUID conversacionId() {
       return content.conversacionId();
     }
 
-    /** @return solución esperada, si fue provista */
+    /**
+     * @return solución esperada, si fue provista
+     */
     public String expectedSolution() {
       return safety.expectedSolution();
     }

@@ -29,7 +29,7 @@ class RagMaterialVersionControllerTest {
 
   private RagMaterialVersionController controller(String role, RagMaterialVersionQueryService versions) {
     RagGatewayAuthorization authorization = mock(RagGatewayAuthorization.class);
-    when(authorization.requireMaterialManager()).thenReturn(actor);
+    when(authorization.requirePermittedMaterialManager()).thenReturn(actor);
     CourseMembershipPort memberships = mock(CourseMembershipPort.class);
     when(memberships.membership(eq(COHORT), eq(actor.delegatedUserId()), any()))
         .thenReturn(new CourseMembershipPort.Membership(role, "ACTIVE", true, false));

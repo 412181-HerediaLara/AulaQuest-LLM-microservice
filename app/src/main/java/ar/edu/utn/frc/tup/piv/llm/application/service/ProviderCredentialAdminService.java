@@ -139,7 +139,8 @@ public class ProviderCredentialAdminService {
   private void remove(CredentialScope scope, UUID id) {
     Credential current = owned(scope, id);
     if (!"ACTIVE".equals(current.state())) {
-      // Compatibilidad con el contrato previo: quitar una ya quitada es 409, no 404.
+      // Compatibilidad con el contrato previo: quitar una ya quitada es 409, no
+      // 404.
       throw new CodedException(
           CatalogCodes.LLM_CREDENTIAL_NOT_ACTIVE,
           "La credencial no está activa",
@@ -190,7 +191,8 @@ public class ProviderCredentialAdminService {
     Credential current = active(scope, id);
     var result = results.cached(id, () -> probe(new ProviderCredentialMaterial(
         current.providerKey(), current.configuration(), secrets.resolve(current.secretHandle()))));
-    // Con el proveedor lleno (3 modelos activos) solo se ofrecen los registrados:
+    // Con el proveedor lleno (3 modelos activos) solo se ofrecen los
+    // registrados:
     // los demás no se podrían registrar. Se filtra después de la caché porque
     // quitar o registrar un modelo cambia el cupo sin invalidar el resultado.
     var live = admin.liveModels(id);
@@ -232,7 +234,8 @@ public class ProviderCredentialAdminService {
     // La misma lista que "Probar conexión": por API no se registra un modelo de
     // chat que el selector no ofrece. Los embeddings no pasan por esa lista,
     // pero pedir kind embedding no alcanza: el nombre tiene que decirlo. Una
-    // credencial reservada a la moderación (OpenAI oficial) tampoco los registra.
+    // credencial reservada a la moderación (OpenAI oficial) tampoco los
+    // registra.
     String resolvedKind = kindOf(model, kind);
     boolean embedding = "embedding".equals(resolvedKind) && ModelKinds.namedEmbedding(model);
     var adapter = registry.required(current.providerKey());
@@ -269,7 +272,8 @@ public class ProviderCredentialAdminService {
     if (!usages.isEmpty()) {
       throw new CredentialInUseException("No se puede quitar un modelo que una función usa.", usages);
     }
-    // Archivado y sin usos: ya no se muestra, así que para el que lo pide no existe.
+    // Archivado y sin usos: ya no se muestra, así que para el que lo pide no
+    // existe.
     if (admin.liveModels(credential).stream().noneMatch(m -> m.id().equals(deploymentId))) {
       throw new ResourceNotFoundException("El modelo no existe");
     }
@@ -404,7 +408,8 @@ public class ProviderCredentialAdminService {
     return found;
   }
 
-  // ADR-027: global, cada curso y cada docente ("Mis keys") son alcances separados.
+  // ADR-027: global, cada curso y cada docente ("Mis keys") son alcances
+  // separados.
   private Credential owned(CredentialScope scope, UUID id) {
     return repository.get(id)
         .filter(c -> scope.owns(c.courseCohortId(), c.ownerUserId()))

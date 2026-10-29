@@ -72,7 +72,8 @@ public final class GatewayLogicalSession {
     if (winner == null) {
       throw new EconomicFailure(EconomicFailure.Reason.INVALID_EVIDENCE);
     }
-    // El commit puede completarse sin acknowledgement: nunca volver a despachar.
+    // El commit puede completarse sin acknowledgement: nunca volver a
+    // despachar.
     closed = true;
     try {
       ledger.confirm(session.reservation().claim(), winner);
@@ -95,7 +96,8 @@ public final class GatewayLogicalSession {
 
   private void requireLive() {
     // Chequeo local conservador: requiere relojes sincronizados con PostgreSQL.
-    // El ledger vuelve a validar lease/fencing con su reloj de DB, autoridad final.
+    // El ledger vuelve a validar lease/fencing con su reloj de DB, autoridad
+    // final.
     Instant expires = session.reservation().expiresAt();
     if (closed || expires == null || !expires.isAfter(Instant.now())
         || Duration.ofNanos(Math.max(0, System.nanoTime() - started)).compareTo(timeout) >= 0) {

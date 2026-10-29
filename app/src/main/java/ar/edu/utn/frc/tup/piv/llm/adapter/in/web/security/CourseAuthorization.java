@@ -26,6 +26,12 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
   private final boolean requireMembership;
 
   /**
+   * Organization administration: operates any course of the organization
+   * without being a member.
+   */
+  private final OrganizationAdministration administration;
+
+  /**
    * Constructor que exige la membresía de la cohorte (comportamiento por defecto).
    *
    * @param membershipsParam puerto de consulta de membresías de curso.
@@ -38,12 +44,24 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
    * @param membershipsParam puerto de consulta de membresías de curso.
    * @param requireMembershipParam si el usuario debe ser docente de la cohorte.
    */
+  public CourseAuthorization(CourseMembershipPort membershipsParam, boolean requireMembershipParam) {
+    this(membershipsParam, requireMembershipParam, OrganizationAdministration.NONE);
+  }
+
+  /**
+   * @param membershipsParam puerto de consulta de membresías de curso.
+   * @param requireMembershipParam si el usuario debe ser docente de la cohorte.
+   * @param administrationParam decides by permission who administers the
+   *     organization.
+   */
   @org.springframework.beans.factory.annotation.Autowired
   public CourseAuthorization(
       CourseMembershipPort membershipsParam,
-      @Value("${llm.generator.require-membership:true}") boolean requireMembershipParam) {
+      @Value("${llm.generator.require-membership:true}") boolean requireMembershipParam,
+      OrganizationAdministration administrationParam) {
     this.memberships = membershipsParam;
     this.requireMembership = requireMembershipParam;
+    this.administration = administrationParam;
     if (!requireMembershipParam) {
       LOG.warn(
           "llm.generator.require-membership=false: cualquier PROFESSOR opera sobre cualquier"
@@ -58,7 +76,7 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
    * @return la identidad del llamador autorizado. */
   public CallerIdentity requireCourseManager(UUID courseId, Supplier<CallerIdentity> serviceRule) {
     Optional<CallerIdentity> user = GatewayUserSupport.gatewayUser();
-    if (user.isPresent() && GatewayUserSupport.callerIsAdmin()) {
+    if (user.isPresent() && administration.holds()) {
       return user.get();
     }
     CallerIdentity actor = user.orElseGet(serviceRule);
@@ -73,7 +91,7 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
    * @return la identidad del llamador autorizado. */
   public CallerIdentity requireCourseEditor(UUID courseId, Supplier<CallerIdentity> serviceRule) {
     Optional<CallerIdentity> user = GatewayUserSupport.gatewayUser();
-    if (user.isPresent() && GatewayUserSupport.callerIsAdmin()) {
+    if (user.isPresent() && administration.holds()) {
       return user.get();
     }
     CallerIdentity actor = user.orElseGet(serviceRule);
@@ -81,11 +99,14 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
     return actor;
   }
 
-  /** Cambiar la IA del sistema de un curso: solo un usuario ADMIN (decisión
-   * del 2026-10-21); un servicio conserva la regla que tenía.
+  /**
+   * Cambiar la IA del sistema de un curso: solo el ADMIN (decisión del
+   * 2026-10-21), que la ruta decide con el código {@code llm.course-ai.write};
+   * un servicio conserva la regla que tenía.
    * @param courseId curso sobre el que se exige el permiso.
    * @param serviceRule autorización vigente para servicios.
-   * @return la identidad del llamador autorizado. */
+   * @return la identidad del llamador autorizado.
+   */
   public CallerIdentity requireCourseAiAdmin(UUID courseId, Supplier<CallerIdentity> serviceRule) {
     Optional<CallerIdentity> user = GatewayUserSupport.gatewayUser();
     if (user.isEmpty()) {
@@ -93,7 +114,9 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
       requireCourseMutation(courseId, actor);
       return actor;
     }
-    if (!GatewayUserSupport.callerIsAdmin()) {
+    // El código de la ruta vale para toda la organización: sin este control,
+    // quien lo tenga cambia la IA de cualquier curso sin ser su administrador.
+    if (!administration.holds()) {
       throw LlmErrorCode.FORBIDDEN.exception(
           "Solo un ADMIN cambia la IA de la plataforma en un curso", courseParams(courseId));
     }
@@ -183,11 +206,11 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
    * @param actor identidad del llamador.
    * @return si el actor es el usuario ADMIN que hace el request.
    */
-  private static boolean isGatewayAdmin(CallerIdentity actor) {
+  private boolean isGatewayAdmin(CallerIdentity actor) {
     if (actor == null || !actor.user() || actor.delegatedUserId() == null) {
       return false;
     }
-    return GatewayUserSupport.callerIsAdmin()
+    return administration.holds()
         && GatewayUserSupport.gatewayUser()
             .map(user -> actor.delegatedUserId().equals(user.delegatedUserId()))
             .orElse(false);

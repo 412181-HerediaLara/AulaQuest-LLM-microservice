@@ -82,7 +82,7 @@ class RagBenchmarkCrossCohortBddTest {
         .thenReturn(List.of(ajeno, propio));
     SupportPolicyPort policies = () -> new SupportPolicy(0.5, 8, 1);
     GoldenSetAuthorization authorization = mock(GoldenSetAuthorization.class);
-    when(authorization.requireAdmin())
+    when(authorization.requirePermittedAdminOrService())
         .thenReturn(new CallerIdentity("admin-service", UUID.randomUUID(), "req-4007", null));
     RagBenchmarkService runner =
         new RagBenchmarkService(embeddings, vectorStore, policies, documents, repository, 8000L);

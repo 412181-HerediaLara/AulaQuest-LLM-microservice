@@ -90,7 +90,7 @@ class ModerationAdminErrorContractTest {
 
   @Test
   void anActivationWithoutAUuidKeyIs400() throws Exception {
-    when(authorization.requireManager()).thenReturn(new CallerIdentity("svc", UUID.randomUUID(), null, null));
+    when(authorization.requirePermittedUserOrManager()).thenReturn(new CallerIdentity("svc", UUID.randomUUID(), null, null));
 
     mvc.perform(
             post(POLICY + "/activations")

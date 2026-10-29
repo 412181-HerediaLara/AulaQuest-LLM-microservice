@@ -67,7 +67,8 @@ final class BulkCreditTopUps {
   // Como texto, cada importe se recupera exacto.
   static ObjectMapper exactAmounts(ObjectMapper base) {
     if (base == null) {
-      // Sin mapper (adaptador sin idempotencia), topUp rechaza el lote antes de usarlo.
+      // Sin mapper (adaptador sin idempotencia), topUp rechaza el lote antes de
+      // usarlo.
       return base;
     }
     ObjectMapper copy = base.copy();
@@ -112,9 +113,12 @@ final class BulkCreditTopUps {
     if (available.compareTo(required) < 0) {
       throw new BudgetExceededException(available.max(BigDecimal.ZERO));
     }
-    // Cada asiento reduce la bolsa exactamente en su requiredFor (la deuda es el
-    // mismo committed_usd que descuenta la bolsa), así que este chequeo agregado
-    // equivale a los individuales: no se recalcula la cohorte por alumno bajo el lock.
+    // Cada asiento reduce la bolsa exactamente en su requiredFor (la deuda es
+    // el
+    // mismo committed_usd que descuenta la bolsa), así que este chequeo
+    // agregado
+    // equivale a los individuales: no se recalcula la cohorte por alumno bajo
+    // el lock.
     List<Credit> items = bulk.students().stream().map(student -> credit(bulk, student)).toList();
     var result = new BulkTopUpResult(bulk.key(), bulk.course(), items, pool(bulk.course()));
     idempotency.complete(OPERATION, bulk.actor(), bulk.key(), bulk.key(), mapper.valueToTree(result));

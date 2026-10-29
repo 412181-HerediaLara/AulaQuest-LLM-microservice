@@ -102,7 +102,8 @@ public class ModelDeploymentRepository
             + " c.owner_user_id is not null and c.owner_user_id = ? mine"
             + " from llm.model_deployments d join llm.provider_credentials c on c.id = d.credential_id"
             + " where d.state = 'ENABLED' and c.state = 'ACTIVE' and d.candidate_archived_at is null"
-            // Decisión del 2026-10-21: las funciones del curso no usan keys personales.
+            // Decisión del 2026-10-21: las funciones del curso no usan keys
+            // personales.
             + " and (c.scope = 'GLOBAL' or c.course_cohort_id = ?)"
             + " order by c.provider_key, c.display_name, d.model_id",
         (rs, rowNum) -> new CourseModelOption(

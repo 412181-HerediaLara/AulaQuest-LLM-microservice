@@ -204,8 +204,10 @@ public class EmbeddingInvocationService {
                 "El despliegue asignado a embedding ya no existe"));
   }
 
-  // ADR-027: el modelo del curso de la llamada; si no lo personalizó, el global.
-  // El override permite resolver el modelo de un curso sin cambiar la atribución
+  // ADR-027: el modelo del curso de la llamada; si no lo personalizó, el
+  // global.
+  // El override permite resolver el modelo de un curso sin cambiar la
+  // atribución
   // del registro (benchmark de plataforma).
   private Optional<FunctionModelConfiguration> configurationFor(UUID courseOverride) {
     var course = courseOverride != null ? courseOverride : AiCallScope.current().courseCohortId();

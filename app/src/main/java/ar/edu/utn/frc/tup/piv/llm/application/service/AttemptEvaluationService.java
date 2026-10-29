@@ -335,8 +335,10 @@ public class AttemptEvaluationService {
     if (admission.closed()) {
       return admission.closedAs();
     }
-    // La constancia del saneado va antes de todo lo que puede diferir (rúbrica o
-    // modelo): los reintentos no la repiten, así que no puede depender de ellos.
+    // La constancia del saneado va antes de todo lo que puede diferir (rúbrica
+    // o
+    // modelo): los reintentos no la repiten, así que no puede depender de
+    // ellos.
     var screened = EvaluatorTranscriptScreen.screen(attempt.transcript());
     outcomes.recordTranscriptScreen(attempt.attemptId(), screened);
     write(() -> outcomes.recordReviewFlag(attempt, screened));
@@ -359,8 +361,10 @@ public class AttemptEvaluationService {
     if (admission.closed()) {
       return admission.closedAs();
     }
-    // Sin la calibración vigente no se invoca al modelo. Va después del candado y
-    // de la comprobación de "ya resuelto": no se encola lo que otro ya resolvió.
+    // Sin la calibración vigente no se invoca al modelo. Va después del candado
+    // y
+    // de la comprobación de "ya resuelto": no se encola lo que otro ya
+    // resolvió.
     if (atomic(() -> outcomes.deferToCalibration(attempt))) {
       return EvaluationOutcome.CALIBRATION_PENDING;
     }
@@ -403,7 +407,8 @@ public class AttemptEvaluationService {
     } catch (Deferral deferral) {
       LOG.warn("Intento {} diferido [reason={}]{}", attempt.attemptId(), deferral.reason,
           EvaluatorOutputGuard.safeDiagnostic(deferral.getCause()));
-      // El detalle crudo puede traer datos internos; solo se registra metadata segura.
+      // El detalle crudo puede traer datos internos; solo se registra metadata
+      // segura.
       write(() -> outcomes.recordDeferred(attempt, deferral.reason, Instant.now().plus(retryAfter)));
       return EvaluationOutcome.DEFERRED;
     }
@@ -433,7 +438,8 @@ public class AttemptEvaluationService {
         ? RubricKind.MODULAR_CUSTOM
         : RubricKind.DEFAULT_INSTITUTIONAL;
     if (kind == RubricKind.MODULAR_CUSTOM && !modularRubricsEnabled) {
-      // Hasta que Tema 05 acepte `dimensions` como mapa libre, el evento no sale
+      // Hasta que Tema 05 acepte `dimensions` como mapa libre, el evento no
+      // sale
       // con claves que su schema no espera: el intento se difiere.
       throw new IllegalStateException(
           "las rúbricas modulares están deshabilitadas (llm.evaluation.modular-rubrics.enabled)");
@@ -504,7 +510,8 @@ public class AttemptEvaluationService {
     try {
       var explained = ExplainedEvaluatorPrompt.parse(mapper.readTree(result.text()), rubric.keys());
       // Las justificaciones salen en el evento y las ve el alumno: si copian la
-      // rúbrica, el prompt o las skills, la respuesta no se acepta y se difiere.
+      // rúbrica, el prompt o las skills, la respuesta no se acepta y se
+      // difiere.
       outputGuard.requireNoLeak(
           explained.justifications(), effective.dimensions(), skillInstructions);
       return new ModelEvaluation(
@@ -526,9 +533,11 @@ public class AttemptEvaluationService {
     ModelInvocationResult result = evaluation.result();
     AttemptScore score = evaluation.score();
     // Se persiste antes de encolar: si la persistencia difiere el intento, el
-    // outbox no debe quedar con un SCORE_CALCULATED y un SCORE_DEFERRED a la vez.
+    // outbox no debe quedar con un SCORE_CALCULATED y un SCORE_DEFERRED a la
+    // vez.
     if (!persistPublishedEvaluation(attempt, evaluation, rubric)) {
-      // Otro consumidor guardó la evaluación entre el chequeo inicial y el insert.
+      // Otro consumidor guardó la evaluación entre el chequeo inicial y el
+      // insert.
       LOG.warn("Intento {} ya fue evaluado en paralelo, suprimiendo evento duplicado", attempt.attemptId());
       outcomes.recordAlreadyScored(attempt.attemptId());
       return;

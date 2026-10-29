@@ -145,7 +145,8 @@ public class RoundRobinModerationRouter {
    * @param request candidato a verificar
    * @return el primer veredicto, o vacío si no hubo proveedor que respondiera */
   public final Optional<ProviderVerdict> classify(ClassificationRequest request) {
-    // Final: un doble o decorador sobrescribe route(), así no queda desconectado
+    // Final: un doble o decorador sobrescribe route(), así no queda
+    // desconectado
     // del caso de uso en vivo, que llama a route().
     return Optional.ofNullable(route(request).verdict());
   }
@@ -187,7 +188,8 @@ public class RoundRobinModerationRouter {
       }
     }
     // Un breaker abierto también sale de errores pasajeros: no alcanza para
-    // publicar sin IA. Solo la cuota agotada, sin otra falla, es fuera de servicio.
+    // publicar sin IA. Solo la cuota agotada, sin otra falla, es fuera de
+    // servicio.
     return noQuota && !blip ? Routing.OUT_OF_SERVICE : new Routing(null, false, diagnostic);
   }
 

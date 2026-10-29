@@ -56,7 +56,7 @@ class VersionedSkillsControllerTest {
 
   @BeforeEach
   void setUp() {
-    when(authorization.requireHumanTeacher()).thenReturn(actor);
+    when(authorization.requirePermittedUser()).thenReturn(actor);
     mvc = MockMvcBuilders.standaloneSetup(
             new VersionedSkillsController(management, usage, authorization,
                 new SkillControllerServices(catalog, clones, tags, visibility, budget),
@@ -207,7 +207,7 @@ class VersionedSkillsControllerTest {
         .andExpect(status().isOk());
 
     UUID thirdParty = UUID.randomUUID();
-    when(authorization.requireHumanTeacher()).thenReturn(new CallerIdentity("gateway", thirdParty,
+    when(authorization.requirePermittedUser()).thenReturn(new CallerIdentity("gateway", thirdParty,
         "req-2", actor.traceparent()));
     when(visibility.owner("review")).thenReturn(skillOwner);
     when(visibility.courseIds("review")).thenReturn(java.util.List.of());
@@ -222,7 +222,7 @@ class VersionedSkillsControllerTest {
   void privateVersionsAreNotReadableByUnauthorizedThirdParty() throws Exception {
     UUID owner = UUID.randomUUID();
     UUID thirdParty = UUID.randomUUID();
-    when(authorization.requireHumanTeacher()).thenReturn(new CallerIdentity("gateway", thirdParty,
+    when(authorization.requirePermittedUser()).thenReturn(new CallerIdentity("gateway", thirdParty,
         "req-private-read", actor.traceparent()));
     when(management.versions("private-review")).thenReturn(
         java.util.List.of(result(SkillState.AVAILABLE)));
@@ -258,7 +258,7 @@ class VersionedSkillsControllerTest {
     UUID owner = UUID.randomUUID();
     UUID thirdParty = UUID.randomUUID();
     UUID versionId = UUID.randomUUID();
-    when(authorization.requireHumanTeacher()).thenReturn(new CallerIdentity("gateway", thirdParty,
+    when(authorization.requirePermittedUser()).thenReturn(new CallerIdentity("gateway", thirdParty,
         "req-private-content", actor.traceparent()));
     when(visibility.skillKey(versionId)).thenReturn("private-review");
     when(visibility.owner("private-review")).thenReturn(owner);
@@ -280,7 +280,7 @@ class VersionedSkillsControllerTest {
         .andExpect(status().isOk());
 
     UUID teacher = UUID.randomUUID();
-    when(authorization.requireHumanTeacher()).thenReturn(new CallerIdentity("gateway", teacher,
+    when(authorization.requirePermittedUser()).thenReturn(new CallerIdentity("gateway", teacher,
         "req-teacher", actor.traceparent()));
     when(visibility.owner("private-review")).thenReturn(UUID.randomUUID());
     when(visibility.courseIds("private-review")).thenReturn(java.util.List.of(courseId));
@@ -310,7 +310,7 @@ class VersionedSkillsControllerTest {
   void privateMetadataUpdateRejectsUnauthorizedThirdParty() throws Exception {
     UUID owner = UUID.randomUUID();
     UUID thirdParty = UUID.randomUUID();
-    when(authorization.requireHumanTeacher()).thenReturn(new CallerIdentity("gateway", thirdParty,
+    when(authorization.requirePermittedUser()).thenReturn(new CallerIdentity("gateway", thirdParty,
         "req-private-update", actor.traceparent()));
     when(visibility.owner("private-review")).thenReturn(owner);
     when(visibility.courseIds("private-review")).thenReturn(java.util.List.of());
@@ -370,7 +370,7 @@ class VersionedSkillsControllerTest {
         new SkillVersionPort.SkillVersionWithMetadata(suspended, "Review", "", "PRIVATE",
             actor.delegatedUserId())));
     doThrow(LlmErrorCode.FORBIDDEN.exception("forbidden"))
-        .when(resourceAuthorization).requireAdmin(actor);
+        .when(resourceAuthorization).requireSkillAdministration(actor);
 
     mvc.perform(post("/api/llm/evaluator-skill-versions/{id}/transitions", versionId)
             .contentType(MediaType.APPLICATION_JSON)
@@ -413,7 +413,7 @@ class VersionedSkillsControllerTest {
 
   private UUID privateVersionForThirdParty() {
     UUID thirdParty = UUID.randomUUID();
-    when(authorization.requireHumanTeacher()).thenReturn(new CallerIdentity("gateway", thirdParty,
+    when(authorization.requirePermittedUser()).thenReturn(new CallerIdentity("gateway", thirdParty,
         "req-private-mutation", actor.traceparent()));
     UUID versionId = UUID.randomUUID();
     when(visibility.skillKey(versionId)).thenReturn("private-review");
@@ -424,7 +424,7 @@ class VersionedSkillsControllerTest {
 
   private void rejectFamilyMutation(String path, String method, String body) throws Exception {
     UUID thirdParty = UUID.randomUUID();
-    when(authorization.requireHumanTeacher()).thenReturn(new CallerIdentity("gateway", thirdParty,
+    when(authorization.requirePermittedUser()).thenReturn(new CallerIdentity("gateway", thirdParty,
         "req-private-family", actor.traceparent()));
     when(visibility.owner("private-review")).thenReturn(UUID.randomUUID());
     when(visibility.courseIds("private-review")).thenReturn(java.util.List.of());

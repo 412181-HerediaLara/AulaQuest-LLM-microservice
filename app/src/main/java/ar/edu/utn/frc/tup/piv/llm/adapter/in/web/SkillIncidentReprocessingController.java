@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.SkillIncidentReprocessRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.SkillIncidentReprocessResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.HumanPrincipalSupport;
@@ -43,6 +44,7 @@ public class SkillIncidentReprocessingController {
    * @param traceparent W3C trace context
    * @param request affected skill, attempt, and reason
    * @return created or existing reprocessing run */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.moderation.write", legacyRoles = {ADMIN_ROLE})
   @PostMapping("/{incidentId}/reprocess")
   @ResponseStatus(HttpStatus.ACCEPTED)
   public SkillIncidentReprocessResponse reprocess(
@@ -51,7 +53,7 @@ public class SkillIncidentReprocessingController {
       @RequestHeader("X-Request-Id") String requestId,
       @RequestHeader("traceparent") String traceparent,
       @Valid @RequestBody SkillIncidentReprocessRequest request) {
-    HumanPrincipalSupport.requireUserWithRole("ADMIN");
+    HumanPrincipalSupport.requireUser();
     if (idempotencyKey.isBlank() || idempotencyKey.length() > MAX_IDEMPOTENCY_KEY_LENGTH
         || requestId.isBlank() || requestId.length() > MAX_REQUEST_ID_LENGTH
         || traceparent.isBlank() || traceparent.length() > MAX_TRACEPARENT_LENGTH) {

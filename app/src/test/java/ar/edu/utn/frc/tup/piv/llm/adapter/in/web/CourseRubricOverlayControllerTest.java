@@ -28,7 +28,7 @@ class CourseRubricOverlayControllerTest {
   void listAuthorizesAndDelegates() {
     UUID course = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
-    when(identityAuthorization.requireHumanTeacher()).thenReturn(actor);
+    when(identityAuthorization.requirePermittedUser()).thenReturn(actor);
     var item =
         new ChallengeRubricOverlayService.CourseOverlayItem(
             UUID.randomUUID(),

@@ -34,6 +34,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpHeaders;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.http.MediaType;
@@ -80,13 +81,19 @@ class CalibrationAiDisabledControllerTest {
         });
   }
 
+  private static HttpHeaders headers() {
+    HttpHeaders headers = new HttpHeaders();
+    headers.add("Idempotency-Key", KEY.toString());
+    headers.add("X-Request-Id", "req-1");
+    return headers;
+  }
   @Test
   @DisplayName("CalibrationRunController.create no lanza si curso tiene AI_ENABLED")
   void calibrationRunControllerPermiteConAiEnabled() {
     CourseAiGuard guard = new CourseAiGuard(
         id -> CourseAiMode.AI_ENABLED, id -> CalibrationPermission.ALLOWED);
     var auth = mock(GoldenSetAuthorization.class);
-    when(auth.requireHumanTeacherOrService())
+    when(auth.requirePermittedUserOrService())
         .thenReturn(new CallerIdentity("workbench", UUID.randomUUID(), null, null));
     var deployments = mock(ProviderCredentialRepository.class);
     when(deployments.calibrationTarget()).thenReturn(Optional.empty());
@@ -116,7 +123,7 @@ class CalibrationAiDisabledControllerTest {
         id -> CourseAiMode.AI_ENABLED, id -> CalibrationPermission.ALLOWED);
     var auth = mock(GoldenSetAuthorization.class);
     CallerIdentity actor = new CallerIdentity("workbench", UUID.randomUUID(), null, null);
-    when(auth.requireHumanTeacherOrService()).thenReturn(actor);
+    when(auth.requirePermittedUserOrService()).thenReturn(actor);
 
     var courseAuth = mock(CourseAuthorization.class);
     var deployments = mock(ProviderCredentialRepository.class);
@@ -225,7 +232,7 @@ class CalibrationAiDisabledControllerTest {
     CourseAiGuard guard = new CourseAiGuard(
         id -> CourseAiMode.AI_ENABLED, id -> CalibrationPermission.ALLOWED);
     var identity = mock(GoldenSetAuthorization.class);
-    when(identity.requireHumanTeacher())
+    when(identity.requirePermittedUser())
         .thenReturn(new CallerIdentity("workbench", UUID.randomUUID(), null, null));
 
     var controller = new ChallengeSubcalibrationController(
@@ -252,7 +259,7 @@ class CalibrationAiDisabledControllerTest {
         mock(CalibrationResourceAuthorization.class),
         guard);
 
-    assertThatThrownBy(() -> controller.startRun(COURSE_ID, DRAFT_ID, KEY, "req-1", null))
+    assertThatThrownBy(() -> controller.startRun(COURSE_ID, DRAFT_ID, headers()))
         .isInstanceOf(CourseAiDisabledException.class)
         .satisfies(ex -> {
           CourseAiDisabledException e = (CourseAiDisabledException) ex;
@@ -267,7 +274,7 @@ class CalibrationAiDisabledControllerTest {
     CourseAiGuard guard = new CourseAiGuard(
         id -> CourseAiMode.AI_ENABLED, id -> CalibrationPermission.ALLOWED);
     var identity = mock(GoldenSetAuthorization.class);
-    when(identity.requireHumanTeacher())
+    when(identity.requirePermittedUser())
         .thenReturn(new CallerIdentity("workbench", UUID.randomUUID(), null, null));
 
     var controller = new CalibrationDraftController(
@@ -277,14 +284,14 @@ class CalibrationAiDisabledControllerTest {
         guard);
 
     // No lanza CourseAiDisabledException
-    assertThatThrownBy(() -> controller.startRun(COURSE_ID, DRAFT_ID, KEY, "req-1", null))
+    assertThatThrownBy(() -> controller.startRun(COURSE_ID, DRAFT_ID, headers()))
         .isNotInstanceOf(CourseAiDisabledException.class);
   }
 
   /** El borrador autoriza al docente antes de consultar el modo de IA. */
   private static GoldenSetAuthorization teacher() {
     var identity = mock(GoldenSetAuthorization.class);
-    when(identity.requireHumanTeacher())
+    when(identity.requirePermittedUser())
         .thenReturn(new CallerIdentity("workbench", UUID.randomUUID(), null, null));
     return identity;
   }
@@ -324,7 +331,7 @@ class CalibrationAiDisabledControllerTest {
   @DisplayName("ChallengeSubcalibrationController acepta una cohorte con pedido de IA vigente")
   void challengeSubcalibrationControllerPermiteConPedidoDeIa() {
     var identity = mock(GoldenSetAuthorization.class);
-    when(identity.requireHumanTeacher())
+    when(identity.requirePermittedUser())
         .thenReturn(new CallerIdentity("workbench", UUID.randomUUID(), null, null));
     var controller = new ChallengeSubcalibrationController(
         mock(ChallengeSubcalibrationService.class),
@@ -340,7 +347,7 @@ class CalibrationAiDisabledControllerTest {
   @DisplayName("CalibrationDraftController.startRun acepta una cohorte con pedido de IA vigente")
   void calibrationDraftControllerPermiteConPedidoDeIa() {
     var identity = mock(GoldenSetAuthorization.class);
-    when(identity.requireHumanTeacher())
+    when(identity.requirePermittedUser())
         .thenReturn(new CallerIdentity("workbench", UUID.randomUUID(), null, null));
     var controller = new CalibrationDraftController(
         mock(CalibrationDraftService.class),
@@ -348,7 +355,7 @@ class CalibrationAiDisabledControllerTest {
         mock(CalibrationResourceAuthorization.class),
         pendingRequestGuard());
 
-    assertThatThrownBy(() -> controller.startRun(COURSE_ID, DRAFT_ID, KEY, "req-1", null))
+    assertThatThrownBy(() -> controller.startRun(COURSE_ID, DRAFT_ID, headers()))
         .isNotInstanceOf(CourseAiDisabledException.class);
   }
 

@@ -1,5 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.GESTOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_READ_ONLY_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.ActiveCalibrationResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
@@ -67,6 +73,9 @@ public class CalibrationActivationController {
    * @param courseId curso propietario de la calibración.
    * @param runId calibración a activar.
    * @return preview con el token y los desafíos migrables/bloqueados. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.calibration.write",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/activate-preview")
   public ActivationPreview preview(
       @PathVariable UUID courseId, @PathVariable UUID runId) {
@@ -81,6 +90,9 @@ public class CalibrationActivationController {
    * @param runId calibración a activar.
    * @param input token de confirmación y desafíos a migrar.
    * @return la calibración activa resultante. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.calibration.write",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/activate")
   public ResponseEntity<ActiveCalibrationResponse> activate(
       @PathVariable UUID courseId,
@@ -98,7 +110,7 @@ public class CalibrationActivationController {
   }
 
   private CallerIdentity authorizeMutation(UUID courseId) {
-    var actor = identity.requireHumanTeacherOrService();
+    var actor = identity.requirePermittedUserOrService();
     courses.requireCourseMutation(courseId, actor);
     return actor;
   }

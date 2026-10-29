@@ -47,7 +47,8 @@ public final class EvaluableTranscript {
       return new Selection(Verdict.NO_CHAT, transcript);
     }
     if (!transcript.isArray()) {
-      // Un valor no vacío que no es un arreglo. Inalcanzable desde el listener, que
+      // Un valor no vacío que no es un arreglo. Inalcanzable desde el listener,
+      // que
       // lo rechaza; un escalar vacío ya salió arriba como NO_CHAT. Se deja
       // evaluable: NO_CHAT publicaría un resultado sin nota falso.
       return new Selection(Verdict.EVALUABLE, transcript);
