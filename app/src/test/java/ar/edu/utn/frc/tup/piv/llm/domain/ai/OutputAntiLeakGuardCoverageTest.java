@@ -83,7 +83,10 @@ class OutputAntiLeakGuardCoverageTest {
     assertThat(guard.review("Usá un HashMap para contar", "usar un hashmap", "low")).isNull();
     assertThat(guard.review("Usá un hashmap para contar", "un hashmap", "low").reason())
         .isEqualTo(OutputAntiLeakGuard.Reason.SOLUTION);
-    assertThat(guard.review(code, null, "low")).isNull();
+    assertThat(guard.review(code, null, "low").reason()).isEqualTo(OutputAntiLeakGuard.Reason.CODE);
+    assertThat(guard.review(withExplanation, null, "low").reason())
+        .isEqualTo(OutputAntiLeakGuard.Reason.CODE_HIDDEN);
+    assertThat(guard.review("¿Qué hace `Arrays.sort`?", null, "low")).isNull();
     assertThat(guard.review("¿Qué hace `Arrays.sort`?", null, "high")).isNull();
     assertThat(guard.review(withExplanation, null, "high"))
         .isEqualTo(
@@ -209,12 +212,28 @@ class OutputAntiLeakGuardCoverageTest {
   }
 
   @Test
-  void codeInsideASentenceDoesNotChangeTheMediumRule() {
+  void codeInsideASentenceIsReplacedInEveryLevel() {
     String response = "Te falta hacer suma += n en cada vuelta.";
 
     assertThat(guard.looksLikeCode(response, false)).isFalse();
-    assertThat(guard.review(response, null, "medium")).isNull();
-    assertThat(guard.review(response, null, "low")).isNull();
+    for (String level : new String[] {"low", "medium", "high"}) {
+      assertThat(guard.review(response, null, level).reason()).as(level)
+          .isEqualTo(OutputAntiLeakGuard.Reason.CODE);
+    }
+  }
+
+  @Test
+  void aShortSnippetIsHiddenInLowAndMediumAndTheExplanationStays() {
+    String response = "Podés arrancar así:\n```java\nint max = lista.get(0);\n```\n¿Y después qué comparás?";
+
+    for (String level : new String[] {"low", "medium"}) {
+      var verdict = guard.review(response, null, level, null, "en");
+      assertThat(verdict.reason()).as(level).isEqualTo(OutputAntiLeakGuard.Reason.CODE_HIDDEN);
+      assertThat(verdict.message())
+          .doesNotContain("lista.get(0)")
+          .contains("¿Y después qué comparás?")
+          .contains(OutputAntiLeakGuard.HIDDEN_CODE_EN);
+    }
   }
 
   @Test
