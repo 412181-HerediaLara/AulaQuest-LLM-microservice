@@ -27,6 +27,35 @@ class StructuralNoiseFilterTest {
   }
 
   @Test
+  void keepsAPracticalAssignmentStatementOnPageOneWithItsDateAndBullets() {
+    String statement = """
+        Trabajo Práctico 3 - Punteros en C
+        Fecha de entrega: 15/10/2026
+        - Declarar un puntero a entero y asignarle la dirección de una variable
+        - Modificar el valor apuntado y mostrar ambos valores por pantalla
+        - Recorrer un arreglo usando aritmética de punteros
+        - Explicar la diferencia entre p++ y (*p)++ con un ejemplo propio
+        """;
+    DocumentChunk chunk = DocumentChunk.nuevo(COURSE_ID, DOC_ID, "tp3.pdf", 1, 0, statement);
+
+    assertThat(StructuralNoiseFilter.isCover(statement, 1)).isFalse();
+    assertThat(StructuralNoiseFilter.isStructuralNoise(chunk)).isFalse();
+  }
+
+  @Test
+  void keepsALongPageOneWithoutSentencePunctuation() {
+    String exercises = """
+        Guía de Trabajos Prácticos 2026
+        Implementar una pila con arreglo estático y controlar el desbordamiento en cada operación
+        Implementar una cola circular reutilizando las posiciones liberadas por cada extracción
+        Comparar ambas estructuras midiendo inserciones y extracciones con un millón de elementos
+        Documentar las decisiones de diseño y los resultados obtenidos en un informe breve
+        """;
+
+    assertThat(StructuralNoiseFilter.isCover(exercises, 1)).isFalse();
+  }
+
+  @Test
   void identifiesCoverPageWithPunctuationInAbbreviations() {
     String coverText = """
         U.T.N. - Facultad Regional Córdoba.

@@ -248,3 +248,9 @@ similarity: { type: [number, 'null'], minimum: -1, maximum: 1, description: '...
 | **I2** AsyncAPI sin bump ni historial | AsyncAPI `9.19.0` con entrada de historial; el test de contrato fija `page_type`/`similarity` como opcionales en el evento; nota en `COBERTURA-DE-CONTRATOS.md`; HTTP no los expone. |
 | **I3** faltaban tests de selección, tabla numérica, JSONB histórico y borde de figuras | Se agregaron los tests de rerank/MMR, tabla numérica, JSONB de 5 campos y caption de figura. |
 | Menores | Constantes de sobre-recuperación de paquete en `RagQueryService` (`3×`); `retrieveCohortContext*` documentado como API de bajo nivel; Javadoc descriptivo en payloads y servicios; `ArrayList` importado en `RagVisualIndexer`; guardas `Objects.requireNonNull` de `policy` y `Objects.equals` de `documentId`. |
+
+**Revisión 2026-10-30.** `StructuralNoiseFilter.isCover` descartaba el enunciado de un trabajo práctico
+en la página 1: las consignas en viñetas no cuentan como oraciones, y un año o "trabajo práctico"
+alcanzaba para marcarlo como portada, tanto en la ingesta como al recuperar. Ahora una portada,
+además de no tener prosa, no puede tener dos o más ítems de lista ni más de 30 palabras
+informativas. Tests: enunciado de TP con fecha y viñetas, y página 1 larga sin puntuación.

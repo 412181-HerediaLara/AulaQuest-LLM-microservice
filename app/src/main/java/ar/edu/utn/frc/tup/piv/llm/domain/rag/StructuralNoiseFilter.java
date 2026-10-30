@@ -27,6 +27,17 @@ public final class StructuralNoiseFilter {
   /** Mínimo de líneas numeradas para identificar un TOC sin puntos guía. */
   private static final int MIN_TOC_ENTRY_LINES = 3;
 
+  /** Máximo de palabras informativas de una portada: solo lleva institución,
+   * título, autor y fecha. Un enunciado de trabajo práctico tiene más. */
+  private static final int MAX_COVER_INFORMATIVE_WORDS = 30;
+
+  /** Ítems de lista desde los que una página tiene consignas y no es portada. */
+  private static final int MIN_LIST_ITEMS = 2;
+
+  /** Línea que abre un ítem de lista: viñeta, número o letra con punto o paréntesis. */
+  private static final Pattern LIST_ITEM = Pattern.compile(
+      "^\\s*([-•*▪●]|\\d{1,2}[.)]|[a-z][.)])\\s+\\S", Pattern.CASE_INSENSITIVE);
+
   /** Mínimo de palabras de contenido para un fragmento con valor útil. */
   public static final int DEFAULT_MIN_INFORMATIVE_WORDS = 15;
 
@@ -132,8 +143,12 @@ public final class StructuralNoiseFilter {
     if (pageNumber != FIRST_PAGE || text == null || text.isBlank()) {
       return false;
     }
-    // Prosa completa indica capítulo directo y no portada
-    if (hasNarrativeProse(text)) {
+    // Prosa completa indica capítulo directo y no portada. Las consignas en
+    // lista o un texto largo tampoco: un enunciado de trabajo práctico en la
+    // primera página suele traer fecha y "trabajo práctico" sin oraciones.
+    if (hasNarrativeProse(text)
+        || listItems(text) >= MIN_LIST_ITEMS
+        || countInformativeWords(text) > MAX_COVER_INFORMATIVE_WORDS) {
       return false;
     }
     String normalized = normalize(text);
@@ -227,6 +242,12 @@ public final class StructuralNoiseFilter {
     String normalized = normalize(text);
     return Arrays.stream(NON_WORD.split(normalized))
         .filter(word -> word.length() >= MIN_WORD_CHARS && !STOPWORDS.contains(word))
+        .count();
+  }
+
+  private static long listItems(String text) {
+    return Arrays.stream(text.split("\\r?\\n"))
+        .filter(line -> LIST_ITEM.matcher(line).find())
         .count();
   }
 
