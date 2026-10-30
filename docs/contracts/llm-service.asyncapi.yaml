@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 9.19.0
+  version: 9.20.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -1470,6 +1470,10 @@ components:
 
 # Historial de versiones
 
+# - **v9.20.0 (2026-10-30):** `llm.events` suma `AUTHORING_CHANGESET_READY` y `AUTHORING_CHANGESET_FAILED`, que
+#   avisan a practice-service que un pedido de autoría llegó a un estado terminal para que deje de consultar su
+#   estado por HTTP. Mensajes, esquemas y la operación `publishAuthoringChangeSetStatus` son nuevos y aditivos:
+#   no cambia ningún evento ni endpoint existente. El evento no lleva el ChangeSet (claim check).
 # - **v9.19.0 (2026-10-29):** las citas de `AGENT_MENTION_RESOLVED` suman `page_type` y `similarity` como
 #   extensión aditiva opcional (SDD 09). `page_type` identifica TEXT, SCANNED_TEXT, TABLE, FIGURE o DIAGRAM;
 #   `similarity` es la similitud vectorial cruda del fragmento, sin el ajuste del re-ranking, y puede ser
