@@ -64,14 +64,12 @@ public class CourseAgentSettingsRepository implements AgentEnablementPort {
         .findFirst();
   }
 
-  /** Habilita o deshabilita el agente en un curso. La organización sale del
-   * contexto (el gate del curso la fija desde el dueño registrado); sin ella, el
-   * trigger de V196 copia la del dueño si existe.
+  // La organización sale del contexto, que el gate del curso fija desde el
+  // dueño registrado; sin ella, el trigger de V196 copia la del dueño si existe.
+  /** Habilita o deshabilita el agente en un curso.
    * @param courseCohortId curso-cohorte
    * @param enabled si el agente queda habilitado
-   * @param updatedBy quién hizo el cambio
-   * @throws OrganizationScopeContext.OrganizationScopeUnavailableException si
-   *     con multi-org encendido la fila es de otra organización */
+   * @param updatedBy quién hizo el cambio */
   @Override
   public void save(UUID courseCohortId, boolean enabled, String updatedBy) {
     UUID organizationId = organizationScope.organizationForWrite();
