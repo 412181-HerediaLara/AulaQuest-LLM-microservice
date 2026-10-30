@@ -44,12 +44,13 @@ public final class StructuralNoiseFilter {
 
   /** Marcadores de portada institucional o encabezado de material. */
   private static final Pattern COVER_MARKERS = Pattern.compile(
-      "\\b(universidad|facultad|regional|catedra|cátedra|materia|asignatura|"
-          + "profesor|profesora|docente|docentes|titular|adjunto|apunte|apuntes|"
-          + "guia de trabajos practicos|guía de trabajos prácticos|trabajo practico|"
-          + "trabajos practicos|carrera|departamento|ingenieria|licenciatura|"
-          + "tecnicatura|ciclo lectivo|ano lectivo|año lectivo|cuatrimestre|semestre|"
-          + "autor|autores|editorial|rectorado|decano|decana|instituto)\\b",
+      "\\b(universidad|facultad|regional|catedra|cátedra|"
+          + "profesor|profesora|docente|docentes|titular|adjunto|"
+          + "guia de trabajos practicos|guía de trabajos prácticos|"
+          + "apunte de catedra|apunte de cátedra|trabajo practico|"
+          + "trabajos practicos|departamento|ciclo lectivo|ano lectivo|"
+          + "año lectivo|cuatrimestre|semestre|autor|autores|"
+          + "editorial|rectorado|decano|decana|instituto)\\b",
       Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 
   /** Años de publicación o ciclo lectivo típicos en portadas. */
