@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentMentionLogPort;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.ResultSet;
 import java.time.OffsetDateTime;
@@ -87,5 +88,19 @@ class JdbcAgentMentionLogTest {
               assertThat(citation.pageType()).isNull();
               assertThat(citation.similarity()).isNull();
             });
+  }
+
+  @Test
+  void fiveParameterCitationConstructorInitializesNullEnrichmentFields() {
+    UUID docId = UUID.randomUUID();
+    var citation = new AgentMentionLogPort.Citation(docId, "doc.pdf", 4, 2, "extracto");
+
+    assertThat(citation.documentId()).isEqualTo(docId);
+    assertThat(citation.documentName()).isEqualTo("doc.pdf");
+    assertThat(citation.pageNumber()).isEqualTo(4);
+    assertThat(citation.chunkIndex()).isEqualTo(2);
+    assertThat(citation.excerpt()).isEqualTo("extracto");
+    assertThat(citation.pageType()).isNull();
+    assertThat(citation.similarity()).isNull();
   }
 }

@@ -81,6 +81,31 @@ class RagRerankerTest {
   }
 
   @Test
+  void relevanceScoreWithoutQueryAppliesProseBonusOnlyToProseChunks() {
+    DocumentChunk prose = chunk("texto explicativo", 0.80, "TEXT");
+    DocumentChunk table = chunk("dato 1 | dato 2", 0.80, "TABLE");
+
+    assertThat(RagReranker.relevanceScore(prose, null))
+        .isEqualTo(0.80 + SupportPolicy.TIE_TOLERANCE);
+    assertThat(RagReranker.relevanceScore(prose, "   "))
+        .isEqualTo(0.80 + SupportPolicy.TIE_TOLERANCE);
+    assertThat(RagReranker.relevanceScore(table, null)).isEqualTo(0.80);
+  }
+
+  @Test
+  void rerankHandlesNullOrBlankChunkContentWithoutError() {
+    DocumentChunk emptyContent = chunk("", 0.85, "TEXT");
+    DocumentChunk blankContent = chunk("   ", 0.85, "TEXT");
+    DocumentChunk normal = chunk("pila y colas", 0.85, "TEXT");
+
+    List<DocumentChunk> result =
+        RagReranker.rerank(List.of(emptyContent, blankContent, normal), "pila");
+
+    assertThat(result).hasSize(3);
+    assertThat(result.get(0).contentText()).isEqualTo("pila y colas");
+  }
+
+  @Test
   void equalRankingScoresFallBackToADeterministicOrder() {
     UUID documentId = UUID.randomUUID();
     DocumentChunk first = DocumentChunk.nuevo(documentId, documentId, "doc.pdf", 1, 0, "texto")
