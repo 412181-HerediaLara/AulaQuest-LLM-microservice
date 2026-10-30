@@ -203,7 +203,7 @@ class RagIngestionFailureReporterTest {
     // the job's course and the outbox row is written with it (PC2: NOT NULL organization_id).
     var outbox = mock(ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventOutboxRepository.class);
     UUID organization = UUID.randomUUID();
-    when(outbox.findOrganizationOfCourse(cohort)).thenReturn(java.util.Optional.of(organization));
+    when(outbox.organizationOfCourse(cohort)).thenReturn(organization);
     when(outbox.insert(any(), any(), any(), any(), any())).thenReturn(true);
     var environment = mock(org.springframework.core.env.Environment.class);
     when(environment.getProperty(eq("llm.kafka.producer"), any(String.class)))

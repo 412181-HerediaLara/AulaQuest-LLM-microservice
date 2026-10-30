@@ -28,14 +28,12 @@ class KafkaEventProducerTest {
     when(environment.getProperty("llm.kafka.producer", KafkaEventProducer.DEFAULT_PRODUCER))
         .thenReturn(KafkaEventProducer.DEFAULT_PRODUCER);
     var producer = new KafkaEventProducer(outbox, environment);
-    UUID courseId = UUID.randomUUID();
-    when(outbox.findOrganizationOfCourse(courseId)).thenReturn(java.util.Optional.of(UUID.randomUUID()));
     MDC.put("requestId", "req-1");
     MDC.put("traceparent", PARENT);
     try {
       UUID eventId =
-          producer.enqueueForCourse(
-              KafkaTopics.LLM_EVENTS, "k1", "SCORE_CALCULATED", Map.of("attemptId", "a-1"), courseId);
+          producer.enqueue(
+              KafkaTopics.LLM_EVENTS, "k1", "SCORE_CALCULATED", Map.of("attemptId", "a-1"));
 
       assertThat(eventId).isNotNull();
       @SuppressWarnings({"unchecked", "rawtypes"})
@@ -66,11 +64,9 @@ class KafkaEventProducerTest {
   void withoutCorrelationInTheMdcTheEventGetsANewRequestIdAndARootTraceparent() {
     var outbox = mock(EventOutboxRepository.class);
     var producer = new KafkaEventProducer(outbox, environment());
-    UUID courseId = UUID.randomUUID();
-    when(outbox.findOrganizationOfCourse(courseId)).thenReturn(java.util.Optional.of(UUID.randomUUID()));
 
-    producer.enqueueForCourse(
-        KafkaTopics.LLM_EVENTS, "k1", "SCORE_CALCULATED", Map.of("attemptId", "a-1"), courseId);
+    producer.enqueue(
+        KafkaTopics.LLM_EVENTS, "k1", "SCORE_CALCULATED", Map.of("attemptId", "a-1"));
 
     assertThat(UUID.fromString(requestIdOf(outbox))).isNotNull();
     assertThat(TraceContext.isValidTraceparent(traceparentOf(outbox))).isTrue();
@@ -80,13 +76,11 @@ class KafkaEventProducerTest {
   void invalidCorrelationInTheMdcIsReplacedInsteadOfBeingPublished() {
     var outbox = mock(EventOutboxRepository.class);
     var producer = new KafkaEventProducer(outbox, environment());
-    UUID courseId = UUID.randomUUID();
-    when(outbox.findOrganizationOfCourse(courseId)).thenReturn(java.util.Optional.of(UUID.randomUUID()));
     MDC.put("requestId", "x".repeat(TraceContext.MAX_REQUEST_ID_LENGTH + 1));
     MDC.put("traceparent", "tp-1");
     try {
-          producer.enqueueForCourse(
-              KafkaTopics.LLM_EVENTS, "k1", "SCORE_CALCULATED", Map.of("attemptId", "a-1"), courseId);
+      producer.enqueue(
+          KafkaTopics.LLM_EVENTS, "k1", "SCORE_CALCULATED", Map.of("attemptId", "a-1"));
     } finally {
       MDC.clear();
     }
@@ -100,13 +94,11 @@ class KafkaEventProducerTest {
   void controlsInTheMdcDoNotReachTheOutbox(String incoming) {
     var outbox = mock(EventOutboxRepository.class);
     var producer = new KafkaEventProducer(outbox, environment());
-    UUID courseId = UUID.randomUUID();
-    when(outbox.findOrganizationOfCourse(courseId)).thenReturn(java.util.Optional.of(UUID.randomUUID()));
     MDC.put("requestId", incoming);
     MDC.put("traceparent", PARENT);
     try {
-          producer.enqueueForCourse(
-              KafkaTopics.LLM_EVENTS, "k1", "SCORE_CALCULATED", Map.of("attemptId", "a-1"), courseId);
+      producer.enqueue(
+          KafkaTopics.LLM_EVENTS, "k1", "SCORE_CALCULATED", Map.of("attemptId", "a-1"));
     } finally {
       MDC.clear();
     }
@@ -121,13 +113,11 @@ class KafkaEventProducerTest {
   void printableCorrelationIsPreservedWhenProducingScores(String incoming) {
     var outbox = mock(EventOutboxRepository.class);
     var producer = new KafkaEventProducer(outbox, environment());
-    UUID courseId = UUID.randomUUID();
-    when(outbox.findOrganizationOfCourse(courseId)).thenReturn(java.util.Optional.of(UUID.randomUUID()));
     MDC.put("requestId", incoming);
     MDC.put("traceparent", PARENT);
     try {
-          producer.enqueueForCourse(
-              KafkaTopics.LLM_EVENTS, "k1", "SCORE_CALCULATED", Map.of("attemptId", "a-1"), courseId);
+      producer.enqueue(
+          KafkaTopics.LLM_EVENTS, "k1", "SCORE_CALCULATED", Map.of("attemptId", "a-1"));
     } finally {
       MDC.clear();
     }
@@ -138,12 +128,12 @@ class KafkaEventProducerTest {
   }
 
   @Test
-  void courseEventsCarryTheirOwnerAndPlatformEventsWithoutAnOwnerAreDeadLettered() {
+  void aCourseEventCarriesTheOrganizationOfItsCourseAndAPlatformEventNone() {
     var outbox = mock(EventOutboxRepository.class);
     var producer = new KafkaEventProducer(outbox, environment());
     UUID courseId = UUID.randomUUID();
     UUID organizationId = UUID.randomUUID();
-    when(outbox.findOrganizationOfCourse(courseId)).thenReturn(java.util.Optional.of(organizationId));
+    when(outbox.organizationOfCourse(courseId)).thenReturn(organizationId);
     when(outbox.insert(any(), any(), any(), any(), any())).thenReturn(true);
 
     boolean inserted =
@@ -155,29 +145,10 @@ class KafkaEventProducerTest {
 
     assertThat(inserted).isTrue();
     ArgumentCaptor<EventEnvelope> captor = ArgumentCaptor.forClass(EventEnvelope.class);
-    verify(outbox, org.mockito.Mockito.times(2)).insert(captor.capture(), any(), any(), any(), any());
+    verify(outbox, org.mockito.Mockito.times(3)).insert(captor.capture(), any(), any(), any(), any());
     assertThat(captor.getAllValues())
         .extracting(EventEnvelope::organizationId)
-        .containsExactly(organizationId, organizationId);
-    verify(outbox).deadLetterMissingOrganization(
-        eq(KafkaTopics.LLM_EVENTS), eq("k3"), any(EventEnvelope.class));
-  }
-
-  @Test
-  void aCourseEventWithoutARegisteredOrganizationGoesToDeadLetter() {
-    var outbox = mock(EventOutboxRepository.class);
-    var producer = new KafkaEventProducer(outbox, environment());
-    UUID courseId = UUID.randomUUID();
-    when(outbox.findOrganizationOfCourse(courseId)).thenReturn(java.util.Optional.empty());
-
-    UUID eventId = producer.enqueueForCourse(
-        KafkaTopics.LLM_EVENTS, "course-key", "SCORE_CALCULATED", Map.of("score", 70), courseId);
-
-    assertThat(eventId).isNotNull();
-    verify(outbox).deadLetterMissingOrganization(
-        eq(KafkaTopics.LLM_EVENTS), eq("course-key"), any(EventEnvelope.class));
-    org.mockito.Mockito.verify(outbox, org.mockito.Mockito.never())
-        .insert(any(), any(), any(), any(), any());
+        .containsExactly(organizationId, organizationId, null);
   }
 
   private static Environment environment() {

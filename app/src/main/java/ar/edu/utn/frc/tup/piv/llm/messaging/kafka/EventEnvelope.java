@@ -10,7 +10,7 @@ import java.util.UUID;
  * @param timestamp momento en que ocurrió el evento
  * @param producer nombre del microservicio productor
  * @param payload cuerpo del evento, que viaja serializado como JSON
- * @param organizationId organization owning the aggregate; null events are rejected to dead-letter */
+ * @param organizationId dueña del curso del agregado; null si es de plataforma */
 public record EventEnvelope(
     UUID eventId, String eventType, OffsetDateTime timestamp, String producer, Object payload,
     @JsonProperty(EventEnvelope.ORGANIZATION_FIELD) @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -21,10 +21,11 @@ public record EventEnvelope(
    * columna. */
   public static final int CURRENT_VERSION = 1;
 
-  /** Campo y header del sobre de contrato Kafka para la organización del evento. */
+  /** Campo opcional del sobre y header Kafka con la organización del evento
+   * (contratos-kafka §2): va después de {@code payload} y se omite si es nulo. */
   public static final String ORGANIZATION_FIELD = "organization_id";
 
-  /** Event without organization; producers route it to dead-letter.
+  /** Evento de plataforma, sin organización.
    * @param eventIdParam identificador único del evento
    * @param eventTypeParam tipo/nombre del evento
    * @param timestampParam momento en que ocurrió el evento

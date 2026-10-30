@@ -109,15 +109,6 @@ public class EventOutboxRelay {
   }
 
   private void publishOne(EventOutboxRepository.OutboxRow row) {
-    if (row.organizationId() == null) {
-      outboxRepository.deadLetterMissingOrganization(
-          row.topic(), row.messageKey(), envelopeJson(row, mapper));
-      outboxRepository.markDeadLettered(row.eventId());
-      LOG.warn(
-          "Evento sin organization_id movido a dead-letter [eventId={}, topic={}]",
-          row.eventId(), row.topic());
-      return;
-    }
     MessageBuilder<String> builder =
         MessageBuilder.withPayload(envelopeJson(row, mapper))
             .setHeader(KafkaHeaders.TOPIC, row.topic())
@@ -126,7 +117,11 @@ public class EventOutboxRelay {
             .setHeader("eventType", row.eventType())
             .setHeader(IdentityHeaders.TRACEPARENT, traceparent(row))
             .setHeader(IdentityHeaders.REQUEST_ID, requestId(row));
-    builder.setHeader(EventEnvelope.ORGANIZATION_FIELD, row.organizationId().toString());
+    // Header opcional con el mismo valor que el campo del sobre
+    // (contratos-kafka §2).
+    if (row.organizationId() != null) {
+      builder.setHeader(EventEnvelope.ORGANIZATION_FIELD, row.organizationId().toString());
+    }
     Message<String> message = builder.build();
 
     CompletableFuture<?> future = kafkaTemplate.send(message);
@@ -169,7 +164,7 @@ public class EventOutboxRelay {
     return TraceContext.isValidRequestId(stored) ? stored : row.eventId().toString();
   }
 
-  /** El cuerpo es el sobre de contratos-kafka §2 (organization_id obligatorio).
+  /** El cuerpo es el sobre de contratos-kafka §2 (organization_id, opcional).
    * @param row fila del outbox con los datos del evento
    * @param mapper serializador JSON a usar
    * @return el envelope del evento serializado como JSON

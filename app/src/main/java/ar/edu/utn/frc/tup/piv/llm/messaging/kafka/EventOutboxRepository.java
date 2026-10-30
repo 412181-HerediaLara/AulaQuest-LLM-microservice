@@ -6,7 +6,6 @@ import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import java.sql.Timestamp;
 import java.time.OffsetDateTime;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -111,57 +110,6 @@ public class EventOutboxRepository {
         envelope.organizationId()) > 0;
   }
 
-  /** Stores a course event that cannot be safely published without its tenant.
-   * @param topic event's intended source topic
-   * @param messageKey partition key
-   * @param envelope original event envelope, retained for investigation/replay
-   */
-  public void deadLetterMissingOrganization(
-      String topic, String messageKey, EventEnvelope envelope) {
-    deadLetterMissingOrganization(topic, messageKey, missingOrganizationEnvelopeJson(envelope));
-  }
-
-  /** @param topic event's intended source topic
-   * @param messageKey partition key
-   * @param rawValue serialized event rejected for missing tenant context
-   */
-  public void deadLetterMissingOrganization(String topic, String messageKey, String rawValue) {
-    jdbc.update(
-        "insert into llm.event_dead_letter (source_topic, message_key, raw_value, reason)"
-            + " values (?, ?, ?, ?)",
-        topic,
-        messageKey,
-        rawValue,
-        "MISSING_ORGANIZATION_ID");
-  }
-
-  private String missingOrganizationEnvelopeJson(EventEnvelope envelope) {
-    try {
-      var node = mapper.createObjectNode();
-      node.put("event_id", envelope.eventId().toString());
-      node.put("event_type", envelope.eventType());
-      node.put("event_version", EventEnvelope.CURRENT_VERSION);
-      node.put("timestamp", envelope.timestamp().toInstant().toString());
-      node.put("producer", envelope.producer());
-      node.set("payload", mapper.valueToTree(envelope.payload()));
-      return mapper.writeValueAsString(node);
-    } catch (Exception exception) {
-      throw new IllegalStateException("No se pudo serializar el evento para dead-letter", exception);
-    }
-  }
-
-  /** Resolves the owning organization of a course without inventing a fallback.
-   * @param courseId course identifier
-   * @return registered organization, if any
-   */
-  public Optional<UUID> findOrganizationOfCourse(Object courseId) {
-    if (courseId == null) {
-      return Optional.empty();
-    }
-    return Optional.ofNullable(jdbc.queryForObject(
-        "select " + ORGANIZATION_OF_COURSE_SQL, UUID.class, courseId.toString()));
-  }
-
   /** @param courseId curso del agregado que reporta el evento, o {@code null}
    *     si el evento es de plataforma
    * @return la organización dueña del curso, o {@code null} para un evento de
@@ -211,16 +159,6 @@ public class EventOutboxRepository {
   /** @param eventId evento a marcar como publicado */
   public void markPublished(UUID eventId) {
     jdbc.update("update llm.event_outbox set published_at = now() where event_id = ?", eventId);
-  }
-
-  /** Finalizes a rejected event after it has been durably written to dead-letter.
-   * @param eventId event moved to dead-letter
-   */
-  public void markDeadLettered(UUID eventId) {
-    jdbc.update(
-        "update llm.event_outbox set published_at = now(), attempts = ? where event_id = ?",
-        MAX_PUBLISH_ATTEMPTS,
-        eventId);
   }
 
   /** @param eventId evento cuyo envío a Kafka falló; el contador queda acotado
