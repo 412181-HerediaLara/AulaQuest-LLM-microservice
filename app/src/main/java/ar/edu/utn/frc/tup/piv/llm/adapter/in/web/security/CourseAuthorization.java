@@ -4,7 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseResourceAuthorizationPort;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseOrganizationRegistry;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseOrganizationQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.OrganizationScopeUnavailableException;
 import java.util.Map;
@@ -34,7 +34,7 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
    */
   private final OrganizationAdministration administration;
   /** Validated course owners; checked before an administrative bypass. */
-  private final CourseOrganizationRegistry owners;
+  private final CourseOrganizationQueryPort owners;
   /** Trusted organization of the caller. */
   private final OrganizationScopeContext organizations;
   /** Person permission check for mixed HTTP routes after the M2M scope check. */
@@ -79,7 +79,7 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
   @org.springframework.beans.factory.annotation.Autowired
   public CourseAuthorization(CourseMembershipPort membershipsParam,
       @Value("${llm.generator.require-membership:true}") boolean requireMembershipParam,
-      OrganizationAdministration administrationParam, CourseOrganizationRegistry ownersParam,
+      OrganizationAdministration administrationParam, CourseOrganizationQueryPort ownersParam,
       OrganizationScopeContext organizationsParam, DelegatedCoursePermission delegatedPermissionsParam) {
     this.memberships = membershipsParam;
     this.requireMembership = requireMembershipParam;
