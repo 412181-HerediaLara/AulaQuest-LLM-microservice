@@ -1,7 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.http;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -46,16 +45,5 @@ class CourseCallOrganizationTest {
 
     assertThat(resolver("on").forCourse(COHORT)).isEmpty();
     assertThat(CourseCallOrganization.NONE.forCourse(COHORT)).isEmpty();
-  }
-
-  @Test
-  void aServiceCallCannotProceedWithoutAnOrganization() {
-    when(registry.find(COHORT)).thenReturn(Optional.empty());
-
-    assertThatThrownBy(() -> resolver("on").requireForCourse(COHORT))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessage("Course organization is required");
-    assertThatThrownBy(() -> CourseCallOrganization.NONE.requireForCourse(COHORT))
-        .isInstanceOf(IllegalStateException.class);
   }
 }

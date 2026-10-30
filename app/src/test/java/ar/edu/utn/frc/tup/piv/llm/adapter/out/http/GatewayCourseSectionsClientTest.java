@@ -21,25 +21,23 @@ class GatewayCourseSectionsClientTest {
   private static final UUID COHORT = UUID.fromString("00000000-0000-4000-8000-000000000201");
   private static final UUID ROOT = UUID.fromString("00000000-0000-4000-8000-000000000301");
   private static final UUID CHILD = UUID.fromString("00000000-0000-4000-8000-000000000302");
-  private static final UUID ORGANIZATION = UUID.fromString("a0000000-0000-4000-8000-000000000001");
   private static final String BASE = "http://gateway/api/course/course-cohorts/" + COHORT;
 
   private final RestClient.Builder builder = RestClient.builder();
   private final MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
   private final GatewayCourseSectionsClient client =
-      new GatewayCourseSectionsClient(builder, "http://gateway", () -> "svc-token",
-          CourseCallOrganization.fixed(ORGANIZATION));
+      new GatewayCourseSectionsClient(builder, "http://gateway", () -> "svc-token");
 
   @Test
   void readsEveryPageOfSectionsAndTheirRestrictions() {
-    server.expect(requestTo(BASE + "/sections?page=0&size=50&organization_id=" + ORGANIZATION))
+    server.expect(requestTo(BASE + "/sections?page=0&size=50"))
         .andExpect(header("Authorization", "Bearer svc-token"))
         .andRespond(withSuccess("{\"content\":[{\"id\":\"" + ROOT + "\",\"is_visible\":true,\"is_active\":true}],"
             + "\"total_pages\":2}", MediaType.APPLICATION_JSON));
-    server.expect(requestTo(BASE + "/sections?page=1&size=50&organization_id=" + ORGANIZATION))
+    server.expect(requestTo(BASE + "/sections?page=1&size=50"))
         .andRespond(withSuccess("{\"content\":[{\"id\":\"" + CHILD + "\",\"parent_section_id\":\"" + ROOT + "\","
             + "\"is_visible\":false}],\"total_pages\":2}", MediaType.APPLICATION_JSON));
-    server.expect(requestTo(BASE + "/restrictions?organization_id=" + ORGANIZATION))
+    server.expect(requestTo(BASE + "/restrictions"))
         .andRespond(withSuccess("{\"course_cohort_id\":\"" + COHORT + "\",\"sections\":[{\"course_section_id\":\""
             + ROOT + "\",\"restriction\":{\"operator\":\"ALL\",\"on_unmet\":\"HIDDEN\",\"conditions\":"
             + "[{\"type\":\"DATE\",\"from\":\"2026-10-01T00:00:00Z\"}]}},{\"course_section_id\":null}],"
@@ -56,9 +54,9 @@ class GatewayCourseSectionsClientTest {
 
   @Test
   void anEmptySectionsAnswerMeansNoSections() {
-    server.expect(requestTo(BASE + "/sections?page=0&size=50&organization_id=" + ORGANIZATION))
+    server.expect(requestTo(BASE + "/sections?page=0&size=50"))
         .andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
-    server.expect(requestTo(BASE + "/restrictions?organization_id=" + ORGANIZATION))
+    server.expect(requestTo(BASE + "/restrictions"))
         .andRespond(withSuccess("{\"sections\":[]}", MediaType.APPLICATION_JSON));
 
     var structure = client.structure(COHORT);
@@ -69,19 +67,19 @@ class GatewayCourseSectionsClientTest {
 
   @Test
   void restrictionsWithoutSectionsFailClosed() {
-    server.expect(requestTo(BASE + "/sections?page=0&size=50&organization_id=" + ORGANIZATION))
+    server.expect(requestTo(BASE + "/sections?page=0&size=50"))
         .andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
-    server.expect(requestTo(BASE + "/restrictions?organization_id=" + ORGANIZATION)).andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+    server.expect(requestTo(BASE + "/restrictions")).andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
 
     assertThatThrownBy(() -> client.structure(COHORT)).isInstanceOf(CodedException.class);
   }
 
   @Test
   void aPageWithoutTotalPagesIsStillRead() {
-    server.expect(requestTo(BASE + "/sections?page=0&size=50&organization_id=" + ORGANIZATION))
+    server.expect(requestTo(BASE + "/sections?page=0&size=50"))
         .andRespond(withSuccess("{\"content\":[{\"id\":\"" + ROOT + "\",\"is_visible\":true,\"is_active\":true}]}",
             MediaType.APPLICATION_JSON));
-    server.expect(requestTo(BASE + "/restrictions?organization_id=" + ORGANIZATION))
+    server.expect(requestTo(BASE + "/restrictions"))
         .andRespond(withSuccess("{\"sections\":[]}", MediaType.APPLICATION_JSON));
 
     assertThat(client.structure(COHORT).sections())
@@ -90,7 +88,7 @@ class GatewayCourseSectionsClientTest {
 
   @Test
   void mapsEveryMaterialOfTheSectionsToItsSection() {
-    server.expect(requestTo(BASE + "/activities?sectionIds=" + ROOT + "," + CHILD + "&organization_id=" + ORGANIZATION))
+    server.expect(requestTo(BASE + "/activities?sectionIds=" + ROOT + "," + CHILD))
         .andRespond(withSuccess("[{\"id\":\"00000000-0000-4000-8000-000000000401\",\"course_section_id\":\"" + ROOT
             + "\"},{\"id\":\"00000000-0000-4000-8000-000000000402\"}]", MediaType.APPLICATION_JSON));
 
@@ -101,11 +99,11 @@ class GatewayCourseSectionsClientTest {
 
   @Test
   void aCoursesFailureIsReportedAsUnavailable() {
-    server.expect(requestTo(BASE + "/sections?page=0&size=50&organization_id=" + ORGANIZATION)).andRespond(withServerError());
+    server.expect(requestTo(BASE + "/sections?page=0&size=50")).andRespond(withServerError());
     assertThatThrownBy(() -> client.structure(COHORT)).isInstanceOf(CodedException.class);
 
     server.reset();
-    server.expect(requestTo(BASE + "/activities?sectionIds=" + ROOT + "&organization_id=" + ORGANIZATION)).andRespond(withServerError());
+    server.expect(requestTo(BASE + "/activities?sectionIds=" + ROOT)).andRespond(withServerError());
     assertThatThrownBy(() -> client.materialSections(COHORT, List.of(ROOT))).isInstanceOf(CodedException.class);
   }
 

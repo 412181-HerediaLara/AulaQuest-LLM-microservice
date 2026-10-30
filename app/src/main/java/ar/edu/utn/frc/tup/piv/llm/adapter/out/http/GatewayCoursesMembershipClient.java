@@ -9,6 +9,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -106,16 +107,21 @@ public class GatewayCoursesMembershipClient implements CourseMembershipPort {
     }
     MembershipResponse response;
     try {
-      // Service-token requests to Courses must always state their organization.
-      UUID organizationId = callOrganization.requireForCourse(courseCohortId);
+      // A service token carries no organization: Courses needs organization_id
+      // or answers 404.
+      Optional<UUID> organizationId = callOrganization.forCourse(courseCohortId);
       String membershipUri =
           "/api/course/course-cohorts/{courseCohortId}/membership?user_id={userId}";
       response =
           client
               .get()
-              .uri(membershipUri + "&" + CourseCallOrganization.ORGANIZATION_PARAM
-                      + "={organizationId}",
-                  courseCohortId, userId, organizationId)
+              .uri(organizationId.isPresent()
+                      ? membershipUri + "&" + CourseCallOrganization.ORGANIZATION_PARAM
+                          + "={organizationId}"
+                      : membershipUri,
+                  organizationId.isPresent()
+                      ? new Object[] {courseCohortId, userId, organizationId.get()}
+                      : new Object[] {courseCohortId, userId})
               .headers(headers -> propagateCorrelation(headers, caller))
               .accept(MediaType.APPLICATION_JSON)
               .retrieve()

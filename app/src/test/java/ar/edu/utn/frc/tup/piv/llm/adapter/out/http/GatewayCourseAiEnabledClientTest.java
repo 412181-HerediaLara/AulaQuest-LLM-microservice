@@ -125,9 +125,9 @@ class GatewayCourseAiEnabledClientTest {
             builder,
             "http://gateway",
             new CourseServiceBearerToken(serviceToken, provider),
-            new GatewayCourseAiEnabledClient.CacheSettings(60, 1500, 3),
-            clock,
-            CourseCallOrganization.fixed(UUID.fromString("a0000000-0000-4000-8000-000000000001"))),
+            60,
+            1500,
+            clock),
         clock,
         headersSpec,
         responseSpec);

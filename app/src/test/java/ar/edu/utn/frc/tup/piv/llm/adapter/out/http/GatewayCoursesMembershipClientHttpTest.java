@@ -29,7 +29,6 @@ class GatewayCoursesMembershipClientHttpTest {
 
   private static final UUID COHORT = UUID.randomUUID();
   private static final UUID USER = UUID.randomUUID();
-  private static final UUID ORGANIZATION = UUID.randomUUID();
   private static final CallerIdentity CALLER = new CallerIdentity("svc", USER, "req-1", null);
 
   private HttpServer server;
@@ -60,7 +59,7 @@ class GatewayCoursesMembershipClientHttpTest {
         new GatewayCoursesMembershipClient(
             RestClient.builder(),
             "http://127.0.0.1:" + server.getAddress().getPort(),
-            "service-token", null, CourseCallOrganization.fixed(ORGANIZATION));
+            "service-token");
   }
 
   @AfterEach
@@ -86,8 +85,7 @@ class GatewayCoursesMembershipClientHttpTest {
     client.membership(COHORT, USER, CALLER);
 
     assertThat(requestLine.get())
-        .isEqualTo("/api/course/course-cohorts/" + COHORT + "/membership?user_id=" + USER
-            + "&organization_id=" + ORGANIZATION);
+        .isEqualTo("/api/course/course-cohorts/" + COHORT + "/membership?user_id=" + USER);
     assertThat(authorization.get()).isEqualTo("Bearer service-token");
   }
 
