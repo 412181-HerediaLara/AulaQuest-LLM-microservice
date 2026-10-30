@@ -139,8 +139,7 @@ public class TutorRagContextService implements TutorRagContextPort {
 
   private static RagContext buildContext(SupportPolicy policy, RagQueryService.Ranked retrieved) {
     SupportAssessment support = policy.evaluate(retrieved.selected());
-    boolean materialFound =
-        !retrieved.selected().isEmpty() || !retrieved.belowThreshold().isEmpty();
+    boolean materialFound = !retrieved.selected().isEmpty();
     return switch (support) {
       case SupportAssessment.Supported supported ->
           new RagContext(supported.evidence(), citations(supported.evidence()), support, true);

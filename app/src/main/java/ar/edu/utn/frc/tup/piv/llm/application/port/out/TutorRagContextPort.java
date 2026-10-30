@@ -37,7 +37,7 @@ public interface TutorRagContextPort {
   /** @param fragments fragmentos que respaldan la respuesta (vacía sin respaldo)
    * @param citations fuente y página de cada fragmento, en el mismo orden
    * @param support veredicto de la política de respaldo vigente
-   * @param materialFound si la búsqueda trajo algún fragmento de la cohorte
+   * @param materialFound si un fragmento de la cohorte alcanzó el umbral de puntaje
    * @param nearby sin respaldo, lo recuperado por puntaje; no es fuente */
   record RagContext(
       List<DocumentChunk> fragments,
@@ -56,7 +56,7 @@ public interface TutorRagContextPort {
      * @param fragmentsParam fragmentos que respaldan la respuesta
      * @param citationsParam fuente y página de cada fragmento
      * @param supportParam veredicto de la política de respaldo vigente
-     * @param materialFoundParam si la búsqueda trajo algún fragmento */
+     * @param materialFoundParam si un fragmento alcanzó el umbral de puntaje */
     public RagContext(
         List<DocumentChunk> fragmentsParam,
         List<Citation> citationsParam,
