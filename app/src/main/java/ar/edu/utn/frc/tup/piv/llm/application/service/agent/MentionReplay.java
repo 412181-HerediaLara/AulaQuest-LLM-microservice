@@ -111,7 +111,8 @@ final class MentionReplay {
       AgentMentionLogPort.Recorded recorded) {
     return recorded.citations().stream()
         .map(c -> new AgentMentionService.Citation(
-            c.documentId(), c.documentName(), c.pageNumber(), c.chunkIndex(), c.excerpt()))
+            c.documentId(), c.documentName(), c.pageNumber(), c.chunkIndex(), c.excerpt(),
+            c.pageType(), c.similarity()))
         .toList();
   }
 }

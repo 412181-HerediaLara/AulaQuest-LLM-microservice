@@ -16,7 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.yaml.snakeyaml.Yaml;
 
 /** Contrato: lo que {@link AgentMentionListener} consume y publica coincide con
- * la AsyncAPI 9.11.1. Falla si el YAML o el código cambian por separado un
+ * la AsyncAPI 9.19.0. Falla si el YAML o el código cambian por separado un
  * tópico, un productor, un tipo de evento, los lugares o los estados. */
 class AgentMentionAsyncApiContractTest {
 
@@ -93,6 +93,12 @@ class AgentMentionAsyncApiContractTest {
             Arrays.stream(AgentMentionEventService.Status.values()).map(Enum::name).toList());
     Map<String, Object> citation = map(map(map(payload, "citations"), "items"), "properties");
     assertThat(map(citation, "excerpt").get("maxLength")).isEqualTo(AgentMentionListener.EXCERPT_MAX_CHARS);
+    // Extensión aditiva del SDD 09: tipo de página y similitud cruda de la cita.
+    assertThat((List<String>) map(citation, "page_type").get("type")).containsExactly("string", "null");
+    assertThat((List<String>) map(citation, "similarity").get("type")).containsExactly("number", "null");
+    Map<String, Object> citationItems = map(map(payload, "citations"), "items");
+    assertThat((List<String>) citationItems.get("required"))
+        .doesNotContain("page_type", "similarity");
     assertThat(map(payload, "reply_text").get("maxLength"))
         .isEqualTo(AgentMentionListener.REPLY_TEXT_MAX_CHARS);
     assertThat((List<String>) map(resolved, "payload").get("required"))

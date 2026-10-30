@@ -203,13 +203,15 @@ class GenerationDraftApprovalIT extends AbstractGenerationIT {
             .andExpect(status().isNotFound())
             .andReturn();
 
-    // El `instance` es la ruta pedida y difiere por definición; el resto del cuerpo debe ser igual.
+    // El `instance` es la ruta pedida y difiere por definición; el timestamp puede diferir si cruza el segundo.
     var foreignBody = (com.fasterxml.jackson.databind.node.ObjectNode)
         json.readTree(foreign.getResponse().getContentAsString());
     var missingBody = (com.fasterxml.jackson.databind.node.ObjectNode)
         json.readTree(missing.getResponse().getContentAsString());
     foreignBody.remove("instance");
     missingBody.remove("instance");
+    foreignBody.remove("timestamp");
+    missingBody.remove("timestamp");
     assertThat(foreignBody).isEqualTo(missingBody);
   }
 

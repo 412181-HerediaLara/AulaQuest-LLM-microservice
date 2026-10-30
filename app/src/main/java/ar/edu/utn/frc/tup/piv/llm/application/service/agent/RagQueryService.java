@@ -10,10 +10,15 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.StudentBudgetRejected;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaximalMarginalRelevanceSelector;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagReranker;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.StructuralNoiseFilter;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import java.time.Duration;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -34,6 +39,10 @@ public class RagQueryService {
   /** Cantidad de fragmentos a recuperar por defecto, si {@code topK} no es
    * positivo. */
   private static final int DEFAULT_TOP_K = 4;
+  /** Factor de sobre-recuperación previo al re-ranking y a MMR (SDD 09). */
+  static final int RERANK_OVERFETCH_FACTOR = 3;
+  /** Tope de candidatos sobre-recuperados por consulta, para acotar el costo. */
+  static final int MAX_RERANK_CANDIDATES = 50;
   /** Timeout por defecto de generación del embedding, si no se configura uno
    * explícito. */
   private static final long DEFAULT_TIMEOUT_MS = 8000L;
@@ -99,34 +108,101 @@ public class RagQueryService {
     this(documentsParam, embeddingsParam, vectorStoreParam, DEFAULT_TIMEOUT_MS, DEFAULT_MIN_SCORE, null);
   }
 
-  /** Recupera fragmentos activos de la cohorte indicada; retorna vacío si no
-   * hay documentos o ninguno supera el umbral de similitud.
-   * @param cohortId id de la cohorte a la que se restringe la búsqueda
-   * @param queryText texto de la consulta del alumno, a vectorizar
-   * @param topK cantidad máxima a recuperar ({@link #DEFAULT_TOP_K} si &lt;= 0)
-   * @return fragmentos recuperados con score de similitud suficiente */
+  /** Recupera fragmentos activos de la cohorte y los ordena con MMR.
+   *
+   * @param cohortId cohorte de la búsqueda
+   * @param queryText consulta del alumno, a vectorizar
+   * @param topK máximo a recuperar ({@link #DEFAULT_TOP_K} si &lt;= 0)
+   * @return fragmentos con score de similitud suficiente */
   public List<DocumentChunk> queryCohortContext(UUID cohortId, String queryText, int topK) {
-    List<DocumentChunk> chunks =
-        retrieveCohortContext(cohortId, queryText, topK > 0 ? topK : DEFAULT_TOP_K, false);
-    if (chunks.isEmpty()) {
-      return List.of();
-    }
-
-    // 4. Filtrar por umbral de suficiencia de respaldo
-    List<DocumentChunk> sufficientChunks =
-        chunks.stream().filter(c -> c.similarityScore() >= minScoreThreshold).toList();
-
-    LOG.debug(
-        "Recuperados {} fragmentos con score >= {} para cohorte '{}'",
-        sufficientChunks.size(),
-        minScoreThreshold,
-        cohortId);
-
-    return sufficientChunks;
+    int targetK = topK > 0 ? topK : DEFAULT_TOP_K;
+    return rankedContext(
+        cohortId, queryText, minScoreThreshold, targetK, false, null, null);
   }
 
-  /** Fragmentos de la cohorte sin umbral propio, para la SupportPolicy (#3961).
-   * @param cohortId id de la cohorte a la que se restringe la búsqueda
+  /** @param cohortId cohorte de la búsqueda
+   * @param queryText consulta a vectorizar
+   * @param policy política de respaldo vigente
+   * @param excludeInstructionSuspect si se excluyen los marcados
+   * @param allowedDocuments documentos permitidos, o {@code null}
+   * @return fragmentos ordenados y acotados a {@code policy.topK()} */
+  public List<DocumentChunk> rankedCohortContext(
+      UUID cohortId,
+      String queryText,
+      SupportPolicy policy,
+      boolean excludeInstructionSuspect,
+      Set<UUID> allowedDocuments) {
+    Objects.requireNonNull(policy, "policy es obligatoria para recuperar el contexto");
+    return rankedContext(cohortId, queryText, policy.minScore(), policy.topK(),
+        excludeInstructionSuspect, allowedDocuments, null);
+  }
+
+  /** @param cohortId cohorte de la búsqueda
+   * @param queryText consulta a vectorizar
+   * @param policy política de respaldo vigente
+   * @param excludeInstructionSuspect si se excluyen los marcados
+   * @param maxUnitOrder tope de orden de unidad
+   * @return fragmentos ordenados y acotados a {@code policy.topK()} */
+  public List<DocumentChunk> rankedCohortContextUpToUnit(
+      UUID cohortId,
+      String queryText,
+      SupportPolicy policy,
+      boolean excludeInstructionSuspect,
+      Integer maxUnitOrder) {
+    Objects.requireNonNull(policy, "policy es obligatoria para recuperar el contexto");
+    return rankedContext(cohortId, queryText, policy.minScore(), policy.topK(),
+        excludeInstructionSuspect, null, maxUnitOrder);
+  }
+
+  // Recupera, re-ordena, filtra por minScore y selecciona topK con MMR
+  // (SDD 09, D2-D4). El score de cada fragmento no se reescribe.
+  private List<DocumentChunk> rankedContext(
+      UUID cohortId,
+      String queryText,
+      double minScore,
+      int topK,
+      boolean excludeInstructionSuspect,
+      Set<UUID> allowedDocuments,
+      Integer maxUnitOrder) {
+    List<DocumentChunk> candidates =
+        retrieve(cohortId, queryText, candidateLimit(topK), excludeInstructionSuspect,
+            allowedDocuments, maxUnitOrder);
+    if (candidates.isEmpty()) {
+      return List.of();
+    }
+    List<DocumentChunk> cleanCandidates = candidates.stream()
+        .filter(chunk -> !StructuralNoiseFilter.isStructuralNoise(chunk))
+        .toList();
+    if (cleanCandidates.isEmpty()) {
+      return List.of();
+    }
+    List<DocumentChunk> ordered = RagReranker.rerank(cleanCandidates, queryText);
+    List<DocumentChunk> sufficient =
+        ordered.stream().filter(chunk -> chunk.similarityScore() >= minScore).toList();
+    // MMR recibe el score del re-ranking: si usa la similitud cruda, descarta
+    // la preferencia léxica que acaba de aplicar el reranker (SDD 09, D4).
+    List<DocumentChunk> selected = MaximalMarginalRelevanceSelector.select(
+        sufficient, topK, chunk -> RagReranker.relevanceScore(chunk, queryText));
+    LOG.debug(
+        "Seleccionados {} de {} candidatos con score >= {} para cohorte '{}'",
+        selected.size(),
+        candidates.size(),
+        minScore,
+        cohortId);
+    return selected;
+  }
+
+  /** @param topK cantidad objetivo de fragmentos
+   * @return candidatos a recuperar antes de re-rankear y aplicar MMR */
+  private static int candidateLimit(int topK) {
+    long target = Math.max((long) topK, (long) topK * RERANK_OVERFETCH_FACTOR);
+    return (int) Math.min(MAX_RERANK_CANDIDATES, target);
+  }
+
+  // Recuperación de bajo nivel, sin umbral ni re-ranking. La usan diagnóstico,
+  // tests y consumidores que aplican su propia política; el camino productivo
+  // (tutor, chat RAG y menciones) usa rankedCohortContext.
+  /** @param cohortId id de la cohorte a la que se restringe la búsqueda
    * @param queryText texto de la consulta, a vectorizar
    * @param topK cantidad máxima a recuperar (debe ser positiva)
    * @param excludeInstructionSuspect si se excluyen los fragmentos marcados
