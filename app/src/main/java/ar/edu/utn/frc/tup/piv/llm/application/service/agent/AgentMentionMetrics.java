@@ -25,6 +25,16 @@ public final class AgentMentionMetrics {
   static final String LOOP_SUSPECTED = "llm.agent.loop.suspected";
   /** Menciones rechazadas porque el hilo ya estaba pausado. */
   static final String LOOP_REJECTED = "llm.agent.loop.rejected";
+  /** Citas publicadas por tipo de página del fragmento (SDD 09). */
+  static final String CITATIONS_BY_PAGE_TYPE = "llm.agent.citations";
+  /** Extractos de cita que no tenían prosa y se armaron con una tabla (SDD 09). */
+  static final String EXCERPTS_WITHOUT_PROSE = "llm.agent.excerpts.without.prose";
+  /** Páginas repetidas evitadas al agrupar las citas (SDD 09). */
+  static final String REPEATED_PAGES_AVOIDED = "llm.agent.citations.repeated.pages.avoided";
+  /** Etiqueta con el tipo de página del fragmento citado. */
+  static final String PAGE_TYPE_TAG = "page_type";
+  /** Valor de {@link #PAGE_TYPE_TAG} para fragmentos sin clasificación. */
+  static final String UNKNOWN_PAGE_TYPE = "unknown";
   /** Etiqueta con el curso-cohorte de la mención. */
   static final String COURSE_TAG = "course_cohort_id";
   /** Valor de la etiqueta cuando la mención no trae curso o no es un UUID. */
@@ -96,6 +106,46 @@ public final class AgentMentionMetrics {
     if (meters != null) {
       meters.counter(name, COURSE_TAG, course(courseCohortId)).increment();
     }
+  }
+
+  /** @param pageType tipo de página del fragmento citado, o {@code null} */
+  public void recordCitationByPageType(String pageType) {
+    recordCitationByPageType(pageType, 1);
+  }
+
+  /** @param pageType tipo de página del fragmento citado, o {@code null}
+   * @param count cantidad de citas de ese tipo */
+  public void recordCitationByPageType(String pageType, int count) {
+    if (meters != null && count > 0) {
+      meters.counter(CITATIONS_BY_PAGE_TYPE, PAGE_TYPE_TAG, pageType(pageType)).increment(count);
+    }
+  }
+
+  /** @param count extractos armados sin prosa disponible */
+  public void recordExcerptWithoutProse(int count) {
+    if (meters != null && count > 0) {
+      meters.counter(EXCERPTS_WITHOUT_PROSE).increment(count);
+    }
+  }
+
+  /** @param count citas de una misma página que se evitaron publicar */
+  public void recordRepeatedPagesAvoided(int count) {
+    if (meters != null && count > 0) {
+      meters.counter(REPEATED_PAGES_AVOIDED).increment(count);
+    }
+  }
+
+  /** @param pageType tipo declarado por el fragmento
+   * @return un valor cerrado para la etiqueta, sin cardinalidad libre */
+  static String pageType(String pageType) {
+    if (pageType == null || pageType.isBlank()) {
+      return UNKNOWN_PAGE_TYPE;
+    }
+    String normalized = pageType.trim().toLowerCase(Locale.ROOT);
+    return switch (normalized) {
+      case "text", "scanned_text", "table", "figure", "diagram" -> normalized;
+      default -> UNKNOWN_PAGE_TYPE;
+    };
   }
 
   /** El curso llega del cuerpo: solo un UUID canónico (en minúsculas) tiene

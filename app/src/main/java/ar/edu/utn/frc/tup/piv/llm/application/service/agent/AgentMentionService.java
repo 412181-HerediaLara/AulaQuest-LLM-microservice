@@ -23,7 +23,6 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecision;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionEnum;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -345,14 +344,10 @@ public class AgentMentionService {
     }
     consumeQuota(request, actor, true);
 
-    // 5. Extracción de citas (documento, página, extracto)
-    List<Citation> citations = new ArrayList<>();
-    for (DocumentChunk chunk : chunks) {
-      String docName =
-          chunk.documentName() != null ? chunk.documentName() : "Documento de la cátedra";
-      citations.add(new Citation(chunk.documentId(), docName, chunk.pageNumber(), chunk.chunkIndex(),
-          chunk.contentText()));
-    }
+    // 5. Extracción de citas (documento, página, extracto). Se agrupa por
+    //    página: una sola cita por (documento, página), con el fragmento de
+    //    mayor similitud y un extracto de prosa en lugar de la tabla cruda.
+    List<Citation> citations = AgentCitationBuilder.build(chunks, request.text(), metrics);
 
     // 6. Generación con LLM fundamentada en las fuentes, para un lugar público
     String systemPrompt = AgentPromptBuilder.SYSTEM_PROMPT;
@@ -498,7 +493,8 @@ public class AgentMentionService {
         replyText,
         citations.stream()
             .map(c -> new AgentMentionLogPort.Citation(
-                c.documentId(), c.documentName(), c.pageNumber(), c.chunkIndex(), c.excerpt()))
+                c.documentId(), c.documentName(), c.pageNumber(), c.chunkIndex(), c.excerpt(),
+                c.pageType(), c.similarity()))
             .toList(),
         actor != null ? actor.requestId() : null,
         actor != null ? actor.traceparent() : null);
@@ -604,12 +600,35 @@ public class AgentMentionService {
   }
 
   public record Citation(
-      UUID documentId, String documentName, int pageNumber, Integer chunkIndex, String excerpt) {
+      UUID documentId,
+      String documentName,
+      int pageNumber,
+      Integer chunkIndex,
+      String excerpt,
+      String pageType,
+      Double similarity) {
+
+    /** Compatibilidad con citas persistidas antes de enriquecer el registro.
+     * @param documentIdParam documento citado
+     * @param documentNameParam nombre del documento
+     * @param pageNumberParam página del documento
+     * @param chunkIndexParam índice del fragmento en la página
+     * @param excerptParam extracto citado */
+    public Citation(
+        UUID documentIdParam,
+        String documentNameParam,
+        int pageNumberParam,
+        Integer chunkIndexParam,
+        String excerptParam) {
+      this(documentIdParam, documentNameParam, pageNumberParam, chunkIndexParam, excerptParam,
+          null, null);
+    }
+
     /** @param documentNameParam documento citado
      * @param page página
      * @param excerptParam extracto */
     public Citation(String documentNameParam, int page, String excerptParam) {
-      this(null, documentNameParam, page, null, excerptParam);
+      this(null, documentNameParam, page, null, excerptParam, null, null);
     }
   }
 }

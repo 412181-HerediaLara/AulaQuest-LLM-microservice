@@ -9,7 +9,10 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDecodeResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.ImageDetection;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractionRoute;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectStoragePort;
@@ -96,7 +99,7 @@ class RagVisualIndexerTest {
   }
 
   @Test
-  void everySplitChunkKeepsTheCitationHeader() {
+  void everySplitChunkFitsTheConfiguredSizeWithoutTheSourceHeader() {
     OcrPort ocr = mock(OcrPort.class);
     when(ocr.recognize(any(), eq(1), any())).thenReturn(Optional.of("palabra ".repeat(200)));
     RagVisualIndexer indexer = indexer(ocr, 200, Duration.ZERO);
@@ -109,17 +112,12 @@ class RagVisualIndexerTest {
             List.of(new RagPage(1, PageType.SCANNED_TEXT, ExtractionRoute.OCR, 1600, 0.9)),
             chunks);
 
-    // El OCR largo se fragmenta en varios chunks; cada uno debe conservar su
-    // encabezado de cita, no solo el primero (sugerencia PR #81).
+    // El OCR largo se fragmenta en varios chunks y ninguno lleva el encabezado
+    // [Fuente: ...] horneado (SDD 09, D3): la fuente vive en el chunk.
     assertThat(truncated).isFalse();
     assertThat(chunks).hasSizeGreaterThan(1);
     assertThat(chunks)
-        .allSatisfy(
-            chunk ->
-                assertThat(chunk.contentText())
-                    .startsWith("[Fuente: \"apunte.pdf\" | Pág. 1 | OCR]\n"));
-    // B4: el encabezado se reserva al fragmentar, así que el chunk final no
-    // supera el tamaño configurado (200).
+        .allSatisfy(chunk -> assertThat(chunk.contentText()).doesNotStartWith("[Fuente:"));
     assertThat(chunks)
         .allSatisfy(chunk -> assertThat(chunk.contentText().length()).isLessThanOrEqualTo(200));
   }
@@ -255,6 +253,115 @@ class RagVisualIndexerTest {
     assertThat(truncated).isFalse();
     verify(metrics, never()).recordOcrUnavailable(any());
     verify(ocr, never()).recognize(any(), anyInt(), any());
+  }
+
+  private RagVisualIndexer diagramIndexer(DiagramDetectionPort detector, int chunkSize,
+      RagMetrics metrics) {
+    return new RagVisualIndexer(
+        new RagVisualIndexer.Ports(
+            detector,
+            mock(EmbeddingInvocationService.class),
+            mock(ar.edu.utn.frc.tup.piv.llm.domain.rag.TableExtractionPort.class),
+            mock(OcrPort.class),
+            mock(ObjectStoragePort.class)),
+        new TextChunker(chunkSize, chunkSize / 5, 20),
+        new RagVisualIndexer.Timeouts(Duration.ofMillis(100), Duration.ZERO),
+        metrics);
+  }
+
+  private static DiagramDecodeResult diagram(int index, String title, String interpretation) {
+    return new DiagramDecodeResult(
+        index,
+        1,
+        new DiagramDecodeResult.DiagramClassification(title, "FLUJO"),
+        interpretation,
+        "graph TD\n  A-->B",
+        List.of());
+  }
+
+  private static ImageDetection image(int index) {
+    return new ImageDetection(index, 1, new ImageDetection.Size(10, 10), "png", null, null);
+  }
+
+  @Test
+  void aDiagramChunkHasNoSourceHeaderAndFitsTheConfiguredSize() {
+    DiagramDetectionPort detector = mock(DiagramDetectionPort.class);
+    when(detector.detectImages(any())).thenReturn(List.of(image(0)));
+    when(detector.decodeDiagram(any(), eq(0)))
+        .thenReturn(diagram(0, "Flujo", "La interpretación explica el recorrido completo. ".repeat(20)));
+    RagVisualIndexer indexer = diagramIndexer(detector, 200, new RagMetrics());
+    List<DocumentChunk> chunks = new ArrayList<>();
+
+    indexer.appendDiagramChunks(courseCohortId, documentId, "apunte.pdf", new byte[] {1}, chunks);
+
+    assertThat(chunks).hasSizeGreaterThan(1);
+    assertThat(chunks)
+        .allSatisfy(chunk -> {
+          assertThat(chunk.contentText()).doesNotStartWith("[Fuente:");
+          assertThat(chunk.contentText().length()).isLessThanOrEqualTo(200);
+          assertThat(chunk.pageType()).isEqualTo("DIAGRAM");
+        });
+    for (int i = 0; i < chunks.size(); i++) {
+      assertThat(chunks.get(i).chunkIndex()).isEqualTo(i);
+    }
+  }
+
+  @Test
+  void twoDecodedImagesWithTheSameContentProduceOneChunkGroup() {
+    DiagramDetectionPort detector = mock(DiagramDetectionPort.class);
+    when(detector.detectImages(any())).thenReturn(List.of(image(0), image(1)));
+    DiagramDecodeResult same = diagram(0, "Flujo", "El mismo diagrama decodificado dos veces.");
+    when(detector.decodeDiagram(any(), eq(0))).thenReturn(same);
+    when(detector.decodeDiagram(any(), eq(1))).thenReturn(same);
+    RagMetrics metrics = mock(RagMetrics.class);
+    RagVisualIndexer indexer = diagramIndexer(detector, 1000, metrics);
+    List<DocumentChunk> chunks = new ArrayList<>();
+
+    indexer.appendDiagramChunks(courseCohortId, documentId, "apunte.pdf", new byte[] {1}, chunks);
+
+    assertThat(chunks).hasSize(1);
+    verify(metrics).recordVisualDuplicateDiscarded();
+  }
+
+  @Test
+  void theSameFigureAndPageKeepsOnlyTheLongestVersion() {
+    DiagramDetectionPort detector = mock(DiagramDetectionPort.class);
+    when(detector.detectImages(any())).thenReturn(List.of(image(0), image(1)));
+    when(detector.decodeDiagram(any(), eq(0)))
+        .thenReturn(diagram(0, "Flujo de inscripción", "Versión corta del diagrama."));
+    when(detector.decodeDiagram(any(), eq(1)))
+        .thenReturn(diagram(1, "Flujo de inscripción",
+            "Versión más larga del diagrama que corrige el ruido de OCR y explica mejor el proceso."));
+    RagMetrics metrics = mock(RagMetrics.class);
+    RagVisualIndexer indexer = diagramIndexer(detector, 1000, metrics);
+    List<DocumentChunk> chunks = new ArrayList<>();
+
+    indexer.appendDiagramChunks(courseCohortId, documentId, "apunte.pdf", new byte[] {1}, chunks);
+
+    assertThat(chunks).hasSize(1);
+    assertThat(chunks.get(0).contentText()).contains("Versión más larga");
+    verify(metrics).recordVisualDuplicateDiscarded();
+  }
+
+  @Test
+  void aNearlyDuplicateWithoutIdentityIsReportedButNotDeleted() {
+    DiagramDetectionPort detector = mock(DiagramDetectionPort.class);
+    when(detector.detectImages(any())).thenReturn(List.of(image(0), image(1)));
+    String base = java.util.stream.IntStream.range(0, 80)
+        .mapToObj(i -> "palabra" + i).collect(java.util.stream.Collectors.joining(" "));
+    String almost = java.util.stream.IntStream.range(0, 80)
+        .mapToObj(i -> i == 0 ? "otra" : "palabra" + i).collect(java.util.stream.Collectors.joining(" "));
+    when(detector.decodeDiagram(any(), eq(0))).thenReturn(diagram(0, "Figura A", base));
+    when(detector.decodeDiagram(any(), eq(1))).thenReturn(diagram(1, "Figura B", almost));
+    RagMetrics metrics = mock(RagMetrics.class);
+    RagVisualIndexer indexer = diagramIndexer(detector, 5000, metrics);
+    List<DocumentChunk> chunks = new ArrayList<>();
+
+    indexer.appendDiagramChunks(courseCohortId, documentId, "apunte.pdf", new byte[] {1}, chunks);
+
+    assertThat(chunks).hasSize(2);
+    verify(metrics).recordVisualNearDuplicate();
+    verify(metrics, never()).recordVisualDuplicateDiscarded();
   }
 
   @Test

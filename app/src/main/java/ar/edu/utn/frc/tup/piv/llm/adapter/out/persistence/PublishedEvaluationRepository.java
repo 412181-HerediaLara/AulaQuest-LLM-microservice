@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluationAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluationForCorrection;
+import ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluationOwner;
 import ar.edu.utn.frc.tup.piv.llm.application.model.PublishedLearnerEvaluation;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AttemptEvaluationLookupPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AttemptEvaluationPublicationPort;
@@ -96,6 +97,11 @@ public class PublishedEvaluationRepository
       FROM llm.published_evaluations
       WHERE attempt_id = ? AND organization_id is not distinct from coalesce(?::uuid, organization_id)
       """;
+
+  /** Alumno y organización de la evaluación de un intento. */
+  private static final String SELECT_OWNER_BY_ATTEMPT =
+      "SELECT learner_id, organization_id FROM llm.published_evaluations"
+          + " WHERE attempt_id = ? AND organization_id is not distinct from coalesce(?::uuid, organization_id)";
 
   /** Busca las dimensiones de una evaluación, en orden de presentación. */
   private static final String SELECT_DIMENSIONS_BY_EVALUATION_ID =
@@ -398,6 +404,22 @@ public class PublishedEvaluationRepository
                       dimension.score()))
                   .toList());
         });
+  }
+
+  /** Reads the owner without binding the row organization to the request.
+   * @param attemptId evaluated attempt identifier
+   * @return learner and organization of the row when present */
+  @Override
+  public Optional<PublishedEvaluationOwner> findOwnerByAttempt(UUID attemptId) {
+    return jdbc.query(
+            SELECT_OWNER_BY_ATTEMPT,
+            (rs, rowNum) -> new PublishedEvaluationOwner(
+                rs.getObject("learner_id", UUID.class),
+                rs.getObject("organization_id", UUID.class)),
+            attemptId,
+            organizationScope.organizationFilter())
+        .stream()
+        .findFirst();
   }
 
   private EvaluationRow mapEvaluation(ResultSet rs) throws SQLException {
