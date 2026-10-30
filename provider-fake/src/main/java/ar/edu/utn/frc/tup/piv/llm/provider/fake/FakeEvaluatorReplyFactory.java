@@ -14,7 +14,7 @@ final class FakeEvaluatorReplyFactory {
   private static final Pattern DIMENSION_LINE = Pattern.compile("(?m)^- (\\S+) \\(peso \\S+\\):");
   /** Línea de dimensión de una rúbrica modular: {@code clave (nombre, peso N): ...}. */
   private static final Pattern MODULAR_DIMENSION_LINE =
-      Pattern.compile("(?m)^([\\p{Ll}\\p{Nd}_]+) \\([^)\\n]*peso [^)\\n]*\\):");
+      Pattern.compile("(?m)^([\\p{Ll}\\p{Nd}_]+) \\([^\\n]*, peso [^)\\n]*\\):");
   /** Hash del perfil que activa el contrato WP10-B. */
   private static final Pattern PROFILE_HASH = Pattern.compile("\\\"profileHash\\\":\\\"([0-9a-f]{64})\\\"");
   /** Campo que señala que se debe incluir justificación y confianza. */
