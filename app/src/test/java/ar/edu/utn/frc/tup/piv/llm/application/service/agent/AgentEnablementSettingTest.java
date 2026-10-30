@@ -51,14 +51,17 @@ class AgentEnablementSettingTest {
   }
 
   @Test
-  void inAllModeEveryCourseIsOnEvenIfItWasTurnedOff() {
+  void inAllModeStartsOnAndTheTeacherCanTurnItOff() {
     var port = new InMemory();
     var service = new AgentEnablementService(port, "all");
     assertThat(service.setting(COURSE).enabled()).isTrue();
+    assertThat(service.isEnabled(COURSE)).isTrue();
 
-    service.change(COURSE, false, TEACHER);
+    var saved = service.change(COURSE, false, TEACHER);
 
-    assertThat(service.setting(COURSE).enabled()).isTrue();
+    assertThat(saved.enabled()).isFalse();
+    assertThat(service.setting(COURSE).enabled()).isFalse();
+    assertThat(service.isEnabled(COURSE)).isFalse();
   }
 
   @Test

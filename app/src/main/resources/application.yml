@@ -450,10 +450,10 @@ llm:
     trusted-service: chat-service
     required-scope: llm.agent.mention
     enforce-gateway-identity: ${LLM_AGENT_ENFORCE_GATEWAY_IDENTITY:false}
-    # #4050: all (por defecto) = el agente atiende todos los cursos; per-course = solo los
-    # habilitados en llm.course_agent_settings (un curso sin fila se ignora sin RAG ni modelo).
-    # El docente prende el agente de su curso con PUT /courses/{id}/agent. El flip a per-course
-    # es un rollout aparte, con los cursos activos ya habilitados: no se cambia con este feature.
+    # #4050: all (por defecto) = el agente atiende todos los cursos salvo los que el docente apagó
+    # con PUT /courses/{id}/agent; per-course = solo los habilitados en llm.course_agent_settings
+    # (un curso sin fila se ignora sin RAG ni modelo). El flip a per-course es un rollout aparte,
+    # con los cursos activos ya habilitados: no se cambia con este feature.
     enablement-mode: ${LLM_AGENT_ENABLEMENT_MODE:all}
     # El agente responde en lugares públicos y solo cita material de secciones abiertas para todo
     # el curso. Las secciones se leen de Cursos (scopes course.sections.read y

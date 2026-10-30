@@ -28,7 +28,6 @@ AiConsumptionController.users	llm.consumption.read	ADMIN
 AiCredentialFundsController.credentials	llm.consumption.read	ADMIN
 AiCredentialFundsController.declare	llm.consumption.write	ADMIN
 AiCredentialFundsController.topUp	llm.consumption.write	ADMIN
-AttemptEvaluationController.evaluation	llm.my-evaluation.read	STUDENT
 CalibrationActivationController.activate	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CalibrationActivationController.preview	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CalibrationDraftController.create	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
@@ -70,6 +69,7 @@ ConversationController.appendMessage	llm.conversation.write	ADMIN,PROFESSOR,STUD
 ConversationController.create	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
 ConversationController.list	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
 ConversationController.messages	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
+CourseAgentController.availability	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
 CourseAgentController.get	llm.course-agent.read	DOCENTE,GESTOR,PROFESSOR,TEACHER
 CourseAgentController.put	llm.course-agent.write	DOCENTE,GESTOR,PROFESSOR,TEACHER
 CourseAiSetupController.apply	llm.provider-credential.write	DOCENTE,GESTOR,PROFESSOR,TEACHER
@@ -134,7 +134,6 @@ CourseRubricPackController.update	llm.rubric.write	ADMIN,DOCENTE,GESTOR,PROFESSO
 DeferredEvaluationSummaryController.summarize	llm.evaluation.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 EligibleInteractionsController.list	llm.golden-set.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 EligibleInteractionsController.preview	llm.golden-set.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-EvaluationAppealController.appeal	llm.evaluation.appeal	STUDENT
 EvaluationPresetController.cloneToCourse	llm.rubric.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 EvaluationPresetController.get	llm.rubric.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 EvaluationPresetController.list	llm.rubric.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
@@ -150,10 +149,8 @@ EvaluatorSkillsController.listFavorites	llm.skill.read	ADMIN,DOCENTE,GESTOR,PROF
 EvaluatorSkillsController.listTags	llm.skill.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 EvaluatorSkillsController.removeFavorite	llm.skill.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 EvaluatorSkillsController.updateCourseSkills	llm.skill.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-GatewayUsageController.calls	llm.consumption.read	ADMIN
 GatewayUsageController.policies	llm.consumption.read	ADMIN
 GatewayUsageController.updatePolicy	llm.consumption.write	ADMIN
-GatewayUsageController.usage	llm.consumption.read	ADMIN
 GenerationDraftController.approve	llm.generation.write	ADMIN,PROFESSOR
 GenerationDraftController.createVersion	llm.generation.write	ADMIN,PROFESSOR
 GenerationDraftController.edit	llm.generation.write	ADMIN,PROFESSOR

@@ -10,8 +10,10 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderEmbeddings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
 import java.util.List;
+import java.util.Map;
 
-/** Motor simulado solo en este IT: no acredita una ejecución real del modelo ONNX. */
+/** Motor simulado para los IT: no acredita una ejecución real del modelo ONNX,
+ * pero replica lo que el proveedor local declara (solo embeddings). */
 final class SyntheticLocalEmbeddingProvider implements AiProviderAdapter {
   @Override
   public ProviderDescriptor descriptor() {
@@ -31,7 +33,13 @@ final class SyntheticLocalEmbeddingProvider implements AiProviderAdapter {
 
   @Override
   public List<ModelDescriptor> discoverModels(ProviderCredentialMaterial credential) {
-    return List.of();
+    return List.of(new ModelDescriptor("multilingual-e5-base", "multilingual-e5-base", "1",
+        descriptor().capabilities(), Map.of("runtime", "onnx")));
+  }
+
+  @Override
+  public boolean embeddingOnly() {
+    return true;
   }
 
   @Override

@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluationAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluationForCorrection;
+import ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluationOwner;
 import ar.edu.utn.frc.tup.piv.llm.application.model.PublishedLearnerEvaluation;
 import java.util.Optional;
 import java.util.UUID;
@@ -19,4 +20,8 @@ public interface PublishedEvaluationQueryPort {
   /** @param attemptId learner attempt to read
    * @return learner-visible evaluation and explanation when published */
   Optional<PublishedLearnerEvaluation> findForLearner(UUID attemptId);
+
+  /** @param attemptId attempt whose owner is checked before acting on it
+   * @return learner and organization of the row when it exists */
+  Optional<PublishedEvaluationOwner> findOwnerByAttempt(UUID attemptId);
 }

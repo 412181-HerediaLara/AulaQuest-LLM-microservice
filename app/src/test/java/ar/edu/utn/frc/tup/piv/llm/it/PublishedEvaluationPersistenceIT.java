@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.DimensionRow;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationRow;
+import ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluationOwner;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import java.nio.charset.StandardCharsets;
@@ -113,6 +114,11 @@ class PublishedEvaluationPersistenceIT extends AbstractIntegrationIT {
     assertThat(persisted.dimensions().get(0).score()).isEqualTo(90);
     assertThat(persisted.dimensions().get(1).dimensionKey()).isEqualTo("efficiency");
     assertThat(persisted.dimensions().get(1).score()).isEqualTo(85);
+
+    // El alumno delegado se valida contra la organización de la fila.
+    assertThat(repository.findOwnerByAttempt(attemptId))
+        .contains(new PublishedEvaluationOwner(learnerId, TestOrganization.ID));
+    assertThat(repository.findOwnerByAttempt(UUID.randomUUID())).isEmpty();
   }
 
   @Test
