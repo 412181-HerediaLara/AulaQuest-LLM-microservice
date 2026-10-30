@@ -1,6 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.agent;
 
-/** Topes del contrato de menciones al agente (AsyncAPI 9.11.1), en un solo
+/** Topes del contrato de menciones al agente (AsyncAPI 9.19.0), en un solo
  * lugar para que el parser del evento, el prompt y el resultado publicado no
  * deriven entre sí. */
 public final class AgentMentionLimits {

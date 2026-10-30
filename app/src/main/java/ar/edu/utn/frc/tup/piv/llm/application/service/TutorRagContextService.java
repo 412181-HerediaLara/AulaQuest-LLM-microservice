@@ -87,8 +87,8 @@ public class TutorRagContextService implements TutorRagContextPort {
   public RagContext contextFor(UUID courseCohortId, String question, Set<UUID> allowedDocuments) {
     SupportPolicy policy = supportPolicies.current();
     List<DocumentChunk> retrieved =
-        ragQuery.retrieveCohortContext(
-            courseCohortId, question, policy.topK(), supportPolicies.excludeSuspectChunks(),
+        ragQuery.rankedCohortContext(
+            courseCohortId, question, policy, supportPolicies.excludeSuspectChunks(),
             allowedDocuments);
     return buildContext(policy, retrieved);
   }
@@ -110,8 +110,8 @@ public class TutorRagContextService implements TutorRagContextPort {
     }
     SupportPolicy policy = supportPolicies.current();
     List<DocumentChunk> retrieved =
-        ragQuery.retrieveCohortContextUpToUnit(
-            courseCohortId, question, policy.topK(), supportPolicies.excludeSuspectChunks(),
+        ragQuery.rankedCohortContextUpToUnit(
+            courseCohortId, question, policy, supportPolicies.excludeSuspectChunks(),
             order.getAsInt());
     return buildContext(policy, retrieved);
   }

@@ -83,7 +83,8 @@ final class PersonalTutorAttempt {
       return true;
     }
     var facts = observation == null ? GatewayFailureSignal.from(failure) : observation.facts();
-    // Ni cancelación ni rechazo económico autorizan eludir la frontera del sistema.
+    // Ni cancelación ni rechazo económico autorizan eludir la frontera del
+    // sistema.
     if (facts.signal() == Signal.GUARDRAIL || facts.signal() == Signal.CANCELLED) {
       return true;
     }

@@ -54,7 +54,7 @@ class CalibrationRunControllerPermissionTest {
             mock(CalibrationResourceAuthorization.class),
             evaluators,
             mock(CalibrationStatusAuthorization.class));
-    when(auth.requireHumanTeacherOrService())
+    when(auth.requirePermittedUserOrService())
         .thenReturn(new CallerIdentity("workbench", UUID.randomUUID(), null, null));
     when(evaluators.courseEvaluator(COURSE))
         .thenReturn(Optional.of(UUID.randomUUID()));

@@ -111,6 +111,7 @@ class AttemptEvaluationServiceTest {
     assertThat(outcome).isEqualTo(AttemptEvaluationService.EvaluationOutcome.CALIBRATION_PENDING);
     verify(models, never()).invoke(any(), any(), any(), any(), any());
     verify(events, never()).enqueue(any(), anyString(), anyString(), any());
+    verify(events, never()).enqueueForCourse(any(), anyString(), anyString(), any(), any());
     verify(deferredQueue).markCompleted(attempt.attemptId());
   }
 
@@ -193,11 +194,11 @@ class AttemptEvaluationServiceTest {
 
     var payload = ArgumentCaptor.forClass(Object.class);
     verify(events)
-        .enqueue(
+        .enqueueForCourse(
             eq(KafkaTopics.LLM_EVENTS),
             eq(attempt.attemptId().toString()),
             eq("SCORE_CALCULATED"),
-            payload.capture());
+            payload.capture(), any());
     var score = (ScoreCalculated) payload.getValue();
     assertThat(score.attemptId()).isEqualTo(attempt.attemptId());
     assertThat(score.learnerId()).isEqualTo(attempt.learnerId());
@@ -228,11 +229,11 @@ class AttemptEvaluationServiceTest {
 
     var payload = ArgumentCaptor.forClass(Object.class);
     verify(events)
-        .enqueue(
+        .enqueueForCourse(
             eq(KafkaTopics.LLM_EVENTS),
             eq(attempt.attemptId().toString()),
             eq("SCORE_CALCULATED"),
-            payload.capture());
+            payload.capture(), any());
     var score = (ScoreCalculated) payload.getValue();
     assertThat(score.rubricKind()).isEqualTo(ar.edu.utn.frc.tup.piv.llm.application.service.RubricKind.MODULAR_CUSTOM);
     assertThat(score.score()).isEqualTo(83); // 90*0.5 + 80*0.3 + 70*0.2 = 45 + 24 + 14 = 83
@@ -347,11 +348,11 @@ class AttemptEvaluationServiceTest {
 
     var payload = ArgumentCaptor.forClass(Object.class);
     verify(events)
-        .enqueue(
+        .enqueueForCourse(
             eq(KafkaTopics.LLM_EVENTS),
             eq(attempt.attemptId().toString()),
             eq("SCORE_CALCULATED"),
-            payload.capture());
+            payload.capture(), any());
     var score = (ScoreCalculated) payload.getValue();
     assertThat(score.score()).isBetween(55, 95);
     assertThat(score.evaluator().model()).isEqualTo("fake-evaluator-v1");
@@ -360,11 +361,11 @@ class AttemptEvaluationServiceTest {
   private ScoreDeferred deferred() {
     var payload = ArgumentCaptor.forClass(Object.class);
     verify(events)
-        .enqueue(
+        .enqueueForCourse(
             eq(KafkaTopics.LLM_EVENTS),
             eq(attempt.attemptId().toString()),
             eq("SCORE_DEFERRED"),
-            payload.capture());
+            payload.capture(), any());
     return (ScoreDeferred) payload.getValue();
   }
 
@@ -511,6 +512,7 @@ class AttemptEvaluationServiceTest {
 
     verify(models, never()).invoke(any(), anyString(), anyString(), any(), any());
     verify(events, never()).enqueue(any(), anyString(), anyString(), any());
+    verify(events, never()).enqueueForCourse(any(), anyString(), anyString(), any(), any());
   }
 
   @Test
@@ -536,7 +538,7 @@ class AttemptEvaluationServiceTest {
     order.verify(published).publish(
         any(ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluation.class),
         any(ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationExplanation.class));
-    order.verify(events).enqueue(any(), anyString(), eq("SCORE_CALCULATED"), any());
+    order.verify(events).enqueueForCourse(any(), anyString(), eq("SCORE_CALCULATED"), any(), any());
   }
 
   @BeforeEach
@@ -554,6 +556,8 @@ class AttemptEvaluationServiceTest {
     service.evaluate(attempt);
 
     verify(events, never()).enqueue(any(), anyString(), anyString(), any());
+
+    verify(events, never()).enqueueForCourse(any(), anyString(), anyString(), any(), any());
     verify(deferredQueue).markCompleted(attempt.attemptId());
   }
 
@@ -573,7 +577,7 @@ class AttemptEvaluationServiceTest {
 
     assertThat(systemPrompt.getValue()).contains("claridad, diseño").doesNotContain("Claridad,");
     var payload = ArgumentCaptor.forClass(Object.class);
-    verify(events).enqueue(eq(KafkaTopics.LLM_EVENTS), anyString(), eq("SCORE_CALCULATED"), payload.capture());
+    verify(events).enqueueForCourse(eq(KafkaTopics.LLM_EVENTS), anyString(), eq("SCORE_CALCULATED"), payload.capture(), any());
     assertThat(((ScoreCalculated) payload.getValue()).dimensions()).containsOnlyKeys("claridad", "diseño");
   }
 
@@ -643,7 +647,7 @@ class AttemptEvaluationServiceTest {
     service.evaluate(attempt);
 
     var payload = ArgumentCaptor.forClass(Object.class);
-    verify(events).enqueue(eq(KafkaTopics.LLM_EVENTS), anyString(), eq("SCORE_CALCULATED"), payload.capture());
+    verify(events).enqueueForCourse(eq(KafkaTopics.LLM_EVENTS), anyString(), eq("SCORE_CALCULATED"), payload.capture(), any());
     var score = (ScoreCalculated) payload.getValue();
     assertThat(score.justifications())
         .containsOnlyKeys("autonomy", "clarity", "progression", "compliance", "efficiency")
@@ -796,7 +800,7 @@ class AttemptEvaluationServiceTest {
     assertThat(timeout.getValue()).isEqualTo(Duration.ofMillis(1000));
     assertThat(deferred().reason()).isEqualTo("MODEL_UNAVAILABLE");
     verify(deferredQueue).enqueue(any(), eq("MODEL_UNAVAILABLE"), any());
-    verify(events, never()).enqueue(any(), anyString(), eq("SCORE_CALCULATED"), any());
+    verify(events, never()).enqueueForCourse(any(), anyString(), eq("SCORE_CALCULATED"), any(), any());
   }
 
   private AttemptEvaluationService serviceWithModularRubricsDisabled() {
@@ -821,7 +825,7 @@ class AttemptEvaluationServiceTest {
 
     assertThat(deferred().reason()).isEqualTo("RUBRIC_UNAVAILABLE");
     verify(models, never()).invoke(any(), anyString(), anyString(), any(), any());
-    verify(events, never()).enqueue(any(), anyString(), eq("SCORE_CALCULATED"), any());
+    verify(events, never()).enqueueForCourse(any(), anyString(), eq("SCORE_CALCULATED"), any(), any());
     verify(published, never()).publish(any(ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluation.class), any(ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationExplanation.class));
   }
 
@@ -834,7 +838,7 @@ class AttemptEvaluationServiceTest {
     serviceWithModularRubricsDisabled().evaluate(attempt);
 
     var payload = ArgumentCaptor.forClass(Object.class);
-    verify(events).enqueue(eq(KafkaTopics.LLM_EVENTS), anyString(), eq("SCORE_CALCULATED"), payload.capture());
+    verify(events).enqueueForCourse(eq(KafkaTopics.LLM_EVENTS), anyString(), eq("SCORE_CALCULATED"), payload.capture(), any());
     assertThat(((ScoreCalculated) payload.getValue()).dimensions())
         .containsOnlyKeys("autonomy", "clarity", "progression", "compliance", "efficiency");
   }
@@ -851,5 +855,6 @@ class AttemptEvaluationServiceTest {
     assertThat(retryFrom.getValue())
         .isBetween(before.plus(Duration.ofMinutes(30)), java.time.Instant.now().plus(Duration.ofMinutes(30)));
     verify(events, never()).enqueue(any(), anyString(), anyString(), any());
+    verify(events, never()).enqueueForCourse(any(), anyString(), anyString(), any(), any());
   }
 }

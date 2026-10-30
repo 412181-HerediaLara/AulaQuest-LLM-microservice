@@ -1,5 +1,10 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.GESTOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_READ_ONLY_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayUserSupport;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
@@ -34,16 +39,24 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}/personal-keys")
 public class PersonalKeyController {
-  /** Activaciones por curso. */
+  /**
+   * Activaciones por curso.
+   */
   private final PersonalKeyActivationService service;
 
-  /** "Probar" la key del docente. */
+  /**
+   * "Probar" la key del docente.
+   */
   private final PersonalKeyProbeService probes;
 
-  /** Autorización base para servicios. */
+  /**
+   * Autorización base para servicios.
+   */
   private final GoldenSetAuthorization authorization;
 
-  /** Docente activo del curso. */
+  /**
+   * Docente activo del curso.
+   */
   private final CourseAuthorization courses;
 
   /** @param serviceParam activaciones por curso
@@ -60,9 +73,11 @@ public class PersonalKeyController {
 
   /** @param courseId curso
    * @return mi generador y los demás usos del curso */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.personal-key.read", legacyRoles = {GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping
   public Page list(@PathVariable UUID courseId) {
-    GatewayUserSupport.requireHumanTeacherAccount();
+    GatewayUserSupport.requireHumanAccount();
     var viewer = courses.requireCourseManager(courseId, authorization::require);
     return new Page(service.view(courseId, viewer.delegatedUserId()).stream().map(PersonalKeyController::view).toList());
   }
@@ -71,23 +86,30 @@ public class PersonalKeyController {
    * @param function uno de los valores de {@link PersonalKeyUse#wire()}
    * @param request modelo de una de mis keys personales
    * @return la activación como queda */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.personal-key.write", legacyRoles = {GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PutMapping("/{function}")
   public Item activate(@PathVariable UUID courseId, @PathVariable String function,
       @Valid @RequestBody ActivationRequest request) {
     var use = use(function);
-    var actor = GatewayUserSupport.requireHumanTeacherAccount();
+    var actor = GatewayUserSupport.requireHumanAccount();
     requireCanChange(courseId, use);
     return view(service.activate(courseId, use, request.modelDeploymentId(), actor.delegatedUserId()));
   }
 
-  /** "Probar": una inferencia real con mi key, que la reabre si estaba suspendida.
+  /**
+   * "Probar": una inferencia real con mi key, que la reabre si estaba
+   * suspendida.
    * @param courseId curso
    * @param function uso de mi key personal
-   * @return la activación como queda; 4xx/5xx del proveedor si la prueba falla */
+   * @return la activación como queda; 4xx/5xx del proveedor si la prueba falla
+   */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.personal-key.write", legacyRoles = {GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/{function}/probe")
   public Item probe(@PathVariable UUID courseId, @PathVariable String function) {
     var use = use(function);
-    var actor = GatewayUserSupport.requireHumanTeacherAccount();
+    var actor = GatewayUserSupport.requireHumanAccount();
     requireCanChange(courseId, use);
     return view(probes.probe(courseId, use, actor));
   }
@@ -95,11 +117,13 @@ public class PersonalKeyController {
   /** @param courseId curso
    * @param function {@code generator} (la mía) o cualquier otro uso (el del
    *     curso, sea de quien sea) */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.personal-key.write", legacyRoles = {GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @DeleteMapping("/{function}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void deactivate(@PathVariable UUID courseId, @PathVariable String function) {
     var use = use(function);
-    GatewayUserSupport.requireHumanTeacherAccount();
+    GatewayUserSupport.requireHumanAccount();
     var actor = requireCanChange(courseId, use);
     service.deactivate(courseId, use, actor);
   }
@@ -134,13 +158,18 @@ public class PersonalKeyController {
         suspension == null ? null : suspension.since(), suspension == null ? null : suspension.until());
   }
 
-  /** @param modelDeploymentId modelo de una de mis keys personales */
+  /**
+   * @param modelDeploymentId modelo de una de mis keys personales
+   */
   public record ActivationRequest(@NotNull @JsonProperty("model_deployment_id") UUID modelDeploymentId) { }
 
-  /** @param items activaciones visibles para quien mira */
+  /**
+   * @param items activaciones visibles para quien mira
+   */
   public record Page(List<Item> items) { }
 
-  // Una activación: el uso (generator, tutor, moderator...), quién la activó, si
+  // Una activación: el uso (generator, tutor, moderator...), quién la activó,
+  // si
   // es de quien mira, ACTIVE o UNAVAILABLE, y solo para su dueño el modelo y la
   // última falla.
   public record Item(String function, @JsonProperty("owner_user_id") UUID ownerUserId, boolean mine, String status,

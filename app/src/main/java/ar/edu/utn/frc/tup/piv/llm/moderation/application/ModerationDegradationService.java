@@ -106,7 +106,8 @@ public class ModerationDegradationService
     MessageContent content = new MessageContent(command.text());
     String contentHash = content.getContentHash();
 
-    // 1. Fase determinista en RAM (< 5 ms): corte temprano en infracciones evidentes
+    // 1. Fase determinista en RAM (< 5 ms): corte temprano en infracciones
+    // evidentes
     ModerationDecision deterministicDecision =
         deterministicEngine.evaluate(command.messageId(), command.text(), command.courseId());
 
@@ -118,7 +119,8 @@ public class ModerationDegradationService
       return deterministicDecision;
     }
 
-    // 2. Discriminación de caso dudoso / sospechoso vs mensaje evidentemente limpio
+    // 2. Discriminación de caso dudoso / sospechoso vs mensaje evidentemente
+    // limpio
     boolean suspicious = isSuspicious(command.text(), command.contextFlags());
 
     if (!suspicious) {
@@ -128,7 +130,8 @@ public class ModerationDegradationService
           command.messageId(), ModerationReasonCode.CLEAN, "deterministic", latency, contentHash);
     }
 
-    // 3. Caso dudoso: requiere clasificación contextual externa con Circuit Breaker
+    // 3. Caso dudoso: requiere clasificación contextual externa con Circuit
+    // Breaker
     LOG.info(
         "Mensaje '{}' marcado como caso dudoso/sospechoso. Consultando clasificador contextual"
             + " externo...",
@@ -169,7 +172,8 @@ public class ModerationDegradationService
       }
 
     } catch (Throwable t) {
-      // 4. Fallback Fail-Safe: Circuit Breaker OPEN, Timeout (> 300 ms) o Falla HTTP 5xx
+      // 4. Fallback Fail-Safe: Circuit Breaker OPEN, Timeout (> 300 ms) o Falla
+      // HTTP 5xx
       return executeFailSafeFallback(command, contentHash, startTime, t);
     }
   }

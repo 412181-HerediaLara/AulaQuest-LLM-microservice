@@ -154,7 +154,8 @@ public class GenerationJobRunner {
     }
   }
 
-  // Si no se aplicó, otro intento retomó el pedido y este resultado se descarta.
+  // Si no se aplicó, otro intento retomó el pedido y este resultado se
+  // descarta.
   private static void settled(GenerationRequest request, boolean applied) {
     if (!applied) {
       LOG.warn(

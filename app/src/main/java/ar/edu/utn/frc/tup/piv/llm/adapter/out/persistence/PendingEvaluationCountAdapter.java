@@ -2,8 +2,10 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.PendingEvaluationCount;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PendingEvaluationCountPort;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import java.time.OffsetDateTime;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -22,20 +24,28 @@ public class PendingEvaluationCountAdapter implements PendingEvaluationCountPort
           + " on a.challenge_id = p.assignment_challenge_id where a.course_id = ?"
           + " and p.state in ('QUEUED', 'RUNNING')"
           + " and not exists (select 1 from llm.published_evaluations x"
-          + " where x.attempt_id = p.attempt_id)) waiting";
+          + " where x.attempt_id = p.attempt_id and x.organization_id is not distinct from coalesce(?::uuid, x.organization_id))) waiting";
 
   /** Acceso JDBC a la base del servicio. */
   private final JdbcTemplate jdbc;
+  /** Contexto de organización verificado para contar intentos diferidos. */
+  private final OrganizationScopeContext organizationScope;
 
-  /** @param jdbcParam plantilla JDBC del datasource */
-  public PendingEvaluationCountAdapter(JdbcTemplate jdbcParam) {
+
+  /** @param jdbcParam plantilla JDBC del datasource
+   * @param organizationScopeParam context of the authenticated request */
+  @Autowired
+  public PendingEvaluationCountAdapter(
+      JdbcTemplate jdbcParam, OrganizationScopeContext organizationScopeParam) {
     this.jdbc = jdbcParam;
+    this.organizationScope = organizationScopeParam;
   }
 
   /** @param courseCohortId cohorte del curso
    * @return cantidad de intentos sin nota y fecha del más antiguo */
   @Override
   public PendingEvaluationCount countFor(UUID courseCohortId) {
+    UUID organizationId = organizationScope.organizationFilter();
     return jdbc.queryForObject(
         COUNT,
         (rs, row) -> {
@@ -44,6 +54,8 @@ public class PendingEvaluationCountAdapter implements PendingEvaluationCountPort
               courseCohortId, rs.getLong("pending"), oldest == null ? null : oldest.toInstant());
         },
         courseCohortId,
-        courseCohortId);
+        organizationId,
+        courseCohortId,
+        organizationId);
   }
 }

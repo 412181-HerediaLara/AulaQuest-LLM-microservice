@@ -25,6 +25,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.CourseGoldenSetService.Inv
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationPresetService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.GoldenSetIncompleteException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagBenchmarkService;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.OrganizationScopeUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationDependencyUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionModelNotAssignedException;
@@ -1282,7 +1283,8 @@ public final class ApiExceptionHandler {
     return p;
   }
 
-  // Transición de versión que la máquina de estados no autoriza (#3984): 409 con
+  // Transición de versión que la máquina de estados no autoriza (#3984): 409
+  // con
   // el mismo código que el resto de los rechazos de activación.
   @ExceptionHandler(
       InvalidMaterialVersionTransitionException.class)
@@ -1352,6 +1354,15 @@ public final class ApiExceptionHandler {
     return p;
   }
 
+  @ExceptionHandler(OrganizationScopeUnavailableException.class)
+  ProblemDetail organizationScopeUnavailable(
+      OrganizationScopeUnavailableException exception, HttpServletRequest request) {
+    ProblemDetail problem =
+        problem(HttpStatus.NOT_FOUND, "El recurso solicitado no está disponible", request);
+    problem.setProperty(PROP_ERROR, ERROR_NOT_FOUND);
+    return problem;
+  }
+
   /** La cohorte no tiene casos de prueba activos para el benchmark: 400.
    * @param exception ausencia de casos
    * @param request petición HTTP en curso
@@ -1411,6 +1422,7 @@ public final class ApiExceptionHandler {
   @ExceptionHandler(ModelAssignmentPersistenceException.class)
   ProblemDetail modelAssignmentPersistence(
       ModelAssignmentPersistenceException exception, HttpServletRequest request) {
+    logger.warn("Model assignment storage failure on {}", request.getRequestURI(), exception.getCause());
     ProblemDetail p =
         problem(
             HttpStatus.SERVICE_UNAVAILABLE,

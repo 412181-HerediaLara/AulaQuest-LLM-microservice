@@ -157,14 +157,12 @@ class SkillCatalogUseCasesTest {
   }
 
   @Test
-  void promotionRequiresAdminAndBudgetDelegates() {
-    SkillAuthorizationPort authority = mock(SkillAuthorizationPort.class);
+  void promotionPersistsTheCentralTagAndBudgetDelegates() {
     CallerIdentity caller = new CallerIdentity("gateway", actorId, "req", "trace");
-    when(authority.isAdmin(actorId, caller)).thenReturn(true);
     SkillCatalogTag tag = new SkillCatalogTag(UUID.randomUUID(), "rubric", "Rubric",
         SkillCatalogTag.TagType.CENTRAL);
     when(catalog.upsertTag(any(), any())).thenReturn(tag);
-    assertThat(new SkillTagService(catalog, authority).promote("rubric", "Rubric", actorId, caller))
+    assertThat(new SkillTagService(catalog).promote("rubric", "Rubric", actorId))
         .isEqualTo(tag);
 
     ContextBudgetEstimator estimator = mock(ContextBudgetEstimator.class);

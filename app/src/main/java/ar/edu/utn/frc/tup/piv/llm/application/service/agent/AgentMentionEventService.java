@@ -200,7 +200,8 @@ public class AgentMentionEventService {
           new Resolution(Status.NO_SOURCE, response.replyText(), List.of(), null);
       case AgentMentionService.STATUS_BLOCKED -> Resolution.of(Status.BLOCKED);
       default -> {
-        // Un estado que no conocemos no se publica como BLOCKED: se avisa como fallo.
+        // Un estado que no conocemos no se publica como BLOCKED: se avisa como
+        // fallo.
         LOG.warn("Estado de mención desconocido '{}'; se publica FAILED", response.status());
         yield Resolution.of(Status.FAILED);
       }

@@ -524,6 +524,17 @@ class ModelAssignmentServiceTest {
         "fake", UUID.randomUUID(), null, "chat");
   }
 
+  @Test
+  void loadStillMapsARealStorageFailureToThePersistenceException() {
+    var chains = mock(ModelCandidateChainPort.class);
+    var service = new ModelAssignmentService(mock(FunctionModelAssignmentPort.class),
+        mock(ModelAssignmentCandidatePort.class), chains, mock(ProviderAvailabilityPort.class));
+    when(chains.loadRuntime(ModelFunction.GENERATOR)).thenThrow(new CannotGetJdbcConnectionException("down"));
+
+    assertThatThrownBy(() -> service.load(ModelFunction.GENERATOR))
+        .isInstanceOf(ModelAssignmentPersistenceException.class);
+  }
+
   private static CallerIdentity actor() {
     return new CallerIdentity("admin-service", UUID.randomUUID(), "request-1", null);
   }

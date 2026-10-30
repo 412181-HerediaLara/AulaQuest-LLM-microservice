@@ -402,7 +402,8 @@ public class TutorInteractionService {
   // al modelo, con el tiempo que dejó libre el clasificador.
   private TurnResult classifiedTurn(
       Request request, Conversation conversation, String traceId, CallerIdentity actor, UUID idempotencyKey) {
-    // Capa 3 en paralelo con la 4: las dos necesitan solo el mensaje, así que la
+    // Capa 3 en paralelo con la 4: las dos necesitan solo el mensaje, así que
+    // la
     // búsqueda no le suma tiempo al turno. Si la capa 4 corta, no se la espera.
     var lookup =
         material.start(
@@ -685,7 +686,8 @@ public class TutorInteractionService {
       // Tema 05 igual: 200 + unavailable. Un error HTTP dejaría además
       // la Idempotency-Key reservada sin respuesta, y todo reintento con
       // la misma clave respondería "sigue en curso".
-      // Solo el tipo: el mensaje de un proveedor puede traer el prompt, la respuesta
+      // Solo el tipo: el mensaje de un proveedor puede traer el prompt, la
+      // respuesta
       // o la solución de referencia del desafío.
       LOG.warn(
           "Tutor no disponible [attemptId={}, motivo={}]",

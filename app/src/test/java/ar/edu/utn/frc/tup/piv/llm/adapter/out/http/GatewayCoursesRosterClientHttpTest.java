@@ -130,6 +130,25 @@ class GatewayCoursesRosterClientHttpTest {
   }
 
   @Test
+  void statesTheOrganizationOfTheCourseOnEveryPageRequest() {
+    UUID organization = UUID.randomUUID();
+    GatewayCoursesRosterClient stating = new GatewayCoursesRosterClient(
+        RestClient.builder(),
+        "http://127.0.0.1:" + server.getAddress().getPort(),
+        new CourseServiceBearerToken("service-token", null),
+        30,
+        5000,
+        Clock.systemUTC(),
+        CourseCallOrganization.fixed(organization));
+    pages = p -> page(1, participant(UUID.randomUUID(), "STUDENT"));
+
+    stating.rolesOf(COHORT, CALLER);
+
+    assertThat(requests).containsExactly("/api/course/course-cohorts/" + COHORT
+        + "/participants?page=0&size=100&organization_id=" + organization);
+  }
+
+  @Test
   void walksEveryPageOfTheCohortOnce() {
     UUID first = UUID.randomUUID();
     UUID last = UUID.randomUUID();

@@ -1,11 +1,13 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GatewayBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayBudget;
@@ -123,7 +125,7 @@ class GatewayUsageControllerTest {
   }
 
   @Test
-  void consumptionHumanAdminDoesNotSilentlyOpenUsageOrCallsBeforeSecurityApproval() {
+  void usageAndCallsStayServiceOnlyLikeDevelop() {
     var real = new GoldenSetAuthorization("backoffice-service", "llm.golden-set.manage", "llm:templates");
     var endpoints = new GatewayUsageController(usageLog, budget, real, repository);
     String user = UUID.randomUUID().toString();
@@ -133,15 +135,9 @@ class GatewayUsageControllerTest {
         user, "synthetic", "trace", java.util.Set.of("ADMIN")));
     org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(token);
     try {
-      assertThat(real.requireConsumptionAdmin().delegatedUserId()).isEqualTo(UUID.fromString(user));
-      org.assertj.core.api.Assertions.assertThatThrownBy(endpoints::usage)
-          .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException.class);
-      org.assertj.core.api.Assertions.assertThatThrownBy(() -> endpoints.calls(10))
-          .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException.class);
-      token.setDetails(new ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails(
-          user, "synthetic", "trace", java.util.Set.of("STUDENT")));
-      org.assertj.core.api.Assertions.assertThatThrownBy(real::requireConsumptionAdmin)
-          .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException.class);
+      // El buffer del Gateway es de servicio, como en develop: un humano ADMIN no entra.
+      assertThatThrownBy(() -> endpoints.usage()).isInstanceOf(CodedException.class);
+      assertThatThrownBy(() -> endpoints.calls(10)).isInstanceOf(CodedException.class);
     } finally {
       org.springframework.security.core.context.SecurityContextHolder.clearContext();
     }

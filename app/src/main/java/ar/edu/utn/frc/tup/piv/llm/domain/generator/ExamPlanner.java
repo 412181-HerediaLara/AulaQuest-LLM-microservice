@@ -45,7 +45,8 @@ public final class ExamPlanner {
     return new ExamPlan(slots);
   }
 
-  // Un tipo ocupa un tramo contiguo de la secuencia de dificultades intercaladas.
+  // Un tipo ocupa un tramo contiguo de la secuencia de dificultades
+  // intercaladas.
   private static List<PlanSlot> slotsOf(
       QuestionType type, int[] sequence, int from, int count) {
     Difficulty[] levels = Difficulty.values();

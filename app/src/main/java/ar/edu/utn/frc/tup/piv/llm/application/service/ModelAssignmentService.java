@@ -245,7 +245,8 @@ public class ModelAssignmentService {
     }
   }
 
-  // ADR-027: la key de un curso no puede terminar usándose en toda la plataforma.
+  // ADR-027: la key de un curso no puede terminar usándose en toda la
+  // plataforma.
   private static void rejectCourseModels(List<ModelAssignmentCandidatePort.AdminDeployment> deployments) {
     // 2026-10-21: la key personal de un docente nunca es de la plataforma.
     for (var deployment : deployments) {

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.gateway.GatewayBudgetSnapshotResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.gateway.GatewayCallRecordResponse;
@@ -86,6 +87,7 @@ public class GatewayUsageController {
   /** Reporta el consumo del gateway agrupado por función, junto al estado de
    * presupuesto de cada una.
    * @return resumen de uso y presupuesto por función. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.consumption.read", legacyRoles = {ADMIN_ROLE})
   @GetMapping("/usage")
   public UsageReport usage() {
     authorization.require();
@@ -101,6 +103,7 @@ public class GatewayUsageController {
    * @param limit cantidad de llamadas a devolver (se acota entre 1 y
    *     {@value #MAX_CALLS_LIMIT})
    * @return las últimas llamadas registradas, más recientes primero. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.consumption.read", legacyRoles = {ADMIN_ROLE})
   @GetMapping("/calls")
   public List<GatewayCallRecordResponse> calls(
       @RequestParam(defaultValue = "50") int limit) {
@@ -110,6 +113,7 @@ public class GatewayUsageController {
 
   /** Lista el historial versionado de límites diarios del evaluador y del tutor.
    * @return policy history, newest version first */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.consumption.read", legacyRoles = {ADMIN_ROLE})
   @GetMapping("/budget-policies")
   public List<BudgetPolicyResponse> policies() {
     authorization.requireHumanAdmin();
@@ -122,6 +126,7 @@ public class GatewayUsageController {
    * @param requestId request correlation identifier
    * @param traceparent W3C trace context
    * @return newly effective policy version */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.consumption.write", legacyRoles = {ADMIN_ROLE})
   @PutMapping("/budget-policies/{functionKey}")
   public BudgetPolicyResponse updatePolicy(@PathVariable String functionKey,
       @Valid @RequestBody UpdateBudgetPolicyRequest request,

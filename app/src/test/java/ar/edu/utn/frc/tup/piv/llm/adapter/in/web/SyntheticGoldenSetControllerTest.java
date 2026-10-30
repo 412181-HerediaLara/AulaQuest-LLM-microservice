@@ -31,7 +31,7 @@ class SyntheticGoldenSetControllerTest {
     UUID courseId = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
     CallerIdentity actor = new CallerIdentity("workbench", UUID.randomUUID(), null, null);
-    when(auth.requireHumanTeacherOrService()).thenReturn(actor);
+    when(auth.requirePermittedUserOrService()).thenReturn(actor);
 
     var mapper = new ObjectMapper();
     var proposal =
@@ -61,7 +61,7 @@ class SyntheticGoldenSetControllerTest {
     var auth = mock(GoldenSetAuthorization.class);
     var controller = new SyntheticGoldenSetController(service, auth, readOnlyTeacher());
     UUID courseId = UUID.randomUUID();
-    when(auth.requireHumanTeacherOrService())
+    when(auth.requirePermittedUserOrService())
         .thenReturn(new CallerIdentity("workbench", UUID.randomUUID(), null, null));
 
     assertWriteForbidden(

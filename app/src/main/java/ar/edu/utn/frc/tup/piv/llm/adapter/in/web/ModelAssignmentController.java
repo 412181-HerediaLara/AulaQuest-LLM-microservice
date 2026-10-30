@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayIdentitySupport;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.HumanPrincipalSupport;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
@@ -26,17 +27,27 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Consulta y edición de qué modelo atiende a cada función de IA. */
+/**
+ * Consulta y edición de qué modelo atiende a cada función de IA.
+ */
 @RestController
 @RequestMapping("${app.api.private-path}/model-assignments")
-public final class ModelAssignmentController {
-  /** Resuelve la identidad del llamador a partir de las cabeceras. */
+public class ModelAssignmentController {
+  /**
+   * Resuelve la identidad del llamador a partir de las cabeceras.
+   */
   private final ModelAssignmentService assignments;
-  /** Identificador del servicio administrativo confiable. */
+  /**
+   * Identificador del servicio administrativo confiable.
+   */
   private final String trustedService;
-  /** Scope de autorización requerido. */
+  /**
+   * Scope de autorización requerido.
+   */
   private final String requiredScope;
-  /** Servicios que pueden delegar el rol ADMIN. */
+  /**
+   * Servicios que pueden delegar el rol ADMIN.
+   */
   private final Set<String> adminDelegatingServices;
 
   /** @param assignmentsParam servicio de asignaciones
@@ -53,12 +64,15 @@ public final class ModelAssignmentController {
     this.adminDelegatingServices = GatewayIdentitySupport.parseServices(adminDelegatingServicesParam);
   }
 
-  /** Obtiene el modelo asignado a una función del gateway.
+  /**
+   * Obtiene el modelo asignado a una función del gateway. en {@code null} si no
+   * tiene modelo asignado. {@code function} no es una función
    * @param function nombre de la función (p. ej. "tutor", "evaluator").
-   * @return la asignación vigente para la función, con {@code model_deployment_id}
-   *     en {@code null} si no tiene modelo asignado.
+   * @return la asignación vigente para la función, con {@code
+   *     model_deployment_id}
    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException si
-   *     {@code function} no es una función */
+   */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.catalog.read", legacyRoles = {ADMIN_ROLE})
   @GetMapping("/{function}")
   public Assignment get(@PathVariable String function) {
     authorize();
@@ -79,6 +93,7 @@ public final class ModelAssignmentController {
    * Solo el agente admite volver a heredar; en las demás funciones la ruta
    * no existe (405).
    * @return la asignación efectiva después de borrar el override global */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.catalog.write", legacyRoles = {ADMIN_ROLE})
   @DeleteMapping("/agent")
   public Assignment deleteAgent() {
     authorize();
@@ -92,6 +107,7 @@ public final class ModelAssignmentController {
    * @return la asignación aplicada.
    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException si
    *     {@code function} no es una función */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.catalog.write", legacyRoles = {ADMIN_ROLE})
   @PutMapping("/{function}")
   public Assignment put(
       @PathVariable String function,
@@ -110,6 +126,7 @@ public final class ModelAssignmentController {
 
   /** @param function valor de la ruta de función
    * @return configuración de candidatos de TUTOR o de la moderación social */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.catalog.read", legacyRoles = {ADMIN_ROLE})
   @GetMapping("/{function}/candidates")
   public CandidateResponse candidates(@PathVariable String function) {
     authorize();
@@ -126,6 +143,7 @@ public final class ModelAssignmentController {
    * @param body cadena de candidatos
    * @param idempotencyKey clave de la solicitud
    * @return configuración de candidatos persistida */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.catalog.write", legacyRoles = {ADMIN_ROLE})
   @PutMapping("/{function}/candidates")
   public CandidateResponse putCandidates(@PathVariable String function, @Valid @RequestBody CandidatePutRequest body,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
@@ -140,7 +158,7 @@ public final class ModelAssignmentController {
 
   private ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity authorize() {
     if (HumanPrincipalSupport.isHumanCaller()) {
-      return HumanPrincipalSupport.requireUserWithRole("ADMIN");
+      return HumanPrincipalSupport.requireUser();
     }
     return GatewayIdentitySupport.requireAdminAndScope(
         trustedService, requiredScope, adminDelegatingServices);

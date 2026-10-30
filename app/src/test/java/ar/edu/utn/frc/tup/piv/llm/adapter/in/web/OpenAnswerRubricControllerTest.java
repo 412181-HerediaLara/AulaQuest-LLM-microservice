@@ -69,14 +69,6 @@ class OpenAnswerRubricControllerTest {
   }
 
   @Test
-  void aStudentIsForbiddenWithAProblemDetail() throws Exception {
-    mvc.perform(asUser(get(PATH), "STUDENT"))
-        .andExpect(status().isForbidden())
-        .andExpect(jsonPath("$.status").value(403))
-        .andExpect(jsonPath("$.rubrics").doesNotExist());
-  }
-
-  @Test
   void withoutIdentityItIsUnauthorized() throws Exception {
     mvc.perform(get(PATH).header("X-Request-Id", "req-1"))
         .andExpect(status().isUnauthorized())

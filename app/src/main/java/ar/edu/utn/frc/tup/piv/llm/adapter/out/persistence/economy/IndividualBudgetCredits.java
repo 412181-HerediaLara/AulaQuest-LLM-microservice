@@ -123,7 +123,8 @@ final class IndividualBudgetCredits {
   }
 
   // Asiento de un lote: el llamador ya tiene el lock de la cohorte, su replay
-  // durable y la capacidad agregada comprobada, así que no se repiten por alumno.
+  // durable y la capacidad agregada comprobada, así que no se repiten por
+  // alumno.
   Credit topUpWithinCheckedBatch(TopUp command) {
     BigDecimal amount = validated(command);
     var rows = latest(command.course(), command.student());

@@ -385,8 +385,10 @@ public class AgentMentionService {
     }
     consumeQuota(request, actor, true);
 
-    // 5. Extracción de citas (documento, página, extracto)
-    List<Citation> citations = chunks.stream().map(Citation::of).toList();
+    // 5. Extracción de citas (documento, página, extracto). Se agrupa por
+    //    página: una sola cita por (documento, página), con el fragmento de
+    //    mayor similitud y un extracto de prosa en lugar de la tabla cruda.
+    List<Citation> citations = AgentCitationBuilder.build(chunks, request.text(), metrics);
 
     // 6. Generación con LLM fundamentada en las fuentes, para un lugar público
     // 7. Sanitización de auto-mención (LLM-S18-H02 · CA3 / T2) y largo de la
@@ -581,7 +583,8 @@ public class AgentMentionService {
         replyText,
         citations.stream()
             .map(c -> new AgentMentionLogPort.Citation(
-                c.documentId(), c.documentName(), c.pageNumber(), c.chunkIndex(), c.excerpt()))
+                c.documentId(), c.documentName(), c.pageNumber(), c.chunkIndex(), c.excerpt(),
+                c.pageType(), c.similarity()))
             .toList(),
         actor != null ? actor.requestId() : null,
         actor != null ? actor.traceparent() : null);
@@ -657,12 +660,35 @@ public class AgentMentionService {
   }
 
   public record Citation(
-      UUID documentId, String documentName, int pageNumber, Integer chunkIndex, String excerpt) {
+      UUID documentId,
+      String documentName,
+      int pageNumber,
+      Integer chunkIndex,
+      String excerpt,
+      String pageType,
+      Double similarity) {
+
+    /** Compatibilidad con citas persistidas antes de enriquecer el registro.
+     * @param documentIdParam documento citado
+     * @param documentNameParam nombre del documento
+     * @param pageNumberParam página del documento
+     * @param chunkIndexParam índice del fragmento en la página
+     * @param excerptParam extracto citado */
+    public Citation(
+        UUID documentIdParam,
+        String documentNameParam,
+        int pageNumberParam,
+        Integer chunkIndexParam,
+        String excerptParam) {
+      this(documentIdParam, documentNameParam, pageNumberParam, chunkIndexParam, excerptParam,
+          null, null);
+    }
+
     /** @param documentNameParam documento citado
      * @param page página
      * @param excerptParam extracto */
     public Citation(String documentNameParam, int page, String excerptParam) {
-      this(null, documentNameParam, page, null, excerptParam);
+      this(null, documentNameParam, page, null, excerptParam, null, null);
     }
 
     /** @param chunk fragmento recuperado

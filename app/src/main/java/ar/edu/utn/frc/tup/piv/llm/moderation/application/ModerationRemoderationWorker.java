@@ -355,7 +355,8 @@ public class ModerationRemoderationWorker {
           1L,
           ContentHash.sha256(item.candidate()),
           new ModerationDecision.Outcome(ModerationSeverity.MEDIA, ModerationCategory.OFFENSIVE));
-      // La posible autolesión nunca se publica: va al docente antes de llegar acá.
+      // La posible autolesión nunca se publica: va al docente antes de llegar
+      // acá.
       case SELF_HARM -> throw new IllegalArgumentException("SELF_HARM no se resuelve con el determinista");
       case NONE -> {
         yield ModerationDecision.verdict(
@@ -417,7 +418,8 @@ public class ModerationRemoderationWorker {
     ModerationDecision saved =
         decisionRepository.insertSuperseding(
             item.messageId(), finalDecision, item.courseId(), null, null);
-    // Si otro worker ganó la carrera, la fila es la suya y él ya emitió el evento.
+    // Si otro worker ganó la carrera, la fila es la suya y él ya emitió el
+    // evento.
     if (finalDecision.getIncidentId().equals(saved.getIncidentId())) {
       eventPublisher.publishDecisionResolved(
           new ModerationDecisionResolvedEvent(

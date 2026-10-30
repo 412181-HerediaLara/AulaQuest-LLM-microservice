@@ -72,9 +72,18 @@ class TutorRagContextServiceTest {
         new TutorRagContextService(new RagQueryService(documents, embeddings, vectorStore), policies);
   }
 
+  private static final int RERANK_OVERFETCH_FACTOR = 3;
+  private static final int MAX_RERANK_CANDIDATES = 50;
+
   private DocumentChunk chunk(int page, double score) {
     return DocumentChunk.nuevo(cohort, documentId, "apunte.pdf", page, page, "texto " + page)
         .conSimilitud(score);
+  }
+
+  private static int candidates(int targetK) {
+    return Math.min(
+        MAX_RERANK_CANDIDATES,
+        Math.max(targetK, targetK * RERANK_OVERFETCH_FACTOR));
   }
 
   @Test
@@ -90,7 +99,7 @@ class TutorRagContextServiceTest {
     assertThat(context.citations())
         .extracting(TutorRagContextPort.Citation::pageNumber)
         .containsExactly(1, 2);
-    verify(vectorStore).searchTopK(eq(cohort), eq(List.of(documentId)), any(), eq(3));
+    verify(vectorStore).searchTopK(eq(cohort), eq(List.of(documentId)), any(), eq(candidates(3)));
   }
 
   @Test
@@ -145,7 +154,7 @@ class TutorRagContextServiceTest {
 
     port.contextFor(cohort, "pregunta");
 
-    verify(vectorStore).searchTopKExcludingSuspects(eq(cohort), eq(List.of(documentId)), any(), eq(3));
+    verify(vectorStore).searchTopKExcludingSuspects(eq(cohort), eq(List.of(documentId)), any(), eq(candidates(3)));
   }
 
   @Test
@@ -157,7 +166,7 @@ class TutorRagContextServiceTest {
     assertThat(ragQuery.queryCohortContext(cohort, "pregunta", 0))
         .extracting(DocumentChunk::pageNumber)
         .containsExactly(1);
-    verify(vectorStore).searchTopK(eq(cohort), eq(List.of(documentId)), any(), eq(4));
+    verify(vectorStore).searchTopK(eq(cohort), eq(List.of(documentId)), any(), eq(candidates(4)));
     assertThat(ragQuery.retrieveCohortContext(cohort, "pregunta", 0, false)).isEmpty();
     assertThat(ragQuery.retrieveCohortContext(null, "pregunta", 3, false)).isEmpty();
   }
@@ -204,7 +213,7 @@ class TutorRagContextServiceTest {
     assertThat(context.support()).isInstanceOf(SupportAssessment.Supported.class);
     verify(unitOrders).findUnitOrder(cohort, sectionId);
     verify(vectorStore)
-        .searchTopKUpToUnit(eq(cohort), eq(List.of(documentId)), any(), eq(3), eq(false), eq(2));
+        .searchTopKUpToUnit(eq(cohort), eq(List.of(documentId)), any(), eq(candidates(3)), eq(false), eq(2));
     verify(vectorStore, never()).searchTopK(any(), any(), any(), anyInt());
   }
 
@@ -238,7 +247,7 @@ class TutorRagContextServiceTest {
     verifyNoInteractions(unitOrders);
     verify(vectorStore, never())
         .searchTopKUpToUnit(any(), any(), any(), anyInt(), anyBoolean(), anyInt());
-    verify(vectorStore).searchTopK(eq(cohort), eq(List.of(documentId)), any(), eq(3));
+    verify(vectorStore).searchTopK(eq(cohort), eq(List.of(documentId)), any(), eq(candidates(3)));
   }
 
   @Test
@@ -270,7 +279,7 @@ class TutorRagContextServiceTest {
 
     assertThat(context.support()).isInstanceOf(SupportAssessment.Supported.class);
     verify(unitOrders).findUnitOrder(cohort, unknownSection);
-    verify(vectorStore).searchTopK(eq(cohort), eq(List.of(documentId)), any(), eq(3));
+    verify(vectorStore).searchTopK(eq(cohort), eq(List.of(documentId)), any(), eq(candidates(3)));
     verify(vectorStore, never())
         .searchTopKUpToUnit(any(), any(), any(), anyInt(), anyBoolean(), anyInt());
   }
@@ -305,7 +314,7 @@ class TutorRagContextServiceTest {
 
     assertThat(context.support()).isInstanceOf(SupportAssessment.Supported.class);
     verify(unitOrders).findUnitOrder(cohort, sectionId);
-    verify(vectorStore).searchTopK(eq(cohort), eq(List.of(documentId)), any(), eq(3));
+    verify(vectorStore).searchTopK(eq(cohort), eq(List.of(documentId)), any(), eq(candidates(3)));
     verify(vectorStore, never())
         .searchTopKUpToUnit(any(), any(), any(), anyInt(), anyBoolean(), anyInt());
   }
@@ -337,7 +346,7 @@ class TutorRagContextServiceTest {
 
     assertThat(context.support()).isInstanceOf(SupportAssessment.Supported.class);
     verify(unitOrders, never()).findUnitOrder(any(), any());
-    verify(vectorStore).searchTopK(eq(cohort), eq(List.of(documentId)), any(), eq(3));
+    verify(vectorStore).searchTopK(eq(cohort), eq(List.of(documentId)), any(), eq(candidates(3)));
     verify(vectorStore, never())
         .searchTopKUpToUnit(any(), any(), any(), anyInt(), anyBoolean(), anyInt());
   }
@@ -352,7 +361,7 @@ class TutorRagContextServiceTest {
     var context = port.contextFor(cohort, sectionId, "¿qué es un AVL?");
 
     assertThat(context.support()).isInstanceOf(SupportAssessment.Supported.class);
-    verify(vectorStore).searchTopK(eq(cohort), eq(List.of(documentId)), any(), eq(3));
+    verify(vectorStore).searchTopK(eq(cohort), eq(List.of(documentId)), any(), eq(candidates(3)));
     verify(vectorStore, never())
         .searchTopKUpToUnit(any(), any(), any(), anyInt(), anyBoolean(), anyInt());
   }

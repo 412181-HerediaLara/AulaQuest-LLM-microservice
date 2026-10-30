@@ -37,6 +37,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.multipart.MultipartFile;
@@ -54,6 +55,18 @@ class CalibrationDraftControllerTest {
   private final UUID userId = UUID.randomUUID();
   private final CallerIdentity actor = new CallerIdentity("gateway", userId, "req-1", "trace-1");
 
+  private static HttpHeaders headers(String idempotencyKey, String requestId, String traceparent) {
+    HttpHeaders headers = new HttpHeaders();
+    if (!idempotencyKey.isEmpty()) {
+      headers.add("Idempotency-Key", idempotencyKey);
+    }
+    if (!requestId.isEmpty()) {
+      headers.add("X-Request-Id", requestId);
+    }
+    headers.add("traceparent", traceparent);
+    return headers;
+  }
+
   @BeforeEach
   void setUp() {
     drafts = mock(CalibrationDraftService.class);
@@ -61,7 +74,7 @@ class CalibrationDraftControllerTest {
     controller = new CalibrationDraftController(
         drafts, identity, authorizationFor(CourseMembershipFixtures.writerTeacher()));
 
-    when(identity.requireHumanTeacher()).thenReturn(actor);
+    when(identity.requirePermittedUser()).thenReturn(actor);
   }
 
   private CalibrationDraft createDraft(long revision) {
@@ -79,7 +92,7 @@ class CalibrationDraftControllerTest {
 
     var req = new CalibrationDraftController.CreateDraftRequest(null, "{}", null);
     ResponseEntity<CalibrationDraftController.DraftResponse> response =
-        controller.create(courseId, req, "idemp-key", "req-1", "trace-1");
+        controller.create(courseId, req, headers("idemp-key", "req-1", "trace-1"));
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
     assertThat(response.getHeaders().getLocation().toString())
@@ -100,7 +113,7 @@ class CalibrationDraftControllerTest {
 
     controller.create(courseId,
         new CalibrationDraftController.CreateDraftRequest(challengeId, "{}", selection),
-        "idemp-key", "req-1", "trace-1");
+        headers("idemp-key", "req-1", "trace-1"));
 
     verify(drafts).create(eq(courseId), eq(challengeId), eq("{}"),
         eq(new ResourceSelection(rubricId, goldenSetId, challengeId, List.of(skillVersionId))), any());
@@ -110,11 +123,11 @@ class CalibrationDraftControllerTest {
   void create_missingHeaders_throws400() {
     var req = new CalibrationDraftController.CreateDraftRequest(null, "{}", null);
 
-    assertThatThrownBy(() -> controller.create(courseId, req, "", "req-1", "trace-1"))
+    assertThatThrownBy(() -> controller.create(courseId, req, headers("", "req-1", "trace-1")))
         .isInstanceOf(CodedException.class)
         .satisfies(ex -> assertThat(LlmErrorCode.statusOf((CodedException) ex)).isEqualTo(HttpStatus.BAD_REQUEST));
 
-    assertThatThrownBy(() -> controller.create(courseId, req, "idemp-key", "", "trace-1"))
+    assertThatThrownBy(() -> controller.create(courseId, req, headers("idemp-key", "", "trace-1")))
         .isInstanceOf(CodedException.class)
         .satisfies(ex -> assertThat(LlmErrorCode.statusOf((CodedException) ex)).isEqualTo(HttpStatus.BAD_REQUEST));
   }
@@ -163,7 +176,7 @@ class CalibrationDraftControllerTest {
     when(drafts.update(eq(draftId), eq(1L), eq("{\"updated\":true}"), any(), any())).thenReturn(updated);
 
     var req = new CalibrationDraftController.UpdateDraftRequest(1L, "{\"updated\":true}", null);
-    var response = controller.update(courseId, draftId, req, "idemp-key", "req-1", "trace-1");
+    var response = controller.update(courseId, draftId, req, headers("idemp-key", "req-1", "trace-1"));
 
     assertThat(response.revision()).isEqualTo(2);
   }
@@ -181,7 +194,7 @@ class CalibrationDraftControllerTest {
         new CalibrationDraftController.DraftSelection(rubricId, goldenId, null, List.of(skillId)));
 
     var response = controller.updateResources(courseId, draftId, request,
-        "idemp-key", "req-1", "trace-1");
+        headers("idemp-key", "req-1", "trace-1"));
 
     assertThat(response.revision()).isEqualTo(2);
     verify(drafts).update(eq(draftId), eq(1L), eq("{}"),
@@ -197,7 +210,7 @@ class CalibrationDraftControllerTest {
 
     var response = controller.updateResources(courseId, draftId,
         new CalibrationDraftController.ResourceUpdateRequest(1, null),
-        "idemp-key", "req-1", "trace-1");
+        headers("idemp-key", "req-1", "trace-1"));
 
     assertThat(response.revision()).isEqualTo(2);
     verify(drafts).update(eq(draftId), eq(1L), eq("{}"), eq(null), any());
@@ -216,7 +229,7 @@ class CalibrationDraftControllerTest {
         new CalibrationDraftController.DraftSelection(rubricId, goldenId, null, List.of()));
 
     var response = controller.update(courseId, draftId, request,
-        "idemp-key", "req-1", "trace-1");
+        headers("idemp-key", "req-1", "trace-1"));
 
     assertThat(response.revision()).isEqualTo(2);
     verify(drafts).update(eq(draftId), eq(1L), eq("{\"updated\":true}"),
@@ -231,7 +244,7 @@ class CalibrationDraftControllerTest {
         .thenThrow(new IllegalStateException("Calibration draft revision conflict"));
 
     var req = new CalibrationDraftController.UpdateDraftRequest(0L, "{}", null);
-    assertThatThrownBy(() -> controller.update(courseId, draftId, req, "idemp-key", "req-1", "trace-1"))
+    assertThatThrownBy(() -> controller.update(courseId, draftId, req, headers("idemp-key", "req-1", "trace-1")))
         .isInstanceOf(IllegalStateException.class)
         .hasMessage("Calibration draft revision conflict");
   }
@@ -245,7 +258,7 @@ class CalibrationDraftControllerTest {
     when(drafts.uploadSkill(any())).thenReturn(new CalibrationDraftService.DraftSkillUploadResult(skillVer, 3L));
 
     var response = controller.uploadSkill(
-        courseId, draftId, file, 2L, "idemp-key", "req-1", "trace-1");
+        courseId, draftId, file, 2L, headers("idemp-key", "req-1", "trace-1"));
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
     assertThat(response.getBody().skillVersionId()).isEqualTo(skillVer);
@@ -260,8 +273,8 @@ class CalibrationDraftControllerTest {
         new CalibrationDraftService.DraftSkillUploadResult(UUID.randomUUID(), 3L),
         new CalibrationDraftService.DraftSkillUploadResult(UUID.randomUUID(), 4L));
 
-    controller.uploadSkill(courseId, draftId, file, 2L, "idemp-one", "req-1", "trace-1");
-    controller.uploadSkill(courseId, draftId, file, 3L, "idemp-two", "req-2", "trace-2");
+    controller.uploadSkill(courseId, draftId, file, 2L, headers("idemp-one", "req-1", "trace-1"));
+    controller.uploadSkill(courseId, draftId, file, 3L, headers("idemp-two", "req-2", "trace-2"));
 
     ArgumentCaptor<CalibrationDraftService.DraftSkillUploadCommand> captor =
         ArgumentCaptor.forClass(CalibrationDraftService.DraftSkillUploadCommand.class);
@@ -277,7 +290,7 @@ class CalibrationDraftControllerTest {
     MockMultipartFile emptyFile = new MockMultipartFile("file", new byte[0]);
 
     assertThatThrownBy(() -> controller.uploadSkill(
-        courseId, draftId, emptyFile, 1L, "idemp-key", "req-1", "trace-1"))
+        courseId, draftId, emptyFile, 1L, headers("idemp-key", "req-1", "trace-1")))
         .isInstanceOf(CodedException.class)
         .satisfies(ex -> {
           CodedException rse = (CodedException) ex;
@@ -293,7 +306,7 @@ class CalibrationDraftControllerTest {
     when(file.getBytes()).thenThrow(new IOException("unreadable upload"));
 
     assertThatThrownBy(() -> controller.uploadSkill(
-        courseId, draftId, file, 1L, "idemp-key", "req-1", "trace-1"))
+        courseId, draftId, file, 1L, headers("idemp-key", "req-1", "trace-1")))
         .isInstanceOf(CodedException.class)
         .satisfies(ex -> {
           var response = (CodedException) ex;
@@ -315,7 +328,7 @@ class CalibrationDraftControllerTest {
     UUID idemp = UUID.randomUUID();
     when(drafts.startRun(eq(courseId), eq(draftId), eq(idemp), any())).thenReturn(runResponse);
 
-    var response = controller.startRun(courseId, draftId, idemp, "req-1", "trace-1");
+    var response = controller.startRun(courseId, draftId, headers(idemp.toString(), "req-1", "trace-1"));
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
     assertThat(response.getHeaders().getLocation().toString())
@@ -329,7 +342,7 @@ class CalibrationDraftControllerTest {
         .thenThrow(new ResponseStatusException(HttpStatus.FORBIDDEN, "El actor no tiene permisos de escritura en este curso"));
 
     var req = new CalibrationDraftController.CreateDraftRequest(null, "{}", null);
-    assertThatThrownBy(() -> controller.create(courseId, req, "idemp", "req", "trace"))
+    assertThatThrownBy(() -> controller.create(courseId, req, headers("idemp", "req", "trace")))
         .isInstanceOf(ResponseStatusException.class)
         .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
   }
@@ -353,11 +366,12 @@ class CalibrationDraftControllerTest {
     MultipartFile skill = new MockMultipartFile(
         "file", "skill.md", "text/markdown", "# skill".getBytes(StandardCharsets.UTF_8));
 
-    assertWriteForbidden(() -> readOnly.create(courseId, createRequest, "idemp-key", "req-1", "trace-1"));
-    assertWriteForbidden(() -> readOnly.update(courseId, draftId, updateRequest, "idemp-key", "req-1", "trace-1"));
-    assertWriteForbidden(() -> readOnly.updateResources(courseId, draftId, resourceRequest, "idemp-key", "req-1", "trace-1"));
-    assertWriteForbidden(() -> readOnly.uploadSkill(courseId, draftId, skill, 1L, "idemp-key", "req-1", "trace-1"));
-    assertWriteForbidden(() -> readOnly.startRun(courseId, draftId, UUID.randomUUID(), "req-1", "trace-1"));
+    assertWriteForbidden(() -> readOnly.create(courseId, createRequest, headers("idemp-key", "req-1", "trace-1")));
+    assertWriteForbidden(() -> readOnly.update(courseId, draftId, updateRequest, headers("idemp-key", "req-1", "trace-1")));
+    assertWriteForbidden(() -> readOnly.updateResources(courseId, draftId, resourceRequest,
+            headers("idemp-key", "req-1", "trace-1")));
+    assertWriteForbidden(() -> readOnly.uploadSkill(courseId, draftId, skill, 1L, headers("idemp-key", "req-1", "trace-1")));
+    assertWriteForbidden(() -> readOnly.startRun(courseId, draftId, headers(UUID.randomUUID().toString(), "req-1", "trace-1")));
 
     verifyNoInteractions(drafts);
   }

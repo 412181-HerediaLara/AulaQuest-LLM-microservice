@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.PublishedLearnerEvaluation;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AttemptEvaluationLookupPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AttemptEvaluationPublicationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PublishedEvaluationQueryPort;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -17,6 +18,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,8 +38,8 @@ public class PublishedEvaluationRepository
         id, attempt_id, course_cohort_id, learner_id, rubric_version_id, rubric_kind,
         provider, model_version_id, prompt_version, policy_version,
         evaluated_content_hash, score, created_at, confidence, effective_prompt,
-        request_id, traceparent
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        request_id, traceparent, organization_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (attempt_id) DO NOTHING
       """;
 
@@ -45,34 +47,44 @@ public class PublishedEvaluationRepository
   private static final String INSERT_JUSTIFICATION =
       """
       INSERT INTO llm.published_evaluation_justifications (evaluation_id, dimension_key, justification)
-      VALUES (?, ?, ?)
+      SELECT p.id, ?, ? FROM llm.published_evaluations p
+      WHERE p.id = ? AND p.organization_id is not distinct from coalesce(?::uuid, p.organization_id)
       """;
 
   /** Inserta la transcripción evaluada (US #4423). */
   private static final String INSERT_TRANSCRIPT =
-      "INSERT INTO llm.published_evaluation_transcripts (evaluation_id, transcript) VALUES (?, ?::jsonb)";
+      "INSERT INTO llm.published_evaluation_transcripts (evaluation_id, transcript)"
+          + " SELECT p.id, ?::jsonb FROM llm.published_evaluations p"
+          + " WHERE p.id = ? AND p.organization_id is not distinct from coalesce(?::uuid, p.organization_id)";
 
   /** Lee la confianza y el prompt efectivo de una evaluación. */
   private static final String SELECT_PROVENANCE =
-      "SELECT confidence, effective_prompt, request_id, traceparent FROM llm.published_evaluations WHERE id = ?";
+      "SELECT confidence, effective_prompt, request_id, traceparent, organization_id"
+          + " FROM llm.published_evaluations WHERE id = ? AND organization_id is not distinct from coalesce(?::uuid, organization_id)";
 
   /** Lee las justificaciones de una evaluación. */
   private static final String SELECT_JUSTIFICATIONS =
       """
       SELECT dimension_key, justification FROM llm.published_evaluation_justifications
-      WHERE evaluation_id = ?
+      WHERE evaluation_id = ? AND EXISTS (
+        SELECT 1 FROM llm.published_evaluations p
+        WHERE p.id = published_evaluation_justifications.evaluation_id AND p.organization_id
+          is not distinct from coalesce(?::uuid, p.organization_id))
       """;
 
   /** Lee la transcripción evaluada como texto JSON. */
   private static final String SELECT_TRANSCRIPT =
-      "SELECT transcript::text FROM llm.published_evaluation_transcripts WHERE evaluation_id = ?";
+      "SELECT t.transcript::text FROM llm.published_evaluation_transcripts t"
+          + " JOIN llm.published_evaluations p ON p.id = t.evaluation_id"
+          + " WHERE t.evaluation_id = ? AND p.organization_id is not distinct from coalesce(?::uuid, p.organization_id)";
 
   /** Inserta una dimensión evaluada. */
   private static final String INSERT_DIMENSION =
       """
       INSERT INTO llm.published_evaluation_dimensions (
         id, evaluation_id, dimension_key, label, weight, display_order, score
-      ) VALUES (?, ?, ?, ?, ?, ?, ?)
+      ) SELECT ?, p.id, ?, ?, ?, ?, ? FROM llm.published_evaluations p
+        WHERE p.id = ? AND p.organization_id is not distinct from coalesce(?::uuid, p.organization_id)
       """;
 
   /** Busca la evaluación de un intento. */
@@ -80,26 +92,34 @@ public class PublishedEvaluationRepository
       """
       SELECT id, attempt_id, course_cohort_id, learner_id, rubric_version_id, rubric_kind,
              provider, model_version_id, prompt_version, policy_version,
-             evaluated_content_hash, score, created_at
+             evaluated_content_hash, score, created_at, organization_id
       FROM llm.published_evaluations
-      WHERE attempt_id = ?
+      WHERE attempt_id = ? AND organization_id is not distinct from coalesce(?::uuid, organization_id)
       """;
 
   /** Busca las dimensiones de una evaluación, en orden de presentación. */
   private static final String SELECT_DIMENSIONS_BY_EVALUATION_ID =
       """
-      SELECT id, dimension_key, label, weight, display_order, score
-      FROM llm.published_evaluation_dimensions
-      WHERE evaluation_id = ?
-      ORDER BY display_order ASC
+      SELECT d.id, d.dimension_key, d.label, d.weight, d.display_order, d.score
+      FROM llm.published_evaluation_dimensions d
+      JOIN llm.published_evaluations p ON p.id = d.evaluation_id
+      WHERE d.evaluation_id = ? AND p.organization_id is not distinct from coalesce(?::uuid, p.organization_id)
+      ORDER BY d.display_order ASC
       """;
 
   /** Acceso JDBC a la base del servicio. */
   private final JdbcTemplate jdbc;
+  /** Contexto de organización validado para lecturas y escrituras. */
+  private final OrganizationScopeContext organizationScope;
 
-  /** @param jdbcParam plantilla JDBC del datasource propio del servicio */
-  public PublishedEvaluationRepository(JdbcTemplate jdbcParam) {
+
+  /** @param jdbcParam plantilla JDBC del datasource propio del servicio
+   * @param organizationScopeParam contexto de organización de la operación */
+  @Autowired
+  public PublishedEvaluationRepository(
+      JdbcTemplate jdbcParam, OrganizationScopeContext organizationScopeParam) {
     this.jdbc = jdbcParam;
+    this.organizationScope = organizationScopeParam;
   }
 
   /** Persiste la evaluación sin explicación (evaluaciones previas a #4423).
@@ -201,7 +221,8 @@ public class PublishedEvaluationRepository
         explained.map(EvaluationExplanation::confidence).orElse(null),
         explained.map(EvaluationExplanation::effectivePrompt).orElse(null),
         explained.map(EvaluationExplanation::trace).map(Trace::requestId).orElse(null),
-        explained.map(EvaluationExplanation::trace).map(Trace::traceparent).orElse(null));
+        explained.map(EvaluationExplanation::trace).map(Trace::traceparent).orElse(null),
+        organizationScope.organizationForWrite());
     return inserted > 0;
   }
 
@@ -209,19 +230,29 @@ public class PublishedEvaluationRepository
     jdbc.update(
         INSERT_DIMENSION,
         dim.id() != null ? dim.id() : UUID.randomUUID(),
-        evaluationId,
         dim.dimensionKey(),
         Objects.requireNonNullElse(dim.label(), ""),
         dim.weight(),
         dim.displayOrder(),
-        dim.score());
+        dim.score(),
+        evaluationId,
+        organizationScope.organizationFilter());
   }
 
   private void appendExplanation(UUID evaluationId, EvaluationExplanation explanation) {
     explanation.justifications().forEach(
-        (key, text) -> jdbc.update(INSERT_JUSTIFICATION, evaluationId, key, text));
+        (key, text) -> jdbc.update(
+            INSERT_JUSTIFICATION,
+            key,
+            text,
+            evaluationId,
+            organizationScope.organizationFilter()));
     if (explanation.transcriptJson() != null) {
-      jdbc.update(INSERT_TRANSCRIPT, evaluationId, explanation.transcriptJson());
+      jdbc.update(
+          INSERT_TRANSCRIPT,
+          explanation.transcriptJson(),
+          evaluationId,
+          organizationScope.organizationFilter());
     }
   }
 
@@ -235,7 +266,8 @@ public class PublishedEvaluationRepository
                     rs.getBigDecimal("confidence"),
                     rs.getString("effective_prompt"),
                     new Trace(rs.getString("request_id"), rs.getString("traceparent"))),
-                evaluationId)
+                evaluationId,
+                organizationScope.organizationFilter())
             .stream()
             .findFirst()
             .filter(found -> found.confidence() != null);
@@ -247,9 +279,15 @@ public class PublishedEvaluationRepository
         SELECT_JUSTIFICATIONS,
         (org.springframework.jdbc.core.RowCallbackHandler)
             rs -> justifications.put(rs.getString(1), rs.getString(2)),
-        evaluationId);
+        evaluationId,
+        organizationScope.organizationFilter());
     String transcript =
-        jdbc.query(SELECT_TRANSCRIPT, (rs, rowNum) -> rs.getString(1), evaluationId).stream()
+        jdbc.query(
+                SELECT_TRANSCRIPT,
+                (rs, rowNum) -> rs.getString(1),
+                evaluationId,
+                organizationScope.organizationFilter())
+            .stream()
             .findFirst()
             .orElse(null);
     return Optional.of(
@@ -294,7 +332,11 @@ public class PublishedEvaluationRepository
   /** @param attemptId identificador del intento cerrado
    * @return la evaluación con sus dimensiones, si existe */
   public Optional<EvaluationRow> findByAttempt(UUID attemptId) {
-    return jdbc.query(SELECT_EVALUATION_BY_ATTEMPT, (rs, rowNum) -> mapEvaluation(rs), attemptId)
+    return jdbc.query(
+            SELECT_EVALUATION_BY_ATTEMPT,
+            (rs, rowNum) -> mapEvaluation(rs),
+            attemptId,
+            organizationScope.organizationFilter())
         .stream()
         .findFirst();
   }
@@ -359,6 +401,7 @@ public class PublishedEvaluationRepository
   }
 
   private EvaluationRow mapEvaluation(ResultSet rs) throws SQLException {
+    organizationScope.bindResourceOrganization(rs.getObject("organization_id", UUID.class));
     UUID evaluationId = rs.getObject("id", UUID.class);
     return new EvaluationRow(
         evaluationId,
@@ -389,7 +432,8 @@ public class PublishedEvaluationRepository
             rs.getBigDecimal("weight"),
             rs.getInt("display_order"),
             rs.getInt("score")),
-        evaluationId);
+        evaluationId,
+        organizationScope.organizationFilter());
   }
 
   /** @param id identificador de la fila, opcional al insertar

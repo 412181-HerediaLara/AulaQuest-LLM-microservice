@@ -34,12 +34,12 @@ class EligibleInteractionsControllerCoverageTest {
     var controller = new EligibleInteractionsController(service, auth, courses);
     UUID courseId = UUID.randomUUID();
     when(auth.isHumanCaller()).thenReturn(true);
-    when(auth.requireHumanTeacherOrService()).thenReturn(actor);
+    when(auth.requirePermittedUserOrService()).thenReturn(actor);
     when(service.listEligible(courseId)).thenReturn(List.of());
 
     controller.list(courseId);
 
-    verify(auth).requireHumanTeacherOrService();
+    verify(auth).requirePermittedUserOrService();
     verify(auth, never()).require();
     verify(courses).requireCourseTeacher(courseId, actor);
   }

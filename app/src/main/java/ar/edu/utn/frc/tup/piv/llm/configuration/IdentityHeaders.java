@@ -12,6 +12,8 @@ public final class IdentityHeaders {
   /** ID del usuario autenticado, cuando {@link #PRINCIPAL_TYPE} es {@code
    * "user"}. */
   public static final String USER_ID = "X-User-Id";
+  /** Organization selected in the signed user identity and injected by the Gateway. */
+  public static final String ORGANIZATION_ID = "X-Organization-Id";
   /** Roles del usuario autenticado, separados por coma. */
   public static final String USER_ROLES = "X-User-Roles";
   /** ID del servicio llamante, cuando {@link #PRINCIPAL_TYPE} es {@code

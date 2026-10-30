@@ -61,7 +61,8 @@ public class EvaluatorSkillDirectives {
       // Sin skills se sigue evaluando con la rúbrica: no se frena la nota.
       LOG.warn("No se pudieron leer las skills del curso {}; se evalúa sin ellas [error={}]",
           courseCohortId, failure.getClass().getSimpleName());
-      // El stack solo a DEBUG: sirve para diagnosticar un error de programación.
+      // El stack solo a DEBUG: sirve para diagnosticar un error de
+      // programación.
       LOG.debug("Detalle del fallo al leer las skills del curso {}", courseCohortId, failure);
       return Resolved.NONE;
     }
@@ -84,7 +85,8 @@ public class EvaluatorSkillDirectives {
         continue;
       }
       String line = "- [" + singleLine(skill.name()) + "]: " + instruction + "\n";
-      // Una directiva entra entera o no entra: cortada puede cambiar de sentido.
+      // Una directiva entra entera o no entra: cortada puede cambiar de
+      // sentido.
       if (codePoints(instruction) > maxCharsPerSkill || total + codePoints(line) > maxTotalChars) {
         omitted.add(skill.skillKey());
         continue;

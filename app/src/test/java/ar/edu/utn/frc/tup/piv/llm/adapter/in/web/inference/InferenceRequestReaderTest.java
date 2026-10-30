@@ -13,7 +13,7 @@ import org.springframework.http.HttpStatus;
 
 /** Validación del cuerpo exacto contra el contrato 0.2.0. */
 class InferenceRequestReaderTest {
-  private static final UUID ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
+  private static final UUID ID = UUID.fromString("a0000000-0000-4000-8000-000000000001");
   private final InferenceRequestReader reader = new InferenceRequestReader(new ObjectMapper(),
       new PracticalInferenceLimits(2000, Duration.ofSeconds(60)), 2000);
 

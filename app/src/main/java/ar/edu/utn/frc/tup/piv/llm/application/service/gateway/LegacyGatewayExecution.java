@@ -58,7 +58,8 @@ final class LegacyGatewayExecution {
     int maxAttempts = spec.retry() ? policy.maxAttempts() : 1;
     RuntimeException last = null;
     boolean timedOut = false;
-    // Algún intento falló por el proveedor (error o timeout con el tope completo).
+    // Algún intento falló por el proveedor (error o timeout con el tope
+    // completo).
     boolean providerFailed = false;
     int attempt = 0;
     while (attempt < maxAttempts) {
@@ -68,7 +69,8 @@ final class LegacyGatewayExecution {
         return attempt(spec, ctx, attempt, left);
       } catch (Timeout timeout) {
         timedOut = true;
-        // Un intento acortado por el plazo no prueba que el proveedor esté caído;
+        // Un intento acortado por el plazo no prueba que el proveedor esté
+        // caído;
         // uno con el tope completo sí, aunque el último se haya acortado.
         providerFailed |= !shortened(spec, left);
         last = timeout;

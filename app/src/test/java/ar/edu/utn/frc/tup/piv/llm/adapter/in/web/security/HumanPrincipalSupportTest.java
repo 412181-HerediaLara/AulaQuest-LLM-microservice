@@ -49,10 +49,10 @@ class HumanPrincipalSupportTest {
   }
 
   @Test
-  void requireUserWithRole_userWithAllowedRole_returnsHumanActor() {
+  void requireUser_user_returnsHumanActor() {
     authenticate(user.toString(), user.toString(), List.of("PROFESSOR"), "ROLE_PROFESSOR");
 
-    var actor = HumanPrincipalSupport.requireUserWithRole("PROFESSOR", "ADMIN");
+    var actor = HumanPrincipalSupport.requireUser();
 
     assertThat(actor.delegatedUserId()).isEqualTo(user);
     assertThat(actor.serviceId()).isEqualTo(user.toString());
@@ -61,36 +61,17 @@ class HumanPrincipalSupportTest {
   }
 
   @Test
-  void requireUserWithRole_acceptsGestorAndReadOnlyProfessorRoles() {
-    authenticate(user.toString(), user.toString(), List.of("GESTOR"), "ROLE_GESTOR");
-    assertThat(HumanPrincipalSupport.requireUserWithRole("GESTOR").delegatedUserId()).isEqualTo(user);
-
-    authenticate(user.toString(), user.toString(), List.of("PROFESSOR_READ_ONLY"), "ROLE_PROFESSOR_READ_ONLY");
-    assertThat(HumanPrincipalSupport.requireUserWithRole("PROFESSOR_READ_ONLY").delegatedUserId())
-        .isEqualTo(user);
-  }
-
-  @Test
-  void requireUserWithRole_acceptsAdminProfessorAndGestorInTeacherRoleSet() {
-    for (String role : List.of("ADMIN", "PROFESSOR", "GESTOR")) {
-      authenticate(user.toString(), user.toString(), List.of(role), "ROLE_" + role);
-      assertThat(HumanPrincipalSupport.requireUserWithRole("GESTOR", "PROFESSOR", "ADMIN")
-          .delegatedUserId()).isEqualTo(user);
-    }
-  }
-
-  @Test
-  void requireUserWithRole_withoutAuthentication_is401() {
-    assertThatThrownBy(() -> HumanPrincipalSupport.requireUserWithRole("ADMIN"))
+  void requireUser_withoutAuthentication_is401() {
+    assertThatThrownBy(() -> HumanPrincipalSupport.requireUser())
         .isInstanceOfSatisfying(CodedException.class,
             e -> assertThat(LlmErrorCode.statusOf(e)).isEqualTo(HttpStatus.UNAUTHORIZED));
   }
 
   @Test
-  void requireUserWithRole_serviceWithoutUser_is403DelegatedIdentityMissing() {
+  void requireUser_serviceWithoutUser_is403DelegatedIdentityMissing() {
     authenticate("admin-service", null, List.of(), "llm.golden-set.manage");
 
-    assertThatThrownBy(() -> HumanPrincipalSupport.requireUserWithRole("ADMIN"))
+    assertThatThrownBy(() -> HumanPrincipalSupport.requireUser())
         .isInstanceOfSatisfying(CodedException.class, e -> {
           assertThat(LlmErrorCode.statusOf(e)).isEqualTo(HttpStatus.FORBIDDEN);
           assertThat(e.getMessage()).isEqualTo("Identidad delegada ausente");
@@ -107,14 +88,11 @@ class HumanPrincipalSupportTest {
   }
 
   @Test
-  void requireUserWithRole_userWithoutAllowedRole_is403() {
-    authenticate(user.toString(), user.toString(), List.of("STUDENT"), "ROLE_STUDENT");
-
-    assertThatThrownBy(() -> HumanPrincipalSupport.requireUserWithRole("ADMIN"))
-        .isInstanceOfSatisfying(CodedException.class, e -> {
-          assertThat(LlmErrorCode.statusOf(e)).isEqualTo(HttpStatus.FORBIDDEN);
-          assertThat(e.getMessage()).isEqualTo("Rol requerido ausente");
-        });
+  void requireUser_doesNotReadTheRole_theRoutePermissionDecidesWhoPasses() {
+    for (String role : List.of("ADMIN", "PROFESSOR", "GESTOR", "STUDENT")) {
+      authenticate(user.toString(), user.toString(), List.of(role), "ROLE_" + role);
+      assertThat(HumanPrincipalSupport.requireUser().delegatedUserId()).isEqualTo(user);
+    }
   }
 
   @Test

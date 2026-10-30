@@ -28,8 +28,11 @@ import ar.edu.utn.frc.tup.piv.llm.shadow.domain.ShadowRun;
 import ar.edu.utn.frc.tup.piv.llm.shadow.infrastructure.GoldenSetShadowSource;
 import ar.edu.utn.frc.tup.piv.llm.shadow.infrastructure.TutorConversationShadowSource;
 import java.math.BigDecimal;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import java.util.List;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -52,6 +55,20 @@ class ShadowPersistenceIT extends AbstractIntegrationIT {
   @Autowired CalibrationRunRepository runs;
   @Autowired CalibrationWorkflowService workflow;
   @Autowired JdbcTemplate jdbc;
+  @Autowired OrganizationScopeContext organizationScope;
+
+  private OrganizationScopeContext.Binding organizationBinding;
+
+  /** Sources and stores that run without a request state the test organization. */
+  @BeforeEach
+  void bindTestOrganization() {
+    organizationBinding = organizationScope.bindOrganization(TestOrganization.ID);
+  }
+
+  @AfterEach
+  void closeTestOrganization() {
+    organizationBinding.close();
+  }
 
   /**
    * El claim es global (toma la corrida QUEUED más vieja de cualquier curso): cada test parte sin
@@ -423,8 +440,9 @@ class ShadowPersistenceIT extends AbstractIntegrationIT {
     UUID tooShort = UUID.randomUUID();
     for (var c : List.of(conversation, tooShort)) {
       jdbc.update(
-          "insert into llm.conversations (id, course_cohort_id, learner_id, titulo) values"
-              + " (?,?,?,?)",
+          "insert into llm.conversations"
+              + " (id, course_cohort_id, learner_id, titulo, organization_id) values"
+              + " (?,?,?,?, 'a0000000-0000-4000-8000-000000000001'::uuid)",
           c,
           course,
           learner,

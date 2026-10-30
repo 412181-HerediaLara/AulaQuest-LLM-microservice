@@ -43,7 +43,21 @@ public class KafkaEventProducer {
    * @param <T> tipo del payload del evento
    * @return el identificador generado para el evento encolado */
   public <T> UUID enqueue(String topic, String messageKey, String eventType, T payload) {
-    return enqueueEnvelope(topic, messageKey, eventType, payload).eventId();
+    // Hecho de plataforma, sin organización; uno de curso usa enqueueForCourse.
+    return enqueueEnvelope(topic, messageKey, eventType, payload, null).eventId();
+  }
+
+  /** @param topic topic por dominio (ver {@link KafkaTopics})
+   * @param messageKey Kafka Message Key del dominio
+   * @param eventType hecho del dominio en MAYÚSCULAS_CON_GUION_BAJO
+   * @param payload datos específicos del evento (serializados como JSON)
+   * @param courseId curso del agregado: su dueña es la organización del evento
+   * @return el identificador generado para el evento encolado */
+  public UUID enqueueForCourse(
+      String topic, String messageKey, String eventType, Object payload, Object courseId) {
+    return enqueueEnvelope(
+        topic, messageKey, eventType, payload, outboxRepository.organizationOfCourse(courseId))
+        .eventId();
   }
 
   /** @param topic topic por dominio (ver {@link KafkaTopics})
@@ -53,20 +67,34 @@ public class KafkaEventProducer {
    * @param <T> tipo del payload del evento
    * @return {@code true} si insertó; {@code false} si era duplicado del índice */
   public <T> boolean enqueueResult(String topic, String messageKey, String eventType, T payload) {
-    return enqueueEnvelope(topic, messageKey, eventType, payload).inserted();
+    return enqueueEnvelope(topic, messageKey, eventType, payload, null).inserted();
   }
 
   /** @param topic topic destino
    * @param messageKey clave de partición
    * @param eventType hecho del dominio
    * @param payload datos del evento
-   * @param <T> tipo del payload
+   * @param courseId curso del agregado: su dueña es la organización del evento
+   * @return {@code true} si insertó; {@code false} si era duplicado del índice */
+  public boolean enqueueResultForCourse(
+      String topic, String messageKey, String eventType, Object payload, Object courseId) {
+    return enqueueEnvelope(
+        topic, messageKey, eventType, payload, outboxRepository.organizationOfCourse(courseId))
+        .inserted();
+  }
+
+  /** @param topic topic destino
+   * @param messageKey clave de partición
+   * @param eventType hecho del dominio
+   * @param payload datos del evento
+   * @param organizationId organización dueña, o {@code null} si es de plataforma
    * @return el id generado y si la fila se insertó */
-  private <T> Enqueued enqueueEnvelope(
-      String topic, String messageKey, String eventType, T payload) {
+  private Enqueued enqueueEnvelope(
+      String topic, String messageKey, String eventType, Object payload, UUID organizationId) {
     UUID eventId = UUID.randomUUID();
-    EventEnvelope<T> envelope =
-        new EventEnvelope<>(eventId, eventType, OffsetDateTime.now(), producerId, payload);
+    EventEnvelope envelope =
+        new EventEnvelope(
+            eventId, eventType, OffsetDateTime.now(), producerId, payload, organizationId);
     boolean inserted =
         outboxRepository.insert(
             envelope, topic, messageKey, requestId(eventId), traceparent(eventId));

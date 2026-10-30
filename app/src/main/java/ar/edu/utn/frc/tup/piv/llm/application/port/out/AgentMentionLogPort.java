@@ -171,17 +171,39 @@ public interface AgentMentionLogPort {
     }
   }
 
-  /** @param documentId documento citado, ausente en filas anteriores a V179
-   * @param documentName nombre del documento
-   * @param pageNumber página
-   * @param chunkIndex fragmento, ausente en filas anteriores a V179
-   * @param excerpt extracto citado */
-  record Citation(UUID documentId, String documentName, int pageNumber, Integer chunkIndex, String excerpt) {
-    /** @param documentNameParam documento citado
-     * @param page página
+  // Cita persistida en JSONB. Los dos últimos campos son aditivos: las filas
+  // anteriores a este cambio se leen con null y el replay las conserva igual.
+  record Citation(
+      UUID documentId,
+      String documentName,
+      int pageNumber,
+      Integer chunkIndex,
+      String excerpt,
+      String pageType,
+      Double similarity) {
+
+    /** Compatibilidad con citas persistidas antes de enriquecer el registro.
+     * @param documentIdParam documento citado
+     * @param documentNameParam nombre del documento
+     * @param pageNumberParam página del documento
+     * @param chunkIndexParam índice del fragmento en la página
+     * @param excerptParam extracto citado, sin el ajuste del re-ranking */
+    public Citation(
+        UUID documentIdParam,
+        String documentNameParam,
+        int pageNumberParam,
+        Integer chunkIndexParam,
+        String excerptParam) {
+      this(documentIdParam, documentNameParam, pageNumberParam, chunkIndexParam, excerptParam,
+          null, null);
+    }
+
+    /** Compatibilidad mínima: documento, página y extracto.
+     * @param documentNameParam nombre del documento citado
+     * @param pageNumberParam página del documento
      * @param excerptParam extracto citado */
-    public Citation(String documentNameParam, int page, String excerptParam) {
-      this(null, documentNameParam, page, null, excerptParam);
+    public Citation(String documentNameParam, int pageNumberParam, String excerptParam) {
+      this(null, documentNameParam, pageNumberParam, null, excerptParam, null, null);
     }
   }
 }

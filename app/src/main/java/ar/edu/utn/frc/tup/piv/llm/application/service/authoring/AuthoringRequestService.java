@@ -91,7 +91,8 @@ public class AuthoringRequestService {
       // el curso haya deshabilitado la IA mientras tanto.
       return replay(existing.get(), payloadSha256);
     }
-    // Sin IA no se encola ningún trabajo que después tenga que descubrirlo el worker.
+    // Sin IA no se encola ningún trabajo que después tenga que descubrirlo el
+    // worker.
     guard.requireAi(courseCohortId, AiCallDomain.AUTHORING);
     var saved =
         store.saveIfAbsent(

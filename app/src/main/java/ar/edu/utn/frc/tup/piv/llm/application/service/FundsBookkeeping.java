@@ -88,8 +88,10 @@ public class FundsBookkeeping {
     record(write, actor, key, entry, () -> response, "consumption.provider-funds.declared", details(entry));
   }
 
-  // Como commit, para un movimiento del saldo de una key (corrección o recarga).
-  // Devuelve la respuesta armada con la escritura, para responder a una repetición.
+  // Como commit, para un movimiento del saldo de una key (corrección o
+  // recarga).
+  // Devuelve la respuesta armada con la escritura, para responder a una
+  // repetición.
   final JsonNode commitKeyMovement(
       Runnable write, CallerIdentity actor, UUID key, KeyFundsMovement movement, UUID credentialId,
       Supplier<JsonNode> response) {

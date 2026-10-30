@@ -299,7 +299,8 @@ public class RagIngestionService {
 
     uploadValidator.validateContent(bytes, fileName);
 
-    // Se acota ANTES del hash y de la vectorización: la columna es VARCHAR(255),
+    // Se acota ANTES del hash y de la vectorización: la columna es
+    // VARCHAR(255),
     // y persistir un nombre más largo fallaba con 500 después de pagar el
     // proveedor. Mismo criterio que la ingesta asíncrona.
     String materialName = MaterialFileName.truncate(fileName);
@@ -374,8 +375,10 @@ public class RagIngestionService {
           "El archivo no es un documento válido o está dañado",
           exception);
     }
-    List<DocumentChunk> chunks =
-        new ArrayList<>(chunker.createChunks(courseCohortId, documentId, fileName, extracted.pages()));
+    TextChunker.ChunkingResult chunking =
+        chunker.createChunksDetailed(courseCohortId, documentId, fileName, extracted.pages());
+    metrics.recordTablesWithoutProse(chunking.discardedTableWithoutProse());
+    List<DocumentChunk> chunks = new ArrayList<>(chunking.chunks());
 
     Set<Integer> diagramPages =
         visualIndexer.appendDiagramChunks(courseCohortId, documentId, fileName, bytes, chunks);
@@ -419,7 +422,8 @@ public class RagIngestionService {
     var report = quality.assess(document.id(), courseCohortId, null, 1, indexed, ocrTruncated);
 
     List<String> chunkTexts = chunks.stream().map(DocumentChunk::contentText).toList();
-    // En modo léxico no se invoca al proveedor de embeddings (LLM-EP09-H10, CA2):
+    // En modo léxico no se invoca al proveedor de embeddings (LLM-EP09-H10,
+    // CA2):
     // la fila igual se escribe y materializa el tsvector.
     List<EmbeddingResult> chunkEmbeddings =
         RagEmbeddingPolicy.whenEnabled(
@@ -595,7 +599,7 @@ public class RagIngestionService {
       guard.requireRag(cohortId);
     }
 
-    String content = visualIndexer.diagramChunkContent(document.fileName(), result);
+    String content = visualIndexer.diagramChunkContent(result);
     DocumentChunk chunk =
         DocumentChunk.nuevo(
             cohortId,

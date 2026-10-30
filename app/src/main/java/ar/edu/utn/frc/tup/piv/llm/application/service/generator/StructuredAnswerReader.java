@@ -87,7 +87,8 @@ final class StructuredAnswerReader {
    * @return el texto y los huecos leídos, válidos o no */
   QuestionAnswer readMissingWord(JsonNode root, List<String> errors) {
     String gapText = text(root, "text");
-    // El texto de completar cumple el papel del enunciado: usa sus mismos límites.
+    // El texto de completar cumple el papel del enunciado: usa sus mismos
+    // límites.
     checkText(gapText, limits.statement(), errors);
     List<QuestionAnswer.Gap> gaps = new ArrayList<>();
     root.path("gaps").forEach(gap -> gaps.add(readGap(gap, errors)));

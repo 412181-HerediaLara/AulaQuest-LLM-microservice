@@ -127,8 +127,8 @@ class AttemptEvaluationFromCalibrationTest {
     assertThat(outcome).isEqualTo(EvaluationOutcome.COMPLETED);
     var payload = ArgumentCaptor.forClass(Object.class);
     verify(events)
-        .enqueue(
-            eq(KafkaTopics.LLM_EVENTS), anyString(), eq("SCORE_CALCULATED"), payload.capture());
+        .enqueueForCourse(
+            eq(KafkaTopics.LLM_EVENTS), anyString(), eq("SCORE_CALCULATED"), payload.capture(), any());
     var score = (ScoreCalculated) payload.getValue();
     assertThat(score.rubricVersionId()).isEqualTo(calibratedVersion);
     assertThat(score.rubricKind()).isEqualTo(RubricKind.MODULAR_CUSTOM);
@@ -167,8 +167,8 @@ class AttemptEvaluationFromCalibrationTest {
   private ScoreCalculated scoreCalculated() {
     var payload = ArgumentCaptor.forClass(Object.class);
     verify(events)
-        .enqueue(
-            eq(KafkaTopics.LLM_EVENTS), anyString(), eq("SCORE_CALCULATED"), payload.capture());
+        .enqueueForCourse(
+            eq(KafkaTopics.LLM_EVENTS), anyString(), eq("SCORE_CALCULATED"), payload.capture(), any());
     return (ScoreCalculated) payload.getValue();
   }
 
@@ -182,7 +182,7 @@ class AttemptEvaluationFromCalibrationTest {
 
     assertThat(outcome).isEqualTo(EvaluationOutcome.COMPLETED);
     assertThat(scoreCalculated().rubricVersionId()).isEqualTo(configuredVersion);
-    verify(events, never()).enqueue(any(), anyString(), eq("SCORE_DEFERRED"), any(ScoreDeferred.class));
+    verify(events, never()).enqueueForCourse(any(), anyString(), eq("SCORE_DEFERRED"), any(ScoreDeferred.class), any());
     verify(deferredQueue, never()).enqueue(any(), anyString(), any());
   }
 
