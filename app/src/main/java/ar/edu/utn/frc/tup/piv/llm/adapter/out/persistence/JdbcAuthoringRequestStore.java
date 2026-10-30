@@ -24,6 +24,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -194,7 +195,7 @@ public class JdbcAuthoringRequestStore implements AuthoringRequestStore {
   @Override
   @Transactional
   public int failExhausted(int maxAttempts) {
-    List<UUID> failed =
+    List<Terminal> failed =
         jdbc.query(
             """
             update llm.authoring_requests
@@ -202,13 +203,14 @@ public class JdbcAuthoringRequestStore implements AuthoringRequestStore {
                 finished_at = now(), claimed_at = null, lease_until = null, claim_token = null
             where attempt_count >= ?
               and (status = 'PENDING' or (status = 'GENERATING' and lease_until <= now()))
-            returning id
+            returning id, course_cohort_id, challenge_id
             """,
-            (rs, n) -> rs.getObject("id", UUID.class),
+            (rs, n) -> terminal(rs),
             ATTEMPTS_EXHAUSTED,
             EXHAUSTED_DETAIL,
             maxAttempts);
-    failed.forEach(id -> announce(id, AuthoringChangeSetStatusPayload.FAILED, ATTEMPTS_EXHAUSTED, null));
+    failed.forEach(
+        row -> announce(row, AuthoringChangeSetStatusPayload.FAILED, ATTEMPTS_EXHAUSTED, null));
     return failed.size();
   }
 
@@ -301,18 +303,29 @@ public class JdbcAuthoringRequestStore implements AuthoringRequestStore {
    * @param changeSetSha256 hash of the stored ChangeSet, or {@code null} */
   private void announce(UUID id, String status, String failureCode, String changeSetSha256) {
     jdbc.query(
-        "select course_cohort_id, challenge_id::text as challenge_id"
-            + TABLE + "where id = ?",
-        (rs, n) -> {
-          UUID cohort = rs.getObject("course_cohort_id", UUID.class);
-          var payload =
-              new AuthoringChangeSetStatusPayload(
-                  id, cohort, rs.getString("challenge_id"), status, failureCode, changeSetSha256);
-          events.enqueueForCourse(
-              KafkaTopics.LLM_EVENTS, id.toString(), payload.eventType(), payload, cohort);
-          return null;
-        },
+        "select id, course_cohort_id, challenge_id" + TABLE + "where id = ?",
+        (RowCallbackHandler) rs -> announce(terminal(rs), status, failureCode, changeSetSha256),
         id);
+  }
+
+  /** Same as above for a row already read, so a batch needs no lookup per request.
+   * @param row identifiers of the request that reached a terminal state
+   * @param status {@code READY} or {@code FAILED}
+   * @param failureCode safe failure code, or {@code null}
+   * @param changeSetSha256 hash of the stored ChangeSet, or {@code null} */
+  private void announce(Terminal row, String status, String failureCode, String changeSetSha256) {
+    var payload =
+        new AuthoringChangeSetStatusPayload(
+            row.id(), row.cohort(), row.challengeId(), status, failureCode, changeSetSha256);
+    events.enqueueForCourse(
+        KafkaTopics.LLM_EVENTS, row.id().toString(), payload.eventType(), payload, row.cohort());
+  }
+
+  private static Terminal terminal(ResultSet rs) throws SQLException {
+    return new Terminal(
+        rs.getObject("id", UUID.class),
+        rs.getObject("course_cohort_id", UUID.class),
+        rs.getObject("challenge_id", UUID.class));
   }
 
   /** {@inheritDoc}. */
@@ -507,4 +520,10 @@ public class JdbcAuthoringRequestStore implements AuthoringRequestStore {
    * @param courseCohortId request cohort
    * @param status current status */
   private record Candidate(UUID id, UUID courseCohortId, String status) { }
+
+  /** Identifiers of a request that reached a terminal state, read once for its event.
+   * @param id request id
+   * @param cohort request cohort
+   * @param challengeId challenge the ChangeSet applies to */
+  private record Terminal(UUID id, UUID cohort, UUID challengeId) { }
 }

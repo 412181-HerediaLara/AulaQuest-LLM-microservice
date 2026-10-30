@@ -17,7 +17,7 @@ import java.util.UUID;
 public record AuthoringChangeSetStatusPayload(
     @JsonProperty("request_id") UUID requestId,
     @JsonProperty("course_cohort_id") UUID courseCohortId,
-    @JsonProperty("challenge_id") String challengeId,
+    @JsonProperty("challenge_id") UUID challengeId,
     String status,
     @JsonProperty("failure_code") String failureCode,
     @JsonProperty("change_set_sha256") String changeSetSha256) {
