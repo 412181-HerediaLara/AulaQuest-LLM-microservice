@@ -72,9 +72,17 @@ final class AgentConversation {
     if (reply.length() <= maxChars) {
       return reply;
     }
-    String condensed = AgentReply.clean(model.generate(
-        AgentPromptBuilder.condenseSystemPrompt(maxChars),
-        AgentPromptBuilder.condenseUserPrompt(reply)));
+    String generated;
+    try {
+      generated = model.generate(
+          AgentPromptBuilder.condenseSystemPrompt(maxChars),
+          AgentPromptBuilder.condenseUserPrompt(reply));
+    } catch (RuntimeException exception) {
+      LOG.warn("No se pudo condensar la respuesta del agente: {}.",
+          exception.getClass().getSimpleName());
+      return AgentAnswerLength.shorten(reply, maxChars);
+    }
+    String condensed = AgentReply.clean(generated);
     LOG.info("Respuesta del agente de {} caracteres condensada a {} (máximo {}).",
         reply.length(), condensed.length(), maxChars);
     return AgentAnswerLength.shorten(condensed.isBlank() ? reply : condensed, maxChars);

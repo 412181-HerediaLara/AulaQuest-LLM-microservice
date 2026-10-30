@@ -249,6 +249,22 @@ class AgentMentionConversationalTest {
   }
 
   @Test
+  void whenCondensingFailsTheOriginalReplyIsCutAtTheLastSentence() {
+    withoutSupport("@agente hola", List.of());
+    String sentence = "Hola, me alegra verte. ";
+    String longGreeting = sentence.repeat(100);
+    modelSays("[CHARLA] " + longGreeting);
+    when(models.invokeWithActor(eq(ModelFunction.TUTOR), startsWith("Condensá"), anyString(), any(), any()))
+        .thenThrow(new IllegalStateException("sensitive query"));
+
+    var response = service.processMention(mention("@agente hola"), ACTOR).orElseThrow();
+
+    int lastEnd = longGreeting.lastIndexOf('.', AgentMentionLimits.ANSWER_MAX_CHARS - 1);
+    assertThat(response.status()).isEqualTo(AgentMentionService.STATUS_OK);
+    assertThat(response.replyText()).isEqualTo(longGreeting.substring(0, lastEnd + 1));
+  }
+
+  @Test
   void aShortReplyIsNotSentToBeCondensed() {
     withoutSupport("@agente hola", List.of());
     modelSays("[CHARLA] ¡Hola! ¿De qué tema querés hablar hoy?");
