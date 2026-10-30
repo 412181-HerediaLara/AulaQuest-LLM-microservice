@@ -25,7 +25,10 @@ app/src/test/java/ar/edu/utn/frc/tup/piv/llm/it/AdministrativeOrganizationIsolat
 app/src/test/java/ar/edu/utn/frc/tup/piv/llm/it/DelegatedBudgetPermissionIT.java
 app/src/test/java/ar/edu/utn/frc/tup/piv/llm/messaging/kafka/consumer/CourseMaterialListenerTest.java
 app/src/test/java/ar/edu/utn/frc/tup/piv/llm/messaging/kafka/consumer/EnvelopeValidationTest.java
+compose.smoke.yaml
 compose.workbench.yaml
 docs/registro/2026-10-30-permisos-aislamiento-organizacional.md
 evidence/CHANGED-FILES.txt
 evidence/MIGRATION-VALIDATION.md
+evidence/PR-BODY.md
+scripts/test-compose-restart.ps1

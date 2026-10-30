@@ -73,11 +73,13 @@ La última batería combinada pasó 198 unitarios y 29 IT; el puente adicional d
 pasó después 39 unitarios y 4 IT. PostgreSQL real; Courses/Users simulados; ningún proveedor pago.
 
 Render de Compose comprobado en off/shadow/on sin imprimir secretos. El script oficial
-test-compose-restart.ps1 se intentó en proyecto descartable y puertos aislados: falla porque
-pide gateway-mock, servicio retirado del overlay actual. No acredita smoke de reinicio.
+test-compose-restart.ps1 fallaba porque pedía gateway-mock, servicio retirado del overlay actual.
+Se adaptó al login fixture de fake-gateway con compose.smoke.yaml (proyecto descartable, puertos
+solo en 127.0.0.1, redes internas propias) y el smoke de reinicio pasó: el Golden Set y su caso
+persisten tras docker compose restart.
 El gate definitivo y los pendientes de integración se registran en evidence/MIGRATION-VALIDATION.md.
 
-Sin modificaciones de OpenAPI 4.34.0, AsyncAPI 9.19.0, catálogo, scopes, dependencias,
+Sin modificaciones de OpenAPI 4.34.0, AsyncAPI 9.20.0, catálogo, scopes, dependencias,
 migraciones, servidores, frontend o Taiga. Sin push ni publicación de PR.
 
 ## Integración concurrente y gate
