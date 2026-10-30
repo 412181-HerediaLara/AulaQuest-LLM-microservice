@@ -77,6 +77,23 @@ class CourseOrganizationGateFilterTest {
   }
 
   @Test
+  void courseAgentSwitchAndAvailabilityStayInsideTheOwningOrganization() throws Exception {
+    when(registry.find(COURSE)).thenReturn(Optional.of(TUP));
+
+    for (String route : new String[] {"/agent", "/agent/availability"}) {
+      String path = "/api/llm/courses/" + COURSE + route;
+      var owner = run(person(path, TUP));
+      var other = run(person(path, UBA));
+
+      assertThat(owner.passed).as(route).isTrue();
+      assertThat(other.passed).as(route).isFalse();
+      assertThat(other.response.getStatus()).as(route).isEqualTo(404);
+      assertThat(other.response.getContentAsString()).as(route).contains("not_found");
+    }
+    verify(registry, never()).claim(any(), any());
+  }
+
+  @Test
   void unknownCourseIsNotClaimedJustBecauseTheRequestNamesIt() throws Exception {
     when(registry.find(COURSE)).thenReturn(Optional.empty());
     when(ownership.verify(COURSE, UBA)).thenReturn(Ownership.NOT_OWNED);
