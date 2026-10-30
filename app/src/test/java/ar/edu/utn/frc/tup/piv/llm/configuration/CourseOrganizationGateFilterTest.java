@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseOrganizationRegi
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseOwnershipPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseOwnershipPort.Ownership;
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.util.Optional;
@@ -33,6 +34,8 @@ class CourseOrganizationGateFilterTest {
   private static final UUID COURSE = UUID.fromString("5a0c0000-0000-4000-8000-000000000001");
   private static final UUID OTHER_COURSE =
       UUID.fromString("5a0c0000-0000-4000-8000-000000000002");
+  private static final String TRACEPARENT =
+      "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
 
   private CourseOrganizationRegistry registry;
   private CourseOwnershipPort ownership;
@@ -101,14 +104,17 @@ class CourseOrganizationGateFilterTest {
     verify(registry).claim(COURSE, UBA);
   }
 
+  // Antes respondía el 404 uniforme; ahora una caída de Cursos es pasajera y se reintenta.
   @Test
-  void aCoursesOutageDoesNotRegisterTheRequester() throws Exception {
+  void aCoursesOutageAnswers503AndDoesNotRegisterTheRequester() throws Exception {
     when(registry.find(COURSE)).thenReturn(Optional.empty());
     when(ownership.verify(COURSE, UBA)).thenReturn(Ownership.UNAVAILABLE);
 
     var outcome = run(person("/api/llm/courses/" + COURSE + "/rubrics", UBA));
 
-    assertThat(outcome.response.getStatus()).isEqualTo(404);
+    assertThat(outcome.response.getStatus()).isEqualTo(503);
+    assertThat(outcome.response.getHeader("Retry-After")).isEqualTo("30");
+    assertThat(outcome.passed).isFalse();
     verify(registry, never()).claim(any(), any());
   }
 
@@ -271,6 +277,221 @@ class CourseOrganizationGateFilterTest {
     verify(registry, never()).claim(any(), any());
   }
 
+  // ---- Cursos no puede verificar la cohorte (503 con Retry-After) ----
+
+  @Test
+  void serviceOnAnUnknownCourseWhileCoursesIsDownGets503WithRetryAfter() throws Exception {
+    when(registry.find(COURSE)).thenReturn(Optional.empty());
+    when(ownership.verify(COURSE, UBA)).thenReturn(Ownership.UNAVAILABLE);
+    var request = serviceFor("/api/llm/v1/courses/" + COURSE + "/open-answer-corrections", UBA);
+    request.setMethod("POST");
+    request.addHeader(IdentityHeaders.REQUEST_ID, "req-503");
+    request.addHeader(IdentityHeaders.TRACEPARENT, TRACEPARENT);
+
+    var outcome = run(request);
+
+    assertThat(outcome.passed).isFalse();
+    assertThat(outcome.response.getStatus()).isEqualTo(503);
+    assertThat(outcome.response.getHeader("Retry-After")).isEqualTo("30");
+    assertThat(outcome.response.getContentType()).isEqualTo("application/problem+json");
+    JsonNode problem = new ObjectMapper().readTree(outcome.response.getContentAsByteArray());
+    assertThat(problem.path("status").asInt()).isEqualTo(503);
+    assertThat(problem.path("type").asText()).isEqualTo("about:blank");
+    assertThat(problem.path("code").asText()).isEqualTo("SERVICE_UNAVAILABLE");
+    assertThat(problem.path("params").path("dependency").asText()).isEqualTo("courses");
+    assertThat(problem.path("error").asText()).isEqualTo("dependency_unavailable");
+    assertThat(problem.path("retry_after").asInt()).isEqualTo(30);
+    assertThat(problem.path("request_id").asText()).isEqualTo("req-503");
+    assertThat(problem.path("traceparent").asText()).isEqualTo(TRACEPARENT);
+    verify(registry, never()).claim(any(), any());
+  }
+
+  @Test
+  void the503RevealsNothingAboutTheCohort() throws Exception {
+    when(registry.find(COURSE)).thenReturn(Optional.empty());
+    when(ownership.verify(COURSE, UBA)).thenReturn(Ownership.UNAVAILABLE);
+
+    var body = run(serviceFor("/api/llm/v1/courses/" + COURSE + "/code-evaluations", UBA))
+        .response.getContentAsString();
+
+    assertThat(body).doesNotContain(COURSE.toString()).doesNotContain(UBA.toString());
+    assertThat(new ObjectMapper().readTree(body).has("traceparent")).isFalse();
+  }
+
+  @Test
+  void aCoursesOutageDoesNotTouchACourseThatIsAlreadyRegistered() throws Exception {
+    when(registry.find(COURSE)).thenReturn(Optional.of(UBA));
+    when(ownership.verify(any(), any())).thenReturn(Ownership.UNAVAILABLE);
+    var request = serviceFor("/api/llm/v1/courses/" + COURSE + "/open-answer-corrections", UBA);
+    RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+
+    var outcome = run(request);
+
+    assertThat(outcome.passed).isTrue();
+    assertThat(scope.requireOrganizationId()).isEqualTo(UBA);
+    verify(ownership, never()).verify(any(), any());
+  }
+
+  @Test
+  void modeOffLetsAnUnknownCourseThroughWhileCoursesIsDown() throws Exception {
+    scope.setMultiOrgMode("off");
+    when(registry.find(COURSE)).thenReturn(Optional.empty());
+    when(ownership.verify(COURSE, UBA)).thenReturn(Ownership.UNAVAILABLE);
+    var request = serviceFor("/api/llm/v1/courses/" + COURSE + "/open-answer-corrections", UBA);
+    RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+
+    var outcome = run(request);
+
+    // Igual que antes del cambio: pasa, no fija una dueña y el scope sigue con lo que afirmó el
+    // llamador.
+    assertThat(outcome.passed).isTrue();
+    assertThat(outcome.response.getStatus()).isEqualTo(200);
+    assertThat(outcome.response.getHeader("Retry-After")).isNull();
+    assertThat(scope.organizationId()).contains(UBA);
+    verify(registry, never()).claim(any(), any());
+  }
+
+  @Test
+  void aBodyCourseWhileCoursesIsDownGets503BeforeTheController() throws Exception {
+    when(registry.find(COURSE)).thenReturn(Optional.empty());
+    when(ownership.verify(COURSE, UBA)).thenReturn(Ownership.UNAVAILABLE);
+    var request = post(
+        "/api/llm/tutor/conversations", UBA, "{\"course_cohort_id\":\"" + COURSE + "\"}");
+
+    var outcome = run(request);
+
+    assertThat(outcome.response.getStatus()).isEqualTo(503);
+    assertThat(outcome.passed).isFalse();
+  }
+
+  @Test
+  void aRefusedCourseWinsOverAnOutageSoTheCallerDoesNotRetry() throws Exception {
+    when(registry.find(COURSE)).thenReturn(Optional.empty());
+    when(ownership.verify(COURSE, UBA)).thenReturn(Ownership.UNAVAILABLE);
+    when(registry.find(OTHER_COURSE)).thenReturn(Optional.of(TUP));
+    var request = post(
+        "/api/llm/courses/" + COURSE + "/ai-setup", UBA,
+        "{\"course_cohort_id\":\"" + OTHER_COURSE + "\"}");
+
+    var outcome = run(request);
+
+    assertThat(outcome.response.getStatus()).isEqualTo(404);
+    assertThat(outcome.response.getHeader("Retry-After")).isNull();
+    assertThat(outcome.response.getContentAsString()).contains("not_found");
+  }
+
+  @Test
+  void anOwnedCourseAndAnUnverifiableOneAnswer503() throws Exception {
+    when(registry.find(COURSE)).thenReturn(Optional.of(UBA));
+    when(registry.find(OTHER_COURSE)).thenReturn(Optional.empty());
+    when(ownership.verify(OTHER_COURSE, UBA)).thenReturn(Ownership.UNAVAILABLE);
+    var request = post(
+        "/api/llm/courses/" + COURSE + "/ai-setup", UBA,
+        "{\"course_cohort_id\":\"" + OTHER_COURSE + "\"}");
+
+    var outcome = run(request);
+
+    assertThat(outcome.response.getStatus()).isEqualTo(503);
+    assertThat(outcome.passed).isFalse();
+    verify(registry, never()).claim(any(), any());
+  }
+
+  @Test
+  void theRetryAfterCoursesRecoversRegistersTheOwner() throws Exception {
+    when(registry.find(COURSE)).thenReturn(Optional.empty());
+    when(ownership.verify(COURSE, UBA))
+        .thenReturn(Ownership.UNAVAILABLE)
+        .thenReturn(Ownership.OWNED);
+    when(registry.claim(COURSE, UBA)).thenReturn(UBA);
+    String path = "/api/llm/v1/courses/" + COURSE + "/open-answer-corrections";
+
+    assertThat(run(serviceFor(path, UBA)).response.getStatus()).isEqualTo(503);
+    verify(registry, never()).claim(any(), any());
+
+    assertThat(run(serviceFor(path, UBA)).passed).isTrue();
+    verify(registry).claim(COURSE, UBA);
+  }
+
+  @Test
+  void anUnknownCourseWithoutAnOrganizationIs404EvenWhileCoursesIsDown() throws Exception {
+    when(registry.find(COURSE)).thenReturn(Optional.empty());
+    when(ownership.verify(any(), any())).thenReturn(Ownership.UNAVAILABLE);
+
+    var outcome = run(service("/api/llm/v1/courses/" + COURSE + "/code-evaluations"));
+
+    assertThat(outcome.response.getStatus()).isEqualTo(404);
+    verify(ownership, never()).verify(any(), any());
+  }
+
+  @Test
+  void withoutAnOwnershipCheckAnUnknownCourseIsStill404() throws Exception {
+    filter = new CourseOrganizationGateFilter(
+        provider(scope), provider(registry), provider(null), new ObjectMapper());
+    when(registry.find(COURSE)).thenReturn(Optional.empty());
+
+    var outcome = run(serviceFor("/api/llm/v1/courses/" + COURSE + "/code-evaluations", UBA));
+
+    assertThat(outcome.response.getStatus()).isEqualTo(404);
+    verify(registry, never()).claim(any(), any());
+  }
+
+  // ---- Cuerpo JSON que la guarda no puede inspeccionar ----
+
+  // Un cuerpo por encima del tope no se bufferea: 413 antes de buscar cohortes.
+  @Test
+  void aJsonBodyOverTheLimitAnswers413WithoutReachingTheController() throws Exception {
+    var request = post("/api/llm/tutor/conversations", UBA, "{}");
+    request.setContent(new byte[10 * 1024 * 1024 + 1]);
+    request.addHeader(IdentityHeaders.REQUEST_ID, "req-413");
+
+    var outcome = run(request);
+
+    assertThat(outcome.response.getStatus()).isEqualTo(413);
+    assertThat(outcome.passed).isFalse();
+    assertThat(outcome.response.getContentType()).isEqualTo("application/problem+json");
+    JsonNode problem = new ObjectMapper().readTree(outcome.response.getContentAsString());
+    assertThat(problem.path("status").asInt()).isEqualTo(413);
+    assertThat(problem.path("error").asText()).isEqualTo("content_too_large");
+    assertThat(problem.path("request_id").asText()).isEqualTo("req-413");
+    verify(registry, never()).find(any());
+  }
+
+  // El controller responde 400 por el mismo cuerpo; la guarda no inventa una cohorte.
+  @Test
+  void aMalformedJsonBodyIsLeftForTheControllerUntouched() throws Exception {
+    String body = "{\"course_cohort_id\":";
+    var request = post("/api/llm/tutor/conversations", UBA, body);
+
+    var outcome = run(request);
+
+    assertThat(outcome.passed).isTrue();
+    assertThat(outcome.chainRequest.getReader().readLine()).isEqualTo(body);
+    verify(registry, never()).find(any());
+  }
+
+  @Test
+  void aMalformedBodyStillGatesTheCourseInThePath() throws Exception {
+    when(registry.find(COURSE)).thenReturn(Optional.of(TUP));
+    var request = post("/api/llm/courses/" + COURSE + "/ai-setup", UBA, "no es json");
+
+    assertThat(run(request).response.getStatus()).isEqualTo(404);
+  }
+
+  // Con la guarda apagada, perder la carrera del registro no bloquea: sigue la ganadora.
+  @Test
+  void modeOffLetsTheLoserOfAClaimRaceThrough() throws Exception {
+    scope.setMultiOrgMode("off");
+    when(registry.find(COURSE)).thenReturn(Optional.empty());
+    when(ownership.verify(COURSE, UBA)).thenReturn(Ownership.OWNED);
+    when(registry.claim(COURSE, UBA)).thenReturn(TUP);
+
+    var outcome = run(person("/api/llm/courses/" + COURSE + "/rubrics", UBA));
+
+    assertThat(outcome.response.getStatus()).isEqualTo(200);
+    assertThat(outcome.passed).isTrue();
+    verify(registry).claim(COURSE, UBA);
+  }
+
   private Outcome run(MockHttpServletRequest request) throws Exception {
     var response = new MockHttpServletResponse();
     var chain = new MockFilterChain();
@@ -306,6 +527,13 @@ class CourseOrganizationGateFilterTest {
     request.setRequestURI(path);
     request.addHeader(IdentityHeaders.PRINCIPAL_TYPE, "service");
     request.addHeader(IdentityHeaders.SERVICE_ID, "course-service");
+    return request;
+  }
+
+  /** Token de servicio con la organización en la query, como llama Tema 04. */
+  private MockHttpServletRequest serviceFor(String path, UUID organization) {
+    var request = service(path);
+    request.setParameter("organization_id", organization.toString());
     return request;
   }
 
