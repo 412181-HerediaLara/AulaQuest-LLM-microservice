@@ -15,7 +15,9 @@ import org.springframework.stereotype.Component;
 
 /** Permiso del alumno delegado en una ruta de servicio: el scope autoriza al
  * servicio, esto valida al alumno en la organización de la fila. Falla
- * cerrado con cualquier AUTHZ_MODE: sin organización o sin Users, 403. */
+ * cerrado con cualquier AUTHZ_MODE: sin organización o sin Users, 403; un
+ * alumno de otra organización, 404. Sin alumno delegado tampoco pasa: el
+ * llamador tiene que responder antes el 401. */
 @Component
 public class DelegatedLearnerPermission {
   /** Código para que el alumno lea la nota de su intento. */
@@ -36,12 +38,12 @@ public class DelegatedLearnerPermission {
     this.properties = propertiesParam;
   }
 
-  /** @param caller servicio ya validado, con el alumno como delegado
+  /** Precondición: el llamador ya exigió servicio y alumno delegado (401).
+   * @param caller servicio ya validado, con el alumno como delegado
    * @param organizationId organización de la fila; {@code null} deniega
    * @param permission código que tiene que tener el alumno
    * @throws ar.edu.utn.frc.tup.p4.authz.PermissionDeniedException 403
-   * @throws ar.edu.utn.frc.tup.p4.authz.ResourceNotFoundException 404 si
-   *     el alumno es de otra organización */
+   * @throws ar.edu.utn.frc.tup.p4.authz.ResourceNotFoundException 404 */
   public void require(CallerIdentity caller, UUID organizationId, String permission) {
     CallerContext context = CallerContext.service(
         caller.serviceId(),

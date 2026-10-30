@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.evaluation.AppealRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.evaluation.AppealResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.AppealAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.DelegatedLearnerPermission;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationAppealService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.LearnerEvaluationQueryService;
 import java.util.Map;
@@ -61,11 +62,14 @@ public class EvaluationAppealController {
       throw LlmErrorCode.LLM_DELEGATED_IDENTITY_INVALID.exceptionWithStatus(
           HttpStatus.UNAUTHORIZED, "Falta el alumno delegado");
     }
-    var owner = evaluations.ownerFor(attemptId, learnerId)
-        .orElseThrow(() -> LlmErrorCode.LLM_EVALUATION_NOT_FOUND.exception(
-            EvaluationAppealService.NOT_FOUND, Map.of("attemptId", attemptId.toString())));
+    var owner = evaluations.ownerFor(attemptId, learnerId).orElseThrow(() -> notFound(attemptId));
     learnerPermission.require(
         caller, owner.organizationId(), DelegatedLearnerPermission.EVALUATION_APPEAL);
     return AppealResponse.opened(appeals.submit(attemptId, learnerId, request.reason()));
+  }
+
+  private static CodedException notFound(UUID attemptId) {
+    return LlmErrorCode.LLM_EVALUATION_NOT_FOUND.exception(
+        EvaluationAppealService.NOT_FOUND, Map.of("attemptId", attemptId.toString()));
   }
 }
