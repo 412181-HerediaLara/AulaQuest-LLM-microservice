@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.UUID;
 
 /** Lee el payload de {@code CHAT_AGENT_MENTIONED} y {@code
- * COMMUNITY_AGENT_MENTIONED} (AsyncAPI 9.11.1). Un payload que no cumple el
+ * COMMUNITY_AGENT_MENTIONED} (AsyncAPI 9.19.0). Un payload que no cumple el
  * contrato no se adivina: se rechaza con su motivo. */
 final class AgentMentionEventParser {
   /** Tope del texto de la mención. */

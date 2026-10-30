@@ -188,7 +188,7 @@ public class AgentMentionListener {
         truncate(resolution.replyText(), REPLY_TEXT_MAX_CHARS),
         resolution.citations().stream()
             .map(c -> new AgentMentionResolvedPayload.Citation(c.documentId(), c.documentName(),
-                c.pageNumber(), c.chunkIndex(), excerpt(c.excerpt())))
+                c.pageNumber(), c.chunkIndex(), excerpt(c.excerpt()), c.pageType(), c.similarity()))
             .toList(),
         resolution.retryAfterSeconds(),
         OffsetDateTime.now(ZoneOffset.UTC),

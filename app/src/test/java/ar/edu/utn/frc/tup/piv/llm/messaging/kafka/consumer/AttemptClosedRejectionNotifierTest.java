@@ -4,16 +4,23 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseOrganizationRegistry;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventOutboxRepository;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer.AttemptClosedRejectionNotifier.RejectedMessage;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.Optional;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -22,12 +29,23 @@ class AttemptClosedRejectionNotifierTest {
 
   private final DeadLetterPublisher deadLetter = mock(DeadLetterPublisher.class);
   private final KafkaEventProducer events = mock(KafkaEventProducer.class);
+  private final CourseOrganizationRegistry courseOrganizations =
+      mock(CourseOrganizationRegistry.class);
+  private final OrganizationScopeContext organizationScope =
+      new OrganizationScopeContext("on");
   private final AttemptClosedRejectionNotifier notifier =
-      new AttemptClosedRejectionNotifier(deadLetter, events);
+      new AttemptClosedRejectionNotifier(
+          deadLetter, events, courseOrganizations, organizationScope);
   private final ObjectMapper mapper = new ObjectMapper();
   private final UUID attemptId = UUID.randomUUID();
   private final UUID cohortId = UUID.randomUUID();
   private final UUID eventId = UUID.randomUUID();
+  private final UUID ownerOrganizationId = TestOrganization.ID;
+
+  @BeforeEach
+  void setUp() {
+    when(courseOrganizations.find(cohortId)).thenReturn(Optional.of(ownerOrganizationId));
+  }
 
   @Test
   void theWirePayloadIsSnakeCaseWithExplicitNullsAndWithoutTheTranscript() throws Exception {
@@ -76,6 +94,52 @@ class AttemptClosedRejectionNotifierTest {
   }
 
   @Test
+  void aRejectedEventForAnUnregisteredCourseWithMultiOrgOnIsSkipped() throws Exception {
+    UUID unownedCohortId = UUID.randomUUID();
+    when(courseOrganizations.find(unownedCohortId)).thenReturn(Optional.empty());
+    JsonNode envelope =
+        mapper.readTree(
+            "{\"event_id\":\"" + eventId + "\",\"payload\":{\"attempt_id\":\"" + attemptId
+                + "\",\"course_cohort_id\":\"" + unownedCohortId + "\"}}");
+
+    notifier.reject(
+        new RejectedMessage("k", envelope.toString(), envelope),
+        AttemptClosedRejection.INVALID_PAYLOAD,
+        "missing organization");
+
+    verify(deadLetter)
+        .sendRedacted(KafkaTopics.LLM_EVENTS, "k", envelope.toString(), "missing organization");
+    verify(events, never()).enqueueForCourse(any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void aRejectedEventForAnUnregisteredCourseWithMultiOrgOffIsAnnounced() throws Exception {
+    UUID unownedCohortId = UUID.randomUUID();
+    when(courseOrganizations.find(unownedCohortId)).thenReturn(Optional.empty());
+    organizationScope.setMultiOrgMode("off");
+    JsonNode envelope =
+        mapper.readTree(
+            "{\"event_id\":\"" + eventId + "\",\"payload\":{\"attempt_id\":\"" + attemptId
+                + "\",\"course_cohort_id\":\"" + unownedCohortId + "\"}}");
+
+    notifier.reject(
+        new RejectedMessage("k", envelope.toString(), envelope),
+        AttemptClosedRejection.INVALID_PAYLOAD,
+        "unregistered with multi-org off");
+
+    verify(deadLetter)
+        .sendRedacted(
+            KafkaTopics.LLM_EVENTS, "k", envelope.toString(), "unregistered with multi-org off");
+    verify(events)
+        .enqueueForCourse(
+            eq(KafkaTopics.LLM_EVENTS),
+            eq(attemptId.toString()),
+            eq(AttemptClosedRejectionNotifier.ATTEMPT_CLOSED_REJECTED),
+            any(),
+            eq(unownedCohortId));
+  }
+
+  @Test
   void idsThatAreNotUuidTextAreLeftNullAndTheKeyIsANewUuid() throws Exception {
     JsonNode envelope =
         mapper.readTree(
@@ -102,6 +166,28 @@ class AttemptClosedRejectionNotifierTest {
         "Evento sin event_id");
 
     assertThat(capturedWithAnyKey().attemptId()).isNull();
+  }
+
+  @Test
+  void withoutAReadableCohortTheRejectionIsAnnouncedEvenWithMultiOrgOn() throws Exception {
+    JsonNode envelope =
+        mapper.readTree(
+            "{\"event_id\":\"" + eventId + "\",\"payload\":{\"attempt_id\":\"" + attemptId
+                + "\",\"course_cohort_id\":\"no-es-uuid\"}}");
+
+    notifier.reject(
+        new RejectedMessage("k", envelope.toString(), envelope),
+        AttemptClosedRejection.INVALID_PAYLOAD,
+        "motivo");
+
+    verify(events)
+        .enqueueForCourse(
+            eq(KafkaTopics.LLM_EVENTS),
+            eq(attemptId.toString()),
+            eq(AttemptClosedRejectionNotifier.ATTEMPT_CLOSED_REJECTED),
+            any(),
+            eq(null));
+    verify(courseOrganizations, never()).find(any());
   }
 
   private AttemptClosedRejected captured(String expectedKey) {

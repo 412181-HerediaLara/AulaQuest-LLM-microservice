@@ -1,7 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.GESTOR_ROLE;
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.STUDENT_ROLE;
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
@@ -72,11 +74,27 @@ public class CourseAgentController {
     return view(enablement.change(courseId, request.enabled(), actor.delegatedUserId()), courseId, guard);
   }
 
+  /** Si el agente se puede mencionar en el curso, para que el chat y los foros
+   * lo ofrezcan solo cuando responde. Lo lee cualquier persona: es un dato del
+   * curso que no dice quién lo cambió ni cuándo.
+   * @param courseId curso
+   * @return si el agente responde en el curso */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.conversation.read", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
+  @GetMapping("/availability")
+  public Availability availability(@PathVariable UUID courseId) {
+    GatewayUserSupport.requireHumanAccount();
+    return new Availability(enablement.isEnabled(courseId) && guard.allows(courseId));
+  }
+
   static Setting view(AgentEnablementPort.Setting setting, UUID courseId, CourseAiGuard guard) {
     boolean effective = setting.enabled() && guard.allows(courseId);
     String reason = effective ? null : (setting.enabled() ? "AI_DISABLED" : "AGENT_DISABLED");
     return new Setting(setting.enabled(), effective, reason, setting.updatedAt(), setting.updatedBy());
   }
+
+  /** @param available si el agente responde las menciones del curso */
+  public record Availability(boolean available) { }
 
   /** @param enabled si el agente responde en el curso */
   public record Change(@NotNull Boolean enabled) { }

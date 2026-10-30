@@ -375,8 +375,10 @@ public class RagIngestionService {
           "El archivo no es un documento válido o está dañado",
           exception);
     }
-    List<DocumentChunk> chunks =
-        new ArrayList<>(chunker.createChunks(courseCohortId, documentId, fileName, extracted.pages()));
+    TextChunker.ChunkingResult chunking =
+        chunker.createChunksDetailed(courseCohortId, documentId, fileName, extracted.pages());
+    metrics.recordTablesWithoutProse(chunking.discardedTableWithoutProse());
+    List<DocumentChunk> chunks = new ArrayList<>(chunking.chunks());
 
     Set<Integer> diagramPages =
         visualIndexer.appendDiagramChunks(courseCohortId, documentId, fileName, bytes, chunks);
@@ -597,7 +599,7 @@ public class RagIngestionService {
       guard.requireRag(cohortId);
     }
 
-    String content = visualIndexer.diagramChunkContent(document.fileName(), result);
+    String content = visualIndexer.diagramChunkContent(result);
     DocumentChunk chunk =
         DocumentChunk.nuevo(
             cohortId,

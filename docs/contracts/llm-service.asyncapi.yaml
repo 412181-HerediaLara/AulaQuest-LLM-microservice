@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 9.18.0
+  version: 9.19.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -64,7 +64,8 @@ channels:
       (v9.0.0). Los contratos propuestos de activación también declaran snake_case. Cada consumidor filtra por event_type.
       Dead Letter Topic oficial:
       llm.events.DLT; llm-service no publica ahí, sus rechazos quedan en la tabla event_dead_letter y además se
-      anuncian con ATTEMPT_CLOSED_REJECTED. Los dos
+      anuncian con ATTEMPT_CLOSED_REJECTED (con multi-org encendido, salvo el de un curso sin organización dueña
+      registrada; ver AttemptClosedRejectedEvent). Los dos
       tópicos existen en el broker compartido desde el 2026-09-28.
     messages:
       attemptClosed: { $ref: '#/components/messages/AttemptClosed' }
@@ -730,6 +731,10 @@ components:
         o INVALID_REQUEST_ID, el evento sale con un traceparent raíz o un X-Request-Id nuevo. Para reintentar,
         Tema 05 reenvía el ATTEMPT_CLOSED corregido: con el mismo event_id si el rechazo fue del envelope o de
         los headers (no se reservó), y con un event_id nuevo si fue INVALID_PAYLOAD o CALIBRATION_NOT_ASSIGNED.
+        Excepción: con multi-org encendido, un rechazo cuyo course_cohort_id es un curso sin organización dueña
+        registrada no se anuncia, porque un evento de curso no se publica sin su organización; queda en
+        event_dead_letter y en un WARN con el reason_code. Sin course_cohort_id legible o con multi-org apagado
+        se sigue anunciando.
       allOf:
         - $ref: '#/components/schemas/Envelope'
         - type: object
@@ -1137,6 +1142,19 @@ components:
                       page_number: { type: [integer, 'null'] }
                       chunk_index: { type: [integer, 'null'] }
                       excerpt: { type: string, maxLength: 300 }
+                      page_type:
+                        type: [string, 'null']
+                        description: >
+                          Extensión aditiva. Tipo de página del fragmento citado (TEXT, SCANNED_TEXT,
+                          TABLE, FIGURE o DIAGRAM). Ausente en eventos anteriores a este campo; los
+                          consumidores antiguos deben ignorarlo.
+                      similarity:
+                        type: [number, 'null']
+                        minimum: -1
+                        maximum: 1
+                        description: >
+                          Extensión aditiva. Similitud vectorial del fragmento citado, sin el ajuste
+                          del re-ranking. Ausente en eventos anteriores a este campo.
                 retry_after_seconds: { type: [integer, 'null'], description: 'Solo con QUOTA_EXCEEDED; orientativo, no habilita un reenvío automático.' }
                 reason_code:
                   type: [string, 'null']
@@ -1398,6 +1416,13 @@ components:
 
 # Historial de versiones
 
+# - **v9.19.0 (2026-10-29):** las citas de `AGENT_MENTION_RESOLVED` suman `page_type` y `similarity` como
+#   extensión aditiva opcional (SDD 09). `page_type` identifica TEXT, SCANNED_TEXT, TABLE, FIGURE o DIAGRAM;
+#   `similarity` es la similitud vectorial cruda del fragmento, sin el ajuste del re-ranking, y puede ser
+#   negativa. La respuesta HTTP de `POST /api/llm/v1/agent/mentions` mantiene su contrato existente sin exponerlos.
+# - **v9.18.1 (2026-10-30):** se documenta que, con multi-org encendido, el rechazo de un `ATTEMPT_CLOSED`
+#   de un curso sin organización dueña registrada queda en `event_dead_letter` y no se anuncia con
+#   `ATTEMPT_CLOSED_REJECTED` (antes el consumidor reintentaba el mensaje sin fin). Sin cambios de payload.
 # - **v9.18.0 (2026-10-25):** corrige `PARAMETER_CATALOG_DECLARED` para que cumpla el contrato de Backoffice
 #   (`CONTRATOS_PARAMETROS_DINAMICOS.md` §5.3). El payload suma `owner_microservice` (`T07_LLM`, igual a la
 #   Message Key) y cada parámetro pasa a `param_key`, `name` y `description` (en español), `parameter_type`,
