@@ -1104,7 +1104,7 @@ paths:
       responses: {'200': {description: Connection works, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTest'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /me/provider-credentials/{credentialId}/models:
     post:
-      summary: Register a model of one of my keys (up to 3 per key); the teacher or the admin is who enables models (decision of 16/10)
+      summary: Register a model of one of my keys (up to 3 per key); the teacher or the admin is who enables models (decision of 16/10); registering it again with the same kind returns the same one
       operationId: registerMyProviderModel
       security: [{gatewayUser: []}]
       parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
@@ -1294,7 +1294,7 @@ paths:
       responses: {'200': {description: Connection works, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTest'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/provider-credentials/{credentialId}/models:
     post:
-      summary: Register a model of a course key (up to 3 per key)
+      summary: Register a model of a course key (up to 3 per key); registering it again with the same kind returns the same one
       operationId: registerCourseProviderModel
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderModelRegistration'}}}}
@@ -1637,7 +1637,7 @@ paths:
       responses: {'200': {description: Connection works, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTest'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /admin/provider-credentials/{credentialId}/models:
     post:
-      summary: Register a model of the provider so a function can use it (up to 3 per provider); registering it again returns the same one
+      summary: Register a model of the provider so a function can use it (up to 3 per provider); registering it again with the same kind returns the same one
       operationId: registerProviderModel
       parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderModelRegistration'}}}}
@@ -7352,7 +7352,7 @@ components:
       required: [model_id]
       properties:
         model_id: {type: string, minLength: 1}
-        kind: {type: string, enum: [chat, embedding, moderation, decision], description: 'Optional; inferred from the name when absent (contains "embed": embedding; a moderation classifier: moderation; typesafe/jev-*: decision). moderation for a model that is not a classifier, decision for a model that is not Jev, or chat/moderation for Jev answers 400 validation_error'}
+        kind: {type: string, enum: [chat, embedding, moderation, decision], description: 'Optional; inferred from the name when absent (contains "embed": embedding; a moderation classifier: moderation; typesafe/jev-*: decision), except on an embedding-only provider (onnx-local), where every model is embedding. If the model is already registered with another kind, it answers 400 validation_error instead of returning it. moderation for a model that is not a classifier, decision for a model that is not Jev, or chat/moderation for Jev answers 400 validation_error'}
     ProviderProblem:
       type: object
       description: 'RFC 7807 of the providers screen (ADR-027). The text in detail is for the user.'
