@@ -16,29 +16,33 @@ esos detalles: los enlaza.
 
 | Qué | Dónde |
 |---|---|
-| Dueño del dato | Courses (Tema 02), campo `ai_enabled` de la cohorte (ref 7189). Por defecto `true`. |
-| Quién lo cambia | Gestor o docente, en Courses. Apagarlo se puede siempre; encenderlo exige `calibration_status = APPROVED` (si no, `409`). |
-| Cómo lo lee llm-service | `GET /api/course/course-cohorts/{id}` por el API Gateway, con token de servicio y scope `course.cohorts.read` (o `course.enrollment.read`, que Courses también acepta). |
-| Acuerdo | [tpi-course#111](https://github.com/2026-P4-BE/tpi-course/issues/111), implementado en tpi-course#121 (mergeado el 2026-10-11). |
+| Dueño del dato | Courses (Tema 02), campo `ai_enabled` de la cohorte (ref 7189). Expresa la **intención del docente** (Issue #352). Por defecto `true`. |
+| Quién lo cambia | Gestor o docente, en Courses. Apagarlo o encenderlo se puede siempre; la IA efectiva exige `ai_enabled = true` y `calibration_status = APPROVED` cuando está activo el flag estricto de calibración. |
+| Cómo lo lee llm-service | `GET /api/course/course-cohorts/{id}?organization_id={org}` por el API Gateway, con token de servicio y scope `course.cohorts.read` (o `course.enrollment.read`, que Courses también acepta). |
+| Acuerdo | [tpi-course#111](https://github.com/2026-P4-BE/tpi-course/issues/111), [tpi-course#246](https://github.com/2026-P4-BE/tpi-course/issues/246), formalizado en [tpi-llm#352](https://github.com/2026-P4-BE/tpi-llm/issues/352). |
 | Evento de cambio | No hay. Por eso la caché es corta. |
 
 ## 2. Flujo dentro de llm-service
 
 ```
-Courses: cohorte.ai_enabled
-        │  GET /api/course/course-cohorts/{id}  (Bearer M2M)
+Courses: cohorte.ai_enabled + calibration_status
+        │  GET /api/course/course-cohorts/{id}?organization_id={org}  (Bearer M2M)
         ▼
 GatewayCourseAiEnabledClient          adapter/out/http
   · caché por cohorte, 10 s (llm.courses.ai-enabled-cache-ttl-seconds)
   · permiso de calibración, 3 s (llm.courses.calibration-permission-cache-ttl-seconds)
   · timeout 1,5 s; tras una falla espera 10 s antes de reintentar
   · una sola consulta en vuelo por cohorte
-        │  Optional<Boolean>                    │  CalibrationPermission
+        │  CourseAiStatus                       │  CalibrationPermission
         ▼                                       ▼
 CourseAiModeService → CourseAiMode    CourseAiGuard (calibración)
-  · true  → AI_ENABLED                  · ALLOWED / DENIED / NOT_FOUND / UNAVAILABLE
-  · false → NO_AI                       · nunca reutiliza un permiso viejo ante falla
-  · vacío → UNKNOWN   (allowsAiSpend() = false: ante la duda no se gasta)
+  · Flag strict (true):                 · ai_enabled = true → ALLOWED
+    ai_enabled && APPROVED → AI_ENABLED · Transitorio: ai_enabled=false + PENDING + ai_requested_at → ALLOWED
+    false o sin APPROVED   → NO_AI      · ai_enabled = false sin pedido → DENIED
+  · Flag default (false):               · caída / error → UNAVAILABLE
+    ai_enabled = true → AI_ENABLED
+    ai_enabled = false → NO_AI
+  · vacío / falla → UNKNOWN
         │
         ▼
 cada dominio decide su camino (§4)

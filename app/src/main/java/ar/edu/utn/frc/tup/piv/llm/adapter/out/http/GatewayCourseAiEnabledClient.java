@@ -196,9 +196,22 @@ public class GatewayCourseAiEnabledClient
     if (courseCohortId == null) {
       return Optional.empty();
     }
+    return Optional.ofNullable(getCachedOrRefresh(courseCohortId).aiEnabled());
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Optional<CourseAiStatus> findStatus(UUID courseCohortId) {
+    if (courseCohortId == null) {
+      return Optional.empty();
+    }
+    return toStatus(getCachedOrRefresh(courseCohortId));
+  }
+
+  private CourseAiEnabledEntries.CachedValue getCachedOrRefresh(UUID courseCohortId) {
     CourseAiEnabledEntries.CachedValue current = cache.get(courseCohortId);
     if (CourseAiEnabledEntries.isAiEnabledFresh(current, clock)) {
-      return Optional.ofNullable(current.aiEnabled());
+      return current;
     }
     ReentrantLock lock = lockFor(courseCohortId);
     lock.lock();
@@ -206,12 +219,19 @@ public class GatewayCourseAiEnabledClient
       // Otro hilo pudo refrescar el valor mientras este esperaba el candado.
       current = cache.get(courseCohortId);
       if (CourseAiEnabledEntries.isAiEnabledFresh(current, clock)) {
-        return Optional.ofNullable(current.aiEnabled());
+        return current;
       }
-      return Optional.ofNullable(refresh(courseCohortId, current).aiEnabled());
+      return refresh(courseCohortId, current);
     } finally {
       lock.unlock();
     }
+  }
+
+  private static Optional<CourseAiStatus> toStatus(CourseAiEnabledEntries.CachedValue value) {
+    if (value == null || value.notFound() || value.aiEnabled() == null) {
+      return Optional.empty();
+    }
+    return Optional.of(new CourseAiStatus(value.aiEnabled(), value.calibrationStatus()));
   }
 
   /** {@inheritDoc} */

@@ -118,6 +118,12 @@ class GatewayCourseAiEnabledClientCalibrationTest {
   }
 
   @Test
+  void allowsWhenAiIsEnabledEvenIfPendingWithoutRequest() throws Exception {
+    assertThat(permission(chain(), true, "PENDING", null))
+        .isEqualTo(CalibrationPermission.ALLOWED);
+  }
+
+  @Test
   void allowsWithAPendingRequest() throws Exception {
     assertThat(permission(chain(), false, "PENDING",
         OffsetDateTime.parse("2026-10-21T14:03:00Z")))

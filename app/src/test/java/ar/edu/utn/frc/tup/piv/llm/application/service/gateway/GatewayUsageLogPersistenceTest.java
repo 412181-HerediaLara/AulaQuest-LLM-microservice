@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog.Ou
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -61,6 +62,19 @@ class GatewayUsageLogPersistenceTest {
         new AiCallCostCalculator(props, null),
         AiCallLogWriter.synchronous(port),
         courseId -> courseAiEnabled);
+  }
+
+  private GatewayUsageLog logWithMode(CourseAiMode mode) {
+    var props = new GatewayProperties();
+    var prices = new HashMap<String, Double>();
+    prices.put("acme", 0.0006);
+    props.getPricing().setUsdPer1kTokens(prices);
+    return new GatewayUsageLog(
+        null,
+        new AiCallCostCalculator(props, null),
+        AiCallLogWriter.synchronous(port),
+        null,
+        courseId -> mode);
   }
 
   private static CallOutcome call(Outcome outcome) {
@@ -118,6 +132,20 @@ class GatewayUsageLogPersistenceTest {
     log(Optional.of(false)).record(call(Outcome.OK), new AiCallAttribution(AiCallDomain.AGENT, COURSE, null));
 
     assertThat(saved.getFirst().courseAiEnabled()).isFalse();
+  }
+
+  @Test
+  void courseAiEnabledFollowsCourseAiModePortWhenProvided() {
+    logWithMode(CourseAiMode.AI_ENABLED).record(call(Outcome.OK), new AiCallAttribution(AiCallDomain.AGENT, COURSE, null));
+    assertThat(saved.getFirst().courseAiEnabled()).isTrue();
+    saved.clear();
+
+    logWithMode(CourseAiMode.NO_AI).record(call(Outcome.OK), new AiCallAttribution(AiCallDomain.AGENT, COURSE, null));
+    assertThat(saved.getFirst().courseAiEnabled()).isFalse();
+    saved.clear();
+
+    logWithMode(CourseAiMode.UNKNOWN).record(call(Outcome.OK), new AiCallAttribution(AiCallDomain.AGENT, COURSE, null));
+    assertThat(saved.getFirst().courseAiEnabled()).isNull();
   }
 
   @Test
