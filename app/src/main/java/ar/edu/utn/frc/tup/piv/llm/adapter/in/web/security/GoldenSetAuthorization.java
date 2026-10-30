@@ -36,6 +36,8 @@ public class GoldenSetAuthorization {
    * Servicios que pueden delegar el rol ADMIN.
    */
   private final Set<String> adminDelegatingServices;
+  /** Completes person permissions on course routes reached through service delegation. */
+  private final DelegatedCoursePermission delegatedPermissions;
 
   /** @param trustedServiceParam identidad de servicio confiable esperada.
    * @param requiredScopeParam scope requerido para operaciones estándar.
@@ -43,18 +45,33 @@ public class GoldenSetAuthorization {
    * @param institutionalRequiredScopeParam scope de calibración.
    * @param adminDelegatingServicesParam servicios que delegan ADMIN (coma).
    * @throws IllegalArgumentException si algún id de servicio es inválido */
+  public GoldenSetAuthorization(
+      String trustedServiceParam, String requiredScopeParam, String templateRequiredScopeParam,
+      String institutionalRequiredScopeParam, String adminDelegatingServicesParam) {
+    this(trustedServiceParam, requiredScopeParam, templateRequiredScopeParam, institutionalRequiredScopeParam,
+        adminDelegatingServicesParam, null);
+  }
+
+  /** @param trustedServiceParam trusted service
+   * @param requiredScopeParam standard service scope
+   * @param templateRequiredScopeParam template scope
+   * @param institutionalRequiredScopeParam institutional scope
+   * @param adminDelegatingServicesParam admin delegating services
+   * @param delegatedPermissionsParam delegated course-person permission evaluator */
   @Autowired
   public GoldenSetAuthorization(
       @Value("${llm.gateway.trusted-service}") String trustedServiceParam,
       @Value("${llm.gateway.required-scope}") String requiredScopeParam,
       @Value("${llm.gateway.template-required-scope}") String templateRequiredScopeParam,
       @Value("${llm.gateway.institutional-required-scope}") String institutionalRequiredScopeParam,
-      @Value("${llm.gateway.admin-delegating-services:}") String adminDelegatingServicesParam) {
+      @Value("${llm.gateway.admin-delegating-services:}") String adminDelegatingServicesParam,
+      DelegatedCoursePermission delegatedPermissionsParam) {
     this.trustedService = trustedServiceParam;
     this.requiredScope = requiredScopeParam;
     this.templateRequiredScope = templateRequiredScopeParam;
     this.institutionalRequiredScope = institutionalRequiredScopeParam;
     this.adminDelegatingServices = GatewayIdentitySupport.parseServices(adminDelegatingServicesParam);
+    this.delegatedPermissions = delegatedPermissionsParam;
   }
 
   /** Construye con el scope institucional por defecto.
@@ -137,7 +154,20 @@ public class GoldenSetAuthorization {
    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403
    */
   public CallerIdentity require() {
-    return GatewayIdentitySupport.requireServiceAndScope(trustedService, requiredScope);
+    CallerIdentity actor = GatewayIdentitySupport.requireServiceAndScope(trustedService, requiredScope);
+    if (delegatedPermissions != null && isCourseRequest()) {
+      delegatedPermissions.require(actor);
+    }
+    return actor;
+  }
+
+  private static boolean isCourseRequest() {
+    if (!(org.springframework.web.context.request.RequestContextHolder.getRequestAttributes()
+        instanceof org.springframework.web.context.request.ServletRequestAttributes attributes)) {
+      return false;
+    }
+    var request = attributes.getRequest();
+    return request.getRequestURI().contains("/courses/") || request.getParameter("course_cohort_id") != null;
   }
 
   /**

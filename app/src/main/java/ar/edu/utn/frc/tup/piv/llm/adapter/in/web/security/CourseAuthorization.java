@@ -37,6 +37,8 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
   private final CourseOrganizationRegistry owners;
   /** Trusted organization of the caller. */
   private final OrganizationScopeContext organizations;
+  /** Person permission check for mixed HTTP routes after the M2M scope check. */
+  private final DelegatedCoursePermission delegatedPermissions;
 
   /**
    * Constructor que exige la membresía de la cohorte (comportamiento por defecto).
@@ -65,24 +67,26 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
       CourseMembershipPort membershipsParam,
       boolean requireMembershipParam,
       OrganizationAdministration administrationParam) {
-    this(membershipsParam, requireMembershipParam, administrationParam, null, new OrganizationScopeContext("off"));
+    this(membershipsParam, requireMembershipParam, administrationParam, null, new OrganizationScopeContext("off"), null);
   }
 
   /** @param membershipsParam course membership port
    * @param requireMembershipParam whether membership is required
    * @param administrationParam organization administration permission
    * @param ownersParam validated course owners
-   * @param organizationsParam trusted caller context */
+   * @param organizationsParam trusted caller context
+   * @param delegatedPermissionsParam official delegated-person evaluator */
   @org.springframework.beans.factory.annotation.Autowired
   public CourseAuthorization(CourseMembershipPort membershipsParam,
       @Value("${llm.generator.require-membership:true}") boolean requireMembershipParam,
       OrganizationAdministration administrationParam, CourseOrganizationRegistry ownersParam,
-      OrganizationScopeContext organizationsParam) {
+      OrganizationScopeContext organizationsParam, DelegatedCoursePermission delegatedPermissionsParam) {
     this.memberships = membershipsParam;
     this.requireMembership = requireMembershipParam;
     this.administration = administrationParam;
     this.owners = ownersParam;
     this.organizations = organizationsParam;
+    this.delegatedPermissions = delegatedPermissionsParam;
     if (!requireMembershipParam) {
       LOG.warn(
           "llm.generator.require-membership=false: cualquier PROFESSOR opera sobre cualquier"
@@ -155,7 +159,7 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
    *     403 si el actor no es docente activo del curso. */
   @Override
   public void requireCourseTeacher(UUID courseId, CallerIdentity actor) {
-    requireCourseOrganization(courseId);
+    requireDelegatedPermission(courseId, actor);
     if (courseId != null && isGatewayAdmin(actor)) {
       return;
     }
@@ -177,7 +181,7 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
    *     403 si el actor no puede operar el generador. */
   public void requireGenerationTeacher(UUID courseId, CallerIdentity actor) {
-    requireCourseOrganization(courseId);
+    requireDelegatedPermission(courseId, actor);
     if (!requireMembership && actor != null && actor.user()) {
       return;
     }
@@ -200,7 +204,7 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
    *     403 si el actor no puede mutar el curso. */
   @Override
   public void requireCourseMutation(UUID courseId, CallerIdentity actor) {
-    requireCourseOrganization(courseId);
+    requireDelegatedPermission(courseId, actor);
     if (courseId != null && isGatewayAdmin(actor)) {
       return;
     }
@@ -223,7 +227,7 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
    * @param actor identidad ya autenticada
    * @return true únicamente para un estudiante activo que consulta por sí mismo */
   public boolean requireRagParticipant(UUID courseId, UUID learnerId, CallerIdentity actor) {
-    requireCourseOrganization(courseId);
+    requireDelegatedPermission(courseId, actor);
     return RagParticipantAuthorization.require(courseId, learnerId, actor, memberships, isGatewayAdmin(actor));
   }
 
@@ -250,6 +254,16 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
       if (courseId == null || owners.find(courseId).filter(organization::equals).isEmpty()) {
         throw new OrganizationScopeUnavailableException();
       }
+    }
+  }
+
+  /** Checks the organization and person delegation without adding a membership requirement.
+   * @param courseId target cohort
+   * @param actor service or person already authenticated by the route */
+  public void requireDelegatedPermission(UUID courseId, CallerIdentity actor) {
+    requireCourseOrganization(courseId);
+    if (delegatedPermissions != null) {
+      delegatedPermissions.require(actor);
     }
   }
 }
