@@ -34,13 +34,20 @@ de servicio no entra):
   minutos, bloquean preflights, propuestas y la confirmación con origen `AI_ASSISTED` hasta 10 minutos
   después de la última: 429 `EVALUATION_AUTHORING_BLOCKED` con `Retry-After`, `retry_after` y
   `blocked_until`. Una suficiente corta la racha. Sin tabla nueva: sale de los trabajos terminados.
+  Solo cuentan las validaciones `COMPLETED`: una que termina `FAILED` (timeout o falla del proveedor) no
+  suma ni corta la racha, porque no es culpa del docente.
+- Chequear y encolar van juntos: la validación previa y la propuesta toman un `pg_advisory_xact_lock` por
+  persona y curso, así pedidos en paralelo no superan el tope ni dejan dos trabajos activos.
 - **Confirmación** (`POST .../confirmations`, `Idempotency-Key` obligatoria): síncrona y en una sola
   transacción. Revalida el bundle desde cero (mismo validador que el modo C) y crea en orden: pack en
   borrador, golden set **preparado para las claves del pack**, sus casos, publicación del golden set,
   aprobación del user prompt como prompt detallado (`GENERATED` si quedó igual a la plantilla,
   `EDITED` si no; `generator_version = user-prompt-template-v1`), publicación del pack, borrador de
   calibración y corrida. Si cualquier paso falla no queda nada. La misma clave devuelve lo ya creado
-  (lectura por `calibration_runs (course_id, idempotency_key)`). Exige además `llm.rubric.write` y
+  (lectura por `calibration_runs (course_id, idempotency_key)`). Pedidos simultáneos con la misma clave se
+  serializan con un `pg_advisory_xact_lock` por curso y clave; una clave que ya usó otra corrida de
+  calibración del curso (cuyo borrador no viene de una confirmación) responde 409
+  `LLM_IDEMPOTENCY_KEY_REUSED`. Exige además `llm.rubric.write` y
   `llm.golden-set.write` (la anotación es `llm.calibration.write`), con la misma regla de roles que
   esas rutas tienen en develop, GESTOR incluido (Users, V197).
 - Textos de la persona o de la IA se anonimizan (`TranscriptSanitizer`) y se neutralizan

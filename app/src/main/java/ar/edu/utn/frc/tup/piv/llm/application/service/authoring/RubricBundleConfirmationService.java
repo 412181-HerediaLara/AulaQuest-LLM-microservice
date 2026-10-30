@@ -2,20 +2,17 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.authoring;
 
 import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationDraftService;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort.ResourceSelection;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RubricConfirmationLookupPort;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.RubricDetailedPromptPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseGoldenSetService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseRubricPackService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
-import ar.edu.utn.frc.tup.piv.llm.domain.authoring.ApprovedDetailedPrompt;
-import ar.edu.utn.frc.tup.piv.llm.domain.authoring.DimensionDraft;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricAuthoringOrigin;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricBundle;
 import com.fasterxml.jackson.databind.JsonNode;
-import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -36,8 +33,8 @@ public class RubricBundleConfirmationService {
   private final CourseRubricPackService packs;
   /** Golden sets del curso. */
   private final CourseGoldenSetService goldenSets;
-  /** Prompt detallado del pack en borrador. */
-  private final RubricDetailedPromptPort prompts;
+  /** Aprobación del user prompt como prompt detallado. */
+  private final BundlePromptApprover prompts;
   /** Borradores y corridas de calibración. */
   private final CalibrationDraftService calibrations;
   /** Confirmaciones anteriores por clave. */
@@ -47,12 +44,12 @@ public class RubricBundleConfirmationService {
 
   /** @param packsParam packs de rúbrica
    * @param goldenSetsParam golden sets
-   * @param promptsParam prompt detallado
+   * @param promptsParam aprobación del prompt detallado
    * @param calibrationsParam calibración del curso
    * @param confirmationsParam confirmaciones anteriores
    * @param aiGuardParam guarda de IA del curso */
   public RubricBundleConfirmationService(CourseRubricPackService packsParam, CourseGoldenSetService goldenSetsParam,
-      RubricDetailedPromptPort promptsParam, CalibrationDraftService calibrationsParam,
+      BundlePromptApprover promptsParam, CalibrationDraftService calibrationsParam,
       RubricConfirmationLookupPort confirmationsParam, CourseAiGuard aiGuardParam) {
     this.packs = packsParam;
     this.goldenSets = goldenSetsParam;
@@ -63,14 +60,20 @@ public class RubricBundleConfirmationService {
   }
 
   /** La misma clave devuelve lo que ya se creó; si no, crea todo de una vez.
+   * Pedidos simultáneos con la misma clave se atienden de a uno.
    * @param request curso, origen, nombre, prompt, bundle y clave
    * @param actor docente, con su traza
    * @return rúbrica, golden set y corrida; un bundle inválido no crea nada */
   @Transactional
   public Confirmed confirm(Confirmation request, CallerIdentity actor) {
+    confirmations.lockKey(request.courseId(), request.idempotencyKey());
     var previous = confirmations.findByIdempotencyKey(request.courseId(), request.idempotencyKey());
     if (previous.isPresent()) {
       var run = previous.get();
+      if (!run.fromConfirmation()) {
+        throw new CodedException(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED,
+            "La clave ya se usó para otra corrida de calibración del curso");
+      }
       return new Confirmed(run.rubricVersionId(), run.goldenSetVersionId(), run.runId(), run.state());
     }
     Checked checked = check(request);
@@ -82,7 +85,7 @@ public class RubricBundleConfirmationService {
         new CourseGoldenSetService.PreparedFor(pack.id(), bundle.keys()), actor);
     BundleResources.cases(bundle).forEach(c -> goldenSets.addCase(courseId, goldenSet.id(), c, actor));
     goldenSets.publish(courseId, goldenSet.id(), actor);
-    approvePrompt(courseId, pack.id(), checked, actor);
+    prompts.approve(courseId, pack.id(), checked.prompt(), bundle, actor);
     packs.publish(courseId, pack.id(), goldenSet.id(), actor);
     var draft = calibrations.create(courseId, null, BASELINE,
         new ResourceSelection(pack.id(), goldenSet.id(), null, List.of()), actor);
@@ -107,19 +110,6 @@ public class RubricBundleConfirmationService {
     RubricBundle bundle = RubricBundleValidator.validate(request.bundle(),
         new RubricBundle.Provenance(origin, UserPromptBuilder.TEMPLATE_VERSION, null));
     return new Checked(name, prompt, bundle);
-  }
-
-  private void approvePrompt(UUID courseId, UUID packId, Checked checked, CallerIdentity actor) {
-    List<DimensionDraft> drafts = checked.bundle().dimensions().stream()
-        .map(d -> new DimensionDraft(d.key(), d.name(), d.weight(), d.description())).toList();
-    String origin = UserPromptBuilder.untouched(checked.prompt(), drafts, checked.bundle().goldenCases().size())
-        ? ApprovedDetailedPrompt.GENERATED : ApprovedDetailedPrompt.EDITED;
-    var approved = new ApprovedDetailedPrompt(packId, checked.prompt(), origin, UserPromptBuilder.TEMPLATE_VERSION,
-        new ApprovedDetailedPrompt.Approval(actor.delegatedUserId(), Instant.now()));
-    if (!prompts.approve(courseId, approved)) {
-      throw CatalogCodes.resourceConflict(CatalogCodes.LLM_RESOURCE_NOT_DRAFT,
-          "La rúbrica dejó de estar en borrador", "rubric");
-    }
   }
 
   /** @param courseId curso, de la ruta

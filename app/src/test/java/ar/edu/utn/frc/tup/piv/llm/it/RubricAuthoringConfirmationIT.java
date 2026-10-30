@@ -11,7 +11,13 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.BundleFixtures;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.context.TestPropertySource;
@@ -130,6 +136,51 @@ class RubricAuthoringConfirmationIT extends AbstractIntegrationIT {
     assertThat(again.path("calibration_run_id").asText()).isEqualTo(run.toString());
     assertThat(count("select count(*) from llm.rubric_families where course_id = ?", course)).isEqualTo(1);
     assertThat(count("select count(*) from llm.golden_set_families where course_id = ?", course)).isEqualTo(1);
+  }
+
+  @Test
+  void twoSimultaneousConfirmationsWithTheSameKeyCreateEverythingOnce() throws Exception {
+    seedCertifiedCalibrationTarget();
+    UUID course = UUID.randomUUID();
+    UUID key = UUID.randomUUID();
+    String body = confirmation("EXTERNAL_AI", BundleFixtures.bundle(3));
+    var start = new CountDownLatch(1);
+    var pool = Executors.newFixedThreadPool(2);
+    try {
+      List<Future<JsonNode>> answers = new ArrayList<>();
+      for (int i = 0; i < 2; i++) {
+        answers.add(pool.submit(() -> {
+          start.await();
+          return body(confirm(course, key, body).andExpect(status().isCreated()));
+        }));
+      }
+      start.countDown();
+      String first = answers.get(0).get(1, TimeUnit.MINUTES).path("calibration_run_id").asText();
+      String second = answers.get(1).get(1, TimeUnit.MINUTES).path("calibration_run_id").asText();
+      assertThat(second).isEqualTo(first);
+    } finally {
+      pool.shutdownNow();
+    }
+    assertThat(count("select count(*) from llm.rubric_families where course_id = ?", course)).isEqualTo(1);
+    assertThat(count("select count(*) from llm.calibration_runs where course_id = ?", course)).isEqualTo(1);
+  }
+
+  @Test
+  void aKeyAlreadyUsedByAnotherCalibrationRunIsAConflict() throws Exception {
+    seedCertifiedCalibrationTarget();
+    UUID course = UUID.randomUUID();
+    UUID key = UUID.randomUUID();
+    String body = confirmation("EXTERNAL_AI", BundleFixtures.bundle(3));
+    var created = body(confirm(course, key, body).andExpect(status().isCreated()));
+    // La corrida pasa a parecer una común del curso: su borrador no viene de una confirmación.
+    jdbc.update("update llm.calibration_drafts set baseline = '{}'::jsonb where draft_id = (select"
+        + " calibration_draft_id from llm.calibration_runs where id = ?)",
+        UUID.fromString(created.path("calibration_run_id").asText()));
+
+    var conflict = body(confirm(course, key, body).andExpect(status().isConflict()));
+
+    assertThat(conflict.path("code").asText()).isEqualTo("LLM_IDEMPOTENCY_KEY_REUSED");
+    assertThat(count("select count(*) from llm.rubric_families where course_id = ?", course)).isEqualTo(1);
   }
 
   @Test

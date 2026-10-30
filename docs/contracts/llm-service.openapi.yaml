@@ -1056,7 +1056,9 @@ paths:
         Síncrona y en una sola transacción: si cualquier paso falla no queda nada creado. Revalida el bundle
         desde cero (422 `RUBRIC_BUNDLE_INVALID` o `RUBRIC_BUNDLE_SCHEMA_UNSUPPORTED`, con un error por ruta en
         `errors`). Exige además `llm.rubric.write` y `llm.golden-set.write`. Repetir la misma
-        `Idempotency-Key` devuelve lo ya creado. Con `origin` AI_ASSISTED respeta el bloqueo del modo A (429).
+        `Idempotency-Key` devuelve lo ya creado, aun con pedidos simultáneos (se atienden de a uno); una clave ya
+        usada por otra corrida de calibración del curso responde 409 `LLM_IDEMPOTENCY_KEY_REUSED`. Con `origin`
+        AI_ASSISTED respeta el bloqueo del modo A (429).
         La rúbrica 1..N calibrada no se usa en la evaluación de intentos reales mientras
         `llm.evaluation.modular-rubrics.enabled` siga apagado.
       operationId: confirmRubricBundle

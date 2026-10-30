@@ -13,7 +13,8 @@ import org.springframework.stereotype.Service;
 
 /** Bloqueo del modo A, sin tabla: sale de las últimas validaciones previas
  * terminadas de la persona en el curso. N insuficientes seguidas, con la
- * última hace menos de los minutos de bloqueo, bloquean hasta que pasen. */
+ * última hace menos de los minutos de bloqueo, bloquean hasta que pasen.
+ * Solo cuentan las COMPLETED: una falla del proveedor no castiga al docente. */
 @Service
 @DetailedPromptEnabled
 public class AuthoringLockService {

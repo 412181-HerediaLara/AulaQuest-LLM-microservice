@@ -16,6 +16,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationDraftService;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationDraftRun;
@@ -30,6 +31,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidRubricBundleException;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetVersion;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseInput;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -44,6 +48,7 @@ class RubricBundleConfirmationServiceTest {
   private static final UUID GOLDEN = UUID.randomUUID();
   private static final UUID DRAFT = UUID.randomUUID();
   private static final UUID RUN = UUID.randomUUID();
+  private static final Instant NOW = Instant.parse("2026-10-30T12:00:00Z");
   private static final CallerIdentity ACTOR = new CallerIdentity("bff", UUID.randomUUID(), "req", null, true);
 
   private final CourseRubricPackService packs = mock(CourseRubricPackService.class);
@@ -53,7 +58,8 @@ class RubricBundleConfirmationServiceTest {
   private final RubricConfirmationLookupPort lookup = mock(RubricConfirmationLookupPort.class);
   private final CourseAiGuard guard = mock(CourseAiGuard.class);
   private final RubricBundleConfirmationService service =
-      new RubricBundleConfirmationService(packs, goldenSets, prompts, calibrations, lookup, guard);
+      new RubricBundleConfirmationService(packs, goldenSets,
+          new BundlePromptApprover(prompts, Clock.fixed(NOW, ZoneOffset.UTC)), calibrations, lookup, guard);
 
   private RubricBundleConfirmationService.Confirmation request(String prompt) {
     return new RubricBundleConfirmationService.Confirmation(COURSE, "AI_ASSISTED", "  Rúbrica 1 ", prompt,
@@ -99,6 +105,7 @@ class RubricBundleConfirmationServiceTest {
     verify(prompts).approve(eq(COURSE), approved.capture());
     assertThat(approved.getValue().origin()).isEqualTo(ApprovedDetailedPrompt.GENERATED);
     assertThat(approved.getValue().generatorVersion()).isEqualTo(UserPromptBuilder.TEMPLATE_VERSION);
+    assertThat(approved.getValue().approval().approvedAt()).isEqualTo(NOW);
     var cases = ArgumentCaptor.forClass(GoldenSetCaseInput.class);
     verify(goldenSets, times(3)).addCase(eq(COURSE), eq(GOLDEN), cases.capture(), eq(ACTOR));
     assertThat(cases.getValue().transcript().get(0).get("role").asText()).isEqualTo("STUDENT");
@@ -120,11 +127,25 @@ class RubricBundleConfirmationServiceTest {
   @Test
   void theSameKeyReturnsWhatWasAlreadyCreated() {
     when(lookup.findByIdempotencyKey(COURSE, KEY)).thenReturn(Optional.of(
-        new RubricConfirmationLookupPort.ConfirmedRun(RUN, PACK, GOLDEN, "RUNNING")));
+        new RubricConfirmationLookupPort.ConfirmedRun(RUN, PACK, GOLDEN, "RUNNING", true)));
 
     var done = service.confirm(request("x"), ACTOR);
 
     assertThat(done).isEqualTo(new RubricBundleConfirmationService.Confirmed(PACK, GOLDEN, RUN, "RUNNING"));
+    var order = inOrder(lookup);
+    order.verify(lookup).lockKey(COURSE, KEY);
+    order.verify(lookup).findByIdempotencyKey(COURSE, KEY);
+    verifyNoInteractions(packs, goldenSets, prompts, calibrations, guard);
+  }
+
+  @Test
+  void aKeyUsedByAnotherCalibrationRunIsRejected() {
+    when(lookup.findByIdempotencyKey(COURSE, KEY)).thenReturn(Optional.of(
+        new RubricConfirmationLookupPort.ConfirmedRun(RUN, PACK, GOLDEN, "COMPLETED", false)));
+
+    assertThatThrownBy(() -> service.confirm(request("x"), ACTOR))
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED));
     verifyNoInteractions(packs, goldenSets, prompts, calibrations, guard);
   }
 

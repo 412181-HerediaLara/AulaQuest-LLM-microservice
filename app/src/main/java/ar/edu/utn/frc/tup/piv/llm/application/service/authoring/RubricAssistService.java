@@ -16,10 +16,11 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /** Modo A: encola la validación previa y, solo con una suficiente y vigente
  * del mismo pedido, la propuesta. Un trabajo activo por persona, curso y tipo;
- * cada persona ve solo los suyos. */
+ * cada persona ve solo los suyos. Chequear y encolar van bajo un mismo lock. */
 @Service
 @DetailedPromptEnabled
 public class RubricAssistService {
@@ -62,8 +63,10 @@ public class RubricAssistService {
    * @param request curso, pedido y clave
    * @param actor docente
    * @return el trabajo encolado */
+  @Transactional
   public AuthoringJob requestPreflight(Request request, CallerIdentity actor) {
     var owner = new AuthoringJob.Owner(request.courseId(), actor.delegatedUserId());
+    store.lockOwner(owner);
     locks.requireUnblocked(owner);
     requireEnoughText(request.input());
     requireIdle(owner, AuthoringJobKind.RUBRIC_PREFLIGHT);
@@ -75,8 +78,10 @@ public class RubricAssistService {
    * @param preflightId validación previa suficiente del mismo pedido
    * @param actor docente
    * @return el trabajo encolado */
+  @Transactional
   public AuthoringJob requestProposal(Request request, UUID preflightId, CallerIdentity actor) {
     var owner = new AuthoringJob.Owner(request.courseId(), actor.delegatedUserId());
+    store.lockOwner(owner);
     locks.requireUnblocked(owner);
     var latest = store.recentCompleted(owner, AuthoringJobKind.RUBRIC_PREFLIGHT, 1).stream().findFirst()
         .filter(f -> f.job().id().equals(preflightId))

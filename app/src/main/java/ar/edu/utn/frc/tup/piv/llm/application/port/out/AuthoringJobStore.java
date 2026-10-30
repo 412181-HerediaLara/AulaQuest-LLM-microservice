@@ -64,6 +64,11 @@ public interface AuthoringJobStore {
    * @return si tiene uno en cola o corriendo */
   boolean hasActive(AuthoringJob.Owner owner, AuthoringJobKind kind);
 
+  /** Serializa, hasta el fin de la transacción, los pedidos de esa persona en
+   * ese curso: chequear y encolar quedan juntos.
+   * @param owner curso-cohorte y persona */
+  void lockOwner(AuthoringJob.Owner owner);
+
   /** @param owner curso-cohorte y quién lo pide
    * @param kind tipo de trabajo
    * @param input entrada en JSON

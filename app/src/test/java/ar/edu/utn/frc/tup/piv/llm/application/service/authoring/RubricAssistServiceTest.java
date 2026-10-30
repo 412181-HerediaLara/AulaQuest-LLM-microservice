@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -72,8 +73,11 @@ class RubricAssistServiceTest {
     var job = service.requestPreflight(new RubricAssistService.Request(COURSE, input(PROMPT), null), ACTOR);
 
     assertThat(job).isSameAs(queued);
-    verify(locks).requireUnblocked(OWNER);
-    verify(authoring).submit(new EvaluatorAuthoringService.Submission(COURSE, AuthoringJobKind.RUBRIC_PREFLIGHT,
+    var order = inOrder(store, locks, authoring);
+    order.verify(store).lockOwner(OWNER);
+    order.verify(locks).requireUnblocked(OWNER);
+    order.verify(store).hasActive(OWNER, AuthoringJobKind.RUBRIC_PREFLIGHT);
+    order.verify(authoring).submit(new EvaluatorAuthoringService.Submission(COURSE, AuthoringJobKind.RUBRIC_PREFLIGHT,
         input(PROMPT), null), ACTOR);
   }
 
@@ -109,7 +113,9 @@ class RubricAssistServiceTest {
         .thenReturn(List.of(preflight(id, true, fingerprint(input(PROMPT)), 5)));
 
     assertThat(service.requestProposal(request, id, ACTOR)).isSameAs(queued);
-    verify(authoring).submit(new EvaluatorAuthoringService.Submission(COURSE,
+    var order = inOrder(store, authoring);
+    order.verify(store).lockOwner(OWNER);
+    order.verify(authoring).submit(new EvaluatorAuthoringService.Submission(COURSE,
         AuthoringJobKind.RUBRIC_BUNDLE_PROPOSAL, input(PROMPT), null), ACTOR);
   }
 
