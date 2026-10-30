@@ -31,11 +31,10 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * Keeps every course-addressed route inside the organization that owns the
- * course. The owner comes from the persisted registry or is confirmed against
- * Cursos before it is recorded; a request never claims a course just by naming
- * it first. Path, query and JSON body courses share the rule and any mismatch
- * answers the uniform 404.
+ * Keeps course routes (path, query or JSON body) inside the owning organization:
+ * owners come from the registry or are confirmed by Cursos before being stored.
+ * A mismatch answers the uniform 404; a Cursos outage on an unregistered course
+ * answers 503 with Retry-After. With multi-org off nothing blocks.
  */
 @Component
 public class CourseOrganizationGateFilter extends OncePerRequestFilter {
@@ -94,7 +93,7 @@ public class CourseOrganizationGateFilter extends OncePerRequestFilter {
     this.objectMapper = objectMapperParam;
   }
 
-  /** Verifies every course of the request against its owner, or answers 404.
+  /** Verifies every course of the request, or answers 404 or 503.
    * @param request current request
    * @param response current response
    * @param chain remaining filters
@@ -130,12 +129,17 @@ public class CourseOrganizationGateFilter extends OncePerRequestFilter {
       return;
     }
     Optional<UUID> asserted = organizationScope.assertedOrganization(request);
-    Optional<Set<UUID>> resolved = ownersOf(courses, asserted, registry, enforce);
-    if (resolved.isEmpty()) {
+    Set<UUID> owners = new LinkedHashSet<>();
+    Verdict verdict = ownersOf(courses, asserted, registry, enforce, owners);
+    if (verdict == Verdict.NOT_FOUND) {
       OrganizationNotFoundResponse.write(request, response, objectMapper);
       return;
     }
-    Set<UUID> owners = resolved.get();
+    if (verdict == Verdict.UNAVAILABLE) {
+      LOG.warn("Cursos no pudo confirmar la dueña de una cohorte; se responde 503");
+      CourseOwnershipUnavailableResponse.write(request, response, objectMapper);
+      return;
+    }
     if (owners.size() > SINGLE_OWNER) {
       if (enforce) {
         OrganizationNotFoundResponse.write(request, response, objectMapper);
@@ -151,36 +155,33 @@ public class CourseOrganizationGateFilter extends OncePerRequestFilter {
     chain.doFilter(effective, response);
   }
 
-  /** Resolves every course owner of the request.
-   * @param courses courses addressed by the request
-   * @param asserted organization stated by the caller
-   * @param registry persisted owners
-   * @param enforce whether mismatches are rejected
-   * @return owners, or empty when the guard must answer 404 */
-  private Optional<Set<UUID>> ownersOf(
+  // Con la guarda encendida, una cohorte rechazada responde 404 enseguida. Una
+  // caída de Cursos responde 503 solo si ninguna otra cohorte fue rechazada: el
+  // rechazo definitivo gana, así el llamador no reintenta algo que nunca pasa.
+  // Con la guarda apagada nada bloquea y lo no resuelto se saltea.
+  private Verdict ownersOf(
       Set<UUID> courses,
       Optional<UUID> asserted,
       CourseOrganizationRegistry registry,
-      boolean enforce) {
-    Set<UUID> owners = new LinkedHashSet<>();
+      boolean enforce,
+      Set<UUID> owners) {
+    Verdict verdict = Verdict.OWNER;
     for (UUID course : courses) {
-      UUID owner = ownerOfCourse(course, asserted, registry, enforce);
-      if (owner != null) {
-        owners.add(owner);
+      Resolution resolution = ownerOfCourse(course, asserted, registry, enforce);
+      if (resolution.verdict() == Verdict.OWNER) {
+        owners.add(resolution.owner());
+      } else if (enforce && resolution.verdict() == Verdict.NOT_FOUND) {
+        return Verdict.NOT_FOUND;
       } else if (enforce) {
-        return Optional.empty();
+        verdict = Verdict.UNAVAILABLE;
       }
     }
-    return Optional.of(owners);
+    return verdict;
   }
 
-  /** Resolves a course owner, recording it after Cursos confirms it.
-   * @param course addressed course
-   * @param asserted organization stated by the caller
-   * @param registry persisted owners
-   * @param enforce whether mismatches are rejected
-   * @return owner, or {@code null} when the guard answers 404 */
-  private UUID ownerOfCourse(
+  // Resuelve la dueña de una cohorte y la registra solo si Cursos responde
+  // OWNED: una caída de Cursos es UNAVAILABLE, nunca un registro.
+  private Resolution ownerOfCourse(
       UUID course,
       Optional<UUID> asserted,
       CourseOrganizationRegistry registry,
@@ -188,23 +189,55 @@ public class CourseOrganizationGateFilter extends OncePerRequestFilter {
     Optional<UUID> owner = registry.find(course);
     if (owner.isPresent()) {
       if (asserted.isEmpty() || asserted.get().equals(owner.get())) {
-        return owner.get();
+        return Resolution.of(owner.get());
       }
       if (enforce) {
-        return null;
+        return Resolution.NOT_FOUND;
       }
       LOG.debug("La organización afirmada no coincide con la dueña; el modo off no bloquea");
-      return owner.get();
+      return Resolution.of(owner.get());
     }
     if (asserted.isEmpty()) {
-      return null;
+      return Resolution.NOT_FOUND;
     }
     CourseOwnershipPort ownership = ownershipProvider.getIfAvailable();
-    if (ownership == null || ownership.verify(course, asserted.get()) != Ownership.OWNED) {
-      return null;
+    Ownership answer = ownership == null ? null : ownership.verify(course, asserted.get());
+    if (answer == Ownership.UNAVAILABLE) {
+      return Resolution.UNAVAILABLE;
+    }
+    if (answer != Ownership.OWNED) {
+      return Resolution.NOT_FOUND;
     }
     UUID winner = registry.claim(course, asserted.get());
-    return winner.equals(asserted.get()) || !enforce ? winner : null;
+    return winner.equals(asserted.get()) || !enforce
+        ? Resolution.of(winner)
+        : Resolution.NOT_FOUND;
+  }
+
+  /** Why the guard lets a course through or stops the request. */
+  private enum Verdict {
+    /** The owner is known and the caller may continue. */
+    OWNER,
+    /** Another organization, or no organization on an unknown course: uniform 404. */
+    NOT_FOUND,
+    /** Cursos could not confirm the owner of an unknown course: 503, retry. */
+    UNAVAILABLE
+  }
+
+  /** Outcome of resolving one course.
+   * @param verdict whether the owner is known, refused or could not be checked
+   * @param owner the owner, only with {@link Verdict#OWNER} */
+  private record Resolution(Verdict verdict, UUID owner) {
+    /** Refused course; the guard answers the uniform 404. */
+    static final Resolution NOT_FOUND = new Resolution(Verdict.NOT_FOUND, null);
+    /** Cursos outage on an unknown course; the guard answers 503. */
+    static final Resolution UNAVAILABLE = new Resolution(Verdict.UNAVAILABLE, null);
+
+    /** @param owner known owner
+     * @return a resolved course */
+    static Resolution of(UUID owner) {
+      return new Resolution(Verdict.OWNER, owner);
+    }
   }
 
   private boolean isPrivate(HttpServletRequest request) {
