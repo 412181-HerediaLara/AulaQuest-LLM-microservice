@@ -133,6 +133,8 @@ public class GatewayProperties {
     private int maxCandidates = DEFAULT_LIMIT;
     /** Máximo de intentos Gateway. */
     private int maxAttempts = DEFAULT_LIMIT;
+    /** Milisegundos que un candidato le deja al siguiente. */
+    private long fallbackReserveMs;
 
     /** @return máximo de candidatos examinados */
     public int getMaxCandidates() {
@@ -152,6 +154,16 @@ public class GatewayProperties {
     /** @param value nuevo máximo, al menos uno */
     public void setMaxAttempts(int value) {
       maxAttempts = Math.max(1, value);
+    }
+
+    /** @return milisegundos que un candidato le deja al siguiente */
+    public long getFallbackReserveMs() {
+      return fallbackReserveMs;
+    }
+
+    /** @param value nueva reserva, nunca negativa */
+    public void setFallbackReserveMs(long value) {
+      fallbackReserveMs = Math.max(0L, value);
     }
   }
 }

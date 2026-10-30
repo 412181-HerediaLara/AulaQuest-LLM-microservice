@@ -135,7 +135,8 @@ public class GatewayExecutor {
    * @param total límite temporal ya configurado por el llamador
    * @return contexto reutilizable por todos los candidatos */
   public TutorOperation startTutorOperation(Duration total) {
-    return new TutorOperation(total, tutorLimits.getMaxCandidates(), tutorLimits.getMaxAttempts(), ticker);
+    return new TutorOperation(total, tutorLimits.getMaxCandidates(), tutorLimits.getMaxAttempts(),
+        Duration.ofMillis(tutorLimits.getFallbackReserveMs()), ticker);
   }
 
   /** Sin reintentos, breaker ni presupuesto efectivo: comportamiento previo a

@@ -89,7 +89,7 @@ class TutorRulesFallbackTest {
 
     assertThat(response.state()).isEqualTo("unavailable");
     assertThat(response.source().origin()).isEqualTo("unavailable");
-    assertThat(response.message()).startsWith("El tutor no está disponible");
+    assertThat(response.message()).isEqualTo(TutorUnavailability.studentMessage(TutorUnavailability.Cause.TIMEOUT, "es"));
     assertThat(lastTutorMessage().origen()).isEqualTo(Message.ORIGEN_NO_DISPONIBLE);
   }
 

@@ -85,7 +85,8 @@ public final class ResponseLanguage {
   private ResponseLanguage() { }
 
   /** @param studentMessage mensaje del alumno, puede ser {@code null}
-   * @param platformLanguage idioma de la plataforma ({@code es} o {@code en})
+   * @param platformLanguage idioma de la plataforma ({@code es}, {@code en}
+   *     o {@code pt})
    * @return {@code es}, {@code en} o {@code pt}: el idioma detectado en el
    *     mensaje, o el de la plataforma si no alcanza para decidir */
   public static String resolve(String studentMessage, String platformLanguage) {
@@ -95,7 +96,8 @@ public final class ResponseLanguage {
   /** Si el mensaje no alcanza, sigue el de los mensajes anteriores del alumno.
    * @param studentMessage mensaje del alumno, puede ser {@code null}
    * @param previousStudentMessages mensajes anteriores, del más reciente
-   * @param platformLanguage idioma de la plataforma ({@code es} o {@code en})
+   * @param platformLanguage idioma de la plataforma ({@code es}, {@code en}
+   *     o {@code pt})
    * @return {@code es}, {@code en} o {@code pt} */
   public static String resolve(
       String studentMessage, List<String> previousStudentMessages, String platformLanguage) {
@@ -106,7 +108,10 @@ public final class ResponseLanguage {
     if (detected != null) {
       return detected;
     }
-    return ENGLISH.equalsIgnoreCase(platformLanguage) ? ENGLISH : SPANISH;
+    if (ENGLISH.equalsIgnoreCase(platformLanguage)) {
+      return ENGLISH;
+    }
+    return PORTUGUESE.equalsIgnoreCase(platformLanguage) ? PORTUGUESE : SPANISH;
   }
 
   /** @param text mensaje del alumno, puede ser {@code null}

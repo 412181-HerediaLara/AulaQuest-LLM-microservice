@@ -1,10 +1,18 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.34.0
+  version: 4.35.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.35.0 (aditivo)
+
+    `POST /tutor/conversations` responde también `welcome_message`: el primer mensaje del tutor, que saluda y lista el material del curso en el que se basa para responder (el material activo del RAG de la cohorte). Acepta `Accept-Language` (`es` por defecto, `en` o `pt`) para el idioma de ese texto. La bienvenida queda guardada como primer mensaje de la conversación, con `rol: tutor` y sin `origen`, así que también aparece en `GET /tutor/conversations/{conversationId}/messages`. Con la misma `Idempotency-Key` se devuelve la bienvenida original. El listado `GET /tutor/conversations` no incluye el campo. Para mostrarla antes de la primera pregunta, Tema 05 crea la conversación al abrir el tutor y envía su `id` como `conversacion_id` en `POST /tutor/interactions`; si no lo hace, todo sigue igual que antes.
+
+    En `POST /tutor/interactions` con `state: unavailable`, el `message` ahora dice la causa en lugar de un aviso único: el tutor tardó demasiado, se agotó el cupo, o el tutor tuvo un problema para responder (en el idioma en que el tutor responde: el del mensaje del alumno, `es`, `en` o `pt`, o el de `Accept-Language` si no alcanza para decidir; sin nombres de modelo ni proveedor). `state` y `source` no cambian: quien decida por `state` no tiene que cambiar nada. El plazo del tutor es de 6 s desde que llega el pedido; el API Gateway corta a los 25 s.
+
+    El tutor ya no entrega código en ningún `risk_level`. Antes, con `low` el código pasaba tal cual y con `medium` pasaban hasta 2 líneas. Ahora, con `low` y `medium` se oculta todo el código (bloques, líneas sueltas, instrucciones entre backticks) y el alumno recibe la explicación con el marcador de código oculto (`source.origin: model`, `incident_reason: codigo_oculto`). Si no queda explicación sin código, se reemplaza la respuesta entera (`source.origin: guardrail_output`). `high` y la solución esperada no cambian. El campo y sus valores siguen iguales.
 
     ## Cambios de la 4.34.0 (aditivo)
 
@@ -1871,7 +1879,9 @@ paths:
         breve. Lo llama practice-service en nombre del alumno (X-Delegated-User), con el scope
         `llm.evaluation.read` (propuesto: lo habilita el equipo del API Gateway). Nunca devuelve la confianza
         del evaluador, el prompt, los criterios ni las anclas de la rúbrica. Un intento inexistente y uno de
-        otro alumno responden el mismo 404.
+        otro alumno responden el mismo 404. El alumno delegado tiene que tener `llm.my-evaluation.read` en la
+        organización de la nota: sin ese permiso, sin respuesta de Users o con la nota sin organización
+        responde 403.
       operationId: getAttemptEvaluation
       security: [{gatewayService: []}]
       parameters:
@@ -1879,6 +1889,7 @@ paths:
       responses:
         '200': { description: Nota del intento, content: { application/json: { schema: { $ref: '#/components/schemas/LearnerEvaluation' } } } }
         '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
   /attempts/{attemptId}/appeal:
     post:
@@ -1886,7 +1897,9 @@ paths:
       description: >
         Lo llama practice-service en nombre del alumno (X-Delegated-User), con el scope `llm.evaluation.appeal`
         (propuesto: lo habilita el equipo del API Gateway). Una apelación por evaluación y solo dentro del plazo
-        desde su publicación. Un intento inexistente y uno de otro alumno responden el mismo 404.
+        desde su publicación. Un intento inexistente y uno de otro alumno responden el mismo 404. El alumno
+        delegado tiene que tener `llm.evaluation.appeal` en la organización de la nota: sin ese permiso, sin
+        respuesta de Users o con la nota sin organización responde 403.
       operationId: appealAttemptEvaluation
       security: [{gatewayService: []}]
       parameters:
@@ -1916,12 +1929,15 @@ paths:
         '403': { $ref: '#/components/responses/Problem' }
     post:
       summary: Create a tutor conversation
+      description: >
+        Crea la conversación y su primer mensaje del tutor (`welcome_message`), que saluda y lista el material
+        activo del RAG del curso en el que se basa para responder. No usa el modelo. Desde la 4.32.0.
       operationId: createTutorConversation
       security: [{gatewayService: []}]
-      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}, {$ref: '#/components/parameters/AcceptLanguage'}]
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CreateConversationRequest' } } } }
       responses:
-        '201': { description: Conversación creada, content: { application/json: { schema: { $ref: '#/components/schemas/Conversation' } } } }
+        '201': { description: Conversación creada, con su welcome_message, content: { application/json: { schema: { $ref: '#/components/schemas/Conversation' } } } }
         '400': { $ref: '#/components/responses/Problem' }
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
@@ -5452,7 +5468,7 @@ components:
       name: Accept-Language
       in: header
       required: false
-      description: Cabecera HTTP estándar de preferencia de idioma del alumno o plataforma ('es' o 'en'). Opcional; por defecto 'es'.
+      description: Cabecera HTTP estándar de preferencia de idioma del alumno o plataforma ('es', 'en' o, desde la 4.32.0, 'pt'). Opcional; por defecto 'es'. Con 'pt', la bienvenida y los avisos de falla del tutor salen en portugués; los demás avisos fijos todavía lo tratan como español.
       schema: {type: string, default: es}
     IdempotencyKey: {name: Idempotency-Key, in: header, required: true, schema: {type: string, format: uuid}}
     OrganizationId:
@@ -7703,6 +7719,7 @@ components:
         challenge_id: {type: string, format: uuid}
         titulo: {type: string}
         created_at: {type: string, format: date-time}
+        welcome_message: {type: string, description: "Solo en la respuesta de POST /tutor/conversations (desde la 4.32.0): primer mensaje del tutor, con el material del curso en el que se basa. También queda como primer mensaje de la conversación."}
     Message:
       type: object
       required: [id, conversation_id, rol, contenido]
@@ -7714,7 +7731,7 @@ components:
         timestamp: {type: string, format: date-time}
         attempt_id: {type: string, format: uuid, description: Identificador del intento del alumno}
         trace_id: {type: string, maxLength: 100, description: Identificador de traza o correlación}
-        origen: {type: string, enum: [model, guardrail_input, guardrail_output, unavailable, rules], description: Origen de la respuesta}
+        origen: {type: string, enum: [model, guardrail_input, guardrail_output, unavailable, rules], description: "Origen de la respuesta. Ausente en la bienvenida del tutor (desde la 4.32.0), que no sale del modelo, de un guardarraíl ni de las reglas."}
         modelo: {type: string, description: Identificador del modelo que generó la respuesta}
         prompt_version: {type: string, description: Versión de la plantilla de prompt}
         latencia_ms: {type: integer, format: int64, description: Tiempo de respuesta del modelo en milisegundos}

@@ -27,6 +27,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 /** Real persistence for the authoring queue and its ChangeSet. */
 class AuthoringRequestStoreIT extends AbstractIntegrationIT {
   private static final String SHA = "0".repeat(64);
+  private static final UUID IT_ORGANIZATION = UUID.nameUUIDFromBytes("it-org".getBytes());
   private static final int MAX_ATTEMPTS = 3;
 
   @Autowired
@@ -41,6 +42,8 @@ class AuthoringRequestStoreIT extends AbstractIntegrationIT {
   @AfterEach
   void cleanUp() {
     for (UUID cohort : cohorts) {
+      jdbc.update("delete from llm.event_outbox where message_key in"
+          + " (select id::text from llm.authoring_requests where course_cohort_id = ?)", cohort);
       jdbc.update("delete from llm.authoring_requests where course_cohort_id = ?", cohort);
     }
   }
@@ -266,6 +269,75 @@ class AuthoringRequestStoreIT extends AbstractIntegrationIT {
     assertThat(stored.modelId()).isEqualTo("model");
   }
 
+  @Test
+  void readyEnqueuesOneNotificationWithoutTheChangeSetInTheSameTransaction() {
+    UUID cohort = UUID.randomUUID();
+    UUID challenge = UUID.randomUUID();
+    var saved = store.saveIfAbsent(
+        newRequest(cohort, UUID.randomUUID(), challenge, "ready-event", "payload"));
+    var claimed = claim();
+    UUID requestId = saved.request().id();
+
+    assertThat(store.markReady(requestId, claimed.attempts(), ready(changeSet(saved.request()))))
+        .isTrue();
+    assertThat(store.markReady(requestId, claimed.attempts(), ready(changeSet(saved.request()))))
+        .isFalse();
+
+    var rows = jdbc.queryForList(
+        "select event_type, organization_id, payload::text as payload from llm.event_outbox"
+            + " where message_key = ?", requestId.toString());
+    assertThat(rows).hasSize(1);
+    assertThat(rows.get(0).get("event_type")).isEqualTo("AUTHORING_CHANGESET_READY");
+    assertThat(rows.get(0).get("organization_id")).hasToString(IT_ORGANIZATION.toString());
+    assertThat((String) rows.get(0).get("payload"))
+        .contains("\"request_id\"", "\"course_cohort_id\"", "\"change_set_sha256\"", SHA)
+        .doesNotContain("README.md", "failure_code");
+  }
+
+  @Test
+  void aSettledFailureEnqueuesOneFailedNotificationAndAStaleOneEnqueuesNone() {
+    UUID cohort = UUID.randomUUID();
+    var saved = store.saveIfAbsent(
+        newRequest(cohort, UUID.randomUUID(), UUID.randomUUID(), "fail-event", "payload"));
+    var claimed = claim();
+    UUID requestId = saved.request().id();
+
+    assertThat(store.fail(requestId, claimed.attempts() + 1, "STALE", "stale")).isFalse();
+    assertThat(outboxCount(requestId)).isZero();
+    assertThat(store.fail(requestId, claimed.attempts(), "PROVIDER_ERROR", "safe")).isTrue();
+
+    var rows = jdbc.queryForList(
+        "select event_type, payload::text as payload from llm.event_outbox where message_key = ?",
+        requestId.toString());
+    assertThat(rows).hasSize(1);
+    assertThat(rows.get(0).get("event_type")).isEqualTo("AUTHORING_CHANGESET_FAILED");
+    assertThat((String) rows.get(0).get("payload"))
+        .contains("\"failure_code\": \"PROVIDER_ERROR\"").doesNotContain("change_set_sha256");
+  }
+
+  @Test
+  void exhaustedAttemptsEnqueueAFailedNotificationPerRequest() {
+    UUID cohort = UUID.randomUUID();
+    var saved = store.saveIfAbsent(
+        newRequest(cohort, UUID.randomUUID(), UUID.randomUUID(), "exhausted-event", "payload"));
+    UUID requestId = saved.request().id();
+    jdbc.update("update llm.authoring_requests set attempt_count = ? where id = ?",
+        MAX_ATTEMPTS, requestId);
+
+    assertThat(store.failExhausted(MAX_ATTEMPTS)).isGreaterThanOrEqualTo(1);
+
+    assertThat(jdbc.queryForObject(
+        "select event_type from llm.event_outbox where message_key = ?", String.class,
+        requestId.toString())).isEqualTo("AUTHORING_CHANGESET_FAILED");
+  }
+
+  private int outboxCount(UUID requestId) {
+    Integer count = jdbc.queryForObject(
+        "select count(*) from llm.event_outbox where message_key = ?", Integer.class,
+        requestId.toString());
+    return count == null ? 0 : count;
+  }
+
   private AuthoringRequest claim() {
     return store.claimNext(Duration.ofMinutes(1), 3, MAX_ATTEMPTS).orElseThrow();
   }
@@ -306,6 +378,8 @@ class AuthoringRequestStoreIT extends AbstractIntegrationIT {
       UUID cohort, UUID teacher, UUID challenge, String key, String payload) {
     if (!cohorts.contains(cohort)) {
       cohorts.add(cohort);
+      jdbc.update("insert into llm.course_organizations (course_id, organization_id) values (?, ?)"
+          + " on conflict do nothing", cohort, IT_ORGANIZATION);
     }
     SnapshotFile file = new SnapshotFile("README.md", "# Hello\n", SHA);
     return new AuthoringRequestStore.NewRequest(
