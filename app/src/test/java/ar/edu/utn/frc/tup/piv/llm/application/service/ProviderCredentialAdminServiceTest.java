@@ -417,6 +417,96 @@ class ProviderCredentialAdminServiceTest {
   }
 
   @Test
+  void anEmbeddingOnlyProviderRegistersItsModelAsEmbeddingEvenIfTheNameDoesNotSayIt() {
+    stored("onnx-local", Map.of(), "ACTIVE", null);
+    when(adapter.embeddingOnly()).thenReturn(true);
+    when(admin.liveModels(ID)).thenReturn(List.of());
+    when(admin.register(ID, "onnx-local", "multilingual-e5-base", "embedding"))
+        .thenReturn(new ProviderCredentialAdminPort.Model(UUID.randomUUID(), "multilingual-e5-base", "embedding"));
+
+    assertThat(service.registerModel(null, ID, "multilingual-e5-base", null).kind()).isEqualTo("embedding");
+    verify(admin).register(ID, "onnx-local", "multilingual-e5-base", "embedding");
+  }
+
+  @Test
+  void anEmbeddingOnlyProviderReturnsTheExistingModelWhenTheKindMatches() {
+    stored("onnx-local", Map.of(), "ACTIVE", null);
+    var existing = new ProviderCredentialAdminPort.Model(
+        UUID.randomUUID(), "multilingual-e5-base", "embedding");
+    when(adapter.embeddingOnly()).thenReturn(true);
+    when(admin.liveModels(ID)).thenReturn(List.of(existing));
+
+    assertThat(service.registerModel(null, ID, "multilingual-e5-base", "embedding").id())
+        .isEqualTo(existing.id());
+    verify(admin, never()).register(any(), any(), any(), any());
+  }
+
+  @Test
+  void anEmbeddingOnlyProviderDoesNotRegisterAChatModel() {
+    stored("onnx-local", Map.of(), "ACTIVE", null);
+    when(adapter.embeddingOnly()).thenReturn(true);
+    when(admin.liveModels(ID)).thenReturn(List.of());
+
+    assertThatThrownBy(() -> service.registerModel(null, ID, "multilingual-e5-base", "chat"))
+        .isInstanceOf(ModelNotRegistrableException.class)
+        .hasMessageContaining("solo genera embeddings");
+    verify(admin, never()).register(any(), any(), any(), any());
+  }
+
+  @Test
+  void anEmbeddingOnlyProviderRejectsAnExistingModelWithAnotherKind() {
+    stored("onnx-local", Map.of(), "ACTIVE", null);
+    when(adapter.embeddingOnly()).thenReturn(true);
+    when(admin.liveModels(ID)).thenReturn(List.of(
+        new ProviderCredentialAdminPort.Model(UUID.randomUUID(), "multilingual-e5-base", "chat")));
+
+    assertThatThrownBy(() -> service.registerModel(null, ID, "multilingual-e5-base", "embedding"))
+        .isInstanceOf(ModelNotRegistrableException.class)
+        .hasMessageContaining("ya está registrado como chat");
+    verify(admin, never()).register(any(), any(), any(), any());
+  }
+
+  @Test
+  void anyProviderRejectsAnExistingModelWithAnotherKind() {
+    stored("anthropic", Map.of(), "ACTIVE", null);
+    when(admin.liveModels(ID)).thenReturn(List.of(
+        new ProviderCredentialAdminPort.Model(UUID.randomUUID(), "claude-sonnet-5-5", "chat")));
+
+    assertThatThrownBy(() -> service.registerModel(null, ID, "claude-sonnet-5-5", "embedding"))
+        .isInstanceOf(ModelNotRegistrableException.class)
+        .hasMessageContaining("ya está registrado como chat");
+    verify(admin, never()).register(any(), any(), any(), any());
+  }
+
+  @Test
+  void testingAnEmbeddingOnlyProviderOffersItsModelAsEmbedding() {
+    when(registry.required("onnx-local")).thenReturn(adapter);
+    when(adapter.embeddingOnly()).thenReturn(true);
+    when(adapter.descriptor()).thenReturn(new ProviderDescriptor("onnx-local", "ONNX local", "1", List.of(), CAPS));
+    when(adapter.discoverModels(any())).thenReturn(List.of(
+        new ModelDescriptor("multilingual-e5-base", "multilingual-e5-base", null, CAPS, Map.of())));
+
+    var result = service.testConnection("onnx-local", Map.of(), Map.of());
+
+    assertThat(result.models()).extracting(ProviderCredentialAdminService.DiscoveredModel::kind)
+        .containsExactly("embedding");
+  }
+
+  @Test
+  void testingAnEmbeddingOnlyProviderDoesNotInferOrRejectByModelName() {
+    when(adapter.embeddingOnly()).thenReturn(true);
+    when(adapter.descriptor()).thenReturn(new ProviderDescriptor("onnx-local", "ONNX local", "1", List.of(), CAPS));
+    when(adapter.discoverModels(any())).thenReturn(List.of(
+        new ModelDescriptor("typesafe/jev-embed", "Jev", null, CAPS, Map.of()),
+        new ModelDescriptor("llama-guard-3", "Guard", null, CAPS, Map.of())));
+
+    var result = service.testConnection("onnx-local", Map.of(), Map.of());
+
+    assertThat(result.models()).extracting(ProviderCredentialAdminService.DiscoveredModel::kind)
+        .containsOnly("embedding");
+  }
+
+  @Test
   void aModerationOnlyKeyDoesNotRegisterEmbeddings() {
     stored("openai-compatible", Map.of("baseUrl", "https://api.openai.com/v1"), "ACTIVE", null);
     when(admin.liveModels(ID)).thenReturn(List.of());
