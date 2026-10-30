@@ -26,6 +26,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
+import org.slf4j.MDC;
 
 class TutorPrimaryProbeTest {
   private final GatewayExecutor executor = mock(GatewayExecutor.class);
@@ -63,6 +64,19 @@ class TutorPrimaryProbeTest {
 
     probe.start("a", "model-a", check);
     assertThat(queued).hasSize(3);
+  }
+
+  @Test
+  void theProbeCarriesTheTraceOfTheTurnThatStartedItAndLeavesNoneBehind() {
+    var seen = new AtomicReference<String>();
+    MDC.put("requestId", "req-1");
+    probe.start("a", "model-a", () -> seen.set(MDC.get("requestId")));
+    MDC.clear();
+
+    queued.getFirst().run();
+
+    assertThat(seen).hasValue("req-1");
+    assertThat(MDC.getCopyOfContextMap()).isNullOrEmpty();
   }
 
   @Test

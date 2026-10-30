@@ -26,6 +26,7 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 
 /** Prueba aparte del principal del tutor. Cuando el breaker de un proveedor
  * vuelve a dejar pasar un pedido (HALF_OPEN), la pregunta del alumno no se usa
@@ -170,15 +171,20 @@ final class TutorPrimaryProbe {
     if (!running.add(breakerKey)) {
       return;
     }
+    // Corre en otro hilo: lleva la traza del turno que la disparó.
+    var trace = MDC.getCopyOfContextMap();
     try {
-      runner.execute(() -> run(breakerKey, model, check));
+      runner.execute(() -> run(breakerKey, model, check, trace));
     } catch (RuntimeException rejected) {
       running.remove(breakerKey);
       LOG.warn("Tutor: no se pudo lanzar la prueba del modelo {}", model);
     }
   }
 
-  private void run(String breakerKey, String model, Runnable check) {
+  private void run(String breakerKey, String model, Runnable check, Map<String, String> trace) {
+    if (trace != null) {
+      MDC.setContextMap(trace);
+    }
     try {
       AiCallScope.with(ATTRIBUTION, () -> {
         check.run();
@@ -190,6 +196,7 @@ final class TutorPrimaryProbe {
           model, TutorUnavailability.causeOf(failure));
     } finally {
       running.remove(breakerKey);
+      MDC.clear();
     }
   }
 }
