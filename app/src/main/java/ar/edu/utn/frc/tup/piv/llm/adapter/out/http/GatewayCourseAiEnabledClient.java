@@ -216,6 +216,36 @@ public class GatewayCourseAiEnabledClient
 
   /** {@inheritDoc} */
   @Override
+  public Optional<CourseAiStatus> findStatus(UUID courseCohortId) {
+    if (courseCohortId == null) {
+      return Optional.empty();
+    }
+    CourseAiEnabledEntries.CachedValue current = cache.get(courseCohortId);
+    if (CourseAiEnabledEntries.isAiEnabledFresh(current, clock)) {
+      return toStatus(current);
+    }
+    ReentrantLock lock = lockFor(courseCohortId);
+    lock.lock();
+    try {
+      current = cache.get(courseCohortId);
+      if (CourseAiEnabledEntries.isAiEnabledFresh(current, clock)) {
+        return toStatus(current);
+      }
+      return toStatus(refresh(courseCohortId, current));
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  private static Optional<CourseAiStatus> toStatus(CourseAiEnabledEntries.CachedValue value) {
+    if (value == null || value.failed() || value.notFound() || value.aiEnabled() == null) {
+      return Optional.empty();
+    }
+    return Optional.of(new CourseAiStatus(value.aiEnabled(), value.calibrationStatus()));
+  }
+
+  /** {@inheritDoc} */
+  @Override
   public CalibrationPermission permissionOf(UUID courseCohortId) {
     if (courseCohortId == null) {
       return CalibrationPermission.UNAVAILABLE;

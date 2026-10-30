@@ -3,13 +3,14 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiEnabledPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
-/** Traduce {@code ai_enabled} de la cohorte al modo de los selectores.
- * Sin dato o ante una falla resuelve {@code UNKNOWN}: no habilita gasto.
- * Ya no existe la lista de cohortes forzadas por demo: el modo sale siempre
- * del dato de Courses. */
+/** Traduce {@code ai_enabled} y {@code calibration_status} de la cohorte
+ * al modo de los selectores. Sin dato o ante una falla resuelve
+ * {@code UNKNOWN}: no habilita gasto. El modo efectivo {@code AI_ENABLED}
+ * exige intención del docente y calibración aprobada. */
 @Service
 public class CourseAiModeService implements CourseAiModePort {
 
@@ -28,7 +29,13 @@ public class CourseAiModeService implements CourseAiModePort {
       return CourseAiMode.UNKNOWN;
     }
     try {
-      return CourseAiMode.fromEnabled(courseAiEnabled.findAiEnabled(courseCohortId));
+      Optional<CourseAiEnabledPort.CourseAiStatus> status = courseAiEnabled.findStatus(courseCohortId);
+      if (status == null || status.isEmpty()) {
+        return CourseAiMode.UNKNOWN;
+      }
+      return CourseAiMode.fromCohortState(
+          Optional.of(status.get().aiEnabled()),
+          status.get().calibrationStatus());
     } catch (RuntimeException exception) {
       return CourseAiMode.UNKNOWN;
     }

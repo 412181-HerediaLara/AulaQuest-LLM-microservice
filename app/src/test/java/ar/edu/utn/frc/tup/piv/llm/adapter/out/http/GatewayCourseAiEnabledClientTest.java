@@ -478,4 +478,27 @@ class GatewayCourseAiEnabledClientTest {
             COHORT,
             organization);
   }
+
+  @Test
+  void findStatusReturnsAiEnabledAndCalibrationStatus() throws Exception {
+    Chain chain = chain();
+    when(chain.responseSpec().body(any(Class.class)))
+        .thenAnswer(inv -> cohort(true, "APPROVED", null));
+
+    var status = chain.client().findStatus(COHORT);
+    assertThat(status).isPresent();
+    assertThat(status.get().aiEnabled()).isTrue();
+    assertThat(status.get().calibrationStatus()).isEqualTo("APPROVED");
+    assertThat(status.get().isEffective()).isTrue();
+  }
+
+  @Test
+  void findStatusReturnsEmptyForNullOrNotFound() {
+    Chain chain = chain();
+    assertThat(chain.client().findStatus(null)).isEmpty();
+
+    when(chain.responseSpec().body(any(Class.class)))
+        .thenThrow(http(HttpStatus.NOT_FOUND));
+    assertThat(chain.client().findStatus(COHORT)).isEmpty();
+  }
 }

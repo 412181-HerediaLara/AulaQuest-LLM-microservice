@@ -193,9 +193,9 @@ scope con el que hoy pide el token Tema 07 mientras Identity no registre `course
 
 | Campo de respuesta | Tipo | Uso en Tema 07 |
 |---|---|---|
-| `ai_enabled` | boolean | `true` → `AI_ENABLED`; `false` → `NO_AI`. |
-| `calibration_status` | `PENDING` \| `APPROVED` \| `REJECTED` | Para calibración, `PENDING` junto con `ai_requested_at` habilita el gasto. |
-| `ai_requested_at` | ISO-8601 UTC con `Z`, o `null` | Instante del pedido explícito de IA. Se lee para decidir si una cohorte con `ai_enabled=false` puede calibrarse. |
+| `ai_enabled` | boolean | Intención del docente (`true` / `false`). Junto con `calibration_status = APPROVED` define si el curso opera con IA (`AI_ENABLED` vs `NO_AI`, Issue #352). |
+| `calibration_status` | `PENDING` \| `APPROVED` \| `REJECTED` | Estado técnico de calibración proyectado por Cursos. `APPROVED` es requerido para IA efectiva. |
+| `ai_requested_at` | ISO-8601 UTC con `Z`, o `null` | *(Deprecado en Issue #352)*. Mantenido por retrocompatibilidad transitoria. |
 
 Respuestas: `200`; `401` sin identidad; `403` sin scope; `404` si la cohorte no existe o está dada
 de baja.
@@ -206,8 +206,9 @@ quien decide el camino trata como sin IA (ante la duda no se gasta). Ante `404` 
 descarta lo cacheado. El valor no sale en ninguna respuesta hacia afuera.
 
 **Calibración:** el permiso se cachea 3 s (`llm.courses.calibration-permission-cache-ttl-seconds`) y
-nunca reutiliza un valor viejo ante una falla. La regla es `ai_enabled=true` **o**
-(`calibration_status=PENDING` **y** `ai_requested_at != null`). Si la cohorte no existe, LLM responde
+nunca reutiliza un valor viejo ante una falla. La regla acordada en Issue #352 es que `ai_enabled = true`
+habilita la calibración (incluso con `calibration_status = PENDING` o `REJECTED`), mientras que
+`ai_enabled = false` la deniega. Si la cohorte no existe, LLM responde
 `404 LLM_COURSE_COHORT_NOT_FOUND`; si Cursos no se puede consultar, `503 SERVICE_UNAVAILABLE` con `params.dependency=courses`. Los valores anteriores (`COURSE_COHORT_NOT_FOUND`, `CALIBRATION_DEPENDENCY_UNAVAILABLE`) ya no se emiten como `code` HTTP; siguen siendo valores de `CalibrationRun.failure_code`.
 
 **Respuestas de Tema 02** (issue [tpi-course#111](https://github.com/2026-P4-BE/tpi-course/issues/111),

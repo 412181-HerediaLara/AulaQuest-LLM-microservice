@@ -21,6 +21,19 @@ public enum CourseAiMode {
     return aiEnabled.get() ? AI_ENABLED : NO_AI;
   }
 
+  /** @param aiEnabled intención del docente {@code ai_enabled}, o vacío
+   * @param calibrationStatus estado de calibración informado por Cursos
+   * @return {@code AI_ENABLED} si el docente quiere IA y está aprobada */
+  public static CourseAiMode fromCohortState(Optional<Boolean> aiEnabled, String calibrationStatus) {
+    if (aiEnabled == null || aiEnabled.isEmpty()) {
+      return UNKNOWN;
+    }
+    if (!aiEnabled.get()) {
+      return NO_AI;
+    }
+    return "APPROVED".equalsIgnoreCase(calibrationStatus) ? AI_ENABLED : NO_AI;
+  }
+
   /** @return true solo si el curso usa IA de forma explícita */
   public boolean allowsAiSpend() {
     return this == AI_ENABLED;
