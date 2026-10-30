@@ -11,6 +11,15 @@ public enum CourseAiMode {
   /** No hay dato del curso (Courses no respondió o no informó el valor). */
   UNKNOWN;
 
+  /** Estado de calibración aprobado requerido para la ejecución efectiva de IA. */
+  public static final String APPROVED_STATUS = "APPROVED";
+
+  /** @param calibrationStatus estado de calibración informado por Cursos
+   * @return true si la calibración se encuentra aprobada */
+  public static boolean isCalibrationApproved(String calibrationStatus) {
+    return APPROVED_STATUS.equalsIgnoreCase(calibrationStatus);
+  }
+
   /** @param aiEnabled indicador {@code ai_enabled} del curso, o vacío
    * @return {@code AI_ENABLED} o {@code NO_AI} según el dato y
    *     {@code UNKNOWN} sin dato */
@@ -31,7 +40,7 @@ public enum CourseAiMode {
     if (!aiEnabled.get()) {
       return NO_AI;
     }
-    return "APPROVED".equalsIgnoreCase(calibrationStatus) ? AI_ENABLED : NO_AI;
+    return isCalibrationApproved(calibrationStatus) ? AI_ENABLED : NO_AI;
   }
 
   /** @return true solo si el curso usa IA de forma explícita */

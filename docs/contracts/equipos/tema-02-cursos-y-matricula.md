@@ -206,13 +206,17 @@ quien decide el camino trata como sin IA (ante la duda no se gasta). Ante `404` 
 descarta lo cacheado. El valor no sale en ninguna respuesta hacia afuera.
 
 **Calibración:** el permiso se cachea 3 s (`llm.courses.calibration-permission-cache-ttl-seconds`) y
-nunca reutiliza un valor viejo ante una falla. La regla acordada en Issue #352 es que `ai_enabled = true`
-habilita la calibración (incluso con `calibration_status = PENDING` o `REJECTED`), mientras que
-`ai_enabled = false` la deniega. Si la cohorte no existe, LLM responde
+nunca reutiliza un valor viejo ante una falla. La regla acordada en Issue #352 (y [tpi-course#246](https://github.com/2026-P4-BE/tpi-course/issues/246)) es que `ai_enabled = true`
+habilita la calibración (incluso con `calibration_status = PENDING` o `REJECTED`). Para retrocompatibilidad
+transitoria durante la transición de Cursos, una cohorte con `ai_enabled = false` pero `calibration_status = PENDING`
+y `ai_requested_at != null` también resulta `ALLOWED`. Si `ai_enabled = false` y no hay pedido pendiente, se
+deniega (`DENIED`). El requerimiento de calibración aprobada para el modo efectivo de ejecución de IA se
+encuentra desacoplado y protegido por el feature flag `llm.courses.require-approved-calibration` (por defecto `false`).
+Si la cohorte no existe, LLM responde
 `404 LLM_COURSE_COHORT_NOT_FOUND`; si Cursos no se puede consultar, `503 SERVICE_UNAVAILABLE` con `params.dependency=courses`. Los valores anteriores (`COURSE_COHORT_NOT_FOUND`, `CALIBRATION_DEPENDENCY_UNAVAILABLE`) ya no se emiten como `code` HTTP; siguen siendo valores de `CalibrationRun.failure_code`.
 
-**Respuestas de Tema 02** (issue [tpi-course#111](https://github.com/2026-P4-BE/tpi-course/issues/111),
-respondió Alexis Cantonati, confirmado por Tema 07 el 2026-10-11):
+**Respuestas de Tema 02** (issue [tpi-course#111](https://github.com/2026-P4-BE/tpi-course/issues/111), [tpi-course#246](https://github.com/2026-P4-BE/tpi-course/issues/246) y [tpi-llm#352](https://github.com/2026-P4-BE/tpi-llm/issues/352),
+respondió Alexis Cantonati, confirmado por Tema 07 el 2026-10-11 y 2026-10-30):
 
 1. **Ruta y errores:** la de arriba (`ai_enabled` booleano, `calibration_status` en la misma
    respuesta; `401`/`403`/`404` como se indicó).

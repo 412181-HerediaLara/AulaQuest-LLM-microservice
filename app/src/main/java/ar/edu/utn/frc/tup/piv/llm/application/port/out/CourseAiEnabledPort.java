@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -31,39 +32,7 @@ public interface CourseAiEnabledPort {
   record CourseAiStatus(boolean aiEnabled, String calibrationStatus) {
     /** @return true si el docente quiere IA y la calibración está aprobada */
     public boolean isEffective() {
-      return aiEnabled && "APPROVED".equalsIgnoreCase(calibrationStatus);
+      return aiEnabled && CourseAiMode.isCalibrationApproved(calibrationStatus);
     }
-  }
-
-  /** @param aiEnabled intención del docente
-   * @param calibrationStatus estado de calibración
-   * @return puerto con estado fijo para pruebas */
-  static CourseAiEnabledPort fixed(boolean aiEnabled, String calibrationStatus) {
-    return new CourseAiEnabledPort() {
-      @Override
-      public Optional<Boolean> findAiEnabled(UUID courseCohortId) {
-        return Optional.of(aiEnabled);
-      }
-
-      @Override
-      public Optional<CourseAiStatus> findStatus(UUID courseCohortId) {
-        return Optional.of(new CourseAiStatus(aiEnabled, calibrationStatus));
-      }
-    };
-  }
-
-  /** @return puerto vacío para pruebas */
-  static CourseAiEnabledPort empty() {
-    return new CourseAiEnabledPort() {
-      @Override
-      public Optional<Boolean> findAiEnabled(UUID courseCohortId) {
-        return Optional.empty();
-      }
-
-      @Override
-      public Optional<CourseAiStatus> findStatus(UUID courseCohortId) {
-        return Optional.empty();
-      }
-    };
   }
 }

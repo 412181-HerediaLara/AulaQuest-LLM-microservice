@@ -196,22 +196,7 @@ public class GatewayCourseAiEnabledClient
     if (courseCohortId == null) {
       return Optional.empty();
     }
-    CourseAiEnabledEntries.CachedValue current = cache.get(courseCohortId);
-    if (CourseAiEnabledEntries.isAiEnabledFresh(current, clock)) {
-      return Optional.ofNullable(current.aiEnabled());
-    }
-    ReentrantLock lock = lockFor(courseCohortId);
-    lock.lock();
-    try {
-      // Otro hilo pudo refrescar el valor mientras este esperaba el candado.
-      current = cache.get(courseCohortId);
-      if (CourseAiEnabledEntries.isAiEnabledFresh(current, clock)) {
-        return Optional.ofNullable(current.aiEnabled());
-      }
-      return Optional.ofNullable(refresh(courseCohortId, current).aiEnabled());
-    } finally {
-      lock.unlock();
-    }
+    return Optional.ofNullable(getCachedOrRefresh(courseCohortId).aiEnabled());
   }
 
   /** {@inheritDoc} */
@@ -220,25 +205,30 @@ public class GatewayCourseAiEnabledClient
     if (courseCohortId == null) {
       return Optional.empty();
     }
+    return toStatus(getCachedOrRefresh(courseCohortId));
+  }
+
+  private CourseAiEnabledEntries.CachedValue getCachedOrRefresh(UUID courseCohortId) {
     CourseAiEnabledEntries.CachedValue current = cache.get(courseCohortId);
     if (CourseAiEnabledEntries.isAiEnabledFresh(current, clock)) {
-      return toStatus(current);
+      return current;
     }
     ReentrantLock lock = lockFor(courseCohortId);
     lock.lock();
     try {
+      // Otro hilo pudo refrescar el valor mientras este esperaba el candado.
       current = cache.get(courseCohortId);
       if (CourseAiEnabledEntries.isAiEnabledFresh(current, clock)) {
-        return toStatus(current);
+        return current;
       }
-      return toStatus(refresh(courseCohortId, current));
+      return refresh(courseCohortId, current);
     } finally {
       lock.unlock();
     }
   }
 
   private static Optional<CourseAiStatus> toStatus(CourseAiEnabledEntries.CachedValue value) {
-    if (value == null || value.failed() || value.notFound() || value.aiEnabled() == null) {
+    if (value == null || value.notFound() || value.aiEnabled() == null) {
       return Optional.empty();
     }
     return Optional.of(new CourseAiStatus(value.aiEnabled(), value.calibrationStatus()));

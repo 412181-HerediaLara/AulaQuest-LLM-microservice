@@ -501,4 +501,36 @@ class GatewayCourseAiEnabledClientTest {
         .thenThrow(http(HttpStatus.NOT_FOUND));
     assertThat(chain.client().findStatus(COHORT)).isEmpty();
   }
+
+  @Test
+  void findStatusPreservesCachedValueWhenCoursesTimesOutAfterApproved() throws Exception {
+    Chain chain = chain();
+    when(chain.responseSpec().body(any(Class.class)))
+        .thenAnswer(inv -> cohort(true, "APPROVED", null))
+        .thenThrow(new ResourceAccessException("timeout"));
+
+    var status = chain.client().findStatus(COHORT);
+    assertThat(status).isPresent();
+    assertThat(status.get().aiEnabled()).isTrue();
+    assertThat(status.get().calibrationStatus()).isEqualTo("APPROVED");
+    assertThat(status.get().isEffective()).isTrue();
+
+    // Vence el TTL normal (60 s configurados en el test)
+    chain.clock().advanceSeconds(61);
+
+    // Ante timeout de Courses, se activa el backoff pero se preserva el último valor conocido
+    var statusAfterTimeout = chain.client().findStatus(COHORT);
+    assertThat(statusAfterTimeout).isPresent();
+    assertThat(statusAfterTimeout.get().aiEnabled()).isTrue();
+    assertThat(statusAfterTimeout.get().calibrationStatus()).isEqualTo("APPROVED");
+    assertThat(statusAfterTimeout.get().isEffective()).isTrue();
+
+    // Dentro de la ventana de backoff de falla no reintenta ni descarta el valor cacheado
+    chain.clock().advanceSeconds(5);
+    var statusInBackoff = chain.client().findStatus(COHORT);
+    assertThat(statusInBackoff).isPresent();
+    assertThat(statusInBackoff.get().aiEnabled()).isTrue();
+    assertThat(statusInBackoff.get().calibrationStatus()).isEqualTo("APPROVED");
+    verify(chain.responseSpec(), times(2)).body(any(Class.class));
+  }
 }

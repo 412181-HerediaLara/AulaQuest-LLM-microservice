@@ -2,8 +2,10 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.gateway;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.AiCallEntry;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiEnabledPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -53,6 +55,8 @@ public class GatewayUsageLog {
   private boolean durableObservation;
   /** Dato "el curso usa IA", o {@code null} si no hay fuente. */
   private final CourseAiEnabledPort courseAi;
+  /** Modo efectivo de IA del curso, o {@code null} si no hay fuente. */
+  private final CourseAiModePort courseModes;
 
   /** Resultado final de una llamada al gateway, para métricas y auditoría. */
   public enum Outcome {
@@ -215,10 +219,7 @@ public class GatewayUsageLog {
       AiCallCostCalculator calculatorParam,
       @Autowired(required = false) AiCallLogWriter writerParam,
       @Autowired(required = false) CourseAiEnabledPort courseAiParam) {
-    this.meters = metersParam;
-    this.calculator = calculatorParam;
-    this.writer = writerParam;
-    this.courseAi = courseAiParam;
+    this(metersParam, calculatorParam, writerParam, courseAiParam, null, false);
   }
 
   /** @param metersParam métricas
@@ -226,13 +227,47 @@ public class GatewayUsageLog {
    * @param writerParam escritor legacy
    * @param courseAiParam dato de curso
    * @param observationParam habilitación del único escritor durable */
+  public GatewayUsageLog(
+      MeterRegistry metersParam,
+      AiCallCostCalculator calculatorParam,
+      AiCallLogWriter writerParam,
+      CourseAiEnabledPort courseAiParam,
+      boolean observationParam) {
+    this(metersParam, calculatorParam, writerParam, courseAiParam, null, observationParam);
+  }
+
+  /** @param metersParam registro Micrometer, o {@code null} si no hay uno
+   * @param calculatorParam calculadora del costo exacto
+   * @param writerParam escritor del registro, o {@code null} si no hay base
+   * @param courseAiParam dato "el curso usa IA", o {@code null}
+   * @param courseModesParam modo efectivo del curso, o {@code null} */
+  public GatewayUsageLog(
+      MeterRegistry metersParam,
+      AiCallCostCalculator calculatorParam,
+      AiCallLogWriter writerParam,
+      CourseAiEnabledPort courseAiParam,
+      CourseAiModePort courseModesParam) {
+    this(metersParam, calculatorParam, writerParam, courseAiParam, courseModesParam, false);
+  }
+
+  /** @param metersParam métricas
+   * @param calculatorParam cálculo legacy
+   * @param writerParam escritor legacy
+   * @param courseAiParam dato de curso
+   * @param courseModesParam modo efectivo del curso
+   * @param observationParam habilitación del único escritor durable */
   @Autowired
   public GatewayUsageLog(@Autowired(required = false) MeterRegistry metersParam,
       AiCallCostCalculator calculatorParam, @Autowired(required = false) AiCallLogWriter writerParam,
       @Autowired(required = false) CourseAiEnabledPort courseAiParam,
+      @Autowired(required = false) CourseAiModePort courseModesParam,
       @org.springframework.beans.factory.annotation.Value("${llm.gateway.economy.observation-enabled:false}") boolean observationParam) {
-    this(metersParam, calculatorParam, writerParam, courseAiParam);
-    durableObservation = observationParam;
+    this.meters = metersParam;
+    this.calculator = calculatorParam;
+    this.writer = writerParam;
+    this.courseAi = courseAiParam;
+    this.courseModes = courseModesParam;
+    this.durableObservation = observationParam;
   }
 
   /** @param text texto a estimar (prompt o respuesta)
@@ -424,6 +459,10 @@ public class GatewayUsageLog {
   private Boolean courseAiEnabled(UUID courseCohortId) {
     if (courseCohortId == null) {
       return null;
+    }
+    if (courseModes != null) {
+      CourseAiMode mode = courseModes.modeOf(courseCohortId);
+      return mode == CourseAiMode.AI_ENABLED ? Boolean.TRUE : mode == CourseAiMode.NO_AI ? Boolean.FALSE : null;
     }
     // «Sin dato» se registra como true a propósito: es solo la etiqueta del
     // registro, para que los reportes no oculten consumo real. No decide el

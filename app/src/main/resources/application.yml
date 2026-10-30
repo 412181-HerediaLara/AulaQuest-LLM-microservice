@@ -577,6 +577,11 @@ llm:
     roster-timeout-ms: ${LLM_COURSES_ROSTER_TIMEOUT_MS:5000}
     # Scopes del token para leer secciones, restricciones y actividades (filtro del agente).
     sections-token-scope: ${LLM_COURSES_SECTIONS_TOKEN_SCOPE:course.sections.read course.restrictions.read course.activities.read}
+    # Exige calibration_status = APPROVED además de ai_enabled = true para resolver
+    # el modo efectivo AI_ENABLED (Issue #352). Apagado por defecto para permitir que
+    # cohortes en borrador o pendientes puedan redactar consignas y generar rúbricas
+    # antes de calibrar. Al encenderlo (true), la IA efectiva exige calibración aprobada.
+    require-approved-calibration: ${LLM_COURSES_REQUIRE_APPROVED_CALIBRATION:false}
   users:
     base-url: ${LLM_USERS_BASE_URL:http://api-gateway}
   context-budget:
