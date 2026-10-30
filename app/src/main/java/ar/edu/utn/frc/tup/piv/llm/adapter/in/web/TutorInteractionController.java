@@ -158,7 +158,7 @@ public class TutorInteractionController {
      * @param challengeId desafío sobre el que se interactúa
      * @param courseCohortId cohorte del curso
      * @param learnerId alumno que interactúa
-     * @param courseSectionId sección del curso donde está el desafío, o {@code
+     * @param courseSectionId sección del curso donde está el desafío, o {@code null}.
      */
     public record Identity(
         @JsonProperty("attempt_id") UUID attemptId,
