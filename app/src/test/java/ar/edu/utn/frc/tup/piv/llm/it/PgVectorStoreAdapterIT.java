@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
+import com.pgvector.PGvector;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -529,10 +530,12 @@ class PgVectorStoreAdapterIT extends AbstractIntegrationIT {
     List<DocumentChunk> resultsWithoutLimit =
         vectorStore.searchTopK(cohortId, docs, axisVector(0), 10);
     assertThat(resultsWithoutLimit).extracting(DocumentChunk::documentId).contains(docOrder3);
+    // docOrder1 y docNoLink empatan en similitud (0.0): su orden relativo no es
+    // parte del contrato, solo que el más cercano quede primero.
     assertThat(resultsWithoutLimit.get(0).documentId()).isEqualTo(docOrder3);
     assertThat(resultsWithoutLimit)
         .extracting(DocumentChunk::documentId)
-        .containsExactly(docOrder3, docOrder1, docNoLink);
+        .containsExactlyInAnyOrder(docOrder3, docOrder1, docNoLink);
   }
 
   @Test
@@ -600,5 +603,77 @@ class PgVectorStoreAdapterIT extends AbstractIntegrationIT {
     var includedResults =
         vectorStore.searchTopKUpToUnit(cohortId, List.of(doc), axisVector(0), 5, false, 1);
     assertThat(includedResults).extracting(DocumentChunk::documentId).containsExactly(doc);
+  }
+
+  @Test
+  void searchTopKReturnsDistinctContentForTheSameDocumentAndPage() {
+    UUID documentId = setupDocument();
+    DocumentChunk first =
+        DocumentChunk.nuevo(COURSE_COHORT_ID, documentId, "test.pdf", 7, 0, "contenido repetido");
+    DocumentChunk duplicate =
+        DocumentChunk.nuevo(COURSE_COHORT_ID, documentId, "test.pdf", 7, 1, "contenido repetido");
+    DocumentChunk other =
+        DocumentChunk.nuevo(COURSE_COHORT_ID, documentId, "test.pdf", 7, 2, "otro contenido distinto");
+    float[] query = axisVector(4);
+    vectorStore.indexChunks(documentId, List.of(first, duplicate, other),
+        List.of(embedding(query), embedding(query), embedding(query)));
+
+    var results =
+        vectorStore.searchTopK(COURSE_COHORT_ID, List.of(documentId), query, 10);
+
+    assertThat(results).hasSize(2);
+    assertThat(results).extracting(DocumentChunk::contentText)
+        .containsExactlyInAnyOrder("contenido repetido", "otro contenido distinto");
+  }
+
+  @Test
+  void searchTopKWithVolumeExecutesNearestPoolLimitBeforeDeduplication() {
+    UUID cohortId = UUID.randomUUID();
+    UUID docId = setupDocument(cohortId, true);
+    List<DocumentChunk> chunks = new ArrayList<>();
+    List<EmbeddingResult> embeddings = new ArrayList<>();
+    for (int i = 0; i < 60; i++) {
+      chunks.add(
+          DocumentChunk.nuevo(
+              cohortId, docId, "vol.pdf", (i / 5) + 1, i, "fragmento de volumen " + i));
+      embeddings.add(embedding(axisVector(i % 10)));
+    }
+    vectorStore.indexChunks(docId, chunks, embeddings);
+
+    var results = vectorStore.searchTopK(cohortId, List.of(docId), axisVector(0), 4);
+    assertThat(results).hasSize(4);
+    assertThat(results.get(0).similarityScore()).isGreaterThan(0.0);
+
+    String explainQuery =
+        "explain analyze with scoped as materialized (select c.id, d.course_cohort_id, c.document_id,"
+            + " c.document_name, c.page_number, c.chunk_index, c.content, c.section_title,"
+            + " c.page_type, c.image_ref, c.source_path, c.source_revision, c.embedding"
+            + " from llm.rag_chunks c join llm.rag_documents d on d.id = c.document_id and d.active = true"
+            + " and d.course_cohort_id = ? where c.document_id in (?) and c.embedding is not null)"
+            + ", nearest as (select id, course_cohort_id, document_id, document_name, page_number,"
+            + " chunk_index, content, section_title, page_type, image_ref, source_path,"
+            + " source_revision, (1 - (embedding OPERATOR(llm.<=>) ?::llm.vector)) as similarity"
+            + " from scoped order by embedding OPERATOR(llm.<=>) ?::llm.vector limit 18)"
+            + ", deduped as (select distinct on (document_id, page_number, md5(content))"
+            + " id, course_cohort_id, document_id, document_name, page_number, chunk_index,"
+            + " content, section_title, page_type, image_ref, source_path, source_revision,"
+            + " similarity from nearest"
+            + " order by document_id, page_number, md5(content), similarity desc, chunk_index asc, id asc)"
+            + " select id, course_cohort_id, document_id, document_name, page_number,"
+            + " chunk_index, content, section_title, page_type, image_ref, source_path,"
+            + " source_revision, similarity from deduped"
+            + " order by similarity desc, chunk_index asc, id asc limit 4";
+
+    PGvector pgVector = new PGvector(axisVector(0));
+    List<String> planLines =
+        jdbc.queryForList(
+            explainQuery,
+            String.class,
+            cohortId,
+            docId,
+            pgVector.getValue(),
+            pgVector.getValue());
+    String plan = String.join("\n", planLines);
+    assertThat(plan).containsIgnoringCase("Limit");
   }
 }

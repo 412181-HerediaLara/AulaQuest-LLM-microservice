@@ -47,7 +47,7 @@ class SyntheticGoldenSetAssistedControllerTest {
   private final EvaluatorAuthoringService authoring = mock(EvaluatorAuthoringService.class);
 
   SyntheticGoldenSetAssistedControllerTest() {
-    when(auth.requireHumanTeacherOrService()).thenReturn(ACTOR);
+    when(auth.requirePermittedUserOrService()).thenReturn(ACTOR);
   }
 
   @SuppressWarnings("unchecked")

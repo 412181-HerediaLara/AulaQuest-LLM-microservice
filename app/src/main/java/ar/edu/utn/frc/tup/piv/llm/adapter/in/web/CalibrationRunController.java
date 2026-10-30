@@ -1,5 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.GESTOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_READ_ONLY_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.CalibrationRunResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.StabilityGroupResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CalibrationStatusAuthorization;
@@ -28,28 +34,46 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Endpoints de consulta y disparo de corridas de calibración del curso. */
+/**
+ * Endpoints de consulta y disparo de corridas de calibración del curso.
+ */
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}/calibrations")
 public class CalibrationRunController {
-  /** Orquesta la creación y consulta de corridas de calibración. */
+  /**
+   * Orquesta la creación y consulta de corridas de calibración.
+   */
   private final CalibrationRunService service;
 
-  /** Resuelve la identidad del llamador a partir de las cabeceras. */
+  /**
+   * Resuelve la identidad del llamador a partir de las cabeceras.
+   */
   private final GoldenSetAuthorization authorization;
 
-  /** Verifica que el llamador sea docente del curso. */
+  /**
+   * Verifica que el llamador sea docente del curso.
+   */
   private final CourseAuthorization courseAuthorization;
-  /** Central authorization policy used by current course-scoped flows. */
+  /**
+   * Central authorization policy used by current course-scoped flows.
+   */
   private final CalibrationResourceAuthorization resourceAuthorization;
 
-  /** Fuente del modelo candidato asignado para calibrar. */
+  /**
+   * Fuente del modelo candidato asignado para calibrar.
+   */
   private final ProviderCredentialRepository deployments;
-  /** Evaluador propio del curso, que se calibra antes que el global. */
+  /**
+   * Evaluador propio del curso, que se calibra antes que el global.
+   */
   private final CourseEvaluatorCalibrationService courseEvaluators;
-  /** Lectura de servicio de Cursos (#158); nula la deshabilita. */
+  /**
+   * Lectura de servicio de Cursos (#158); nula la deshabilita.
+   */
   private final CalibrationStatusAuthorization statusReaders;
-  /** Guarda de disponibilidad de IA por cohorte (#prob-curso-sin-ia-sin-llm). */
+  /**
+   * Guarda de disponibilidad de IA por cohorte (#prob-curso-sin-ia-sin-llm).
+   */
   private CourseAiGuard courseAiGuard;
 
   /** @param serviceParam servicio de corridas de calibración.
@@ -117,8 +141,11 @@ public class CalibrationRunController {
     this.courseEvaluators = courseEvaluatorsParam;
   }
 
-  /** Guarda de IA por curso (#prob-curso-sin-ia-sin-llm); sin ella no se verifica.
-   * @param courseAiGuardParam guarda de disponibilidad de IA por cohorte */
+  /**
+   * Guarda de IA por curso (#prob-curso-sin-ia-sin-llm); sin ella no se
+   * verifica.
+   * @param courseAiGuardParam guarda de disponibilidad de IA por cohorte
+   */
   @org.springframework.beans.factory.annotation.Autowired
   void setCourseAiGuard(CourseAiGuard courseAiGuardParam) {
     this.courseAiGuard = courseAiGuardParam;
@@ -127,6 +154,9 @@ public class CalibrationRunController {
   /** Lista las corridas de calibración del curso.
    * @param courseId curso a consultar.
    * @return página con las corridas del curso. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.calibrations.read",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping
   public CalibrationPage list(@PathVariable UUID courseId) {
     authorize(courseId);
@@ -136,6 +166,9 @@ public class CalibrationRunController {
   /** Lista los grupos de estabilidad de las corridas del curso.
    * @param courseId curso a consultar.
    * @return página con los grupos de estabilidad. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.calibrations.read",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping("/stability-groups")
   public StabilityPage groups(@PathVariable UUID courseId) {
     authorize(courseId);
@@ -147,6 +180,9 @@ public class CalibrationRunController {
    * @param idempotencyKey clave de idempotencia para evitar corridas
    * @return 202 Accepted con la corrida encolada.
    * @throws IllegalStateException si el curso no tiene modelo candidato */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.calibration.write",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping
   public ResponseEntity<CalibrationRunResponse> create(
       @PathVariable UUID courseId,
@@ -183,6 +219,9 @@ public class CalibrationRunController {
    * @param traceparent distributed trace correlation
    * @return RFC 7807 conflict response
    */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.calibration.write",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/{runId}/cancellation")
   public ResponseEntity<Void> cancel(
       @PathVariable UUID courseId,
@@ -200,6 +239,9 @@ public class CalibrationRunController {
    * @param courseId curso propietario de la corrida.
    * @param runId corrida a consultar.
    * @return la corrida solicitada. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.calibrations.read",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping("/{runId}")
   public CalibrationRunResponse get(
       @PathVariable UUID courseId, @PathVariable UUID runId) {
@@ -214,11 +256,12 @@ public class CalibrationRunController {
   }
 
   private CallerIdentity authorize(UUID courseId) {
-    // Cursos lee corridas como servicio, sin docente delegado ni membresía (#158).
+    // Cursos lee corridas como servicio, sin docente delegado ni membresía
+    // (#158).
     if (statusReaders != null && statusReaders.isCaller()) {
       return statusReaders.require();
     }
-    var actor = authorization.requireHumanTeacherOrService();
+    var actor = authorization.requirePermittedUserOrService();
     if (resourceAuthorization != null) {
       resourceAuthorization.requireCourseTeacher(courseId, actor);
     } else {
@@ -228,7 +271,7 @@ public class CalibrationRunController {
   }
 
   private CallerIdentity authorizeMutation(UUID courseId) {
-    var actor = authorization.requireHumanTeacherOrService();
+    var actor = authorization.requirePermittedUserOrService();
     if (resourceAuthorization != null) {
       resourceAuthorization.requireCourseMutation(courseId, actor);
     } else {
@@ -238,7 +281,7 @@ public class CalibrationRunController {
   }
 
   private CallerIdentity authorizeHumanMutation(UUID courseId) {
-    var actor = authorization.requireHumanTeacher();
+    var actor = authorization.requirePermittedUser();
     if (resourceAuthorization != null) {
       resourceAuthorization.requireCourseMutation(courseId, actor);
     } else {
@@ -293,9 +336,13 @@ public class CalibrationRunController {
       @JsonProperty("rubric_version_id") UUID rubricVersionId,
       @JsonProperty("golden_set_version_id") UUID goldenSetVersionId) { }
 
-  /** @param items corridas del curso. */
+  /**
+   * @param items corridas del curso.
+   */
   public record CalibrationPage(List<CalibrationRunResponse> items) { }
 
-  /** @param items grupos de estabilidad del curso. */
+  /**
+   * @param items grupos de estabilidad del curso.
+   */
   public record StabilityPage(List<StabilityGroupResponse> items) { }
 }

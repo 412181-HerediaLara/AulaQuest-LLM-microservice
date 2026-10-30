@@ -35,7 +35,7 @@ class RubricDetailedPromptControllerTest {
   private final RubricDetailedPromptController controller = new RubricDetailedPromptController(service, auth, courses);
 
   RubricDetailedPromptControllerTest() {
-    when(auth.requireHumanTeacherOrService()).thenReturn(ACTOR);
+    when(auth.requirePermittedUserOrService()).thenReturn(ACTOR);
   }
 
   @Test

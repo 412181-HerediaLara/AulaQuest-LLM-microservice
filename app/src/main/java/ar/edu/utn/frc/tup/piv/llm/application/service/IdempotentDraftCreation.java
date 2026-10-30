@@ -39,8 +39,10 @@ public class IdempotentDraftCreation {
   }
 
   // Todo en una transacción: si crear o guardar la respuesta falla, se deshacen
-  // juntos y la clave queda libre sin borrador huérfano. `replay` bloquea la fila
-  // de la clave, así que un pedido concurrente con la misma clave espera a que el
+  // juntos y la clave queda libre sin borrador huérfano. `replay` bloquea la
+  // fila
+  // de la clave, así que un pedido concurrente con la misma clave espera a que
+  // el
   // primero confirme y responde por el mismo borrador; la misma clave con otro
   // pedido lanza IllegalArgumentException (422). Solo se guarda el id: el
   // reintento devuelve el estado actual del borrador, no una foto del primero.
@@ -59,7 +61,8 @@ public class IdempotentDraftCreation {
       var replayed = idempotency.replay(
           request.operation(), request.actor(), request.key(), request.requestHash());
       if (replayed.isPresent()) {
-        // Si el borrador se borró, repetirlo apuntaría a un 404: se crea otro y la
+        // Si el borrador se borró, repetirlo apuntaría a un 404: se crea otro y
+        // la
         // clave pasa a responder por el nuevo.
         Optional<T> draft = current.apply(draftId(replayed.get()));
         if (draft.isPresent()) {

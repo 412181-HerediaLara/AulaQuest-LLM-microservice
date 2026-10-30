@@ -201,8 +201,10 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
       ModerationDecision previous = existing.get();
       ModerationDecisionPersistence.validate(repository, previous, command);
       if (ModerationLegacyRules.isBlock(previous)) {
-        // Un BLOCK anterior a la severidad nunca se afloja sin una persona: se devuelve
-        // bloqueado, con la severidad mínima que bloquea. No se reclasifica ni se guarda.
+        // Un BLOCK anterior a la severidad nunca se afloja sin una persona: se
+        // devuelve
+        // bloqueado, con la severidad mínima que bloquea. No se reclasifica ni
+        // se guarda.
         LOG.info("BLOCK v1.1 conservado para idempotency_key='{}': MEDIA.", loggedKey);
         return previous.withSeverity(ModerationSeverity.MEDIA.name());
       }
@@ -360,7 +362,8 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
     return transaction.execute(
         txStatus -> {
           ModerationDecision persisted = persist(pending, command, replaceLegacy);
-          // Solo quien insertó la fila avisa: un reintento no duplica el EXPIRED.
+          // Solo quien insertó la fila avisa: un reintento no duplica el
+          // EXPIRED.
           if (expired != null && pending.getIncidentId().equals(persisted.getIncidentId())) {
             expired.notifyExpired(command.messageId());
           }

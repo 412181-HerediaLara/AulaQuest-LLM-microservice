@@ -49,13 +49,13 @@ class RubricControllerTest {
     UUID versionId = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
     CallerIdentity actor = new CallerIdentity("admin-service", UUID.randomUUID(), "request", null);
-    when(identityAuthorization.requireHumanTeacherOrService()).thenReturn(actor);
+    when(identityAuthorization.requirePermittedUserOrService()).thenReturn(actor);
 
     controller.publish(courseId, versionId);
 
     var order =
         org.mockito.Mockito.inOrder(identityAuthorization, courseAuthorization, publication);
-    order.verify(identityAuthorization).requireHumanTeacherOrService();
+    order.verify(identityAuthorization).requirePermittedUserOrService();
     order.verify(courseAuthorization).requireCourseMutation(courseId, actor);
     order.verify(publication).publish(courseId, versionId, actor);
   }
@@ -64,7 +64,7 @@ class RubricControllerTest {
   void withoutAKeyTheNextVersionIsCreatedAsBefore() {
     UUID course = UUID.randomUUID(), version = UUID.randomUUID();
     var next = draft();
-    when(identityAuthorization.requireHumanTeacherOrService()).thenReturn(TEACHER);
+    when(identityAuthorization.requirePermittedUserOrService()).thenReturn(TEACHER);
     when(drafts.createNextVersion(course, version, TEACHER)).thenReturn(next);
 
     var response = controller.createNextVersion(course, version, null);
@@ -79,7 +79,7 @@ class RubricControllerTest {
   void theFirstNextVersionWithAKeyStoresTheCreatedDraft() {
     UUID course = UUID.randomUUID(), version = UUID.randomUUID(), key = UUID.randomUUID();
     var next = draft();
-    when(identityAuthorization.requireHumanTeacherOrService()).thenReturn(TEACHER);
+    when(identityAuthorization.requirePermittedUserOrService()).thenReturn(TEACHER);
     when(idempotency.replay(eq(NEXT_VERSION), eq(TEACHER), eq(key), any()))
         .thenReturn(Optional.empty());
     when(drafts.createNextVersion(course, version, TEACHER)).thenReturn(next);
@@ -96,7 +96,7 @@ class RubricControllerTest {
     // Autoguardado después del primer pedido: el reintento trae la revisión vigente.
     var current = new RubricVersion(
         UUID.randomUUID(), UUID.randomUUID(), 2, "Rúbrica", "DRAFT", 3L, null, List.of());
-    when(identityAuthorization.requireHumanTeacherOrService()).thenReturn(TEACHER);
+    when(identityAuthorization.requirePermittedUserOrService()).thenReturn(TEACHER);
     when(idempotency.replay(eq(NEXT_VERSION), eq(TEACHER), eq(key), any()))
         .thenReturn(Optional.of(mapper.createObjectNode().put("id", current.id().toString())));
     when(drafts.get(course, current.id())).thenReturn(current);
@@ -116,7 +116,7 @@ class RubricControllerTest {
     UUID course = UUID.randomUUID(), version = UUID.randomUUID(), key = UUID.randomUUID();
     UUID gone = UUID.randomUUID();
     var fresh = draft();
-    when(identityAuthorization.requireHumanTeacherOrService()).thenReturn(TEACHER);
+    when(identityAuthorization.requirePermittedUserOrService()).thenReturn(TEACHER);
     when(idempotency.replay(eq(NEXT_VERSION), eq(TEACHER), eq(key), any()))
         .thenReturn(Optional.of(mapper.createObjectNode().put("id", gone.toString())));
     when(drafts.get(course, gone)).thenThrow(new ResourceNotFoundException("no existe"));
@@ -131,7 +131,7 @@ class RubricControllerTest {
   @Test
   void theSameKeyFromAnotherVersionHashesDifferently() {
     UUID course = UUID.randomUUID(), key = UUID.randomUUID();
-    when(identityAuthorization.requireHumanTeacherOrService()).thenReturn(TEACHER);
+    when(identityAuthorization.requirePermittedUserOrService()).thenReturn(TEACHER);
     when(drafts.createNextVersion(eq(course), any(), eq(TEACHER))).thenReturn(draft());
     var hashes = ArgumentCaptor.forClass(String.class);
     when(idempotency.replay(eq(NEXT_VERSION), eq(TEACHER), eq(key), hashes.capture()))
@@ -147,7 +147,7 @@ class RubricControllerTest {
   @Test
   void aFailedNextVersionStoresNothing() {
     UUID course = UUID.randomUUID(), version = UUID.randomUUID(), key = UUID.randomUUID();
-    when(identityAuthorization.requireHumanTeacherOrService()).thenReturn(TEACHER);
+    when(identityAuthorization.requirePermittedUserOrService()).thenReturn(TEACHER);
     when(idempotency.replay(eq(NEXT_VERSION), eq(TEACHER), eq(key), any()))
         .thenReturn(Optional.empty());
     when(drafts.createNextVersion(course, version, TEACHER))
@@ -162,7 +162,7 @@ class RubricControllerTest {
   @Test
   void anUnreadableStoredResponseIsAConflict() {
     UUID key = UUID.randomUUID();
-    when(identityAuthorization.requireHumanTeacherOrService()).thenReturn(TEACHER);
+    when(identityAuthorization.requirePermittedUserOrService()).thenReturn(TEACHER);
     when(idempotency.replay(eq(NEXT_VERSION), eq(TEACHER), eq(key), any()))
         .thenReturn(Optional.of(mapper.createObjectNode().put("id", "no-es-uuid")));
 

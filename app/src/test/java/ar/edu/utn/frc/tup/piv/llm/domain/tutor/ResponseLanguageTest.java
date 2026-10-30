@@ -55,6 +55,12 @@ class ResponseLanguageTest {
   }
 
   @ParameterizedTest
+  @ValueSource(strings = {"pt", "PT"})
+  void portuguesePlatformIsTheFallbackWhenTheMessageDoesNotDecide(String platform) {
+    assertThat(ResponseLanguage.resolve("int x;", platform)).isEqualTo(ResponseLanguage.PORTUGUESE);
+  }
+
+  @ParameterizedTest
   @ValueSource(strings = {"de", "fr-FR", ""})
   void unsupportedOrMissingPlatformLanguageFallsBackToSpanish(String platform) {
     assertThat(ResponseLanguage.resolve("int x;", platform)).isEqualTo(ResponseLanguage.SPANISH);

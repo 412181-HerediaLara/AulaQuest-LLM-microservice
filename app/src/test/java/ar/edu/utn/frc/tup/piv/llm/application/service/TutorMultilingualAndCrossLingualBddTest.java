@@ -656,7 +656,7 @@ class TutorMultilingualAndCrossLingualBddTest {
       var resEn = service.respond(reqEn, UUID.randomUUID(), actor);
 
       assertThat(resEn.state()).isEqualTo("unavailable");
-      assertThat(resEn.message()).isEqualTo(TutorInteractionService.UNAVAILABLE_MESSAGE_EN);
+      assertThat(resEn.message()).isEqualTo(TutorUnavailability.studentMessage(TutorUnavailability.Cause.TIMEOUT, "en"));
       assertThat(resEn.source().origin()).isEqualTo(Message.ORIGEN_NO_DISPONIBLE);
       assertThat(resEn.source().incidentReason())
           .isEqualTo(Message.INCIDENTE_PROVEEDOR_NO_DISPONIBLE);
@@ -675,7 +675,7 @@ class TutorMultilingualAndCrossLingualBddTest {
       var resEs = service.respond(reqEs, UUID.randomUUID(), actor);
 
       assertThat(resEs.state()).isEqualTo("unavailable");
-      assertThat(resEs.message()).isEqualTo(TutorInteractionService.UNAVAILABLE_MESSAGE_ES);
+      assertThat(resEs.message()).isEqualTo(TutorUnavailability.studentMessage(TutorUnavailability.Cause.PROVIDER, "es"));
       assertThat(resEs.source().origin()).isEqualTo(Message.ORIGEN_NO_DISPONIBLE);
     }
   }

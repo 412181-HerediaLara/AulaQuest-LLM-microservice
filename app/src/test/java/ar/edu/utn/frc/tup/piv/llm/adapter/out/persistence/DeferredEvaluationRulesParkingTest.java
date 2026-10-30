@@ -8,6 +8,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.support.FixedOrganizationScope;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.UUID;
@@ -23,7 +24,7 @@ class DeferredEvaluationRulesParkingTest {
 
   private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
   private final DeferredEvaluationRepository repository =
-      new DeferredEvaluationRepository(jdbc, new ObjectMapper());
+      new DeferredEvaluationRepository(jdbc, new ObjectMapper(), new FixedOrganizationScope());
 
   @Test
   void theParkedCoursesArePagedInIdOrderAfterTheLastOneRead() {

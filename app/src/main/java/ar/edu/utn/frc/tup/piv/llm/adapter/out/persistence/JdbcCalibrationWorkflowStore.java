@@ -154,7 +154,8 @@ public class JdbcCalibrationWorkflowStore
   public boolean hasValidCalibration(UUID challenge) {
     return Boolean.TRUE.equals(
         jdbc.queryForObject(
-            // La del curso activa o, si el desafío tiene una propia activa, esa (D-09).
+            // La del curso activa o, si el desafío tiene una propia activa, esa
+            // (D-09).
             "select exists(select 1 from llm.challenge_calibration_assignments a join"
                 + " llm.calibration_runs r on r.id=a.calibration_run_id where a.challenge_id=?"
                 + " and r.state='PASSED' and (exists(select 1 from llm.active_calibrations c"

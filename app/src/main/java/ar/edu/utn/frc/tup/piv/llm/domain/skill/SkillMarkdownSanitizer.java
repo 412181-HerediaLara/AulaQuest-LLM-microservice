@@ -125,8 +125,10 @@ public final class SkillMarkdownSanitizer {
       reject("HTML_ENTITY");
     }
     for (PatternRule rule : dangerousPatterns) {
-      // Dangerous instructions remain untrusted even inside code: code spans are
-      // still masked for link/HTML parsing, but never for prompt-injection rules.
+      // Dangerous instructions remain untrusted even inside code: code spans
+      // are
+      // still masked for link/HTML parsing, but never for prompt-injection
+      // rules.
       Matcher matcher = rule.pattern().matcher(markdown);
       if (matcher.find()) {
         reject(rule.code());

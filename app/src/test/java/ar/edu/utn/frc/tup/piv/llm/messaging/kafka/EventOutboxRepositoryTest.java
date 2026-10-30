@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -32,7 +33,7 @@ class EventOutboxRepositoryTest {
     UUID eventId = UUID.randomUUID();
     OffsetDateTime occurredAt = OffsetDateTime.parse("2026-09-19T15:00:00Z");
     var envelope =
-        new EventEnvelope<>(
+        new EventEnvelope(
             eventId, "SCORE_CALCULATED", occurredAt, "tema-07-llm-service", Map.of("attemptId", "a-1"));
 
     repository.insert(envelope, KafkaTopics.LLM_EVENTS, "k1", "req-1", "tp-1");
@@ -48,7 +49,56 @@ class EventOutboxRepositoryTest {
             any(Timestamp.class),
             contains("\"attemptId\":\"a-1\""),
             eq("req-1"),
-            eq("tp-1"));
+            eq("tp-1"),
+            isNull());
+  }
+
+  @Test
+  void insertWritesTheOrganizationOfTheEnvelope() {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new EventOutboxRepository(jdbc, new ObjectMapper());
+    UUID organizationId = UUID.fromString("7f0c1d2e-3b4a-4c5d-8e6f-001122334455");
+    var envelope =
+        new EventEnvelope(
+            UUID.randomUUID(), "MATERIAL_INDEXING_FAILED", OffsetDateTime.now(), "p",
+            Map.of("version", 1), organizationId);
+
+    repository.insert(envelope, KafkaTopics.LLM_EVENTS, "m-1", "req-1", "tp-1");
+
+    verify(jdbc)
+        .update(
+            contains("traceparent, organization_id) values"),
+            any(), any(), any(), any(), any(), any(), any(), any(), any(),
+            eq(organizationId));
+  }
+
+  @Test
+  void aPlatformEventHasNoOrganizationAndACourseEventGetsTheOwnerOfItsCourse() {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new EventOutboxRepository(jdbc, new ObjectMapper());
+    UUID courseId = UUID.randomUUID();
+    UUID organizationId = UUID.fromString("7f0c1d2e-3b4a-4c5d-8e6f-001122334455");
+    when(jdbc.queryForObject(
+            contains("llm.course_organizations"), eq(UUID.class), eq(courseId.toString())))
+        .thenReturn(organizationId);
+
+    assertThat(repository.organizationOfCourse(null)).isNull();
+    assertThat(repository.organizationOfCourse(courseId)).isEqualTo(organizationId);
+    // An unregistered course has no organization: there is no default to fall back to.
+    assertThat(EventOutboxRepository.ORGANIZATION_OF_COURSE_SQL).doesNotContain("coalesce(");
+  }
+
+  @Test
+  void aCourseEventWithoutAnOwningOrganizationIsRejected() {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new EventOutboxRepository(jdbc, new ObjectMapper());
+    UUID courseId = UUID.randomUUID();
+    when(jdbc.queryForObject(
+            contains("llm.course_organizations"), eq(UUID.class), eq(courseId.toString())))
+        .thenReturn(null);
+
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> repository.organizationOfCourse(courseId))
+        .isInstanceOf(IllegalStateException.class);
   }
 
   @Test
@@ -60,13 +110,13 @@ class EventOutboxRepositoryTest {
         new ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ScoreDeferred(
             attemptId, UUID.randomUUID(), UUID.randomUUID(), "MODEL_UNAVAILABLE", "2026-10-12T00:00:00Z");
     var envelope =
-        new EventEnvelope<>(
+        new EventEnvelope(
             UUID.randomUUID(), "SCORE_DEFERRED", OffsetDateTime.parse("2026-10-12T00:00:00Z"), "p", payload);
 
     repository.insert(envelope, KafkaTopics.LLM_EVENTS, attemptId.toString(), "req-1", "tp-1");
 
     var json = ArgumentCaptor.forClass(Object.class);
-    verify(jdbc).update(anyString(), eq(envelope.eventId()), any(), any(), any(), any(), any(), json.capture(), any(), any());
+    verify(jdbc).update(anyString(), eq(envelope.eventId()), any(), any(), any(), any(), any(), json.capture(), any(), any(), any());
     assertThat(json.getValue().toString())
         .contains("\"attempt_id\"", "\"course_cohort_id\"", "\"learner_id\"", "\"retry_from\"")
         .doesNotContain("attemptId", "courseCohortId", "retryFrom");
@@ -150,7 +200,7 @@ class EventOutboxRepositoryTest {
     doThrow(new JsonProcessingException("boom") {}).when(failing).writeValueAsString(any());
     var repository = new EventOutboxRepository(jdbc, failing);
     var envelope =
-        new EventEnvelope<>(
+        new EventEnvelope(
             UUID.randomUUID(),
             "SCORE_CALCULATED",
             OffsetDateTime.now(),

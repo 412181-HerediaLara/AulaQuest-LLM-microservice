@@ -34,6 +34,20 @@ class EventOutboxRelayEnvelopeTest {
   }
 
   @Test
+  void anEventWithOrganizationCarriesItAfterThePayload() throws Exception {
+    UUID organizationId = UUID.fromString("7f0c1d2e-3b4a-4c5d-8e6f-001122334455");
+    var body =
+        mapper.readTree(EventOutboxRelay.envelopeJson(row("{}", null, organizationId), mapper));
+
+    assertThat(body.fieldNames())
+        .toIterable()
+        .containsExactly(
+            "event_id", "event_type", "event_version", "timestamp", "producer", "payload",
+            "organization_id");
+    assertThat(body.get("organization_id").asText()).isEqualTo(organizationId.toString());
+  }
+
+  @Test
   void thePayloadIsEmbeddedAsAnObjectNotAsAnEscapedString() throws Exception {
     var body =
         mapper.readTree(
@@ -69,12 +83,18 @@ class EventOutboxRelayEnvelopeTest {
   }
 
   private EventOutboxRepository.OutboxRow row(String payloadJson, String requestId) {
+    return row(payloadJson, requestId, null);
+  }
+
+  private EventOutboxRepository.OutboxRow row(
+      String payloadJson, String requestId, UUID organizationId) {
     return new EventOutboxRepository.OutboxRow(
         new EventOutboxRepository.EventIdentity(eventId, KafkaTopics.LLM_EVENTS, "cohorte-1"),
         new EventOutboxRepository.EventMetadata(
             "SCORE_CALCULATED",
             "tema-07-llm-service",
-            OffsetDateTime.of(2026, 9, 19, 15, 0, 0, 0, ZoneOffset.UTC)),
+            OffsetDateTime.of(2026, 9, 19, 15, 0, 0, 0, ZoneOffset.UTC),
+            organizationId),
         new EventOutboxRepository.Delivery(
             payloadJson, new EventOutboxRepository.OutboxRow.Correlation(requestId, null), 0));
   }

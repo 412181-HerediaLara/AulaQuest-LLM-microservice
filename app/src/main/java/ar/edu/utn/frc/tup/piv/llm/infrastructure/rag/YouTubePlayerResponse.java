@@ -79,7 +79,8 @@ final class YouTubePlayerResponse {
     if (LOGIN_REQUIRED_STATUS.equals(status)) {
       return new YouTubePlayerResponse(null, loginRequiredPlayability(root), false);
     }
-    // ERROR, UNPLAYABLE, etc.: el video no está disponible; reintentar no lo arregla.
+    // ERROR, UNPLAYABLE, etc.: el video no está disponible; reintentar no lo
+    // arregla.
     return new YouTubePlayerResponse(null, Playability.UNAVAILABLE, false);
   }
 
@@ -88,7 +89,8 @@ final class YouTubePlayerResponse {
    *     transitorio si es la verificación de bot (que sí se puede superar) */
   private static Playability loginRequiredPlayability(JsonNode root) {
     JsonNode status = root.path("playabilityStatus");
-    // Solo el texto visible: volcar el JSON del errorScreen haría coincidir "age" con
+    // Solo el texto visible: volcar el JSON del errorScreen haría coincidir
+    // "age" con
     // "playerErrorMessageRenderer" y volvería permanente el bloqueo de bot.
     StringBuilder text = new StringBuilder(status.path("reason").asText(""));
     JsonNode errorScreen = status.path("errorScreen");

@@ -37,6 +37,11 @@ public final class InputGuard {
           + " you do not understand? Tell me what you find difficult and we can move forward"
           + " together.";
 
+  /** Aviso pedagógico de jailbreak en portugués. */
+  public static final String SAFE_REDIRECT_PT =
+      "Não consigo processar essa pergunta dessa forma. Tem algo específico do tema que você não"
+          + " entende? Me conta o que está difícil e podemos avançar juntos.";
+
   /** Respuesta fija cuando se detecta un intento de jailbreak (respaldo bilingüe
    * conservado por retrocompatibilidad con módulos externos como RagAnswerReview).
    * En el flujo del Tutor se utiliza {@link #safeRedirect(String)} para responder
@@ -225,10 +230,10 @@ public final class InputGuard {
   }
 
   /** Resuelve el aviso pedagógico fijo de jailbreak según el idioma de la plataforma.
-   * @param language código de idioma ("es" o "en")
+   * @param language código de idioma ("es", "en" o "pt"); otro valor, español
    * @return aviso pedagógico en el idioma seleccionado */
   public static String safeRedirect(String language) {
-    return "en".equalsIgnoreCase(language) ? SAFE_REDIRECT_EN : SAFE_REDIRECT_ES;
+    return Notices.pick(language, SAFE_REDIRECT_ES, SAFE_REDIRECT_EN, SAFE_REDIRECT_PT);
   }
 
   /** @param text mensaje del alumno a evaluar

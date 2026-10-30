@@ -84,7 +84,8 @@ public class JdbcDeploymentCapabilityAdapter implements DeploymentCapabilityPort
     }
     sql.append(ORDER_AND_LIMIT);
     List<Object> arguments = new ArrayList<>();
-    // PgJDBC no infiere el tipo de un java.time.Instant en un parámetro; Timestamp sí.
+    // PgJDBC no infiere el tipo de un java.time.Instant en un parámetro;
+    // Timestamp sí.
     arguments.add(Timestamp.from(staleBefore == null ? Instant.EPOCH : staleBefore));
     arguments.addAll(excluded);
     arguments.add(limit);

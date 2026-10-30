@@ -59,12 +59,10 @@ class ModerationProvidersAdminControllerTest {
   }
 
   @Test
-  void aGatewayUserWithoutAdminIsForbidden() {
+  void aGatewayUserIsAuthorizedByThePermissionCodeAlone() {
     authenticateUser(Set.of("PROFESSOR"));
 
-    var error = catchThrowableOfType(() -> controller().providers(), CodedException.class);
-
-    assertThat(LlmErrorCode.statusOf(error).value()).isEqualTo(403);
+    assertThat(controller().providers().providers()).hasSize(2);
   }
 
   @Test

@@ -150,7 +150,7 @@ class CalibrationActivationConcurrencyIT extends AbstractIntegrationIT {
     UUID courseId = UUID.randomUUID();
     UUID runId = UUID.randomUUID();
     CallerIdentity actor = new CallerIdentity("admin-service", TEACHER, "request", "trace");
-    when(identity.requireHumanTeacherOrService()).thenReturn(actor);
+    when(identity.requirePermittedUserOrService()).thenReturn(actor);
     doThrow(new CalibrationActivationConflictException())
         .when(activationService)
         .activateAndMigrate(

@@ -9,8 +9,8 @@ import org.springframework.stereotype.Service;
 
 /** Decide si el @agente atiende menciones de un curso (LLM-S18-H01, #4050).
  * El modo por defecto vive en {@code application.yml}: {@code all} atiende
- * todos; {@code per-course} solo los habilitados en
- * {@code course_agent_settings}. */
+ * todos salvo los que el docente apagó; {@code per-course} solo los
+ * habilitados en {@code course_agent_settings}. */
 @Service
 public class AgentEnablementService {
   /** Valor de la propiedad que restringe el agente a los cursos habilitados. */
@@ -18,7 +18,7 @@ public class AgentEnablementService {
 
   /** Habilitación persistida por curso. */
   private final AgentEnablementPort enablement;
-  /** Si se consulta la habilitación por curso (false: todos habilitados). */
+  /** Si un curso sin fila queda apagado (false: sin fila queda prendido). */
   private final boolean perCourse;
 
   /** @param enablementParam habilitación persistida por curso
@@ -34,7 +34,10 @@ public class AgentEnablementService {
   /** @param courseCohortId curso-cohorte de la mención
    * @return si el agente atiende menciones de ese curso */
   public boolean isEnabled(UUID courseCohortId) {
-    return !perCourse || (courseCohortId != null && enablement.isEnabled(courseCohortId));
+    if (perCourse) {
+      return courseCohortId != null && enablement.isEnabled(courseCohortId);
+    }
+    return courseCohortId == null || setting(courseCohortId).enabled();
   }
 
   /** @param courseCohortId curso-cohorte
@@ -42,8 +45,6 @@ public class AgentEnablementService {
    *     fila, el valor por defecto del modo */
   public AgentEnablementPort.Setting setting(UUID courseCohortId) {
     return enablement.setting(courseCohortId)
-        .map(saved -> new AgentEnablementPort.Setting(!perCourse || saved.enabled(), saved.updatedAt(),
-            saved.updatedBy()))
         .orElseGet(() -> new AgentEnablementPort.Setting(!perCourse, null, null));
   }
 

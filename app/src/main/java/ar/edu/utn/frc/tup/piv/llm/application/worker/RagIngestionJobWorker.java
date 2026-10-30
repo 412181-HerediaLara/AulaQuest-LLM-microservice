@@ -399,7 +399,8 @@ public class RagIngestionJobWorker {
         job.sourceType(),
         job.requestId(),
         job.traceparent());
-    // La correlación del job entra al MDC: el evento de fallo sale por el outbox
+    // La correlación del job entra al MDC: el evento de fallo sale por el
+    // outbox
     // hereda su X-Request-Id y traceparent, y la cohorte particiona los logs.
     if (job.requestId() != null) {
       MDC.put(TraceContext.REQUEST_ID_MDC_KEY, job.requestId());
@@ -416,7 +417,8 @@ public class RagIngestionJobWorker {
             "Ingesta RAG: cohorte sin IA, se difiere el trabajo [jobId={}, cohorte={}]",
             job.id(),
             job.courseCohortId());
-        // La copia del staging se conserva: la URL prefirmada vence a los 30 min
+        // La copia del staging se conserva: la URL prefirmada vence a los 30
+        // min
         // y la reanudación la necesita (el staging la purga a las 24 h).
         requeued = failures.deferAndReport(job);
         return;
@@ -448,7 +450,8 @@ public class RagIngestionJobWorker {
       metrics.recordIngestionDuration(
           metricContext, Duration.ofNanos(System.nanoTime() - start), job.sourceType().name(), "success");
       if (!document.active()) {
-        // Shadow Indexing: la versión nueva quedó pendiente de activación manual.
+        // Shadow Indexing: la versión nueva quedó pendiente de activación
+        // manual.
         metrics.recordUnactivatedIndexAlert();
       }
     } catch (RuntimeException failure) {
@@ -505,7 +508,8 @@ public class RagIngestionJobWorker {
    * @return {@code true} si el trabajo volvió a la cola para reintentarse */
   private boolean handleFailure(RagIngestionJob job, RuntimeException failure) {
     if (failure instanceof RagMaterialIndexer.MaterialRemovedException) {
-      // El listener ya dejó el trabajo en DEAD_LETTER al procesar la baja. No se
+      // El listener ya dejó el trabajo en DEAD_LETTER al procesar la baja. No
+      // se
       // reintenta ni se emite evento: un INDEXING_FAILED por un material
       // deliberadamente retirado sería ruido para Tema 02.
       LOG.info("Ingesta abortada, el material fue dado de baja [jobId={}]", job.id());

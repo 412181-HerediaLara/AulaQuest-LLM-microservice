@@ -46,7 +46,7 @@ class EvaluationPromptDraftControllerTest {
       new EvaluationPromptDraftController(service, auth, courses, mapper);
 
   EvaluationPromptDraftControllerTest() {
-    when(auth.requireHumanTeacherOrService()).thenReturn(ACTOR);
+    when(auth.requirePermittedUserOrService()).thenReturn(ACTOR);
   }
 
   private static RubricDimensionRequest dimension(String key, int weight) {

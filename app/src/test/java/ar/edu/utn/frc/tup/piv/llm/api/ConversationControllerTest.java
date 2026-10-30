@@ -47,17 +47,17 @@ class ConversationControllerTest {
             UUID.randomUUID(), learnerId, null, "Mi conversación");
     var idempotencyKey = UUID.randomUUID();
     var expected = Conversation.nueva(body.courseCohortId(), body.learnerId(), null, body.titulo());
-    when(service.create(
+    when(service.open(
             new CreateRequest(
                 new ConversationIdentity(
                     body.courseCohortId(), body.learnerId(), body.challengeId()),
                 body.titulo(),
                 idempotencyKey,
-                actor)))
-        .thenReturn(expected);
+                actor), "es"))
+        .thenReturn(new ConversationService.Opened(expected, null));
     var controller = new ConversationController(service, authorization);
 
-    var response = controller.create(body, idempotencyKey);
+    var response = controller.create(body, idempotencyKey, null);
 
     assertThat(response.getStatusCode().value()).isEqualTo(201);
     assertThat(response.getBody()).isEqualTo(ConversationResponse.from(expected));
@@ -65,13 +65,13 @@ class ConversationControllerTest {
     order.verify(authorization).requireLearner(learnerId);
     order
         .verify(service)
-        .create(
+        .open(
             new CreateRequest(
                 new ConversationIdentity(
                     body.courseCohortId(), body.learnerId(), body.challengeId()),
                 body.titulo(),
                 idempotencyKey,
-                actor));
+                actor), "es");
   }
 
   @Test
@@ -244,10 +244,10 @@ class ConversationControllerTest {
     UUID convId = UUID.randomUUID();
     var createBody = new ConversationController.CreateRequest(UUID.randomUUID(), null, null, "t");
 
-    assertThatThrownBy(() -> controller.create(createBody, UUID.randomUUID()))
+    assertThatThrownBy(() -> controller.create(createBody, UUID.randomUUID(), null))
         .isInstanceOf(CodedException.class)
         .hasMessageContaining("learnerId es obligatorio");
-    assertThatThrownBy(() -> controller.create(createBody, UUID.randomUUID()))
+    assertThatThrownBy(() -> controller.create(createBody, UUID.randomUUID(), null))
         .isInstanceOfSatisfying(
             CodedException.class,
             e -> {
@@ -282,8 +282,9 @@ class ConversationControllerTest {
         .thenReturn(new CallerIdentity("practice-service", learnerId, null, null));
     UUID courseCohortId = UUID.randomUUID();
     UUID challengeId = UUID.randomUUID();
-    when(service.create(any()))
-        .thenReturn(Conversation.nueva(courseCohortId, learnerId, challengeId, "Duda"));
+    when(service.open(any(), any()))
+        .thenReturn(new ConversationService.Opened(
+            Conversation.nueva(courseCohortId, learnerId, challengeId, "Duda"), null));
     var controller = new ConversationController(service, authorization);
     var mvc = standaloneMvc(controller);
 
@@ -313,6 +314,36 @@ class ConversationControllerTest {
             "titulo",
             "estado",
             "created_at");
+  }
+
+  @Test
+  void createReturnsTheWelcomeMessageInTheRequestedLanguage() throws Exception {
+    var service = mock(ConversationService.class);
+    var authorization = mock(TutorGatewayAuthorization.class);
+    UUID learnerId = UUID.randomUUID();
+    when(authorization.requireLearner(any()))
+        .thenReturn(new CallerIdentity("practice-service", learnerId, null, null));
+    UUID courseCohortId = UUID.randomUUID();
+    var conversation = Conversation.nueva(courseCohortId, learnerId, null, "Duda");
+    var welcome = Message.deTutor(conversation.id(), "Hi!\n- MSI.pdf", null, null);
+    when(service.open(any(), Mockito.eq("en")))
+        .thenReturn(new ConversationService.Opened(conversation, welcome));
+    var mvc = standaloneMvc(new ConversationController(service, authorization));
+
+    var response =
+        mvc.perform(
+                post("/api/llm/tutor/conversations")
+                    .header("Idempotency-Key", UUID.randomUUID().toString())
+                    .header("Accept-Language", "en-US,en;q=0.9")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"course_cohort_id\":\"" + courseCohortId + "\",\"learner_id\":\""
+                        + learnerId + "\",\"titulo\":\"Duda\"}"))
+            .andExpect(status().isCreated())
+            .andReturn()
+            .getResponse();
+
+    assertThat(wireKeys(response.getContentAsString())).contains("welcome_message");
+    assertThat(response.getContentAsString()).contains("\"welcome_message\":\"Hi!\\n- MSI.pdf\"");
   }
 
   @Test

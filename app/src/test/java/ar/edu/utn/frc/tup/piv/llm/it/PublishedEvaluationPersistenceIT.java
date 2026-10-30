@@ -7,12 +7,17 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.DimensionRow;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationRow;
+import ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluationOwner;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,6 +39,22 @@ class PublishedEvaluationPersistenceIT extends AbstractIntegrationIT {
 
   @Autowired
   private PublishedEvaluationRepository repository;
+
+  @Autowired
+  private OrganizationScopeContext organizationScope;
+
+  private OrganizationScopeContext.Binding organizationBinding;
+
+  /** The repository runs outside an HTTP request, so the test states its organization. */
+  @BeforeEach
+  void bindTestOrganization() {
+    organizationBinding = organizationScope.bindOrganization(TestOrganization.ID);
+  }
+
+  @AfterEach
+  void closeTestOrganization() {
+    organizationBinding.close();
+  }
 
   private String sha256(String text) {
     try {
@@ -93,6 +114,11 @@ class PublishedEvaluationPersistenceIT extends AbstractIntegrationIT {
     assertThat(persisted.dimensions().get(0).score()).isEqualTo(90);
     assertThat(persisted.dimensions().get(1).dimensionKey()).isEqualTo("efficiency");
     assertThat(persisted.dimensions().get(1).score()).isEqualTo(85);
+
+    // El alumno delegado se valida contra la organización de la fila.
+    assertThat(repository.findOwnerByAttempt(attemptId))
+        .contains(new PublishedEvaluationOwner(learnerId, TestOrganization.ID));
+    assertThat(repository.findOwnerByAttempt(UUID.randomUUID())).isEmpty();
   }
 
   @Test
@@ -144,8 +170,10 @@ class PublishedEvaluationPersistenceIT extends AbstractIntegrationIT {
     assertThatThrownBy(() -> jdbc.update(
             "INSERT INTO llm.published_evaluations (attempt_id, course_cohort_id, learner_id,"
                 + " rubric_version_id, rubric_kind, provider, model_version_id,"
-                + " evaluated_content_hash, score) VALUES (?, gen_random_uuid(), gen_random_uuid(),"
-                + " ?, 'DEFAULT_INSTITUTIONAL', 'fake', 'm', ?, 50)",
+                + " evaluated_content_hash, score, organization_id)"
+                + " VALUES (?, gen_random_uuid(), gen_random_uuid(),"
+                + " ?, 'DEFAULT_INSTITUTIONAL', 'fake', 'm', ?, 50,"
+                + " 'a0000000-0000-4000-8000-000000000001'::uuid)",
             attemptId, rubricVersionId, contentHash))
         .isInstanceOf(DataIntegrityViolationException.class);
   }

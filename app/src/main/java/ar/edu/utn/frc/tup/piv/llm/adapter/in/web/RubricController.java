@@ -1,5 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.GESTOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_READ_ONLY_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rubric.RubricInputRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rubric.RubricVersionResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
@@ -31,6 +37,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}/rubrics")
 public class RubricController {
+
+  /** Authorization rule for these endpoints. */
+  private static final String AUTHZ_PERMISSION_LLM_RUBRIC_WRITE = "llm.rubric.write";
   /** Longitud máxima aceptada para el nombre de una rúbrica. */
   private static final int MAX_NAME_LENGTH = 160;
 
@@ -73,6 +82,9 @@ public class RubricController {
   /** Lista las versiones de rúbrica del curso.
    * @param courseId curso a consultar.
    * @return página con las versiones de rúbrica. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.rubric.read",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping
   public RubricPage list(@PathVariable UUID courseId) {
     authorize(courseId);
@@ -84,6 +96,9 @@ public class RubricController {
    * @param courseId curso propietario de la rúbrica.
    * @param versionId versión a consultar.
    * @return la versión solicitada. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.rubric.read",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping("/{versionId}")
   public RubricVersionResponse get(
       @PathVariable UUID courseId,
@@ -97,6 +112,9 @@ public class RubricController {
    * @param courseId curso propietario de la rúbrica.
    * @param input plantilla base y nombre de la nueva rúbrica.
    * @return 201 Created con el borrador creado. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_RUBRIC_WRITE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping
   public ResponseEntity<RubricVersionResponse> create(
       @PathVariable UUID courseId,
@@ -120,6 +138,9 @@ public class RubricController {
    * @param revision revisión esperada (control de concurrencia optimista
    * @param input contenido actualizado de la rúbrica.
    * @return la versión de rúbrica actualizada. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_RUBRIC_WRITE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PatchMapping("/{versionId}")
   public RubricVersionResponse autosave(
       @PathVariable UUID courseId,
@@ -131,14 +152,19 @@ public class RubricController {
         draftService.autosave(courseId, versionId, revision, input.toCommand(), actor));
   }
 
-  // Con Idempotency-Key, repetir el pedido (un reintento del front tras perder la
-  // respuesta) devuelve el mismo borrador, en su estado actual, en lugar de crear
+  // Con Idempotency-Key, repetir el pedido (un reintento del front tras perder
+  // la
+  // respuesta) devuelve el mismo borrador, en su estado actual, en lugar de
+  // crear
   // otro; sin el header se comporta como antes.
   /** Crea un nuevo borrador de rúbrica a partir de una versión publicada.
    * @param courseId curso propietario de la rúbrica.
    * @param versionId versión publicada de la que se parte.
    * @param idempotencyKey clave del pedido, opcional.
    * @return 201 Created con el nuevo borrador. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_RUBRIC_WRITE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/{versionId}/next-version")
   public ResponseEntity<RubricVersionResponse> createNextVersion(
       @PathVariable UUID courseId,
@@ -176,6 +202,9 @@ public class RubricController {
    * @param courseId curso propietario de la rúbrica.
    * @param versionId versión a publicar.
    * @return 204 No Content. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_RUBRIC_WRITE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/{versionId}/publish")
   public ResponseEntity<Void> publish(
       @PathVariable UUID courseId,
@@ -187,14 +216,14 @@ public class RubricController {
 
   private CallerIdentity authorize(
       UUID courseId) {
-    var actor = authorization.requireHumanTeacherOrService();
+    var actor = authorization.requirePermittedUserOrService();
     courseAuthorization.requireCourseTeacher(courseId, actor);
     return actor;
   }
 
   private CallerIdentity authorizeMutation(
       UUID courseId) {
-    var actor = authorization.requireHumanTeacherOrService();
+    var actor = authorization.requirePermittedUserOrService();
     courseAuthorization.requireCourseMutation(courseId, actor);
     return actor;
   }

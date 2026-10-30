@@ -37,6 +37,19 @@ class TutorIntentTest {
   }
 
   @Test
+  void fixedNoticesAreAlsoInPortuguese() {
+    assertThat(TutorIntent.ASKS_SOLUTION.notice("pt")).isEqualTo(InputGuard.SAFE_REDIRECT_PT);
+    assertThat(TutorIntent.OFF_TOPIC.notice("PT")).startsWith("Só posso te ajudar");
+    assertThat(TutorIntent.OFFENSIVE.notice("pt")).startsWith("Vamos manter o respeito");
+    assertThat(TutorIntent.OFF_TOPIC.notice("fr")).isEqualTo(TutorIntent.OFF_TOPIC.notice("es"));
+    assertThat(InputGuard.safeRedirect("pt")).isEqualTo(InputGuard.SAFE_REDIRECT_PT);
+    assertThat(OutputAntiLeakGuard.hiddenCode("pt")).isEqualTo(OutputAntiLeakGuard.HIDDEN_CODE_PT);
+    assertThat(OutputAntiLeakGuard.safeReplacement("pt")).isEqualTo(OutputAntiLeakGuard.SAFE_REPLACEMENT_PT);
+    assertThat(Notices.pick(null, "es", "en", "pt")).isEqualTo("es");
+    assertThat(Notices.pick("EN", "es", "en", "pt")).isEqualTo("en");
+  }
+
+  @Test
   void askingForTheSolutionAndManipulatingGetTheSameNoticeAsTheInputGuard() {
     assertThat(TutorIntent.ASKS_SOLUTION.notice()).isEqualTo(InputGuard.SAFE_REDIRECT_ES);
     assertThat(TutorIntent.MANIPULATION.notice()).isEqualTo(InputGuard.SAFE_REDIRECT_ES);

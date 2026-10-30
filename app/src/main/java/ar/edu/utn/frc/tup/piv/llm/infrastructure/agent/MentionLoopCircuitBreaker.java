@@ -184,7 +184,8 @@ public class MentionLoopCircuitBreaker {
       state.circuitOpen = true;
       int totalSuspected = state.timestamps.size() + 1;
 
-      // Emisión de LOG estructurado con código LOOP_SUSPECTED (CA4 / Escenario 3)
+      // Emisión de LOG estructurado con código LOOP_SUSPECTED (CA4 / Escenario
+      // 3)
       LOG.warn(
           "[{}] Posible bucle detectado en hilo '{}'. {} menciones en < {}s. Circuito abierto.",
           CODE_LOOP_SUSPECTED,

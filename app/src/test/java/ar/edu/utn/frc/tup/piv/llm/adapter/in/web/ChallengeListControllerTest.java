@@ -35,7 +35,7 @@ class ChallengeListControllerTest {
     var all = List.of(
         new ChallengeSummary(UUID.randomUUID(), "Publicado", "PUBLISHED"),
         new ChallengeSummary(UUID.randomUUID(), "Borrador", "DRAFT"));
-    when(identity.requireHumanTeacher()).thenReturn(TEACHER);
+    when(identity.requirePermittedUser()).thenReturn(TEACHER);
     when(service.list(COURSE, TEACHER)).thenReturn(all);
 
     assertThat(controller.list(COURSE).items())
@@ -45,14 +45,14 @@ class ChallengeListControllerTest {
             org.assertj.core.groups.Tuple.tuple("Borrador", "DRAFT"));
 
     var order = inOrder(identity, courses, service);
-    order.verify(identity).requireHumanTeacher();
+    order.verify(identity).requirePermittedUser();
     order.verify(courses).requireCourseTeacher(COURSE, TEACHER);
     order.verify(service).list(COURSE, TEACHER);
   }
 
   @Test
   void aCallerWithoutHumanTeacherIdentityNeverReachesTheService() {
-    when(identity.requireHumanTeacher())
+    when(identity.requirePermittedUser())
         .thenThrow(new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Falta identidad"));
 
     assertThatThrownBy(() -> controller.list(COURSE)).isInstanceOf(ResponseStatusException.class);
@@ -63,7 +63,7 @@ class ChallengeListControllerTest {
 
   @Test
   void aTeacherOfAnotherCourseIsRejectedBeforeCallingChallenges() {
-    when(identity.requireHumanTeacher()).thenReturn(TEACHER);
+    when(identity.requirePermittedUser()).thenReturn(TEACHER);
     doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN, "No es docente del curso"))
         .when(courses).requireCourseTeacher(COURSE, TEACHER);
 
@@ -74,7 +74,7 @@ class ChallengeListControllerTest {
 
   @Test
   void anUnavailableChallengesServiceSurfacesAs503() {
-    when(identity.requireHumanTeacher()).thenReturn(TEACHER);
+    when(identity.requirePermittedUser()).thenReturn(TEACHER);
     when(service.list(COURSE, TEACHER))
         .thenThrow(new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Desafíos no está disponible"));
 

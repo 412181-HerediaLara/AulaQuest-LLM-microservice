@@ -140,6 +140,7 @@ class AttemptEvaluationCourseEngineTest {
   private void verifyNoAnswerAtAll() {
     verify(models, never()).invoke(any(), any(), any(), any(), any());
     verify(events, never()).enqueue(any(), anyString(), anyString(), any());
+    verify(events, never()).enqueueForCourse(any(), anyString(), anyString(), any(), any());
     verify(incidents, never()).openIncidentIfNone(any(), any());
     verify(queue, never()).enqueue(any(), any(), any());
     verify(queue, never()).park(any(), any());
@@ -207,7 +208,7 @@ class AttemptEvaluationCourseEngineTest {
 
     assertThat(outcome).isEqualTo(EvaluationOutcome.COMPLETED);
     verify(events)
-        .enqueue(eq(KafkaTopics.LLM_EVENTS), anyString(), eq("SCORE_CALCULATED"), any());
+        .enqueueForCourse(eq(KafkaTopics.LLM_EVENTS), anyString(), eq("SCORE_CALCULATED"), any(), any());
     verify(queue, never()).park(any(), any());
     assertThat(engineCount("ai_enabled", "model")).isEqualTo(1);
   }

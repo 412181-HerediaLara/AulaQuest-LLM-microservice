@@ -53,6 +53,11 @@ class OnnxLocalProviderAdapterTest {
   }
 
   @Test
+  void declaresItselfEmbeddingOnlySoItsModelIsNotTakenForChat() {
+    assertThat(adapter("", "").embeddingOnly()).isTrue();
+  }
+
+  @Test
   void acceptsOnlyItsOwnProviderKey() {
     var adapter = adapter("query:", "passage:");
 

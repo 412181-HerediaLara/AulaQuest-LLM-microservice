@@ -18,6 +18,10 @@ class SupportPolicyTest {
     return DocumentChunk.nuevo(java.util.UUID.randomUUID(), DOCUMENT, "apunte.pdf", 1, 0, content).conSimilitud(score);
   }
 
+  private static DocumentChunk chunk(String content, double score, String pageType) {
+    return chunk(content, score).conClasificacion(pageType, null);
+  }
+
   /** Consumo con switch exhaustivo sobre el tipo sellado, como lo hará el servicio. */
   private static String describe(SupportAssessment assessment) {
     return switch (assessment) {
@@ -105,6 +109,32 @@ class SupportPolicyTest {
 
     assertThat(policy.supports(List.of(chunk("nan", Double.NaN), chunk("real", 0.90)))).isTrue();
     assertThat(policy.supports(List.of(chunk("nan", Double.NaN)))).isFalse();
+  }
+
+  @Test
+  void withinTheToleranceBandProseWinsOverATable() {
+    var policy = new SupportPolicy(0.70, 5, 1);
+    DocumentChunk table = chunk("tabla", 0.901, "TABLE");
+    DocumentChunk prose = chunk("prosa", 0.899);
+
+    var assessment = policy.evaluate(List.of(table, prose));
+
+    assertThat(((SupportAssessment.Supported) assessment).evidence())
+        .extracting(DocumentChunk::contentText)
+        .startsWith("prosa");
+  }
+
+  @Test
+  void aRealDifferenceInSimilarityIsNotReorderedByPageType() {
+    var policy = new SupportPolicy(0.70, 5, 1);
+    DocumentChunk table = chunk("tabla", 0.95, "TABLE");
+    DocumentChunk prose = chunk("prosa", 0.90);
+
+    var assessment = policy.evaluate(List.of(prose, table));
+
+    assertThat(((SupportAssessment.Supported) assessment).evidence())
+        .extracting(DocumentChunk::contentText)
+        .startsWith("tabla");
   }
 
   @Test

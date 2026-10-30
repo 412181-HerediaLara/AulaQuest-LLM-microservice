@@ -156,7 +156,8 @@ public class VideoTranscriptExtractionAdapter implements VideoTranscriptPort {
       response.body().close();
     } catch (IOException closeFailure) {
       // El 3xx ya se resolvió con el header Location y el error ya se tradujo a
-      // excepción, así que un cierre fallido no invalida la decisión: solo queda
+      // excepción, así que un cierre fallido no invalida la decisión: solo
+      // queda
       // por recuperarse del pool antes.
       LOG.debug("No se pudo cerrar el cuerpo no leído de {}", url, closeFailure);
     }

@@ -7,7 +7,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 /** MockMvc headers matching the mutually exclusive identity injected by labs/infra/fake-gateway. */
 public final class GatewayHeaders {
 
-  public static final UUID ADMIN = UUID.fromString("00000000-0000-4000-8000-000000000001");
+  public static final UUID ADMIN = UUID.fromString("a0000000-0000-4000-8000-000000000001");
   public static final UUID PROFESSOR = UUID.fromString("00000000-0000-4000-8000-000000000002");
   public static final UUID GESTOR = UUID.fromString("00000000-0000-4000-8000-000000000003");
   public static final UUID PROFESSOR_READ_ONLY = UUID.fromString("00000000-0000-4000-8000-000000000004");

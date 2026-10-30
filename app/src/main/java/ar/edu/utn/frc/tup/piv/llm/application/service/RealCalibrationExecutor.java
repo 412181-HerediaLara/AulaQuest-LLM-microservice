@@ -218,7 +218,8 @@ public class RealCalibrationExecutor {
       UUID reservationId, boolean executionCompleted, Exception failure) {
     if (executionCompleted) {
       // La corrida ya quedó cerrada; lo que falla después es la liquidación de
-      // la cuota o la promoción. No hay reintento, así que se registra la causa.
+      // la cuota o la promoción. No hay reintento, así que se registra la
+      // causa.
       LOG.error("Falló la liquidación posterior a la corrida {}", runId, failure);
       return;
     }

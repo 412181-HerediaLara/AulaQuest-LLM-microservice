@@ -66,8 +66,10 @@ final class TessdataAvailability {
     if (path == null || path.isBlank()) {
       return OcrPort.UNAVAILABLE_DATA_PATH_MISSING;
     }
-    // Un idioma nulo o vacío es un problema de idioma, no del data-path: sin este
-    // chequeo, el split lanzaría una NPE y se reportaría como data_path_missing.
+    // Un idioma nulo o vacío es un problema de idioma, no del data-path: sin
+    // este
+    // chequeo, el split lanzaría una NPE y se reportaría como
+    // data_path_missing.
     if (language == null || language.isBlank()) {
       return OcrPort.UNAVAILABLE_LANGUAGE_MISSING;
     }
@@ -84,7 +86,8 @@ final class TessdataAvailability {
       }
       return null;
     } catch (RuntimeException malformedPath) {
-      // Una ruta con caracteres inválidos equivale a "sin data-path": no es un crash.
+      // Una ruta con caracteres inválidos equivale a "sin data-path": no es un
+      // crash.
       return OcrPort.UNAVAILABLE_DATA_PATH_MISSING;
     }
   }

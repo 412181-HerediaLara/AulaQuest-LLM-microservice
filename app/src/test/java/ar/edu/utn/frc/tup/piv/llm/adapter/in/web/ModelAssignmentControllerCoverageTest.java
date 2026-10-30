@@ -295,17 +295,6 @@ class ModelAssignmentControllerCoverageTest {
   }
 
   @Test
-  void aGatewayUserWithoutAdminCannotResetTheAgent() {
-    authenticateUser(Set.of("PROFESSOR"));
-    var assignments = mock(ModelAssignmentService.class);
-
-    var error = catchThrowableOfType(() -> controller(assignments).deleteAgent(), CodedException.class);
-
-    assertThat(LlmErrorCode.statusOf(error).value()).isEqualTo(403);
-    org.mockito.Mockito.verifyNoInteractions(assignments);
-  }
-
-  @Test
   void resettingTheAgentAnswersTheInheritedTutorModel() {
     var assignments = mock(ModelAssignmentService.class);
     UUID tutor = UUID.randomUUID();
@@ -345,16 +334,6 @@ class ModelAssignmentControllerCoverageTest {
 
     assertThat(answer.modelDeploymentId()).isEqualTo(deploymentId);
     assertThat(answer.inheritedFrom()).isNull();
-  }
-
-  @Test
-  void aGatewayUserWithoutAdminCannotReadAssignments() {
-    authenticateUser(Set.of("PROFESSOR"));
-
-    var error = catchThrowableOfType(
-        () -> controller(mock(ModelAssignmentService.class)).get("tutor"), CodedException.class);
-
-    assertThat(LlmErrorCode.statusOf(error).value()).isEqualTo(403);
   }
 
   private static void assertUnknownFunction(Throwable error, String field) {

@@ -3,7 +3,8 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rubric;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
-// Ancla de referencia de una dimensión de rúbrica con nombres de cable snake_case.
+// Ancla de referencia de una dimensión de rúbrica con nombres de cable
+// snake_case.
 public record RubricAnchorDto(
     String behavior,
     @JsonProperty("reference_score") Integer referenceScore,

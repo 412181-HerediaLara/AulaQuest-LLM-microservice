@@ -135,7 +135,8 @@ public class GatewayExecutor {
    * @param total límite temporal ya configurado por el llamador
    * @return contexto reutilizable por todos los candidatos */
   public TutorOperation startTutorOperation(Duration total) {
-    return new TutorOperation(total, tutorLimits.getMaxCandidates(), tutorLimits.getMaxAttempts(), ticker);
+    return new TutorOperation(total, tutorLimits.getMaxCandidates(), tutorLimits.getMaxAttempts(),
+        Duration.ofMillis(tutorLimits.getFallbackReserveMs()), ticker);
   }
 
   /** Sin reintentos, breaker ni presupuesto efectivo: comportamiento previo a
@@ -500,7 +501,8 @@ public class GatewayExecutor {
       spec.validator().accept(result);
     } catch (RuntimeException invalid) {
       GatewayPhysicalAccounting.finish(session, PhysicalEvidence.Outcome.INVALID);
-      // El proveedor respondió: no es una falla de disponibilidad, no se reintenta.
+      // El proveedor respondió: no es una falla de disponibilidad, no se
+      // reintenta.
       onCallFinished(ctx);
       recordOutcome(ctx, spec.model(), elapsed(ctx.started()), Outcome.INVALID_RESPONSE, in, out, attempt);
       throw invalid;

@@ -169,7 +169,8 @@ public interface ProviderCredentialPort {
     }
 
     // Un solo lugar para el alcance: sin curso no siempre es global, una key
-    // de un docente tampoco tiene curso. El registro físico del Gateway (PR 190)
+    // de un docente tampoco tiene curso. El registro físico del Gateway (PR
+    // 190)
     // lo necesita para ai_call_log.credential_scope.
     /** @return {@code USER}, {@code COURSE} o {@code GLOBAL}, como el enum de la base */
     public String scopeName() {

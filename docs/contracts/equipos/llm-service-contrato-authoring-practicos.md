@@ -19,7 +19,9 @@
   **contenido final** por archivo, no un parche.
 - LLM **no** tiene token de GitHub, **no** crea commits, **no** llama `syncTemplate` y **no** publica
   nada. Sólo persiste el pedido y el ChangeSet validado.
-- El front hace polling **sólo a Prácticos**. No hay SSE, WebSocket ni Kafka en este contrato.
+- El front hace polling **sólo a Prácticos**. No hay SSE ni WebSocket. LLM avisa a Prácticos que un
+  pedido terminó con `AUTHORING_CHANGESET_READY` o `AUTHORING_CHANGESET_FAILED` en `llm.events`; el
+  evento no lleva el ChangeSet, que se lee una vez por HTTP.
 - Prácticos es dueño del desafío, la cohorte persistida, la autorización docente, la validación final
   de límites y la decisión `ACCEPT`/`REJECT`.
 
@@ -163,7 +165,9 @@ respuesta del modelo no cumple, el pedido termina `FAILED` y no se publica Chang
   sin consumir intento, sin mutar masivamente `next_attempt_at` y sin bloquear a otras cohortes; el
   pedido sigue `PENDING`. Si el advisory lock de una cohorte está ocupado, esa cohorte se omite en la
   invocación y el claim puede tomar otro pedido sin reelegir la misma fila.
-- No hay SSE: el consumidor consulta el estado a su ritmo. Prácticos decide la cadencia del polling.
+- No hay SSE. El aviso de estado terminal es el evento de `llm.events`; las rutas GET de estado y de
+  `change-set` siguen disponibles como fuente de verdad y respaldo si un evento se pierde, y Prácticos
+  decide la cadencia de ese barrido.
 
 ## 8. Manifiesto canónico (`snapshot_sha256`)
 

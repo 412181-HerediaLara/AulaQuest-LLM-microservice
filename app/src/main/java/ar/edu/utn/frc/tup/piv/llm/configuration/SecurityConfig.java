@@ -33,16 +33,19 @@ public class SecurityConfig {
   private static final URI ACCESS_DENIED_TYPE =
       URI.create("https://tpi.utn.frc/errors/access-denied");
 
-  /** Cadena de seguridad: sin sesión/CSRF; identidad resuelta por el filtro.
+  /**
    * @param http builder de seguridad HTTP de Spring Security
    * @param identityFilter filtro que resuelve la identidad desde los headers
+   * @param courseGate filtro que ata cada curso a su organización
    * @param objectMapper serializador JSON para los problemas de error
    * @param publicPath prefijo de rutas públicas
-   * @return la cadena de filtros configurada */
+   * @return la cadena de filtros configurada
+   */
   @Bean
   SecurityFilterChain chain(
       HttpSecurity http,
       GatewayIdentityFilter identityFilter,
+      CourseOrganizationGateFilter courseGate,
       ObjectMapper objectMapper,
       @Value("${app.api.public-path}") String publicPath) {
     try {
@@ -51,6 +54,7 @@ public class SecurityConfig {
         .httpBasic(b -> b.disable())
         .formLogin(f -> f.disable())
         .addFilterBefore(identityFilter, UsernamePasswordAuthenticationFilter.class)
+        .addFilterAfter(courseGate, GatewayIdentityFilter.class)
         .authorizeHttpRequests(
             a ->
                 a.requestMatchers(publicPath, publicPath + "/**")
