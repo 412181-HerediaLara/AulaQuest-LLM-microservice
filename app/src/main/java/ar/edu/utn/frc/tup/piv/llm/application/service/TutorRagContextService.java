@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportAssessment;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicyPort;
+import java.util.Comparator;
 import java.util.List;
 import java.util.OptionalInt;
 import java.util.Set;
@@ -141,8 +142,16 @@ public class TutorRagContextService implements TutorRagContextPort {
       case SupportAssessment.Supported supported ->
           new RagContext(supported.evidence(), citations(supported.evidence()), support, true);
       case SupportAssessment.InsufficientSupport insufficient ->
-          new RagContext(List.of(), List.of(), insufficient, !retrieved.isEmpty());
+          new RagContext(List.of(), List.of(), insufficient, !retrieved.isEmpty(), byScore(retrieved));
     };
+  }
+
+  // Lo recuperado sin respaldo, de mayor a menor puntaje (sin NaN), para el agente.
+  private static List<DocumentChunk> byScore(List<DocumentChunk> retrieved) {
+    return retrieved.stream()
+        .filter(chunk -> !Double.isNaN(chunk.similarityScore()))
+        .sorted(Comparator.comparingDouble(DocumentChunk::similarityScore).reversed())
+        .toList();
   }
 
   private static List<Citation> citations(List<DocumentChunk> evidence) {
