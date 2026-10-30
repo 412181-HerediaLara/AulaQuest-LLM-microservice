@@ -100,8 +100,7 @@ class ConversationWelcomeTest {
     when(conversations.save(any())).thenAnswer(call -> call.getArgument(0));
     var guard = mock(ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard.class);
     when(guard.allows(course)).thenReturn(false);
-    var welcome = new TutorWelcome(documents);
-    welcome.setCourseAi(guard);
+    var welcome = new TutorWelcome(documents, Optional.of(guard));
 
     var opened = service(welcome).open(request(), "es");
 

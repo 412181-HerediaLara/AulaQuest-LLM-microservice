@@ -6,6 +6,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -42,7 +43,7 @@ public class TutorWelcome {
   /** Material activo del RAG de la cohorte. */
   private final RagActiveDocumentQueryPort documents;
   /** Modo de IA del curso, o {@code null}. */
-  private CourseAiGuard courseAi;
+  private final CourseAiGuard courseAi;
 
   /** @param greeting saludo
    * @param intro antes de la lista
@@ -52,13 +53,15 @@ public class TutorWelcome {
 
   /** @param documentsParam material activo del RAG de la cohorte */
   public TutorWelcome(RagActiveDocumentQueryPort documentsParam) {
-    this.documents = Objects.requireNonNull(documentsParam, "documents");
+    this(documentsParam, Optional.empty());
   }
 
-  /** @param courseAiParam modo de IA de cada curso; sin él, siempre hay bienvenida */
-  @Autowired(required = false)
-  public void setCourseAi(CourseAiGuard courseAiParam) {
-    this.courseAi = courseAiParam;
+  /** @param documentsParam material activo del RAG de la cohorte
+   * @param courseAiParam modo de IA de cada curso; sin él, siempre hay bienvenida */
+  @Autowired
+  public TutorWelcome(RagActiveDocumentQueryPort documentsParam, Optional<CourseAiGuard> courseAiParam) {
+    this.documents = Objects.requireNonNull(documentsParam, "documents");
+    this.courseAi = courseAiParam.orElse(null);
   }
 
   /** @param courseCohortId cohorte de la conversación
