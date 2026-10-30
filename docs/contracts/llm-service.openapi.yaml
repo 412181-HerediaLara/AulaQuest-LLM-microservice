@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.33.0
+  version: 4.34.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.34.0 (aditivo)
+
+    `GET /courses/{courseId}/agent/availability` expone `{ "available": boolean }` para cualquier usuario autenticado del curso cuando el agente está habilitado y el curso tiene IA (`CourseAiGuard`), permitiendo que el chat y los foros ofrezcan `@agente` únicamente cuando responde. En modo `all` el agente respeta el interruptor docente (`PUT /courses/{courseId}/agent`) y se apaga efectivamente cuando el docente lo decide. Se declara el esquema `CourseAgentAvailability` y se documenta el comportamiento por defecto en la descripción de `GET /courses/{courseId}/agent`.
 
     ## Cambios de la 4.33.0 (cambia un status de error; acordado con Tema 04)
 
@@ -1196,7 +1200,7 @@ paths:
   /courses/{courseId}/agent:
     get:
       summary: 'Whether the @agente answers the mentions of the course channel and the forums'
-      description: 'Active human teacher of the course. Without a saved setting the agent is off (per-course mode).'
+      description: 'Active human teacher of the course. Without a saved setting the agent is on in the default mode (all) and off in per-course mode.'
       operationId: getCourseAgent
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
@@ -1209,6 +1213,14 @@ paths:
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CourseAgentSettingInput'}}}}
       responses: {'200': {description: The setting as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/CourseAgentSetting'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/availability:
+    get:
+      summary: 'Whether the @agente can be mentioned in the course'
+      description: 'Any human person of the course (student or teacher). True when the teacher did not turn the agent off and the course has AI, so the chat and the forums offer @agente only then. It does not say who changed it nor when.'
+      operationId: getCourseAgentAvailability
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: Whether the agent answers, content: {application/json: {schema: {$ref: '#/components/schemas/CourseAgentAvailability'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /admin/consumption/credentials:
     get:
       tags: [AI consumption]
@@ -8466,6 +8478,11 @@ components:
       required: [enabled]
       properties:
         enabled: {type: boolean}
+    CourseAgentAvailability:
+      type: object
+      required: [available]
+      properties:
+        available: {type: boolean, description: 'Whether the agent answers the mentions of the course'}
     CourseAgentSetting:
       type: object
       required: [enabled, effective]
