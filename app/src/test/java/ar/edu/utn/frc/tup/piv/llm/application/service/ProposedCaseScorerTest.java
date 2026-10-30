@@ -41,7 +41,7 @@ class ProposedCaseScorerTest {
   void scoresEachDimensionThroughTheEvaluatorWithTheCalibrationContract() {
     answer("[{\"unitId\":\"autonomia\",\"score\":20},{\"unitId\":\"claridad\",\"score\":35}]", true);
 
-    var scores = scorer.score(List.of(dimension("autonomia", 60), dimension("claridad", 40)), "Sumá una lista", TRANSCRIPT);
+    var scores = scorer.score(List.of(dimension("autonomia", 60), dimension("claridad", 40)), "Sumá una lista", TRANSCRIPT, "Priorizar autonomía");
 
     assertThat(scores).isEqualTo(Map.of("autonomia", 20, "claridad", 35));
     var system = ArgumentCaptor.forClass(String.class);
@@ -50,6 +50,7 @@ class ProposedCaseScorerTest {
     verify(models).invokeEvaluator(eq(ModelFunction.EVALUATOR), system.capture(), user.capture(), any(), options.capture());
     assertThat(system.getValue()).contains("autonomia (Nombre autonomia, peso 60): Qué evalúa autonomia Anclas: ")
         .contains("claridad (Nombre claridad, peso 40)").contains("\"profileHash\":\"" + options.getValue().expectedProfileHash());
+    assertThat(system.getValue()).contains("\nINSTRUCCIONES DOCENTE:\nPriorizar autonomía\n");
     assertThat(user.getValue()).contains("Sumá una lista").contains("no sé").contains("¿qué probaste?");
     assertThat(options.getValue().expectedScoreKeys()).containsExactly("autonomia", "claridad");
     assertThat(options.getValue().requireExplanation()).isFalse();
@@ -60,20 +61,20 @@ class ProposedCaseScorerTest {
     var rubric = List.of(dimension("autonomia", 60), dimension("claridad", 40));
 
     answer("[{\"unitId\":\"autonomia\",\"score\":20}]", true);
-    assertThatThrownBy(() -> scorer.score(rubric, "x", TRANSCRIPT)).isInstanceOf(InvalidAuthoringOutputException.class);
+    assertThatThrownBy(() -> scorer.score(rubric, "x", TRANSCRIPT, "Priorizar autonomía")).isInstanceOf(InvalidAuthoringOutputException.class);
 
     answer("[{\"unitId\":\"autonomia\",\"score\":20},{\"unitId\":\"claridad\",\"score\":35}]", false);
-    assertThatThrownBy(() -> scorer.score(rubric, "x", TRANSCRIPT)).isInstanceOf(InvalidAuthoringOutputException.class);
+    assertThatThrownBy(() -> scorer.score(rubric, "x", TRANSCRIPT, "Priorizar autonomía")).isInstanceOf(InvalidAuthoringOutputException.class);
 
     answer("[{\"unitId\":\"autonomia\",\"score\":120},{\"unitId\":\"claridad\",\"score\":35}]", true);
-    assertThatThrownBy(() -> scorer.score(rubric, "x", TRANSCRIPT)).isInstanceOf(InvalidAuthoringOutputException.class);
+    assertThatThrownBy(() -> scorer.score(rubric, "x", TRANSCRIPT, "Priorizar autonomía")).isInstanceOf(InvalidAuthoringOutputException.class);
   }
 
   @Test
   void anEmptyGatewayResultIsAFailureNotAScore() {
     when(models.invokeEvaluator(any(), any(), any(), any(), any())).thenReturn(null);
 
-    assertThatThrownBy(() -> scorer.score(List.of(dimension("autonomia", 100)), "x", TRANSCRIPT))
+    assertThatThrownBy(() -> scorer.score(List.of(dimension("autonomia", 100)), "x", TRANSCRIPT, "Priorizar autonomía"))
         .isInstanceOf(IllegalStateException.class);
   }
 }

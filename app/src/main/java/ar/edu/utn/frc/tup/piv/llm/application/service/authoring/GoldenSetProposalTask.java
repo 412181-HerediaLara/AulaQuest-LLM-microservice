@@ -77,7 +77,7 @@ public class GoldenSetProposalTask implements AuthoringTask {
 
   private ProposedGoldenCase withEvaluatorScores(ProposedGoldenCase drafted, GoldenSetProposalInput request) {
     Map<String, Integer> scores =
-        scorer.score(request.dimensions(), request.challengeStatement(), drafted.transcript());
+        scorer.score(request.dimensions(), request.challengeStatement(), drafted.transcript(), request.teacherPrompt());
     return new ProposedGoldenCase(drafted.targetLevel(), drafted.transcript(), scores, drafted.scoreJustifications())
         .requireKeys(request.keys());
   }

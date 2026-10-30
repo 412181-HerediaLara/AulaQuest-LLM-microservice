@@ -39,19 +39,21 @@ public class ProposedCaseScorer {
     this.prompts = new CalibrationEvaluationPrompts(mapperParam);
   }
 
-  /** Pide al evaluador una nota por dimensión.
-   * @param dimensions rúbrica 1..N del docente
+  /** @param dimensions rúbrica 1..N del docente
    * @param challengeStatement enunciado del desafío
    * @param transcript conversación a puntuar
+   * @param teacherPrompt instrucciones del docente para evaluar
    * @return nota entera de 0 a 100 por clave de la rúbrica
-   * @throws InvalidAuthoringOutputException si la respuesta no cumple el contrato */
+   * @throws InvalidAuthoringOutputException si la respuesta es inválida */
   public Map<String, Integer> score(
-      List<RubricDimensionSpec> dimensions, String challengeStatement, List<ProposedGoldenCase.Turn> transcript) {
+      List<RubricDimensionSpec> dimensions, String challengeStatement,
+      List<ProposedGoldenCase.Turn> transcript, String teacherPrompt) {
     List<String> keys = dimensions.stream().map(RubricDimensionSpec::key).toList();
     String rubric = rubricText(dimensions);
     String profileHash = ProfileHash.sha256(rubric);
     var context = mapper.createObjectNode().put("statement", challengeStatement);
-    var result = models.invokeEvaluator(ModelFunction.EVALUATOR, prompts.modularInstructions(rubric, profileHash),
+    var result = models.invokeEvaluator(ModelFunction.EVALUATOR,
+        prompts.modularInstructions(rubric, profileHash, teacherPrompt),
         EvaluatorPrompt.userPrompt(context, mapper.valueToTree(transcript)), TIMEOUT,
         new ModelInvocationService.EvaluatorInvocationOptions(keys, profileHash, false));
     if (result == null) {

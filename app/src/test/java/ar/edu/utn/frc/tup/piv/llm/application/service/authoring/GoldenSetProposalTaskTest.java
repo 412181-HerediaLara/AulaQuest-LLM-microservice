@@ -42,7 +42,7 @@ class GoldenSetProposalTaskTest {
 
   private void reply(String text) {
     when(model.ask(anyString(), anyString())).thenReturn(new ModelInvocationResult(text, "fake", "fake-model"));
-    when(scorer.score(anyList(), anyString(), anyList())).thenReturn(SCORES);
+    when(scorer.score(anyList(), anyString(), anyList(), anyString())).thenReturn(SCORES);
   }
 
   @Test
@@ -66,7 +66,8 @@ class GoldenSetProposalTaskTest {
         org.mockito.ArgumentMatchers.contains("Dejá sin traducir los roles STUDENT y TUTOR, las claves del JSON"), anyString());
     assertThat(user.getAllValues().get(1)).contains("<enunciado>\nSumá una lista").contains("CLAVES: autonomia,claridad")
         .contains("NIVEL: MEDIUM");
-    verify(scorer, times(4)).score(anyList(), org.mockito.ArgumentMatchers.eq("Sumá una lista"), anyList());
+    verify(scorer, times(4)).score(anyList(), org.mockito.ArgumentMatchers.eq("Sumá una lista"), anyList(),
+        org.mockito.ArgumentMatchers.eq("Mirá la autonomía"));
   }
 
   @Test
@@ -82,7 +83,7 @@ class GoldenSetProposalTaskTest {
   @Test
   void anEvaluatorThatDoesNotCoverTheRubricKeysRejectsTheCase() throws Exception {
     reply(GOOD);
-    when(scorer.score(anyList(), anyString(), anyList())).thenReturn(Map.of("autonomia", 20));
+    when(scorer.score(anyList(), anyString(), anyList(), anyString())).thenReturn(Map.of("autonomia", 20));
 
     assertThatThrownBy(() -> task.run(input(1))).isInstanceOf(InvalidAuthoringOutputException.class);
   }
