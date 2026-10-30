@@ -130,7 +130,13 @@ class AttemptClosedRejectionNotifierTest {
     verify(deadLetter)
         .sendRedacted(
             KafkaTopics.LLM_EVENTS, "k", envelope.toString(), "unregistered with multi-org off");
-    verify(events).enqueueForCourse(eq(KafkaTopics.LLM_EVENTS), eq(attemptId.toString()), any(), any(), any());
+    verify(events)
+        .enqueueForCourse(
+            eq(KafkaTopics.LLM_EVENTS),
+            eq(attemptId.toString()),
+            eq(AttemptClosedRejectionNotifier.ATTEMPT_CLOSED_REJECTED),
+            any(),
+            eq(unownedCohortId));
   }
 
   @Test
@@ -163,14 +169,13 @@ class AttemptClosedRejectionNotifierTest {
   }
 
   @Test
-  void whenCourseOrganizationsIsNullItDoesNotSkip() throws Exception {
-    var fallbackNotifier = new AttemptClosedRejectionNotifier(deadLetter, events);
+  void withoutAReadableCohortTheRejectionIsAnnouncedEvenWithMultiOrgOn() throws Exception {
     JsonNode envelope =
         mapper.readTree(
             "{\"event_id\":\"" + eventId + "\",\"payload\":{\"attempt_id\":\"" + attemptId
-                + "\",\"course_cohort_id\":\"" + cohortId + "\"}}");
+                + "\",\"course_cohort_id\":\"no-es-uuid\"}}");
 
-    fallbackNotifier.reject(
+    notifier.reject(
         new RejectedMessage("k", envelope.toString(), envelope),
         AttemptClosedRejection.INVALID_PAYLOAD,
         "motivo");
@@ -181,7 +186,8 @@ class AttemptClosedRejectionNotifierTest {
             eq(attemptId.toString()),
             eq(AttemptClosedRejectionNotifier.ATTEMPT_CLOSED_REJECTED),
             any(),
-            eq(cohortId));
+            eq(null));
+    verify(courseOrganizations, never()).find(any());
   }
 
   private AttemptClosedRejected captured(String expectedKey) {

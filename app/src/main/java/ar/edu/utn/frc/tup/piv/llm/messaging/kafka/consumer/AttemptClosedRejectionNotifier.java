@@ -10,7 +10,6 @@ import com.fasterxml.jackson.databind.node.MissingNode;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /** Rechaza un {@code ATTEMPT_CLOSED}: lo deja en dead-letter (sin su contenido)
@@ -29,25 +28,15 @@ public class AttemptClosedRejectionNotifier {
   private final DeadLetterPublisher deadLetter;
   /** Encola el evento de rechazo en el outbox. */
   private final KafkaEventProducer events;
-  /** Registro de organizaciones dueñas de cursos. */
+  /** Dueños registrados de los cursos. */
   private final CourseOrganizationRegistry courseOrganizations;
-  /** Modo de alcance multi-organización en vigor. */
+  /** Modo multi-organización en vigor. */
   private final OrganizationScopeContext organizationScope;
 
-  /** Constructor para pruebas o entornos sin validación de organización.
-   * @param deadLetterParam destino de los avisos rechazados
-   * @param eventsParam productor que encola en el outbox */
-  public AttemptClosedRejectionNotifier(
-      DeadLetterPublisher deadLetterParam, KafkaEventProducer eventsParam) {
-    this(deadLetterParam, eventsParam, null, null);
-  }
-
-  /** Constructor con soporte de aislamiento multi-organización.
-   * @param deadLetterParam destino de los avisos rechazados
+  /** @param deadLetterParam destino de los avisos rechazados
    * @param eventsParam productor que encola en el outbox
-   * @param courseOrganizationsParam registro de organizaciones de cursos
-   * @param organizationScopeParam contexto de multi-organización */
-  @Autowired
+   * @param courseOrganizationsParam dueños registrados de los cursos
+   * @param organizationScopeParam modo multi-organización en vigor */
   public AttemptClosedRejectionNotifier(
       DeadLetterPublisher deadLetterParam,
       KafkaEventProducer eventsParam,
@@ -68,13 +57,15 @@ public class AttemptClosedRejectionNotifier {
     deadLetter.sendRedacted(
         KafkaTopics.LLM_EVENTS, message.key(), message.rawValue(), deadLetterReason);
     RejectedIds ids = ids(message.envelope());
+    // Con multi-org encendido el outbox no publica un evento de curso sin la
+    // organización dueña: el aviso se omite solo en ese caso y el rechazo
+    // queda igual en dead-letter, en vez de reintentar el mensaje para siempre.
     if (ids.courseCohortId() != null
-        && isMultiOrgEnabled()
-        && hasNoCourseOwner(ids.courseCohortId())) {
+        && organizationScope.isMultiOrgEnabled()
+        && courseOrganizations.find(ids.courseCohortId()).isEmpty()) {
       LOG.warn(
-          "Rechazo de ATTEMPT_CLOSED guardado en dead-letter; aviso omitido por falta de"
-              + " dueño validado [reasonCode={}, attemptId={}, originalEventId={},"
-              + " courseCohortId={}]",
+          "Rechazo de ATTEMPT_CLOSED no anunciado: el curso no tiene organización dueña"
+              + " [reasonCode={}, attemptId={}, originalEventId={}, courseCohortId={}]",
           rejection,
           ids.attemptId(),
           ids.originalEventId(),
@@ -92,14 +83,6 @@ public class AttemptClosedRejectionNotifier {
         rejection,
         ids.attemptId(),
         ids.originalEventId());
-  }
-
-  private boolean isMultiOrgEnabled() {
-    return organizationScope == null || organizationScope.isMultiOrgEnabled();
-  }
-
-  private boolean hasNoCourseOwner(UUID courseCohortId) {
-    return courseOrganizations != null && courseOrganizations.find(courseCohortId).isEmpty();
   }
 
   /** @param envelope envelope leído, o null si el cuerpo no es JSON
