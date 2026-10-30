@@ -144,9 +144,9 @@ class CourseRubricAuthoringControllerTest {
 
   @Test
   void aBlockedTeacherCannotConfirmAnAssistedBundleButCanConfirmAnExternalOne() {
-    doThrow(new AuthoringBlockedException(java.time.Instant.now(), 60)).when(locks).requireUnblocked(any());
-    when(confirmation.confirm(any(), any())).thenReturn(new RubricBundleConfirmationService.Confirmed(
-        UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "QUEUED"));
+    when(confirmation.confirm(any(), any())).thenThrow(new AuthoringBlockedException(java.time.Instant.now(), 60))
+        .thenReturn(new RubricBundleConfirmationService.Confirmed(
+            UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "QUEUED"));
 
     assertThatThrownBy(() -> controller.confirm(COURSE, KEY, "r", null,
         new RubricAuthoringDtos.ConfirmationRequest("AI_ASSISTED", "n", "p", bundle(3))))

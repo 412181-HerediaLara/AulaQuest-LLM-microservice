@@ -57,9 +57,10 @@ class RubricBundleConfirmationServiceTest {
   private final CalibrationDraftService calibrations = mock(CalibrationDraftService.class);
   private final RubricConfirmationLookupPort lookup = mock(RubricConfirmationLookupPort.class);
   private final CourseAiGuard guard = mock(CourseAiGuard.class);
+  private final AuthoringLockService locks = mock(AuthoringLockService.class);
   private final RubricBundleConfirmationService service =
       new RubricBundleConfirmationService(packs, goldenSets,
-          new BundlePromptApprover(prompts, Clock.fixed(NOW, ZoneOffset.UTC)), calibrations, lookup, guard);
+          new BundlePromptApprover(prompts, Clock.fixed(NOW, ZoneOffset.UTC)), calibrations, lookup, new RubricBundleConfirmationService.Guards(guard, locks));
 
   private RubricBundleConfirmationService.Confirmation request(String prompt) {
     return new RubricBundleConfirmationService.Confirmation(COURSE, "AI_ASSISTED", "  Rúbrica 1 ", prompt,
@@ -138,6 +139,16 @@ class RubricBundleConfirmationServiceTest {
     verifyNoInteractions(packs, goldenSets, prompts, calibrations, guard);
   }
 
+  @Test
+  void blockedTeacherCanReplayButCannotCreateAnAssistedConfirmation() {
+    var owner = new ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJob.Owner(COURSE, ACTOR.delegatedUserId());
+    org.mockito.Mockito.doThrow(new AuthoringBlockedException(NOW, 60)).when(locks).requireUnblocked(owner);
+    when(lookup.findByIdempotencyKey(COURSE, KEY)).thenReturn(Optional.of(
+        new RubricConfirmationLookupPort.ConfirmedRun(RUN, PACK, GOLDEN, "RUNNING", true)), Optional.empty());
+
+    assertThat(service.confirm(request("x"), ACTOR).calibrationRunId()).isEqualTo(RUN);
+    assertThatThrownBy(() -> service.confirm(request("x"), ACTOR)).isInstanceOf(AuthoringBlockedException.class);
+  }
   @Test
   void aKeyUsedByAnotherCalibrationRunIsRejected() {
     when(lookup.findByIdempotencyKey(COURSE, KEY)).thenReturn(Optional.of(

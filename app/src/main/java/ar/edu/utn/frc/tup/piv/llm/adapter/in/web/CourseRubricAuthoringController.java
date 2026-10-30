@@ -27,9 +27,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.DetailedPromptEn
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.ExternalBundleService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.RubricBundleConfirmationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.UserPromptBuilder;
-import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidRubricBundleException;
-import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricAuthoringOrigin;
 import java.net.URI;
 import java.util.Map;
 import java.util.UUID;
@@ -150,9 +148,6 @@ public class CourseRubricAuthoringController {
       @RequestBody ConfirmationRequest request) {
     CallerIdentity actor = teacher(courseId);
     permissions.requireRubricAndGoldenSetWrite();
-    if (RubricAuthoringOrigin.AI_ASSISTED.name().equals(request.origin())) {
-      locks.requireUnblocked(new AuthoringJob.Owner(courseId, actor.delegatedUserId()));
-    }
     if (idempotencyKey == null) {
       throw CatalogCodes.unprocessable("Falta la clave de idempotencia", IDEMPOTENCY_KEY,
           CatalogCodes.VALIDATION_REQUIRED, Map.of());

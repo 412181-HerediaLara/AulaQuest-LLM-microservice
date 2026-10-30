@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseGoldenSetService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseRubricPackService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricAuthoringOrigin;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricBundle;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -39,24 +40,27 @@ public class RubricBundleConfirmationService {
   private final CalibrationDraftService calibrations;
   /** Confirmaciones anteriores por clave. */
   private final RubricConfirmationLookupPort confirmations;
+  /** Bloqueo de pedidos asistidos. */
+  private final AuthoringLockService locks;
   /** Si el curso puede gastar IA en calibrar. */
   private final CourseAiGuard aiGuard;
 
-  /** @param packsParam packs de rúbrica
+  /** @param packsParam packs
    * @param goldenSetsParam golden sets
-   * @param promptsParam aprobación del prompt detallado
-   * @param calibrationsParam calibración del curso
+   * @param promptsParam aprobación del prompt
+   * @param calibrationsParam calibración
    * @param confirmationsParam confirmaciones anteriores
-   * @param aiGuardParam guarda de IA del curso */
+   * @param guards guardas de IA y bloqueo */
   public RubricBundleConfirmationService(CourseRubricPackService packsParam, CourseGoldenSetService goldenSetsParam,
       BundlePromptApprover promptsParam, CalibrationDraftService calibrationsParam,
-      RubricConfirmationLookupPort confirmationsParam, CourseAiGuard aiGuardParam) {
+      RubricConfirmationLookupPort confirmationsParam, Guards guards) {
     this.packs = packsParam;
     this.goldenSets = goldenSetsParam;
     this.prompts = promptsParam;
     this.calibrations = calibrationsParam;
     this.confirmations = confirmationsParam;
-    this.aiGuard = aiGuardParam;
+    this.aiGuard = guards.aiGuard();
+    this.locks = guards.locks();
   }
 
   /** La misma clave devuelve lo que ya se creó; si no, crea todo de una vez.
@@ -76,6 +80,9 @@ public class RubricBundleConfirmationService {
       }
       return new Confirmed(run.rubricVersionId(), run.goldenSetVersionId(), run.runId(), run.state());
     }
+    if (RubricAuthoringOrigin.AI_ASSISTED.name().equals(request.origin())) {
+      locks.requireUnblocked(new AuthoringJob.Owner(request.courseId(), actor.delegatedUserId()));
+    }
     Checked checked = check(request);
     aiGuard.requireCalibration(request.courseId(), AiCallDomain.PLATFORM);
     UUID courseId = request.courseId();
@@ -92,6 +99,12 @@ public class RubricBundleConfirmationService {
     var run = calibrations.startRun(courseId, draft.draftId(), request.idempotencyKey(), actor);
     return new Confirmed(pack.id(), goldenSet.id(), run.id(), run.state());
   }
+
+  /** @param aiGuard guarda de IA
+   * @param locks bloqueo de pedidos asistidos */
+  @org.springframework.stereotype.Component
+  @DetailedPromptEnabled
+  public record Guards(CourseAiGuard aiGuard, AuthoringLockService locks) { }
 
   private static Checked check(Confirmation request) {
     RubricAuthoringOrigin origin;
