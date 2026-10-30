@@ -11,6 +11,8 @@ import org.testcontainers.utility.DockerImageName;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 
+import ar.edu.utn.frc.tup.p4.authz.PermissionSnapshot;
+import ar.edu.utn.frc.tup.p4.authz.PermissionSource;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.support.GatewayHeaders;
@@ -91,6 +93,22 @@ public abstract class AbstractIntegrationIT {
   @BeforeEach
   void defaultCourseAiMode() {
     lenient().when(modes.modeOf(any())).thenReturn(CourseAiMode.AI_ENABLED);
+  }
+
+  /** Users, que no está levantado: con {@code AUTHZ_MODE=off} solo lo consulta el
+   * permiso del alumno delegado ({@code requireDelegatedActor}, que falla cerrado). */
+  @MockitoBean
+  protected PermissionSource permissions;
+
+  /**
+   * Por defecto Users responde el pack de alumno en la organización de test; la prueba
+   * que quiera otra respuesta reprograma {@link #permissions}.
+   */
+  @BeforeEach
+  void defaultLearnerPermissions() {
+    lenient().when(permissions.load(any())).thenAnswer(call -> new PermissionSnapshot(
+        call.getArgument(0), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID, 1L,
+        java.util.Set.of("llm.my-evaluation.read", "llm.evaluation.appeal")));
   }
 
   protected static final java.util.UUID FAKE_CREDENTIAL =

@@ -1871,7 +1871,9 @@ paths:
         breve. Lo llama practice-service en nombre del alumno (X-Delegated-User), con el scope
         `llm.evaluation.read` (propuesto: lo habilita el equipo del API Gateway). Nunca devuelve la confianza
         del evaluador, el prompt, los criterios ni las anclas de la rúbrica. Un intento inexistente y uno de
-        otro alumno responden el mismo 404.
+        otro alumno responden el mismo 404. El alumno delegado tiene que tener `llm.my-evaluation.read` en la
+        organización de la nota: sin ese permiso, sin respuesta de Users o con la nota sin organización
+        responde 403.
       operationId: getAttemptEvaluation
       security: [{gatewayService: []}]
       parameters:
@@ -1879,6 +1881,7 @@ paths:
       responses:
         '200': { description: Nota del intento, content: { application/json: { schema: { $ref: '#/components/schemas/LearnerEvaluation' } } } }
         '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
   /attempts/{attemptId}/appeal:
     post:
@@ -1886,7 +1889,9 @@ paths:
       description: >
         Lo llama practice-service en nombre del alumno (X-Delegated-User), con el scope `llm.evaluation.appeal`
         (propuesto: lo habilita el equipo del API Gateway). Una apelación por evaluación y solo dentro del plazo
-        desde su publicación. Un intento inexistente y uno de otro alumno responden el mismo 404.
+        desde su publicación. Un intento inexistente y uno de otro alumno responden el mismo 404. El alumno
+        delegado tiene que tener `llm.evaluation.appeal` en la organización de la nota: sin ese permiso, sin
+        respuesta de Users o con la nota sin organización responde 403.
       operationId: appealAttemptEvaluation
       security: [{gatewayService: []}]
       parameters:
