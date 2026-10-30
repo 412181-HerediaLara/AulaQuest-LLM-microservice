@@ -58,7 +58,8 @@ public final class StructuralNoiseFilter {
 
   /** Encabezados explícitos de tabla de contenidos o índice general. */
   private static final Pattern TOC_HEADING = Pattern.compile(
-      "(?im)^\\s*#*\\s*(índice|indice|tabla\\s+de\\s+contenidos?|contenido|sumario|table\\s+of\\s+contents)"
+      "(?im)^\\s*#*\\s*(índice|indice|tabla\\s+de\\s+contenidos?|"
+          + "tabla\\s+de\\s+contenido|sumario|table\\s+of\\s+contents)"
           + "(\\s+(general|tem[aá]tico|anal[ií]tico))?\\s*[:.-]?\\s*$",
       Pattern.UNICODE_CASE);
 
@@ -105,7 +106,10 @@ public final class StructuralNoiseFilter {
       return false;
     }
     String content = chunk.contentText();
-    if (content == null || content.isBlank()) {
+    if (content == null) {
+      return false;
+    }
+    if (content.isBlank()) {
       return true;
     }
     boolean isTable = "TABLE".equalsIgnoreCase(chunk.pageType());
