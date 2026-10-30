@@ -57,8 +57,6 @@ public class AgentMentionService {
   private static final Duration DEFAULT_IN_FLIGHT_WAIT = Duration.ofMillis(2500);
   /** Cantidad de fragmentos RAG a recuperar por consulta. */
   private static final int RAG_TOP_K = 4;
-  /** Fragmentos cercanos (sin respaldo) que orientan al modo conversacional. */
-  private static final int NEARBY_MAX = 3;
   /** La respuesta generada fue bloqueada por moderación previa. */
   public static final String STATUS_BLOCKED = "BLOCKED";
 
@@ -420,11 +418,9 @@ public class AgentMentionService {
     return Optional.of(new Response(ABSTENTION_MESSAGE, List.of(), STATUS_BLOCKED_NO_SOURCE));
   }
 
-  /** Modo conversacional: responde con el material si lo respalda, con lo que
-   * sabe sobre un tema del curso (con el aviso), charla o rechaza con
-   * amabilidad lo ajeno al curso. Solo una respuesta del material lleva citas;
-   * gasta cuota y pasa por la moderación como toda respuesta.
-   * @param request mención
+  // Modo conversacional (AgentConversation): material, tema del curso con
+  // aviso, charla o rechazo amable. Gasta cuota y pasa por la moderación.
+  /** @param request mención
    * @param actor identidad del actor, o {@code null}
    * @param evidence fragmentos que respaldan la mención (vacía sin respaldo)
    * @param nearby fragmentos cercanos que no alcanzaron el respaldo
@@ -432,42 +428,13 @@ public class AgentMentionService {
   private Optional<Response> converse(Request request, CallerIdentity actor,
       List<DocumentChunk> evidence, List<DocumentChunk> nearby) {
     consumeQuota(request, actor, true);
-    boolean supported = !evidence.isEmpty();
-    List<Citation> material = supported
-        ? AgentCitationBuilder.build(evidence, request.text(), metrics)
-        : nearby.stream().limit(NEARBY_MAX).map(Citation::of).toList();
-    String userPrompt = AgentPromptBuilder.conversationalUserPrompt(
-        material, supported, request.context().background(), request.text());
-    AgentReply.Parsed parsed = AgentReply.parse(
-        generate(request, actor, AgentPromptBuilder.CONVERSATIONAL_SYSTEM_PROMPT, userPrompt),
-        supported);
-    if (parsed.text().isBlank()) {
+    Optional<AgentConversation.Reply> reply = AgentConversation.reply(
+        (system, user) -> generate(request, actor, system, user), request, evidence, nearby, metrics);
+    if (reply.isEmpty()) {
       return abstain(request, actor);
     }
-    String body = fit(request, actor, parsed.text(),
-        AgentReply.bodyBudget(parsed.kind(), AgentMentionLimits.ANSWER_MAX_CHARS));
-    LOG.info("Mención respondida como {} en la cohorte '{}'.", parsed.kind(), request.cohortId());
-    return moderated(request, actor, AgentReply.publishable(parsed.kind(), body),
-        parsed.kind() == AgentReply.Kind.MATERIAL ? material : List.of());
-  }
-
-  /** Controla el largo antes de publicar: si la respuesta no entra, le pide al
-   * modelo que la condense y solo si igual no entra la corta en una oración.
-   * @param request mención
-   * @param actor identidad del actor, o {@code null}
-   * @param reply respuesta del modelo, sin etiquetas
-   * @param maxChars largo máximo
-   * @return la respuesta dentro del largo */
-  private String fit(Request request, CallerIdentity actor, String reply, int maxChars) {
-    if (reply.length() <= maxChars) {
-      return reply;
-    }
-    String condensed = AgentReply.clean(generate(request, actor,
-        AgentPromptBuilder.condenseSystemPrompt(maxChars),
-        AgentPromptBuilder.condenseUserPrompt(reply)));
-    LOG.info("Respuesta del agente de {} caracteres condensada a {} (máximo {}).",
-        reply.length(), condensed.length(), maxChars);
-    return AgentAnswerLength.shorten(condensed.isBlank() ? reply : condensed, maxChars);
+    LOG.info("Mención respondida como {} en la cohorte '{}'.", reply.get().kind(), request.cohortId());
+    return moderated(request, actor, reply.get().text(), reply.get().citations());
   }
 
   // Invoca al modelo y saca las auto-menciones al @agente de lo que devuelve.

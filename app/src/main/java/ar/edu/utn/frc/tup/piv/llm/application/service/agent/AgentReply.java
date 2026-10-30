@@ -49,11 +49,11 @@ final class AgentReply {
    * @param text la respuesta sin etiquetas */
   record Parsed(Kind kind, String text) { }
 
-  /** Sin etiqueta, la respuesta sale del material si el material la respalda y
-   * si no es un tema del curso: el aviso sobra en una charla, pero nunca falta
-   * en una respuesta sin fuente. Por lo mismo, un {@code [MATERIAL]} sin
-   * respaldo se publica como tema del curso.
-   * @param reply texto del modelo, puede ser {@code null}
+  // Sin etiqueta, la respuesta sale del material si el material la respalda y
+  // si no es un tema del curso: el aviso sobra en una charla, pero nunca falta
+  // en una respuesta sin fuente. Por lo mismo, un [MATERIAL] sin respaldo se
+  // publica como tema del curso.
+  /** @param reply texto del modelo, puede ser {@code null}
    * @param supported si el material recuperado respalda la mención
    * @return el tipo y la respuesta sin etiquetas */
   static Parsed parse(String reply, boolean supported) {

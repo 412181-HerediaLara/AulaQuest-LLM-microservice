@@ -31,6 +31,8 @@ import org.springframework.stereotype.Service;
  * LLM-S18-H01 · T2 / T3). */
 @Service
 public class RagQueryService {
+  /** Mensaje cuando falta la política de respaldo. */
+  private static final String POLICY_REQUIRED = "policy es obligatoria para recuperar el contexto";
 
   /** Logger para fallas de embedding y trazas de recuperación por cohorte. */
   private static final Logger LOG = LoggerFactory.getLogger(RagQueryService.class);
@@ -133,8 +135,8 @@ public class RagQueryService {
     }
   }
 
-  /** Igual que {@link #rankedCohortContext}, con lo que quedó por debajo del umbral.
-   * @param cohortId cohorte de la búsqueda
+  // Igual que rankedCohortContext, con lo que quedó por debajo del umbral.
+  /** @param cohortId cohorte de la búsqueda
    * @param queryText consulta a vectorizar
    * @param policy política de respaldo vigente
    * @param excludeInstructionSuspect si se excluyen los marcados
@@ -146,13 +148,13 @@ public class RagQueryService {
       SupportPolicy policy,
       boolean excludeInstructionSuspect,
       Set<UUID> allowedDocuments) {
-    Objects.requireNonNull(policy, "policy es obligatoria para recuperar el contexto");
+    Objects.requireNonNull(policy, POLICY_REQUIRED);
     return ranked(cohortId, queryText, policy.minScore(), policy.topK(),
         excludeInstructionSuspect, allowedDocuments, null);
   }
 
-  /** Igual que {@link #rankedCohortContextUpToUnit}, con lo que quedó por debajo del umbral.
-   * @param cohortId cohorte de la búsqueda
+  // Igual que rankedCohortContextUpToUnit, con lo que quedó por debajo del umbral.
+  /** @param cohortId cohorte de la búsqueda
    * @param queryText consulta a vectorizar
    * @param policy política de respaldo vigente
    * @param excludeInstructionSuspect si se excluyen los marcados
@@ -164,7 +166,7 @@ public class RagQueryService {
       SupportPolicy policy,
       boolean excludeInstructionSuspect,
       int maxUnitOrder) {
-    Objects.requireNonNull(policy, "policy es obligatoria para recuperar el contexto");
+    Objects.requireNonNull(policy, POLICY_REQUIRED);
     return ranked(cohortId, queryText, policy.minScore(), policy.topK(),
         excludeInstructionSuspect, null, maxUnitOrder);
   }
@@ -181,7 +183,7 @@ public class RagQueryService {
       SupportPolicy policy,
       boolean excludeInstructionSuspect,
       Set<UUID> allowedDocuments) {
-    Objects.requireNonNull(policy, "policy es obligatoria para recuperar el contexto");
+    Objects.requireNonNull(policy, POLICY_REQUIRED);
     return rankedContext(cohortId, queryText, policy.minScore(), policy.topK(),
         excludeInstructionSuspect, allowedDocuments, null);
   }
@@ -198,7 +200,7 @@ public class RagQueryService {
       SupportPolicy policy,
       boolean excludeInstructionSuspect,
       Integer maxUnitOrder) {
-    Objects.requireNonNull(policy, "policy es obligatoria para recuperar el contexto");
+    Objects.requireNonNull(policy, POLICY_REQUIRED);
     return rankedContext(cohortId, queryText, policy.minScore(), policy.topK(),
         excludeInstructionSuspect, null, maxUnitOrder);
   }

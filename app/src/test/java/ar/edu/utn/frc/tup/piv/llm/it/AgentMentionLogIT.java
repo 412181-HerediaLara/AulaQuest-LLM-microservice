@@ -5,6 +5,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentMentionLogPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaRegistry;
 import ar.edu.utn.frc.tup.piv.llm.application.worker.AgentMentionRetentionWorker;
 import java.time.Clock;
@@ -14,6 +15,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -34,6 +36,7 @@ class AgentMentionLogIT extends AbstractIntegrationIT {
 
   @Autowired JdbcTemplate jdbc;
   @Autowired QuotaRegistry quotas;
+  @Autowired AgentMentionService agent;
   @Autowired AgentMentionLogPort mentionLog;
   @Autowired ar.edu.utn.frc.tup.piv.llm.application.port.out.CredentialEconomicAvailabilityPort economicAvailability;
 
@@ -139,6 +142,12 @@ class AgentMentionLogIT extends AbstractIntegrationIT {
     quotas.resetAll();
   }
 
+  @AfterEach
+  void modoConversacionalPorDefecto() {
+    // El contexto se comparte entre ITs: el modo conversacional vuelve a su valor por defecto.
+    agent.setConversational(true);
+  }
+
   private ResultActions mention(
       String messageId, UUID cohort, String thread, String role, String student, String text)
       throws Exception {
@@ -189,6 +198,9 @@ class AgentMentionLogIT extends AbstractIntegrationIT {
   @Test
   @DisplayName("Respondida, abstenida, cortada por cuota y por bucle dejan su fila; por rol no (#6684)")
   void everyOutcomeLeavesARecord() throws Exception {
+    // La abstención solo existe con el modo conversacional apagado; con él encendido, la mención
+    // sin material se registra como respondida.
+    agent.setConversational(false);
     UUID conMaterial = UUID.randomUUID();
     UUID sinMaterial = UUID.randomUUID();
     indexarMaterial(conMaterial);
