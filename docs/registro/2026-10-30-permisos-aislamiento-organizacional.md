@@ -79,3 +79,22 @@ El gate definitivo y los pendientes de integración se registran en evidence/MIG
 
 Sin modificaciones de OpenAPI 4.34.0, AsyncAPI 9.19.0, catálogo, scopes, dependencias,
 migraciones, servidores, frontend o Taiga. Sin push ni publicación de PR.
+
+## Integración concurrente y gate
+
+Durante el gate avanzó develop a 2016a5331: se mergearon #364 y #361.
+Se incorporaron mediante merge local sin conflictos, sin tocar AGENTS.md/CLAUDE.md.
+AsyncAPI pasa a 9.20.0 por ese baseline, no por una modificación contractual propia.
+El primer verify integrado encontró dos fallos unitarios: dependencia web/persistencia
+introducida en CourseAuthorization y falso negativo del inventario de guards RAG.
+Se extrajo CourseOrganizationQueryPort y se reconoció el guard real
+requirePermittedMaterialManager en el inventario mecánico, sin desactivar reglas.
+Sus pruebas de seguridad y la comprobación arquitectónica pasan focalizadamente.
+Se repite compilación y verify completos porque cambió el código definitivo.
+
+
+El cierre completo ejecutó 9.345 unitarios del reactor y 1.826 IT, sin fallos/errores.
+Tras dos ajustes exclusivamente de formato, verify focalizado (29 unitarios/13 IT)
+pasó con Checkstyle, PMD y JaCoCo. Reporte y check adicionales pasaron. Cobertura app
+LINE 95,770538 %. No se afirma un segundo verify sin filtros después del formato.
+El detalle, omisiones y bloqueos están en evidence/MIGRATION-VALIDATION.md.

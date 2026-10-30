@@ -61,7 +61,8 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
       CourseMembershipPort membershipsParam,
       boolean requireMembershipParam,
       OrganizationAdministration administrationParam) {
-    this(membershipsParam, requireMembershipParam, administrationParam, new CourseOrganizationAuthorization(null, new OrganizationScopeContext("off"), null));
+    this(membershipsParam, requireMembershipParam, administrationParam,
+        new CourseOrganizationAuthorization(null, new OrganizationScopeContext("off"), null));
   }
 
   /** @param membershipsParam course membership port

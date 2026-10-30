@@ -41,7 +41,7 @@ public class DelegatedCoursePermission {
     organizations = organizationsParam;
   }
 
-  /** Evaluates the same declared permission as the person route,
+  /** Evaluates the same declared permission as the person route.
    * @param actor caller already checked by the route's service
    */
   public void require(CallerIdentity actor) {
