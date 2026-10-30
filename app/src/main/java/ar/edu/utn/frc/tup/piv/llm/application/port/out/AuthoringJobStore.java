@@ -59,6 +59,12 @@ public interface AuthoringJobStore {
    * @return sus trabajos COMPLETED, el más nuevo primero */
   List<FinishedJob> recentCompleted(AuthoringJob.Owner owner, AuthoringJobKind kind, int limit);
 
+  /** @param owner dueño del trabajo
+   * @param kind tipo de trabajo
+   * @param key clave de idempotencia
+   * @return si existe un trabajo con esa clave y dueño */
+  boolean existsByKey(AuthoringJob.Owner owner, AuthoringJobKind kind, UUID key);
+
   /** @param owner curso-cohorte y persona
    * @param kind tipo de trabajo
    * @return si tiene uno en cola o corriendo */

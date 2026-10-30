@@ -120,6 +120,20 @@ class RubricAssistServiceTest {
   }
 
   @Test
+  void activeRequestsWithTheSameKeyReplayForBothKinds() {
+    UUID key = UUID.randomUUID();
+    UUID preflightId = UUID.randomUUID();
+    var request = new RubricAssistService.Request(COURSE, input(PROMPT), key);
+    when(store.existsByKey(OWNER, AuthoringJobKind.RUBRIC_PREFLIGHT, key)).thenReturn(true);
+    when(store.existsByKey(OWNER, AuthoringJobKind.RUBRIC_BUNDLE_PROPOSAL, key)).thenReturn(true);
+    when(store.recentCompleted(OWNER, AuthoringJobKind.RUBRIC_PREFLIGHT, 1))
+        .thenReturn(List.of(preflight(preflightId, true, fingerprint(input(PROMPT)), 1)));
+
+    assertThat(service.requestPreflight(request, ACTOR)).isSameAs(queued);
+    assertThat(service.requestProposal(request, preflightId, ACTOR)).isSameAs(queued);
+    verify(store, never()).hasActive(any(), any());
+  }
+  @Test
   void anotherStaleInsufficientOrChangedPreflightIsRejected() {
     UUID id = UUID.randomUUID();
     var request = new RubricAssistService.Request(COURSE, input(PROMPT), null);

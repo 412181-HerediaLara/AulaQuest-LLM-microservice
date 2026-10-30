@@ -69,7 +69,10 @@ public class RubricAssistService {
     store.lockOwner(owner);
     locks.requireUnblocked(owner);
     requireEnoughText(request.input());
-    requireIdle(owner, AuthoringJobKind.RUBRIC_PREFLIGHT);
+    if (request.idempotencyKey() == null
+        || !store.existsByKey(owner, AuthoringJobKind.RUBRIC_PREFLIGHT, request.idempotencyKey())) {
+      requireIdle(owner, AuthoringJobKind.RUBRIC_PREFLIGHT);
+    }
     return authoring.submit(new EvaluatorAuthoringService.Submission(request.courseId(),
         AuthoringJobKind.RUBRIC_PREFLIGHT, request.input(), request.idempotencyKey()), actor);
   }
@@ -93,7 +96,10 @@ public class RubricAssistService {
       throw new CodedException(CatalogCodes.AUTHORING_PREFLIGHT_REQUIRED,
           "La propuesta necesita la última validación previa suficiente y vigente del mismo pedido");
     }
-    requireIdle(owner, AuthoringJobKind.RUBRIC_BUNDLE_PROPOSAL);
+    if (request.idempotencyKey() == null
+        || !store.existsByKey(owner, AuthoringJobKind.RUBRIC_BUNDLE_PROPOSAL, request.idempotencyKey())) {
+      requireIdle(owner, AuthoringJobKind.RUBRIC_BUNDLE_PROPOSAL);
+    }
     return authoring.submit(new EvaluatorAuthoringService.Submission(request.courseId(),
         AuthoringJobKind.RUBRIC_BUNDLE_PROPOSAL, request.input(), request.idempotencyKey()), actor);
   }

@@ -132,6 +132,14 @@ public class JdbcAuthoringJobStore implements AuthoringJobStore {
 
   /** {@inheritDoc}. */
   @Override
+  public boolean existsByKey(AuthoringJob.Owner owner, AuthoringJobKind kind, UUID key) {
+    return Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from llm.evaluator_authoring_jobs"
+            + " where course_cohort_id = ? and requested_by = ? and kind = ? and idempotency_key = ?)",
+        Boolean.class, owner.courseCohortId(), owner.requestedBy(), kind.name(), key));
+  }
+
+  /** {@inheritDoc}. */
+  @Override
   public boolean hasActive(AuthoringJob.Owner owner, AuthoringJobKind kind) {
     return Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from llm.evaluator_authoring_jobs"
             + " where course_cohort_id = ? and requested_by = ? and kind = ? and status in ('QUEUED', 'RUNNING'))",
