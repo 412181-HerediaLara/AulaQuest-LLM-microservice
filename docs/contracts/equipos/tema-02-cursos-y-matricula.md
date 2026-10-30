@@ -194,7 +194,7 @@ scope con el que hoy pide el token Tema 07 mientras Identity no registre `course
 | Campo de respuesta | Tipo | Uso en Tema 07 |
 |---|---|---|
 | `ai_enabled` | boolean | Intención del docente (`true` / `false`). Junto con `calibration_status = APPROVED` define si el curso opera con IA (`AI_ENABLED` vs `NO_AI`, Issue #352). |
-| `calibration_status` | `PENDING` \| `APPROVED` \| `REJECTED` | Estado técnico de calibración proyectado por Cursos. `APPROVED` es requerido para IA efectiva. |
+| `calibration_status` | `PENDING` \| `APPROVED` \| `REJECTED` | Estado técnico de calibración proyectado por Cursos. `APPROVED` es requerido para IA efectiva solo con `llm.courses.require-approved-calibration=true` (por defecto `false`). |
 | `ai_requested_at` | ISO-8601 UTC con `Z`, o `null` | *(Deprecado en Issue #352)*. Mantenido por retrocompatibilidad transitoria. |
 
 Respuestas: `200`; `401` sin identidad; `403` sin scope; `404` si la cohorte no existe o está dada
