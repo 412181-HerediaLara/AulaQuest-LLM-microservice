@@ -15,6 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PgVectorStoreAdapter;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaRegistry;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
@@ -78,6 +79,7 @@ class RagRegressionIT extends AbstractIntegrationIT {
   @Autowired PgVectorStoreAdapter vectorStore;
   @Autowired EmbeddingInvocationService embeddings;
   @Autowired QuotaRegistry quotas;
+  @Autowired AgentMentionService agent;
 
   @BeforeEach
   void seedFixtures() {
@@ -95,6 +97,8 @@ class RagRegressionIT extends AbstractIntegrationIT {
         "update llm.rag_support_settings set min_score = -1, top_k = 8, min_chunks = 1,"
             + " exclude_suspect_chunks = false, updated_by_user_id = null where id = 1");
     reset(models);
+    // El contexto se comparte entre ITs: el modo conversacional vuelve a su valor por defecto.
+    agent.setConversational(true);
   }
 
   /** Idempotente: los fixtures tienen ids fijos y el contenedor se comparte entre métodos. */
@@ -184,6 +188,8 @@ class RagRegressionIT extends AbstractIntegrationIT {
   @Test
   @DisplayName("RAG-REGRESIÓN · 2. Una mención al agente sin respaldo se abstiene sin modelo ni cuota")
   void anAgentMentionWithoutSupportAbstainsWithZeroTokens() throws Exception {
+    // La abstención sin modelo es el comportamiento con el modo conversacional apagado.
+    agent.setConversational(false);
     supportPolicy(0.99);
     String student = "reg-alumno-abstencion";
     int quotaBefore = quotas.getRemaining(QuotaRegistry.FUNCTION_AGENT, student);
@@ -212,6 +218,47 @@ class RagRegressionIT extends AbstractIntegrationIT {
     assertThat(answer.path("citations")).isEmpty();
     assertThat(quotas.getRemaining(QuotaRegistry.FUNCTION_AGENT, student)).isEqualTo(quotaBefore);
     verifyNoInteractions(models);
+  }
+
+  @Test
+  @DisplayName("Conversacional: lo ajeno al curso se rechaza con amabilidad, sin citas y con cuota")
+  void aConversationalAgentDeclinesAnOffTopicMentionKindlyWithoutCitations() throws Exception {
+    supportPolicy(0.99);
+    String student = "reg-alumno-conversacional";
+    int quotaBefore = quotas.getRemaining(QuotaRegistry.FUNCTION_AGENT, student);
+    when(models.invokeWithActor(any(ModelFunction.class), anyString(), anyString(), any(), any()))
+        .thenReturn(new ModelInvocationResult(
+            "[FUERA_DEL_CURSO] Con eso no te puedo ayudar, pero si querés vemos algún tema del curso.",
+            "tok", "model-v1"));
+
+    JsonNode answer =
+        body(
+            mvc.perform(
+                    post("/api/llm/v1/agent/mentions")
+                        .header("X-Principal-Type", "service")
+                        .header("X-Service-Id", "chat-service")
+                        .header("X-Service-Scopes", "llm.agent.mention")
+                        .header("X-Request-Id", "req-reg-conversacional")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(
+                            json.writeValueAsString(
+                                Map.of(
+                                    "message_id", "reg-conversacional-" + UUID.randomUUID(),
+                                    "cohort_id", COHORT.toString(),
+                                    "thread_id", "reg-hilo-" + UUID.randomUUID(),
+                                    "sender_role", "student",
+                                    "student_id", student,
+                                    "text", "@agente ¿Cuál es la capital de Mongolia?"))))
+                .andExpect(status().isOk()));
+
+    assertThat(answer.path("status").asText()).isEqualTo("OK");
+    assertThat(answer.path("reply_text").asText())
+        .isEqualTo("Con eso no te puedo ayudar, pero si querés vemos algún tema del curso.");
+    assertThat(answer.path("citations")).isEmpty();
+    assertThat(quotas.getRemaining(QuotaRegistry.FUNCTION_AGENT, student)).isEqualTo(quotaBefore - 1);
+    ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
+    verify(models).invokeWithActor(any(ModelFunction.class), anyString(), user.capture(), any(), any());
+    assertThat(user.getValue()).contains("no alcanza como fuente").doesNotContain("regresion-ajeno");
   }
 
   // ------------------------------------------------------------------ 3. Retirados

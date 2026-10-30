@@ -31,6 +31,8 @@ import org.springframework.stereotype.Service;
  * LLM-S18-H01 · T2 / T3). */
 @Service
 public class RagQueryService {
+  /** Mensaje cuando falta la política de respaldo. */
+  private static final String POLICY_REQUIRED = "policy es obligatoria para recuperar el contexto";
 
   /** Logger para fallas de embedding y trazas de recuperación por cohorte. */
   private static final Logger LOG = LoggerFactory.getLogger(RagQueryService.class);
@@ -120,6 +122,55 @@ public class RagQueryService {
         cohortId, queryText, minScoreThreshold, targetK, false, null, null);
   }
 
+  /** Lo seleccionado y lo que quedó por debajo del umbral, ya sin ruido
+   * estructural y en el orden del re-ranking. Lo de abajo no es fuente: el
+   * agente lo usa para saber de qué trata el curso cuando no hay respaldo.
+   * @param selected fragmentos con score suficiente, elegidos con MMR
+   * @param belowThreshold candidatos con score menor al umbral */
+  public record Ranked(List<DocumentChunk> selected, List<DocumentChunk> belowThreshold) {
+    /** Copia defensivamente las listas. */
+    public Ranked {
+      selected = List.copyOf(selected);
+      belowThreshold = List.copyOf(belowThreshold);
+    }
+  }
+
+  // Igual que rankedCohortContext, con lo que quedó por debajo del umbral.
+  /** @param cohortId cohorte de la búsqueda
+   * @param queryText consulta a vectorizar
+   * @param policy política de respaldo vigente
+   * @param excludeInstructionSuspect si se excluyen los marcados
+   * @param allowedDocuments documentos permitidos, o {@code null}
+   * @return lo seleccionado y lo que no alcanzó el umbral */
+  public Ranked rankedCohortContextWithNearby(
+      UUID cohortId,
+      String queryText,
+      SupportPolicy policy,
+      boolean excludeInstructionSuspect,
+      Set<UUID> allowedDocuments) {
+    Objects.requireNonNull(policy, POLICY_REQUIRED);
+    return ranked(cohortId, queryText, policy.minScore(), policy.topK(),
+        excludeInstructionSuspect, allowedDocuments, null);
+  }
+
+  // Igual que rankedCohortContextUpToUnit, con lo que quedó por debajo del umbral.
+  /** @param cohortId cohorte de la búsqueda
+   * @param queryText consulta a vectorizar
+   * @param policy política de respaldo vigente
+   * @param excludeInstructionSuspect si se excluyen los marcados
+   * @param maxUnitOrder tope de orden de unidad
+   * @return lo seleccionado y lo que no alcanzó el umbral */
+  public Ranked rankedCohortContextUpToUnitWithNearby(
+      UUID cohortId,
+      String queryText,
+      SupportPolicy policy,
+      boolean excludeInstructionSuspect,
+      int maxUnitOrder) {
+    Objects.requireNonNull(policy, POLICY_REQUIRED);
+    return ranked(cohortId, queryText, policy.minScore(), policy.topK(),
+        excludeInstructionSuspect, null, maxUnitOrder);
+  }
+
   /** @param cohortId cohorte de la búsqueda
    * @param queryText consulta a vectorizar
    * @param policy política de respaldo vigente
@@ -132,7 +183,7 @@ public class RagQueryService {
       SupportPolicy policy,
       boolean excludeInstructionSuspect,
       Set<UUID> allowedDocuments) {
-    Objects.requireNonNull(policy, "policy es obligatoria para recuperar el contexto");
+    Objects.requireNonNull(policy, POLICY_REQUIRED);
     return rankedContext(cohortId, queryText, policy.minScore(), policy.topK(),
         excludeInstructionSuspect, allowedDocuments, null);
   }
@@ -149,14 +200,26 @@ public class RagQueryService {
       SupportPolicy policy,
       boolean excludeInstructionSuspect,
       Integer maxUnitOrder) {
-    Objects.requireNonNull(policy, "policy es obligatoria para recuperar el contexto");
+    Objects.requireNonNull(policy, POLICY_REQUIRED);
     return rankedContext(cohortId, queryText, policy.minScore(), policy.topK(),
         excludeInstructionSuspect, null, maxUnitOrder);
   }
 
+  private List<DocumentChunk> rankedContext(
+      UUID cohortId,
+      String queryText,
+      double minScore,
+      int topK,
+      boolean excludeInstructionSuspect,
+      Set<UUID> allowedDocuments,
+      Integer maxUnitOrder) {
+    return ranked(cohortId, queryText, minScore, topK, excludeInstructionSuspect,
+        allowedDocuments, maxUnitOrder).selected();
+  }
+
   // Recupera, re-ordena, filtra por minScore y selecciona topK con MMR
   // (SDD 09, D2-D4). El score de cada fragmento no se reescribe.
-  private List<DocumentChunk> rankedContext(
+  private Ranked ranked(
       UUID cohortId,
       String queryText,
       double minScore,
@@ -168,17 +231,19 @@ public class RagQueryService {
         retrieve(cohortId, queryText, candidateLimit(topK), excludeInstructionSuspect,
             allowedDocuments, maxUnitOrder);
     if (candidates.isEmpty()) {
-      return List.of();
+      return new Ranked(List.of(), List.of());
     }
     List<DocumentChunk> cleanCandidates = candidates.stream()
         .filter(chunk -> !StructuralNoiseFilter.isStructuralNoise(chunk))
         .toList();
     if (cleanCandidates.isEmpty()) {
-      return List.of();
+      return new Ranked(List.of(), List.of());
     }
     List<DocumentChunk> ordered = RagReranker.rerank(cleanCandidates, queryText);
     List<DocumentChunk> sufficient =
         ordered.stream().filter(chunk -> chunk.similarityScore() >= minScore).toList();
+    List<DocumentChunk> belowThreshold =
+        ordered.stream().filter(chunk -> chunk.similarityScore() < minScore).toList();
     // MMR recibe el score del re-ranking: si usa la similitud cruda, descarta
     // la preferencia léxica que acaba de aplicar el reranker (SDD 09, D4).
     List<DocumentChunk> selected = MaximalMarginalRelevanceSelector.select(
@@ -189,7 +254,7 @@ public class RagQueryService {
         candidates.size(),
         minScore,
         cohortId);
-    return selected;
+    return new Ranked(selected, belowThreshold);
   }
 
   /** @param topK cantidad objetivo de fragmentos
