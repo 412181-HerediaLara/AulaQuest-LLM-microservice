@@ -8,6 +8,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseOrganizationRegistry;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationAvailabilityService;
@@ -53,7 +54,10 @@ class AttemptClosedDeadLetterRedactionTest {
       new PracticeAttemptClosedListener(
           new InboundEventGate(consumed, ownership, new OrganizationScopeContext("on")),
           new AttemptClosedRejectionNotifier(
-              new DeadLetterPublisher(jdbc), mock(KafkaEventProducer.class)),
+              new DeadLetterPublisher(jdbc),
+              mock(KafkaEventProducer.class),
+              mock(CourseOrganizationRegistry.class),
+              new OrganizationScopeContext("on")),
           evaluation,
           availability,
           new ObjectMapper(),
