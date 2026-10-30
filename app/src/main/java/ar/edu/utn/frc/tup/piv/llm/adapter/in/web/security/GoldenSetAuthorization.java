@@ -36,7 +36,9 @@ public class GoldenSetAuthorization {
    * Servicios que pueden delegar el rol ADMIN.
    */
   private final Set<String> adminDelegatingServices;
-  /** Completes person permissions on course routes reached through service delegation. */
+  /** Completes person permissions on course routes reached
+   * through service delegation.
+   */
   private final DelegatedCoursePermission delegatedPermissions;
 
   /** @param trustedServiceParam identidad de servicio confiable esperada.
@@ -57,7 +59,7 @@ public class GoldenSetAuthorization {
    * @param templateRequiredScopeParam template scope
    * @param institutionalRequiredScopeParam institutional scope
    * @param adminDelegatingServicesParam admin delegating services
-   * @param delegatedPermissionsParam delegated course-person permission evaluator */
+   * @param delegatedPermissionsParam person evaluator */
   @Autowired
   public GoldenSetAuthorization(
       @Value("${llm.gateway.trusted-service}") String trustedServiceParam,
@@ -105,7 +107,8 @@ public class GoldenSetAuthorization {
    * Exige ADMIN (o servicio delegante) y el scope institucional. según falte
    * ADMIN, el scope o la identidad sea inválida
    * @return la identidad delegada resuelta.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 403/401
+    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.Cod
+    * edException 403/401
    */
   public CallerIdentity requireInstitutionalManager() {
     return GatewayIdentitySupport.requireAdminAndScope(
@@ -117,15 +120,19 @@ public class GoldenSetAuthorization {
    * servicio y scope estándar que {@link #require()}, más el rol ADMIN. según
    * falte ADMIN, el scope o la identidad sea inválida
    * @return la identidad delegada resuelta.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 403/401
+    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.Cod
+    * edException 403/401
    */
   public CallerIdentity requireAdmin() {
     return GatewayIdentitySupport.requireAdminAndScope(trustedService, requiredScope);
   }
 
-  /** Exige un usuario ADMIN del Gateway, como antes de los códigos de permiso.
+  /** Exige un usuario ADMIN del Gateway, como antes de los
+   * códigos de permiso.
    * @return el actor humano administrador.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403 */
+    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.Cod
+    * edException 401/403
+    */
   public CallerIdentity requireHumanAdmin() {
     CallerIdentity actor = HumanPrincipalSupport.requireUser();
     var auth = org.springframework.security.core.context.SecurityContextHolder
@@ -141,7 +148,8 @@ public class GoldenSetAuthorization {
    * authorized by the read-or-write permission check, so any gateway user
    * passes; services keep the standard trusted-service and scope rule.
    * @return the human actor or the delegated service identity.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403
+    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.Cod
+    * edException 401/403
    */
   public CallerIdentity requireAdminReader() {
     return isHumanCaller() ? HumanPrincipalSupport.requireUser() : require();
@@ -151,7 +159,8 @@ public class GoldenSetAuthorization {
    * Exige el scope estándar (curso/golden set) e identidad delegada. según
    * falte el scope o la identidad delegada sea inválida
    * @return la identidad delegada resuelta.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403
+    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.Cod
+    * edException 401/403
    */
   public CallerIdentity require() {
     CallerIdentity actor = GatewayIdentitySupport.requireServiceAndScope(trustedService, requiredScope);
@@ -171,32 +180,28 @@ public class GoldenSetAuthorization {
   }
 
   /**
-   * Platform templates affect every future course and therefore need their own
+    * Platform templates affect every future course and therefore
+    * need their own
    * ADMIN scope. según falte el scope o la identidad delegada sea inválida
    * @return la identidad delegada resuelta.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403
+    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.Cod
+    * edException 401/403
    */
   public CallerIdentity requireTemplateManager() {
     return GatewayIdentitySupport.requireServiceAndScope(trustedService, templateRequiredScope);
   }
 
-  /**
-   * Reads of the global rubric templates: a person is decided by the permission
-   * code alone, services keep the template-manager scope rule.
-   * @return the human actor or the delegated template-manager service identity.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403
+  /** Validates the existing authorization boundary.
+   * @return the human actor or the delegated template-manager
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.Cod
    */
   public CallerIdentity requirePermittedUserOrTemplateManager() {
     return isHumanCaller() ? HumanPrincipalSupport.requireUser() : requireTemplateManager();
   }
 
-  /**
-   * Read access to the institutional calibration: a human caller was already
-   * authorized by {@code llm.calibrations.read}, which the PROFESSOR and GESTOR
-   * packs also hold, so any gateway user passes; services keep the ADMIN and
-   * institutional scope rule.
+  /** Validates the existing authorization boundary.
    * @return the human actor or the delegated service identity.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.Cod
    */
   public CallerIdentity requireInstitutionalReader() {
     return isHumanCaller() ? HumanPrincipalSupport.requireUser() : requireInstitutionalManager();
@@ -206,7 +211,8 @@ public class GoldenSetAuthorization {
    * Resolves a human administrator or a service enabled for the institutional
    * scope: the human path keeps the ADMIN role develop required.
    * @return the human administrator or the delegated institutional service.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403
+    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.Cod
+    * edException 401/403
    */
   public CallerIdentity requireHumanAdminOrInstitutionalManager() {
     if (!isHumanCaller()) {
@@ -222,24 +228,17 @@ public class GoldenSetAuthorization {
     return actor;
   }
 
-  /**
-   * Write access to the institutional golden set: a human caller was already
-   * authorized by {@code llm.golden-set.write} and carries no legacy ADMIN role
-   * when the session comes from a permission pack, so any gateway user passes;
-   * services keep the ADMIN and institutional scope rule.
+  /** Validates the existing authorization boundary.
    * @return the human actor or the delegated service identity.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.Cod
    */
   public CallerIdentity requireInstitutionalWriter() {
     return requireInstitutionalReader();
   }
 
-  /**
-   * Routes whose human access is decided by their permission code alone: any
-   * gateway user passes (course membership, when it applies, is still checked
-   * by the caller); services keep the standard trusted-service and scope rule.
+  /** Validates the existing authorization boundary.
    * @return the human actor or the delegated service identity.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.Cod
    */
   public CallerIdentity requirePermittedUserOrService() {
     return isHumanCaller() ? HumanPrincipalSupport.requireUser() : require();
@@ -249,7 +248,9 @@ public class GoldenSetAuthorization {
    * user passes (course membership, when it applies, is still checked by the
    * caller); services are rejected as they were by the legacy teacher guard.
    * @return the human actor.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401 */
+    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.Cod
+    * edException 401
+    */
   public CallerIdentity requirePermittedUser() {
     return HumanPrincipalSupport.requireUser();
   }
@@ -257,7 +258,9 @@ public class GoldenSetAuthorization {
   /** Account-level routes decided by their permission code alone (no course
    * scope): any gateway user passes; services are rejected.
    * @return the human actor.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401 */
+    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.Cod
+    * edException 401
+    */
   public CallerIdentity requirePermittedAccount() {
     return HumanPrincipalSupport.requireUser();
   }
@@ -266,7 +269,8 @@ public class GoldenSetAuthorization {
    * Same as {@link #requirePermittedAccount()} but services keep the standard
    * trusted-service and scope rule.
    * @return the human actor or the delegated service identity.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403
+    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.Cod
+    * edException 401/403
    */
   public CallerIdentity requirePermittedAccountOrService() {
     return isHumanCaller() ? HumanPrincipalSupport.requireUser() : require();

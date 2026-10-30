@@ -9,7 +9,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import ar.edu.utn.frc.tup.p4.authz.AuthzProperties;
 import ar.edu.utn.frc.tup.p4.authz.PermissionCache;
 import ar.edu.utn.frc.tup.p4.authz.PermissionSnapshot;
-import ar.edu.utn.frc.tup.p4.authz.PermissionSource;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort.Membership;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
@@ -32,7 +31,6 @@ class DelegatedBudgetPermissionIT extends AbstractIntegrationIT {
   @Autowired AuthzProperties properties;
   @Autowired PermissionCache cache;
   @Autowired OrganizationScopeContext scope;
-  @MockitoBean PermissionSource permissions;
   @MockitoBean CourseMembershipPort memberships;
 
   private final UUID organization = UUID.randomUUID();
@@ -45,8 +43,8 @@ class DelegatedBudgetPermissionIT extends AbstractIntegrationIT {
     jdbc.update("insert into llm.course_organizations(course_id,organization_id) values (?,?)", course, organization);
     jdbc.update("insert into llm.course_ai_budget(course_cohort_id,version,total_usd,created_by) values (?,1,10,?)",
         course, TEACHER);
-    when(permissions.load(any())).thenAnswer(call -> new PermissionSnapshot(call.getArgument(0), organization, 1,
-        allowed.get() ? Set.of("llm.budget.write") : Set.of()));
+    org.mockito.Mockito.doAnswer(call -> new PermissionSnapshot(call.getArgument(0, UUID.class), organization, 1,
+        allowed.get() ? Set.of("llm.budget.write") : Set.of())).when(permissions).load(any());
     when(memberships.membership(any(), any(), any())).thenAnswer(call ->
         new Membership(student.equals(call.getArgument(1)) ? "STUDENT" : "PROFESSOR", "ACTIVE", true, true));
     cache.invalidateAll();

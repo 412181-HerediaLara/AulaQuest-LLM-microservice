@@ -4,9 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseResourceAuthorizationPort;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseOrganizationQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
-import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.OrganizationScopeUnavailableException;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -34,11 +32,7 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
    */
   private final OrganizationAdministration administration;
   /** Validated course owners; checked before an administrative bypass. */
-  private final CourseOrganizationQueryPort owners;
-  /** Trusted organization of the caller. */
-  private final OrganizationScopeContext organizations;
-  /** Person permission check for mixed HTTP routes after the M2M scope check. */
-  private final DelegatedCoursePermission delegatedPermissions;
+  private final CourseOrganizationAuthorization organizationAuthorization;
 
   /**
    * Constructor que exige la membresía de la cohorte (comportamiento por defecto).
@@ -67,26 +61,21 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
       CourseMembershipPort membershipsParam,
       boolean requireMembershipParam,
       OrganizationAdministration administrationParam) {
-    this(membershipsParam, requireMembershipParam, administrationParam, null, new OrganizationScopeContext("off"), null);
+    this(membershipsParam, requireMembershipParam, administrationParam, new CourseOrganizationAuthorization(null, new OrganizationScopeContext("off"), null));
   }
 
   /** @param membershipsParam course membership port
    * @param requireMembershipParam whether membership is required
    * @param administrationParam organization administration permission
-   * @param ownersParam validated course owners
-   * @param organizationsParam trusted caller context
-   * @param delegatedPermissionsParam official delegated-person evaluator */
+   * @param organizationAuthorizationParam course organization boundary */
   @org.springframework.beans.factory.annotation.Autowired
   public CourseAuthorization(CourseMembershipPort membershipsParam,
       @Value("${llm.generator.require-membership:true}") boolean requireMembershipParam,
-      OrganizationAdministration administrationParam, CourseOrganizationQueryPort ownersParam,
-      OrganizationScopeContext organizationsParam, DelegatedCoursePermission delegatedPermissionsParam) {
+      OrganizationAdministration administrationParam, CourseOrganizationAuthorization organizationAuthorizationParam) {
     this.memberships = membershipsParam;
     this.requireMembership = requireMembershipParam;
     this.administration = administrationParam;
-    this.owners = ownersParam;
-    this.organizations = organizationsParam;
-    this.delegatedPermissions = delegatedPermissionsParam;
+    this.organizationAuthorization = organizationAuthorizationParam;
     if (!requireMembershipParam) {
       LOG.warn(
           "llm.generator.require-membership=false: cualquier PROFESSOR opera sobre cualquier"
@@ -249,21 +238,14 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
   }
 
   private void requireCourseOrganization(UUID courseId) {
-    if (organizations.isMultiOrgEnabled()) {
-      UUID organization = organizations.requireOrganizationId();
-      if (courseId == null || owners.find(courseId).filter(organization::equals).isEmpty()) {
-        throw new OrganizationScopeUnavailableException();
-      }
-    }
+    organizationAuthorization.requireOrganization(courseId);
   }
 
-  /** Checks the organization and person delegation without adding a membership requirement.
+  /** Checks the organization and person delegation without adding
+   * a membership requirement.
    * @param courseId target cohort
    * @param actor service or person already authenticated by the route */
   public void requireDelegatedPermission(UUID courseId, CallerIdentity actor) {
-    requireCourseOrganization(courseId);
-    if (delegatedPermissions != null) {
-      delegatedPermissions.require(actor);
-    }
+    organizationAuthorization.require(courseId, actor);
   }
 }

@@ -120,8 +120,8 @@ final class EnvelopeValidation {
     }
   }
 
-  /** Checks transport consistency without making a historical/global event tenant-owned.
-   * Missing transport remains compatible; tenant presence is checked by EventCourseOwnership.
+  /** Checks organization transport consistency.
+   * Missing transport stays compatible; EventCourseOwnership checks tenant presence.
    * @param envelope parsed event
    * @param header raw organization header, String or UTF-8 bytes
    * @return a fixed safe rejection, or null */

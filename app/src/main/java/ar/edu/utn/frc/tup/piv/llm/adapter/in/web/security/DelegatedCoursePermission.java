@@ -17,10 +17,14 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.HandlerMapping;
 
-/** Completes person authorization for an already authenticated, scoped service delegation. */
+/** Completes person authorization for an already authenticated,
+ * scoped service delegation.
+ */
 @Component
 public class DelegatedCoursePermission {
-  /** Existing starter evaluator, including its permission cache and failure policy. */
+  /** Existing starter evaluator, including its permission cache
+   * and failure policy.
+   */
   private final PermissionEvaluator evaluator;
   /** Person authorization rollout mode and signed header names. */
   private final AuthzProperties properties;
@@ -37,10 +41,9 @@ public class DelegatedCoursePermission {
     organizations = organizationsParam;
   }
 
-  /** Evaluates the same declared permission as the person route, after service/scope checks.
-   * OFF and SHADOW retain the existing service contract; ON closes the delegated-person gap.
-   * Autonomous jobs and service calls without a person do not acquire a person requirement.
-   * @param actor caller already checked by the route's service authorization */
+  /** Evaluates the same declared permission as the person route,
+   * @param actor caller already checked by the route's service
+   */
   public void require(CallerIdentity actor) {
     if (actor == null || actor.user() || actor.delegatedUserId() == null
         || properties.getMode() != AuthzProperties.Mode.ON
