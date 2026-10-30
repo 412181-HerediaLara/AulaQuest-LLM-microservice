@@ -31,6 +31,10 @@ services:
   llm-service:
     environment:
       SPRING_PROFILES_ACTIVE: dev,workbench
+      # Local rollout only: the base/server stacks retain their existing configuration.
+      AUTHZ_MODE: ${AUTHZ_MODE:-off}
+      MULTI_ORG_MODE: ${MULTI_ORG_MODE:-off}
+      USERS_AUTHZ_BASE_URL: ${USERS_AUTHZ_BASE_URL:-}
       # Membresía y token M2M: el token lo pide llm-service al gateway (cliente fixture llm-service).
       LLM_COURSES_BASE_URL: http://fake-gateway:8080
       LLM_USERS_BASE_URL: http://fake-gateway:8080

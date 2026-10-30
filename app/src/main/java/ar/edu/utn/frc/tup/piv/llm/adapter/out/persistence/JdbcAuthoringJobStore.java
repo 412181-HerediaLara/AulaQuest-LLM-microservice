@@ -8,9 +8,11 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobStatus;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.stereotype.Repository;
 
 /**
@@ -116,6 +118,39 @@ public class JdbcAuthoringJobStore implements AuthoringJobStore {
   public int purgeFinishedBefore(Duration age) {
     return jdbc.update("delete from llm.evaluator_authoring_jobs"
         + " where finished_at < now() - make_interval(secs => ?)", seconds(age));
+  }
+
+  /** {@inheritDoc}. */
+  @Override
+  public List<FinishedJob> recentCompleted(AuthoringJob.Owner owner, AuthoringJobKind kind, int limit) {
+    return jdbc.query("select " + COLUMNS + ", finished_at from llm.evaluator_authoring_jobs"
+            + " where course_cohort_id = ? and requested_by = ? and kind = ? and status = 'COMPLETED'"
+            + " order by finished_at desc limit ?",
+        (rs, row) -> new FinishedJob(map(rs), rs.getTimestamp("finished_at").toInstant()),
+        owner.courseCohortId(), owner.requestedBy(), kind.name(), limit);
+  }
+
+  /** {@inheritDoc}. */
+  @Override
+  public boolean existsByKey(AuthoringJob.Owner owner, AuthoringJobKind kind, UUID key) {
+    return Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from llm.evaluator_authoring_jobs"
+            + " where course_cohort_id = ? and requested_by = ? and kind = ? and idempotency_key = ?)",
+        Boolean.class, owner.courseCohortId(), owner.requestedBy(), kind.name(), key));
+  }
+
+  /** {@inheritDoc}. */
+  @Override
+  public boolean hasActive(AuthoringJob.Owner owner, AuthoringJobKind kind) {
+    return Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from llm.evaluator_authoring_jobs"
+            + " where course_cohort_id = ? and requested_by = ? and kind = ? and status in ('QUEUED', 'RUNNING'))",
+        Boolean.class, owner.courseCohortId(), owner.requestedBy(), kind.name()));
+  }
+
+  /** {@inheritDoc}. */
+  @Override
+  public void lockOwner(AuthoringJob.Owner owner) {
+    jdbc.query("select pg_advisory_xact_lock(hashtextextended(?, 0))", (RowCallbackHandler) rs -> { },
+        "authoring-owner:" + owner.courseCohortId() + ":" + owner.requestedBy());
   }
 
   private static double seconds(Duration duration) {

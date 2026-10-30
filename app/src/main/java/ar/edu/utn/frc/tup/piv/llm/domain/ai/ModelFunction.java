@@ -78,11 +78,12 @@ public enum ModelFunction {
     };
   }
 
-  /** El evaluador de prácticos y el agente reaccionan solo a sus propias
-   * llamadas: una ráfaga de otra función con el mismo proveedor no les abre el
-   * breaker.
+  /** El evaluador de prácticos, el agente y el clasificador de intención
+   * reaccionan solo a sus propias llamadas: una ráfaga de otra función con el
+   * mismo proveedor no les abre el breaker, y los timeouts del clasificador no
+   * dejan sin tutor al alumno.
    * @return true si la función tiene un breaker aparte de las demás */
   public boolean ownBreaker() {
-    return this == PRACTICAL_GRADER || this == AGENT;
+    return this == PRACTICAL_GRADER || this == AGENT || this == MODERATOR;
   }
 }

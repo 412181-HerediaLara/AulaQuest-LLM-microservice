@@ -9,7 +9,6 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.TutorGatewayAuthorizat
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ConversationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ConversationService.ConversationIdentity;
-import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
@@ -55,30 +54,34 @@ public class ConversationController {
     this.authorization = authorizationParam;
   }
 
-  /** Crea una nueva conversación para un alumno.
+  /** Crea una nueva conversación para un alumno, con la bienvenida del tutor.
    * @param body datos de la conversación
    * @param idempotencyKey clave de idempotencia
-   * @return 201 Created con la conversación */
+   * @param acceptLanguage idioma de la plataforma, para la bienvenida
+   * @return 201 Created con la conversación y su {@code welcome_message} */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.conversation.write", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
   @PostMapping
   public ResponseEntity<ConversationResponse> create(
       @RequestBody CreateRequest body,
-      @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
+      @RequestHeader("Idempotency-Key") UUID idempotencyKey,
+      @RequestHeader(value = "Accept-Language", required = false) String acceptLanguage) {
     var actor = authorization.requireLearner(body.learnerId());
     UUID effectiveLearnerId =
         actor.delegatedUserId() != null ? actor.delegatedUserId() : body.learnerId();
     if (effectiveLearnerId == null) {
       throw learnerIdRequired();
     }
-    Conversation conversation =
-        service.create(
+    var opened =
+        service.open(
             new ConversationService.CreateRequest(
                 new ConversationIdentity(
                     body.courseCohortId(), effectiveLearnerId, body.challengeId()),
                 body.titulo(),
                 idempotencyKey,
-                actor));
-    return ResponseEntity.status(HttpStatus.CREATED).body(ConversationResponse.from(conversation));
+                actor),
+            TutorInteractionController.normalizeLanguage(acceptLanguage));
+    return ResponseEntity.status(HttpStatus.CREATED)
+        .body(ConversationResponse.from(opened.conversation()).withWelcome(opened.welcome()));
   }
 
   /** Lista conversaciones de un alumno con filtros opcionales.

@@ -1,0 +1,22 @@
+Necesito que armes una rúbrica con niveles y {{CASOS}} casos de prueba para calibrar un evaluador
+automático de conversaciones entre alumnos de programación y un tutor de IA.
+
+Qué evaluar (lo escribió el docente):
+---
+{{USER_PROMPT}}
+---
+
+Reglas de la respuesta:
+1. Respondé SOLO con JSON, sin texto antes ni después y sin Markdown.
+2. Completá la plantilla JSON que va abajo, sin cambiar "schema_version", "key", "name", "weight" ni
+   "description", y sin agregar ni quitar campos.
+3. En cada dimensión completá "levels": "low", "medium" y "high", cada uno con "behavior" (qué se ve en
+   la conversación), "example" (un ejemplo breve) y "reference_score" (entero de 0 a 100), con
+   low < medium < high.
+4. Completá los {{CASOS}} casos de "golden_cases": cada "transcript" tiene de 4 a 6 turnos que alternan
+   "STUDENT" y "TUTOR"; "reference_scores" lleva un entero de 0 a 100 por cada clave ({{CLAVES}}) y
+   "score_justifications" una justificación corta por cada clave. Usá exactamente esas claves.
+5. Usá datos inventados: sin nombres de personas reales, correos ni teléfonos. El tutor nunca entrega
+   la solución completa de un ejercicio.
+6. Escribí las conductas, los ejemplos, los turnos y las justificaciones en español. No traduzcas las
+   claves ni los roles STUDENT y TUTOR.

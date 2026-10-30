@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 9.19.0
+  version: 9.20.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -88,6 +88,8 @@ channels:
       moderationDecisionExpired: { $ref: '#/components/messages/ModerationDecisionExpired' }
       materialIndexingFailed: { $ref: '#/components/messages/MaterialIndexingFailed' }
       agentMentionResolved: { $ref: '#/components/messages/AgentMentionResolved' }
+      authoringChangeSetReady: { $ref: '#/components/messages/AuthoringChangeSetReady' }
+      authoringChangeSetFailed: { $ref: '#/components/messages/AuthoringChangeSetFailed' }
       parameterCatalogDeclared: { $ref: '#/components/messages/ParameterCatalogDeclared' }
   courses.events:
     address: courses.events
@@ -189,6 +191,16 @@ operations:
     channel: { $ref: '#/channels/llm.events' }
     x-implementation-status: implemented
     x-message-key: request_id
+  publishAuthoringChangeSetStatus:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: implemented
+    x-message-key: request_id
+    description: >
+      Avisa a practice-service que un pedido de autoría llegó a un estado terminal, para que no consulte por
+      HTTP. Es solo una notificación: no lleva el ChangeSet, que se lee una vez con
+      GET .../practical-change-set-requests/{id}/change-set. Se encola en la misma transacción que el cambio de
+      estado, con la organización del curso en el sobre y el header.
   consumeModelChanged:
     action: receive
     channel: { $ref: '#/channels/administration.events' }
@@ -408,6 +420,12 @@ components:
     AgentMentionResolved:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/AgentMentionResolvedEvent' }
+    AuthoringChangeSetReady:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/AuthoringChangeSetReadyEvent' }
+    AuthoringChangeSetFailed:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/AuthoringChangeSetFailedEvent' }
     CourseMaterialPublished:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/CourseMaterialPublishedEvent' }
@@ -1104,6 +1122,42 @@ components:
             event_type: { const: COMMUNITY_AGENT_MENTIONED }
             producer: { const: tema-14-community-service }
             payload: { $ref: '#/components/schemas/AgentMentionPayload' }
+    AuthoringChangeSetReadyEvent:
+      description: >
+        El ChangeSet del pedido está guardado y validado. Sale una vez por request_id. El consumidor lee el
+        contenido por HTTP (claim check) y verifica change_set_sha256; el evento nunca lo transporta.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: AUTHORING_CHANGESET_READY }
+            payload:
+              type: object
+              required: [request_id, course_cohort_id, challenge_id, status, change_set_sha256]
+              properties:
+                request_id: { type: string, format: uuid, description: 'Igual a la Message Key.' }
+                course_cohort_id: { type: string, format: uuid }
+                challenge_id: { type: string, format: uuid }
+                status: { const: READY }
+                change_set_sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+    AuthoringChangeSetFailedEvent:
+      description: >
+        El pedido terminó sin ChangeSet: falló de forma definitiva o agotó sus intentos. failure_code es un
+        código seguro, sin mensajes del proveedor. Sale una vez por request_id.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: AUTHORING_CHANGESET_FAILED }
+            payload:
+              type: object
+              required: [request_id, course_cohort_id, challenge_id, status, failure_code]
+              properties:
+                request_id: { type: string, format: uuid, description: 'Igual a la Message Key.' }
+                course_cohort_id: { type: string, format: uuid }
+                challenge_id: { type: string, format: uuid }
+                status: { const: FAILED }
+                failure_code: { type: string }
     AgentMentionResolvedEvent:
       description: >
         Resultado de una mención al agente. Sale siempre, una vez por request_id, también cuando no hay respuesta:
@@ -1416,6 +1470,10 @@ components:
 
 # Historial de versiones
 
+# - **v9.20.0 (2026-10-30):** `llm.events` suma `AUTHORING_CHANGESET_READY` y `AUTHORING_CHANGESET_FAILED`, que
+#   avisan a practice-service que un pedido de autoría llegó a un estado terminal para que deje de consultar su
+#   estado por HTTP. Mensajes, esquemas y la operación `publishAuthoringChangeSetStatus` son nuevos y aditivos:
+#   no cambia ningún evento ni endpoint existente. El evento no lleva el ChangeSet (claim check).
 # - **v9.19.0 (2026-10-29):** las citas de `AGENT_MENTION_RESOLVED` suman `page_type` y `similarity` como
 #   extensión aditiva opcional (SDD 09). `page_type` identifica TEXT, SCANNED_TEXT, TABLE, FIGURE o DIAGRAM;
 #   `similarity` es la similitud vectorial cruda del fragmento, sin el ajuste del re-ranking, y puede ser

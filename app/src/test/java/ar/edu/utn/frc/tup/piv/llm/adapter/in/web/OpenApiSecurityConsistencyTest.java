@@ -68,6 +68,7 @@ class OpenApiSecurityConsistencyTest {
   );
 
   private static final List<String> SERVICE_GUARD_TOKENS = List.of(
+      "requirePermittedMaterialManager",
       "requirePermittedUserOrService",
       "requirePermittedUserOrTemplateManager",
       "requirePermittedUserOrInstitutionalManager",

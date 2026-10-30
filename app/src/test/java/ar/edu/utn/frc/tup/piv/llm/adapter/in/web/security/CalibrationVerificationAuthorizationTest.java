@@ -25,7 +25,7 @@ class CalibrationVerificationAuthorizationTest {
 
   private final CourseMembershipPort memberships = mock(CourseMembershipPort.class);
   private final CalibrationVerificationAuthorization authorization =
-      new CalibrationVerificationAuthorization(new CourseAuthorization(memberships));
+      new CalibrationVerificationAuthorization(TestCourseAuthorization.of(memberships));
   private final UUID user = UUID.randomUUID();
 
   @AfterEach

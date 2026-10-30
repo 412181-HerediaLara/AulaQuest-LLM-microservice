@@ -403,7 +403,7 @@ class TutorSecurityAndAntiLeakGuardComprehensiveTest {
 
       // THEN: El estado es unavailable y el mensaje es amigable sin arrojar excepción 5xx
       assertThat(response.state()).isEqualTo("unavailable");
-      assertThat(response.message()).contains("no está disponible en este momento");
+      assertThat(response.message()).isEqualTo(TutorUnavailability.studentMessage(TutorUnavailability.Cause.TIMEOUT, "es"));
       verify(metrics).recordOutcome(TutorMetrics.Outcome.UNAVAILABLE);
     }
 
@@ -431,7 +431,7 @@ class TutorSecurityAndAntiLeakGuardComprehensiveTest {
           tutorInteractionService.respond(request, UUID.randomUUID(), callerActor);
 
       assertThat(response.state()).isEqualTo("unavailable");
-      assertThat(response.message()).contains("no está disponible en este momento");
+      assertThat(response.message()).isEqualTo(TutorUnavailability.studentMessage(TutorUnavailability.Cause.PROVIDER, "es"));
     }
 
     /**
@@ -460,7 +460,7 @@ class TutorSecurityAndAntiLeakGuardComprehensiveTest {
           tutorInteractionService.respond(request, UUID.randomUUID(), callerActor);
 
       assertThat(response.state()).isEqualTo("unavailable");
-      assertThat(response.message()).contains("no está disponible en este momento");
+      assertThat(response.message()).isEqualTo(TutorUnavailability.studentMessage(TutorUnavailability.Cause.CAPACITY, "es"));
     }
 
     @Test

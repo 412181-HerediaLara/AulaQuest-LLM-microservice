@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventEnvelope;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationReversalService;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -171,5 +172,34 @@ class ModerationReversalListenerTest {
         .send(eq(KafkaTopics.CHAT_EVENTS), eq(KEY), any(), contains("decision_id"));
     verify(consumedEvents, never()).tryReserve(any(), any(), any(), any());
     verifyNoInteractions(reversals);
+  }
+
+  @Test
+  void contradictoryOrganizationIsDeadLetteredBeforeReservingOrRecording() {
+    String raw = envelope(ModerationReversalListener.REVERSED,
+        payload(KEY, UUID.randomUUID().toString(), "2026-10-15T11:00:00Z"))
+        .replace("\"payload\":", "\"" + EventEnvelope.ORGANIZATION_FIELD + "\":\"" + UUID.randomUUID()
+            + "\",\"payload\":");
+    var received = new java.util.HashMap<>(headers());
+    received.put(EventEnvelope.ORGANIZATION_FIELD, UUID.randomUUID().toString().getBytes(StandardCharsets.UTF_8));
+
+    listener.onMessage(raw, KEY, received);
+
+    verify(deadLetterPublisher).send(eq(KafkaTopics.CHAT_EVENTS), eq(KEY), eq(raw), contains("organization_id"));
+    verify(consumedEvents, never()).tryReserve(any(), any(), any(), any());
+    verifyNoInteractions(reversals);
+  }
+
+  @Test
+  void organizationOnlyInTheHeaderIsStillRecorded() {
+    UUID decisionId = UUID.randomUUID();
+    var received = new java.util.HashMap<>(headers());
+    received.put(EventEnvelope.ORGANIZATION_FIELD, UUID.randomUUID().toString().getBytes(StandardCharsets.UTF_8));
+
+    listener.onMessage(envelope(ModerationReversalListener.REVERSED,
+        payload(KEY, decisionId.toString(), "2026-10-15T11:00:00Z")), KEY, received);
+
+    verify(reversals).record(org.mockito.ArgumentMatchers.anyString(), eq(decisionId));
+    verifyNoInteractions(deadLetterPublisher);
   }
 }

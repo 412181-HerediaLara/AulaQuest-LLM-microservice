@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.LearnerEvaluation;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationCorrectionPort;
+import ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluationOwner;
 import ar.edu.utn.frc.tup.piv.llm.application.model.PublishedLearnerEvaluation;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PublishedEvaluationQueryPort;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -42,6 +43,15 @@ public class LearnerEvaluationQueryService {
         .findForLearner(attemptId)
         .filter(row -> row.learnerId().equals(learnerId))
         .map(this::toView);
+  }
+
+  /** @param attemptId intento sobre el que actúa el alumno
+   * @param learnerId alumno que actúa
+   * @return dueño de la nota, o vacío si no existe o es de otro alumno */
+  public Optional<PublishedEvaluationOwner> ownerFor(UUID attemptId, UUID learnerId) {
+    return published
+        .findOwnerByAttempt(attemptId)
+        .filter(owner -> owner.learnerId().equals(learnerId));
   }
 
   private LearnerEvaluation toView(PublishedLearnerEvaluation row) {

@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.ProviderCostQuotes;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
@@ -17,6 +18,7 @@ import java.util.Map;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -58,6 +60,7 @@ class TutorEconomicBudgetIT extends AbstractIntegrationIT {
       WireMockConfiguration.wireMockConfig().bindAddress("127.0.0.1").dynamicPort());
   @MockitoBean private CourseMembershipPort memberships;
   @Autowired private RagDocumentRepository documents;
+  @Autowired private AgentMentionService agent;
   @Autowired private ar.edu.utn.frc.tup.piv.llm.application.service.RagChatService ragChat;
   @Autowired private ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort vectors;
 
@@ -110,8 +113,17 @@ class TutorEconomicBudgetIT extends AbstractIntegrationIT {
     PROVIDER.stop();
   }
 
+  @AfterEach
+  void conversationalByDefault() {
+    // El contexto se comparte entre ITs: el modo conversacional vuelve a su valor por defecto.
+    agent.setConversational(true);
+  }
+
   @BeforeEach
   void economicFixture() throws Exception {
+    // Las cuentas de este IT miden la mención que se abstiene sin modelo, que es el
+    // comportamiento con el modo conversacional apagado.
+    agent.setConversational(false);
     PROVIDER.resetAll();
     jdbc.update("delete from llm.personal_key_course_activation where course_cohort_id = ?", COURSE);
     when(modes.modeOf(any())).thenReturn(CourseAiMode.AI_ENABLED);

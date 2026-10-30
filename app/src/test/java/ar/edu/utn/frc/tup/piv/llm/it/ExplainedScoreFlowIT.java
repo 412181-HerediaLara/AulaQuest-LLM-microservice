@@ -28,6 +28,7 @@ class ExplainedScoreFlowIT extends AbstractIntegrationIT {
 
   @Autowired private AttemptEvaluationService evaluation;
   @Autowired private PlatformTransactionManager transactionManager;
+  @Autowired private ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext organizationScope;
 
   private UUID originalRubricId;
 
@@ -190,7 +191,8 @@ class ExplainedScoreFlowIT extends AbstractIntegrationIT {
     var attempt = new ClosedAttempt(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), transcript);
     org.slf4j.MDC.put(ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext.REQUEST_ID_MDC_KEY, REQUEST_ID);
     org.slf4j.MDC.put(ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext.TRACEPARENT_MDC_KEY, TRACEPARENT);
-    try {
+    // Como el listener de ATTEMPT_CLOSED: la nota se publica en la organización del evento.
+    try (var scope = organizationScope.bindOrganization(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID)) {
       evaluation.evaluate(attempt);
     } finally {
       org.slf4j.MDC.clear();
