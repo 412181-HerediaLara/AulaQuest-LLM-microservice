@@ -14,7 +14,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -35,14 +34,8 @@ public class CalibrationDraftRepository implements CalibrationDraftPort {
   private static final String ORGANIZATION_FILTER =
       " and organization_id is not distinct from coalesce(?::uuid, organization_id)";
 
-  /** @param jdbcParam database access */
-  public CalibrationDraftRepository(JdbcTemplate jdbcParam) {
-    this(jdbcParam, new OrganizationScopeContext("off"));
-  }
-
   /** @param jdbcParam database access
    * @param organizationsParam trusted tenant context */
-  @Autowired
   public CalibrationDraftRepository(JdbcTemplate jdbcParam, OrganizationScopeContext organizationsParam) {
     this.jdbc = jdbcParam;
     this.organizations = organizationsParam;

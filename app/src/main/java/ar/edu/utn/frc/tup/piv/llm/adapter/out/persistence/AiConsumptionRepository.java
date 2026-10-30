@@ -13,7 +13,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.TimeseriesQuery;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.UserQuery;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
-import org.springframework.beans.factory.annotation.Autowired;
 import java.math.BigDecimal;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -85,14 +84,8 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
   private static final String ORGANIZATION_FILTER =
       " and organization_id is not distinct from coalesce(?::uuid, organization_id)";
 
-  /** @param jdbcParam acceso JDBC */
-  public AiConsumptionRepository(JdbcTemplate jdbcParam) {
-    this(jdbcParam, new OrganizationScopeContext("off"));
-  }
-
   /** @param jdbcParam database access
    * @param organizationsParam trusted organization context */
-  @Autowired
   public AiConsumptionRepository(JdbcTemplate jdbcParam, OrganizationScopeContext organizationsParam) {
     this.jdbc = jdbcParam;
     this.organizations = organizationsParam;

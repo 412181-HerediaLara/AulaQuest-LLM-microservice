@@ -15,7 +15,6 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -50,16 +49,9 @@ public class JdbcCreditCallQueryAdapter implements CreditCallQueryPort {
   /** Trusted organization; never supplied through report filters. */
   private final OrganizationScopeContext organizations;
 
-  /** @param jdbcParam JDBC propio
-   * @param manager transacciones existentes */
-  public JdbcCreditCallQueryAdapter(NamedParameterJdbcTemplate jdbcParam, PlatformTransactionManager manager) {
-    this(jdbcParam, manager, new OrganizationScopeContext("off"));
-  }
-
   /** @param jdbcParam database access
    * @param manager transaction manager
    * @param organizationsParam trusted organization context */
-  @Autowired
   public JdbcCreditCallQueryAdapter(NamedParameterJdbcTemplate jdbcParam, PlatformTransactionManager manager,
       OrganizationScopeContext organizationsParam) {
     jdbc = jdbcParam;

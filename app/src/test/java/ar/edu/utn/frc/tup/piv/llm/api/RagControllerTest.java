@@ -9,6 +9,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.TestCourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.RagController;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
@@ -934,7 +935,7 @@ class RagControllerTest {
         mock(RagIngestionService.class),
         mock(RagChatService.class),
         authorization,
-        new CourseAuthorization(memberships, true),
+        TestCourseAuthorization.of(memberships, true),
         new RagController.MaterialManagement(
             mock(RagReindexService.class), jobs, mock(RagVersionActivationService.class)));
   }
@@ -983,7 +984,7 @@ class RagControllerTest {
               ingestion,
               mock(RagChatService.class),
               new RagGatewayAuthorization("practice-service", "llm.rag.query"),
-              new CourseAuthorization(memberships, true),
+              TestCourseAuthorization.of(memberships, true),
               new RagController.MaterialManagement(
                   mock(RagReindexService.class), jobs, mock(RagVersionActivationService.class)));
 
@@ -1056,7 +1057,7 @@ class RagControllerTest {
             mock(RagIngestionService.class),
             mock(RagChatService.class),
             new RagGatewayAuthorization("practice-service", "llm.rag.query"),
-            new CourseAuthorization(memberships, true),
+            TestCourseAuthorization.of(memberships, true),
             new RagController.MaterialManagement(
                 mock(RagReindexService.class), mock(RagIngestionJobService.class),
                 mock(RagVersionActivationService.class)));

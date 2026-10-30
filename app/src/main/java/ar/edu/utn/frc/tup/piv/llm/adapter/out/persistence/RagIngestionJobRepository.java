@@ -25,7 +25,6 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -81,14 +80,8 @@ public class RagIngestionJobRepository
   /** Bound tenant for resource reads; queue discovery remains an internal operation. */
   private final OrganizationScopeContext organizations;
 
-  /** @param jdbcParam plantilla JDBC del datasource propio del servicio. */
-  public RagIngestionJobRepository(JdbcTemplate jdbcParam) {
-    this(jdbcParam, new OrganizationScopeContext("off"));
-  }
-
   /** @param jdbcParam database access
    * @param organizationsParam trusted request or job context */
-  @Autowired
   public RagIngestionJobRepository(JdbcTemplate jdbcParam, OrganizationScopeContext organizationsParam) {
     this.jdbc = jdbcParam;
     this.organizations = organizationsParam;

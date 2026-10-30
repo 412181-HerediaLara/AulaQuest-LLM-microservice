@@ -18,7 +18,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.stereotype.Repository;
@@ -55,14 +54,8 @@ public class RagDocumentRepository
   /** Optional job scope; HTTP authorization also verifies the owning course. */
   private final OrganizationScopeContext organizations;
 
-  /** @param jdbcParam plantilla JDBC del datasource propio del servicio. */
-  public RagDocumentRepository(JdbcTemplate jdbcParam) {
-    this(jdbcParam, new OrganizationScopeContext("off"));
-  }
-
   /** @param jdbcParam database access
    * @param organizationsParam trusted request or job context */
-  @Autowired
   public RagDocumentRepository(JdbcTemplate jdbcParam, OrganizationScopeContext organizationsParam) {
     this.jdbc = jdbcParam;
     this.organizations = organizationsParam;

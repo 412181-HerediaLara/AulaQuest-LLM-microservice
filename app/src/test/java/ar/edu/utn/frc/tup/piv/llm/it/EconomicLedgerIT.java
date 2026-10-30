@@ -1379,7 +1379,8 @@ class EconomicLedgerIT {
   private JdbcCreditCallQueryAdapter creditCalls() {
     return new JdbcCreditCallQueryAdapter(
         new NamedParameterJdbcTemplate(jdbc),
-        new DataSourceTransactionManager(jdbc.getDataSource()));
+        new DataSourceTransactionManager(jdbc.getDataSource()),
+        new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext("off"));
   }
 
   private CreditReadModel.Account creditAccount() {

@@ -4,7 +4,6 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseResourceAuthorizationPort;
-import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -34,42 +33,12 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
   /** Validated course owners; checked before an administrative bypass. */
   private final CourseOrganizationAuthorization organizationAuthorization;
 
-  /**
-   * Constructor que exige la membresía de la cohorte (comportamiento por defecto).
-   *
-   * @param membershipsParam puerto de consulta de membresías de curso.
-   */
-  public CourseAuthorization(CourseMembershipPort membershipsParam) {
-    this(membershipsParam, true);
-  }
-
-  /**
-   * @param membershipsParam puerto de consulta de membresías de curso.
-   * @param requireMembershipParam si el usuario debe ser docente de la cohorte.
-   */
-  public CourseAuthorization(CourseMembershipPort membershipsParam, boolean requireMembershipParam) {
-    this(membershipsParam, requireMembershipParam, OrganizationAdministration.NONE);
-  }
-
-  /**
-   * @param membershipsParam puerto de consulta de membresías de curso.
-   * @param requireMembershipParam si el usuario debe ser docente de la cohorte.
-   * @param administrationParam decides by permission who administers the
-   *     organization.
-   */
-  public CourseAuthorization(
-      CourseMembershipPort membershipsParam,
-      boolean requireMembershipParam,
-      OrganizationAdministration administrationParam) {
-    this(membershipsParam, requireMembershipParam, administrationParam,
-        new CourseOrganizationAuthorization(null, new OrganizationScopeContext("off"), null));
-  }
-
-  /** @param membershipsParam course membership port
+  /** Único constructor: la frontera de organización del curso siempre se recibe
+   * explícita, ningún atajo la desactiva.
+   * @param membershipsParam course membership port
    * @param requireMembershipParam whether membership is required
    * @param administrationParam organization administration permission
    * @param organizationAuthorizationParam course organization boundary */
-  @org.springframework.beans.factory.annotation.Autowired
   public CourseAuthorization(CourseMembershipPort membershipsParam,
       @Value("${llm.generator.require-membership:true}") boolean requireMembershipParam,
       OrganizationAdministration administrationParam, CourseOrganizationAuthorization organizationAuthorizationParam) {
