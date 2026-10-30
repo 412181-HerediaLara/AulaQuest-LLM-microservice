@@ -47,4 +47,27 @@ class GatewayEvaluatorAuthoringModelTest {
     assertThat(targets).singleElement()
         .extracting(GatewayExecutor.Target::credentialId).isEqualTo(credential);
   }
+
+  @Test
+  void aShortCallCarriesItsOwnOutputCap() {
+    var configs = mock(FunctionModelConfigRepository.class);
+    when(configs.find(eq(ModelFunction.GENERATOR), any()))
+        .thenReturn(Optional.of(new FunctionModelConfigRepository.Config(DEPLOYMENT_ID, true)));
+    var deployments = mock(ModelDeploymentRepository.class);
+    when(deployments.byId(DEPLOYMENT_ID)).thenReturn(Optional.of(DEPLOYMENT));
+    var port = mock(ModelInvocationPort.class);
+    var reply = new ModelInvocationResult("{}", "openrouter", "openai/gpt-oss-120b", 10, 5);
+    when(port.invoke(any(ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation.class)))
+        .thenReturn(reply);
+    var executor = mock(GatewayExecutor.class);
+    when(executor.run(any())).thenAnswer(call -> call.<GatewayExecutor.Spec<?>>getArgument(0)
+        .execution().callbacks().call().get());
+    var model = new GatewayEvaluatorAuthoringModel(configs, deployments, port, executor);
+
+    assertThat(model.ask("s", "u", 300)).isSameAs(reply);
+    var invocation = org.mockito.ArgumentCaptor.forClass(
+        ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation.class);
+    org.mockito.Mockito.verify(port).invoke(invocation.capture());
+    assertThat(invocation.getValue().maxOutputTokens()).isEqualTo(300);
+  }
 }
