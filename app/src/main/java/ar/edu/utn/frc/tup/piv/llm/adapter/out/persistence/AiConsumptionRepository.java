@@ -12,6 +12,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.TimeseriesQuery;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.UserQuery;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import org.springframework.beans.factory.annotation.Autowired;
 import java.math.BigDecimal;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -77,10 +79,23 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
+  /** Trusted tenant for reports; credential capacity remains platform-wide. */
+  private final OrganizationScopeContext organizations;
+  /** Bound parameter, shared by report queries. */
+  private static final String ORGANIZATION_FILTER =
+      " and organization_id is not distinct from coalesce(?::uuid, organization_id)";
 
   /** @param jdbcParam acceso JDBC */
   public AiConsumptionRepository(JdbcTemplate jdbcParam) {
+    this(jdbcParam, new OrganizationScopeContext("off"));
+  }
+
+  /** @param jdbcParam database access
+   * @param organizationsParam trusted organization context */
+  @Autowired
+  public AiConsumptionRepository(JdbcTemplate jdbcParam, OrganizationScopeContext organizationsParam) {
     this.jdbc = jdbcParam;
+    this.organizations = organizationsParam;
   }
 
   /** {@inheritDoc} */
@@ -124,7 +139,7 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
                 rs.getDouble("avg_latency")),
         Timestamp.from(filter.fromInstant()),
         Timestamp.from(filter.toExclusiveInstant()),
-        domain.wire());
+        organizations.organizationFilter(), domain.wire());
   }
 
   /** {@inheritDoc} */
@@ -142,7 +157,7 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
                 Math.round(rs.getDouble("p50")), Math.round(rs.getDouble("p95"))),
         Timestamp.from(filter.fromInstant()),
         Timestamp.from(filter.toExclusiveInstant()),
-        domain.wire());
+        organizations.organizationFilter(), domain.wire());
   }
 
   /** {@inheritDoc} */
@@ -153,6 +168,7 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
     args.add(query.granularity().wire());
     args.add(Timestamp.from(filter.fromInstant()));
     args.add(Timestamp.from(filter.toExclusiveInstant()));
+    args.add(organizations.organizationFilter());
     String byDomain = "";
     if (query.domain() != null) {
       byDomain = " and domain = ?";
@@ -305,12 +321,15 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
    * @param query curso opcional y filtro de IA
    * @param args parámetros JDBC
    * @return CTE de candidatos agregados por usuario/cohorte */
-  private static String usersCte(UserQuery query, List<Object> args) {
+  private String usersCte(UserQuery query, List<Object> args) {
+    args.add(organizations.organizationFilter());
     String course = query.courseCohortId() == null ? "" : " and course_cohort_id = ?";
     if (query.courseCohortId() != null) {
       args.add(query.courseCohortId());
     }
-    String allocationCourse = query.courseCohortId() == null ? "" : " where course_cohort_id = ?";
+    args.add(organizations.organizationFilter());
+    String allocationCourse = " where true" + ORGANIZATION_FILTER
+        + (query.courseCohortId() == null ? "" : " and course_cohort_id = ?");
     if (query.courseCohortId() != null) {
       args.add(query.courseCohortId());
     }
@@ -318,7 +337,7 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
         + " coalesce(sum(coalesce(input_tokens, 0) + coalesce(output_tokens, 0)), 0) as tokens,"
         + " coalesce(sum(cost_usd), 0) as cost_usd"
         + " from llm.ai_call_log where user_id is not null and course_cohort_id is not null"
-        + (query.includeNonAi() ? "" : ONLY_AI) + course
+        + (query.includeNonAi() ? "" : ONLY_AI) + ORGANIZATION_FILTER + course
         + " group by user_id, course_cohort_id),"
         + " allocation as (select distinct on (course_cohort_id, student_id) course_cohort_id,"
         + " student_id as user_id, allocated_usd from llm.student_ai_allocation" + allocationCourse
@@ -331,14 +350,14 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
         + " on a.user_id = u.user_id and a.course_cohort_id = u.course_cohort_id)";
   }
 
-  private static String scope(ConsumptionFilter filter) {
-    return filter.includeNonAi() ? IN_RANGE : IN_RANGE + ONLY_AI;
+  private String scope(ConsumptionFilter filter) {
+    return (filter.includeNonAi() ? IN_RANGE : IN_RANGE + ONLY_AI) + ORGANIZATION_FILTER;
   }
 
-  private static Object[] range(ConsumptionFilter filter) {
+  private Object[] range(ConsumptionFilter filter) {
     return new Object[] {
       Timestamp.from(filter.fromInstant()),
-      Timestamp.from(filter.toExclusiveInstant())
+      Timestamp.from(filter.toExclusiveInstant()), organizations.organizationFilter()
     };
   }
 
