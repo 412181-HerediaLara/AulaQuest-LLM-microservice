@@ -178,7 +178,7 @@ class TutorInteractionControllerCoverageTest {
     assertThat(TutorInteractionController.normalizeLanguage("enemy")).isEqualTo("es");
     assertThat(TutorInteractionController.normalizeLanguage("fr-FR,fr;q=0.9")).isEqualTo("es");
     assertThat(TutorInteractionController.normalizeLanguage("es-AR,es;q=0.9")).isEqualTo("es");
-    assertThat(TutorInteractionController.normalizeLanguage("pt-BR,pt;q=0.8")).isEqualTo("es");
+    assertThat(TutorInteractionController.normalizeLanguage("pt-BR,pt;q=0.8")).isEqualTo("pt");
     assertThat(TutorInteractionController.normalizeLanguage("*")).isEqualTo("es");
     assertThat(TutorInteractionController.normalizeLanguage("xx")).isEqualTo("es");
     assertThat(TutorInteractionController.normalizeLanguage("de-DE,de;q=0.9,en;q=0.8")).isEqualTo("es");

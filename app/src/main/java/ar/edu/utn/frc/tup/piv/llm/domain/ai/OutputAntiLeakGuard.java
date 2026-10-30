@@ -28,6 +28,11 @@ public final class OutputAntiLeakGuard {
    * solución esperada (español por defecto). */
   public static final String SAFE_REPLACEMENT = SAFE_REPLACEMENT_ES;
 
+  /** Reemplazo pedagógico en portugués. */
+  public static final String SAFE_REPLACEMENT_PT =
+      "Você poderia tentar explicar com suas próprias palavras como estruturaria o algoritmo "
+          + "antes de revisarmos mais detalhes?";
+
   /** Lo que ve el alumno en lugar de un código largo, en `medium` (español). */
   public static final String HIDDEN_CODE_ES = "[Código oculto: intentá escribirlo vos]";
 
@@ -37,6 +42,9 @@ public final class OutputAntiLeakGuard {
   /** Lo que ve el alumno en lugar de un código largo, en `medium`
    * (español por defecto). */
   public static final String HIDDEN_CODE = HIDDEN_CODE_ES;
+
+  /** Lo que ve el alumno en lugar de un código largo, en `medium` (portugués). */
+  public static final String HIDDEN_CODE_PT = "[Código oculto: tente escrevê-lo você mesmo]";
 
   /** Bloques de código delimitados por triple backtick; el grupo 1 es el
    * contenido. */
@@ -93,24 +101,23 @@ public final class OutputAntiLeakGuard {
   }
 
   /** Resuelve el mensaje de reemplazo según el idioma de la interacción.
-   * @param language idioma ("es" o "en")
+   * @param language idioma ("es", "en" o "pt"); otro valor, español
    * @return reemplazo localizado */
   public static String safeReplacement(String language) {
-    return "en".equalsIgnoreCase(language) ? SAFE_REPLACEMENT_EN : SAFE_REPLACEMENT_ES;
+    return Notices.pick(language, SAFE_REPLACEMENT_ES, SAFE_REPLACEMENT_EN, SAFE_REPLACEMENT_PT);
   }
 
   /** Resuelve el marcador de código oculto según el idioma de la interacción.
-   * @param language idioma ("es" o "en")
+   * @param language idioma ("es", "en" o "pt"); otro valor, español
    * @return marcador de código oculto localizado */
   public static String hiddenCode(String language) {
-    return "en".equalsIgnoreCase(language) ? HIDDEN_CODE_EN : HIDDEN_CODE_ES;
+    return Notices.pick(language, HIDDEN_CODE_ES, HIDDEN_CODE_EN, HIDDEN_CODE_PT);
   }
 
-  /** Decide qué ve el alumno: la solución reemplaza todo; el código, nada en
-   * `low`, todo en `high` y en el resto solo el código si queda explicación.
+  /** Decide qué ve el alumno; el código no pasa en ningún nivel.
    * @param response respuesta del modelo
    * @param expectedSolution solución esperada del desafío, puede ser null
-   * @param riskLevel nivel de riesgo del pedido
+   * @param riskLevel nivel de riesgo del pedido; ya no habilita código
    * @return el veredicto, o null si la respuesta pasa tal cual */
   public Verdict review(String response, String expectedSolution, String riskLevel) {
     return review(response, expectedSolution, riskLevel, null, null);
@@ -127,9 +134,12 @@ public final class OutputAntiLeakGuard {
     return review(response, expectedSolution, riskLevel, studentMessage, null);
   }
 
+  // El tutor nunca entrega código: se detecta con la regla de `high`. En
+  // `high` se reemplaza toda la respuesta; en el resto se oculta el código y la
+  // explicación llega solo si ya no queda nada con forma de código.
   /** @param response respuesta del modelo
    * @param expectedSolution solución esperada
-   * @param riskLevel nivel de riesgo
+   * @param riskLevel nivel de riesgo; ya no habilita código
    * @param studentMessage mensaje del alumno
    * @param language código de idioma ("es" o "en")
    * @return el veredicto, o null si la respuesta pasa tal cual */
@@ -140,14 +150,14 @@ public final class OutputAntiLeakGuard {
     if (revealsExpectedSolution(response, expectedSolution, studentMessage)) {
       return new Verdict(replacement, Reason.SOLUTION);
     }
-    boolean strict = "high".equals(riskLevel);
-    if ("low".equals(riskLevel) || !looksLikeCode(response, strict)) {
+    if (!looksLikeCode(response, true)) {
       return null;
     }
-    String hidden = strict ? "" : hideCode(response, marker);
-    return hidden.replace(marker, "").isBlank()
+    String rest = "high".equals(riskLevel) ? "" : hideCode(response, marker, true);
+    String withoutMarkers = rest.replace(marker, "");
+    return withoutMarkers.isBlank() || looksLikeCode(withoutMarkers, true)
         ? new Verdict(replacement, Reason.CODE)
-        : new Verdict(hidden, Reason.CODE_HIDDEN);
+        : new Verdict(rest, Reason.CODE_HIDDEN);
   }
 
   /** Lo que ve el alumno cuando actúa el guardarraíl, y por qué.
@@ -240,11 +250,16 @@ public final class OutputAntiLeakGuard {
    * @param marker texto que sustituye al bloque o línea de código oculto
    * @return la respuesta con el código oculto */
   public String hideCode(String response, String marker) {
+    return hideCode(response, marker, false);
+  }
+
+  // Con all, oculta todo el código aunque no pase de 2 líneas.
+  private String hideCode(String response, String marker, boolean all) {
     if (response == null || response.isBlank()) {
       return response;
     }
     String effectiveMarker = marker != null ? marker : HIDDEN_CODE;
-    boolean hideAll = totalCodeLines(response) > MAX_CODE_LINES;
+    boolean hideAll = all || totalCodeLines(response) > MAX_CODE_LINES;
     int minRun = hideAll ? 1 : MIN_CODE_RUN;
     var block = codeBlockPattern.matcher(response);
     var out = new StringBuilder();
