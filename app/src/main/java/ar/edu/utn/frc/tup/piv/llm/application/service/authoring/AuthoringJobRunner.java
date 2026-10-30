@@ -37,9 +37,10 @@ public class AuthoringJobRunner {
   public static final String AUTHORING_FAILED = "AUTHORING_FAILED";
   /** Intentos máximos por trabajo. */
   static final int MAX_ATTEMPTS = 3;
-  /** Reserva de un intento: el peor caso del golden set son 15 min (5 casos de
-   * hasta 60 s con los 3 intentos del Gateway) más margen para las esperas. */
-  static final Duration LEASE = Duration.ofMinutes(20);
+  /** Reserva de un intento: el golden set puede tomar 30 min (5 casos con
+   * generación y evaluación de hasta 60 s, con 3 intentos del Gateway por
+   * llamada), más margen para las esperas. */
+  static final Duration LEASE = Duration.ofMinutes(35);
   /** Espera base entre intentos; crece con cada uno. */
   static final Duration RETRY_DELAY = Duration.ofSeconds(30);
   /** Logger del worker. */

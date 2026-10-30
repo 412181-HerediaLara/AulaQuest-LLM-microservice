@@ -128,9 +128,12 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
     // responde en prosa.
     boolean structuredJson = request.function() == ModelFunction.EVALUATOR
         || request.function() == ModelFunction.PRACTICAL_GRADER;
+    // El clasificador de intención tiene 1 s: con el razonamiento por defecto
+    // (medium) gpt-oss-20b a veces no llega.
     var settings = new InferenceSettings(
         "runtime-v2", null, null, null, null, structuredJson,
-        outputTokens(request.function(), invocation.maxOutputTokens(), invocation.outputCapOverride()));
+        outputTokens(request.function(), invocation.maxOutputTokens(), invocation.outputCapOverride()),
+        request.function() == ModelFunction.MODERATOR ? "low" : null);
     ProviderInvocation providerInvocation = new ProviderInvocation(deployment.modelId(), prompt, settings, timeout,
         remaining, request.providerRetriesAllowed());
     if (request.decision() != null && DecisionModels.isDecision(deployment.modelId())) {

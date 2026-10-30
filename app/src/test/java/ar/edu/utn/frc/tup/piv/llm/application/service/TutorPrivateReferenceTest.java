@@ -277,8 +277,10 @@ class TutorPrivateReferenceTest {
     var withoutReference = tutor.respond(request("¿cómo sigo?", "low", null), key(), actor);
 
     assertThat(withReference.source().incidentReason()).isEqualTo("fuga_solucion");
-    assertThat(withoutReference.source().origin()).isEqualTo("model");
-    assertThat(withoutReference.message()).isEqualTo(SAME_WITHOUT_CANARY);
+    // Sin referencia ya no es una fuga de la solución; el código igual no pasa.
+    assertThat(withoutReference.source().incidentReason())
+        .isEqualTo(Message.incidenteDeSalida(OutputAntiLeakGuard.Reason.CODE));
+    assertThat(withoutReference.message()).doesNotContain("calcular(valor - 1)");
   }
 
   /** P07: ninguna falla que deja al tutor no disponible filtra la referencia de su detalle. */

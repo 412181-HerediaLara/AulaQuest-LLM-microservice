@@ -52,7 +52,7 @@ class TutorInteractionServiceCoverageTest {
     var response = service.respond(request("¿me ayudás?", "medium"), UUID.randomUUID(), actor);
 
     assertThat(response.state()).isEqualTo("unavailable");
-    assertThat(response.message()).contains("no está disponible");
+    assertThat(response.message()).isEqualTo(TutorUnavailability.studentMessage(TutorUnavailability.Cause.TIMEOUT, "es"));
   }
 
   @Test
@@ -72,7 +72,27 @@ class TutorInteractionServiceCoverageTest {
     var response = service.respond(requestEn, UUID.randomUUID(), actor);
 
     assertThat(response.state()).isEqualTo("unavailable");
-    assertThat(response.message()).isEqualTo(TutorInteractionService.UNAVAILABLE_MESSAGE_EN);
+    assertThat(response.message()).isEqualTo(TutorUnavailability.studentMessage(TutorUnavailability.Cause.TIMEOUT, "en"));
+  }
+
+  @Test
+  void theUnavailableNoticeFollowsTheLanguageTheStudentWritesIn() {
+    var models = mock(ModelInvocationService.class);
+    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
+        .thenThrow(new ModelTimeoutException("timeout"));
+    var service = service(models);
+    var request =
+        new TutorInteractionService.Request(
+            new TutorInteractionService.Request.Identity(
+                UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID()),
+            new TutorInteractionService.Request.Content(
+                "Por que meu loop nunca termina? Estou usando while", null, "es"),
+            new TutorInteractionService.Request.Safety("low", null));
+
+    var response = service.respond(request, UUID.randomUUID(), actor);
+
+    assertThat(response.state()).isEqualTo("unavailable");
+    assertThat(response.message()).isEqualTo(TutorUnavailability.studentMessage(TutorUnavailability.Cause.TIMEOUT, "pt"));
   }
 
   @Test
@@ -107,7 +127,7 @@ class TutorInteractionServiceCoverageTest {
     var response = service.respond(request("¿me ayudás?", "medium"), UUID.randomUUID(), actor);
 
     assertThat(response.state()).isEqualTo("unavailable");
-    assertThat(response.message()).contains("no está disponible");
+    assertThat(response.message()).isEqualTo(TutorUnavailability.studentMessage(TutorUnavailability.Cause.PROVIDER, "es"));
   }
 
   @Test
@@ -132,7 +152,7 @@ class TutorInteractionServiceCoverageTest {
     var response = service.respond(request("¿me ayudás?", "medium"), UUID.randomUUID(), actor);
 
     assertThat(response.state()).isEqualTo("unavailable");
-    assertThat(response.message()).contains("no está disponible");
+    assertThat(response.message()).isEqualTo(TutorUnavailability.studentMessage(TutorUnavailability.Cause.PROVIDER, "es"));
   }
 
   @Test

@@ -119,7 +119,9 @@ class SolutionStructureTest {
     String response = "Tu código: " + student + " ¿Qué números cumplen esa condición?";
 
     assertThat(SolutionStructure.reveals(response, SUM_OF_EVENS, student)).isFalse();
-    assertThat(guard.review(response, SUM_OF_EVENS, "low", student)).isNull();
+    // No es la solución, pero el tutor tampoco devuelve código: se reemplaza por eso.
+    assertThat(guard.review(response, SUM_OF_EVENS, "low", student).reason())
+        .isEqualTo(OutputAntiLeakGuard.Reason.CODE);
   }
 
   @Test

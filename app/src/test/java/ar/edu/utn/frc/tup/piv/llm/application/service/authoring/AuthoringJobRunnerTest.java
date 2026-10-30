@@ -58,6 +58,15 @@ class AuthoringJobRunnerTest {
   }
 
   @Test
+  void claimsEnoughTimeForGoldenSetGenerationAndScoring() {
+    when(store.claimNext(any(), anyInt())).thenReturn(Optional.empty());
+
+    runner.runNext();
+
+    verify(store).claimNext(Duration.ofMinutes(35), 3);
+  }
+
+  @Test
   void aSuccessfulRunClosesTheJobInsideTheCourseAttribution() {
     claim(AuthoringJobKind.PROMPT_DRAFT, 1);
     var seen = new AtomicReference<UUID>();

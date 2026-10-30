@@ -116,6 +116,36 @@ class TutorRagContextServiceTest {
   }
 
   @Test
+  void withoutSupportTheNearbyChunksComeByScoreWithoutNaN() {
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt()))
+        .thenReturn(List.of(chunk(1, 0.4), chunk(2, Double.NaN), chunk(3, 0.6)));
+
+    var context = port.contextFor(cohort, "hola");
+
+    assertThat(context.support().supported()).isFalse();
+    assertThat(context.nearby()).extracting(DocumentChunk::pageNumber).containsExactly(3, 1);
+  }
+
+  @Test
+  void allChunksBelowThresholdAreNearbyButDoNotCountAsMaterialFound() {
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt()))
+        .thenReturn(List.of(chunk(1, 0.4), chunk(2, 0.6), chunk(3, 0.2)));
+
+    var context = port.contextFor(cohort, "hola");
+
+    assertThat(context.materialFound()).isFalse();
+    assertThat(context.nearby()).extracting(DocumentChunk::pageNumber).containsExactly(2, 1, 3);
+  }
+
+  @Test
+  void withSupportThereAreNoNearbyChunks() {
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt()))
+        .thenReturn(List.of(chunk(1, 0.9), chunk(2, 0.8)));
+
+    assertThat(port.contextFor(cohort, "¿qué es un AVL?").nearby()).isEmpty();
+  }
+
+  @Test
   void aCohortWithoutMaterialOrAFailedEmbeddingIsInsufficientSupport() {
     UUID otherCohort = UUID.randomUUID();
     when(documents.findActiveByCourse(otherCohort)).thenReturn(List.of());

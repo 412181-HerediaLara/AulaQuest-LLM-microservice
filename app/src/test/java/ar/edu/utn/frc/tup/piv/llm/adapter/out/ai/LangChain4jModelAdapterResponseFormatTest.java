@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -74,6 +75,18 @@ class LangChain4jModelAdapterResponseFormatTest {
     verify(gateway).invoke(eq(deploymentId), any(Credential.class), any(ProviderInvocation.class),
         format.capture());
     assertThat(format.getValue().jsonSchema()).isEqualTo(SCHEMA);
+  }
+
+  @Test
+  void onlyTheIntentClassifierAsksForLowReasoning() {
+    var adapter = adapter();
+    adapter.invoke(invocation(ModelFunction.MODERATOR, null));
+    adapter.invoke(invocation(ModelFunction.TUTOR, null));
+
+    var sent = ArgumentCaptor.forClass(ProviderInvocation.class);
+    verify(gateway, times(2)).invoke(eq(deploymentId), any(Credential.class), sent.capture());
+    assertThat(sent.getAllValues()).extracting(value -> value.settings().reasoningEffort())
+        .containsExactly("low", null);
   }
 
   @Test
