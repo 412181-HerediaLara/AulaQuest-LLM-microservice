@@ -153,6 +153,26 @@ public class CourseGoldenSetService {
     return created;
   }
 
+  /** Borrador preparado para un pack: sus casos se validan contra esas claves.
+   * @param courseId id del curso/cohorte
+   * @param name nombre del nuevo golden set
+   * @param pack versión del pack y sus claves
+   * @param actor docente que crea el borrador
+   * @return el borrador preparado */
+  @Transactional
+  public CourseGoldenSetVersion createPreparedDraft(
+      UUID courseId, String name, PreparedFor pack, CallerIdentity actor) {
+    CourseGoldenSetVersion created = createDraft(courseId, name, actor);
+    if (!maintenance.prepareDraft(courseId, created.id(), pack.rubricVersionId(), pack.dimensionKeys())) {
+      throw notDraft("El Golden Set no existe en el curso o ya no es un borrador");
+    }
+    return created;
+  }
+
+  /** @param rubricVersionId pack para el que se prepara el golden set
+   * @param dimensionKeys claves del pack */
+  public record PreparedFor(UUID rubricVersionId, List<String> dimensionKeys) { }
+
   /** Agrega un caso anonimizado a un golden set en borrador.
    * @param courseId curso propietario
    * @param versionId versión de golden set

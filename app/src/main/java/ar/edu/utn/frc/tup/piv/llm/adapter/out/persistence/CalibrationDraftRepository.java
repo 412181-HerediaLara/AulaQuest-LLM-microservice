@@ -159,9 +159,11 @@ public class CalibrationDraftRepository implements CalibrationDraftPort {
 
   private CalibrationDraft transition(UUID draftId, long expectedRevision, CalibrationDraftState state) {
     requireRevision(expectedRevision);
-    String consumedAt = state == CalibrationDraftState.CONSUMED ? "now()" : "null";
+    // now() es el inicio de la transacción: si el borrador se creó en esta misma
+    // (confirmación de rúbrica asistida), su created_at es posterior.
+    String consumedAt = state == CalibrationDraftState.CONSUMED ? "greatest(now(), created_at)" : "null";
     int changed = jdbc.update("update llm.calibration_drafts set state = ?, revision = revision + 1,"
-        + " updated_at = now(), consumed_at = " + consumedAt
+        + " updated_at = greatest(now(), created_at), consumed_at = " + consumedAt
         + " where draft_id = ? and revision = ? and state = 'DRAFT'", state.name(), draftId, expectedRevision);
     if (changed == 0) {
       throw conflict();

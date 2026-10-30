@@ -3,6 +3,8 @@ package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobKind;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -51,6 +53,17 @@ public interface AuthoringJobStore {
    * @return cuántos trabajos cerrados se borraron */
   int purgeFinishedBefore(Duration age);
 
+  /** @param owner curso-cohorte y persona
+   * @param kind tipo de trabajo
+   * @param limit cuántos como máximo
+   * @return sus trabajos COMPLETED, el más nuevo primero */
+  List<FinishedJob> recentCompleted(AuthoringJob.Owner owner, AuthoringJobKind kind, int limit);
+
+  /** @param owner curso-cohorte y persona
+   * @param kind tipo de trabajo
+   * @return si tiene uno en cola o corriendo */
+  boolean hasActive(AuthoringJob.Owner owner, AuthoringJobKind kind);
+
   /** @param owner curso-cohorte y quién lo pide
    * @param kind tipo de trabajo
    * @param input entrada en JSON
@@ -71,4 +84,8 @@ public interface AuthoringJobStore {
   /** @param job trabajo tomado
    * @param trace traza del pedido original */
   record Claimed(AuthoringJob job, Trace trace) { }
+
+  /** @param job trabajo terminado
+   * @param finishedAt cuándo terminó */
+  record FinishedJob(AuthoringJob job, Instant finishedAt) { }
 }
