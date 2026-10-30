@@ -3,12 +3,8 @@ package ar.edu.utn.frc.tup.piv.llm.domain.rag;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Aísla la responsabilidad de descartar fragmentos basura. Sin estado: cada
- * llamada recibe el tamaño mínimo que debe cumplir el fragmento. También
- * descarta las tablas que no tienen texto suficiente para citarse (SDD 09, D7).
- * Las figuras se conservan: su referencia de imagen y su caption son la
- * evidencia citable, y descartarlas dejaría sin texto a los materiales de
- * imagen (ver SDD 09, D7). */
+/** Aísla el descarte de fragmentos basura y tablas sin prosa (SDD 09, D7).
+ * Descarta ruido estructural como portadas e índices. */
 public record ChunkSanitizer() {
   /** Proporción de símbolos no alfanuméricos que identifica una tabla. */
   public static final double TABLE_RATIO = 0.30;
@@ -47,7 +43,11 @@ public record ChunkSanitizer() {
         discardedTables++;
         continue;
       }
-      valid.add(cleaned.equals(chunk.contentText()) ? chunk : chunk.conContenido(cleaned));
+      DocumentChunk target = cleaned.equals(chunk.contentText()) ? chunk : chunk.conContenido(cleaned);
+      if (StructuralNoiseFilter.isStructuralNoise(target)) {
+        continue;
+      }
+      valid.add(target);
     }
     return new Sanitization(List.copyOf(valid), discardedTables);
   }

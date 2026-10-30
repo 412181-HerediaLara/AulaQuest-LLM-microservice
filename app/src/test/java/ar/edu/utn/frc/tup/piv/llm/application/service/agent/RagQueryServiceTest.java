@@ -23,6 +23,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
@@ -263,6 +264,38 @@ class RagQueryServiceTest {
   }
 
   @Test
+  void rankedCohortContextDiscardsCoverAndTableOfContentsCandidates() {
+    UUID docId = UUID.randomUUID();
+    var documents = mock(RagDocumentRepository.class);
+    when(documents.findActiveByCourse(cohort)).thenReturn(List.of(activeDocument(docId)));
+    var vectorStore = mock(VectorStorePort.class);
+
+    DocumentChunk cover = DocumentChunk.nuevo(
+        cohort, docId, "doc.pdf", 1, 0,
+        "Universidad Tecnológica Nacional\nFacultad Regional Córdoba\nCátedra de Algoritmos\nAño 2024")
+        .conSimilitud(0.98);
+    DocumentChunk toc = DocumentChunk.nuevo(
+        cohort, docId, "doc.pdf", 2, 0,
+        "Índice General\n1. Algoritmos y Pilas ......... 3\n2. Estructuras Dinámicas ......... 15")
+        .conSimilitud(0.95);
+    DocumentChunk pedagogical = DocumentChunk.nuevo(
+        cohort, docId, "doc.pdf", 3, 0,
+        "Una pila LIFO es una estructura donde el último elemento en entrar es el primero en salir.")
+        .conSimilitud(0.85);
+
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt()))
+        .thenReturn(List.of(cover, toc, pedagogical));
+
+    var service = new RagQueryService(documents, embeddingsReturning768(), vectorStore);
+    var policy = new SupportPolicy(0.5, 3, 1);
+
+    List<DocumentChunk> selected =
+        service.rankedCohortContext(cohort, "algoritmos pila", policy, false, null);
+
+    assertThat(selected).containsExactly(pedagogical);
+  }
+
+  @Test
   void rankedContextWithUnitOrderUsesTheSameOverfetch() {
     UUID docId = UUID.randomUUID();
     var documents = mock(RagDocumentRepository.class);
@@ -293,5 +326,53 @@ class RagQueryServiceTest {
     var withThreeArgs = new RagQueryService(
         documents, embeddingsReturning768(), vectorStore);
     assertThat(withThreeArgs.queryCohortContext(cohort, "pregunta", 3)).isEmpty();
+  }
+
+  @Test
+  void rankedCohortContextReturnsEmptyWhenAllCandidatesAreStructuralNoise() {
+    UUID docId = UUID.randomUUID();
+    var documents = mock(RagDocumentRepository.class);
+    when(documents.findActiveByCourse(cohort)).thenReturn(List.of(activeDocument(docId)));
+    var vectorStore = mock(VectorStorePort.class);
+
+    DocumentChunk cover = DocumentChunk.nuevo(
+        cohort, docId, "doc.pdf", 1, 0,
+        "Universidad Tecnológica Nacional\nFacultad Regional Córdoba\nCátedra de Algoritmos\nAño 2024")
+        .conSimilitud(0.98);
+
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt()))
+        .thenReturn(List.of(cover));
+
+    var service = new RagQueryService(documents, embeddingsReturning768(), vectorStore);
+    var policy = new SupportPolicy(0.5, 3, 1);
+
+    List<DocumentChunk> selected =
+        service.rankedCohortContext(cohort, "algoritmos pila", policy, false, null);
+
+    assertThat(selected).isEmpty();
+  }
+
+  @Test
+  void retrieveCohortContextWithAllowedDocumentsFiltersUnauthorizedChunks() {
+    UUID allowedDocId = UUID.randomUUID();
+    UUID forbiddenDocId = UUID.randomUUID();
+    var documents = mock(RagDocumentRepository.class);
+    when(documents.findActiveByCourse(cohort))
+        .thenReturn(List.of(activeDocument(allowedDocId), activeDocument(forbiddenDocId)));
+    var vectorStore = mock(VectorStorePort.class);
+
+    DocumentChunk allowedChunk = DocumentChunk.nuevo(
+        cohort, allowedDocId, "a.pdf", 2, 0, "contenido autorizado");
+
+    when(vectorStore.searchTopK(eq(cohort), eq(List.of(allowedDocId)), any(), anyInt()))
+        .thenReturn(List.of(allowedChunk));
+
+    var service = new RagQueryService(documents, embeddingsReturning768(), vectorStore);
+
+    List<DocumentChunk> result = service.retrieveCohortContext(
+        cohort, "pregunta", 3, false, Set.of(allowedDocId));
+
+    assertThat(result).containsExactly(allowedChunk);
+    verify(vectorStore).searchTopK(eq(cohort), eq(List.of(allowedDocId)), any(), eq(3));
   }
 }

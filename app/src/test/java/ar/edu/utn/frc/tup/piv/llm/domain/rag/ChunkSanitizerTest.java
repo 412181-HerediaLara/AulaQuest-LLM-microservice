@@ -111,4 +111,43 @@ class ChunkSanitizerTest {
     assertThat(result.chunks()).hasSize(1);
     assertThat(result.chunks().get(0).pageType()).isEqualTo("FIGURE");
   }
+
+  @Test
+  void aCoverPageIsDiscardedDuringSanitization() {
+    String cover = """
+        Universidad Tecnológica Nacional
+        Facultad Regional Córdoba
+        Cátedra de Paradigmas de Programación
+        Año 2024
+        """;
+    DocumentChunk chunk = DocumentChunk.nuevo(
+        UUID.randomUUID(), UUID.randomUUID(), "apunte.pdf", 1, 0, cover);
+
+    var result = sanitizer.sanitizeDetailed(List.of(chunk), 10);
+
+    assertThat(result.chunks()).isEmpty();
+  }
+
+  @Test
+  void aTableOfContentsIsDiscardedDuringSanitization() {
+    String toc = """
+        Índice General
+        1. Introducción a la algorítmica ................. 3
+        2. Tipos de datos primitivos ...................... 7
+        """;
+    DocumentChunk chunk = DocumentChunk.nuevo(
+        UUID.randomUUID(), UUID.randomUUID(), "apunte.pdf", 2, 0, toc);
+
+    var result = sanitizer.sanitizeDetailed(List.of(chunk), 10);
+
+    assertThat(result.chunks()).isEmpty();
+  }
+
+  @Test
+  void nullContentChunkIsDiscardedSafely() {
+    DocumentChunk nullChunk = DocumentChunk.nuevo(
+        UUID.randomUUID(), UUID.randomUUID(), "doc.pdf", 1, 0, null);
+    var result = sanitizer.sanitizeDetailed(List.of(nullChunk), 10);
+    assertThat(result.chunks()).isEmpty();
+  }
 }

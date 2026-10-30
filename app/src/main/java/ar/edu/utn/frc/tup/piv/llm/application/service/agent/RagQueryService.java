@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaximalMarginalRelevanceSelector;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagReranker;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.StructuralNoiseFilter;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import java.time.Duration;
@@ -169,7 +170,13 @@ public class RagQueryService {
     if (candidates.isEmpty()) {
       return List.of();
     }
-    List<DocumentChunk> ordered = RagReranker.rerank(candidates, queryText);
+    List<DocumentChunk> cleanCandidates = candidates.stream()
+        .filter(chunk -> !StructuralNoiseFilter.isStructuralNoise(chunk))
+        .toList();
+    if (cleanCandidates.isEmpty()) {
+      return List.of();
+    }
+    List<DocumentChunk> ordered = RagReranker.rerank(cleanCandidates, queryText);
     List<DocumentChunk> sufficient =
         ordered.stream().filter(chunk -> chunk.similarityScore() >= minScore).toList();
     // MMR recibe el score del re-ranking: si usa la similitud cruda, descarta
