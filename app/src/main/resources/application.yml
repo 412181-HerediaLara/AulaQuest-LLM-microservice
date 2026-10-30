@@ -783,8 +783,8 @@ llm:
       onnx-toxicity:
         # Servicio propio de toxicidad (multilingual-toxicity-small, ONNX). Apagado por defecto: sin enabled y
         # sin api-key no se registra y el ruteo sigue sin él. Autentica con la cabecera X-API-Key.
-        # Con min-replicas 0 la primera llamada tras un rato sin tráfico tarda ~11 s: en vivo corta antes
-        # (routing.call-timeout-ms) y cae al siguiente proveedor; la cola de re-moderación sí la espera.
+        # Corre con min-replicas 1: el arranque en frío (~11 s) solo aparece tras un reinicio o un redespliegue. Ahí
+        # en vivo corta antes (routing.call-timeout-ms) y cae al siguiente proveedor; la cola de re-moderación sí la espera.
         enabled: ${LLM_MODERATION_ONNX_TOXICITY_ENABLED:false}
         base-url: ${LLM_MODERATION_ONNX_TOXICITY_URL:}
         api-key: ${LLM_MODERATION_ONNX_TOXICITY_API_KEY:}

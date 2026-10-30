@@ -1,6 +1,6 @@
 # Moderación: servicio de toxicidad ONNX (proveedor externo)
 
-> **Fecha:** 2026-10-29 · **Estado:** implementado en `feature/onnx-toxicity-classifier`, apagado por defecto
+> **Fecha:** 2026-10-29 (réplica y costos: 2026-10-30) · **Estado:** implementado en `feature/onnx-toxicity-classifier`, apagado por defecto
 > **Relacionado:** [`15-moderacion-vista-general.md`](15-moderacion-vista-general.md),
 > [`19-moderacion-orden-de-proveedores.md`](19-moderacion-orden-de-proveedores.md),
 > [`14-api-keys-vault-y-modelos-por-curso.md`](14-api-keys-vault-y-modelos-por-curso.md)
@@ -53,9 +53,55 @@ Resumen de lo ejecutado según el runbook del servicio (`docs/azure-runbook.md`)
 - **Acceso:** ingress HTTPS externo (HTTP redirige con 301). La API key es un **secreto de Container Apps** referenciado por la
   variable `TOXICITY_API_KEY`; nunca va en la imagen ni en un repositorio.
 - **Sondas:** `deploy/azure/probes.yaml` (arranque y disponibilidad sobre `/health/ready`, vida sobre `/health/live`).
-- **Réplicas:** hoy mínimo 0 y máximo 1. Está previsto pasar a mínimo 1 para dejar el servicio siempre encendido.
-- **Costo estimado** (cálculo propio del runbook, sin Log Analytics ni transferencia): ~6,5 USD/mes con escala a cero y uso
-  de pruebas; ~34 USD/mes con 1 réplica siempre encendida y casi en reposo; ~101 USD/mes con 1 réplica siempre activa.
+- **Réplicas:** mínimo 1 y máximo 1 desde el 2026-10-30. Siempre hay una réplica encendida con el modelo cargado; ver §3.1.
+
+### 3.1 Réplica fija: qué cambia
+
+| | Antes (mínimo 0) | Ahora (mínimo 1) |
+|---|---|---|
+| Primera llamada tras un rato sin tráfico | 11 a 13 s: arranca el contenedor y carga el modelo | ~800 ms, como cualquier otra |
+| Chat en vivo (presupuesto de 1800 ms por proveedor) | La primera llamada siempre vence y el router pasa al siguiente proveedor | Entra en el presupuesto: el ONNX puede dar su veredicto en vivo |
+| Prueba de la key en el alta de Back Office | Hasta 20 s | Menos de 1 s |
+| Costo mensual estimado | ~6,5 USD | ~34 USD |
+
+Lo que **no** cambia:
+
+- Sigue sin alta disponibilidad: es una sola réplica. Si se cae o se reinicia, el router pasa al siguiente proveedor.
+- No escala ante picos (máximo 1): por encima de 4 clasificaciones simultáneas responde 503.
+- Cada redespliegue de una imagen nueva vuelve a tener un arranque de 11 a 13 s.
+
+### 3.2 Costo
+
+El servicio **no tiene precio por request**: el AI Gateway lo registra con costo `0.0` por llamada
+(`onnx-toxicity-moderation` en `llm.gateway.pricing.usd-per-1k-tokens`). Solo se paga la infraestructura de Azure, un
+monto fijo que no depende de la cantidad de mensajes.
+
+Estimación mensual del runbook del servicio (precios oficiales de Chile Central, sin transferencia de datos):
+
+| Escenario | Cómputo (Container Apps) | Registro (ACR Basic) | Total |
+|---|---|---|---|
+| Escala a cero, uso de pruebas (~60 h activas) | ~1,5 USD | ~5 USD | ~6,5 USD |
+| **1 réplica siempre encendida, casi en reposo (actual)** | ~29 USD | ~5 USD | **~34 USD** |
+| 1 réplica siempre encendida y activa | ~96 USD | ~5 USD | ~101 USD |
+
+La réplica encendida se cobra aunque no clasifique, a una tarifa de reposo más baja que la de uso activo; con tráfico
+constante el costo se acerca a los ~101 USD. El registro (~0,17 USD/día) se paga igual, haya o no tráfico. Como
+referencia, con ~34 USD/mes y 100.000 mensajes moderados por mes, cada uno cuesta ~0,00034 USD.
+
+Gasto real consultado en Cost Management el 2026-10-30, para el grupo `rg-tpi-llm-toxicity` (recursos creados el
+2026-10-28, todavía con escala a cero; Azure informa los costos con hasta un día de retraso):
+
+| Concepto | USD |
+|---|---|
+| Registro de imágenes (ACR Basic) | 0,28 |
+| Container Apps: vCPU | 0,19 |
+| Container Apps: memoria | 0,04 |
+| Log Analytics: ingesta | 0,00 |
+| **Total** | **0,51** |
+
+Con la réplica fija el cómputo suma ~1 USD por día. La suscripción es Azure for Students, con crédito limitado: conviene
+una alerta de presupuesto (las alertas avisan, no frenan cargos). Si hay que ahorrar, se puede volver a mínimo 0 y
+aceptar el arranque en frío.
 
 La URL del servicio no se escribe acá: se obtiene en Azure Cloud Shell con
 
@@ -67,13 +113,13 @@ az containerapp show -n tpi-llm-toxicity -g rg-tpi-llm-toxicity --query properti
 
 | Aspecto | Qué pasa | Fuente |
 |---|---|---|
-| Arranque en frío | Con 0 réplicas mínimas, la primera llamada tras un rato sin tráfico tarda **11 a 13 s** | Medido contra Azure (10,9 s, 11,0 s y 13,0 s) |
+| Arranque en frío | **11 a 13 s**. Con la réplica fija (§3.1) solo ocurre tras un reinicio o un redespliegue; con 0 réplicas mínimas pasaba en la primera llamada tras un rato sin tráfico | Medido contra Azure (10,9 s, 11,0 s y 13,0 s) |
 | Latencia en caliente | Clasificación real con mediana **~800 ms** (máx. ~1000 ms); sin inferencia, ~700 ms | Medido desde una máquina de desarrollo, no desde el servidor de `llm-service` |
 | Concurrencia | Hasta 4 inferencias simultáneas y 1 réplica; por encima responde 503 | Configuración del servicio |
 | Disponibilidad | Sin alta disponibilidad: una sola réplica | Configuración del servicio |
 
 Con el presupuesto del chat (1800 ms por proveedor, 2100 ms en total), una llamada en frío siempre falla en vivo y el router pasa
-al siguiente proveedor; la cola de re-moderación sí puede esperarla.
+al siguiente proveedor; la cola de re-moderación sí puede esperarla. En caliente (~800 ms) la llamada entra en ese presupuesto.
 
 ## 5. Cómo se integra en `llm-service`
 
@@ -150,7 +196,6 @@ Los logs registran proveedor, latencia y status: nunca el texto ni la key.
 ## 7. Pendiente
 
 - Calibrar los umbrales del proveedor (y cargarlos en la política activa si existe).
-- Pasar a mínimo 1 réplica para evitar el arranque en frío.
 - Medir la latencia y el tiempo de conexión desde el servidor de `llm-service` (el cliente HTTP de los clasificadores limita
   la conexión TCP a 200 ms).
 - Verificar el alta de punta a punta desde Back Office y que su formulario muestre el proveedor nuevo.
