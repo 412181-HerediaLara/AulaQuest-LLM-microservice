@@ -1,0 +1,18 @@
+# Disposable local restart smoke; never include in the server stack.
+services:
+  llm-service:
+    container_name: ${COMPOSE_PROJECT_NAME}-llm-smoke
+    environment:
+      AUTHZ_MODE: "off"
+      MULTI_ORG_MODE: "off"
+      LLM_PROVIDER_FAKE_ENABLED: "true"
+      LLM_MODERATION_LLAMA_GUARD_ENABLED: "false"
+    ports:
+      - "127.0.0.1:${SMOKE_MANAGEMENT_PORT:-50124}:8087"
+networks:
+  default:
+    name: ${COMPOSE_PROJECT_NAME}-smoke
+  tpi-platform:
+    external: false
+    internal: true
+    name: ${COMPOSE_PROJECT_NAME}-isolated-platform

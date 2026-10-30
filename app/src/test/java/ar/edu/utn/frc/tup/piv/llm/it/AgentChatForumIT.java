@@ -32,7 +32,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  * real: el switch por curso, el filtro de material por sección y el camino por
  * eventos hasta {@code AGENT_MENTION_RESOLVED} en el outbox. */
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
-@TestPropertySource(properties = "llm.agent.enablement-mode=per-course")
+// Prueba la abstención sin material, que es el comportamiento con el modo conversacional apagado.
+@TestPropertySource(properties = {
+    "llm.agent.enablement-mode=per-course", "llm.agent.conversational.enabled=false"})
 class AgentChatForumIT extends AbstractIntegrationIT {
   private static final String TRACEPARENT = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
   private static final UUID IT_ORGANIZATION = UUID.nameUUIDFromBytes("it-org".getBytes());

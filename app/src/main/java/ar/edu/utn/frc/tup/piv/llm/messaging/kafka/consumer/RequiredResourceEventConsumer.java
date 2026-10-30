@@ -5,12 +5,15 @@ import ar.edu.utn.frc.tup.piv.llm.application.requiredresource.ApplyRequiredReso
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.requiredresource.RequiredResource;
 import ar.edu.utn.frc.tup.piv.llm.domain.requiredresource.RequiredResourceEventData;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventEnvelope;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.messaging.handler.annotation.Header;
+import org.springframework.messaging.handler.annotation.Headers;
 import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -70,12 +73,14 @@ public class RequiredResourceEventConsumer {
     this.organizationScope = organizationScopeParam;
   }
 
-  /** Validates and applies one event, dead-lettering malformed or conflicting
-   * input without looping.
+  // Single entry point: the transport headers are always checked for an
+  // organization_id that contradicts the envelope before any effect.
+  /** Validates and applies one event, dead-lettering invalid input without looping.
    * @param rawValue envelope JSON
    * @param key partition key
    * @param requestId request identifier
-   * @param traceparent trace context */
+   * @param traceparent trace context
+   * @param headers transport headers */
   @KafkaListener(
       topics = "${llm.kafka.required-resources.topic}",
       groupId = "${llm.kafka.required-resources.consumer-group:llm-required-resources}")
@@ -84,11 +89,18 @@ public class RequiredResourceEventConsumer {
       @Payload String rawValue,
       @Header(value = "kafka_receivedMessageKey", required = false) String key,
       @Header(value = "X-Request-Id", required = false) String requestId,
-      @Header(value = "traceparent", required = false) String traceparent) {
+      @Header(value = "traceparent", required = false) String traceparent,
+      @Headers Map<String, Object> headers) {
     Parsed parsed;
     UUID organizationId;
     try {
       JsonNode envelope = mapper.readTree(rawValue);
+      String organizationRejection =
+          EnvelopeValidation.organizationRejection(envelope, headers.get(EventEnvelope.ORGANIZATION_FIELD));
+      if (organizationRejection != null) {
+        deadLetter.send(topic, key, rawValue, organizationRejection);
+        return;
+      }
       parsed = parse(envelope, requestId, traceparent);
       organizationId = ownership.claim(envelope, parsed.event().courseCohortId());
     } catch (EventCourseOwnership.MissingOrganizationException

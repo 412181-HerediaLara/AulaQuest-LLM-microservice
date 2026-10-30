@@ -473,6 +473,13 @@ llm:
     # mientras Identity no otorgue course.sections.read y course.restrictions.read (hoy Users los
     # rechaza y, cerrado, el agente no cita nada). Con los scopes otorgados volver a true.
     public-material-filter: ${LLM_AGENT_PUBLIC_MATERIAL_FILTER:true}
+    # El agente charla como un ayudante de cátedra: responde con el material y sus citas, con lo
+    # que sabe sobre un tema del curso (con el aviso de que no está en el material), saluda y
+    # rechaza con amabilidad lo ajeno al curso. Si la respuesta se pasa del largo máximo, el
+    # modelo la condensa antes de publicarla. En false vuelven el prompt estricto y la abstención
+    # sin modelo (0 tokens) cuando el material no respalda la mención.
+    conversational:
+      enabled: ${LLM_AGENT_CONVERSATIONAL_ENABLED:true}
     # Completa la sección del material indexado antes de V180 (scope course.activities.read).
     # Apagado hasta que Cursos otorgue los scopes: sin ellos solo genera 403 cada corrida.
     section-backfill:

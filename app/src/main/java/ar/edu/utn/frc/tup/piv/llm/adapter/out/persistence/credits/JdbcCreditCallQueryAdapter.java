@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.credits;
 import ar.edu.utn.frc.tup.piv.llm.application.model.credits.CreditReadModel;
 import ar.edu.utn.frc.tup.piv.llm.application.model.credits.CreditReadModel.Call;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CreditCallQueryPort;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CreditCallQuery;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionParameterException;
 import java.sql.ResultSet;
@@ -45,11 +46,16 @@ public class JdbcCreditCallQueryAdapter implements CreditCallQueryPort {
   private final NamedParameterJdbcTemplate jdbc;
   /** Snapshot corto por página. */
   private final TransactionTemplate reads;
+  /** Trusted organization; never supplied through report filters. */
+  private final OrganizationScopeContext organizations;
 
-  /** @param jdbcParam JDBC propio
-   * @param manager transacciones existentes */
-  public JdbcCreditCallQueryAdapter(NamedParameterJdbcTemplate jdbcParam, PlatformTransactionManager manager) {
+  /** @param jdbcParam database access
+   * @param manager transaction manager
+   * @param organizationsParam trusted organization context */
+  public JdbcCreditCallQueryAdapter(NamedParameterJdbcTemplate jdbcParam, PlatformTransactionManager manager,
+      OrganizationScopeContext organizationsParam) {
     jdbc = jdbcParam;
+    organizations = organizationsParam;
     reads = new TransactionTemplate(manager);
     reads.setReadOnly(true);
     reads.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
@@ -65,12 +71,16 @@ public class JdbcCreditCallQueryAdapter implements CreditCallQueryPort {
 
   private CreditReadModel.Calls page(CreditCallQuery query) {
     Instant now = jdbc.queryForObject("select statement_timestamp()", new MapSqlParameterSource(), Timestamp.class).toInstant();
-    String binding = CreditPageCursor.binding(query.period() + "|" + new TreeMap<>(query.filters()));
+    UUID organization = organizations.organizationFilter();
+    String context = query.period() + "|" + new TreeMap<>(query.filters());
+    String binding = CreditPageCursor.binding(organization == null ? context : organization + "|" + context);
     var position = CreditPageCursor.decode(query.cursor(), binding, now);
     var params = new MapSqlParameterSource("from", Timestamp.from(query.period().fromInstant()))
         .addValue("until", Timestamp.from(query.period().toExclusiveInstant()))
-        .addValue("watermark", Timestamp.from(position.watermark()));
-    String sql = SELECT + filters(query, params);
+        .addValue("watermark", Timestamp.from(position.watermark()))
+        .addValue("organization", organization);
+    String sql = SELECT + " and l.organization_id is not distinct from coalesce(:organization::uuid, l.organization_id)"
+        + filters(query, params);
     if (position.id() != null) {
       params.addValue("after_id", uuid(position.id())).addValue("after_at", Timestamp.from(position.at()));
       Integer found = jdbc.queryForObject("select count(*) from (" + sql

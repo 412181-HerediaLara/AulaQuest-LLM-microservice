@@ -23,7 +23,7 @@ class CourseAuthorizationCoverageTest {
 
   @Test
   void rejectsANullCourse() {
-    var authorization = new CourseAuthorization(memberships);
+    var authorization = TestCourseAuthorization.of(memberships);
 
     assertForbidden(
         () ->
@@ -34,7 +34,7 @@ class CourseAuthorizationCoverageTest {
 
   @Test
   void rejectsANullActor() {
-    var authorization = new CourseAuthorization(memberships);
+    var authorization = TestCourseAuthorization.of(memberships);
 
     assertForbidden(() -> authorization.requireCourseTeacher(UUID.randomUUID(), null));
     verify(memberships, never()).membership(any(), any(), any());
@@ -42,7 +42,7 @@ class CourseAuthorizationCoverageTest {
 
   @Test
   void rejectsAnActorWithoutDelegatedUser() {
-    var authorization = new CourseAuthorization(memberships);
+    var authorization = TestCourseAuthorization.of(memberships);
 
     assertForbidden(
         () ->
@@ -53,7 +53,7 @@ class CourseAuthorizationCoverageTest {
 
   @Test
   void rejectsWhenMembershipIsNotAnActiveCourseTeacher() {
-    var authorization = new CourseAuthorization(memberships);
+    var authorization = TestCourseAuthorization.of(memberships);
     when(memberships.membership(any(), any(), any()))
         .thenReturn(new CourseMembershipPort.Membership("STUDENT", "ACTIVE"));
 
@@ -66,7 +66,7 @@ class CourseAuthorizationCoverageTest {
 
   @Test
   void allowsActiveTeacherProfessorAndGestor() {
-    var authorization = new CourseAuthorization(memberships);
+    var authorization = TestCourseAuthorization.of(memberships);
     UUID courseId = UUID.randomUUID();
     CallerIdentity actor = new CallerIdentity("x", UUID.randomUUID(), null, null);
 
@@ -82,7 +82,7 @@ class CourseAuthorizationCoverageTest {
 
   @Test
   void requireCourseMutationAcceptsActiveTeacherWithCanWrite() {
-    var authorization = new CourseAuthorization(memberships);
+    var authorization = TestCourseAuthorization.of(memberships);
     UUID courseId = UUID.randomUUID();
     CallerIdentity actor = new CallerIdentity("x", UUID.randomUUID(), null, null);
 
@@ -96,7 +96,7 @@ class CourseAuthorizationCoverageTest {
 
   @Test
   void requireCourseMutationRejectsProfessorReadOnlyOrCanWriteFalse() {
-    var authorization = new CourseAuthorization(memberships);
+    var authorization = TestCourseAuthorization.of(memberships);
     UUID courseId = UUID.randomUUID();
     CallerIdentity actor = new CallerIdentity("x", UUID.randomUUID(), null, null);
 
@@ -119,7 +119,7 @@ class CourseAuthorizationCoverageTest {
 
   @Test
   void requireCourseMutationRejectsMissingWritePermission() {
-    var authorization = new CourseAuthorization(memberships);
+    var authorization = TestCourseAuthorization.of(memberships);
     when(memberships.membership(any(), any(), any()))
         .thenReturn(new CourseMembershipPort.Membership("PROFESSOR", "ACTIVE", true, null));
 
@@ -129,7 +129,7 @@ class CourseAuthorizationCoverageTest {
 
   @Test
   void requireCourseMutationRejectsNullInputs() {
-    var authorization = new CourseAuthorization(memberships);
+    var authorization = TestCourseAuthorization.of(memberships);
 
     assertForbidden(() -> authorization.requireCourseMutation(null, new CallerIdentity("x", UUID.randomUUID(), null, null)));
     assertForbidden(() -> authorization.requireCourseMutation(UUID.randomUUID(), null));
@@ -149,7 +149,7 @@ class CourseAuthorizationCoverageTest {
     UUID course = UUID.randomUUID();
     UUID student = UUID.randomUUID();
     var actor = new CallerIdentity("practice-service", student, null, null);
-    var authorization = new CourseAuthorization(memberships);
+    var authorization = TestCourseAuthorization.of(memberships);
     when(memberships.membership(course, student, actor))
         .thenReturn(new CourseMembershipPort.Membership("STUDENT", "ACTIVE", true, false));
     assertThat(authorization.requireRagParticipant(course, student, actor)).isTrue();

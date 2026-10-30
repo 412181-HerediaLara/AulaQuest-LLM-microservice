@@ -13,12 +13,66 @@ import java.util.Map;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.AfterEach;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 /** Los filtros y vistas públicas no eligen identidad, columnas SQL ni una consulta ilimitada. */
 class CreditRequestParametersTest {
   private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-10-23T14:00:00Z"), ZoneOffset.UTC);
   private static final UUID COURSE = UUID.randomUUID();
   private static final UUID STUDENT = UUID.randomUUID();
+
+  @AfterEach
+  void clearRequest() {
+    RequestContextHolder.resetRequestAttributes();
+  }
+
+  @Test
+  void serviceOrganizationIsTransportAndNeverAPhysicalOrFinancialFilter() {
+    UUID organization = UUID.randomUUID();
+    var request = new MockHttpServletRequest();
+    request.addHeader("X-Principal-Type", "service");
+    request.addParameter("organization_id", organization.toString());
+    RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+    var parameters = new CreditRequestParameters(Map.of("organization_id", organization.toString()));
+    parameters.validate(false, false);
+    assertThat(parameters.course(COURSE, null, false, CLOCK).course()).isEqualTo(COURSE);
+    assertThat(parameters.calls(CLOCK).filters()).doesNotContainKey("organization_id");
+  }
+
+  @Test
+  void humanOrConflictingOrganizationParameterIsRejected() {
+    UUID organization = UUID.randomUUID();
+    var request = new MockHttpServletRequest();
+    request.addHeader("X-Principal-Type", "user");
+    request.addHeader("X-Organization-Id", organization.toString());
+    request.addParameter("organization_id", organization.toString());
+    RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+    assertThatThrownBy(() -> new CreditRequestParameters(Map.of("organization_id", organization.toString())))
+        .isInstanceOf(InvalidConsumptionParameterException.class);
+    request.removeHeader("X-Principal-Type");
+    request.addHeader("X-Principal-Type", "service");
+    assertThatThrownBy(() -> new CreditRequestParameters(Map.of("organization_id", UUID.randomUUID().toString())))
+        .isInstanceOf(InvalidConsumptionParameterException.class);
+    request.setParameter("organization_id", "invalid");
+    assertThatThrownBy(() -> new CreditRequestParameters(Map.of("organization_id", "invalid")))
+        .isInstanceOf(InvalidConsumptionParameterException.class);
+  }
+
+  @Test
+  void organizationParameterOutsideAServiceRequestIsRejected() {
+    String organization = UUID.randomUUID().toString();
+    assertThatThrownBy(() -> new CreditRequestParameters(Map.of("organization_id", organization)))
+        .isInstanceOf(InvalidConsumptionParameterException.class);
+
+    var request = new MockHttpServletRequest();
+    request.addHeader("X-Principal-Type", "service");
+    RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+    assertThatThrownBy(() -> new CreditRequestParameters(Map.of("organization_id", organization)))
+        .isInstanceOf(InvalidConsumptionParameterException.class);
+  }
 
   @Test
   void validDefaultsAdministrativeViewsAndPhysicalFiltersAreTyped() {

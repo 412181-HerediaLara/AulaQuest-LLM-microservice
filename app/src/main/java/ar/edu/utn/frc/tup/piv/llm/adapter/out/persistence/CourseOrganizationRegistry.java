@@ -9,7 +9,7 @@ import org.springframework.stereotype.Repository;
  * from a verification against Cursos (or a registry row written after that
  * verification); a request or event never becomes the owner by naming it. */
 @Repository
-public class CourseOrganizationRegistry {
+public class CourseOrganizationRegistry implements ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseOrganizationQueryPort {
 
   /** JDBC access to the service database. */
   private final JdbcTemplate jdbc;
@@ -25,6 +25,7 @@ public class CourseOrganizationRegistry {
    * @param courseId course cohort identifier
    * @return the owner, or empty when the course was never seen
    */
+  @Override
   public Optional<UUID> find(UUID courseId) {
     return jdbc.query(
             "select organization_id from llm.course_organizations where course_id = ?",

@@ -136,7 +136,8 @@ class GatewayPhysicalAccountingIT {
         jdbc.queryForObject("select course_ai_enabled is null from llm.ai_call_log where request_id = ?",
             Boolean.class, request.toString()));
     var today = LocalDate.now(ZoneOffset.UTC);
-    var reports = new AiConsumptionRepository(jdbc);
+    var reports = new AiConsumptionRepository(jdbc,
+        new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext("off"));
     for (boolean includeNonAi : new boolean[] {false, true}) {
       var filter = new ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter(today, today, includeNonAi);
       long calls = reports.byModel(filter, AiCallDomain.TUTOR).stream()
