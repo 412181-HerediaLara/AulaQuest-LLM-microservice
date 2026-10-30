@@ -25,6 +25,29 @@ class GoldenSetAuthorizationTest {
   @AfterEach
   void clearContext() {
     SecurityContextHolder.clearContext();
+    org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();
+  }
+
+  @Test
+  void courseDelegationChecksThePersonAfterTheServiceScopeWithoutChangingGlobalAuthority() {
+    var delegated = org.mockito.Mockito.mock(DelegatedCoursePermission.class);
+    var guarded = new GoldenSetAuthorization("gateway-service", "llm:admin", "llm:templates",
+        "llm.institutional-calibration.manage", "", delegated);
+    var request = new org.springframework.mock.web.MockHttpServletRequest("GET", "/api/llm/courses/"
+        + UUID.randomUUID() + "/golden-sets");
+    org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
+        new org.springframework.web.context.request.ServletRequestAttributes(request));
+    authenticateAs("gateway-service", "llm:admin", UUID.randomUUID().toString());
+    guarded.require();
+    org.mockito.Mockito.verify(delegated).require(org.mockito.ArgumentMatchers.any());
+    org.mockito.Mockito.reset(delegated);
+    authenticateAs("gateway-service", "wrong", UUID.randomUUID().toString());
+    assertUnauthorized(guarded::require);
+    org.mockito.Mockito.verifyNoInteractions(delegated);
+    request.setRequestURI("/api/llm/admin/provider-credentials");
+    authenticateAs("gateway-service", "llm:admin", UUID.randomUUID().toString());
+    guarded.require();
+    org.mockito.Mockito.verifyNoInteractions(delegated);
   }
 
   private static void authenticateAs(String service, String scopesHeader, String delegated) {

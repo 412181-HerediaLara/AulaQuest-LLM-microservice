@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.TestCourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.RagGatewayAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
@@ -34,7 +35,7 @@ class RagMaterialVersionControllerTest {
     when(memberships.membership(eq(COHORT), eq(actor.delegatedUserId()), any()))
         .thenReturn(new CourseMembershipPort.Membership(role, "ACTIVE", true, false));
     return new RagMaterialVersionController(
-        authorization, new CourseAuthorization(memberships, true), versions);
+        authorization, TestCourseAuthorization.of(memberships, true), versions);
   }
 
   @ParameterizedTest

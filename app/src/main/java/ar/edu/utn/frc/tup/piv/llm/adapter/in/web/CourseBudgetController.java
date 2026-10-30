@@ -111,6 +111,7 @@ public class CourseBudgetController {
   public CourseBudgetResponse fixTotal(
       @PathVariable(COURSE) String courseId, @RequestBody CourseBudgetRequest body) {
     CallerIdentity actor = authorization.requirePermittedConsumptionActor();
+    courses.requireDelegatedPermission(uuid(COURSE, courseId), actor);
     return CourseBudgetResponse.from(
         service.fixTotal(uuid(COURSE, courseId), body.totalUsd(), body.reason(), actor));
   }

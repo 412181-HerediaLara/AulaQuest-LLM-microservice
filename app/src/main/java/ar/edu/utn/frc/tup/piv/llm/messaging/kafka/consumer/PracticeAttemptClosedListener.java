@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationAvailabilityServ
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventEnvelope;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer.AttemptClosedRejectionNotifier.RejectedMessage;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -99,7 +100,7 @@ public class PracticeAttemptClosedListener {
     Correlation correlation =
         new Correlation(
             text(headers.get(IdentityHeaders.TRACEPARENT)),
-            text(headers.get(IdentityHeaders.REQUEST_ID)));
+            text(headers.get(IdentityHeaders.REQUEST_ID)), text(headers.get(EventEnvelope.ORGANIZATION_FIELD)));
     String previousRequest = MDC.get(TraceContext.REQUEST_ID_MDC_KEY);
     String previousTrace = MDC.get(TraceContext.TRACEPARENT_MDC_KEY);
     // Correlación en el MDC desde el inicio: los rechazos se loguean con su
@@ -139,6 +140,11 @@ public class PracticeAttemptClosedListener {
     }
 
     RejectedMessage message = new RejectedMessage(key, rawValue, envelope);
+    String organizationRejection = EnvelopeValidation.organizationRejection(envelope, correlation.organization());
+    if (organizationRejection != null) {
+      rejections.reject(message, AttemptClosedRejection.INVALID_PAYLOAD, organizationRejection);
+      return;
+    }
     UUID eventId = AttemptClosedEnvelope.eventId(envelope);
     AttemptClosedEnvelope.Rejected rejected = AttemptClosedEnvelope.rejection(
         envelope, eventId, correlation.traceparent(), correlation.requestId());
@@ -279,6 +285,7 @@ public class PracticeAttemptClosedListener {
 
   /** Correlación recibida en los headers del evento.
    * @param traceparent header W3C {@code traceparent}
-   * @param requestId header {@code X-Request-Id} */
-  private record Correlation(String traceparent, String requestId) { }
+   * @param requestId header {@code X-Request-Id}
+   * @param organization transported organization */
+  private record Correlation(String traceparent, String requestId, String organization) { }
 }

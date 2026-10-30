@@ -60,7 +60,7 @@ public class OrganizationScopeContext {
   public Optional<UUID> assertedOrganization(HttpServletRequest request) {
     String type = request.getHeader(IdentityHeaders.PRINCIPAL_TYPE);
     if (SERVICE_PRINCIPAL.equals(type)) {
-      return Optional.ofNullable(parseUuid(request.getParameter(ORGANIZATION_PARAM)));
+      return ServiceOrganizationAssertion.of(request);
     }
     return Optional.ofNullable(
         organizationFromGateway(type, request.getHeader(IdentityHeaders.ORGANIZATION_ID)));

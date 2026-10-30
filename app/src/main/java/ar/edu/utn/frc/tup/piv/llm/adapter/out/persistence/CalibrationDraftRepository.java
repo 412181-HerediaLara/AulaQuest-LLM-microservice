@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraftState;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft.TargetType;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -27,10 +28,17 @@ public class CalibrationDraftRepository implements CalibrationDraftPort {
       + "from llm.calibration_drafts ";
   /** JDBC access for draft persistence. */
   private final JdbcTemplate jdbc;
+  /** Trusted tenant boundary for details, pages and counts. */
+  private final OrganizationScopeContext organizations;
+  /** Same predicate in every administrative projection. */
+  private static final String ORGANIZATION_FILTER =
+      " and organization_id is not distinct from coalesce(?::uuid, organization_id)";
 
-  /** @param jdbcParam database access */
-  public CalibrationDraftRepository(JdbcTemplate jdbcParam) {
+  /** @param jdbcParam database access
+   * @param organizationsParam trusted tenant context */
+  public CalibrationDraftRepository(JdbcTemplate jdbcParam, OrganizationScopeContext organizationsParam) {
     this.jdbc = jdbcParam;
+    this.organizations = organizationsParam;
   }
 
   /**
@@ -38,7 +46,8 @@ public class CalibrationDraftRepository implements CalibrationDraftPort {
    */
   @Override
   public Optional<CalibrationDraft> findById(UUID draftId) {
-    return jdbc.query(DRAFT_SELECT + "where draft_id = ?", CalibrationDraftRepository::mapDraft, draftId)
+    return jdbc.query(DRAFT_SELECT + "where draft_id = ?" + ORGANIZATION_FILTER,
+        CalibrationDraftRepository::mapDraft, draftId, organizations.organizationFilter())
         .stream().findFirst();
   }
 
@@ -50,8 +59,9 @@ public class CalibrationDraftRepository implements CalibrationDraftPort {
     if (offset < 0 || limit < 1 || limit > MAX_PAGE_SIZE) {
       throw new IllegalArgumentException("Draft page coordinates are invalid");
     }
-    return jdbc.query(DRAFT_SELECT + "order by created_at desc, draft_id limit ? offset ?",
-        CalibrationDraftRepository::mapDraft, limit, offset);
+    return jdbc.query(DRAFT_SELECT + "where true" + ORGANIZATION_FILTER
+        + " order by created_at desc, draft_id limit ? offset ?",
+        CalibrationDraftRepository::mapDraft, organizations.organizationFilter(), limit, offset);
   }
 
   /**
@@ -59,7 +69,8 @@ public class CalibrationDraftRepository implements CalibrationDraftPort {
    */
   @Override
   public long countAll() {
-    Long count = jdbc.queryForObject("select count(*) from llm.calibration_drafts", Long.class);
+    Long count = jdbc.queryForObject("select count(*) from llm.calibration_drafts where true" + ORGANIZATION_FILTER,
+        Long.class, organizations.organizationFilter());
     return count == null ? 0 : count;
   }
 
