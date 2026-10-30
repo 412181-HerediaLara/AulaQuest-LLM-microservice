@@ -117,6 +117,24 @@ class CourseMaterialListenerTest {
   }
 
   @Test
+  void contradictoryOrganizationHeadersAreRejectedBeforeDedupeOrIngestion() {
+    UUID cohort = UUID.randomUUID();
+    String body = envelope("COURSE_MATERIAL_PUBLISHED", publishedPayload(cohort, UUID.randomUUID()))
+        .replace("\"payload\":", "\"organization_id\":\"" + TestOrganization.ID + "\",\"payload\":");
+    var receivedHeaders = new java.util.HashMap<>(headers());
+    receivedHeaders.put("organization_id", UUID.randomUUID().toString());
+
+    listener.onMessage(body, cohort.toString(), receivedHeaders);
+
+    verify(deadLetterPublisher).send(eq(ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics.COURSES_EVENTS),
+        eq(cohort.toString()), argThat(value -> value.contains("<redacted>") && !value.contains("?sig=")),
+        org.mockito.ArgumentMatchers.contains("organization_id"));
+    verify(materialIngestion).recordEventRejection("organization_id");
+    org.mockito.Mockito.verifyNoMoreInteractions(materialIngestion);
+    verify(consumedEvents, never()).tryReserve(any(), any(), any(), any());
+  }
+
+  @Test
   void aMaterialEventWithoutOrganizationIsRefusedSoItIsRetriedAndDeadLettered() {
     UUID cohort = UUID.randomUUID();
     org.mockito.Mockito.doThrow(new EventCourseOwnership.MissingOrganizationException("none"))

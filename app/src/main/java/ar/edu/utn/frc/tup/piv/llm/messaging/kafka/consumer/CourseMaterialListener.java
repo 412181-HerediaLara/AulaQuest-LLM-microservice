@@ -204,6 +204,11 @@ public class CourseMaterialListener {
 
     // Sin organización válida en el envelope el curso no se registra: el evento se
     // reintenta y termina en dead-letter.
+    String organizationRejection = EnvelopeValidation.organizationRejection(envelope, headers.get("organization_id"));
+    if (organizationRejection != null) {
+      deadLetter(key, rawValue, organizationRejection, "organization_id");
+      return;
+    }
     UUID organizationId = claimCourse(envelope);
     if (organizationId == null) {
       processEvent(envelope, eventType, eventId, correlation, key, rawValue);

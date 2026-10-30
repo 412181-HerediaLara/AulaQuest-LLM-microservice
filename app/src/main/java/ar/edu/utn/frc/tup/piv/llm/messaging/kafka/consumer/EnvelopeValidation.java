@@ -120,6 +120,32 @@ final class EnvelopeValidation {
     }
   }
 
+  /** Checks transport consistency without making a historical/global event tenant-owned.
+   * Missing transport remains compatible; tenant presence is checked by EventCourseOwnership.
+   * @param envelope parsed event
+   * @param header raw organization header, String or UTF-8 bytes
+   * @return a fixed safe rejection, or null */
+  static String organizationRejection(JsonNode envelope, Object header) {
+    JsonNode organization = envelope == null ? null : envelope.get(EventEnvelope.ORGANIZATION_FIELD);
+    String transported = textHeader(header);
+    if (organization != null && !organization.isNull()) {
+      try {
+        if (!organization.isTextual()) {
+          return "organization_id inválido en el envelope";
+        }
+        UUID owner = UUID.fromString(organization.asText());
+        if (header != null && (transported == null || !owner.equals(UUID.fromString(transported)))) {
+          return "organization_id contradictorio entre header y envelope";
+        }
+      } catch (IllegalArgumentException invalid) {
+        return "organization_id inválido o contradictorio";
+      }
+    } else if (header != null && transported != null && !transported.isBlank()) {
+      return "organization_id contradictorio entre header y envelope";
+    }
+    return null;
+  }
+
   /** @param node nodo JSON
    * @return true si el nodo tiene texto no vacío */
   static boolean hasText(JsonNode node) {

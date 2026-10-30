@@ -14,6 +14,27 @@ class EnvelopeValidationTest {
 
   private final ObjectMapper mapper = new ObjectMapper();
 
+  @Test
+  void organizationTransportMustAgreeWithoutReclassifyingGlobalOrHistoricalEvents() throws Exception {
+    UUID organization = UUID.randomUUID();
+    var tenant = mapper.createObjectNode().put("organization_id", organization.toString());
+    assertThat(EnvelopeValidation.organizationRejection(tenant, organization.toString())).isNull();
+    assertThat(EnvelopeValidation.organizationRejection(tenant,
+        organization.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8))).isNull();
+    assertThat(EnvelopeValidation.organizationRejection(tenant, UUID.randomUUID().toString())).isNotNull();
+    assertThat(EnvelopeValidation.organizationRejection(tenant, "invalid")).isNotNull();
+    assertThat(EnvelopeValidation.organizationRejection(tenant, new Object())).isNotNull();
+    assertThat(EnvelopeValidation.organizationRejection(tenant, null)).isNull();
+    assertThat(EnvelopeValidation.organizationRejection(mapper.createObjectNode(), null)).isNull();
+    assertThat(EnvelopeValidation.organizationRejection(mapper.createObjectNode().putNull("organization_id"), null))
+        .isNull();
+    assertThat(EnvelopeValidation.organizationRejection(mapper.createObjectNode(), organization.toString())).isNotNull();
+    assertThat(EnvelopeValidation.organizationRejection(mapper.createObjectNode().put("organization_id", 1), null))
+        .isNotNull();
+    assertThat(EnvelopeValidation.organizationRejection(mapper.createObjectNode().put("organization_id", "bad"), null))
+        .isNotNull();
+  }
+
   private JsonNode envelope(String eventId, String eventVersion, String timestamp, String producer)
       throws Exception {
     return mapper.readTree(

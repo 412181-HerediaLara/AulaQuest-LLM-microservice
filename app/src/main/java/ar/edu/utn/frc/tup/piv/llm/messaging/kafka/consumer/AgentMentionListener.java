@@ -125,6 +125,11 @@ public class AgentMentionListener {
     }
     String traceparent = EnvelopeValidation.textHeader(headers.get(IdentityHeaders.TRACEPARENT));
     String requestId = EnvelopeValidation.textHeader(headers.get(IdentityHeaders.REQUEST_ID));
+    String organizationRejection = EnvelopeValidation.organizationRejection(envelope, headers.get("organization_id"));
+    if (organizationRejection != null) {
+      deadLetterPublisher.send(topic, key, rawValue, organizationRejection);
+      return;
+    }
     String previousRequest = MDC.get(TraceContext.REQUEST_ID_MDC_KEY);
     String previousTrace = MDC.get(TraceContext.TRACEPARENT_MDC_KEY);
     try {

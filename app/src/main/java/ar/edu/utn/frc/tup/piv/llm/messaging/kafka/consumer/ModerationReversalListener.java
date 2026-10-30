@@ -95,6 +95,11 @@ public class ModerationReversalListener {
 
     UUID eventId = EnvelopeValidation.eventId(envelope);
     String requestId = EnvelopeValidation.textHeader(headers.get(IdentityHeaders.REQUEST_ID));
+    String organizationRejection = EnvelopeValidation.organizationRejection(envelope, headers.get("organization_id"));
+    if (organizationRejection != null) {
+      deadLetter(key, rawValue, organizationRejection);
+      return;
+    }
     String rejection =
         EnvelopeValidation.rejection(
             envelope,

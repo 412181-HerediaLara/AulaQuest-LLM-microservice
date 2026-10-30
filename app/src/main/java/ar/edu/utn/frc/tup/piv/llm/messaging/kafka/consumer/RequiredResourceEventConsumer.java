@@ -76,6 +76,18 @@ public class RequiredResourceEventConsumer {
    * @param key partition key
    * @param requestId request identifier
    * @param traceparent trace context */
+  @Transactional
+  public void onMessage(
+      String rawValue, String key, String requestId, String traceparent) {
+    onMessage(rawValue, key, requestId, traceparent, java.util.Map.of());
+  }
+
+  /** Consumes the transport headers as well as the existing event contract.
+   * @param rawValue event JSON
+   * @param key partition key
+   * @param requestId request correlation
+   * @param traceparent trace correlation
+   * @param headers transport headers */
   @KafkaListener(
       topics = "${llm.kafka.required-resources.topic}",
       groupId = "${llm.kafka.required-resources.consumer-group:llm-required-resources}")
@@ -84,11 +96,17 @@ public class RequiredResourceEventConsumer {
       @Payload String rawValue,
       @Header(value = "kafka_receivedMessageKey", required = false) String key,
       @Header(value = "X-Request-Id", required = false) String requestId,
-      @Header(value = "traceparent", required = false) String traceparent) {
+      @Header(value = "traceparent", required = false) String traceparent,
+      @org.springframework.messaging.handler.annotation.Headers java.util.Map<String, Object> headers) {
     Parsed parsed;
     UUID organizationId;
     try {
       JsonNode envelope = mapper.readTree(rawValue);
+      String organizationRejection = EnvelopeValidation.organizationRejection(envelope, headers.get("organization_id"));
+      if (organizationRejection != null) {
+        deadLetter.send(topic, key, rawValue, organizationRejection);
+        return;
+      }
       parsed = parse(envelope, requestId, traceparent);
       organizationId = ownership.claim(envelope, parsed.event().courseCohortId());
     } catch (EventCourseOwnership.MissingOrganizationException
