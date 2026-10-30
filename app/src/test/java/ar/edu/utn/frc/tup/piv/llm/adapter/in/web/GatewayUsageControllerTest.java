@@ -143,6 +143,36 @@ class GatewayUsageControllerTest {
     }
   }
 
+  @Test
+  void usageAndCallsAreDecidedByTheServiceScopeAlone() {
+    var real = new GoldenSetAuthorization("backoffice-service", "llm.golden-set.manage", "llm:templates");
+    var endpoints = new GatewayUsageController(usageLog, budget, real, repository);
+    try {
+      authenticateService("backoffice-service", "llm.golden-set.manage");
+      assertThat(endpoints.usage().byFunction()).isNotNull();
+      assertThat(endpoints.calls(10)).isNotNull();
+
+      authenticateService("backoffice-service", "other.scope");
+      assertThatThrownBy(() -> endpoints.usage()).isInstanceOf(CodedException.class);
+      assertThatThrownBy(() -> endpoints.calls(10)).isInstanceOf(CodedException.class);
+
+      authenticateService("practice-service", "llm.golden-set.manage");
+      assertThatThrownBy(() -> endpoints.usage()).isInstanceOf(CodedException.class);
+      assertThatThrownBy(() -> endpoints.calls(10)).isInstanceOf(CodedException.class);
+    } finally {
+      org.springframework.security.core.context.SecurityContextHolder.clearContext();
+    }
+  }
+
+  private static void authenticateService(String service, String scope) {
+    var token = org.springframework.security.authentication.UsernamePasswordAuthenticationToken.authenticated(
+        service, null,
+        List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority(scope)));
+    token.setDetails(new ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails(
+        UUID.randomUUID().toString(), "req-1", "trace", java.util.Set.of()));
+    org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(token);
+  }
+
   private void recordOneCall() {
     usageLog.record(
         new GatewayUsageLog.CallOutcome(

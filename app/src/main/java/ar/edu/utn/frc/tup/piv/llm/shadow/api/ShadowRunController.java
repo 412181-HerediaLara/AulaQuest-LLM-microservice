@@ -67,7 +67,7 @@ public class ShadowRunController {
    * @return 202 Accepted con la corrida encolada (o la existente */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.calibration.write",
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping
   public ResponseEntity<ShadowRunResponse> create(
       @PathVariable UUID courseId,

@@ -107,7 +107,7 @@ public class CalibrationDraftController {
    * @return 201 con el borrador creado. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_CALIBRATION_WRITE,
-          legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE,
+          legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE,
               PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping
   public ResponseEntity<DraftResponse> create(
@@ -173,7 +173,7 @@ public class CalibrationDraftController {
    * @return el borrador actualizado. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_CALIBRATION_WRITE,
-          legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE,
+          legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE,
               PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PatchMapping("/{draftId}/resources")
   public DraftResponse updateResources(
@@ -198,7 +198,7 @@ public class CalibrationDraftController {
    * @return el borrador actualizado. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_CALIBRATION_WRITE,
-          legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE,
+          legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE,
               PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PatchMapping("/{draftId}")
   public DraftResponse update(
@@ -224,7 +224,7 @@ public class CalibrationDraftController {
    * @return 201 con la versión de skill adjuntada. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_CALIBRATION_WRITE,
-          legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE,
+          legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE,
               PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping(value = "/{draftId}/skills", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   public ResponseEntity<SkillUploadResponse> uploadSkill(
@@ -266,7 +266,7 @@ public class CalibrationDraftController {
    * @return 202 con la corrida encolada. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_CALIBRATION_WRITE,
-          legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE,
+          legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE,
               PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/{draftId}/runs")
   public ResponseEntity<ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.CalibrationRunResponse>

@@ -69,6 +69,16 @@ class PersonRoutePermissionsTest {
       "AuthoringRequestController", "InferenceController", "ModerationDecisionController",
       "ModerationDemoConsoleController", "GatewayDiagnosticsController", "JwksStatusController");
 
+  /** Single handlers that only a trusted service reaches: the starter skips
+   * {@code @RequirePermission} for service principals, so they carry none. */
+  private static final Set<String> SERVICE_ONLY_ROUTES = Set.of(
+      "AttemptEvaluationController.evaluation", "EvaluationAppealController.appeal",
+      "GatewayUsageController.usage", "GatewayUsageController.calls");
+
+  /** Codes GESTOR does not hold: it reads calibrations, it does not run them. */
+  private static final Set<String> GESTOR_FREE_CODES =
+      Set.of("llm.calibration.write", "llm.golden-set.write");
+
   /** Route -> code and the roles develop admitted on it. */
   private static final Map<String, Expected> EXPECTED = new HashMap<>();
 
@@ -131,13 +141,53 @@ class PersonRoutePermissionsTest {
         continue;
       }
       for (Method method : type.getDeclaredMethods()) {
+        String route = type.getSimpleName() + "." + method.getName();
         if (AnnotatedElementUtils.findMergedAnnotation(method, RequestMapping.class) != null
-            && !method.isAnnotationPresent(RequirePermission.class)) {
-          missing.add(type.getSimpleName() + "." + method.getName());
+            && !method.isAnnotationPresent(RequirePermission.class)
+            && !SERVICE_ONLY_ROUTES.contains(route)) {
+          missing.add(route);
         }
       }
     }
     assertThat(missing).as("handlers without @RequirePermission").isEmpty();
+  }
+
+  @Test
+  void gestorNeverWritesOrRunsCalibrationsNorGoldenSets() throws Exception {
+    Set<String> writes = new TreeSet<>();
+    Set<String> withGestor = new TreeSet<>();
+    for (Class<?> type : controllers()) {
+      for (Method method : type.getDeclaredMethods()) {
+        RequirePermission annotation = method.getAnnotation(RequirePermission.class);
+        if (annotation != null && GESTOR_FREE_CODES.contains(annotation.value())) {
+          String route = type.getSimpleName() + "." + method.getName();
+          writes.add(route);
+          if (Set.of(annotation.legacyRoles()).contains("GESTOR")) {
+            withGestor.add(route);
+          }
+        }
+      }
+    }
+    assertThat(writes).as("calibration and golden set write routes").isNotEmpty();
+    assertThat(withGestor).as("write routes that list GESTOR").isEmpty();
+  }
+
+  @Test
+  void serviceOnlyRoutesCarryNoPersonPermission() throws Exception {
+    Set<String> found = new TreeSet<>();
+    for (Class<?> type : controllers()) {
+      for (Method method : type.getDeclaredMethods()) {
+        String route = type.getSimpleName() + "." + method.getName();
+        if (SERVICE_ONLY_ROUTES.contains(route)) {
+          found.add(route);
+          assertThat(method.isAnnotationPresent(RequirePermission.class))
+              .as(route + " is reached by a service token, the person permission is inert")
+              .isFalse();
+        }
+      }
+    }
+    assertThat(found).as("every service-only route exists")
+        .containsExactlyInAnyOrderElementsOf(SERVICE_ONLY_ROUTES);
   }
 
   @Test

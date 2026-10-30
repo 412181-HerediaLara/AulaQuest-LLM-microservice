@@ -102,7 +102,7 @@ public class CalibrationVerificationController {
    */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.calibration.write",
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/courses/{courseId}/calibration-verifications")
   public ResponseEntity<CalibrationVerificationDtos.VerificationSummaryResponse>
       triggerManualVerification(@PathVariable UUID courseId,
@@ -175,7 +175,7 @@ public class CalibrationVerificationController {
    * @return activated calibration */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.calibration.write",
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/courses/{courseId}/calibrations/{runId}/reactivate")
   @Transactional
   public ActiveCalibrationResponse reactivateHistoricalCalibration(@PathVariable UUID courseId,
