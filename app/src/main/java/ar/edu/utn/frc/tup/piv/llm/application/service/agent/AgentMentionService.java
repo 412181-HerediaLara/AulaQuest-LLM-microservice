@@ -378,10 +378,14 @@ public class AgentMentionService {
     Retrieved retrieved = retrieval.retrieve(request);
     List<DocumentChunk> chunks = retrieved.evidence();
 
-    // 4. Sin respaldo suficiente: con el modo conversacional charla, rechaza lo
-    //    ajeno al curso u orienta con aviso; sin él, abstención explícita (CA2, T3)
+    // 4. Con el modo conversacional el agente charla como un ayudante de
+    //    cátedra, con o sin respaldo; sin él, abstención explícita si no hay
+    //    respaldo suficiente (CA2, T3)
+    if (conversational) {
+      return converse(request, actor, chunks, retrieved.nearby());
+    }
     if (chunks.isEmpty()) {
-      return conversational ? converse(request, actor, retrieved.nearby()) : abstain(request, actor);
+      return abstain(request, actor);
     }
     consumeQuota(request, actor, true);
 
@@ -416,27 +420,54 @@ public class AgentMentionService {
     return Optional.of(new Response(ABSTENTION_MESSAGE, List.of(), STATUS_BLOCKED_NO_SOURCE));
   }
 
-  /** Modo conversacional: charla, rechazo amable u orientación con aviso.
-   * Sin citas; gasta cuota y pasa por la moderación como toda respuesta.
-   * @param request mención sin respaldo
+  /** Modo conversacional: responde con el material si lo respalda, con lo que
+   * sabe sobre un tema del curso (con el aviso), charla o rechaza con
+   * amabilidad lo ajeno al curso. Solo una respuesta del material lleva citas;
+   * gasta cuota y pasa por la moderación como toda respuesta.
+   * @param request mención
    * @param actor identidad del actor, o {@code null}
+   * @param evidence fragmentos que respaldan la mención (vacía sin respaldo)
    * @param nearby fragmentos cercanos que no alcanzaron el respaldo
    * @return la respuesta moderada, o la abstención si el modelo no dijo nada */
-  private Optional<Response> converse(
-      Request request, CallerIdentity actor, List<DocumentChunk> nearby) {
+  private Optional<Response> converse(Request request, CallerIdentity actor,
+      List<DocumentChunk> evidence, List<DocumentChunk> nearby) {
     consumeQuota(request, actor, true);
-    List<Citation> hints = nearby.stream().limit(NEARBY_MAX).map(Citation::of).toList();
-    String userPrompt =
-        AgentPromptBuilder.userPrompt(hints, request.context().background(), request.text());
-    AgentFallbackReply.Parsed parsed = AgentFallbackReply.parse(
-        generate(request, actor, AgentPromptBuilder.FALLBACK_SYSTEM_PROMPT, userPrompt));
-    String reply = AgentFallbackReply.publishable(parsed, AgentMentionLimits.ANSWER_MAX_CHARS);
-    if (reply.isEmpty()) {
+    boolean supported = !evidence.isEmpty();
+    List<Citation> material = supported
+        ? AgentCitationBuilder.build(evidence, request.text(), metrics)
+        : nearby.stream().limit(NEARBY_MAX).map(Citation::of).toList();
+    String userPrompt = AgentPromptBuilder.conversationalUserPrompt(
+        material, supported, request.context().background(), request.text());
+    AgentReply.Parsed parsed = AgentReply.parse(
+        generate(request, actor, AgentPromptBuilder.CONVERSATIONAL_SYSTEM_PROMPT, userPrompt),
+        supported);
+    if (parsed.text().isBlank()) {
       return abstain(request, actor);
     }
-    LOG.info("Mención sin respaldo respondida como {} en la cohorte '{}'.", parsed.kind(),
-        request.cohortId());
-    return moderated(request, actor, reply, List.of());
+    String body = fit(request, actor, parsed.text(),
+        AgentReply.bodyBudget(parsed.kind(), AgentMentionLimits.ANSWER_MAX_CHARS));
+    LOG.info("Mención respondida como {} en la cohorte '{}'.", parsed.kind(), request.cohortId());
+    return moderated(request, actor, AgentReply.publishable(parsed.kind(), body),
+        parsed.kind() == AgentReply.Kind.MATERIAL ? material : List.of());
+  }
+
+  /** Controla el largo antes de publicar: si la respuesta no entra, le pide al
+   * modelo que la condense y solo si igual no entra la corta en una oración.
+   * @param request mención
+   * @param actor identidad del actor, o {@code null}
+   * @param reply respuesta del modelo, sin etiquetas
+   * @param maxChars largo máximo
+   * @return la respuesta dentro del largo */
+  private String fit(Request request, CallerIdentity actor, String reply, int maxChars) {
+    if (reply.length() <= maxChars) {
+      return reply;
+    }
+    String condensed = AgentReply.clean(generate(request, actor,
+        AgentPromptBuilder.condenseSystemPrompt(maxChars),
+        AgentPromptBuilder.condenseUserPrompt(reply)));
+    LOG.info("Respuesta del agente de {} caracteres condensada a {} (máximo {}).",
+        reply.length(), condensed.length(), maxChars);
+    return AgentAnswerLength.shorten(condensed.isBlank() ? reply : condensed, maxChars);
   }
 
   // Invoca al modelo y saca las auto-menciones al @agente de lo que devuelve.

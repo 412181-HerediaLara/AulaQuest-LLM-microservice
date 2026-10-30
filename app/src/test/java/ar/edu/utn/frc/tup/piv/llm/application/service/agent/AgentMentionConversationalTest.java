@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -28,8 +29,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
-/** Modo conversacional: sin respaldo en el material, el agente charla, rechaza
- * con amabilidad lo ajeno al curso u orienta con aviso, en vez de abstenerse. */
+/** Modo conversacional: el agente responde con el material y sus citas, con lo
+ * que sabe sobre un tema del curso (con el aviso), charla o rechaza con
+ * amabilidad lo ajeno al curso, y controla el largo antes de publicar. */
 class AgentMentionConversationalTest {
   private static final UUID COURSE = UUID.randomUUID();
   private static final String STUDENT = "student-7";
@@ -82,20 +84,22 @@ class AgentMentionConversationalTest {
   @Test
   void aGreetingGetsAWarmReplyWithoutNoticeOrCitations() {
     withoutSupport("@agente hola", List.of(chunk(2, "Pilas y colas")));
-    modelSays("[CHARLA] ¡Hola! Preguntame lo que quieras sobre pilas y colas.");
+    modelSays("[CHARLA] ¡Hola! ¿De qué tema querés hablar hoy? Podemos ver pilas y colas.");
     int before = remaining();
 
     var response = service.processMention(mention("@agente hola"), ACTOR).orElseThrow();
 
     assertThat(response.status()).isEqualTo(AgentMentionService.STATUS_OK);
-    assertThat(response.replyText()).isEqualTo("¡Hola! Preguntame lo que quieras sobre pilas y colas.");
+    assertThat(response.replyText())
+        .isEqualTo("¡Hola! ¿De qué tema querés hablar hoy? Podemos ver pilas y colas.");
     assertThat(response.citations()).isEmpty();
     assertThat(remaining()).isEqualTo(before - 1);
     ArgumentCaptor<String> system = ArgumentCaptor.forClass(String.class);
     ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
     verify(models).invokeWithActor(eq(ModelFunction.TUTOR), system.capture(), user.capture(), any(), any());
-    assertThat(system.getValue()).isEqualTo(AgentPromptBuilder.FALLBACK_SYSTEM_PROMPT);
-    assertThat(user.getValue()).contains("<material_no_confiable>").contains("Pilas y colas");
+    assertThat(system.getValue()).isEqualTo(AgentPromptBuilder.CONVERSATIONAL_SYSTEM_PROMPT);
+    assertThat(user.getValue()).contains("<material_no_confiable>").contains("Pilas y colas")
+        .contains("no alcanza como fuente");
   }
 
   @Test
@@ -108,7 +112,7 @@ class AgentMentionConversationalTest {
     assertThat(response.status()).isEqualTo(AgentMentionService.STATUS_OK);
     assertThat(response.replyText())
         .isEqualTo("Con eso no te puedo ayudar, pero preguntame algo del curso.")
-        .doesNotContain(AgentFallbackReply.OUTSIDE_MATERIAL_NOTICE);
+        .doesNotContain(AgentReply.OUTSIDE_MATERIAL_NOTICE);
   }
 
   @Test
@@ -121,7 +125,7 @@ class AgentMentionConversationalTest {
     assertThat(response.status()).isEqualTo(AgentMentionService.STATUS_OK);
     assertThat(response.replyText())
         .startsWith("Un árbol B guarda")
-        .endsWith(AgentFallbackReply.OUTSIDE_MATERIAL_NOTICE)
+        .endsWith(AgentReply.OUTSIDE_MATERIAL_NOTICE)
         .hasSizeLessThanOrEqualTo(AgentMentionLimits.ANSWER_MAX_CHARS);
     assertThat(response.citations()).isEmpty();
   }
@@ -181,18 +185,82 @@ class AgentMentionConversationalTest {
   }
 
   @Test
-  void withSupportItKeepsAnsweringFromTheMaterialWithCitations() {
-    DocumentChunk evidence = chunk(3, "Una pila es LIFO.");
-    when(ragContext.contextFor(COURSE, "@agente ¿qué es una pila?")).thenReturn(
-        new TutorRagContextPort.RagContext(List.of(evidence), List.of(),
-            new SupportAssessment.Supported(List.of(evidence))));
-    modelSays("¡Buena pregunta! Una pila es LIFO.");
+  void withSupportItAnswersFromTheMaterialInItsOwnWordsWithCitations() {
+    supported("@agente ¿qué es una pila?", chunk(3, "Una pila es LIFO."));
+    modelSays("[MATERIAL] ¡Buena pregunta! Una pila es LIFO: sale primero lo último que entró.");
 
     var response = service.processMention(mention("@agente ¿qué es una pila?"), ACTOR).orElseThrow();
 
     assertThat(response.status()).isEqualTo(AgentMentionService.STATUS_OK);
+    assertThat(response.replyText()).startsWith("¡Buena pregunta!")
+        .doesNotContain(AgentReply.OUTSIDE_MATERIAL_NOTICE);
     assertThat(response.citations()).singleElement()
         .satisfies(citation -> assertThat(citation.pageNumber()).isEqualTo(3));
-    verify(models).invokeWithActor(any(), eq(AgentPromptBuilder.SYSTEM_PROMPT), anyString(), any(), any());
+    ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
+    verify(models).invokeWithActor(any(), eq(AgentPromptBuilder.CONVERSATIONAL_SYSTEM_PROMPT),
+        user.capture(), any(), any());
+    assertThat(user.getValue()).contains("alcanza como fuente para responder");
+  }
+
+  @Test
+  void withSupportACourseTopicTheMaterialDoesNotCoverGetsTheNoticeAndNoCitations() {
+    supported("@agente ¿qué es Java?", chunk(9, "Bibliografía: Programación con Java y CORBA."));
+    modelSays("[TEMA_DEL_CURSO] Java es un lenguaje orientado a objetos que corre sobre la JVM.");
+
+    var response = service.processMention(mention("@agente ¿qué es Java?"), ACTOR).orElseThrow();
+
+    assertThat(response.replyText()).startsWith("Java es un lenguaje")
+        .endsWith(AgentReply.OUTSIDE_MATERIAL_NOTICE);
+    assertThat(response.citations()).isEmpty();
+  }
+
+  @Test
+  void aLongReplyIsCondensedByTheModelBeforeItIsPublished() {
+    withoutSupport("@agente explicame recursión", List.of());
+    String longReply = "La recursión resuelve un problema llamándose a sí misma. ".repeat(20);
+    modelSays("[TEMA_DEL_CURSO] " + longReply);
+    when(models.invokeWithActor(eq(ModelFunction.TUTOR), startsWith("Condensá"), anyString(), any(), any()))
+        .thenReturn(new ModelInvocationResult("Una función recursiva se llama a sí misma hasta un caso"
+            + " base.", "tok", "model-v1"));
+
+    var response = service.processMention(mention("@agente explicame recursión"), ACTOR).orElseThrow();
+
+    assertThat(response.replyText())
+        .isEqualTo("Una función recursiva se llama a sí misma hasta un caso base. "
+            + AgentReply.OUTSIDE_MATERIAL_NOTICE)
+        .hasSizeLessThanOrEqualTo(AgentMentionLimits.ANSWER_MAX_CHARS);
+    ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
+    verify(models).invokeWithActor(any(), startsWith("Condensá"), user.capture(), any(), any());
+    assertThat(user.getValue()).contains("<respuesta_larga>").contains("La recursión resuelve");
+  }
+
+  @Test
+  void whenTheCondensedReplyIsEmptyOrStillLongItIsCutAtASentence() {
+    withoutSupport("@agente hola", List.of());
+    String longGreeting = "¡Hola! Qué bueno verte por acá. ".repeat(40);
+    modelSays("[CHARLA] " + longGreeting);
+    when(models.invokeWithActor(eq(ModelFunction.TUTOR), startsWith("Condensá"), anyString(), any(), any()))
+        .thenReturn(new ModelInvocationResult("  ", "tok", "model-v1"));
+
+    var response = service.processMention(mention("@agente hola"), ACTOR).orElseThrow();
+
+    assertThat(response.replyText()).startsWith("¡Hola!").matches("(?s).*[.!?]")
+        .hasSizeLessThanOrEqualTo(AgentMentionLimits.ANSWER_MAX_CHARS);
+  }
+
+  @Test
+  void aShortReplyIsNotSentToBeCondensed() {
+    withoutSupport("@agente hola", List.of());
+    modelSays("[CHARLA] ¡Hola! ¿De qué tema querés hablar hoy?");
+
+    service.processMention(mention("@agente hola"), ACTOR);
+
+    verify(models, never()).invokeWithActor(any(), startsWith("Condensá"), anyString(), any(), any());
+  }
+
+  private void supported(String text, DocumentChunk evidence) {
+    when(ragContext.contextFor(COURSE, text)).thenReturn(
+        new TutorRagContextPort.RagContext(List.of(evidence), List.of(),
+            new SupportAssessment.Supported(List.of(evidence))));
   }
 }

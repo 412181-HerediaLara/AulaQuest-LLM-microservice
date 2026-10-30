@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -86,8 +87,8 @@ public class TutorRagContextService implements TutorRagContextPort {
   @Override
   public RagContext contextFor(UUID courseCohortId, String question, Set<UUID> allowedDocuments) {
     SupportPolicy policy = supportPolicies.current();
-    List<DocumentChunk> retrieved =
-        ragQuery.rankedCohortContext(
+    RagQueryService.Ranked retrieved =
+        ragQuery.rankedCohortContextWithNearby(
             courseCohortId, question, policy, supportPolicies.excludeSuspectChunks(),
             allowedDocuments);
     return buildContext(policy, retrieved);
@@ -109,8 +110,8 @@ public class TutorRagContextService implements TutorRagContextPort {
       return contextFor(courseCohortId, question);
     }
     SupportPolicy policy = supportPolicies.current();
-    List<DocumentChunk> retrieved =
-        ragQuery.rankedCohortContextUpToUnit(
+    RagQueryService.Ranked retrieved =
+        ragQuery.rankedCohortContextUpToUnitWithNearby(
             courseCohortId, question, policy, supportPolicies.excludeSuspectChunks(),
             order.getAsInt());
     return buildContext(policy, retrieved);
@@ -136,19 +137,23 @@ public class TutorRagContextService implements TutorRagContextPort {
     return order;
   }
 
-  private static RagContext buildContext(SupportPolicy policy, List<DocumentChunk> retrieved) {
-    SupportAssessment support = policy.evaluate(retrieved);
+  private static RagContext buildContext(SupportPolicy policy, RagQueryService.Ranked retrieved) {
+    SupportAssessment support = policy.evaluate(retrieved.selected());
+    boolean materialFound =
+        !retrieved.selected().isEmpty() || !retrieved.belowThreshold().isEmpty();
     return switch (support) {
       case SupportAssessment.Supported supported ->
           new RagContext(supported.evidence(), citations(supported.evidence()), support, true);
       case SupportAssessment.InsufficientSupport insufficient ->
-          new RagContext(List.of(), List.of(), insufficient, !retrieved.isEmpty(), byScore(retrieved));
+          new RagContext(List.of(), List.of(), insufficient, materialFound, byScore(retrieved));
     };
   }
 
-  // Lo recuperado sin respaldo, de mayor a menor puntaje (sin NaN), para el agente.
-  private static List<DocumentChunk> byScore(List<DocumentChunk> retrieved) {
-    return retrieved.stream()
+  // Lo recuperado sin respaldo, incluido lo que no llegó al umbral, de mayor a
+  // menor puntaje (sin NaN), para que el agente sepa de qué trata el curso.
+  private static List<DocumentChunk> byScore(RagQueryService.Ranked retrieved) {
+    return Stream.concat(
+            retrieved.selected().stream(), retrieved.belowThreshold().stream())
         .filter(chunk -> !Double.isNaN(chunk.similarityScore()))
         .sorted(Comparator.comparingDouble(DocumentChunk::similarityScore).reversed())
         .toList();
