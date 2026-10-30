@@ -435,6 +435,63 @@ class CourseOrganizationGateFilterTest {
     verify(registry, never()).claim(any(), any());
   }
 
+  // ---- Cuerpo JSON que la guarda no puede inspeccionar ----
+
+  // Un cuerpo por encima del tope no se bufferea: 413 antes de buscar cohortes.
+  @Test
+  void aJsonBodyOverTheLimitAnswers413WithoutReachingTheController() throws Exception {
+    var request = post("/api/llm/tutor/conversations", UBA, "{}");
+    request.setContent(new byte[10 * 1024 * 1024 + 1]);
+    request.addHeader(IdentityHeaders.REQUEST_ID, "req-413");
+
+    var outcome = run(request);
+
+    assertThat(outcome.response.getStatus()).isEqualTo(413);
+    assertThat(outcome.passed).isFalse();
+    assertThat(outcome.response.getContentType()).isEqualTo("application/problem+json");
+    JsonNode problem = new ObjectMapper().readTree(outcome.response.getContentAsString());
+    assertThat(problem.path("status").asInt()).isEqualTo(413);
+    assertThat(problem.path("error").asText()).isEqualTo("content_too_large");
+    assertThat(problem.path("request_id").asText()).isEqualTo("req-413");
+    verify(registry, never()).find(any());
+  }
+
+  // El controller responde 400 por el mismo cuerpo; la guarda no inventa una cohorte.
+  @Test
+  void aMalformedJsonBodyIsLeftForTheControllerUntouched() throws Exception {
+    String body = "{\"course_cohort_id\":";
+    var request = post("/api/llm/tutor/conversations", UBA, body);
+
+    var outcome = run(request);
+
+    assertThat(outcome.passed).isTrue();
+    assertThat(outcome.chainRequest.getReader().readLine()).isEqualTo(body);
+    verify(registry, never()).find(any());
+  }
+
+  @Test
+  void aMalformedBodyStillGatesTheCourseInThePath() throws Exception {
+    when(registry.find(COURSE)).thenReturn(Optional.of(TUP));
+    var request = post("/api/llm/courses/" + COURSE + "/ai-setup", UBA, "no es json");
+
+    assertThat(run(request).response.getStatus()).isEqualTo(404);
+  }
+
+  // Con la guarda apagada, perder la carrera del registro no bloquea: sigue la ganadora.
+  @Test
+  void modeOffLetsTheLoserOfAClaimRaceThrough() throws Exception {
+    scope.setMultiOrgMode("off");
+    when(registry.find(COURSE)).thenReturn(Optional.empty());
+    when(ownership.verify(COURSE, UBA)).thenReturn(Ownership.OWNED);
+    when(registry.claim(COURSE, UBA)).thenReturn(TUP);
+
+    var outcome = run(person("/api/llm/courses/" + COURSE + "/rubrics", UBA));
+
+    assertThat(outcome.response.getStatus()).isEqualTo(200);
+    assertThat(outcome.passed).isTrue();
+    verify(registry).claim(COURSE, UBA);
+  }
+
   private Outcome run(MockHttpServletRequest request) throws Exception {
     var response = new MockHttpServletResponse();
     var chain = new MockFilterChain();
