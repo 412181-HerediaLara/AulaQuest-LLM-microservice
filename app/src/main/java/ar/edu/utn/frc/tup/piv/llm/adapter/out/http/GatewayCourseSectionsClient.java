@@ -92,7 +92,7 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
   public GatewayCourseSectionsClient(
       RestClient.Builder builder, String gatewayBaseUrl, CourseServiceTokenProvider tokenProviderParam,
       CourseCallOrganization callOrganizationParam) {
-    this.client = builder.baseUrl(gatewayBaseUrl).build();
+    this.client = builder.clone().baseUrl(gatewayBaseUrl).build();
     this.tokenProvider = tokenProviderParam;
     this.callOrganization = callOrganizationParam;
   }

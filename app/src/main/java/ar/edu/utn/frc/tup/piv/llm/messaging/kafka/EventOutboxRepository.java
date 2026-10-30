@@ -10,6 +10,8 @@ import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 /** DAO del outbox transaccional (patrón outbox, {@code
  * .skill-hub/kafka-event-contract-rules.md}). Sigue el estilo JdbcTemplate ya
@@ -136,7 +138,7 @@ public class EventOutboxRepository {
         "select event_id, topic, message_key, event_type, producer, occurred_at, payload, "
             + "request_id, traceparent, attempts, organization_id "
             + "from llm.event_outbox where published_at is null and attempts < ? "
-            + "order by created_at asc limit ?",
+            + "order by created_at asc, event_id asc limit ?",
         (rs, rowNum) ->
             new OutboxRow(
                 new EventIdentity(
@@ -154,6 +156,25 @@ public class EventOutboxRepository {
                         rs.getString("request_id"), rs.getString("traceparent")),
                     rs.getInt("attempts"))),
         MAX_PUBLISH_ATTEMPTS, limit);
+  }
+
+  /** Locks a candidate until its send and database update finish. Older valid
+   * rows of the same topic/key must finish first, even when another replica
+   * holds their locks. The caller must supply the transaction.
+   * @param eventId candidate selected by the poll
+   * @return whether the candidate is still pending and was locked */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public boolean lockUnpublished(UUID eventId) {
+    return !jdbc.query(
+        "select e.event_id from llm.event_outbox e where e.event_id = ?"
+            + " and e.published_at is null and e.attempts < ?"
+            + " and not exists (select 1 from llm.event_outbox older"
+            + " where older.topic = e.topic and older.message_key = e.message_key"
+            + " and older.published_at is null and older.attempts < ?"
+            + " and (older.created_at, older.event_id) < (e.created_at, e.event_id))"
+            + " for update of e skip locked",
+        (rs, rowNum) -> rs.getObject("event_id", UUID.class),
+        eventId, MAX_PUBLISH_ATTEMPTS, MAX_PUBLISH_ATTEMPTS).isEmpty();
   }
 
   /** @param eventId evento a marcar como publicado */

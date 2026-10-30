@@ -38,6 +38,12 @@ spring:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.apache.kafka.common.serialization.StringSerializer
       acks: all
+      # Bound metadata/buffer waits too: KafkaTemplate.send can block before
+      # returning the future awaited by the transactional outbox relay.
+      properties:
+        max.block.ms: ${KAFKA_PRODUCER_MAX_BLOCK_MS:1500}
+        delivery.timeout.ms: ${KAFKA_PRODUCER_DELIVERY_TIMEOUT_MS:5000}
+        request.timeout.ms: ${KAFKA_PRODUCER_REQUEST_TIMEOUT_MS:3000}
     consumer:
       group-id: tema-07-llm-service-group
       auto-offset-reset: earliest
@@ -886,6 +892,9 @@ llm:
     # con LLM_KAFKA_ENABLED=true (ver compose.yaml, servicio "kafka-local"; bus real: event-bus:29092).
     enabled: ${LLM_KAFKA_ENABLED:false}
     outbox-poll-ms: ${LLM_KAFKA_OUTBOX_POLL_MS:2000}
+    # Each row retains its database lock until the broker acknowledges it.
+    # A failed send ends this poll; subsequent polls retry the same event id.
+    outbox-send-timeout-ms: ${LLM_KAFKA_OUTBOX_SEND_TIMEOUT_MS:5000}
     # Registro de recursos requeridos (Fase 6 WP2). El topic real provisto por Cursos NO
     # está confirmado, así que no hay default: con LLM_KAFKA_ENABLED=true y sin
     # llm.kafka.required-resources.topic, el consumidor no se construye (falla explícita,
@@ -954,6 +963,9 @@ eureka:
     prefer-ip-address: true
     instance-id: ${spring.application.name}:${server.port}
 app:
+  http:
+    connect-timeout-ms: ${APP_HTTP_CONNECT_TIMEOUT_MS:1500}
+    read-timeout-ms: ${APP_HTTP_READ_TIMEOUT_MS:3000}
   api:
     public-path: /api/llm/public
     private-path: /api/llm
@@ -963,7 +975,7 @@ app:
   jwks-url: ${JWKS_URL:http://users-service:8082/.well-known/jwks.json}
   jwks-refresh-ms: ${JWKS_REFRESH_MS:300000}
   security:
-    # El Bearer se decodifica SIN verificar firma; solo para dev/tests (ver GatewayIdentityFilter).
+    # UnsignedBearerProfileGuard permits this only with dev active and prod absent.
     trust-unsigned-bearer: ${TRUST_UNSIGNED_BEARER:false}
 authz:
   mode: ${AUTHZ_MODE:off}

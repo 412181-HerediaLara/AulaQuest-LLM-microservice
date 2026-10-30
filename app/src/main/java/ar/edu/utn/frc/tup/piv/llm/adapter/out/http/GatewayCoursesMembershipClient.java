@@ -64,7 +64,7 @@ public class GatewayCoursesMembershipClient implements CourseMembershipPort {
       @Value("${llm.courses.service-token:}") String serviceTokenParam,
       CourseServiceTokenProvider tokenProviderParam,
       CourseCallOrganization callOrganizationParam) {
-    this.client = builder.baseUrl(gatewayBaseUrl).build();
+    this.client = builder.clone().baseUrl(gatewayBaseUrl).build();
     this.serviceToken = serviceTokenParam;
     this.tokenProvider = tokenProviderParam;
     this.callOrganization = callOrganizationParam;

@@ -6,7 +6,10 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
+import java.time.Duration;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -17,13 +20,15 @@ import org.springframework.messaging.Message;
 import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
-/** Relay asíncrono del outbox (CA1 de LLM-EP01-H07): hace polling de eventos
- * pendientes y los publica a Kafka con {@code traceparent}/{@code
- * X-Request-Id} como headers del mensaje (nunca en el body, {@code
- * .skill-hub/request-correlation-across-http-and-kafka.md}). <p>Deshabilitado
- * por defecto ({@code llm.kafka.enabled=false}) porque todavía no hay un
- * broker operado por la cátedra para S1 — activar. */
+/** Scheduled outbox relay: owns each database row until Kafka acknowledges
+ * the send and the published mark commits. Delivery remains at least once:
+ * a crash after broker acknowledgement but before database commit can replay
+ * the same event id. Consumers must deduplicate it. Correlation stays in
+ * the mandatory {@code traceparent}/{@code X-Request-Id} headers. */
 @Component
 @ConditionalOnProperty(prefix = "llm.kafka", name = "enabled", havingValue = "true")
 public class EventOutboxRelay {
@@ -41,20 +46,34 @@ public class EventOutboxRelay {
   private final ObjectMapper mapper;
   /** Días que se retienen las filas publicadas antes de purgarlas. */
   private final int outboxRetentionDays;
+  /** Each row owns its lock through the broker acknowledgement. */
+  private final TransactionTemplate transactions;
+  /** Maximum wait for a broker acknowledgement after send returns. */
+  private final Duration sendTimeout;
 
   /** @param outboxRepositoryParam repositorio de eventos por publicar
    * @param kafkaTemplateParam cliente Kafka a usar para publicar
    * @param mapperParam serializador JSON del envelope
-   * @param retentionDaysParam días que se conservan las filas publicadas */
+   * @param retentionDaysParam días que se conservan las filas publicadas
+   * @param transactionManager database transaction manager
+   * @param sendTimeoutParam maximum broker acknowledgement wait */
   public EventOutboxRelay(
       EventOutboxRepository outboxRepositoryParam,
       KafkaTemplate<String, String> kafkaTemplateParam,
       ObjectMapper mapperParam,
-      @Value("${llm.kafka.outbox-retention-days:30}") int retentionDaysParam) {
+      @Value("${llm.kafka.outbox-retention-days:30}") int retentionDaysParam,
+      PlatformTransactionManager transactionManager,
+      @Value("${llm.kafka.outbox-send-timeout-ms:5000}") long sendTimeoutParam) {
     this.outboxRepository = outboxRepositoryParam;
     this.kafkaTemplate = kafkaTemplateParam;
     this.mapper = mapperParam;
     this.outboxRetentionDays = retentionDaysParam;
+    if (sendTimeoutParam <= 0) {
+      throw new IllegalArgumentException("Outbox send timeout must be positive");
+    }
+    this.sendTimeout = Duration.ofMillis(sendTimeoutParam);
+    this.transactions = new TransactionTemplate(transactionManager);
+    this.transactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
   }
 
   /** Toma hasta {@link #BATCH_SIZE} eventos pendientes del outbox y los publica
@@ -64,6 +83,17 @@ public class EventOutboxRelay {
   public void publishPending() {
     List<EventOutboxRepository.OutboxRow> pending = outboxRepository.findUnpublished(BATCH_SIZE);
     for (EventOutboxRepository.OutboxRow row : pending) {
+      if (Thread.currentThread().isInterrupted()) {
+        break;
+      }
+      if (!Boolean.TRUE.equals(transactions.execute(status -> publishLocked(row)))) {
+        break;
+      }
+    }
+  }
+
+  private boolean publishLocked(EventOutboxRepository.OutboxRow row) {
+    if (outboxRepository.lockUnpublished(row.eventId())) {
       try {
         publishOne(row);
       } catch (CorruptPayloadException corrupt) {
@@ -79,8 +109,10 @@ public class EventOutboxRelay {
                 + " poll",
             row.eventId(),
             sendFailure);
+        return false;
       }
     }
+    return true;
   }
 
   /** Elimina filas publicadas más antiguas que {@link #outboxRetentionDays} días. */
@@ -124,26 +156,21 @@ public class EventOutboxRelay {
     }
     Message<String> message = builder.build();
 
-    CompletableFuture<?> future = kafkaTemplate.send(message);
-    future.whenComplete(
-        (result, exception) -> {
-          if (exception == null) {
-            outboxRepository.markPublished(row.eventId());
-            LOG.info(
-                "Evento publicado [eventId={}, topic={}, eventType={}]",
-                row.eventId(),
-                row.topic(),
-                row.eventType());
-          } else {
-            outboxRepository.recordAttemptFailure(row.eventId());
-            LOG.warn(
-                "No se pudo publicar el evento [eventId={}, topic={}], reintentará en el próximo"
-                    + " poll",
-                row.eventId(),
-                row.topic(),
-                exception);
-          }
-        });
+    awaitAcknowledgement(message);
+    outboxRepository.markPublished(row.eventId());
+    LOG.info("Evento publicado [eventId={}, topic={}, eventType={}]",
+        row.eventId(), row.topic(), row.eventType());
+  }
+
+  private void awaitAcknowledgement(Message<String> message) {
+    try {
+      kafkaTemplate.send(message).get(sendTimeout.toMillis(), TimeUnit.MILLISECONDS);
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException("Outbox publication interrupted", interrupted);
+    } catch (ExecutionException | TimeoutException | RuntimeException failure) {
+      throw new IllegalStateException("Outbox publication failed", failure);
+    }
   }
 
   /** Los dos headers son obligatorios en el contrato: una fila encolada antes de

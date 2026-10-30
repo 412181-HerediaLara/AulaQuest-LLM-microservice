@@ -8,7 +8,7 @@ when_to_use: Use when courses-service or llm-service checks course membership, r
 stack: shared
 type: contract
 owning_team: Evaluación LLM
-version: 6
+version: 7
 tags:
 - calibration
 - contracts
@@ -22,16 +22,20 @@ tags:
 
 ## Rule
 
-Use `.skill-hub/llm-service-tema-02-cursos-complete-updated.zip` as the complete integration package for Courses and Enrollment (Tema 02) ↔ llm-service (Tema 07). It includes the source-of-truth report for this group, the narrative integration contract, the full OpenAPI and AsyncAPI documents, the common API Gateway and Kafka rules, and the latest calibration addendum. Do not integrate from a counterpart-only OpenAPI slice: the complete schemas and group context are required together.
+Use the attached complete ZIP as the integration package for Courses and Enrollment (Tema 02) ↔ llm-service (Tema 07). It contains the full source report, narrative guide, OpenAPI, AsyncAPI, common Gateway/Kafka rules, and the calibration addendum. The addendum records the accepted decisions that are not yet reflected in executable schemas.
 
 ## Identity and headers
 
-Follow the Tema 02 source-of-truth report in the ZIP. The caller sends its bearer token and the operation's declared request headers; the Gateway injects `X-Principal-Type` plus the service identity headers `X-Service-Id` and `X-Service-Scopes`. Clients do not send identity `X-*` headers. Propagate `X-Request-Id` and `traceparent` according to platform correlation rules and the source report. Do not use or accept `X-Delegated-User`.
+Follow the group source report in the ZIP. The caller sends its bearer token and operation-declared headers; the Gateway injects `X-Principal-Type` and service identity headers `X-Service-Id` and `X-Service-Scopes`. Clients do not send identity `X-*` headers. Propagate `X-Request-Id` and `traceparent` per platform correlation rules. Do not use or accept `X-Delegated-User`.
 
-## Contract contents
+## Calibration contract
 
-The source report covers membership authorization, material upload/update/removal and RAG download, ingestion failure notifications, and course/challenge calibration-status reads. Archive/archive-cohort events remain proposed until their name and payload are agreed. The full schemas document executable fields; the report remains authoritative for this group's current routes, ownership and open decisions.
+For this integration, `courseId` and `courseCohortId` identify the same UUID. Use `courseCohortId` as the canonical name (JSON `course_cohort_id`). Calibration requires teacher configuration and a manual run; setting `ai_enabled=true` does not start it. LLM does not block course enablement. Courses decides whether to enable AI using the effective calibration status from `GET /api/llm/courses/{courseCohortId}/calibration-status`, which exposes `registered`, `calibration_state`, and `effective_calibration_id`.
+
+The run detail GET exists but currently requires teacher authorization; Courses should use the status GET for M2M. A `PASSED` run is not the same as an activated calibration.
+
+Terminal Kafka events `CALIBRATION_PASSED` and `CALIBRATION_FAILED` on `llm.events`, keyed by `course_cohort_id`, are formally accepted. Their envelope and snake_case payload are specified in `calibration/tema-02-calibration-contract.md`. Publication and AsyncAPI integration remain pending, as does coordination with Kafka snake_case migration (#150/#156). The addendum also lists the M2M headers and event delivery rules.
 
 ## Reading order
 
-Start with `groups/source-of-truth/informe.md`, then `group/contract-guide.md`. Use the complete OpenAPI and AsyncAPI in the archive for executable request and event shapes. The archive README defines the precedence and common Gateway headers.
+Read `source-of-truth/informe.md`, then `calibration/tema-02-calibration-contract.md`, then `group/contract-guide.md`. Use the complete OpenAPI and AsyncAPI for currently executable wire shapes. The ZIP README explains precedence and implementation status.

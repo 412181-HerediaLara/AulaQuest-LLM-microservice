@@ -56,7 +56,7 @@ public class GatewayChallengeListClient implements ChallengeListPort {
    */
   public GatewayChallengeListClient(
       RestClient.Builder builder, String gatewayBaseUrl, CourseServiceTokenProvider tokenProviderParam) {
-    this.client = builder.baseUrl(gatewayBaseUrl).build();
+    this.client = builder.clone().baseUrl(gatewayBaseUrl).build();
     this.tokenProvider = tokenProviderParam;
   }
 

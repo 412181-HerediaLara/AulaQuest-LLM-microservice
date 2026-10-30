@@ -1,9 +1,13 @@
 package ar.edu.utn.frc.tup.piv.llm.configuration;
 
 import jakarta.servlet.http.HttpServletRequest;
+import java.net.http.HttpClient;
+import java.time.Duration;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.client.RestClientCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
@@ -13,12 +17,23 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 @Configuration
 public class HttpClientConfig {
 
-  /** Builder base sin configurar, para que otros beans puedan construir
-   * clientes propios.
-   * @return un {@link RestClient.Builder} nuevo */
+  /** Bounds the Boot-managed builders while preserving tracing customizers.
+   * Clients with a stricter request factory keep their own limits.
+   * @param connectTimeoutMs maximum connection duration in milliseconds
+   * @param readTimeoutMs maximum response duration in milliseconds
+   * @return default transport customization */
   @Bean
-  RestClient.Builder restClientBuilder() {
-    return RestClient.builder();
+  RestClientCustomizer gatewayTimeouts(
+      @Value("${app.http.connect-timeout-ms:1500}") long connectTimeoutMs,
+      @Value("${app.http.read-timeout-ms:3000}") long readTimeoutMs) {
+    if (connectTimeoutMs < 1 || readTimeoutMs < 1) {
+      throw new IllegalArgumentException("HTTP timeouts must be positive");
+    }
+    var factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
+        .followRedirects(HttpClient.Redirect.NEVER)
+        .connectTimeout(Duration.ofMillis(connectTimeoutMs)).build());
+    factory.setReadTimeout(Duration.ofMillis(readTimeoutMs));
+    return builder -> builder.requestFactory(factory);
   }
 
   /** Cliente HTTP hacia el API Gateway que propaga {@code traceparent} y {@code
@@ -30,7 +45,7 @@ public class HttpClientConfig {
   RestClient gatewayRestClient(
       RestClient.Builder builder,
       @Value("${app.gateway-url:http://api-gateway:8080}") String gatewayUrl) {
-    return builder
+    return builder.clone()
         .baseUrl(gatewayUrl)
         .requestInterceptor(
             (request, body, execution) -> {
