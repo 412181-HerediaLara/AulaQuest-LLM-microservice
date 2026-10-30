@@ -62,6 +62,19 @@ class CreditRequestParametersTest {
   }
 
   @Test
+  void organizationParameterOutsideAServiceRequestIsRejected() {
+    String organization = UUID.randomUUID().toString();
+    assertThatThrownBy(() -> new CreditRequestParameters(Map.of("organization_id", organization)))
+        .isInstanceOf(InvalidConsumptionParameterException.class);
+
+    var request = new MockHttpServletRequest();
+    request.addHeader("X-Principal-Type", "service");
+    RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+    assertThatThrownBy(() -> new CreditRequestParameters(Map.of("organization_id", organization)))
+        .isInstanceOf(InvalidConsumptionParameterException.class);
+  }
+
+  @Test
   void validDefaultsAdministrativeViewsAndPhysicalFiltersAreTyped() {
     var own = new CreditRequestParameters(Map.of("course_cohort_id", COURSE.toString()));
     own.validate(false, false);

@@ -14,10 +14,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
-import org.springframework.web.context.request.RequestContextHolder;
-import org.springframework.web.context.request.ServletRequestAttributes;
+import ar.edu.utn.frc.tup.piv.llm.configuration.ServiceOrganizationAssertion;
 
 /** Parámetros tipados después de resolver identidad; no es prueba de autorización.
  * @param values valores del wire */
@@ -45,23 +43,22 @@ record CreditRequestParameters(Map<String, String> values) {
     values = withoutServiceTransport(values);
   }
 
+  // organization_id solo es transporte de un servicio: tiene que coincidir con lo
+  // que ServiceOrganizationAssertion reconoce en el request, y nunca llega como
+  // filtro físico ni financiero.
   private static Map<String, String> withoutServiceTransport(Map<String, String> values) {
     String key = OrganizationScopeContext.ORGANIZATION_PARAM;
     if (!values.containsKey(key)) {
       return Map.copyOf(values);
     }
-    if (!(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes)) {
-      throw invalid(key);
-    }
-    var request = attributes.getRequest();
-    if (!"service".equals(request.getHeader(IdentityHeaders.PRINCIPAL_TYPE))
-        || !values.get(key).equals(request.getParameter(key))) {
-      throw invalid(key);
-    }
+    UUID declared;
     try {
-      UUID.fromString(values.get(key));
+      declared = UUID.fromString(values.get(key));
     } catch (IllegalArgumentException malformed) {
       throw new InvalidConsumptionParameterException(key, "UUID inválido", malformed);
+    }
+    if (ServiceOrganizationAssertion.current().filter(declared::equals).isEmpty()) {
+      throw invalid(key);
     }
     var filtered = new LinkedHashMap<>(values);
     filtered.remove(key);
