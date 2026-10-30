@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 9.18.1
+  version: 9.19.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -1142,6 +1142,19 @@ components:
                       page_number: { type: [integer, 'null'] }
                       chunk_index: { type: [integer, 'null'] }
                       excerpt: { type: string, maxLength: 300 }
+                      page_type:
+                        type: [string, 'null']
+                        description: >
+                          Extensión aditiva. Tipo de página del fragmento citado (TEXT, SCANNED_TEXT,
+                          TABLE, FIGURE o DIAGRAM). Ausente en eventos anteriores a este campo; los
+                          consumidores antiguos deben ignorarlo.
+                      similarity:
+                        type: [number, 'null']
+                        minimum: -1
+                        maximum: 1
+                        description: >
+                          Extensión aditiva. Similitud vectorial del fragmento citado, sin el ajuste
+                          del re-ranking. Ausente en eventos anteriores a este campo.
                 retry_after_seconds: { type: [integer, 'null'], description: 'Solo con QUOTA_EXCEEDED; orientativo, no habilita un reenvío automático.' }
                 reason_code:
                   type: [string, 'null']
@@ -1403,6 +1416,10 @@ components:
 
 # Historial de versiones
 
+# - **v9.19.0 (2026-10-29):** las citas de `AGENT_MENTION_RESOLVED` suman `page_type` y `similarity` como
+#   extensión aditiva opcional (SDD 09). `page_type` identifica TEXT, SCANNED_TEXT, TABLE, FIGURE o DIAGRAM;
+#   `similarity` es la similitud vectorial cruda del fragmento, sin el ajuste del re-ranking, y puede ser
+#   negativa. La respuesta HTTP de `POST /api/llm/v1/agent/mentions` mantiene su contrato existente sin exponerlos.
 # - **v9.18.1 (2026-10-30):** se documenta que, con multi-org encendido, el rechazo de un `ATTEMPT_CLOSED`
 #   de un curso sin organización dueña registrada queda en `event_dead_letter` y no se anuncia con
 #   `ATTEMPT_CLOSED_REJECTED` (antes el consumidor reintentaba el mensaje sin fin). Sin cambios de payload.

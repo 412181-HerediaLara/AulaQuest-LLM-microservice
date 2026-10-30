@@ -94,6 +94,16 @@ public final class RagMetrics {
   /** OCR habilitado pero sin tessdata o idiomas disponibles (no se invoca el nativo). */
   static final String OCR_UNAVAILABLE = "llm.rag.ocr.unavailable";
 
+  /** Fragmentos visuales descartados por identidad repetida (SDD 09, D4). */
+  static final String VISUAL_DUPLICATE_DISCARDED = "llm.rag.visual.duplicate.discarded";
+
+  /** Visuales casi duplicados que no cumplen la identidad determinística; se
+   * reportan para revisión humana y no se borran (SDD 09, D4). */
+  static final String VISUAL_NEAR_DUPLICATE = "llm.rag.visual.near.duplicate";
+
+  /** Fragmentos descartados por ser tabla sin prosa (SDD 09, D6). */
+  static final String TABLE_WITHOUT_PROSE = "llm.rag.ingestion.table.without.prose";
+
   /** Valor del tag {@code failure_reason} de un resultado exitoso: mantiene el
    * mismo set de tags que las series de fallo, para que Prometheus no rechace
    * la métrica por etiquetas inconsistentes. */
@@ -411,6 +421,27 @@ public final class RagMetrics {
   public void recordOcrUnavailable(String reason) {
     if (meters != null && reason != null) {
       meters.counter(OCR_UNAVAILABLE, TAG_REASON, reason).increment();
+    }
+  }
+
+  /** Registra un fragmento visual descartado por duplicado determinístico. */
+  public void recordVisualDuplicateDiscarded() {
+    if (meters != null) {
+      meters.counter(VISUAL_DUPLICATE_DISCARDED).increment();
+    }
+  }
+
+  /** Registra un visual casi duplicado que no se borra (SDD 09, P4). */
+  public void recordVisualNearDuplicate() {
+    if (meters != null) {
+      meters.counter(VISUAL_NEAR_DUPLICATE).increment();
+    }
+  }
+
+  /** @param count fragmentos descartados por ser tabla sin prosa */
+  public void recordTablesWithoutProse(int count) {
+    if (meters != null && count > 0) {
+      meters.counter(TABLE_WITHOUT_PROSE).increment(count);
     }
   }
 
