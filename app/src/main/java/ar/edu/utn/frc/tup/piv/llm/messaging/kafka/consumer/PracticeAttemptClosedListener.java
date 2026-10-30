@@ -174,16 +174,13 @@ public class PracticeAttemptClosedListener {
       });
       return;
     }
-    UUID owningOrganizationId = organizationId;
-    try (var ignored = organizationScope.bindOrganization(owningOrganizationId)) {
+    try (var ignored = organizationScope.bindOrganization(organizationId)) {
       // La compuerta va fuera del guard: si falla, el aviso se reentrega y no se
       // evalúa sin ella. La evaluación mantiene su claim durable (CA3 #367):
       // conserva lo que quedó pendiente para una recuperación con propietario
       // válido.
       boolean handled =
-          Boolean.TRUE.equals(
-              transactions.execute(
-                  status -> gateHandled(attempt, eventId, message, owningOrganizationId)));
+          Boolean.TRUE.equals(transactions.execute(status -> gateHandled(attempt, eventId, message)));
       if (!handled) {
         guard.run(attempt, () -> evaluate(attempt, eventId, eventType));
       }
@@ -196,11 +193,7 @@ public class PracticeAttemptClosedListener {
   }
 
   // true si la compuerta resolvió el aviso y no hay que evaluarlo.
-  private boolean gateHandled(
-      ClosedAttempt attempt,
-      UUID eventId,
-      RejectedMessage message,
-      UUID owningOrganizationId) {
+  private boolean gateHandled(ClosedAttempt attempt, UUID eventId, RejectedMessage message) {
     try {
       boolean queued =
           availability.queueWhenUnavailable(attempt.attemptId(), attempt.challengeId(), eventId);
@@ -222,8 +215,7 @@ public class PracticeAttemptClosedListener {
       rejections.reject(
           message,
           AttemptClosedRejection.CALIBRATION_NOT_ASSIGNED,
-          "Desafío sin calibración asignada: " + attempt.challengeId(),
-          owningOrganizationId);
+          "Desafío sin calibración asignada: " + attempt.challengeId());
     }
     return true;
   }

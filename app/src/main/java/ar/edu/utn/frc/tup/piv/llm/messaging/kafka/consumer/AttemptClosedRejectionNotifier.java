@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseOrganizationRegistry;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer.AttemptClosedRejected.RejectedIds;
@@ -8,10 +10,12 @@ import com.fasterxml.jackson.databind.node.MissingNode;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-/** Stores rejected {@code ATTEMPT_CLOSED} events in redacted dead-letter storage and notifies
- * the producer when the course owner has already been validated. */
+/** Rechaza un {@code ATTEMPT_CLOSED}: lo deja en dead-letter (sin su contenido)
+ * y encola {@code ATTEMPT_CLOSED_REJECTED} en el outbox, en la misma
+ * transacción, para que Tema 05 se entere. La correlación sale del MDC. */
 @Component
 public class AttemptClosedRejectionNotifier {
 
@@ -25,40 +29,51 @@ public class AttemptClosedRejectionNotifier {
   private final DeadLetterPublisher deadLetter;
   /** Encola el evento de rechazo en el outbox. */
   private final KafkaEventProducer events;
+  /** Registro de organizaciones dueñas de cursos. */
+  private final CourseOrganizationRegistry courseOrganizations;
+  /** Modo de alcance multi-organización en vigor. */
+  private final OrganizationScopeContext organizationScope;
 
-  /** @param deadLetterParam destino de los avisos rechazados
+  /** Constructor para pruebas o entornos sin validación de organización.
+   * @param deadLetterParam destino de los avisos rechazados
    * @param eventsParam productor que encola en el outbox */
   public AttemptClosedRejectionNotifier(
       DeadLetterPublisher deadLetterParam, KafkaEventProducer eventsParam) {
-    this.deadLetter = deadLetterParam;
-    this.events = eventsParam;
+    this(deadLetterParam, eventsParam, null, null);
   }
 
-  /** @param message aviso rechazado, tal como llegó
+  /** Constructor con soporte de aislamiento multi-organización.
+   * @param deadLetterParam destino de los avisos rechazados
+   * @param eventsParam productor que encola en el outbox
+   * @param courseOrganizationsParam registro de organizaciones de cursos
+   * @param organizationScopeParam contexto de multi-organización */
+  @Autowired
+  public AttemptClosedRejectionNotifier(
+      DeadLetterPublisher deadLetterParam,
+      KafkaEventProducer eventsParam,
+      CourseOrganizationRegistry courseOrganizationsParam,
+      OrganizationScopeContext organizationScopeParam) {
+    this.deadLetter = deadLetterParam;
+    this.events = eventsParam;
+    this.courseOrganizations = courseOrganizationsParam;
+    this.organizationScope = organizationScopeParam;
+  }
+
+  /** Registra el rechazo en dead-letter y encola el aviso en el outbox.
+   * @param message aviso rechazado, tal como llegó
    * @param rejection motivo estable que viaja en el evento
    * @param deadLetterReason motivo que se guarda en {@code event_dead_letter} */
   public void reject(
       RejectedMessage message, AttemptClosedRejection rejection, String deadLetterReason) {
-    reject(message, rejection, deadLetterReason, null);
-  }
-
-  /** @param message rejected event as received
-   * @param rejection stable reason code for the notification
-   * @param deadLetterReason reason stored in {@code event_dead_letter}
-   * @param owningOrganizationId owner established by the listener, or {@code null} when
-   *     ownership could not be validated */
-  public void reject(
-      RejectedMessage message,
-      AttemptClosedRejection rejection,
-      String deadLetterReason,
-      UUID owningOrganizationId) {
     deadLetter.sendRedacted(
         KafkaTopics.LLM_EVENTS, message.key(), message.rawValue(), deadLetterReason);
     RejectedIds ids = ids(message.envelope());
-    if (owningOrganizationId == null || ids.courseCohortId() == null) {
+    if (ids.courseCohortId() != null
+        && isMultiOrgEnabled()
+        && hasNoCourseOwner(ids.courseCohortId())) {
       LOG.warn(
-          "ATTEMPT_CLOSED rejection stored in dead-letter; notification skipped without a"
-              + " validated course owner [reasonCode={}, attemptId={}, originalEventId={},"
+          "Rechazo de ATTEMPT_CLOSED guardado en dead-letter; aviso omitido por falta de"
+              + " dueño validado [reasonCode={}, attemptId={}, originalEventId={},"
               + " courseCohortId={}]",
           rejection,
           ids.attemptId(),
@@ -73,12 +88,18 @@ public class AttemptClosedRejectionNotifier {
         AttemptClosedRejected.of(rejection, ids),
         ids.courseCohortId());
     LOG.info(
-        "ATTEMPT_CLOSED rejection announced [reasonCode={}, attemptId={}, originalEventId={},"
-            + " organizationId={}]",
+        "Rechazo de ATTEMPT_CLOSED anunciado [reasonCode={}, attemptId={}, originalEventId={}]",
         rejection,
         ids.attemptId(),
-        ids.originalEventId(),
-        owningOrganizationId);
+        ids.originalEventId());
+  }
+
+  private boolean isMultiOrgEnabled() {
+    return organizationScope == null || organizationScope.isMultiOrgEnabled();
+  }
+
+  private boolean hasNoCourseOwner(UUID courseCohortId) {
+    return courseOrganizations != null && courseOrganizations.find(courseCohortId).isEmpty();
   }
 
   /** @param envelope envelope leído, o null si el cuerpo no es JSON

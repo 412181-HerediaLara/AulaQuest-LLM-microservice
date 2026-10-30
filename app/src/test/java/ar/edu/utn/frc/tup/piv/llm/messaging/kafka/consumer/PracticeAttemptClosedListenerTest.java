@@ -37,6 +37,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.slf4j.MDC;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseOrganizationRegistry;
+import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
@@ -62,6 +64,8 @@ class PracticeAttemptClosedListenerTest {
       mock(EvaluationAvailabilityService.class);
   private final KafkaEventProducer events = mock(KafkaEventProducer.class);
   private final EventCourseOwnership ownership = mock(EventCourseOwnership.class);
+  private final CourseOrganizationRegistry courseOrganizations =
+      mock(CourseOrganizationRegistry.class);
   private final OrganizationScopeContext scope = new OrganizationScopeContext("on");
   private final PracticeAttemptClosedListener listener;
 
@@ -72,10 +76,11 @@ class PracticeAttemptClosedListenerTest {
     when(connection.setSavepoint()).thenReturn(mock(Savepoint.class));
     var manager = mock(PlatformTransactionManager.class);
     when(manager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+    when(courseOrganizations.find(cohortId)).thenReturn(Optional.of(TestOrganization.ID));
     listener =
         new PracticeAttemptClosedListener(
             new InboundEventGate(consumed, ownership, scope),
-            new AttemptClosedRejectionNotifier(deadLetter, events),
+            new AttemptClosedRejectionNotifier(deadLetter, events, courseOrganizations, scope),
             evaluation,
             availability,
             new ObjectMapper(),
@@ -125,7 +130,8 @@ class PracticeAttemptClosedListenerTest {
   }
 
   @Test
-  void aClosedAttemptWithoutOrganizationIsDeadLetteredAndNeverEvaluated() {
+  void aClosedAttemptWithoutOrganizationWhenCourseHasNoOwnerIsDeadLetteredWithoutOutboxNotification() {
+    when(courseOrganizations.find(cohortId)).thenReturn(Optional.empty());
     org.mockito.Mockito.doThrow(new EventCourseOwnership.MissingOrganizationException("none"))
         .when(ownership).claim(any(), eq(cohortId));
 
@@ -137,21 +143,43 @@ class PracticeAttemptClosedListenerTest {
   }
 
   @Test
-  void malformedJsonIsDeadLetteredWithoutAnOutboxNotification() {
+  void aClosedAttemptWithoutOrganizationWhenCourseHasOwnerIsAnnounced() {
+    when(courseOrganizations.find(cohortId)).thenReturn(Optional.of(TestOrganization.ID));
+    org.mockito.Mockito.doThrow(new EventCourseOwnership.MissingOrganizationException("none"))
+        .when(ownership).claim(any(), eq(cohortId));
+
+    receive(attemptClosedWithoutOrganization());
+
+    verify(evaluation, never()).evaluate(any());
+    verify(deadLetter).sendRedacted(eq(KafkaTopics.LLM_EVENTS), any(), anyString(), anyString());
+    AttemptClosedRejected rejected =
+        announced(AttemptClosedRejection.INVALID_PAYLOAD, attemptId.toString());
+    assertThat(rejected.attemptId()).isEqualTo(attemptId);
+  }
+
+  @Test
+  void malformedJsonIsDeadLetteredAndAnnouncedWithoutIds() {
     receive("no es json {");
 
     verify(deadLetter)
         .sendRedacted(KafkaTopics.LLM_EVENTS, "key", "no es json {", "JSON malformado");
-    verify(events, never()).enqueueForCourse(anyString(), anyString(), eq(REJECTED), any(), any());
+    AttemptClosedRejected rejected = announced(AttemptClosedRejection.MALFORMED_JSON, null);
+    assertThat(rejected.attemptId()).isNull();
+    assertThat(rejected.courseCohortId()).isNull();
+    assertThat(rejected.originalEventId()).isNull();
   }
 
   @Test
-  void anEventWithoutEventIdIsDeadLetteredWithoutAnOutboxNotification() {
+  void anEventWithoutEventIdIsAnnouncedWithTheAttemptItCouldRead() {
     receive("{\"event_type\":\"ATTEMPT_CLOSED\",\"payload\":" + validPayload() + "}");
 
     verify(deadLetter)
         .sendRedacted(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(), eq("Evento sin event_id"));
-    verify(events, never()).enqueueForCourse(anyString(), anyString(), eq(REJECTED), any(), any());
+    AttemptClosedRejected rejected =
+        announced(AttemptClosedRejection.INVALID_EVENT_ID, attemptId.toString());
+    assertThat(rejected.attemptId()).isEqualTo(attemptId);
+    assertThat(rejected.courseCohortId()).isEqualTo(cohortId);
+    assertThat(rejected.originalEventId()).isNull();
   }
 
   @Test
@@ -164,13 +192,28 @@ class PracticeAttemptClosedListenerTest {
     listener.onMessage(
         attemptClosed("ATTEMPT_CLOSED", validPayload()), "key", headers(TRACEPARENT, null));
 
-    verify(events, never()).enqueueForCourse(anyString(), anyString(), eq(REJECTED), any(), any());
+    var payloads = ArgumentCaptor.forClass(Object.class);
+    verify(events, times(5))
+        .enqueueForCourse(
+            eq(KafkaTopics.LLM_EVENTS), eq(attemptId.toString()), eq(REJECTED), payloads.capture(), any());
+    assertThat(payloads.getAllValues())
+        .extracting(payload -> ((AttemptClosedRejected) payload).reasonCode())
+        .containsExactly(
+            "INVALID_EVENT_VERSION",
+            "INVALID_TIMESTAMP",
+            "INVALID_PRODUCER",
+            "INVALID_TRACEPARENT",
+            "INVALID_REQUEST_ID");
+    assertThat(payloads.getAllValues())
+        .allSatisfy(
+            payload -> assertThat(((AttemptClosedRejected) payload).originalEventId())
+                .isEqualTo(eventId));
     verify(deadLetter, times(5))
         .sendRedacted(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(), anyString());
   }
 
   @Test
-  void anInvalidPayloadIsDeadLetteredOnceEvenIfTheBusDeliversItTwice() {
+  void anInvalidPayloadIsAnnouncedOnceEvenIfTheBusDeliversItTwice() {
     when(consumed.wasConsumed(eventId)).thenReturn(false, true);
     when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString()))
         .thenReturn(true)
@@ -181,7 +224,10 @@ class PracticeAttemptClosedListenerTest {
 
     verify(deadLetter, times(1))
         .sendRedacted(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(), anyString());
-    verify(events, never()).enqueueForCourse(anyString(), anyString(), eq(REJECTED), any(), any());
+    AttemptClosedRejected rejected =
+        announced(AttemptClosedRejection.INVALID_PAYLOAD, eventId.toString());
+    assertThat(rejected.attemptId()).isNull();
+    assertThat(rejected.originalEventId()).isEqualTo(eventId);
   }
 
   @Test
