@@ -52,7 +52,10 @@ class GoldenSetAssistedIT extends AbstractIntegrationIT {
     JsonNode high = proposal.path("items").get(2);
     assertThat(high.path("review_state").asText()).isEqualTo("DRAFT");
     assertThat(high.path("suggestion").path("target_level").asText()).isEqualTo("HIGH");
-    assertThat(high.path("suggestion").path("reference_scores").path("autonomia").asInt()).isEqualTo(90);
+    // La nota la pone el evaluador del curso (el fake puntúa entre 55 y 95), no el generador (HIGH = 90).
+    var scores = high.path("suggestion").path("reference_scores");
+    assertThat(scores.path("autonomia").asInt()).isBetween(55, 95);
+    assertThat(scores.path("claridad").asInt()).isBetween(55, 95);
 
     String goldenSets = "/api/llm/courses/" + course + "/golden-sets";
     String version = body(mvc.perform(asHumanTeacher(post(goldenSets), course).content("{\"name\":\"Asistido\"}"))
