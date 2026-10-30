@@ -71,6 +71,7 @@ ConversationController.appendMessage	llm.conversation.write	ADMIN,PROFESSOR,STUD
 ConversationController.create	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
 ConversationController.list	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
 ConversationController.messages	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
+CourseAgentController.availability	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
 CourseAgentController.get	llm.course-agent.read	DOCENTE,GESTOR,PROFESSOR,TEACHER
 CourseAgentController.put	llm.course-agent.write	DOCENTE,GESTOR,PROFESSOR,TEACHER
 CourseAiSetupController.apply	llm.provider-credential.write	DOCENTE,GESTOR,PROFESSOR,TEACHER

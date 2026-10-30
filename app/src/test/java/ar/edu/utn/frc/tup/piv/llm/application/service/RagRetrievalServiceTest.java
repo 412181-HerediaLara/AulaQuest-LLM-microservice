@@ -105,4 +105,44 @@ class RagRetrievalServiceTest {
                     .retrieve(cohort, docs, new RetrievalQuery("pregunta", new float[4], 5)))
         .isInstanceOf(IllegalStateException.class);
   }
+
+  @Test
+  void discardsCoverAndTableOfContentsFromRetrievedResults() {
+    DocumentChunk cover = DocumentChunk.nuevo(
+        cohort, documentId, "doc.pdf", 1, 0,
+        "Universidad Tecnológica Nacional\nCátedra Programación\nAño 2024");
+    DocumentChunk realContent = DocumentChunk.nuevo(
+        cohort, documentId, "doc.pdf", 2, 0, "contenido pedagógico relevante");
+
+    when(vectorStore.searchTopK(any(), anyList(), any(), anyInt()))
+        .thenReturn(List.of(cover, realContent));
+
+    MaterialRetrievalPort.RetrievalResult result =
+        service(false).retrieve(cohort, docs, new RetrievalQuery("pregunta", new float[4], 5));
+
+    assertThat(result.chunks()).containsExactly(realContent);
+  }
+
+  @Test
+  void propagatesLexicalRetrievalFailures() {
+    when(lexicalSearch.searchTopK(any(), anyList(), anyString(), anyInt()))
+        .thenThrow(new IllegalStateException("error léxico"));
+
+    assertThatThrownBy(
+            () ->
+                service(false)
+                    .retrieve(cohort, docs, new RetrievalQuery("pregunta", null, 5)))
+        .isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  void threeArgumentConstructorDefaultsToEmptyLexicalSearch() {
+    SupportPolicyPort policies = mock(SupportPolicyPort.class);
+    RagMetrics metrics = new RagMetrics();
+    var threeArgs = new RagRetrievalService(vectorStore, policies, metrics);
+    when(vectorStore.searchTopK(any(), anyList(), any(), anyInt())).thenReturn(List.of());
+
+    var result = threeArgs.retrieve(cohort, docs, new RetrievalQuery("pregunta", null, 5));
+    assertThat(result.chunks()).isEmpty();
+  }
 }

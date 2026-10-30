@@ -53,10 +53,15 @@ class ModerationPolicyAdminIT extends AbstractIntegrationIT {
         "default", Map.of("media", 0.50, "alta", 0.85),
         "omni-moderation", Map.of("media", 0.86, "alta", 0.92),
         "llama-guard", Map.of("media", 0.50, "alta", 0.85)));
-    body.put("provider_categories", Map.of("llama-guard", Map.of(
+    Map<String, String> llamaGuardMap = Map.of(
         "THREAT", "HIGH", "COERCION", "HIGH", "DOXXING", "HIGH", "SELF_HARM", "HIGH",
         "HATE", "HIGH", "SEXUAL", "MEDIUM", "HARASSMENT", "MEDIUM", "INSULT", "MEDIUM",
-        "OTHER", "MEDIUM")));
+        "OTHER", "MEDIUM");
+    Map<String, String> jevMap = Map.of(
+        "THREAT", "HIGH", "COERCION", "HIGH", "DOXXING", "HIGH", "SELF_HARM", "HIGH",
+        "HATE", "HIGH", "SEXUAL", "MEDIUM", "HARASSMENT", "MEDIUM", "INSULT", "MEDIUM",
+        "OTHER", "MEDIUM");
+    body.put("provider_categories", Map.of("llama-guard", llamaGuardMap, "jev", jevMap));
     body.put("category_map", Map.ofEntries(
         Map.entry("insult", "INSULT"), Map.entry("insult_context", "INSULT"),
         Map.entry("obfuscated_insult", "INSULT"), Map.entry("threat", "THREAT"),
