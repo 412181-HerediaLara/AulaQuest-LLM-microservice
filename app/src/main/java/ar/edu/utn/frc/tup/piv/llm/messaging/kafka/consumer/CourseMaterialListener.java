@@ -15,6 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryUrl;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportedMediaTypes;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.YouTubeUrl;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventEnvelope;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -204,7 +205,7 @@ public class CourseMaterialListener {
 
     // Sin organización válida en el envelope el curso no se registra: el evento se
     // reintenta y termina en dead-letter.
-    String organizationRejection = EnvelopeValidation.organizationRejection(envelope, headers.get("organization_id"));
+    String organizationRejection = EnvelopeValidation.organizationRejection(envelope, headers.get(EventEnvelope.ORGANIZATION_FIELD));
     if (organizationRejection != null) {
       deadLetter(key, rawValue, organizationRejection, "organization_id");
       return;

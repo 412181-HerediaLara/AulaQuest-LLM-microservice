@@ -19,6 +19,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.agent.MentionSource;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.AgentMentionResolvedPayload;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventEnvelope;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
@@ -240,5 +241,44 @@ class AgentMentionListenerTest {
         AgentMentionListener.CHAT_PRODUCER, payload("COURSE_CHANNEL")), REQUEST.toString(),
         KafkaTopics.CHAT_EVENTS, headers()))
         .isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  void contradictoryOrganizationIsDeadLetteredBeforeReservingOrResolving() {
+    String raw = withOrganization(envelope(AgentMentionListener.CHAT_MENTIONED, AgentMentionListener.CHAT_PRODUCER,
+        payload("COURSE_CHANNEL")), TestOrganization.ID);
+
+    listener.onMessage(raw, REQUEST.toString(), KafkaTopics.CHAT_EVENTS,
+        headersWithOrganization(UUID.randomUUID()));
+
+    verify(deadLetters).send(eq(KafkaTopics.CHAT_EVENTS), eq(REQUEST.toString()), eq(raw),
+        contains("organization_id"));
+    verify(consumedEvents, never()).tryReserve(any(), any(), any(), any());
+    verify(ownership, never()).claim(any(), any());
+    verifyNoInteractions(mentions, events);
+  }
+
+  @Test
+  void organizationOnlyInTheHeaderIsStillProcessed() {
+    when(mentions.resolve(any(), any())).thenReturn(new AgentMentionEventService.Resolution(
+        AgentMentionEventService.Status.ANSWERED, "ok", List.of(), null));
+
+    listener.onMessage(envelope(AgentMentionListener.CHAT_MENTIONED, AgentMentionListener.CHAT_PRODUCER,
+        payload("COURSE_CHANNEL")), REQUEST.toString(), KafkaTopics.CHAT_EVENTS,
+        headersWithOrganization(UUID.randomUUID()));
+
+    verify(mentions).resolve(any(), any());
+    verify(deadLetters, never()).send(anyString(), anyString(), anyString(), anyString());
+  }
+
+  private static Map<String, Object> headersWithOrganization(UUID organization) {
+    var received = new java.util.HashMap<>(headers());
+    received.put(EventEnvelope.ORGANIZATION_FIELD, organization.toString().getBytes(StandardCharsets.UTF_8));
+    return received;
+  }
+
+  private static String withOrganization(String envelope, UUID organization) {
+    return envelope.replace("\"payload\":",
+        "\"" + EventEnvelope.ORGANIZATION_FIELD + "\":\"" + organization + "\",\"payload\":");
   }
 }

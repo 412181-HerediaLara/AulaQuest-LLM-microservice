@@ -120,30 +120,33 @@ final class EnvelopeValidation {
     }
   }
 
-  /** Checks organization transport consistency.
-   * Missing transport stays compatible; EventCourseOwnership checks tenant presence.
-   * @param envelope parsed event
-   * @param header raw organization header, String or UTF-8 bytes
-   * @return a fixed safe rejection, or null */
+  // Un evento con la organización en un solo lado sigue igual en cualquier modo
+  // multi-org: la presencia y validez del tenant las decide EventCourseOwnership.
+  /** Rechaza solo si header y envelope traen organization_id y no coinciden.
+   * @param envelope evento parseado
+   * @param header header organization_id crudo, String o bytes UTF-8
+   * @return un motivo fijo y sin datos sensibles, o null */
   static String organizationRejection(JsonNode envelope, Object header) {
     JsonNode organization = envelope == null ? null : envelope.get(EventEnvelope.ORGANIZATION_FIELD);
     String transported = textHeader(header);
-    if (organization != null && !organization.isNull()) {
-      try {
-        if (!organization.isTextual()) {
-          return "organization_id inválido en el envelope";
-        }
-        UUID owner = UUID.fromString(organization.asText());
-        if (header != null && (transported == null || !owner.equals(UUID.fromString(transported)))) {
-          return "organization_id contradictorio entre header y envelope";
-        }
-      } catch (IllegalArgumentException invalid) {
-        return "organization_id inválido o contradictorio";
-      }
-    } else if (header != null && transported != null && !transported.isBlank()) {
-      return "organization_id contradictorio entre header y envelope";
+    if (organization == null || organization.isNull()
+        || transported == null || transported.isBlank()) {
+      return null;
     }
-    return null;
+    UUID owner = organization.isTextual() ? uuidOrNull(organization.asText()) : null;
+    return owner != null && owner.equals(uuidOrNull(transported))
+        ? null
+        : "organization_id contradictorio entre header y envelope";
+  }
+
+  /** @param text texto candidato
+   * @return el UUID sin espacios alrededor, o null si no es un UUID */
+  private static UUID uuidOrNull(String text) {
+    try {
+      return UUID.fromString(text.trim());
+    } catch (IllegalArgumentException notUuid) {
+      return null;
+    }
   }
 
   /** @param node nodo JSON

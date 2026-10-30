@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventEnvelope;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.UUID;
@@ -15,24 +16,40 @@ class EnvelopeValidationTest {
   private final ObjectMapper mapper = new ObjectMapper();
 
   @Test
-  void organizationTransportMustAgreeWithoutReclassifyingGlobalOrHistoricalEvents() throws Exception {
+  void organizationTransportIsRejectedOnlyWhenHeaderAndEnvelopeDisagree() {
     UUID organization = UUID.randomUUID();
-    var tenant = mapper.createObjectNode().put("organization_id", organization.toString());
+    var tenant = mapper.createObjectNode().put(EventEnvelope.ORGANIZATION_FIELD, organization.toString());
     assertThat(EnvelopeValidation.organizationRejection(tenant, organization.toString())).isNull();
+    assertThat(EnvelopeValidation.organizationRejection(tenant, " " + organization + " ")).isNull();
     assertThat(EnvelopeValidation.organizationRejection(tenant,
         organization.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8))).isNull();
-    assertThat(EnvelopeValidation.organizationRejection(tenant, UUID.randomUUID().toString())).isNotNull();
+    assertThat(EnvelopeValidation.organizationRejection(tenant, UUID.randomUUID().toString()))
+        .isEqualTo("organization_id contradictorio entre header y envelope");
     assertThat(EnvelopeValidation.organizationRejection(tenant, "invalid")).isNotNull();
     assertThat(EnvelopeValidation.organizationRejection(tenant, new Object())).isNotNull();
+    assertThat(EnvelopeValidation.organizationRejection(
+        mapper.createObjectNode().put(EventEnvelope.ORGANIZATION_FIELD, 1), organization.toString()))
+        .isNotNull();
+    assertThat(EnvelopeValidation.organizationRejection(
+        mapper.createObjectNode().put(EventEnvelope.ORGANIZATION_FIELD, "bad"), organization.toString()))
+        .isNotNull();
+  }
+
+  @Test
+  void organizationOnOneSideOnlyIsNotAContradiction() {
+    UUID organization = UUID.randomUUID();
+    var tenant = mapper.createObjectNode().put(EventEnvelope.ORGANIZATION_FIELD, organization.toString());
     assertThat(EnvelopeValidation.organizationRejection(tenant, null)).isNull();
+    assertThat(EnvelopeValidation.organizationRejection(tenant, " ")).isNull();
     assertThat(EnvelopeValidation.organizationRejection(mapper.createObjectNode(), null)).isNull();
-    assertThat(EnvelopeValidation.organizationRejection(mapper.createObjectNode().putNull("organization_id"), null))
+    assertThat(EnvelopeValidation.organizationRejection(null, organization.toString())).isNull();
+    assertThat(EnvelopeValidation.organizationRejection(mapper.createObjectNode(), organization.toString()))
         .isNull();
-    assertThat(EnvelopeValidation.organizationRejection(mapper.createObjectNode(), organization.toString())).isNotNull();
-    assertThat(EnvelopeValidation.organizationRejection(mapper.createObjectNode().put("organization_id", 1), null))
-        .isNotNull();
-    assertThat(EnvelopeValidation.organizationRejection(mapper.createObjectNode().put("organization_id", "bad"), null))
-        .isNotNull();
+    assertThat(EnvelopeValidation.organizationRejection(
+        mapper.createObjectNode().putNull(EventEnvelope.ORGANIZATION_FIELD), organization.toString()))
+        .isNull();
+    assertThat(EnvelopeValidation.organizationRejection(
+        mapper.createObjectNode().put(EventEnvelope.ORGANIZATION_FIELD, "bad"), null)).isNull();
   }
 
   private JsonNode envelope(String eventId, String eventVersion, String timestamp, String producer)

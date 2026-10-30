@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
 
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventEnvelope;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationReversalService;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -95,7 +96,7 @@ public class ModerationReversalListener {
 
     UUID eventId = EnvelopeValidation.eventId(envelope);
     String requestId = EnvelopeValidation.textHeader(headers.get(IdentityHeaders.REQUEST_ID));
-    String organizationRejection = EnvelopeValidation.organizationRejection(envelope, headers.get("organization_id"));
+    String organizationRejection = EnvelopeValidation.organizationRejection(envelope, headers.get(EventEnvelope.ORGANIZATION_FIELD));
     if (organizationRejection != null) {
       deadLetter(key, rawValue, organizationRejection);
       return;

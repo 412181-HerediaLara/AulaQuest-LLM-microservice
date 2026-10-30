@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.AgentMentionResolvedPayload;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventEnvelope;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -125,7 +126,7 @@ public class AgentMentionListener {
     }
     String traceparent = EnvelopeValidation.textHeader(headers.get(IdentityHeaders.TRACEPARENT));
     String requestId = EnvelopeValidation.textHeader(headers.get(IdentityHeaders.REQUEST_ID));
-    String organizationRejection = EnvelopeValidation.organizationRejection(envelope, headers.get("organization_id"));
+    String organizationRejection = EnvelopeValidation.organizationRejection(envelope, headers.get(EventEnvelope.ORGANIZATION_FIELD));
     if (organizationRejection != null) {
       deadLetterPublisher.send(topic, key, rawValue, organizationRejection);
       return;

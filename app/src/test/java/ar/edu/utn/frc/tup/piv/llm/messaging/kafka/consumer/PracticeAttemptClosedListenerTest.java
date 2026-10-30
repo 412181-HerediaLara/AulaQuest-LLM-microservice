@@ -21,6 +21,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.C
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationAvailabilityService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventEnvelope;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
@@ -513,6 +514,32 @@ class PracticeAttemptClosedListenerTest {
   }
 
   /** Recibe el evento con headers de correlación válidos. */
+  @Test
+  void contradictoryOrganizationIsDeadLetteredBeforeReservingOrEvaluating() {
+    Map<String, Object> received = headers(TRACEPARENT, REQUEST_ID);
+    received.put(EventEnvelope.ORGANIZATION_FIELD, UUID.randomUUID().toString().getBytes(StandardCharsets.UTF_8));
+
+    listener.onMessage(attemptClosed("ATTEMPT_CLOSED", validPayload()), "key", received);
+
+    verify(deadLetter).sendRedacted(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(),
+        org.mockito.ArgumentMatchers.contains("organization_id"));
+    verify(consumed, never()).tryReserve(any(), any(), any(), any());
+    verify(ownership, never()).claim(any(), any());
+    verify(evaluation, never()).evaluate(any());
+  }
+
+  @Test
+  void matchingOrganizationTransportIsEvaluated() {
+    when(consumed.tryReserve(any(), any(), any(), any())).thenReturn(true);
+    Map<String, Object> received = headers(TRACEPARENT, REQUEST_ID);
+    received.put(EventEnvelope.ORGANIZATION_FIELD, TestOrganization.ID.toString().getBytes(StandardCharsets.UTF_8));
+
+    listener.onMessage(attemptClosed("ATTEMPT_CLOSED", validPayload()), "key", received);
+
+    verify(evaluation).evaluate(any());
+    verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
+  }
+
   private void receive(String rawValue) {
     listener.onMessage(rawValue, "key", headers(TRACEPARENT, REQUEST_ID));
   }

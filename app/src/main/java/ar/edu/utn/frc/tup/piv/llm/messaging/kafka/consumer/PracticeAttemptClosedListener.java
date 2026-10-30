@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationAvailabilityServ
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventEnvelope;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer.AttemptClosedRejectionNotifier.RejectedMessage;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -99,7 +100,7 @@ public class PracticeAttemptClosedListener {
     Correlation correlation =
         new Correlation(
             text(headers.get(IdentityHeaders.TRACEPARENT)),
-            text(headers.get(IdentityHeaders.REQUEST_ID)), text(headers.get("organization_id")));
+            text(headers.get(IdentityHeaders.REQUEST_ID)), text(headers.get(EventEnvelope.ORGANIZATION_FIELD)));
     String previousRequest = MDC.get(TraceContext.REQUEST_ID_MDC_KEY);
     String previousTrace = MDC.get(TraceContext.TRACEPARENT_MDC_KEY);
     // Correlación en el MDC desde el inicio: los rechazos se loguean con su
