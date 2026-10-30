@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseOrganizationRegistry;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer.AttemptClosedRejected.RejectedIds;
@@ -26,16 +28,28 @@ public class AttemptClosedRejectionNotifier {
   private final DeadLetterPublisher deadLetter;
   /** Encola el evento de rechazo en el outbox. */
   private final KafkaEventProducer events;
+  /** Dueños registrados de los cursos. */
+  private final CourseOrganizationRegistry courseOrganizations;
+  /** Modo multi-organización en vigor. */
+  private final OrganizationScopeContext organizationScope;
 
   /** @param deadLetterParam destino de los avisos rechazados
-   * @param eventsParam productor que encola en el outbox */
+   * @param eventsParam productor que encola en el outbox
+   * @param courseOrganizationsParam dueños registrados de los cursos
+   * @param organizationScopeParam modo multi-organización en vigor */
   public AttemptClosedRejectionNotifier(
-      DeadLetterPublisher deadLetterParam, KafkaEventProducer eventsParam) {
+      DeadLetterPublisher deadLetterParam,
+      KafkaEventProducer eventsParam,
+      CourseOrganizationRegistry courseOrganizationsParam,
+      OrganizationScopeContext organizationScopeParam) {
     this.deadLetter = deadLetterParam;
     this.events = eventsParam;
+    this.courseOrganizations = courseOrganizationsParam;
+    this.organizationScope = organizationScopeParam;
   }
 
-  /** @param message aviso rechazado, tal como llegó
+  /** Registra el rechazo en dead-letter y encola el aviso en el outbox.
+   * @param message aviso rechazado, tal como llegó
    * @param rejection motivo estable que viaja en el evento
    * @param deadLetterReason motivo que se guarda en {@code event_dead_letter} */
   public void reject(
@@ -43,8 +57,21 @@ public class AttemptClosedRejectionNotifier {
     deadLetter.sendRedacted(
         KafkaTopics.LLM_EVENTS, message.key(), message.rawValue(), deadLetterReason);
     RejectedIds ids = ids(message.envelope());
-    // Sin cohorte legible en el aviso rechazado el evento sale sin
-    // organización.
+    // Con multi-org encendido el outbox no publica un evento de curso sin la
+    // organización dueña: el aviso se omite solo en ese caso y el rechazo
+    // queda igual en dead-letter, en vez de reintentar el mensaje para siempre.
+    if (ids.courseCohortId() != null
+        && organizationScope.isMultiOrgEnabled()
+        && courseOrganizations.find(ids.courseCohortId()).isEmpty()) {
+      LOG.warn(
+          "Rechazo de ATTEMPT_CLOSED no anunciado: el curso no tiene organización dueña"
+              + " [reasonCode={}, attemptId={}, originalEventId={}, courseCohortId={}]",
+          rejection,
+          ids.attemptId(),
+          ids.originalEventId(),
+          ids.courseCohortId());
+      return;
+    }
     events.enqueueForCourse(
         KafkaTopics.LLM_EVENTS,
         messageKey(ids).toString(),
