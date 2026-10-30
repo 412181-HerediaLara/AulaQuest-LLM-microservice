@@ -62,7 +62,7 @@ public class HierarchicalCalibrationController {
    * @return created overlay */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.calibration.write",
-      legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/challenge-calibrations")
   public ResponseEntity<?> create(@PathVariable UUID courseCohorteId,
       @RequestBody ChallengeCalibrationRequest request) {
@@ -78,7 +78,7 @@ public class HierarchicalCalibrationController {
    * @return updated overlay */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.calibration.write",
-      legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PutMapping("/challenge-calibrations/{challengeId}/draft")
   public ResponseEntity<?> draft(@PathVariable UUID courseCohorteId, @PathVariable UUID challengeId,
       @RequestBody ChallengeCalibrationDraftRequest request) {
@@ -104,7 +104,7 @@ public class HierarchicalCalibrationController {
    * @return rebased overlay */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.calibration.write",
-      legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/challenge-calibrations/{challengeId}/rebase")
   public ResponseEntity<?> rebase(@PathVariable UUID courseCohorteId, @PathVariable UUID challengeId,
       @RequestBody RebaseRequest request) {

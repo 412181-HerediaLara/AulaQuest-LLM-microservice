@@ -71,7 +71,7 @@ public class ChallengeSubcalibrationController {
    * @return la corrida encolada, con el mismo evaluador que calibra el curso */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.calibration.write",
-      legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/runs")
   public ResponseEntity<CalibrationRunResponse> run(@PathVariable UUID courseCohorteId,
       @PathVariable UUID challengeId, @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
@@ -90,7 +90,7 @@ public class ChallengeSubcalibrationController {
    * @return qué calibración rige ahora */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.calibration.write",
-      legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/activation")
   public GoverningResponse activate(@PathVariable UUID courseCohorteId, @PathVariable UUID challengeId,
       @Valid @RequestBody ActivationRequest request) {
@@ -103,7 +103,7 @@ public class ChallengeSubcalibrationController {
    * @return qué calibración rige ahora: la del curso */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.calibration.write",
-      legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @DeleteMapping("/activation")
   public GoverningResponse inherit(@PathVariable UUID courseCohorteId, @PathVariable UUID challengeId) {
     subcalibrations.inherit(courseCohorteId, challengeId, mutation(courseCohorteId));

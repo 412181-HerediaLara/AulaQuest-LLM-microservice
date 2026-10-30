@@ -75,10 +75,6 @@ class PersonRoutePermissionsTest {
       "AttemptEvaluationController.evaluation", "EvaluationAppealController.appeal",
       "GatewayUsageController.usage", "GatewayUsageController.calls");
 
-  /** Codes GESTOR does not hold: it reads calibrations, it does not run them. */
-  private static final Set<String> GESTOR_FREE_CODES =
-      Set.of("llm.calibration.write", "llm.golden-set.write");
-
   /** Route -> code and the roles develop admitted on it. */
   private static final Map<String, Expected> EXPECTED = new HashMap<>();
 
@@ -150,26 +146,6 @@ class PersonRoutePermissionsTest {
       }
     }
     assertThat(missing).as("handlers without @RequirePermission").isEmpty();
-  }
-
-  @Test
-  void gestorNeverWritesOrRunsCalibrationsNorGoldenSets() throws Exception {
-    Set<String> writes = new TreeSet<>();
-    Set<String> withGestor = new TreeSet<>();
-    for (Class<?> type : controllers()) {
-      for (Method method : type.getDeclaredMethods()) {
-        RequirePermission annotation = method.getAnnotation(RequirePermission.class);
-        if (annotation != null && GESTOR_FREE_CODES.contains(annotation.value())) {
-          String route = type.getSimpleName() + "." + method.getName();
-          writes.add(route);
-          if (Set.of(annotation.legacyRoles()).contains("GESTOR")) {
-            withGestor.add(route);
-          }
-        }
-      }
-    }
-    assertThat(writes).as("calibration and golden set write routes").isNotEmpty();
-    assertThat(withGestor).as("write routes that list GESTOR").isEmpty();
   }
 
   @Test

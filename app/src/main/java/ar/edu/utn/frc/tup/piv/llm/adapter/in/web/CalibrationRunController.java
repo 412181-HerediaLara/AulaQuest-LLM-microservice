@@ -182,7 +182,7 @@ public class CalibrationRunController {
    * @throws IllegalStateException si el curso no tiene modelo candidato */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.calibration.write",
-      legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping
   public ResponseEntity<CalibrationRunResponse> create(
       @PathVariable UUID courseId,
@@ -221,7 +221,7 @@ public class CalibrationRunController {
    */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.calibration.write",
-      legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/{runId}/cancellation")
   public ResponseEntity<Void> cancel(
       @PathVariable UUID courseId,

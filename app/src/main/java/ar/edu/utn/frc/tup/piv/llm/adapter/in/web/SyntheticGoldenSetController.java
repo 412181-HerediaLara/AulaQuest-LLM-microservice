@@ -95,7 +95,7 @@ public class SyntheticGoldenSetController {
    * @return 202 Accepted con el resultado de la propuesta. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.golden-set.write",
-      legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping
   public ResponseEntity<SyntheticProposalResponse> propose(
       @PathVariable UUID courseId,
