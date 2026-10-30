@@ -80,6 +80,8 @@ class AdministrativeOrganizationIsolationIT extends AbstractIntegrationIT {
       assertThat(cursor).isNotNull();
       assertThat(calls.calls(query(cursor, 10)).items()).hasSize(1);
       assertThat(calls.calls(query(null, 10)).items()).hasSize(2);
+      assertThat(calls.calls(new CreditCallQuery(period(), Map.of("provider", provider,
+          "course_cohort_id", courseB.toString()), null, 10)).items()).isEmpty();
     }
     try (var ignored = scope.bindOrganization(organizationB)) {
       assertThat(calls.calls(query(null, 10)).items()).hasSize(1);
@@ -142,6 +144,19 @@ class AdministrativeOrganizationIsolationIT extends AbstractIntegrationIT {
         .andExpect(status().isNotFound());
     assertThat(jdbc.queryForObject("select state from llm.rag_ingestion_jobs where id=?", String.class, jobB))
         .isEqualTo("FAILED");
+  }
+
+  @Test
+  void organizationAdminCanStillActivateAndRetireOwnDocument() throws Exception {
+    String path = "/api/llm/rag/documents/" + documentA;
+    mvc.perform(GatewayHeaders.humanAs(GatewayHeaders.ADMIN, "ADMIN").apply(post(path + "/activate"))
+        .header("X-Organization-Id", organizationA).header("X-Request-Id", "organization-own-regression"))
+        .andExpect(status().isOk());
+    mvc.perform(GatewayHeaders.humanAs(GatewayHeaders.ADMIN, "ADMIN").apply(delete(path))
+        .header("X-Organization-Id", organizationA).header("X-Request-Id", "organization-own-regression"))
+        .andExpect(status().isNoContent());
+    assertThat(jdbc.queryForObject("select active from llm.rag_documents where id=?", Boolean.class, documentA))
+        .isFalse();
   }
 
   private CreditCallQuery query(String cursor, int limit) {

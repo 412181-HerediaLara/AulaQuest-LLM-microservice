@@ -80,7 +80,8 @@ public class JdbcCreditCallQueryAdapter implements CreditCallQueryPort {
   private CreditReadModel.Calls page(CreditCallQuery query) {
     Instant now = jdbc.queryForObject("select statement_timestamp()", new MapSqlParameterSource(), Timestamp.class).toInstant();
     UUID organization = organizations.organizationFilter();
-    String binding = CreditPageCursor.binding(organization + "|" + query.period() + "|" + new TreeMap<>(query.filters()));
+    String context = query.period() + "|" + new TreeMap<>(query.filters());
+    String binding = CreditPageCursor.binding(organization == null ? context : organization + "|" + context);
     var position = CreditPageCursor.decode(query.cursor(), binding, now);
     var params = new MapSqlParameterSource("from", Timestamp.from(query.period().fromInstant()))
         .addValue("until", Timestamp.from(query.period().toExclusiveInstant()))
