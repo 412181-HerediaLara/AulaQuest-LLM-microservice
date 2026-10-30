@@ -50,8 +50,8 @@ Sus fixtures no son componentes Spring y no incorporan workers al arranque de la
 Este control evita repetir el patrón de D1-009; no prueba por sí mismo que cualquier scheduler
 implemente correctamente D-47/D-50 ni resuelve la cascada funcional pendiente.
 
-La corrección de Javadoc cierra la etiqueta inline del parámetro `courseSectionId` en
-`TutorInteractionController.Identity`, sin cambiar tipos, lógica ni contratos.
+La etiqueta inline del parámetro `courseSectionId` en `TutorInteractionController.Identity`
+ya quedó cerrada en `develop`, por lo que esta PR no modifica ese archivo.
 
 El check de GitHub Actions de la PR registró un error de facturación/límite de gasto de la cuenta.
 Ese impedimento debe resolverlo la administración de GitHub; no se modifican workflows ni reglas
@@ -70,5 +70,5 @@ de calidad para sortearlo.
   Ese intento no constituye una validación completa ni una regresión funcional demostrada.
 - No se repitió la suite completa para estas correcciones. Los resultados de verify y cobertura
   del apartado anterior pertenecen a la validación previa del retiro, no a una nueva medición.
-- Los cambios de revisión siguen locales, pendientes de que el autor los publique en la PR.
+- Los cambios de revisión están publicados en la PR.
   El error de facturación registrado en GitHub Actions no queda resuelto por este resultado local.
