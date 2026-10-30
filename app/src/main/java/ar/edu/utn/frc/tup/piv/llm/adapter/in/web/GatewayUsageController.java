@@ -85,9 +85,9 @@ public class GatewayUsageController {
   }
 
   /** Reporta el consumo del gateway agrupado por función, junto al estado de
-   * presupuesto de cada una.
+   * presupuesto de cada una. Ruta de servicio: scope estándar, sin permiso
+   * de persona.
    * @return resumen de uso y presupuesto por función. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.consumption.read", legacyRoles = {ADMIN_ROLE})
   @GetMapping("/usage")
   public UsageReport usage() {
     authorization.require();
@@ -103,7 +103,6 @@ public class GatewayUsageController {
    * @param limit cantidad de llamadas a devolver (se acota entre 1 y
    *     {@value #MAX_CALLS_LIMIT})
    * @return las últimas llamadas registradas, más recientes primero. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.consumption.read", legacyRoles = {ADMIN_ROLE})
   @GetMapping("/calls")
   public List<GatewayCallRecordResponse> calls(
       @RequestParam(defaultValue = "50") int limit) {

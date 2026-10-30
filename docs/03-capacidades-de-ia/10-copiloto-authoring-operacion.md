@@ -6,8 +6,9 @@
 > Schema del resultado: [`authoring-changeset-v1.md`](../contracts/authoring-changeset-v1.md).
 >
 > **Estado:** implementado en `llm-service` (cola, validación, AI Gateway y límites por cohorte). La
-> integración real con Prácticos queda pendiente de Cursos (`authoring_enabled`) y del alta M2M; no
-> hay SSE, WebSocket ni Kafka en este flujo.
+> integración real con Prácticos queda pendiente de Cursos (`authoring_enabled`) y del alta M2M. No
+> hay SSE ni WebSocket. Al llegar a un estado terminal, LLM publica `AUTHORING_CHANGESET_READY` o
+> `AUTHORING_CHANGESET_FAILED` en `llm.events` (§1.1), para que Prácticos no tenga que consultar el estado.
 
 ## 1. Recorrido
 
@@ -21,9 +22,26 @@ Profesor (front) → Prácticos (dueño del desafío y de la operación)
                  → decisión del profesor: ACCEPT devuelve buffers a Monaco, nunca Git
 ```
 
-Prácticos persiste primero y despacha después. El front hace polling **sólo a Prácticos**. Si LLM o
+Prácticos persiste primero y despacha después. El front hace polling **sólo a Prácticos**; Prácticos,
+en cambio, se entera de que el pedido terminó por un evento (§1.1). Si LLM o
 el Gateway están caídos, Prácticos conserva la intención y reintenta el despacho; no crea otra
 operación local.
+
+### 1.1 Aviso de estado terminal
+
+Cuando un pedido pasa a `READY` o `FAILED` (incluido el agotamiento de intentos), LLM encola en la
+misma transacción un evento en `llm.events` con Message Key `request_id`:
+
+| Evento | Cuándo | Payload |
+|---|---|---|
+| `AUTHORING_CHANGESET_READY` | El ChangeSet quedó guardado y validado | `request_id`, `course_cohort_id`, `challenge_id`, `status`, `change_set_sha256` |
+| `AUTHORING_CHANGESET_FAILED` | El pedido terminó sin ChangeSet | `request_id`, `course_cohort_id`, `challenge_id`, `status`, `failure_code` |
+
+El evento es sólo un aviso: **no lleva el ChangeSet**. Prácticos lo lee una vez por HTTP y verifica
+`change_set_sha256`. Un `fail` tardío sobre un pedido que ya avanzó no emite nada. Las rutas HTTP
+siguen siendo la fuente de verdad y el respaldo si un evento se pierde: Prácticos conserva un barrido
+lento de seguridad. Contrato: `docs/contracts/llm-service.asyncapi.yaml`
+(`publishAuthoringChangeSetStatus`).
 
 ## 2. Configuración de LLM
 
