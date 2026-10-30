@@ -303,7 +303,11 @@ public class JdbcAuthoringRequestStore implements AuthoringRequestStore {
    * @param changeSetSha256 hash of the stored ChangeSet, or {@code null} */
   private void announce(UUID id, String status, String failureCode, String changeSetSha256) {
     jdbc.query(
-        "select id, course_cohort_id, challenge_id" + TABLE + "where id = ?",
+        """
+        select id, course_cohort_id, challenge_id
+        from llm.authoring_requests
+        where id = ?
+        """,
         (RowCallbackHandler) rs -> announce(terminal(rs), status, failureCode, changeSetSha256),
         id);
   }
