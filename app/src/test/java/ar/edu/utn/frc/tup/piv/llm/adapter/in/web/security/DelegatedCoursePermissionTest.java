@@ -111,8 +111,46 @@ class DelegatedCoursePermissionTest {
     assertThat(loads.get()).isZero();
   }
 
+  @Test
+  void freshnessFollowsTheDeclaredSensitivityNotThePermissionName() throws Exception {
+    var evaluator = org.mockito.Mockito.mock(PermissionEvaluator.class);
+    var declared = new DelegatedCoursePermission(evaluator, properties, scope);
+    try (var ignored = scope.bindOrganization(organization)) {
+      declared.require(actor);
+      selectHandler("sensitiveCommand");
+      declared.require(actor);
+    }
+    var order = org.mockito.Mockito.inOrder(evaluator);
+    order.verify(evaluator).requireDelegatedActor(
+        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(organization),
+        org.mockito.ArgumentMatchers.eq("llm.budget.write"), org.mockito.ArgumentMatchers.eq(false));
+    order.verify(evaluator).requireDelegatedActor(
+        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(organization),
+        org.mockito.ArgumentMatchers.eq("llm.budget.write"), org.mockito.ArgumentMatchers.eq(true));
+  }
+
+  @Test
+  void aRouteWithoutDeclaredPermissionIsNotEvaluated() throws Exception {
+    selectHandler("undeclared");
+    try (var ignored = scope.bindOrganization(organization)) {
+      permission.require(actor);
+    }
+    assertThat(loads.get()).isZero();
+  }
+
+  private void selectHandler(String method) throws NoSuchMethodException {
+    ((ServletRequestAttributes) RequestContextHolder.currentRequestAttributes()).getRequest()
+        .setAttribute(HandlerMapping.BEST_MATCHING_HANDLER_ATTRIBUTE,
+            new HandlerMethod(new Handler(), Handler.class.getMethod(method)));
+  }
+
   public static class Handler {
     @RequirePermission(value = "llm.budget.write", legacyRoles = {"PROFESSOR"})
     public void command() { }
+
+    @RequirePermission(value = "llm.budget.write", legacyRoles = {"PROFESSOR"}, sensitive = true)
+    public void sensitiveCommand() { }
+
+    public void undeclared() { }
   }
 }

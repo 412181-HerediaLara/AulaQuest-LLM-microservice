@@ -63,7 +63,9 @@ public class DelegatedCoursePermission {
         .map(GrantedAuthority::getAuthority).collect(Collectors.toUnmodifiableSet());
     CallerContext caller = CallerContext.service(actor.serviceId(), scopes, actor.delegatedUserId(),
         AuthzIdentity.current(properties.getHeaders()));
+    // Same freshness as the person route: the starter skips its cache only when
+    // the route declares sensitive = true, never by guessing from the code name.
     evaluator.requireDelegatedActor(caller, organizations.requireOrganizationId(), rule.value(),
-        !rule.value().endsWith(".read"));
+        rule.sensitive());
   }
 }

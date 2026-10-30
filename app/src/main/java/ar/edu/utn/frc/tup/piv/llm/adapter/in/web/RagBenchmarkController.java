@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.CreateBenchmarkCaseRequ
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.ExecuteBenchmarkRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagBenchmarkCaseResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagBenchmarkRunResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagBenchmarkService;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagModality;
@@ -36,13 +37,19 @@ public class RagBenchmarkController {
    * Resolución de identidad y exigencia de rol ADMIN.
    */
   private final GoldenSetAuthorization authorization;
+  /** Dueño de la cohorte del cuerpo y permiso de la persona delegada: la ruta
+   * no lleva el curso en la URI, así que la detección de rutas de curso no aplica. */
+  private final CourseAuthorization courses;
 
   /** @param serviceParam runner de evaluación del benchmark
-   * @param authorizationParam resolución de identidad del llamador */
+   * @param authorizationParam resolución de identidad del llamador
+   * @param coursesParam frontera de organización y delegación del curso */
   public RagBenchmarkController(
-      RagBenchmarkService serviceParam, GoldenSetAuthorization authorizationParam) {
+      RagBenchmarkService serviceParam, GoldenSetAuthorization authorizationParam,
+      CourseAuthorization coursesParam) {
     this.service = serviceParam;
     this.authorization = authorizationParam;
+    this.courses = coursesParam;
   }
 
   /**
@@ -58,6 +65,7 @@ public class RagBenchmarkController {
       @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
       @Valid @RequestBody ExecuteBenchmarkRequest body) {
     var actor = authorization.requirePermittedAdminOrService();
+    courses.requireDelegatedPermission(body.courseCohortId(), actor);
     return RagBenchmarkRunResponse.from(
         service.execute(
             body.courseCohortId(), body.toPolicy(), RagModality.CON_IA, idempotencyKey, actor));
@@ -81,7 +89,8 @@ public class RagBenchmarkController {
   @ResponseStatus(HttpStatus.CREATED)
   public RagBenchmarkCaseResponse createCase(
       @Valid @RequestBody CreateBenchmarkCaseRequest body) {
-    authorization.requirePermittedAdminOrService();
+    var actor = authorization.requirePermittedAdminOrService();
+    courses.requireDelegatedPermission(body.courseCohortId(), actor);
     return RagBenchmarkCaseResponse.from(service.createCase(body.toCase()));
   }
 }
