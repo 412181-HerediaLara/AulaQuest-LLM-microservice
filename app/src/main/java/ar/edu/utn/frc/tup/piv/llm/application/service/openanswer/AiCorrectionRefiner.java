@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiConsumptionQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.OpenAnswerJudgePort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.OperationDeadline;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseBudgetGate;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
@@ -12,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.AiCorrectionUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.AiOutcome;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CorrectionVerdict;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingCriteria;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.ReviewReason;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.RubricEvaluation;
 import java.util.List;
@@ -116,11 +118,9 @@ public class AiCorrectionRefiner {
       }
       RubricEvaluation evaluation = AiCallScope.with(
           new AiCallAttribution(AiCallDomain.OPEN_ANSWER_GRADER, question.courseCohortId(), null),
-          () -> exhausted
-              ? judge.getObject().evaluateWithPersonalKey(question.statement(), question.gradingInstructions(),
-                  question.references(), question.studentAnswer(), deadline).orElse(null)
-              : judge.getObject().evaluate(question.statement(), question.gradingInstructions(),
-                  question.references(), question.studentAnswer(), deadline));
+          () -> question.criteria() == null
+              ? evaluate(question, exhausted, deadline)
+              : evaluateCriteria(question, exhausted, deadline));
       if (evaluation == null) {
         return AiRefinement.unavailable();
       }
@@ -138,6 +138,29 @@ public class AiCorrectionRefiner {
     }
   }
 
+  // Rúbrica de un solo texto (registro 2026-10-23). Con la bolsa agotada solo
+  // sirve la key personal; sin ella, null es UNAVAILABLE.
+  private RubricEvaluation evaluate(AiQuestion question, boolean exhausted, OperationDeadline deadline) {
+    OpenAnswerJudgePort model = judge.getObject();
+    return exhausted
+        ? model.evaluateWithPersonalKey(question.statement(), question.gradingInstructions(),
+            question.references(), question.studentAnswer(), deadline).orElse(null)
+        : model.evaluate(question.statement(), question.gradingInstructions(),
+            question.references(), question.studentAnswer(), deadline);
+  }
+
+  // Rúbrica con criterios (registro 2026-10-31), con la misma regla de la bolsa.
+  private RubricEvaluation evaluateCriteria(AiQuestion question, boolean exhausted,
+      OperationDeadline deadline) {
+    OpenAnswerJudgePort model = judge.getObject();
+    var rubric = new OpenAnswerJudgePort.CriteriaRubric(question.gradingInstructions(), question.criteria());
+    return exhausted
+        ? model.evaluateCriteriaWithPersonalKey(question.statement(), rubric, question.references(),
+            question.studentAnswer(), deadline).orElse(null)
+        : model.evaluateCriteria(question.statement(), rubric, question.references(),
+            question.studentAnswer(), deadline);
+  }
+
   // El docente confirma siempre (D3); la cobertura sin IA queda para él.
   private static CorrectionVerdict verdictOf(RubricEvaluation evaluation, CorrectionVerdict base) {
     return new CorrectionVerdict(evaluation.correct(), true,
@@ -146,19 +169,22 @@ public class AiCorrectionRefiner {
   }
 
   // Lo que necesita el camino con IA de un pedido ya validado.
-  /** @param courseCohortId cohorte de la ruta
-   * @param statement enunciado
-   * @param gradingInstructions rúbrica del docente, o null para la predefinida
-   * @param references material de referencia; puede estar vacío
-   * @param studentAnswer respuesta del alumno
-   * @param suspectAnswer si la respuesta parece traer instrucciones a un modelo */
+  // `//` y no Javadoc: PMD CommentSize topa el Javadoc en 6 líneas.
+  // - courseCohortId: cohorte de la ruta; statement: enunciado.
+  // - gradingInstructions: rúbrica del docente (con criterios, instrucción
+  //   general), o null para la predefinida.
+  // - references: material de referencia; puede estar vacío.
+  // - studentAnswer: respuesta del alumno; suspectAnswer: si parece traer
+  //   instrucciones a un modelo.
+  // - criteria: criterios con peso, o null si la rúbrica es un solo texto.
   public record AiQuestion(
       UUID courseCohortId,
       String statement,
       String gradingInstructions,
       List<String> references,
       String studentAnswer,
-      boolean suspectAnswer) {
+      boolean suspectAnswer,
+      GradingCriteria criteria) {
 
     /** Copia el material. */
     public AiQuestion {

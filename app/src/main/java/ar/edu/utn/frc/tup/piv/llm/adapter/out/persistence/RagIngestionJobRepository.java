@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventOutboxRepository;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.Collection;
@@ -76,10 +77,14 @@ public class RagIngestionJobRepository
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
+  /** Bound tenant for resource reads; queue discovery remains an internal operation. */
+  private final OrganizationScopeContext organizations;
 
-  /** @param jdbcParam plantilla JDBC del datasource propio del servicio. */
-  public RagIngestionJobRepository(JdbcTemplate jdbcParam) {
+  /** @param jdbcParam database access
+   * @param organizationsParam trusted request or job context */
+  public RagIngestionJobRepository(JdbcTemplate jdbcParam, OrganizationScopeContext organizationsParam) {
     this.jdbc = jdbcParam;
+    this.organizations = organizationsParam;
   }
 
   /** Encola el trabajo salvo que el material ya tenga uno QUEUED, RUNNING o
@@ -469,9 +474,10 @@ public class RagIngestionJobRepository
   public Optional<RagIngestionJob> findById(UUID id) {
     return jdbc
         .query(
-            SELECT_COLUMNS + " from llm.rag_ingestion_jobs where id = ?",
+            SELECT_COLUMNS + " from llm.rag_ingestion_jobs where id = ?"
+                + " and organization_id is not distinct from coalesce(?::uuid, organization_id)",
             (rs, rowNum) -> mapRow(rs),
-            id)
+            id, organizations.optionalOrganizationFilter().orElse(null))
         .stream()
         .findFirst();
   }

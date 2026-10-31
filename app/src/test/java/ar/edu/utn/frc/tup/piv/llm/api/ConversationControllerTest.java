@@ -47,17 +47,17 @@ class ConversationControllerTest {
             UUID.randomUUID(), learnerId, null, "Mi conversación");
     var idempotencyKey = UUID.randomUUID();
     var expected = Conversation.nueva(body.courseCohortId(), body.learnerId(), null, body.titulo());
-    when(service.create(
+    when(service.open(
             new CreateRequest(
                 new ConversationIdentity(
                     body.courseCohortId(), body.learnerId(), body.challengeId()),
                 body.titulo(),
                 idempotencyKey,
-                actor)))
-        .thenReturn(expected);
+                actor), "es"))
+        .thenReturn(new ConversationService.Opened(expected, null));
     var controller = new ConversationController(service, authorization);
 
-    var response = controller.create(body, idempotencyKey);
+    var response = controller.create(body, idempotencyKey, null);
 
     assertThat(response.getStatusCode().value()).isEqualTo(201);
     assertThat(response.getBody()).isEqualTo(ConversationResponse.from(expected));
@@ -65,13 +65,13 @@ class ConversationControllerTest {
     order.verify(authorization).requireLearner(learnerId);
     order
         .verify(service)
-        .create(
+        .open(
             new CreateRequest(
                 new ConversationIdentity(
                     body.courseCohortId(), body.learnerId(), body.challengeId()),
                 body.titulo(),
                 idempotencyKey,
-                actor));
+                actor), "es");
   }
 
   @Test
@@ -244,10 +244,10 @@ class ConversationControllerTest {
     UUID convId = UUID.randomUUID();
     var createBody = new ConversationController.CreateRequest(UUID.randomUUID(), null, null, "t");
 
-    assertThatThrownBy(() -> controller.create(createBody, UUID.randomUUID()))
+    assertThatThrownBy(() -> controller.create(createBody, UUID.randomUUID(), null))
         .isInstanceOf(CodedException.class)
         .hasMessageContaining("learnerId es obligatorio");
-    assertThatThrownBy(() -> controller.create(createBody, UUID.randomUUID()))
+    assertThatThrownBy(() -> controller.create(createBody, UUID.randomUUID(), null))
         .isInstanceOfSatisfying(
             CodedException.class,
             e -> {
@@ -282,8 +282,9 @@ class ConversationControllerTest {
         .thenReturn(new CallerIdentity("practice-service", learnerId, null, null));
     UUID courseCohortId = UUID.randomUUID();
     UUID challengeId = UUID.randomUUID();
-    when(service.create(any()))
-        .thenReturn(Conversation.nueva(courseCohortId, learnerId, challengeId, "Duda"));
+    when(service.open(any(), any()))
+        .thenReturn(new ConversationService.Opened(
+            Conversation.nueva(courseCohortId, learnerId, challengeId, "Duda"), null));
     var controller = new ConversationController(service, authorization);
     var mvc = standaloneMvc(controller);
 
@@ -313,6 +314,36 @@ class ConversationControllerTest {
             "titulo",
             "estado",
             "created_at");
+  }
+
+  @Test
+  void createReturnsTheWelcomeMessageInTheRequestedLanguage() throws Exception {
+    var service = mock(ConversationService.class);
+    var authorization = mock(TutorGatewayAuthorization.class);
+    UUID learnerId = UUID.randomUUID();
+    when(authorization.requireLearner(any()))
+        .thenReturn(new CallerIdentity("practice-service", learnerId, null, null));
+    UUID courseCohortId = UUID.randomUUID();
+    var conversation = Conversation.nueva(courseCohortId, learnerId, null, "Duda");
+    var welcome = Message.deTutor(conversation.id(), "Hi!\n- MSI.pdf", null, null);
+    when(service.open(any(), Mockito.eq("en")))
+        .thenReturn(new ConversationService.Opened(conversation, welcome));
+    var mvc = standaloneMvc(new ConversationController(service, authorization));
+
+    var response =
+        mvc.perform(
+                post("/api/llm/tutor/conversations")
+                    .header("Idempotency-Key", UUID.randomUUID().toString())
+                    .header("Accept-Language", "en-US,en;q=0.9")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"course_cohort_id\":\"" + courseCohortId + "\",\"learner_id\":\""
+                        + learnerId + "\",\"titulo\":\"Duda\"}"))
+            .andExpect(status().isCreated())
+            .andReturn()
+            .getResponse();
+
+    assertThat(wireKeys(response.getContentAsString())).contains("welcome_message");
+    assertThat(response.getContentAsString()).contains("\"welcome_message\":\"Hi!\\n- MSI.pdf\"");
   }
 
   @Test
@@ -357,6 +388,140 @@ class ConversationControllerTest {
             "prompt_version",
             "latencia_ms",
             "motivo_incidente");
+  }
+
+  @Test
+  void createsConversationWithSectionReturns201() throws Exception {
+    var service = mock(ConversationService.class);
+    var authorization = mock(TutorGatewayAuthorization.class);
+    UUID learnerId = UUID.randomUUID();
+    UUID cohortId = UUID.randomUUID();
+    UUID sectionId = UUID.randomUUID();
+    UUID idempotencyKey = UUID.randomUUID();
+    var actor = new CallerIdentity("practice-service", learnerId, null, null);
+    when(authorization.requireLearner(learnerId)).thenReturn(actor);
+    var conv = Conversation.nueva(cohortId, learnerId, null, "Conversación con sección");
+    when(service.open(any(), any()))
+        .thenReturn(new ConversationService.Opened(conv, null));
+
+    var controller = new ConversationController(service, authorization);
+    var mvc = standaloneMvc(controller);
+
+    String payload = """
+        {
+          "course_cohort_id": "%s",
+          "learner_id": "%s",
+          "titulo": "Conversación con sección",
+          "course_section_id": "%s"
+        }
+        """.formatted(cohortId, learnerId, sectionId);
+
+    mvc.perform(
+            post("/api/llm/tutor/conversations")
+                .header("Idempotency-Key", idempotencyKey)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(payload))
+        .andExpect(status().isCreated());
+
+    verify(service).open(
+        new CreateRequest(
+            new ConversationIdentity(cohortId, learnerId, null),
+            "Conversación con sección",
+            idempotencyKey,
+            actor,
+            sectionId),
+        "es");
+  }
+
+  @Test
+  void createsConversationWithoutSectionReturns201() throws Exception {
+    var service = mock(ConversationService.class);
+    var authorization = mock(TutorGatewayAuthorization.class);
+    UUID learnerId = UUID.randomUUID();
+    UUID cohortId = UUID.randomUUID();
+    UUID idempotencyKey = UUID.randomUUID();
+    var actor = new CallerIdentity("practice-service", learnerId, null, null);
+    when(authorization.requireLearner(learnerId)).thenReturn(actor);
+    var conv = Conversation.nueva(cohortId, learnerId, null, "Conversación sin sección");
+    when(service.open(any(), any()))
+        .thenReturn(new ConversationService.Opened(conv, null));
+
+    var controller = new ConversationController(service, authorization);
+    var mvc = standaloneMvc(controller);
+
+    String payload = """
+        {
+          "course_cohort_id": "%s",
+          "learner_id": "%s",
+          "titulo": "Conversación sin sección"
+        }
+        """.formatted(cohortId, learnerId);
+
+    mvc.perform(
+            post("/api/llm/tutor/conversations")
+                .header("Idempotency-Key", idempotencyKey)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(payload))
+        .andExpect(status().isCreated());
+
+    verify(service).open(
+        new CreateRequest(
+            new ConversationIdentity(cohortId, learnerId, null),
+            "Conversación sin sección",
+            idempotencyKey,
+            actor,
+            null),
+        "es");
+  }
+
+  @Test
+  void rejectsInvalidUuidForCourseSectionIdWith400() throws Exception {
+    var service = mock(ConversationService.class);
+    var authorization = mock(TutorGatewayAuthorization.class);
+    var controller = new ConversationController(service, authorization);
+    var mvc = standaloneMvc(controller);
+
+    String payload = """
+        {
+          "course_cohort_id": "%s",
+          "learner_id": "%s",
+          "titulo": "Inválido",
+          "course_section_id": "not-a-valid-uuid"
+        }
+        """.formatted(UUID.randomUUID(), UUID.randomUUID());
+
+    mvc.perform(
+            post("/api/llm/tutor/conversations")
+                .header("Idempotency-Key", UUID.randomUUID())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(payload))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void forwardsRepeatedConversationRequests() {
+    var service = mock(ConversationService.class);
+    var authorization = mock(TutorGatewayAuthorization.class);
+    UUID learnerId = UUID.randomUUID();
+    UUID cohortId = UUID.randomUUID();
+    UUID sectionId = UUID.randomUUID();
+    UUID idempotencyKey = UUID.randomUUID();
+    var actor = new CallerIdentity("practice-service", learnerId, null, null);
+    when(authorization.requireLearner(learnerId)).thenReturn(actor);
+    var conv = Conversation.nueva(cohortId, learnerId, null, "Idempotente");
+    when(service.open(any(), any()))
+        .thenReturn(new ConversationService.Opened(conv, null));
+
+    var controller = new ConversationController(service, authorization);
+    var body = new ConversationController.CreateRequest(
+        cohortId, learnerId, null, "Idempotente", sectionId);
+
+    var res1 = controller.create(body, idempotencyKey, "es");
+    var res2 = controller.create(body, idempotencyKey, "es");
+
+    assertThat(res1.getStatusCode().value()).isEqualTo(201);
+    assertThat(res2.getStatusCode().value()).isEqualTo(201);
+    assertThat(res1.getBody()).isEqualTo(res2.getBody());
   }
 
   private static MockMvc standaloneMvc(ConversationController controller) {

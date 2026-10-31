@@ -52,6 +52,21 @@ class EvaluationAppealCorrectionIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void withoutTheLearnerCodesInUsersTheLearnerNeitherReadsNorAppeals() throws Exception {
+    UUID withoutPack = UUID.randomUUID();
+    org.mockito.Mockito.when(permissions.load(withoutPack)).thenReturn(
+        new ar.edu.utn.frc.tup.p4.authz.PermissionSnapshot(
+            withoutPack, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID, 1L, java.util.Set.of()));
+    UUID attempt = published(course, withoutPack, 70, Instant.now());
+
+    mvc.perform(learner(withoutPack, get("/api/llm/attempts/{a}/evaluation", attempt)))
+        .andExpect(status().isForbidden());
+    mvc.perform(learner(withoutPack, appealOf(attempt, "no coincide"))).andExpect(status().isForbidden());
+
+    assertThat(count("evaluation_appeals")).isZero();
+  }
+
+  @Test
   void aBlankReasonIsA400AndAForeignOrMissingAttemptIsTheSame404() throws Exception {
     UUID attempt = published(course, learner, 70, Instant.now());
 

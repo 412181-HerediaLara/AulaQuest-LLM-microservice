@@ -48,6 +48,8 @@ public class ConversationService {
   private final ObjectMapper mapper;
   /** Validador de permisos de acceso sobre conversaciones. */
   private final ConversationAccessPolicy accessPolicy;
+  /** Primer mensaje del tutor con el material del curso, o {@code null}. */
+  private TutorWelcome welcome;
 
   /** @param courseCohortId cohorte propietaria
    * @param learnerId alumno solicitante
@@ -58,9 +60,32 @@ public class ConversationService {
   /** @param identity identidad de la conversación
    * @param titulo título solicitado
    * @param idempotencyKey clave de idempotencia
-   * @param actor identidad solicitante */
+   * @param actor identidad solicitante
+   * @param courseSectionId sección de Cursos del desafío, o {@code null} */
   public record CreateRequest(
-      ConversationIdentity identity, String titulo, UUID idempotencyKey, CallerIdentity actor) { }
+      ConversationIdentity identity,
+      String titulo,
+      UUID idempotencyKey,
+      CallerIdentity actor,
+      UUID courseSectionId) {
+    /** Sin sección.
+     * @param identityParam identidad de la conversación
+     * @param tituloParam título solicitado
+     * @param keyParam clave de idempotencia
+     * @param actorParam identidad solicitante */
+    public CreateRequest(
+        ConversationIdentity identityParam, String tituloParam, UUID keyParam, CallerIdentity actorParam) {
+      this(identityParam, tituloParam, keyParam, actorParam, null);
+    }
+  }
+
+  /** @param conversation conversación creada, o la original si se repitió la clave
+   * @param welcome primer mensaje del tutor, o {@code null} si no hay bienvenida */
+  public record Opened(Conversation conversation, Message welcome) { }
+
+  /** @param conversation conversación creada o recuperada
+   * @param replayed si la clave ya se había usado y se devolvió la original */
+  private record Created(Conversation conversation, boolean replayed) { }
 
   /** @param conversationsParam repositorio de conversaciones
    * @param messagesParam repositorio de mensajes
@@ -83,6 +108,12 @@ public class ConversationService {
     this.mapper = mapperParam;
     this.accessPolicy =
         accessPolicyParam != null ? accessPolicyParam : new ConversationAccessPolicy();
+  }
+
+  /** @param welcomeParam primer mensaje del tutor; sin él, no hay bienvenida */
+  @Autowired(required = false)
+  public void setWelcome(TutorWelcome welcomeParam) {
+    this.welcome = welcomeParam;
   }
 
   /** Constructor de compatibilidad para pruebas.
@@ -109,6 +140,30 @@ public class ConversationService {
   /** @param request datos de la conversación y del solicitante
    * @return conversación creada */
   public Conversation create(CreateRequest request) {
+    return createOnce(request).conversation();
+  }
+
+  /** Crea la conversación y su primer mensaje del tutor, que saluda y lista el
+   * material del curso. Con la misma Idempotency-Key devuelve la conversación
+   * original y su bienvenida ya guardada, sin crear otra.
+   * @param request datos de la conversación y del solicitante
+   * @param language idioma de la plataforma ("es", "en" o "pt")
+   * @return la conversación y su bienvenida */
+  public Opened open(CreateRequest request, String language) {
+    Created created = createOnce(request);
+    Conversation conversation = created.conversation();
+    if (welcome == null) {
+      return new Opened(conversation, null);
+    }
+    if (created.replayed()) {
+      return new Opened(conversation, ConversationWelcomeMessage.saved(messageRepository, conversation.id()));
+    }
+    return new Opened(conversation,
+        ConversationWelcomeMessage.create(
+            welcome, messageRepository, conversation, request.actor(), request.courseSectionId(), language));
+  }
+
+  private Created createOnce(CreateRequest request) {
     ConversationIdentity identity = request.identity();
     UUID courseCohortId = identity.courseCohortId();
     UUID learnerId = identity.learnerId();
@@ -120,10 +175,10 @@ public class ConversationService {
       throw missingIdentifiers(courseCohortId, learnerId);
     }
 
-    String hash = hash(courseCohortId, learnerId, challengeId, titulo);
+    String hash = hash(courseCohortId, learnerId, challengeId, titulo, request.courseSectionId());
     var replay = idempotency.replay(OPERATION, actor, idempotencyKey, hash);
     if (replay.isPresent()) {
-      return parse(replay.get());
+      return new Created(parse(replay.get()), true);
     }
 
     Conversation conversation =
@@ -136,7 +191,7 @@ public class ConversationService {
         "{\"courseCohortId\":\"" + courseCohortId + "\",\"learnerId\":\"" + learnerId + "\"}");
     idempotency.complete(
         OPERATION, actor, idempotencyKey, conversation.id(), mapper.valueToTree(conversation));
-    return conversation;
+    return new Created(conversation, false);
   }
 
   private static CodedException missingIdentifiers(UUID courseCohortId, UUID learnerId) {
@@ -306,10 +361,12 @@ public class ConversationService {
     }
   }
 
-  private String hash(UUID courseCohortId, UUID learnerId, UUID challengeId, String titulo) {
+  private String hash(
+      UUID courseCohortId, UUID learnerId, UUID challengeId, String titulo, UUID courseSectionId) {
     try {
       var digest = MessageDigest.getInstance("SHA-256");
-      String canonical = courseCohortId + "|" + learnerId + "|" + challengeId + "|" + titulo;
+      String canonical = courseCohortId + "|" + learnerId + "|" + challengeId + "|" + titulo
+          + (courseSectionId != null ? "|" + courseSectionId : "");
       return HexFormat.of().formatHex(digest.digest(canonical.getBytes(StandardCharsets.UTF_8)));
     } catch (NoSuchAlgorithmException exception) {
       throw new IllegalStateException(exception);

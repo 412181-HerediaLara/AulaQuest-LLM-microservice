@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.http;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiEnabledCacheEvictionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiEnabledPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseCalibrationPermissionPort;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
@@ -41,7 +42,7 @@ import org.springframework.web.client.RestClientResponseException;
 @Primary
 @Component
 public class GatewayCourseAiEnabledClient
-    implements CourseAiEnabledPort, CourseCalibrationPermissionPort {
+    implements CourseAiEnabledPort, CourseCalibrationPermissionPort, CourseAiEnabledCacheEvictionPort {
   /** Espera antes de volver a consultar tras una falla. */
   private static final Duration FAILURE_BACKOFF = Duration.ofSeconds(10);
 
@@ -196,9 +197,38 @@ public class GatewayCourseAiEnabledClient
     if (courseCohortId == null) {
       return Optional.empty();
     }
+    return Optional.ofNullable(getCachedOrRefresh(courseCohortId).aiEnabled());
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Optional<CourseAiStatus> findStatus(UUID courseCohortId) {
+    if (courseCohortId == null) {
+      return Optional.empty();
+    }
+    return toStatus(getCachedOrRefresh(courseCohortId));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public void evict(UUID courseCohortIdParam) {
+    if (courseCohortIdParam == null) {
+      return;
+    }
+    ReentrantLock lock = lockFor(courseCohortIdParam);
+    lock.lock();
+    try {
+      // El valor es obsoleto: si Cursos falla, no debe volver a habilitar gasto.
+      cache.remove(courseCohortIdParam);
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  private CourseAiEnabledEntries.CachedValue getCachedOrRefresh(UUID courseCohortId) {
     CourseAiEnabledEntries.CachedValue current = cache.get(courseCohortId);
     if (CourseAiEnabledEntries.isAiEnabledFresh(current, clock)) {
-      return Optional.ofNullable(current.aiEnabled());
+      return current;
     }
     ReentrantLock lock = lockFor(courseCohortId);
     lock.lock();
@@ -206,12 +236,19 @@ public class GatewayCourseAiEnabledClient
       // Otro hilo pudo refrescar el valor mientras este esperaba el candado.
       current = cache.get(courseCohortId);
       if (CourseAiEnabledEntries.isAiEnabledFresh(current, clock)) {
-        return Optional.ofNullable(current.aiEnabled());
+        return current;
       }
-      return Optional.ofNullable(refresh(courseCohortId, current).aiEnabled());
+      return refresh(courseCohortId, current);
     } finally {
       lock.unlock();
     }
+  }
+
+  private static Optional<CourseAiStatus> toStatus(CourseAiEnabledEntries.CachedValue value) {
+    if (value == null || value.notFound() || value.aiEnabled() == null) {
+      return Optional.empty();
+    }
+    return Optional.of(new CourseAiStatus(value.aiEnabled(), value.calibrationStatus()));
   }
 
   /** {@inheritDoc} */

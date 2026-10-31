@@ -28,11 +28,21 @@ public final class PublicSections {
   /** @param id sección
    * @param parentId sección padre, o {@code null} si es de primer nivel
    * @param visible si Cursos la muestra a los alumnos
-   * @param active si no está dada de baja */
-  public record Section(UUID id, UUID parentId, boolean visible, boolean active) {
+   * @param active si no está dada de baja
+   * @param orderIndex posición u orden relativo, o {@code null} */
+  public record Section(UUID id, UUID parentId, boolean visible, boolean active, Integer orderIndex) {
     /** Exige el id de la sección. */
     public Section {
       Objects.requireNonNull(id, "id es obligatorio");
+    }
+
+    /** Sin orden conocido.
+     * @param idParam sección
+     * @param parentParam sección padre, o {@code null}
+     * @param visibleParam si Cursos la muestra a los alumnos
+     * @param activeParam si no está dada de baja */
+    public Section(UUID idParam, UUID parentParam, boolean visibleParam, boolean activeParam) {
+      this(idParam, parentParam, visibleParam, activeParam, null);
     }
   }
 

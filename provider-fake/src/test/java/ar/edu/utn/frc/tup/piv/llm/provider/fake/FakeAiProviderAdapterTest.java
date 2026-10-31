@@ -384,6 +384,19 @@ class FakeAiProviderAdapterTest {
         .doesNotContain("\"justification\": \"Justificación fake con la rúbrica.\"");
   }
 
+  // Registro 2026-10-31: el prompt por criterios recibe un puntaje por cada criterio que trae.
+  @Test
+  void theOpenAnswerCriteriaPromptGetsOneScorePerCriterion() {
+    var reply = adapter.invoke(credential, invocation(FakeProviderAdapter.EVALUATOR_MODEL_ID,
+        "Sos un corrector de preguntas abiertas por criterios.\n\n"
+            + "<criterio clave=\"concepto\">Nombre: C</criterio>\n<criterio clave=\"ejemplo_1\">Nombre: E</criterio>"));
+
+    assertThat(reply.text())
+        .isEqualTo("{\"criteria\": [{\"key\": \"concepto\", \"score\": 1.0, \"justification\": "
+            + "\"Justificación fake del criterio.\"}, {\"key\": \"ejemplo_1\", \"score\": 1.0, \"justification\": "
+            + "\"Justificación fake del criterio.\"}], \"justification\": \"Justificación fake por criterios.\"}");
+  }
+
   @Test
   void theRubricSuggestionPromptGetsARubricWithBothGeneratorModels() {
     String prompt = "Sos un asistente que ayuda a un docente a escribir la rúbrica de una pregunta.\n\n"
@@ -449,6 +462,27 @@ class FakeAiProviderAdapterTest {
     assertThat(response.path("metadata").path("justification").path("clarity").asText())
         .isNotBlank();
     assertThat(response.path("metadata").path("confidence").asDouble()).isEqualTo(0.8);
+  }
+
+  @Test
+  void modularDimensionNamesCanContainClosingParentheses() throws Exception {
+    String prompt = "autonomia (Autonomía (básica), peso 100): criterio";
+
+    var reply = adapter.invoke(credential, invocation(FakeProviderAdapter.EVALUATOR_VALID_MODEL_ID, prompt));
+
+    assertThat(mapper.readTree(reply.text()).properties()).extracting(Map.Entry::getKey)
+        .containsExactly("autonomia");
+  }
+
+  @Test
+  void modularDimensionsKeepAllKeysWhenOneNameContainsParentheses() throws Exception {
+    String prompt = "autonomia (Autonomía (básica), peso 60): criterio\n"
+        + "claridad (Claridad, peso 40): criterio";
+
+    var reply = adapter.invoke(credential, invocation(FakeProviderAdapter.EVALUATOR_VALID_MODEL_ID, prompt));
+
+    assertThat(mapper.readTree(reply.text()).properties()).extracting(Map.Entry::getKey)
+        .containsExactly("autonomia", "claridad");
   }
 
   private ProviderInvocation invocation(String modelId, String prompt) {

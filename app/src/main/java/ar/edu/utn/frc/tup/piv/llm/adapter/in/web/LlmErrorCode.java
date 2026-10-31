@@ -388,6 +388,18 @@ public enum LlmErrorCode {
   LLM_GOLDEN_SET_NOT_PUBLISHED(HttpStatus.UNPROCESSABLE_ENTITY),
   /** El golden set no tiene referencias humanas completas. */
   LLM_GOLDEN_SET_REFERENCES_INCOMPLETE(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** El bundle de rúbrica asistida no cumple las reglas. */
+  RUBRIC_BUNDLE_INVALID(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** El bundle de rúbrica usa una versión de esquema no admitida. */
+  RUBRIC_BUNDLE_SCHEMA_UNSUPPORTED(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** Validaciones previas insuficientes seguidas: el asistente queda bloqueado. */
+  EVALUATION_AUTHORING_BLOCKED(HttpStatus.TOO_MANY_REQUESTS),
+  /** Ya hay un trabajo del asistente en curso para el usuario y el curso. */
+  AUTHORING_JOB_ACTIVE(HttpStatus.CONFLICT),
+  /** La propuesta exige una validación previa suficiente y vigente. */
+  AUTHORING_PREFLIGHT_REQUIRED(HttpStatus.CONFLICT),
+  /** No hay modelo o capacidades para calibrar lo que se confirma. */
+  AUTHORING_CALIBRATION_UNAVAILABLE(HttpStatus.CONFLICT),
   /** La rúbrica base del curso no existe. */
   LLM_BASELINE_RUBRIC_NOT_FOUND(HttpStatus.UNPROCESSABLE_ENTITY),
   /** La rúbrica base del curso no está publicada. */

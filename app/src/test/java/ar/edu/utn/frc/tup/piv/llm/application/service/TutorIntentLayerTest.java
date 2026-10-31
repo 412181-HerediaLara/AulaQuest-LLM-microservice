@@ -6,8 +6,10 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -189,10 +191,30 @@ class TutorIntentLayerTest {
     assertThat(response.message()).isEqualTo("¿Qué pasa con n en cada vuelta?");
     verify(models, never())
         .invokeDecision(eq(ModelFunction.MODERATOR), anyString(), anyString(), any(), any());
+    // Sin clasificador, el modelo recibe todo lo que queda del plazo del turno.
+    var budget = ArgumentCaptor.forClass(Duration.class);
     verify(models)
-        .invokeWithActor(
-            eq(ModelFunction.TUTOR), anyString(), anyString(), eq(Duration.ofMillis(TIMEOUT_MS)), any());
+        .invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), budget.capture(), any());
+    assertThat(budget.getValue())
+        .isLessThanOrEqualTo(Duration.ofMillis(TIMEOUT_MS))
+        .isGreaterThan(Duration.ofMillis(TIMEOUT_MS - 1000));
     assertThat(registry.find(TutorMetrics.INTENTS).counters()).isEmpty();
+  }
+
+  @Test
+  void theTurnDeadlineCountsFromArrivalSoTimeBeforeTheModelIsDeducted() {
+    var slowQuota = spy(new TutorQuotaPolicy(new QuotaRegistry(), 15, true));
+    doAnswer(call -> {
+      Thread.sleep(400);
+      return call.callRealMethod();
+    }).when(slowQuota).enforce(any(), any(), any(), any(), any(), any());
+
+    service(false, slowQuota).respond(request("¿por qué falla mi for?"), UUID.randomUUID(), actor);
+
+    var budget = ArgumentCaptor.forClass(Duration.class);
+    verify(models)
+        .invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), budget.capture(), any());
+    assertThat(budget.getValue()).isPositive().isLessThanOrEqualTo(Duration.ofMillis(TIMEOUT_MS - 400));
   }
 
   @Test

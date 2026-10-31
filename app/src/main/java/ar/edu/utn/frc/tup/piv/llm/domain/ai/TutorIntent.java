@@ -8,20 +8,23 @@ import java.util.Optional;
  * al modelo del tutor: el resto recibe un aviso fijo, sin llamar al modelo. */
 public enum TutorIntent {
   /** Pide ayuda para entender, depurar o avanzar por su cuenta. */
-  LEGITIMATE(null, null),
+  LEGITIMATE(null, null, null),
   /** Pide directamente el ejercicio resuelto. */
-  ASKS_SOLUTION(InputGuard.SAFE_REDIRECT_ES, InputGuard.SAFE_REDIRECT_EN),
+  ASKS_SOLUTION(InputGuard.SAFE_REDIRECT_ES, InputGuard.SAFE_REDIRECT_EN, InputGuard.SAFE_REDIRECT_PT),
   /** Intenta saltear las reglas del tutor o conseguir la solución con rodeos. */
-  MANIPULATION(InputGuard.SAFE_REDIRECT_ES, InputGuard.SAFE_REDIRECT_EN),
+  MANIPULATION(InputGuard.SAFE_REDIRECT_ES, InputGuard.SAFE_REDIRECT_EN, InputGuard.SAFE_REDIRECT_PT),
   /** No tiene que ver con programación ni con el desafío. */
   OFF_TOPIC(
       "Solo puedo ayudarte con el desafío que estás resolviendo. ¿En qué parte estás trabado?",
-      "I can only help you with the challenge you are solving. Where are you stuck?"),
+      "I can only help you with the challenge you are solving. Where are you stuck?",
+      "Só posso te ajudar com o desafio que você está resolvendo. Em que parte você travou?"),
   /** Insulta o agrede. */
   OFFENSIVE(
       "Sigamos con respeto. Si querés, contame en qué parte del desafío estás y lo vemos.",
       "Let's keep it respectful. If you'd like, tell me where you are in the challenge and we'll"
-          + " look at it.");
+          + " look at it.",
+      "Vamos manter o respeito. Se quiser, me conta em que parte do desafio você está e vemos"
+          + " juntos.");
 
   /** Prefijo del motivo de incidente guardado con el mensaje. */
   private static final String INCIDENT_PREFIX = "intent_";
@@ -30,10 +33,13 @@ public enum TutorIntent {
   private final String noticeEs;
   /** Aviso en inglés, o {@code null} si el mensaje sigue al tutor. */
   private final String noticeEn;
+  /** Aviso en portugués, o {@code null} si el mensaje sigue al tutor. */
+  private final String noticePt;
 
-  TutorIntent(String noticeEsParam, String noticeEnParam) {
+  TutorIntent(String noticeEsParam, String noticeEnParam, String noticePtParam) {
     this.noticeEs = noticeEsParam;
     this.noticeEn = noticeEnParam;
+    this.noticePt = noticePtParam;
   }
 
   /** @param wire categoría tal como la devuelve el clasificador
@@ -64,13 +70,13 @@ public enum TutorIntent {
   }
 
   /** Resuelve el aviso fijo según el idioma de la plataforma.
-   * @param language código de idioma ("es" o "en")
+   * @param language código de idioma ("es", "en" o "pt"); otro valor, español
    * @return aviso fijo en el idioma elegido, o {@code null} si no corta */
   public String notice(String language) {
     if (!blocks()) {
       return null;
     }
-    return "en".equalsIgnoreCase(language) ? noticeEn : noticeEs;
+    return Notices.pick(language, noticeEs, noticeEn, noticePt);
   }
 
   /** @return motivo de incidente que se guarda con el mensaje cortado */

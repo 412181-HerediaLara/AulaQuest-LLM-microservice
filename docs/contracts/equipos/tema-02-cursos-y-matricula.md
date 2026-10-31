@@ -193,9 +193,9 @@ scope con el que hoy pide el token Tema 07 mientras Identity no registre `course
 
 | Campo de respuesta | Tipo | Uso en Tema 07 |
 |---|---|---|
-| `ai_enabled` | boolean | `true` → `AI_ENABLED`; `false` → `NO_AI`. |
-| `calibration_status` | `PENDING` \| `APPROVED` \| `REJECTED` | Para calibración, `PENDING` junto con `ai_requested_at` habilita el gasto. |
-| `ai_requested_at` | ISO-8601 UTC con `Z`, o `null` | Instante del pedido explícito de IA. Se lee para decidir si una cohorte con `ai_enabled=false` puede calibrarse. |
+| `ai_enabled` | boolean | Intención del docente (`true` / `false`). Junto con `calibration_status = APPROVED` define si el curso opera con IA (`AI_ENABLED` vs `NO_AI`, Issue #352). |
+| `calibration_status` | `PENDING` \| `APPROVED` \| `REJECTED` | Estado técnico de calibración proyectado por Cursos. `APPROVED` es requerido para IA efectiva solo con `llm.courses.require-approved-calibration=true` (por defecto `false`). |
+| `ai_requested_at` | ISO-8601 UTC con `Z`, o `null` | *(Deprecado en Issue #352)*. Mantenido por retrocompatibilidad transitoria. |
 
 Respuestas: `200`; `401` sin identidad; `403` sin scope; `404` si la cohorte no existe o está dada
 de baja.
@@ -206,12 +206,17 @@ quien decide el camino trata como sin IA (ante la duda no se gasta). Ante `404` 
 descarta lo cacheado. El valor no sale en ninguna respuesta hacia afuera.
 
 **Calibración:** el permiso se cachea 3 s (`llm.courses.calibration-permission-cache-ttl-seconds`) y
-nunca reutiliza un valor viejo ante una falla. La regla es `ai_enabled=true` **o**
-(`calibration_status=PENDING` **y** `ai_requested_at != null`). Si la cohorte no existe, LLM responde
+nunca reutiliza un valor viejo ante una falla. La regla acordada en Issue #352 (y [tpi-course#246](https://github.com/2026-P4-BE/tpi-course/issues/246)) es que `ai_enabled = true`
+habilita la calibración (incluso con `calibration_status = PENDING` o `REJECTED`). Para retrocompatibilidad
+transitoria durante la transición de Cursos, una cohorte con `ai_enabled = false` pero `calibration_status = PENDING`
+y `ai_requested_at != null` también resulta `ALLOWED`. Si `ai_enabled = false` y no hay pedido pendiente, se
+deniega (`DENIED`). El requerimiento de calibración aprobada para el modo efectivo de ejecución de IA se
+encuentra desacoplado y protegido por el feature flag `llm.courses.require-approved-calibration` (por defecto `false`).
+Si la cohorte no existe, LLM responde
 `404 LLM_COURSE_COHORT_NOT_FOUND`; si Cursos no se puede consultar, `503 SERVICE_UNAVAILABLE` con `params.dependency=courses`. Los valores anteriores (`COURSE_COHORT_NOT_FOUND`, `CALIBRATION_DEPENDENCY_UNAVAILABLE`) ya no se emiten como `code` HTTP; siguen siendo valores de `CalibrationRun.failure_code`.
 
-**Respuestas de Tema 02** (issue [tpi-course#111](https://github.com/2026-P4-BE/tpi-course/issues/111),
-respondió Alexis Cantonati, confirmado por Tema 07 el 2026-10-11):
+**Respuestas de Tema 02** (issue [tpi-course#111](https://github.com/2026-P4-BE/tpi-course/issues/111), [tpi-course#246](https://github.com/2026-P4-BE/tpi-course/issues/246) y [tpi-llm#352](https://github.com/2026-P4-BE/tpi-llm/issues/352),
+respondió Alexis Cantonati, confirmado por Tema 07 el 2026-10-11 y 2026-10-30):
 
 1. **Ruta y errores:** la de arriba (`ai_enabled` booleano, `calibration_status` en la misma
    respuesta; `401`/`403`/`404` como se indicó).
@@ -220,12 +225,48 @@ respondió Alexis Cantonati, confirmado por Tema 07 el 2026-10-11):
 3. **Cohortes anteriores:** quedaron con `ai_enabled = true` (valor por defecto de la migración).
 4. **Cambios con la cohorte activa:** apagar la IA se puede siempre; encenderla exige
    `calibration_status = APPROVED` (si no, `409`). Una cohorte `ACTIVE` con `ai_enabled = true`
-   siempre tiene la calibración aprobada, por eso a Tema 07 le alcanza con `ai_enabled`. No hay
-   evento de cambio: de ahí el TTL corto.
+   siempre tiene la calibración aprobada, por eso a Tema 07 le alcanza con `ai_enabled`. Hoy
+   Cursos no publica un evento de cambio: de ahí el TTL corto, hasta que se adopte el evento propuesto
+   en §3.5.
 
 **Pendiente de Tema 07:** que una cohorte sin IA no quede bloqueada por evaluaciones pendientes ni
 por falta de modelo o proveedor es una regla de nuestros propios caminos (EP-05 y EP-12), no de
 Courses.
+
+### 3.5 RQ-CS-05 — Evento pedido: COURSE_COHORT_AI_TOGGLED
+
+Propuesta técnica para invalidar la caché de `ai_enabled` por evento en vez de depender solo del TTL corto.
+
+- **Tópico:** `courses.events` (ya existe en el broker compartido).
+- **Cuándo publicar:** inmediatamente después del commit de base de datos que persiste el cambio de `ai_enabled` en la cohorte, tanto al encender (`true`) como al apagar (`false`).
+- **Clave del mensaje (message key):** `course_cohort_id` (UUID de la cohorte, asegura orden secuencial por cohorte).
+- **Headers Kafka obligatorios (`MessageHeaders` del AsyncAPI):** `eventId`, `eventType`, `traceparent` (W3C Trace Context) y `X-Request-Id`. `organization_id` es opcional y repite el del envelope.
+- **Payload y Envelope:** envelope estándar de plataforma (`contratos-kafka` / `EnvelopeEntrante` de AsyncAPI con `event_version: 1` entero).
+
+```json
+{
+  "event_id": "uuid",
+  "event_type": "COURSE_COHORT_AI_TOGGLED",
+  "event_version": 1,
+  "timestamp": "2026-11-01T12:00:00Z",
+  "producer": "tema-02-courses-service",
+  "organization_id": "uuid",
+  "payload": {
+    "course_cohort_id": "uuid",
+    "ai_enabled": true,
+    "changed_at": "2026-11-01T12:00:00Z"
+  }
+}
+```
+
+*Nota sobre el envelope:* en la plataforma y en `EnvelopeEntrante` del AsyncAPI, `event_version` es el entero `1` (no string `"1.0"`). `organization_id` es opcional (viaja preferentemente como header `organization_id`).
+
+**Qué hace `llm-service` con este evento:**
+- Al recibirlo, borra la entrada de la cohorte en su caché en memoria (`GatewayCourseAiEnabledClient`).
+- **No lee** `ai_enabled` del payload del evento: Cursos se mantiene como la única fuente de verdad; la próxima consulta HTTP (`GET /api/course/course-cohorts/{id}`) obtendrá el estado confirmado y consistente.
+- La invalidación es completamente idempotente: un evento duplicado o recibido fuera de orden solo provoca una invalidación inocua.
+- El TTL de caché queda como mecanismo de respaldo.
+- **Estado en `llm-service`:** el listener (`CourseAiToggledListener`) ya se encuentra implementado bajo un consumer group propio (`tema-07-llm-service-ai-cache-group`), pero permanece inactivo detrás de la feature flag `LLM_COURSES_AI_ENABLED_EVENTS_ENABLED` (por defecto `false`). `llm-service` ignorará el evento mientras la flag esté apagada.
 
 ## 4. Qué le damos a Tema 02 (Tema 07 publicando por Kafka)
 

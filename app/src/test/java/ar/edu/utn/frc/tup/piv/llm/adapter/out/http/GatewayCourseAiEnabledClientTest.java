@@ -478,4 +478,110 @@ class GatewayCourseAiEnabledClientTest {
             COHORT,
             organization);
   }
+
+  @Test
+  void findStatusReturnsAiEnabledAndCalibrationStatus() throws Exception {
+    Chain chain = chain();
+    when(chain.responseSpec().body(any(Class.class)))
+        .thenAnswer(inv -> cohort(true, "APPROVED", null));
+
+    var status = chain.client().findStatus(COHORT);
+    assertThat(status).isPresent();
+    assertThat(status.get().aiEnabled()).isTrue();
+    assertThat(status.get().calibrationStatus()).isEqualTo("APPROVED");
+    assertThat(status.get().isEffective()).isTrue();
+  }
+
+  @Test
+  void findStatusReturnsEmptyForNullOrNotFound() {
+    Chain chain = chain();
+    assertThat(chain.client().findStatus(null)).isEmpty();
+
+    when(chain.responseSpec().body(any(Class.class)))
+        .thenThrow(http(HttpStatus.NOT_FOUND));
+    assertThat(chain.client().findStatus(COHORT)).isEmpty();
+  }
+
+  @Test
+  void findStatusPreservesCachedValueWhenCoursesTimesOutAfterApproved() throws Exception {
+    Chain chain = chain();
+    when(chain.responseSpec().body(any(Class.class)))
+        .thenAnswer(inv -> cohort(true, "APPROVED", null))
+        .thenThrow(new ResourceAccessException("timeout"));
+
+    var status = chain.client().findStatus(COHORT);
+    assertThat(status).isPresent();
+    assertThat(status.get().aiEnabled()).isTrue();
+    assertThat(status.get().calibrationStatus()).isEqualTo("APPROVED");
+    assertThat(status.get().isEffective()).isTrue();
+
+    // Vence el TTL normal (60 s configurados en el test)
+    chain.clock().advanceSeconds(61);
+
+    // Ante timeout de Courses, se activa el backoff pero se preserva el último valor conocido
+    var statusAfterTimeout = chain.client().findStatus(COHORT);
+    assertThat(statusAfterTimeout).isPresent();
+    assertThat(statusAfterTimeout.get().aiEnabled()).isTrue();
+    assertThat(statusAfterTimeout.get().calibrationStatus()).isEqualTo("APPROVED");
+    assertThat(statusAfterTimeout.get().isEffective()).isTrue();
+
+    // Dentro de la ventana de backoff de falla no reintenta ni descarta el valor cacheado
+    chain.clock().advanceSeconds(5);
+    var statusInBackoff = chain.client().findStatus(COHORT);
+    assertThat(statusInBackoff).isPresent();
+    assertThat(statusInBackoff.get().aiEnabled()).isTrue();
+    assertThat(statusInBackoff.get().calibrationStatus()).isEqualTo("APPROVED");
+    verify(chain.responseSpec(), times(2)).body(any(Class.class));
+  }
+
+  @Test
+  void evictionForcesRefreshAndFailureDoesNotReuseTheOldValue() throws Exception {
+    Chain chain = chain();
+    when(chain.responseSpec().body(any(Class.class)))
+        .thenAnswer(inv -> cohort(true))
+        .thenAnswer(inv -> cohort(false))
+        .thenThrow(http(HttpStatus.SERVICE_UNAVAILABLE));
+    assertThat(chain.client().findAiEnabled(COHORT)).contains(true);
+    chain.client().evict(null);
+    chain.client().evict(UUID.randomUUID());
+    assertThat(chain.client().findAiEnabled(COHORT)).contains(true);
+    chain.client().evict(COHORT);
+    assertThat(chain.client().findAiEnabled(COHORT)).contains(false);
+    chain.client().evict(COHORT);
+    assertThat(chain.client().findAiEnabled(COHORT)).isEmpty();
+    verify(chain.responseSpec(), times(3)).body(any(Class.class));
+  }
+
+  @Test
+  void evictionWaitsForInflightRefreshAndRemovesItsResult() throws Exception {
+    Chain chain = chain();
+    CountDownLatch entered = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    CountDownLatch evictionStarted = new CountDownLatch(1);
+    when(chain.responseSpec().body(any(Class.class)))
+        .thenAnswer(inv -> {
+          entered.countDown();
+          assertThat(release.await(10, TimeUnit.SECONDS)).isTrue();
+          return cohort(true);
+        }).thenAnswer(inv -> cohort(false));
+    ExecutorService pool = Executors.newFixedThreadPool(2);
+    try {
+      Future<Optional<Boolean>> refresh = pool.submit(() -> chain.client().findAiEnabled(COHORT));
+      assertThat(entered.await(10, TimeUnit.SECONDS)).isTrue();
+      Future<?> eviction = pool.submit(() -> {
+        evictionStarted.countDown();
+        chain.client().evict(COHORT);
+      });
+      assertThat(evictionStarted.await(10, TimeUnit.SECONDS)).isTrue();
+      assertThat(eviction.isDone()).isFalse();
+      release.countDown();
+      assertThat(refresh.get(10, TimeUnit.SECONDS)).contains(true);
+      eviction.get(10, TimeUnit.SECONDS);
+      assertThat(chain.client().findAiEnabled(COHORT)).contains(false);
+      verify(chain.responseSpec(), times(2)).body(any(Class.class));
+    } finally {
+      release.countDown();
+      pool.shutdownNow();
+    }
+  }
 }

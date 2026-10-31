@@ -288,6 +288,9 @@ llm:
     tutor:
       max-candidates: ${LLM_GATEWAY_TUTOR_MAX_CANDIDATES:3}
       max-attempts: ${LLM_GATEWAY_TUTOR_MAX_ATTEMPTS:3}
+      # Lo que un candidato le deja al siguiente: un modelo lento no se lleva todo el plazo
+      # y el alternativo todavía llega a responder dentro del plazo del turno.
+      fallback-reserve-ms: ${LLM_GATEWAY_TUTOR_FALLBACK_RESERVE_MS:1500}
     pricing:
       usd-per-1k-tokens:
         # La clave es el proveedor del deployment: Groq se registra como "openai-compatible".
@@ -400,6 +403,16 @@ llm:
     detailed-prompt:
       enabled: ${LLM_EVALUATION_DETAILED_PROMPT_ENABLED:false}
       poll-delay-ms: ${LLM_EVALUATION_DETAILED_PROMPT_POLL_DELAY_MS:2000}
+    # Armado simplificado de rúbrica (modos A y C): validación previa, bloqueo y límites.
+    rubric-authoring:
+      preflight-max-output-tokens: ${LLM_RUBRIC_AUTHORING_PREFLIGHT_MAX_OUTPUT_TOKENS:400}
+      max-attempts: ${LLM_RUBRIC_AUTHORING_MAX_ATTEMPTS:3}
+      lock-minutes: ${LLM_RUBRIC_AUTHORING_LOCK_MINUTES:10}
+      min-prompt-chars: ${LLM_RUBRIC_AUTHORING_MIN_PROMPT_CHARS:80}
+      min-description-chars: ${LLM_RUBRIC_AUTHORING_MIN_DESCRIPTION_CHARS:15}
+      preflight-ttl-minutes: ${LLM_RUBRIC_AUTHORING_PREFLIGHT_TTL_MINUTES:30}
+      default-case-count: ${LLM_RUBRIC_AUTHORING_DEFAULT_CASE_COUNT:3}
+      max-paste-chars: ${LLM_RUBRIC_AUTHORING_MAX_PASTE_CHARS:100000}
     # La rúbrica sale de la calibración vigente (del desafío o, si no hay, del curso): la del
     # docente se usa solo si la calibró. Sin calibración, o si la calibrada es modular con
     # modular-rubrics apagado, se usa rubric-version-id (la institucional). Apagado: siempre esa.
@@ -464,6 +477,13 @@ llm:
     # mientras Identity no otorgue course.sections.read y course.restrictions.read (hoy Users los
     # rechaza y, cerrado, el agente no cita nada). Con los scopes otorgados volver a true.
     public-material-filter: ${LLM_AGENT_PUBLIC_MATERIAL_FILTER:true}
+    # El agente charla como un ayudante de cátedra: responde con el material y sus citas, con lo
+    # que sabe sobre un tema del curso (con el aviso de que no está en el material), saluda y
+    # rechaza con amabilidad lo ajeno al curso. Si la respuesta se pasa del largo máximo, el
+    # modelo la condensa antes de publicarla. En false vuelven el prompt estricto y la abstención
+    # sin modelo (0 tokens) cuando el material no respalda la mención.
+    conversational:
+      enabled: ${LLM_AGENT_CONVERSATIONAL_ENABLED:true}
     # Completa la sección del material indexado antes de V180 (scope course.activities.read).
     # Apagado hasta que Cursos otorgue los scopes: sin ellos solo genera 403 cada corrida.
     section-backfill:
@@ -534,12 +554,18 @@ llm:
       # gasta cuota igual.
       deadline: ${LLM_OPEN_ANSWER_AI_DEADLINE:15s}
       judge-min-time: ${LLM_OPEN_ANSWER_AI_JUDGE_MIN_TIME:2s}
+      # Registro 2026-10-31: con criterios con peso, el total ponderado se redondea a un decimal
+      # (mitad hacia arriba) solo para decidir; es correcta si el redondeado llega a este umbral
+      # (0,6: desde 0,55). El score viaja sin redondear. De más de 0 hasta 1; fuera de rango no arranca.
+      criteria:
+        correct-threshold: ${LLM_OPEN_ANSWER_AI_CRITERIA_CORRECT_THRESHOLD:0.6}
   tutor:
     trusted-service: practice-service
     required-scope: llm.tutor.interact
-    # El API Gateway corta a los 3 s: el tutor responde antes, con un solo intento
-    # (ver ModelInvocationService).
-    invocation-timeout-ms: ${LLM_TUTOR_INVOCATION_TIMEOUT_MS:2500}
+    # Plazo del turno, desde que llega a llm-service: clasificador y material (en paralelo,
+    # hasta 1,5 s), modelo y respaldo. El API Gateway corta a los 25 s y el cliente de Tema 05
+    # a los 30 s (verificado en prod el 2026-10-27; el default del Gateway es 3 s).
+    invocation-timeout-ms: ${LLM_TUTOR_INVOCATION_TIMEOUT_MS:6000}
     daily-quota: ${LLM_TUTOR_DAILY_QUOTA:60}
     max-messages-per-challenge: ${LLM_TUTOR_MAX_MESSAGES_PER_CHALLENGE:15}
     quota-enabled: ${LLM_TUTOR_QUOTA_ENABLED:true}
@@ -548,7 +574,7 @@ llm:
     # que respalde, con error o pasado timeout-ms, responde sin material.
     retrieval:
       enabled: ${LLM_TUTOR_RETRIEVAL_ENABLED:false}
-      timeout-ms: ${LLM_TUTOR_RETRIEVAL_TIMEOUT_MS:800}
+      timeout-ms: ${LLM_TUTOR_RETRIEVAL_TIMEOUT_MS:1500}
     # Tutor sin IA (US #9097): si el modelo no responde, una pregunta guía elegida por reglas de un
     # catálogo, con origin "rules", en lugar del aviso de no disponible. Apagado, todo sigue igual.
     # No encender en el servidor hasta que Tema 05 acepte "rules": hoy su cliente lo rechaza.
@@ -560,15 +586,18 @@ llm:
     # El tiempo que usa se descuenta de invocation-timeout-ms.
     intent-classifier:
       enabled: ${LLM_TUTOR_INTENT_CLASSIFIER_ENABLED:true}
-      timeout-ms: ${LLM_TUTOR_INTENT_CLASSIFIER_TIMEOUT_MS:1000}
+      timeout-ms: ${LLM_TUTOR_INTENT_CLASSIFIER_TIMEOUT_MS:1500}
   courses:
     base-url: ${LLM_COURSES_BASE_URL}
     service-token: ${LLM_COURSES_SERVICE_TOKEN:}
     token-uri: ${LLM_COURSES_TOKEN_URI:/api/users/public/auth/token}
-    # Cursos no avisa cuando cambia ai_enabled: el nuevo modo se ve al vencer esta
-    # caché. Con una sola consulta en vuelo por cohorte, es una consulta por cohorte
+    # Sin evento el cambio se ve al vencer la caché; con la flag encendida,
+    # COURSE_COHORT_AI_TOGGLED borra la entrada y el TTL queda como respaldo.
+    # Con una sola consulta en vuelo por cohorte, es una consulta por cohorte
     # en uso cada TTL (más las del permiso de calibración, durante una corrida).
     ai-enabled-cache-ttl-seconds: ${LLM_COURSES_AI_ENABLED_CACHE_TTL_SECONDS:10}
+    ai-enabled-events:
+      enabled: ${LLM_COURSES_AI_ENABLED_EVENTS_ENABLED:false}
     # El permiso de calibración no puede esperar los 10 s de ai_enabled: Cursos
     # escribe ai_requested_at justo antes de calibrar. Una ventana corta evita
     # consultar a Courses en cada caso de la corrida sin bloquear el pedido.
@@ -581,6 +610,13 @@ llm:
     roster-timeout-ms: ${LLM_COURSES_ROSTER_TIMEOUT_MS:5000}
     # Scopes del token para leer secciones, restricciones y actividades (filtro del agente).
     sections-token-scope: ${LLM_COURSES_SECTIONS_TOKEN_SCOPE:course.sections.read course.restrictions.read course.activities.read}
+    # Timeout de conexión y de lectura de las secciones de Cursos.
+    sections-timeout-ms: ${LLM_COURSES_SECTIONS_TIMEOUT_MS:1000}
+    # Exige calibration_status = APPROVED además de ai_enabled = true para resolver
+    # el modo efectivo AI_ENABLED (Issue #352). Apagado por defecto para permitir que
+    # cohortes en borrador o pendientes puedan redactar consignas y generar rúbricas
+    # antes de calibrar. Al encenderlo (true), la IA efectiva exige calibración aprobada.
+    require-approved-calibration: ${LLM_COURSES_REQUIRE_APPROVED_CALIBRATION:false}
   users:
     base-url: ${LLM_USERS_BASE_URL:http://api-gateway}
   context-budget:
@@ -589,11 +625,13 @@ llm:
     trusted-service: practice-service
     required-scope: llm.rag.query
     embedding-timeout-ms: 8000
-    # HU 11990: alcance del tutor por unidad. Apagado por defecto: el tutor busca en todo
-    # el curso aunque llegue course_section_id. Se enciende (LLM_RAG_UNITSCOPE_ENABLED=true)
-    # cuando Cursos y Desafío práctico ya envían los datos.
+    # HU 11990 / OpenAPI 4.37.0: alcance del tutor por unidad. Apagado por defecto: el tutor y la bienvenida
+    # buscan en todo el curso aunque llegue course_section_id. Se enciende (LLM_RAG_UNITSCOPE_ENABLED=true)
+    # cuando los otros servicios mandan la sección del desafío.
     unit-scope:
-      enabled: false
+      enabled: ${LLM_RAG_UNITSCOPE_ENABLED:false}
+      # Vigencia de las secciones de una cohorte en caché para el tutor, en segundos.
+      sections-cache-ttl-seconds: ${LLM_RAG_UNITSCOPE_SECTIONS_CACHE_TTL_SECONDS:60}
     # LLM-EP09-H10 (T2/T3): índice léxico (FTS nativo) y selector de modalidad de
     # indexado. `both` (default) escribe vectores y léxico; `lexical` no invoca al
     # proveedor de embeddings; `vectors` deja de mantener el índice léxico.

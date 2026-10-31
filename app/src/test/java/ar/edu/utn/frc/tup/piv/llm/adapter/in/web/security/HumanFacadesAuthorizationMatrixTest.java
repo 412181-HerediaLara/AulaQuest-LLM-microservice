@@ -45,7 +45,7 @@ class HumanFacadesAuthorizationMatrixTest {
   @BeforeEach
   void setUp() {
     memberships = mock(CourseMembershipPort.class);
-    courses = new CourseAuthorization(memberships);
+    courses = TestCourseAuthorization.of(memberships);
   }
 
   @AfterEach
@@ -315,7 +315,7 @@ class HumanFacadesAuthorizationMatrixTest {
   void gatewayAdminReadsAnyCourseWithoutAskingCourses() {
     authenticateUser("ADMIN");
     var actor = new GoldenSetAuthorization().requirePermittedUser();
-    var administrators = new CourseAuthorization(memberships, true, () -> true);
+    var administrators = TestCourseAuthorization.of(memberships, true, () -> true);
 
     administrators.requireCourseTeacher(UUID.randomUUID(), actor);
 

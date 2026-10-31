@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.openanswer;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingCriterion;
+import java.util.List;
 import java.util.UUID;
 
 // Pedido de corrección tal como llega, antes de validarlo. Nunca trae datos
@@ -13,6 +15,7 @@ import java.util.UUID;
 // - tolerance: umbrales de la pregunta, opcionales.
 // - gradingInstructions: rúbrica o instrucción del docente, opcional.
 // - rubricRef: rúbrica predefinida de la que salió, opcional.
+// - criteria: criterios con peso de la rúbrica, opcionales (2026-10-31).
 public record OpenAnswerCorrectionCommand(
     UUID courseCohortId,
     String questionStatement,
@@ -21,7 +24,8 @@ public record OpenAnswerCorrectionCommand(
     Origin origin,
     Tolerance tolerance,
     String gradingInstructions,
-    RubricRef rubricRef) {
+    RubricRef rubricRef,
+    List<GradingCriterion> criteria) {
 
   // Rúbrica predefinida de la que salió grading_instructions; solo informativa.
   /** @param id identificador de la rúbrica predefinida

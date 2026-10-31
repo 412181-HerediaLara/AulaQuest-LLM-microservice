@@ -74,6 +74,16 @@ class GatewayKeyAttributionTest {
     assertThat(executor.run(spec(ModelFunction.GENERATOR, null, () -> "genera"))).isEqualTo("genera");
   }
 
+  @Test
+  void aSlowIntentClassifierDoesNotOpenTheTutorBreaker() {
+    openBy(ModelFunction.MODERATOR);
+
+    assertThatThrownBy(() -> executor.run(spec(ModelFunction.MODERATOR, null, () -> "no llega")))
+        .isInstanceOf(ProviderUnavailableException.class);
+    assertThat(executor.breakerState(OPENAI_COMPATIBLE + "|moderator")).hasValue(CircuitBreaker.State.OPEN);
+    assertThat(executor.run(spec(ModelFunction.TUTOR, null, () -> "responde"))).isEqualTo("responde");
+  }
+
   private void openBy(ModelFunction function) {
     Supplier<String> rateLimited = () -> {
       throw new IllegalStateException("429");

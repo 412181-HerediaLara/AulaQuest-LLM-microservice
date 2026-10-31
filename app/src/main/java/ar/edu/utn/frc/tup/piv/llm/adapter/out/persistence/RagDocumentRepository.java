@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionActivationPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentActivationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -50,10 +51,14 @@ public class RagDocumentRepository
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
+  /** Optional job scope; HTTP authorization also verifies the owning course. */
+  private final OrganizationScopeContext organizations;
 
-  /** @param jdbcParam plantilla JDBC del datasource propio del servicio. */
-  public RagDocumentRepository(JdbcTemplate jdbcParam) {
+  /** @param jdbcParam database access
+   * @param organizationsParam trusted request or job context */
+  public RagDocumentRepository(JdbcTemplate jdbcParam, OrganizationScopeContext organizationsParam) {
     this.jdbc = jdbcParam;
+    this.organizations = organizationsParam;
   }
 
   /** Persiste un documento RAG junto con los bytes de su PDF.
@@ -86,9 +91,10 @@ public class RagDocumentRepository
   public Optional<RagDocument> findById(UUID id) {
     return jdbc
         .query(
-            SELECT + COLUMNS + " from llm.rag_documents where id = ?",
+            SELECT + COLUMNS + " from llm.rag_documents where id = ?"
+                + " and organization_id is not distinct from coalesce(?::uuid, organization_id)",
             (rs, rowNum) -> mapRow(rs),
-            id)
+            id, organizations.optionalOrganizationFilter().orElse(null))
         .stream()
         .findFirst();
   }
@@ -129,9 +135,10 @@ public class RagDocumentRepository
   @Override
   public byte[] getPdfBytes(UUID id) {
     return jdbc.query(
-        "select pdf_bytes from llm.rag_documents where id = ?",
+        "select pdf_bytes from llm.rag_documents where id = ?"
+            + " and organization_id is not distinct from coalesce(?::uuid, organization_id)",
         rs -> rs.next() ? rs.getBytes("pdf_bytes") : null,
-        id);
+        id, organizations.optionalOrganizationFilter().orElse(null));
   }
 
   /** Retiro lógico: deja de usarse en búsquedas (el llamador filtra por

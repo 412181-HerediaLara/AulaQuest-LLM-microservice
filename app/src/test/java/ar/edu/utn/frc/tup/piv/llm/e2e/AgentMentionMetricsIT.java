@@ -35,7 +35,9 @@ import org.testcontainers.junit.jupiter.Testcontainers;
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = {
       "management.server.port=0",
-      "management.prometheus.metrics.export.enabled=true"
+      "management.prometheus.metrics.export.enabled=true",
+      // Cuenta la abstención sin material, que existe con el modo conversacional apagado.
+      "llm.agent.conversational.enabled=false"
     })
 @ActiveProfiles("test")
 @Testcontainers(disabledWithoutDocker = true)
