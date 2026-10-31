@@ -109,9 +109,16 @@ public abstract class AbstractIntegrationIT {
    */
   @BeforeEach
   void defaultLearnerPermissions() {
-    lenient().when(permissions.load(any())).thenAnswer(call -> new PermissionSnapshot(
-        call.getArgument(0), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID, 1L,
-        java.util.Set.of("llm.my-evaluation.read", "llm.evaluation.appeal")));
+    lenient().when(permissions.load(any())).thenAnswer(call -> {
+      java.util.UUID userId = call.getArgument(0);
+      java.util.Set<String> granted = TEACHER.equals(userId)
+          ? java.util.Set.of(
+              "llm.generation.read", "llm.generation.write",
+              "llm.golden-set.read", "llm.golden-set.write")
+          : java.util.Set.of("llm.my-evaluation.read", "llm.evaluation.appeal");
+      return new PermissionSnapshot(
+          userId, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID, 1L, granted);
+    });
   }
 
   protected static final java.util.UUID FAKE_CREDENTIAL =

@@ -66,7 +66,10 @@ public class AiCredentialFundsController {
    * @param to ultimo dia del gasto, ISO-8601; por defecto hoy
    * @param includeNonAi si cuenta el consumo de cursos sin IA
    * @return el saldo y el gasto de cada key en el período */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.consumption.read", legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.consumption.read",
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {"llm.consumption.read"})
   @GetMapping("/credentials")
   public CredentialsResponse credentials(
       @RequestParam(name = "from", required = false) String from,
@@ -83,7 +86,10 @@ public class AiCredentialFundsController {
    * @param idempotencyKey UUID que identifica el pedido; obligatorio
    * @param body saldo actual y motivo
    * @return el saldo de la key tras la corrección */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.consumption.write", legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.consumption.write",
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {"llm.consumption.write"})
   @PutMapping("/credentials/{credential_id}/funds")
   public CredentialFundsItem declare(
       @PathVariable("credential_id") UUID credentialId,
@@ -99,7 +105,10 @@ public class AiCredentialFundsController {
    * @param idempotencyKey UUID que identifica el pedido; obligatorio
    * @param body monto recargado y motivo
    * @return el saldo de la key tras la recarga */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.consumption.write", legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.consumption.write",
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {"llm.consumption.write"})
   @PostMapping("/credentials/{credential_id}/funds/top-ups")
   @ResponseStatus(HttpStatus.CREATED)
   public CredentialFundsItem topUp(

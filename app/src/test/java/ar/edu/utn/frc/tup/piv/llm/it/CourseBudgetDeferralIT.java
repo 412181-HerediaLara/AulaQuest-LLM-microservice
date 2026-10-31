@@ -10,6 +10,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.C
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationOutcome;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseBudgetGate;
 import ar.edu.utn.frc.tup.piv.llm.application.worker.DeferredEvaluationRetryWorker;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import java.math.BigDecimal;
@@ -33,11 +35,14 @@ class CourseBudgetDeferralIT extends AbstractIntegrationIT {
   @Autowired private DeferredEvaluationRepository deferred;
   @Autowired private CourseBudgetGate gate;
   @Autowired private PlatformTransactionManager transactionManager;
+  @Autowired private OrganizationScopeContext organizationScope;
 
   private final UUID course = UUID.randomUUID();
+  private OrganizationScopeContext.Binding organizationBinding;
 
   @BeforeEach
   void cleanTheQueueAndTurnTheCutOn() {
+    organizationBinding = organizationScope.bindOrganization(TestOrganization.ID);
     jdbc.update("DELETE FROM llm.event_outbox");
     jdbc.update("DELETE FROM llm.deferred_evaluation_resumptions");
     jdbc.update("DELETE FROM llm.deferred_evaluation_failures");
@@ -49,6 +54,7 @@ class CourseBudgetDeferralIT extends AbstractIntegrationIT {
   @AfterEach
   void turnTheCutOff() {
     ReflectionTestUtils.setField(gate, "enabled", false);
+    organizationBinding.close();
   }
 
   @Test

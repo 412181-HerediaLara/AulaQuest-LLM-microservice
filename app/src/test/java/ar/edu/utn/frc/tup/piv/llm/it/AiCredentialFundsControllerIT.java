@@ -14,6 +14,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -62,10 +63,11 @@ class AiCredentialFundsControllerIT extends AbstractIntegrationIT {
     jdbc.update(
         "insert into llm.provider_credentials (id, provider_key, display_name, public_configuration,"
             + " secret_mask, created_by_user_id, state, scope, secret_source, secret_ref,"
-            + " secret_version, owner_user_id, course_cohort_id) values (?, 'fake', ?, '{}'::jsonb, 'No necesita clave',"
-            + " ?, 'ACTIVE', ?::llm.provider_credential_scope, 'VAULT', ?, 1, ?, ?)",
+            + " secret_version, owner_user_id, course_cohort_id, organization_id)"
+            + " values (?, 'fake', ?, '{}'::jsonb, 'No necesita clave',"
+            + " ?, 'ACTIVE', ?::llm.provider_credential_scope, 'VAULT', ?, 1, ?, ?, ?)",
         id, "Fondos " + id, TEACHER, scope, "tpi/g03/llm-providers/it/" + id, owner,
-        "COURSE".equals(scope) ? COURSE : null);
+        "COURSE".equals(scope) ? COURSE : null, TestOrganization.ID);
     return id;
   }
 
@@ -81,11 +83,11 @@ class AiCredentialFundsControllerIT extends AbstractIntegrationIT {
 
   private void callAt(UUID credential, String cost, Instant at) {
     jdbc.update(
-        "insert into llm.ai_call_log (occurred_at, function_key, provider, model, domain,"
+        "insert into llm.ai_call_log (occurred_at, organization_id, function_key, provider, model, domain,"
             + " course_cohort_id, course_ai_enabled, input_tokens, output_tokens, cost_usd,"
-            + " latency_ms, outcome, attempts, credential_id) values (?, 'TUTOR', 'fake', 'm1',"
+            + " latency_ms, outcome, attempts, credential_id) values (?, ?::uuid, 'TUTOR', 'fake', 'm1',"
             + " 'tutor', ?, true, 100, 40, ?, 1, 'OK', 1, ?)",
-        Timestamp.from(at), COURSE, new BigDecimal(cost), credential);
+        Timestamp.from(at), TestOrganization.ID, COURSE, new BigDecimal(cost), credential);
   }
 
   private static MockHttpServletRequestBuilder admin(MockHttpServletRequestBuilder request) {
