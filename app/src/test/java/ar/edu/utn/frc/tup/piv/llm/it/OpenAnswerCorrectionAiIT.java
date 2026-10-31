@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -25,8 +26,10 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewedQuestion;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.SourceFragment;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.AiCorrectionUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CriterionScore;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.RubricEvaluation;
 import ar.edu.utn.frc.tup.piv.llm.support.GatewayHeaders;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -172,6 +175,58 @@ class OpenAnswerCorrectionAiIT extends AbstractGenerationIT {
     verify(judge, times(1)).evaluate(any(), any(), anyList(), any(), any());
   }
 
+  // Registro 2026-10-31: con criterios se evalúa por criterio, la respuesta trae el desglose y un
+  // reintento con la misma clave lo devuelve guardado (en PostgreSQL) sin volver a pagar la IA.
+  @Test
+  void criteriaAreEvaluatedOneByOneAndTheStoredBreakdownIsReplayed() throws Exception {
+    var evaluation = new RubricEvaluation(true, 0.72, "Explica la politica.", "fake-evaluator-v1",
+        "open-answer-rubric-v2", List.of(
+            new CriterionScore("politica", "Política", new BigDecimal("60"), 0.9, "Dice LIFO."),
+            new CriterionScore("operaciones", "Operaciones", new BigDecimal("40"), 0.45, "Falta pop.")));
+    when(judge.evaluateCriteria(any(), any(), anyList(), any(), any())).thenReturn(evaluation);
+    String body = criteriaBody();
+    UUID key = UUID.randomUUID();
+
+    for (int attempt = 0; attempt < 2; attempt++) {
+      mvc.perform(correction(body, key))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.review_reason").value("RUBRIC_MET"))
+          .andExpect(jsonPath("$.score").value(0.72))
+          .andExpect(jsonPath("$.corrector_version").value("open-answer-ai-v3"))
+          .andExpect(jsonPath("$.criteria_scores[0].key").value("politica"))
+          .andExpect(jsonPath("$.criteria_scores[0].weight").value(60))
+          .andExpect(jsonPath("$.criteria_scores[1].justification").value("Falta pop."));
+    }
+    verify(judge, times(1)).evaluateCriteria(eq(STATEMENT), any(), anyList(), eq(PARAPHRASE), any());
+    verify(judge, never()).evaluate(any(), any(), anyList(), any(), any());
+  }
+
+  // Con criterios, una caída del proveedor tampoco queda fijada: sale UNAVAILABLE sin desglose y el
+  // reintento con la misma clave vuelve a llamar al modelo.
+  @Test
+  void aCriteriaProviderOutageAllowsRetryWithTheSameKey() throws Exception {
+    var evaluation = new RubricEvaluation(true, 0.72, "Explica la politica.", "fake-evaluator-v1",
+        "open-answer-rubric-v2", List.of(
+            new CriterionScore("politica", "Politica", new BigDecimal("60"), 0.9, "Dice LIFO."),
+            new CriterionScore("operaciones", "Operaciones", new BigDecimal("40"), 0.45, "Falta pop.")));
+    when(judge.evaluateCriteria(any(), any(), anyList(), any(), any()))
+        .thenThrow(new AiCorrectionUnavailableException("caido", new IllegalStateException()))
+        .thenReturn(evaluation);
+    String body = criteriaBody();
+    UUID key = UUID.randomUUID();
+    mvc.perform(correction(body, key))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.ai_outcome").value("UNAVAILABLE"))
+        .andExpect(jsonPath("$.correction_path").value("NO_AI"))
+        .andExpect(jsonPath("$.criteria_scores").doesNotExist());
+    mvc.perform(correction(body, key))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.ai_outcome").value("APPLIED"))
+        .andExpect(jsonPath("$.criteria_scores[0].key").value("politica"))
+        .andExpect(jsonPath("$.criteria_scores[1].key").value("operaciones"));
+    verify(judge, times(2)).evaluateCriteria(any(), any(), anyList(), any(), any());
+  }
+
   // 400: la rúbrica tiene tope y rubric_ref tiene que identificar la rúbrica y traer su texto; no
   // reserva la clave.
   @Test
@@ -191,6 +246,18 @@ class OpenAnswerCorrectionAiIT extends AbstractGenerationIT {
           .andExpect(jsonPath("$.error").value("validation_error"));
     }
     verifyNoInteractions(judge);
+  }
+
+  private String criteriaBody() throws Exception {
+    var node = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(
+        body(PARAPHRASE, approvedOrigin(), "No penalizar ortografía"));
+    node.remove("rubric_ref");
+    var criteria = node.putArray("criteria");
+    criteria.addObject().put("key", "politica").put("name", "Política").put("description", "Nombra LIFO")
+        .put("weight", 60);
+    criteria.addObject().put("key", "operaciones").put("name", "Operaciones").put("description", "Push y pop")
+        .put("weight", 40);
+    return json.writeValueAsString(node);
   }
 
   private MockHttpServletRequestBuilder correction(String jsonBody, UUID key) {

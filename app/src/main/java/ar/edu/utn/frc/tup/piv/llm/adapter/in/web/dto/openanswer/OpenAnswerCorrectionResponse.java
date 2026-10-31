@@ -1,15 +1,18 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.openanswer;
 
 import ar.edu.utn.frc.tup.piv.llm.application.service.openanswer.OpenAnswerCorrectionResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CriterionScore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.math.BigDecimal;
 import java.util.List;
 
 // Sugerencia de corrección en snake_case. correct y score no son notas: el
 // docente confirma siempre. coverage no viaja cuando no hay material
 // (NO_SUPPORT); ai_outcome no viaja en una respuesta guardada antes de la
 // 4.15.0, y score, justification, prompt_version y model, solo con la IA
-// aplicada. justification es solo para el docente.
+// aplicada. justification es solo para el docente. criteria_scores viaja
+// solo con la IA aplicada sobre una rúbrica con criterios (4.36.0).
 public record OpenAnswerCorrectionResponse(
     @JsonProperty("correct") boolean correct,
     @JsonProperty("needs_review") boolean needsReview,
@@ -25,7 +28,9 @@ public record OpenAnswerCorrectionResponse(
     @JsonInclude(JsonInclude.Include.NON_NULL) @JsonProperty("score") Double score,
     @JsonInclude(JsonInclude.Include.NON_NULL) @JsonProperty("justification") String justification,
     @JsonInclude(JsonInclude.Include.NON_NULL) @JsonProperty("prompt_version") String promptVersion,
-    @JsonInclude(JsonInclude.Include.NON_NULL) @JsonProperty("model") String model) {
+    @JsonInclude(JsonInclude.Include.NON_NULL) @JsonProperty("model") String model,
+    @JsonInclude(JsonInclude.Include.NON_NULL) @JsonProperty("criteria_scores")
+    List<CriterionScoreResponse> criteriaScores) {
 
   /** @param result resultado del caso de uso
    * @return la respuesta HTTP */
@@ -47,6 +52,27 @@ public record OpenAnswerCorrectionResponse(
         evaluation == null ? null : evaluation.score(),
         evaluation == null ? null : evaluation.justification(),
         evaluation == null ? null : evaluation.promptVersion(),
-        evaluation == null ? null : evaluation.model());
+        evaluation == null ? null : evaluation.model(),
+        evaluation == null || evaluation.criteria().isEmpty()
+            ? null : evaluation.criteria().stream().map(CriterionScoreResponse::from).toList());
+  }
+
+  // Puntaje de un criterio, solo para el docente (registro 2026-10-31).
+  /** @param key criterio evaluado
+   * @param name nombre visible
+   * @param weight peso del criterio
+   * @param score puntaje del criterio, de 0 a 1
+   * @param justification por qué */
+  public record CriterionScoreResponse(
+      @JsonProperty("key") String key,
+      @JsonProperty("name") String name,
+      @JsonProperty("weight") BigDecimal weight,
+      @JsonProperty("score") double score,
+      @JsonProperty("justification") String justification) {
+
+    static CriterionScoreResponse from(CriterionScore score) {
+      return new CriterionScoreResponse(score.key(), score.name(), score.weight(), score.score(),
+          score.justification());
+    }
   }
 }

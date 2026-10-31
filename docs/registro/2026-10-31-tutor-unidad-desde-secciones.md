@@ -2,7 +2,7 @@
 
 Fecha: 2026-10-31. Épica «G03 — Tutor» (HU 11990 · Tarea 11999 · FR-010).
 Rama: `feature/tutor-unit-scope-sections` (base `origin/develop`).
-Contratos: OpenAPI 4.36.0 (aditivo) y AsyncAPI 1.8.0 de material.
+Contratos: OpenAPI 4.37.0 (aditivo) y AsyncAPI 1.8.0 de material.
 Migración Flyway: ninguna (aditivo sobre `rag_material_sections`, `rag_material_documents` y `rag_documents`).
 
 ---
@@ -43,7 +43,7 @@ Para evitar adelantar contenidos de unidades posteriores sin depender de la repu
 
 - HU 11990 de Taiga (Tarea 11999 · FR-010).
 - Especificación técnica: `D:\TUP-TP\orquestacion\unit-scope-issues\spec-impl.md`.
-- Contrato OpenAPI 4.36.0: [`docs/contracts/llm-service.openapi.yaml`](../contracts/llm-service.openapi.yaml).
+- Contrato OpenAPI 4.37.0: [`docs/contracts/llm-service.openapi.yaml`](../contracts/llm-service.openapi.yaml).
 - Nota de capacidad: [`docs/03-capacidades-de-ia/rag-e-ingesta/08-alcance-por-unidad-del-tutor.md`](../03-capacidades-de-ia/rag-e-ingesta/08-alcance-por-unidad-del-tutor.md).
 
 ---
@@ -51,8 +51,8 @@ Para evitar adelantar contenidos de unidades posteriores sin depender de la repu
 ## Documentos corregidos
 
 - [`docs/03-capacidades-de-ia/rag-e-ingesta/08-alcance-por-unidad-del-tutor.md`](../03-capacidades-de-ia/rag-e-ingesta/08-alcance-por-unidad-del-tutor.md) (§2 a §8 actualizados).
-- [`docs/contracts/equipos/tema-05-issue-seccion-del-intento-para-el-tutor.md`](../contracts/equipos/tema-05-issue-seccion-del-intento-para-el-tutor.md) (actualizado para OpenAPI 4.36.0 y bienvenida).
-- [`docs/contracts/llm-service.openapi.yaml`](../contracts/llm-service.openapi.yaml) (versión 4.36.0).
+- [`docs/contracts/equipos/tema-05-issue-seccion-del-intento-para-el-tutor.md`](../contracts/equipos/tema-05-issue-seccion-del-intento-para-el-tutor.md) (actualizado para OpenAPI 4.37.0 y bienvenida).
+- [`docs/contracts/llm-service.openapi.yaml`](../contracts/llm-service.openapi.yaml) (versión 4.37.0).
 - Este registro y su índice en [`docs/registro/README.md`](README.md).
 
 ---

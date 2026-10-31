@@ -56,7 +56,7 @@ se pide acá es recibirlo, guardarlo y reenviarlo.
 }
 ```
 
-- Contrato: OpenAPI de `llm-service` **4.36.0** (el campo existe desde la 4.27.0), esquema
+- Contrato: OpenAPI de `llm-service` **4.37.0** (el campo existe desde la 4.27.0), esquema
   `TutorInteractionInput`.
 - `course_section_id` es el **UUID de la sección de Cursos** (Tema 02). Puede ser una unidad o una
   sub-unidad: se manda tal cual, sin buscar su unidad.
@@ -66,9 +66,9 @@ se pide acá es recibirlo, guardarlo y reenviarlo.
 - Entra en la huella de idempotencia solo cuando está presente: los reintentos con el mismo
   `Idempotency-Key` tienen que mandar el mismo valor.
 3. **Reenviarlo también en `ConversationRequest`** al abrir la conversación en `POST /api/llm/v1/tutor/conversations`:
-   desde la versión **4.36.0** de OpenAPI, el esquema `CreateConversationRequest` acepta opcionalmente `course_section_id` (uuid) para que el mensaje de bienvenida (`welcome_message`) acote el material a esa unidad y anteriores. Enviar también `course_section_id` en cada `POST /tutor/interactions`: la sección de creación no se conserva para las interacciones, y sin ella cada interacción usa todo el curso.
+   desde la versión **4.37.0** de OpenAPI, el esquema `CreateConversationRequest` acepta opcionalmente `course_section_id` (uuid) para que el mensaje de bienvenida (`welcome_message`) acote el material a esa unidad y anteriores. Enviar también `course_section_id` en cada `POST /tutor/interactions`: la sección de creación no se conserva para las interacciones, y sin ella cada interacción usa todo el curso.
 
-> **Bienvenida (disponible desde OpenAPI 4.36.0).** El mensaje de bienvenida se genera al crear la conversación y ahora respeta la unidad: se manda también en `POST /api/llm/v1/tutor/conversations` desde la 4.36.0. Si el intento tiene sección de Cursos, enviarlo allí para que la lista de material de referencia no incluya unidades posteriores.
+> **Bienvenida (disponible desde OpenAPI 4.37.0).** El mensaje de bienvenida se genera al crear la conversación y ahora respeta la unidad: se manda también en `POST /api/llm/v1/tutor/conversations` desde la 4.37.0. Si el intento tiene sección de Cursos, enviarlo allí para que la lista de material de referencia no incluya unidades posteriores.
 
 ## Preguntas para Tema 05
 

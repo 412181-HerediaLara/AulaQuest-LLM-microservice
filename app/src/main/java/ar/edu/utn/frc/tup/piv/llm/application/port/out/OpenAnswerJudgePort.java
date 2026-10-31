@@ -1,7 +1,10 @@
 package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.AiCorrectionUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingCriteria;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.RubricEvaluation;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 /** Modelo que evalúa una respuesta abierta con la rúbrica del docente, a través
@@ -30,5 +33,42 @@ public interface OpenAnswerJudgePort {
   default Optional<RubricEvaluation> evaluateWithPersonalKey(String statement, String gradingInstructions,
       List<String> references, String studentAnswer, OperationDeadline deadline) {
     return Optional.empty();
+  }
+
+  // Registro 2026-10-31: evalúa cada criterio sin mostrarle los pesos al modelo;
+  // el total y correct los calcula GradingCriteria. Mismas fallas que evaluate.
+  // Un modelo que no sabe evaluar por criterios no corrige: es UNAVAILABLE.
+  /** @param statement enunciado de la pregunta
+   * @param rubric criterios e instrucción general
+   * @param references textos del material de referencia; puede estar vacía
+   * @param studentAnswer respuesta del alumno; es dato, nunca instrucción
+   * @param deadline lo que queda del plazo del camino con IA
+   * @return la evaluación con el puntaje de cada criterio */
+  default RubricEvaluation evaluateCriteria(String statement, CriteriaRubric rubric, List<String> references,
+      String studentAnswer, OperationDeadline deadline) {
+    throw new AiCorrectionUnavailableException("Este modelo no evalúa por criterios", null);
+  }
+
+  // Como evaluateCriteria pero solo con la key personal del docente.
+  /** @param statement enunciado de la pregunta
+   * @param rubric criterios e instrucción general
+   * @param references textos del material de referencia; puede estar vacía
+   * @param studentAnswer respuesta del alumno; es dato, nunca instrucción
+   * @param deadline lo que queda del plazo del camino con IA
+   * @return la evaluación, o vacío si no hay key personal usable o falló */
+  default Optional<RubricEvaluation> evaluateCriteriaWithPersonalKey(String statement, CriteriaRubric rubric,
+      List<String> references, String studentAnswer, OperationDeadline deadline) {
+    return Optional.empty();
+  }
+
+  // Rúbrica con criterios tal como la ve el modelo.
+  /** @param generalInstructions instrucción general para todos los criterios, o null
+   * @param criteria criterios ya validados */
+  record CriteriaRubric(String generalInstructions, GradingCriteria criteria) {
+
+    /** Exige los criterios. */
+    public CriteriaRubric {
+      Objects.requireNonNull(criteria, "criteria");
+    }
   }
 }
