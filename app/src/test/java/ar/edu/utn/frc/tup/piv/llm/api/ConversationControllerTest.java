@@ -499,7 +499,7 @@ class ConversationControllerTest {
   }
 
   @Test
-  void idempotencyReplaysConversationWithSameKey() {
+  void forwardsRepeatedConversationRequests() {
     var service = mock(ConversationService.class);
     var authorization = mock(TutorGatewayAuthorization.class);
     UUID learnerId = UUID.randomUUID();

@@ -4,6 +4,7 @@ import static ar.edu.utn.frc.tup.piv.llm.application.service.CodedAssertions.ass
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -13,6 +14,8 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ConversationRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.MessageRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ConversationService;
@@ -21,11 +24,13 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.ConversationService.Create
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationOwnershipException;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 
@@ -159,6 +164,68 @@ class ConversationServiceTest {
 
     assertThat(conversation.titulo()).isEqualTo("Reintento");
     verify(conversations, never()).save(any());
+  }
+
+  @Test
+  void sectionParticipatesInIdempotencyAndIdenticalRequestsReplay() {
+    var conversations = mock(ConversationRepository.class);
+    when(conversations.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+    var idempotency = mock(IdempotencyRepository.class);
+    var storedHash = new AtomicReference<String>();
+    var storedResponse = new AtomicReference<JsonNode>();
+    when(idempotency.replay(any(), any(), any(), any())).thenAnswer(invocation -> {
+      String hash = invocation.getArgument(3);
+      if (storedHash.get() == null) {
+        storedHash.set(hash);
+        return Optional.empty();
+      }
+      if (!storedHash.get().equals(hash)) {
+        throw new CodedException(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED, "Clave reutilizada")
+            .withHttpStatus(422);
+      }
+      return Optional.of(storedResponse.get());
+    });
+    doAnswer(invocation -> {
+      storedResponse.set(invocation.getArgument(4));
+      return null;
+    }).when(idempotency).complete(any(), any(), any(), any(), any());
+    var service = new ConversationService(
+        conversations, mock(MessageRepository.class), idempotency, mock(AuditRepository.class), mapper);
+    var identity = new ConversationIdentity(UUID.randomUUID(), UUID.randomUUID(), null);
+    UUID key = UUID.randomUUID();
+    UUID section = UUID.randomUUID();
+    var request = new CreateRequest(identity, "Conversacion", key, actor, section);
+
+    var created = service.create(request);
+    assertThat(service.create(request).id()).isEqualTo(created.id());
+    assertThatThrownBy(() -> service.create(
+        new CreateRequest(identity, "Conversacion", key, actor, UUID.randomUUID())))
+        .satisfies(error -> assertCoded(error, "LLM_IDEMPOTENCY_KEY_REUSED",
+            HttpStatus.UNPROCESSABLE_ENTITY));
+    verify(conversations).save(any());
+  }
+
+  @Test
+  void requestWithoutSectionRetainsLegacyHash() {
+    var idempotency = mock(IdempotencyRepository.class);
+    var stored = Conversation.nueva(
+        UUID.fromString("00000000-0000-4000-8000-000000000001"),
+        UUID.fromString("00000000-0000-4000-8000-000000000002"), null, "Conversacion");
+    when(idempotency.replay(any(), any(), any(), any()))
+        .thenReturn(Optional.of(mapper.valueToTree(stored)));
+    var service = new ConversationService(
+        mock(ConversationRepository.class), mock(MessageRepository.class), idempotency,
+        mock(AuditRepository.class), mapper);
+    UUID key = UUID.randomUUID();
+
+    assertThat(service.create(new CreateRequest(
+        new ConversationIdentity(stored.courseCohortId(), stored.learnerId(), null),
+        "Conversacion", key, actor)).id()).isEqualTo(stored.id());
+    verify(idempotency).replay(
+        org.mockito.ArgumentMatchers.eq("tutor.conversation.create"),
+        org.mockito.ArgumentMatchers.eq(actor), org.mockito.ArgumentMatchers.eq(key),
+        org.mockito.ArgumentMatchers.eq(
+            "bec4c8ed29e9d5cb2c74c9ead611985be347b72915fb38e478802fb8819aa82b"));
   }
 
   @Test
