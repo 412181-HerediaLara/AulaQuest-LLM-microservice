@@ -92,7 +92,9 @@ class AiCredentialFundsControllerIT extends AbstractIntegrationIT {
     return request
         .header("X-Principal-Type", "service")
         .header("X-Service-Id", "backoffice-service")
-        .header("X-Service-Scopes", "llm.golden-set.manage")
+        .header(
+            "X-Service-Scopes",
+            "llm.golden-set.manage llm.consumption.read llm.consumption.write")
         .header("X-Delegated-User", TEACHER.toString())
         .header("X-Actor-Id", TEACHER.toString())
         .header("X-User-Roles", "ADMIN")
