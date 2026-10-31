@@ -7811,7 +7811,7 @@ components:
         conversacion_id: {type: string, format: uuid, description: Opcional. Agrupa turnos de una misma conversación; si se omite el servicio crea una y la devuelve en la respuesta.}
         expected_solution: {type: string, writeOnly: true, description: Opcional. Only practice-service may send this field over M2M. Se usa solo en memoria para el guardarraíl anti-fuga; nunca se persiste, audita ni devuelve.}
         course_section_id: {type: string, format: uuid, description: "Opcional (desde la 4.27.0). Sección de Cursos donde está el desafío (unidad o sub-unidad). Con ella, el tutor usa el material de esa unidad y de las anteriores, más el material sin unidad; sin ella, o si la sección es desconocida o si Cursos falla, todo el material del curso. Un valor que no es uuid responde 400."}
-        document_ids: {type: [array, 'null'], minItems: 1, maxItems: 100, items: {type: string, format: uuid}, description: 'Selección opcional de hasta 100 documentos; ausente usa todo el alcance y los identificadores fuera del alcance se ignoran. Lista vacía, con null, de más de 100 o sin identificadores válidos responde 422.'}
+        document_ids: {type: [array, 'null'], minItems: 1, maxItems: 100, items: {type: string, format: uuid}, description: 'Selección opcional de hasta 100 documentos; ausente usa todo el alcance y los identificadores fuera del alcance se ignoran. Lista vacía, con null, de más de 100 o sin identificadores válidos responde 422. Se ignora si el curso tiene la IA apagada o si el guardarraíl de entrada bloquea el mensaje, porque esos turnos no buscan material.'}
     TutorInteractionResponse:
       type: object
       required: [message, state, conversacion_id]
