@@ -39,8 +39,17 @@ El contrato completo está en `docs/api.md` del repositorio del servicio.
   paralelo dentro de un solo intento del AI Gateway, así que el tiempo es el de una llamada. Si una ventana falla,
   falla la clasificación y prueba el siguiente proveedor.
 - Respuesta 200: `{"model":"multilingual-toxicity-small","scores":{...las siete...}}`.
+  `llm-service` exige que `model` venga y sea el modelo configurado (sin distinguir mayúsculas ni espacios en los
+  extremos): con otro valor, sin el campo o con un valor que no sea texto, la respuesta se descarta como inválida y la
+  moderación prueba el siguiente proveedor, porque scores de otro modelo tendrían otra calibración. Además exige las
+  siete probabilidades numéricas y dentro de [0, 1].
 - Errores (`{"error","message"}`, sin trazas): 400 `invalid_request`, 401 `unauthorized`, 413 `text_too_long`,
   503 `service_busy` (saturado), 500 `inference_failed` / `internal_error`.
+- Trazabilidad: cada pedido lleva `traceparent` y `X-Request-Id` del pedido en curso de `llm-service`, para poder
+  seguir un mensaje hasta el servicio. Se leen del contexto del llamador antes de lanzar las ventanas, así que las de
+  un mismo mensaje comparten los mismos valores. Si el pedido no tiene traza o el valor es inválido (formato W3C para
+  `traceparent`; sin saltos de línea ni controles y hasta 200 caracteres para `X-Request-Id`), la cabecera se omite en
+  lugar de enviarse mal. El servicio no necesita devolverlas ni registrarlas.
 - Sin estado: cada llamada es independiente. El servicio no registra los textos.
 
 ## 3. Despliegue en Azure
