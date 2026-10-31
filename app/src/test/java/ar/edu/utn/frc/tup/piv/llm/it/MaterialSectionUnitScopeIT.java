@@ -181,12 +181,31 @@ class MaterialSectionUnitScopeIT extends AbstractIntegrationIT {
     UUID docInactive = createMaterialDoc(cohort, "cnt-inactive-unit", false);
     sections.putPlacement(cohort, "cnt-inactive-unit", new MaterialPlacement(currentUnitSection, null, 1));
 
+    UUID unlinkedOutside = unlinkedMaterial(cohort, "unlinked-outside");
+    UUID unlinkedInside = unlinkedMaterial(cohort, "unlinked-inside");
+    UUID unlinkedNull = unlinkedMaterial(cohort, "unlinked-null");
+    UUID unlinkedUnknown = unlinkedMaterial(cohort, "unlinked-unknown");
+    sections.put(cohort, "unlinked-outside", subsequentUnitSection);
+    sections.put(cohort, "unlinked-inside", currentUnitSection);
+    sections.put(cohort, "unlinked-null", null);
+
     Set<UUID> allowedSections = Set.of(currentUnitSection);
     Set<UUID> result = sections.unitScopeDocuments(cohort, allowedSections);
 
     assertThat(result)
-        .contains(docInUnit, docNoSection, docNoRow, docDirect, docShared)
-        .doesNotContain(docSubsequent, docInactive);
+        .contains(docInUnit, docNoSection, docNoRow, docDirect, docShared,
+            unlinkedInside, unlinkedNull, unlinkedUnknown)
+        .doesNotContain(docSubsequent, docInactive, unlinkedOutside);
+  }
+
+  private UUID unlinkedMaterial(UUID cohort, String contentId) {
+    UUID id = UUID.randomUUID();
+    documents.save(new RagDocument(
+        new RagDocument.Identity(id, cohort, OffsetDateTime.now()),
+        new RagDocument.Metadata(contentId + ".pdf", 100, 1, 1, "preview"),
+        new RagDocument.Lifecycle(true)), "pdf".getBytes());
+    jdbc.update("update llm.rag_documents set content_id = ? where id = ?", contentId, id);
+    return id;
   }
 
   private UUID createMaterialDoc(UUID cohort, String contentId, boolean active) {

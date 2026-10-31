@@ -60,7 +60,10 @@ public class MaterialSectionRepository implements MaterialSectionPort, RagUnitOr
    * course_section_id nulo o está en las secciones dadas. */
   private static final String UNIT_SCOPE_DOCUMENTS =
       "select d.id from llm.rag_documents d where d.course_cohort_id = ? and d.active = true and ("
-          + " not exists (select 1 from llm.rag_material_documents l where l.document_id = d.id)"
+          + " (not exists (select 1 from llm.rag_material_documents l where l.document_id = d.id)"
+          + " and not exists (select 1 from llm.rag_material_sections s"
+          + " where s.course_cohort_id = d.course_cohort_id and s.content_id = d.content_id"
+          + " and s.course_section_id is not null and not (s.course_section_id = any(?))))"
           + " or exists (select 1 from llm.rag_material_documents l"
           + "   left join llm.rag_material_sections s on s.course_cohort_id = l.course_cohort_id"
           + "   and s.content_id = l.content_id"
@@ -134,6 +137,7 @@ public class MaterialSectionRepository implements MaterialSectionPort, RagUnitOr
         statement -> {
           statement.setObject(1, courseCohortId);
           statement.setArray(2, statement.getConnection().createArrayOf("uuid", sectionsArray));
+          statement.setArray(3, statement.getConnection().createArrayOf("uuid", sectionsArray));
         },
         (rs, n) -> rs.getObject("id", UUID.class)));
   }
