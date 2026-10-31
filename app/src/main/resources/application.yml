@@ -599,7 +599,7 @@ llm:
     # Scopes del token para leer secciones, restricciones y actividades (filtro del agente).
     sections-token-scope: ${LLM_COURSES_SECTIONS_TOKEN_SCOPE:course.sections.read course.restrictions.read course.activities.read}
     # Timeout de conexión y de lectura de las secciones de Cursos.
-    sections-timeout-ms: ${LLM_COURSES_SECTIONS_TIMEOUT_MS:5000}
+    sections-timeout-ms: ${LLM_COURSES_SECTIONS_TIMEOUT_MS:1000}
     # Exige calibration_status = APPROVED además de ai_enabled = true para resolver
     # el modo efectivo AI_ENABLED (Issue #352). Apagado por defecto para permitir que
     # cohortes en borrador o pendientes puedan redactar consignas y generar rúbricas

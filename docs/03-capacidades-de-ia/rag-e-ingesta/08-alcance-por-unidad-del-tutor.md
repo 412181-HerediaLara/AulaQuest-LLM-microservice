@@ -34,9 +34,9 @@ El objetivo de esta capacidad es acotar la búsqueda contextual de modo que el T
 Cuando el alumno formula una pregunta al Tutor durante un desafío práctico o abre una conversación con bienvenida:
 
 1. **Unidad actual y anteriores:**
-   Si el pedido incluye la sección del desafío (`course_section_id`), el servicio resuelve las secciones activas de la unidad del desafío y de las unidades anteriores (con todos sus descendientes / sub-secciones). Las raíces (secciones con `parent_section_id IS NULL`) se ordenan por `order_index` (nulos al final) y por id. El alcance incluye todas las unidades hasta la unidad raíz del desafío inclusive, y sus sub-secciones.
+   Si el pedido incluye la sección del desafío (`course_section_id`), el servicio resuelve las secciones activas de la unidad del desafío y de las unidades anteriores (con todos sus descendientes / sub-secciones). Las raíces (secciones con `parent_section_id IS NULL`) se ordenan por `order_index` cuando cada ?ndice es ?nico y no nulo; ante ?ndices nulos o duplicados se usa todo el curso. El alcance incluye todas las unidades hasta la unidad raíz del desafío inclusive, y sus sub-secciones.
 2. **Material sin sección o subido directo:**
-   Los documentos activos de la cohorte sin enlaces (subidos directo a llm), o con un enlace activo cuyo material no tiene fila en `llm.rag_material_sections`, o tiene `course_section_id` nulo, están siempre incluidos en el alcance.
+   Los documentos activos de la cohorte sin enlaces y sin secci?n conocida fuera del alcance, o con un enlace activo cuyo material no tiene fila en `llm.rag_material_sections`, o tiene `course_section_id` nulo, están siempre incluidos en el alcance.
 3. **Documento compartido con varios enlaces:**
    Si un documento físico indexado cuenta con varios enlaces activos en la cohorte, entra si al menos uno de sus enlaces pertenece a una sección dentro del alcance de la unidad o carece de sección asignada.
 4. **Material de unidades posteriores excluido:**
@@ -48,7 +48,7 @@ Cuando el alumno formula una pregunta al Tutor durante un desafío práctico o a
 
 ## 4. Quién manda cada dato (Fronteras arquitectónicas)
 
-`llm-service` consulta la estructura de secciones de Cursos por el API Gateway (`GET /api/course/course-cohorts/{id}/sections` con scope `course.sections.read`) y la cachea por cohorte (`TutorUnitScope`, TTL default 60 s).
+`llm-service` consulta la estructura de secciones de Cursos por el API Gateway (`GET /api/course/course-cohorts/{id}/sections` con scope `course.sections.read`) y la cachea por cohorte (`TutorUnitScope`, TTL default 60 s). Con cach? fr?a, si Cursos tarda m?s que el presupuesto de recuperaci?n, ese turno responde sin material; la b?squeda contin?a y llena la cach? para el siguiente turno.
 
 ```
 [ Desafíos Prácticos (Tema 05) ] ──( POST /interactions /conversations + course_section_id )──> [ llm-service: Tutor ]
@@ -59,7 +59,7 @@ Cuando el alumno formula una pregunta al Tutor durante un desafío práctico o a
 ```
 
 - **Desafíos Prácticos (Tema 05, `practical-challenges`):**
-  Envía el campo opcional `course_section_id` (UUID) en el cuerpo del pedido `POST /api/llm/v1/tutor/interactions` dentro de `TutorInteractionInput`, y en `POST /api/llm/v1/tutor/conversations` dentro de `CreateConversationRequest`.
+  Envía el campo opcional `course_section_id` (UUID) en el cuerpo del pedido `POST /api/llm/v1/tutor/interactions` dentro de `TutorInteractionInput`, y en `POST /api/llm/v1/tutor/conversations` dentro de `CreateConversationRequest`. Hasta que llegue, el operador no debe esperar filtrado por unidad.
   El intento lo crea el Motor (Tema 03), que recibe del roadmap el `nodeId`, no la sección. El `sectionId` del front es el de Roadmap; la sección de Cursos es su `courseSectionId`, que solo existe si la sección refleja una de Cursos. Por eso el dato baja Roadmap → Motor → Desafíos Prácticos al crear el intento.
 - **Cursos (`courses-service`):**
   Provee las secciones de la cohorte vía `/sections` con `id`, `parent_section_id`, `is_active`, `is_visible` y `order_index`.
