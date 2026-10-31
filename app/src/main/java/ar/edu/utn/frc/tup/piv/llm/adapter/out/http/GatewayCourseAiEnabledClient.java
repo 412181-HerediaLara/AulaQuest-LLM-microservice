@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.http;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiEnabledCacheEvictionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiEnabledPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseCalibrationPermissionPort;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
@@ -41,7 +42,7 @@ import org.springframework.web.client.RestClientResponseException;
 @Primary
 @Component
 public class GatewayCourseAiEnabledClient
-    implements CourseAiEnabledPort, CourseCalibrationPermissionPort {
+    implements CourseAiEnabledPort, CourseCalibrationPermissionPort, CourseAiEnabledCacheEvictionPort {
   /** Espera antes de volver a consultar tras una falla. */
   private static final Duration FAILURE_BACKOFF = Duration.ofSeconds(10);
 
@@ -206,6 +207,22 @@ public class GatewayCourseAiEnabledClient
       return Optional.empty();
     }
     return toStatus(getCachedOrRefresh(courseCohortId));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public void evict(UUID courseCohortIdParam) {
+    if (courseCohortIdParam == null) {
+      return;
+    }
+    ReentrantLock lock = lockFor(courseCohortIdParam);
+    lock.lock();
+    try {
+      // El valor es obsoleto: si Cursos falla, no debe volver a habilitar gasto.
+      cache.remove(courseCohortIdParam);
+    } finally {
+      lock.unlock();
+    }
   }
 
   private CourseAiEnabledEntries.CachedValue getCachedOrRefresh(UUID courseCohortId) {

@@ -8,6 +8,8 @@ import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.PublicSections;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.net.http.HttpClient;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -21,6 +23,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.ClientHttpRequestFactory;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
@@ -74,11 +78,33 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
       @Value("${llm.courses.base-url}") String gatewayBaseUrl,
       ServiceTokenProvider tokenProviderParam,
       @Value("${llm.courses.sections-token-scope:" + DEFAULT_SCOPES + "}") String scopeNames,
+      @Value("${llm.courses.sections-timeout-ms:5000}") long timeoutMs,
       CourseCallOrganization callOrganizationParam) {
-    this.client = builder.baseUrl(gatewayBaseUrl).build();
+    this(builder, gatewayBaseUrl, tokenProviderParam, bounded(Duration.ofMillis(timeoutMs)),
+        scopeNames, callOrganizationParam);
+  }
+
+  private GatewayCourseSectionsClient(
+      RestClient.Builder builder, String gatewayBaseUrl, ServiceTokenProvider tokenProviderParam,
+      ClientHttpRequestFactory requestFactory, String scopeNames, CourseCallOrganization callOrganizationParam) {
+    RestClient.Builder configured = builder.baseUrl(gatewayBaseUrl);
+    if (requestFactory != null) {
+      configured = configured.requestFactory(requestFactory);
+    }
+    this.client = configured.build();
     this.tokenProvider = tokenProviderParam;
     this.scopes = List.of(scopeNames.trim().split("\\s+"));
     this.callOrganization = callOrganizationParam;
+  }
+
+  private static ClientHttpRequestFactory bounded(Duration timeout) {
+    JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(
+        HttpClient.newBuilder()
+            .followRedirects(HttpClient.Redirect.NEVER)
+            .connectTimeout(timeout)
+            .build());
+    factory.setReadTimeout(timeout);
+    return factory;
   }
 
   /** @param builder builder de {@link RestClient}
@@ -88,14 +114,24 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
   public GatewayCourseSectionsClient(
       RestClient.Builder builder, String gatewayBaseUrl, ServiceTokenProvider tokenProviderParam,
       CourseCallOrganization callOrganizationParam) {
-    this(builder, gatewayBaseUrl, tokenProviderParam, DEFAULT_SCOPES, callOrganizationParam);
+    this(builder, gatewayBaseUrl, tokenProviderParam, null, DEFAULT_SCOPES, callOrganizationParam);
   }
 
   /** {@inheritDoc} */
   @Override
   public Structure structure(UUID courseCohortId) {
     try {
-      return new Structure(sections(courseCohortId), restrictions(courseCohortId));
+      return new Structure(fetchSections(courseCohortId), restrictions(courseCohortId));
+    } catch (RuntimeException failure) {
+      throw CatalogCodes.unavailable(UNAVAILABLE, COURSES, failure);
+    }
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public List<PublicSections.Section> sections(UUID courseCohortId) {
+    try {
+      return fetchSections(courseCohortId);
     } catch (RuntimeException failure) {
       throw CatalogCodes.unavailable(UNAVAILABLE, COURSES, failure);
     }
@@ -130,7 +166,7 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
     return bySection;
   }
 
-  private List<PublicSections.Section> sections(UUID courseCohortId) {
+  private List<PublicSections.Section> fetchSections(UUID courseCohortId) {
     List<PublicSections.Section> sections = new ArrayList<>();
     Optional<UUID> organizationId = callOrganization.forCourse(courseCohortId);
     for (int page = 0; page < MAX_PAGES; page++) {

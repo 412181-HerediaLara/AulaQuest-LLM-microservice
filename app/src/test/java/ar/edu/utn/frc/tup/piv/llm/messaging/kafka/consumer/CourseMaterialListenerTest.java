@@ -1254,4 +1254,11 @@ class CourseMaterialListenerTest {
         eq("COURSE_MATERIAL_PUBLISHED con url de REPOSITORY fuera de GitHub"));
     verify(materialIngestion, never()).enqueue(any(), any());
   }
+
+  @Test
+  void aiToggleIsIgnoredWithoutReservationOrDeadLetter() {
+    listener.onMessage(envelope("COURSE_COHORT_AI_TOGGLED", "{}"), "key", headers());
+    verify(consumedEvents, never()).tryReserve(any(), any(), any(), any());
+    verifyNoInteractions(deadLetterPublisher);
+  }
 }

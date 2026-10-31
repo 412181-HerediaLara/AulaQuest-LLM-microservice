@@ -550,6 +550,11 @@ llm:
       # gasta cuota igual.
       deadline: ${LLM_OPEN_ANSWER_AI_DEADLINE:15s}
       judge-min-time: ${LLM_OPEN_ANSWER_AI_JUDGE_MIN_TIME:2s}
+      # Registro 2026-10-31: con criterios con peso, el total ponderado se redondea a un decimal
+      # (mitad hacia arriba) solo para decidir; es correcta si el redondeado llega a este umbral
+      # (0,6: desde 0,55). El score viaja sin redondear. De más de 0 hasta 1; fuera de rango no arranca.
+      criteria:
+        correct-threshold: ${LLM_OPEN_ANSWER_AI_CRITERIA_CORRECT_THRESHOLD:0.6}
   tutor:
     trusted-service: practice-service
     required-scope: llm.tutor.interact
@@ -580,10 +585,16 @@ llm:
       timeout-ms: ${LLM_TUTOR_INTENT_CLASSIFIER_TIMEOUT_MS:1500}
   courses:
     base-url: ${LLM_COURSES_BASE_URL}
+    service-token: ${LLM_COURSES_SERVICE_TOKEN:}
+    token-uri: ${LLM_COURSES_TOKEN_URI:/api/users/public/auth/token}
     # Cursos no avisa cuando cambia ai_enabled: el nuevo modo se ve al vencer esta
-    # caché. Con una sola consulta en vuelo por cohorte, es una consulta por cohorte
+    # caché; con la flag encendida, COURSE_COHORT_AI_TOGGLED borra la entrada y el
+    # TTL queda como respaldo. Con una sola consulta en vuelo por cohorte, es una
+    # consulta por cohorte
     # en uso cada TTL (más las del permiso de calibración, durante una corrida).
     ai-enabled-cache-ttl-seconds: ${LLM_COURSES_AI_ENABLED_CACHE_TTL_SECONDS:10}
+    ai-enabled-events:
+      enabled: ${LLM_COURSES_AI_ENABLED_EVENTS_ENABLED:false}
     # El permiso de calibración no puede esperar los 10 s de ai_enabled: Cursos
     # escribe ai_requested_at justo antes de calibrar. Una ventana corta evita
     # consultar a Courses en cada caso de la corrida sin bloquear el pedido.
@@ -596,6 +607,8 @@ llm:
     roster-timeout-ms: ${LLM_COURSES_ROSTER_TIMEOUT_MS:5000}
     # Scopes del token para leer secciones, restricciones y actividades (filtro del agente).
     sections-token-scope: ${LLM_COURSES_SECTIONS_TOKEN_SCOPE:course.sections.read course.restrictions.read course.activities.read}
+    # Timeout de conexión y de lectura de las secciones de Cursos.
+    sections-timeout-ms: ${LLM_COURSES_SECTIONS_TIMEOUT_MS:1000}
     # Exige calibration_status = APPROVED además de ai_enabled = true para resolver
     # el modo efectivo AI_ENABLED (Issue #352). Apagado por defecto para permitir que
     # cohortes en borrador o pendientes puedan redactar consignas y generar rúbricas
@@ -609,11 +622,13 @@ llm:
     trusted-service: practice-service
     required-scope: llm.rag.query
     embedding-timeout-ms: 8000
-    # HU 11990: alcance del tutor por unidad. Apagado por defecto: el tutor busca en todo
-    # el curso aunque llegue course_section_id. Se enciende (LLM_RAG_UNITSCOPE_ENABLED=true)
-    # cuando Cursos y Desafío práctico ya envían los datos.
+    # HU 11990 / OpenAPI 4.37.0: alcance del tutor por unidad. Apagado por defecto: el tutor y la bienvenida
+    # buscan en todo el curso aunque llegue course_section_id. Se enciende (LLM_RAG_UNITSCOPE_ENABLED=true)
+    # cuando los otros servicios mandan la sección del desafío.
     unit-scope:
-      enabled: false
+      enabled: ${LLM_RAG_UNITSCOPE_ENABLED:false}
+      # Vigencia de las secciones de una cohorte en caché para el tutor, en segundos.
+      sections-cache-ttl-seconds: ${LLM_RAG_UNITSCOPE_SECTIONS_CACHE_TTL_SECONDS:60}
     # LLM-EP09-H10 (T2/T3): índice léxico (FTS nativo) y selector de modalidad de
     # indexado. `both` (default) escribe vectores y léxico; `lexical` no invoca al
     # proveedor de embeddings; `vectors` deja de mantener el índice léxico.
