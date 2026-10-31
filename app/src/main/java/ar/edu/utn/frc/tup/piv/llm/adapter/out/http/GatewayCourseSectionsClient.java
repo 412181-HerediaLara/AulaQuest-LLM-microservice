@@ -1,8 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.http;
 
+import ar.edu.utn.frc.tup.p4.authz.ServiceTokenProvider;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseSectionsPort;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseServiceTokenProvider;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.PublicSections;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
@@ -53,48 +54,41 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
 
   /** Cliente HTTP hacia courses-service, vía el API Gateway. */
   private final RestClient client;
-  /** Token M2M con los scopes de lectura de secciones. */
-  private final CourseServiceTokenProvider tokenProvider;
+  /** Shared provider; the token is bound to the organization of each call. */
+  private final ServiceTokenProvider tokenProvider;
+  /** Scopes of the section reads requested for the Courses audience. */
+  private final List<String> scopes;
   /** Organization the M2M call states to Courses as {@code organization_id}. */
   private final CourseCallOrganization callOrganization;
-
-  @Autowired
-  GatewayCourseSectionsClient(
-      RestClient.Builder builder,
-      @Value("${llm.courses.base-url}") String gatewayBaseUrl,
-      @Value("${app.client-id:llm-service}") String clientId,
-      @Value("${app.client-secret:}") String clientSecret,
-      @Value("${llm.courses.sections-token-scope:" + DEFAULT_SCOPES + "}") String scopes,
-      @Value("${llm.users.base-url:http://api-gateway:8080}") String usersBaseUrl,
-      CourseCallOrganization callOrganizationParam) {
-    this(builder, gatewayBaseUrl,
-        ClientCredentialsCourseServiceTokenProvider.forAudience(
-            builder, usersBaseUrl, clientId, clientSecret,
-            new ClientCredentialsCourseServiceTokenProvider.Target(scopes, COURSE_AUDIENCE)),
-        callOrganizationParam);
-  }
-
-  /** @param builder builder de {@link RestClient}
-   * @param gatewayBaseUrl URL base del Gateway para Cursos
-   * @param tokenProviderParam proveedor del token M2M */
-  public GatewayCourseSectionsClient(
-      RestClient.Builder builder, String gatewayBaseUrl, CourseServiceTokenProvider tokenProviderParam) {
-    this(builder, gatewayBaseUrl, tokenProviderParam, CourseCallOrganization.NONE);
-  }
 
   /**
    * @param builder builder de {@link RestClient}
    * @param gatewayBaseUrl URL base del Gateway para Cursos
-   * @param tokenProviderParam proveedor del token M2M
-   * @param callOrganizationParam organization stated to Courses as {@code
-   *     organization_id}
+   * @param tokenProviderParam shared service token provider
+   * @param scopeNames scopes requested for the Courses audience, space separated
+   * @param callOrganizationParam organization the call acts in
    */
+  @Autowired
   public GatewayCourseSectionsClient(
-      RestClient.Builder builder, String gatewayBaseUrl, CourseServiceTokenProvider tokenProviderParam,
+      RestClient.Builder builder,
+      @Value("${llm.courses.base-url}") String gatewayBaseUrl,
+      ServiceTokenProvider tokenProviderParam,
+      @Value("${llm.courses.sections-token-scope:" + DEFAULT_SCOPES + "}") String scopeNames,
       CourseCallOrganization callOrganizationParam) {
     this.client = builder.baseUrl(gatewayBaseUrl).build();
     this.tokenProvider = tokenProviderParam;
+    this.scopes = List.of(scopeNames.trim().split("\\s+"));
     this.callOrganization = callOrganizationParam;
+  }
+
+  /** @param builder builder de {@link RestClient}
+   * @param gatewayBaseUrl URL base del Gateway para Cursos
+   * @param tokenProviderParam shared service token provider
+   * @param callOrganizationParam organization the call acts in */
+  public GatewayCourseSectionsClient(
+      RestClient.Builder builder, String gatewayBaseUrl, ServiceTokenProvider tokenProviderParam,
+      CourseCallOrganization callOrganizationParam) {
+    this(builder, gatewayBaseUrl, tokenProviderParam, DEFAULT_SCOPES, callOrganizationParam);
   }
 
   /** {@inheritDoc} */
@@ -120,7 +114,7 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
                 .queryParam("sectionIds", String.join(",", batch.stream().map(UUID::toString).toList())),
                 organizationId)
                 .build(courseCohortId))
-            .headers(this::authorize)
+            .headers(headers -> authorize(headers, organizationId.orElse(null)))
             .accept(MediaType.APPLICATION_JSON)
             .retrieve()
             .body(MATERIALS);
@@ -145,7 +139,7 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
           .uri(uri -> withOrganization(uri.path("/api/course/course-cohorts/{id}/sections")
               .queryParam("page", current).queryParam("size", PAGE_SIZE), organizationId)
               .build(courseCohortId))
-          .headers(this::authorize)
+          .headers(headers -> authorize(headers, organizationId.orElse(null)))
           .accept(MediaType.APPLICATION_JSON)
           .retrieve()
           .body(SectionPage.class);
@@ -171,7 +165,7 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
     CohortRestrictions body = client.get()
         .uri(uri -> withOrganization(uri.path("/api/course/course-cohorts/{id}/restrictions"), organizationId)
             .build(courseCohortId))
-        .headers(this::authorize)
+        .headers(headers -> authorize(headers, organizationId.orElse(null)))
         .accept(MediaType.APPLICATION_JSON)
         .retrieve()
         .body(CohortRestrictions.class);
@@ -199,8 +193,8 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
   }
 
   /**
-   * A service token carries no organization: Courses needs organization_id or
-   * answers 404.
+   * The token carries the organization; the query parameter is only compared by
+   * Courses against the header the Gateway writes from the token claim.
    * @param uri request URI being built
    * @param organizationId organization to state, if known
    * @return the same builder, with {@code organization_id} when known
@@ -210,8 +204,12 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
     return uri;
   }
 
-  private void authorize(MultiValueMap<String, String> headers) {
-    headers.set(HttpHeaders.AUTHORIZATION, "Bearer " + tokenProvider.getAccessToken());
+  private void authorize(MultiValueMap<String, String> headers, UUID organizationId) {
+    if (organizationId == null) {
+      throw new OrganizationScopeContext.OrganizationScopeUnavailableException();
+    }
+    headers.set(HttpHeaders.AUTHORIZATION, "Bearer "
+        + tokenProvider.token(COURSE_AUDIENCE, scopes, null, organizationId));
     String requestId = MDC.get(TraceContext.REQUEST_ID_MDC_KEY);
     headers.set("X-Request-Id",
         requestId != null && !requestId.isBlank() ? requestId : UUID.randomUUID().toString());

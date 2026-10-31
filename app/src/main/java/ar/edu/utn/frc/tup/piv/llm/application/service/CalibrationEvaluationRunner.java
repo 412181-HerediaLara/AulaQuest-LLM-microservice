@@ -147,7 +147,7 @@ public class CalibrationEvaluationRunner {
       caseScores.add(evaluateCase(runId, testCase, systemPrompt, weights));
     }
 
-    CalibrationMetrics.Result result = CalibrationMetrics.assess(caseScores, weights, limits.forRun());
+    CalibrationMetrics.Result result = CalibrationMetrics.assess(caseScores, weights, limits.forPlatformRun());
     runs.recordProgress(
         runId, PROGRESS_COMPLETE, result.maeFinal().doubleValue(), result.maxIndividualError());
     workflow.finish(runId, result.passed());
@@ -193,7 +193,7 @@ public class CalibrationEvaluationRunner {
       human.add(expected);
       model.add(actual);
     }
-    CalibrationMetrics.Result result = CalibrationMetrics.assessDynamic(human, model, weights, limits.forRun());
+    CalibrationMetrics.Result result = CalibrationMetrics.assessDynamic(human, model, weights, limits.forPlatformRun());
     runs.recordProgress(runId, PROGRESS_COMPLETE, result.maeFinal().doubleValue(),
         result.maxIndividualError());
     workflow.finish(runId, result.passed());

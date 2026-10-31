@@ -12,11 +12,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
- * Organization that a service-token call to Courses must state. Courses
- * resolves the organization of a service principal only from the {@code
- * organization_id} query parameter (the Gateway injects {@code
- * X-Organization-Id} for user tokens only), so every org-scoped Courses read
- * made with the M2M token must carry it or Courses answers a uniform 404.
+ * Organization that a service-token call to Courses must state. The shared
+ * provider binds the organization into the signed service token, and the
+ * Gateway writes that claim to {@code X-Organization-Id}. The {@code
+ * organization_id} query parameter is a comparator only, so every org-scoped
+ * Courses read made with the M2M token sends the same organization in both.
  */
 @Component
 public class CourseCallOrganization {
@@ -75,8 +75,8 @@ public class CourseCallOrganization {
     try {
       return registry.find(courseCohortId);
     } catch (RuntimeException failure) {
-      // Without the owner the call goes out without organization_id: Courses
-      // answers 404.
+      // Without the owner the caller cannot safely bind an organization to its
+      // service token, so the token helper refuses to send the request.
       LOG.debug("Could not read the course owner organization: {}",
           failure.getClass().getSimpleName());
       return Optional.empty();

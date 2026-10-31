@@ -34,7 +34,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * Keeps course routes (path, query or JSON body) inside the owning organization:
  * owners come from the registry or are confirmed by Cursos before being stored.
  * A mismatch answers the uniform 404; a Cursos outage on an unregistered course
- * answers 503 with Retry-After. With multi-org off nothing blocks.
+ * answers 503 with Retry-After.
  */
 @Component
 public class CourseOrganizationGateFilter extends OncePerRequestFilter {
@@ -111,7 +111,6 @@ public class CourseOrganizationGateFilter extends OncePerRequestFilter {
       chain.doFilter(request, response);
       return;
     }
-    boolean enforce = organizationScope.isMultiOrgEnabled();
     HttpServletRequest effective = request;
     CachedBodyRequest cached = null;
     if (hasJsonBody(request)) {
@@ -130,7 +129,7 @@ public class CourseOrganizationGateFilter extends OncePerRequestFilter {
     }
     Optional<UUID> asserted = organizationScope.assertedOrganization(request);
     Set<UUID> owners = new LinkedHashSet<>();
-    Verdict verdict = ownersOf(courses, asserted, registry, enforce, owners);
+    Verdict verdict = ownersOf(courses, asserted, registry, owners);
     if (verdict == Verdict.NOT_FOUND) {
       OrganizationNotFoundResponse.write(request, response, objectMapper);
       return;
@@ -141,13 +140,8 @@ public class CourseOrganizationGateFilter extends OncePerRequestFilter {
       return;
     }
     if (owners.size() > SINGLE_OWNER) {
-      if (enforce) {
-        OrganizationNotFoundResponse.write(request, response, objectMapper);
-        return;
-      }
-      // Con el guard apagado no hay una única organización que fijar: la
-      // request sigue como en develop y cada fila conserva su dueño.
-      owners.clear();
+      OrganizationNotFoundResponse.write(request, response, objectMapper);
+      return;
     }
     if (owners.size() == SINGLE_OWNER) {
       organizationScope.bindRequestOrganization(owners.iterator().next());
@@ -155,24 +149,22 @@ public class CourseOrganizationGateFilter extends OncePerRequestFilter {
     chain.doFilter(effective, response);
   }
 
-  // Con la guarda encendida, una cohorte rechazada responde 404 enseguida. Una
-  // caída de Cursos responde 503 solo si ninguna otra cohorte fue rechazada: el
-  // rechazo definitivo gana, así el llamador no reintenta algo que nunca pasa.
-  // Con la guarda apagada nada bloquea y lo no resuelto se saltea.
+  // Una cohorte rechazada responde 404 enseguida. Una caída de Cursos responde
+  // 503 solo si ninguna otra cohorte fue rechazada: el rechazo definitivo gana,
+  // así el llamador no reintenta algo que nunca pasa.
   private Verdict ownersOf(
       Set<UUID> courses,
       Optional<UUID> asserted,
       CourseOrganizationRegistry registry,
-      boolean enforce,
       Set<UUID> owners) {
     Verdict verdict = Verdict.OWNER;
     for (UUID course : courses) {
-      Resolution resolution = ownerOfCourse(course, asserted, registry, enforce);
+      Resolution resolution = ownerOfCourse(course, asserted, registry);
       if (resolution.verdict() == Verdict.OWNER) {
         owners.add(resolution.owner());
-      } else if (enforce && resolution.verdict() == Verdict.NOT_FOUND) {
+      } else if (resolution.verdict() == Verdict.NOT_FOUND) {
         return Verdict.NOT_FOUND;
-      } else if (enforce) {
+      } else {
         verdict = Verdict.UNAVAILABLE;
       }
     }
@@ -184,18 +176,13 @@ public class CourseOrganizationGateFilter extends OncePerRequestFilter {
   private Resolution ownerOfCourse(
       UUID course,
       Optional<UUID> asserted,
-      CourseOrganizationRegistry registry,
-      boolean enforce) {
+      CourseOrganizationRegistry registry) {
     Optional<UUID> owner = registry.find(course);
     if (owner.isPresent()) {
       if (asserted.isEmpty() || asserted.get().equals(owner.get())) {
         return Resolution.of(owner.get());
       }
-      if (enforce) {
-        return Resolution.NOT_FOUND;
-      }
-      LOG.debug("La organización afirmada no coincide con la dueña; el modo off no bloquea");
-      return Resolution.of(owner.get());
+      return Resolution.NOT_FOUND;
     }
     if (asserted.isEmpty()) {
       return Resolution.NOT_FOUND;
@@ -209,9 +196,7 @@ public class CourseOrganizationGateFilter extends OncePerRequestFilter {
       return Resolution.NOT_FOUND;
     }
     UUID winner = registry.claim(course, asserted.get());
-    return winner.equals(asserted.get()) || !enforce
-        ? Resolution.of(winner)
-        : Resolution.NOT_FOUND;
+    return winner.equals(asserted.get()) ? Resolution.of(winner) : Resolution.NOT_FOUND;
   }
 
   /** Why the guard lets a course through or stops the request. */

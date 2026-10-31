@@ -49,24 +49,22 @@ class DelegatedBudgetPermissionIT extends AbstractIntegrationIT {
         new Membership(student.equals(call.getArgument(1)) ? "STUDENT" : "PROFESSOR", "ACTIVE", true, true));
     cache.invalidateAll();
     properties.setMode(AuthzProperties.Mode.ON);
-    scope.setMultiOrgMode("on");
   }
 
   @AfterEach
   void restore() {
     properties.setMode(AuthzProperties.Mode.OFF);
-    scope.setMultiOrgMode("off");
     cache.invalidateAll();
   }
 
   @Test
   void delegatedWriterIsCheckedBeforeIdempotencyAndCanReplayOnlyWhileAuthorized() throws Exception {
     UUID key = UUID.randomUUID();
-    mvc.perform(service(command(key), "llm.golden-set.manage")).andExpect(status().isOk());
+    mvc.perform(service(command(key), organization, "llm.golden-set.manage")).andExpect(status().isOk());
     assertThat(allocationCount()).isEqualTo(1);
     allowed.set(false);
     cache.invalidateAll();
-    mvc.perform(service(command(key), "llm.golden-set.manage")).andExpect(status().isForbidden());
+    mvc.perform(service(command(key), organization, "llm.golden-set.manage")).andExpect(status().isForbidden());
     assertThat(allocationCount()).isEqualTo(1);
   }
 
@@ -76,16 +74,20 @@ class DelegatedBudgetPermissionIT extends AbstractIntegrationIT {
     mvc.perform(GatewayHeaders.humanAs(TEACHER, "PROFESSOR").apply(command(UUID.randomUUID()))
         .header("X-Organization-Id", organization)).andExpect(status().isForbidden());
     // Preserve the existing service-scope error contract; person permission denials are 403.
-    mvc.perform(service(command(UUID.randomUUID()), "unrelated.scope")).andExpect(status().isUnauthorized());
+    mvc.perform(service(command(UUID.randomUUID()), organization, "unrelated.scope"))
+        .andExpect(status().isUnauthorized());
     assertThat(allocationCount()).isZero();
   }
 
   @Test
   void permissionDoesNotReplaceMembershipOrOrganization() throws Exception {
     when(memberships.membership(any(), any(), any())).thenReturn(new Membership("STUDENT", "ACTIVE", true, false));
-    mvc.perform(service(command(UUID.randomUUID()), "llm.golden-set.manage")).andExpect(status().isForbidden());
-    var otherOrganization = command(UUID.randomUUID(), UUID.randomUUID());
-    mvc.perform(service(otherOrganization, "llm.golden-set.manage")).andExpect(status().isNotFound());
+    mvc.perform(service(command(UUID.randomUUID()), organization, "llm.golden-set.manage"))
+        .andExpect(status().isForbidden());
+    UUID otherOrganizationId = UUID.randomUUID();
+    var otherOrganization = command(UUID.randomUUID(), otherOrganizationId);
+    mvc.perform(service(otherOrganization, otherOrganizationId, "llm.golden-set.manage"))
+        .andExpect(status().isNotFound());
     assertThat(allocationCount()).isZero();
   }
 
@@ -93,7 +95,8 @@ class DelegatedBudgetPermissionIT extends AbstractIntegrationIT {
   void offRetainsTheExistingServiceContract() throws Exception {
     properties.setMode(AuthzProperties.Mode.OFF);
     allowed.set(false);
-    mvc.perform(service(command(UUID.randomUUID()), "llm.golden-set.manage")).andExpect(status().isOk());
+    mvc.perform(service(command(UUID.randomUUID()), organization, "llm.golden-set.manage"))
+        .andExpect(status().isOk());
     assertThat(allocationCount()).isEqualTo(1);
   }
 
@@ -108,8 +111,10 @@ class DelegatedBudgetPermissionIT extends AbstractIntegrationIT {
         .content("{\"credits\":\"1000\",\"reason\":\"synthetic permission regression\"}");
   }
 
-  private MockHttpServletRequestBuilder service(MockHttpServletRequestBuilder request, String serviceScope) {
+  private MockHttpServletRequestBuilder service(
+      MockHttpServletRequestBuilder request, UUID selectedOrganization, String serviceScope) {
     return GatewayHeaders.serviceAs("backoffice-service", serviceScope).apply(request)
+        .header("X-Organization-Id", selectedOrganization)
         .header("X-Delegated-User", TEACHER);
   }
 

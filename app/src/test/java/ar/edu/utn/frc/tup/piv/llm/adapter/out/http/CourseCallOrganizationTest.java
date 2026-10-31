@@ -19,31 +19,24 @@ class CourseCallOrganizationTest {
   private final CourseOrganizationRegistry registry = mock(CourseOrganizationRegistry.class);
 
   @SuppressWarnings("unchecked")
-  private CourseCallOrganization resolver(String multiOrgMode) {
+  private CourseCallOrganization resolver() {
     ObjectProvider<CourseOrganizationRegistry> provider = mock(ObjectProvider.class);
     when(provider.getIfAvailable()).thenReturn(registry);
-    return new CourseCallOrganization(new OrganizationScopeContext(multiOrgMode), provider);
-  }
-
-  @Test
-  void offModeNeverSuppliesAnOrganizationOutsideARequest() {
-    CourseCallOrganization resolver = resolver("off");
-
-    assertThat(resolver.forCourse(COHORT)).isEmpty();
+    return new CourseCallOrganization(new OrganizationScopeContext(), provider);
   }
 
   @Test
   void outsideARequestTheRecordedOwnerOfTheCourseIsUsed() {
     when(registry.find(COHORT)).thenReturn(Optional.of(OWNER));
 
-    assertThat(resolver("on").forCourse(COHORT)).contains(OWNER);
+    assertThat(resolver().forCourse(COHORT)).contains(OWNER);
   }
 
   @Test
   void anUnknownOrUnreadableOwnerStatesNoOrganization() {
     when(registry.find(COHORT)).thenThrow(new IllegalStateException("db down"));
 
-    assertThat(resolver("on").forCourse(COHORT)).isEmpty();
+    assertThat(resolver().forCourse(COHORT)).isEmpty();
     assertThat(CourseCallOrganization.NONE.forCourse(COHORT)).isEmpty();
   }
 }

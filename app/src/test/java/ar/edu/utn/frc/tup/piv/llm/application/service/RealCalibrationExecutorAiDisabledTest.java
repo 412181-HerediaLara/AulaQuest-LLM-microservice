@@ -20,6 +20,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationCredentialPort
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationEvaluatorSkillsPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationProviderPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunExecutionPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseOrganizationQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GatewayBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
@@ -54,10 +55,30 @@ class RealCalibrationExecutorAiDisabledTest {
   private final CalibratedEvaluatorPromotion promotion = mock(CalibratedEvaluatorPromotion.class);
   private final CalibrationEvaluatorSkillsPort skills = mock(CalibrationEvaluatorSkillsPort.class);
   private final GatewayBudgetPort budget = mock(GatewayBudgetPort.class);
+  private static final UUID ORG = UUID.fromString("aaaaaaaa-0000-4000-8000-00000000000a");
 
-  private RealCalibrationExecutor createExecutor(CourseAiGuard guard) {
+  private Par14Thresholds configuredThresholds(UUID courseId) {
+    var owners = mock(CourseOrganizationQueryPort.class);
+    if (courseId != null) {
+      when(owners.find(courseId)).thenReturn(Optional.of(ORG));
+    }
+    var limits = new Par14Thresholds(null, owners);
+    try {
+      var configured = json.readTree("{\"average\":5,\"dimension\":10}");
+      limits.update(null, configured, 1L);
+      if (courseId != null) {
+        limits.update(ORG, configured, 1L);
+      }
+    } catch (Exception invalidFixture) {
+      throw new IllegalStateException(invalidFixture);
+    }
+    return limits;
+  }
+
+  private RealCalibrationExecutor createExecutor(CourseAiGuard guard, UUID courseId) {
     var dependencies = new CalibrationExecutorDependencies(
-        json, new CalibrationInferencePolicy(2048), skills, budget, new Par14Thresholds());
+        json, new CalibrationInferencePolicy(2048), skills, budget,
+        configuredThresholds(courseId));
     return new RealCalibrationExecutor(
         runs, usage, provider, dependencies, publisher, promotion, guard);
   }
@@ -133,7 +154,7 @@ class RealCalibrationExecutorAiDisabledTest {
     when(runs.loadExecution(runId)).thenReturn(execution);
 
     CourseAiGuard guard = new CourseAiGuard(id -> mode);
-    RealCalibrationExecutor executor = createExecutor(guard);
+    RealCalibrationExecutor executor = createExecutor(guard, courseId);
 
     executor.execute(runId);
 
@@ -159,7 +180,7 @@ class RealCalibrationExecutorAiDisabledTest {
 
     CourseAiGuard guard = new CourseAiGuard(
         id -> CourseAiMode.AI_ENABLED, id -> CalibrationPermission.ALLOWED);
-    RealCalibrationExecutor executor = createExecutor(guard);
+    RealCalibrationExecutor executor = createExecutor(guard, courseId);
 
     executor.execute(runId);
 
@@ -183,7 +204,7 @@ class RealCalibrationExecutorAiDisabledTest {
 
     // Guarda que rechaza cualquier curso
     CourseAiGuard guard = new CourseAiGuard(id -> CourseAiMode.NO_AI);
-    RealCalibrationExecutor executor = createExecutor(guard);
+    RealCalibrationExecutor executor = createExecutor(guard, null);
 
     executor.execute(runId);
 
@@ -206,7 +227,8 @@ class RealCalibrationExecutorAiDisabledTest {
     setupActiveProviderAndCredential(execution);
 
     var dependencies = new CalibrationExecutorDependencies(
-        json, new CalibrationInferencePolicy(2048), skills, budget, new Par14Thresholds());
+        json, new CalibrationInferencePolicy(2048), skills, budget,
+        configuredThresholds(courseId));
     // Usa constructor de 6 argumentos
     var executor = new RealCalibrationExecutor(
         runs, usage, provider, dependencies, publisher, promotion);

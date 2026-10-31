@@ -1,9 +1,10 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.http;
 
+import ar.edu.utn.frc.tup.p4.authz.ServiceTokenProvider;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ChallengeListPort;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseServiceTokenProvider;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.util.List;
 import java.util.UUID;
@@ -25,39 +26,29 @@ public class GatewayChallengeListClient implements ChallengeListPort {
   private static final String CHALLENGE_AUDIENCE = "challenge-service";
   /** Cliente HTTP hacia Desafíos, vía el API Gateway. */
   private final RestClient client;
-  /** Token M2M con la audiencia de Desafíos. */
-  private final CourseServiceTokenProvider tokenProvider;
+  /** Shared provider; the token is bound to the organization of the cohort. */
+  private final ServiceTokenProvider tokenProvider;
+  /** Scope requested for the Challenges audience. */
+  private final List<String> scopes;
+  /** Organization that owns the cohort whose challenges are listed. */
+  private final CourseCallOrganization callOrganization;
 
   /** @param builder builder de {@link RestClient}
    * @param gatewayBaseUrl URL base del Gateway
-   * @param clientId id del cliente M2M de llm-service
-   * @param clientSecret secreto del cliente M2M
+   * @param tokenProviderParam shared service token provider
    * @param scope scope que Desafíos exige para listar
-   * @param usersBaseUrl URL base del Gateway para pedir el token */
+   * @param callOrganizationParam organization owning the cohort */
   @Autowired
   public GatewayChallengeListClient(
       RestClient.Builder builder,
       @Value("${llm.challenges.base-url:${llm.courses.base-url}}") String gatewayBaseUrl,
-      @Value("${app.client-id:llm-service}") String clientId,
-      @Value("${app.client-secret:}") String clientSecret,
+      ServiceTokenProvider tokenProviderParam,
       @Value("${llm.challenges.token-scope:challenge.catalog.read}") String scope,
-      @Value("${llm.users.base-url:http://api-gateway:8080}") String usersBaseUrl) {
-    this(builder, gatewayBaseUrl,
-        ClientCredentialsCourseServiceTokenProvider.forAudience(
-            builder, usersBaseUrl, clientId, clientSecret,
-            new ClientCredentialsCourseServiceTokenProvider.Target(scope, CHALLENGE_AUDIENCE)));
-  }
-
-  /**
-   * Constructor para pruebas con un proveedor de token dado.
-   * @param builder builder de {@link RestClient}
-   * @param gatewayBaseUrl URL base del Gateway
-   * @param tokenProviderParam proveedor del token M2M
-   */
-  public GatewayChallengeListClient(
-      RestClient.Builder builder, String gatewayBaseUrl, CourseServiceTokenProvider tokenProviderParam) {
+      CourseCallOrganization callOrganizationParam) {
     this.client = builder.baseUrl(gatewayBaseUrl).build();
     this.tokenProvider = tokenProviderParam;
+    this.scopes = List.of(scope);
+    this.callOrganization = callOrganizationParam;
   }
 
   /** {@inheritDoc} */
@@ -65,10 +56,11 @@ public class GatewayChallengeListClient implements ChallengeListPort {
   public List<ChallengeSummary> challengesOf(UUID courseCohortId, CallerIdentity caller) {
     List<ChallengeResponse> response;
     try {
+      UUID organizationId = callOrganization.forCourse(courseCohortId).orElse(null);
       response = client
           .get()
           .uri("/api/challenge/course-cohorts/{courseCohortId}/challenges", courseCohortId)
-          .headers(headers -> propagateCorrelation(headers, caller))
+          .headers(headers -> propagateCorrelation(headers, caller, organizationId))
           .accept(MediaType.APPLICATION_JSON)
           .retrieve()
           .body(new ParameterizedTypeReference<>() { });
@@ -83,8 +75,13 @@ public class GatewayChallengeListClient implements ChallengeListPort {
         .toList();
   }
 
-  private void propagateCorrelation(MultiValueMap<String, String> headers, CallerIdentity caller) {
-    headers.set(HttpHeaders.AUTHORIZATION, "Bearer " + tokenProvider.getAccessToken());
+  private void propagateCorrelation(
+      MultiValueMap<String, String> headers, CallerIdentity caller, UUID organizationId) {
+    if (organizationId == null) {
+      throw new OrganizationScopeContext.OrganizationScopeUnavailableException();
+    }
+    headers.set(HttpHeaders.AUTHORIZATION, "Bearer "
+        + tokenProvider.token(CHALLENGE_AUDIENCE, scopes, null, organizationId));
     headers.set(
         "X-Request-Id",
         caller != null && caller.requestId() != null

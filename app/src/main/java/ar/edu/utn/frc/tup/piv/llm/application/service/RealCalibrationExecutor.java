@@ -286,7 +286,7 @@ public class RealCalibrationExecutor {
       all.add(new CalibrationMetrics.CaseScores(item.humanScores(), model));
       runs.progress(runId, ++completed * PROGRESS_SCALE / total);
     }
-    var thresholds = limits.forRun();
+    var thresholds = limits.forRun(execution.courseId());
     var metrics = CalibrationMetrics.assess(all, execution.scoring().weights(), thresholds);
     runs.recordInference(runId, json.writeValueAsString(settings.auditView()), fingerprint);
     publisher.completeAndPublish(runId, execution.courseId(), metrics,
@@ -364,7 +364,7 @@ public class RealCalibrationExecutor {
       allModel.add(dynamicScores);
       runs.progress(runId, ++completed * PROGRESS_SCALE / total);
     }
-    var thresholds = limits.forRun();
+    var thresholds = limits.forRun(execution.courseId());
     var metrics = CalibrationMetrics.assessDynamic(
         allHuman, allModel, execution.scoring().dynamicWeights(), thresholds);
     runs.recordInference(runId, json.writeValueAsString(settings.auditView()), fingerprint);

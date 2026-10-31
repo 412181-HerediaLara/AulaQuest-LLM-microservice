@@ -1,12 +1,12 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.http;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseServiceTokenProvider;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ParameterSourcePort;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.MDC;
@@ -21,8 +21,8 @@ import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
-/** Lee parámetros globales de Backoffice, por M2M y vía Gateway.
- * Necesita el scope {@code backoffice.parameters.read}. */
+/** Lee el valor efectivo de Backoffice por M2M y Gateway. Requiere el scope
+ * {@code backoffice.parameters.read}. */
 @Component
 public class BackofficeParameterClient implements ParameterSourcePort {
 
@@ -35,46 +35,37 @@ public class BackofficeParameterClient implements ParameterSourcePort {
 
   /** Cliente HTTP hacia Backoffice, vía el API Gateway. */
   private final RestClient client;
-  /** Token M2M con la audiencia de Backoffice. */
-  private final CourseServiceTokenProvider tokenProvider;
+  /** Shared provider for tenant-bound and platform tokens. */
+  private final OrganizationServiceToken tokens;
+  /** Scopes requested for the Backoffice audience. */
+  private final List<String> scopes;
 
   /** @param builder builder de {@link RestClient}
    * @param baseUrl URL base del Gateway
-   * @param clientId id del cliente M2M de llm-service
-   * @param clientSecret secreto del cliente M2M
-   * @param scope scope que Backoffice exige para leer parámetros
-   * @param usersBaseUrl URL base del Gateway para pedir el token */
+   * @param tokensParam shared service token provider
+   * @param scope scope que Backoffice exige para leer parámetros */
   @Autowired
   public BackofficeParameterClient(
       RestClient.Builder builder,
       @Value("${llm.backoffice.base-url:${llm.courses.base-url}}")
       String baseUrl,
-      @Value("${app.client-id:llm-service}") String clientId,
-      @Value("${app.client-secret:}") String clientSecret,
+      OrganizationServiceToken tokensParam,
       @Value("${llm.backoffice.token-scope:backoffice.parameters.read}")
-      String scope,
-      @Value("${llm.users.base-url:http://api-gateway:8080}")
-      String usersBaseUrl) {
-    this(hardened(builder, baseUrl),
-        ClientCredentialsCourseServiceTokenProvider.forAudience(builder,
-            usersBaseUrl, clientId, clientSecret,
-            new ClientCredentialsCourseServiceTokenProvider.Target(scope,
-                AUDIENCE)));
+      String scope) {
+    this.client = hardened(builder, baseUrl);
+    this.tokens = tokensParam;
+    this.scopes = List.of(scope);
   }
 
-  /** Constructor para pruebas con un proveedor de token dado.
+  /** Constructor para pruebas, sin hardening del cliente HTTP.
    * @param builder builder de {@link RestClient}
    * @param baseUrl URL base del Gateway
-   * @param tokenProviderParam proveedor del token M2M */
+   * @param tokensParam shared service token provider */
   public BackofficeParameterClient(RestClient.Builder builder, String baseUrl,
-      CourseServiceTokenProvider tokenProviderParam) {
-    this(builder.baseUrl(baseUrl).build(), tokenProviderParam);
-  }
-
-  private BackofficeParameterClient(RestClient clientParam,
-      CourseServiceTokenProvider tokenProviderParam) {
-    this.client = clientParam;
-    this.tokenProvider = tokenProviderParam;
+      OrganizationServiceToken tokensParam) {
+    this.client = builder.baseUrl(baseUrl).build();
+    this.tokens = tokensParam;
+    this.scopes = List.of("backoffice.parameters.read");
   }
 
   /** @param builder builder compartido; se clona para no tocar otro cliente
@@ -90,11 +81,20 @@ public class BackofficeParameterClient implements ParameterSourcePort {
 
   /** {@inheritDoc} */
   @Override
-  public Optional<JsonNode> read(String key) {
+  public Optional<JsonNode> read(UUID organizationId, String key) {
     JsonNode body;
     try {
-      body = client.get().uri("/api/backoffice/parameters/{key}", key)
-          .headers(this::propagateCorrelation)
+      // Tenant token claim supplies the Gateway header; the optional query is
+      // only a comparator. A null organization requests the platform value.
+      String token = tokens.forOrganization(AUDIENCE, scopes, organizationId);
+      var request = client.get();
+      String path = organizationId == null
+          ? "/api/backoffice/parameters/{key}/effective"
+          : "/api/backoffice/parameters/{key}/effective?organization_id={organizationId}";
+      Object[] uriVariables = organizationId == null
+          ? new Object[] {key} : new Object[] {key, organizationId};
+      body = request.uri(path, uriVariables)
+          .headers(headers -> propagateCorrelation(headers, token))
           .accept(MediaType.APPLICATION_JSON)
           .retrieve().body(JsonNode.class);
     } catch (RestClientResponseException failure) {
@@ -110,10 +110,10 @@ public class BackofficeParameterClient implements ParameterSourcePort {
   }
 
   /** Token M2M y la traza de la calibración que hace la lectura.
-   * @param headers cabeceras del pedido */
-  private void propagateCorrelation(MultiValueMap<String, String> headers) {
-    headers.set(HttpHeaders.AUTHORIZATION,
-        "Bearer " + tokenProvider.getAccessToken());
+   * @param headers cabeceras del pedido
+   * @param token token de servicio de la organización */
+  private void propagateCorrelation(MultiValueMap<String, String> headers, String token) {
+    headers.set(HttpHeaders.AUTHORIZATION, "Bearer " + token);
     String requestId = MDC.get(TraceContext.REQUEST_ID_MDC_KEY);
     headers.set("X-Request-Id", requestId != null && !requestId.isBlank()
         ? requestId : UUID.randomUUID().toString());

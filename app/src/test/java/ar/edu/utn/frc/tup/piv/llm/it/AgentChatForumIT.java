@@ -45,6 +45,7 @@ class AgentChatForumIT extends AbstractIntegrationIT {
   @Autowired private DeadLetterPublisher deadLetters;
   @Autowired private KafkaEventProducer events;
   @Autowired private TransactionTemplate transactions;
+  @Autowired private OrganizationScopeContext organizationScope;
 
   @Test
   void theTeacherTurnsTheAgentOnInTheirCourseAndOthersCannot() throws Exception {
@@ -100,7 +101,7 @@ class AgentChatForumIT extends AbstractIntegrationIT {
     org.mockito.Mockito.when(ownership.claim(org.mockito.ArgumentMatchers.any(),
         org.mockito.ArgumentMatchers.any())).thenReturn(IT_ORGANIZATION);
     var listener = new AgentMentionListener(mentions,
-        new InboundEventGate(consumedEvents, ownership, new OrganizationScopeContext("on")),
+        new InboundEventGate(consumedEvents, ownership, organizationScope),
         deadLetters, events, json,
         transactions.getTransactionManager());
 
@@ -164,7 +165,8 @@ class AgentChatForumIT extends AbstractIntegrationIT {
 
   private JsonNode call(UUID user, String role, MockHttpServletRequestBuilder request, int status) throws Exception {
     var response = mvc.perform(request.header("X-Principal-Type", "user").header("X-User-Id", user)
-        .header("X-User-Roles", role).contentType(MediaType.APPLICATION_JSON)).andReturn().getResponse();
+        .header("X-User-Roles", role).header(IdentityHeaders.ORGANIZATION_ID, IT_ORGANIZATION)
+        .contentType(MediaType.APPLICATION_JSON)).andReturn().getResponse();
     assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(status);
     String content = response.getContentAsString();
     return content.isBlank() ? json.createObjectNode() : json.readTree(content);

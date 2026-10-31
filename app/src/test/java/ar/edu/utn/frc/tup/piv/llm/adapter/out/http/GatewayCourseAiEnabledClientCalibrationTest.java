@@ -80,7 +80,7 @@ class GatewayCourseAiEnabledClientCalibrationTest {
         new GatewayCourseAiEnabledClient(
             builder,
             "http://gateway",
-            new CourseServiceBearerToken("service-token", null),
+            new OrganizationServiceToken((audience, scopes, onBehalfOf, organizationId) -> "service-token"),
             60,
             1500,
             clock);

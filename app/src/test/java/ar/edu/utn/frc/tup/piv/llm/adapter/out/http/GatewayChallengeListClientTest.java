@@ -13,6 +13,8 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ChallengeListPort.ChallengeSummary;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
@@ -29,8 +31,15 @@ class GatewayChallengeListClientTest {
 
   private final RestClient.Builder builder = RestClient.builder();
   private final MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
-  private final GatewayChallengeListClient client =
-      new GatewayChallengeListClient(builder, "http://gateway", () -> "svc-token");
+  private static final UUID ORG = UUID.fromString("aaaaaaaa-0000-4000-8000-00000000000a");
+  private final List<String> requested = new ArrayList<>();
+  private final GatewayChallengeListClient client = new GatewayChallengeListClient(
+      builder, "http://gateway",
+      (audience, scopes, onBehalfOf, organizationId) -> {
+        requested.add(audience + "|" + scopes + "|" + organizationId);
+        return "svc-token";
+      },
+      "challenge.catalog.read", CourseCallOrganization.fixed(ORG));
 
   @Test
   void listsEveryChallengeAndSendsBearerAndCorrelationHeaders() {
@@ -98,10 +107,21 @@ class GatewayChallengeListClientTest {
   }
 
   @Test
-  void theTokenProviderForAnotherAudienceCanBeBuiltFromConfiguration() {
-    var configured = new GatewayChallengeListClient(RestClient.builder(), "http://gateway",
-        "llm-service", "secret", "challenge.catalog.read", "http://users");
+  void theTokenIsBoundToTheOrganizationThatOwnsTheCohort() {
+    server.expect(requestTo(URL)).andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
 
-    assertThat(configured).isNotNull();
+    client.challengesOf(COHORT, CALLER);
+
+    assertThat(requested).containsExactly("challenge-service|[challenge.catalog.read]|" + ORG);
+  }
+
+  @Test
+  void aCohortWithoutAKnownOwnerNeverCallsTheChallengesService() {
+    var unowned = new GatewayChallengeListClient(builder, "http://gateway",
+        (audience, scopes, onBehalfOf, organizationId) -> "never", "challenge.catalog.read",
+        CourseCallOrganization.NONE);
+
+    assertThatThrownBy(() -> unowned.challengesOf(COHORT, CALLER)).isInstanceOf(CodedException.class);
+    server.verify();
   }
 }

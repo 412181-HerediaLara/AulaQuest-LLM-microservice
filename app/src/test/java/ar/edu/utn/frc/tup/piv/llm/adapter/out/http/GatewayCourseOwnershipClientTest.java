@@ -25,8 +25,7 @@ class GatewayCourseOwnershipClientTest {
   void setUp() {
     RestClient.Builder builder = RestClient.builder();
     server = MockRestServiceServer.bindTo(builder).build();
-    CourseServiceBearerToken token = mock(CourseServiceBearerToken.class);
-    when(token.value()).thenReturn("service-token");
+    OrganizationServiceToken token = new OrganizationServiceToken((audience, scopes, onBehalfOf, organizationId) -> "service-token");
     client = new GatewayCourseOwnershipClient(builder, "http://gateway", token);
   }
 

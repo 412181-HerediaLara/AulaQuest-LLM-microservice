@@ -70,7 +70,8 @@ public class CourseEvaluationStatusController {
    * @return 200 con la calibración activa, o 404 si el curso no tiene */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.evaluation.read",
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {"llm.calibration.read"})
   @GetMapping("/active-calibration")
   public ResponseEntity<ActiveCalibrationResponse> activeCalibration(
       @PathVariable UUID courseId) {
@@ -87,7 +88,8 @@ public class CourseEvaluationStatusController {
    * @return página con las asignaciones del curso. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.evaluation.read",
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {"llm.calibration.read"})
   @GetMapping("/challenge-calibration-assignments")
   public AssignmentPage assignments(
       @PathVariable UUID courseId) {

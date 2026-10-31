@@ -18,7 +18,7 @@ class ServiceOrganizationAssertionTest {
   }
 
   @Test
-  void onlyAServicePrincipalAssertsAWellFormedOrganization() {
+  void onlyAServicePrincipalCarriesAWellFormedOrganizationHeader() {
     assertThat(ServiceOrganizationAssertion.of(request("service", " " + organization + " ")))
         .contains(organization);
     assertThat(ServiceOrganizationAssertion.of(request("user", organization.toString()))).isEmpty();
@@ -42,7 +42,7 @@ class ServiceOrganizationAssertionTest {
       request.addHeader(IdentityHeaders.PRINCIPAL_TYPE, principalType);
     }
     if (organizationParam != null) {
-      request.addParameter(OrganizationScopeContext.ORGANIZATION_PARAM, organizationParam);
+      request.addHeader(IdentityHeaders.ORGANIZATION_ID, organizationParam);
     }
     return request;
   }
