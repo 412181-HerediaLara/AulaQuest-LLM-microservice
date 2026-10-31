@@ -1,7 +1,7 @@
 # Borrador de issue para Tema 02 — unidad y orden del material en `COURSE_MATERIAL_PUBLISHED`
 
-> **Estado: BORRADOR, NO ABIERTA (2026-10-28).** Revisado contra `develop` de Cursos, Desafío práctico y
-> Front del 2026-10-27. Aplica a la opción A (la unidad viaja en el evento), que es la implementada. Ver la
+> **Estado: NO SE ABRE (2026-10-31).** Se decidió leer la unidad del árbol de `/sections` en lugar de pedirla
+> en el evento. Se conserva como registro de la opción descartada. Ver la
 > [nota de capacidad](../../03-capacidades-de-ia/rag-e-ingesta/08-alcance-por-unidad-del-tutor.md) §8.
 
 ---
@@ -23,7 +23,7 @@ Contrato: AsyncAPI de ingesta de material de `llm-service` **1.8.0**
 ## Qué se pide
 
 1. **Dos campos opcionales nuevos** en el `payload` de `COURSE_MATERIAL_PUBLISHED`
-   (`CourseEventPayloads.CourseMaterialPublished`, armado en los tres constructores de
+   (`CourseEventPayloads.CourseMaterialPublished`, armado en los constructores de
    `CourseMaterialEvents`: archivo, link/video y repositorio):
 
 | Campo | Tipo | Valor |
@@ -68,6 +68,10 @@ Contrato: AsyncAPI de ingesta de material de `llm-service` **1.8.0**
    Cada publicación con `course_section_id` es la ubicación completa: `llm-service` reemplaza
    sección, unidad y orden juntos.
 
+   *(Nota: La baja en cascada de materiales al eliminar o dar de baja secciones ya se encuentra cubierta
+   por la issue abierta `tpi-course#259` «[Course-service] Emisión en cascada de COURSE_MATERIAL_RETIRED con
+   scope de organización al eliminar secciones»).*
+
 4. **Republicar una vez el material ya publicado**, con los campos nuevos. Ya tienen antecedentes del
    mismo tipo: `CourseMembershipReplayController` (re-publica membresías y se puede repetir) y
    `GithubLinkRepairJob` (re-publica con dry-run). Al 2026-10-25, en producción había 27 materiales
@@ -78,10 +82,7 @@ Contrato: AsyncAPI de ingesta de material de `llm-service` **1.8.0**
 - **P1.** ¿Prefieren calcular la posición entre unidades de primer nivel o mandar `order_index`?
   Si es `order_index`, ¿pueden asegurar que entre unidades siempre sigue el orden del programa,
   después de mezclar `create` y `reorder`?
-- **P2.** `delete` da de baja la sección y sus descendientes, pero deja las actividades. ¿El material
-  de una sección dada de baja se sigue mostrando al alumno? Si no, ¿pueden anunciar
-  `COURSE_MATERIAL_RETIRED` para que el tutor deje de usarlo?
-- **P3.** ¿La republicación inicial la hacen con un endpoint de replay, como el de membresías, o al
+- **P2.** ¿La republicación inicial la hacen con un endpoint de replay, como el de membresías, o al
   próximo cambio de cada material?
 
 ## Verificación sugerida

@@ -1,7 +1,7 @@
-# Borrador de issue para Tema 04 — sección de Cursos del intento en las preguntas al tutor
+# Borrador de issue para Tema 05 — sección de Cursos del intento en las preguntas al tutor
 
-> **Estado: BORRADOR, NO ABIERTA (2026-10-28).** Revisado contra `develop` de Cursos, Desafío práctico y
-> Front del 2026-10-27. Hace falta con cualquiera de las dos opciones, junto con el pedido a Tema 03. Ver la
+> **Estado: BORRADOR, NO ABIERTA (2026-10-31).** Revisado contra `develop` de Desafíos Prácticos (`tpi-practical-challenge`).
+> Hace falta junto con los pedidos a Tema 03 y a Roadmap. Ver la
 > [nota de capacidad](../../03-capacidades-de-ia/rag-e-ingesta/08-alcance-por-unidad-del-tutor.md) §8.
 
 ---
@@ -12,10 +12,14 @@
 para no adelantar contenidos de unidades posteriores. Para eso necesita saber **en qué sección de
 Cursos se está resolviendo el intento**, y hoy ese dato no llega:
 
-- `HttpTutorMessageClient` manda `attempt_id`, `challenge_id`, `course_cohort_id`, `learner_id`,
-  `message`, `risk_level`, `conversacion_id` y `expected_solution`.
-- `AttemptCreateRequest` (lo que manda el Motor al crear el intento) trae `course_cohort_id` /
-  `course_id`, pero ninguna sección, y el intento no la guarda.
+- En `HttpTutorMessageClient` de `tpi-practical-challenge`, la URL se resuelve mediante
+  `CohortOrganizationResolver.withOrganization`, y ni `InteractionRequest` (`attempt_id`,
+  `challenge_id`, `course_cohort_id`, `learner_id`, `message`, `risk_level`, `conversacion_id`,
+  `expected_solution`) ni `ConversationRequest` (`course_cohort_id`, `learner_id`, `challenge_id`,
+  `titulo`) reciben ni envían sección.
+- En `AttemptCreateRequest` (lo que envía el Motor al crear el intento), `course_cohort_id` es ahora
+  opcional si `course_id` es un UUID válido, pero no se recibe ninguna sección ni se persiste en el
+  intento.
 
 La funcionalidad está **apagada** en `llm-service` (`llm.rag.unit-scope.enabled=false`). Sin el
 campo, el tutor sigue buscando en todo el curso como hoy, así que no se rompe nada si no se implementa.
@@ -52,7 +56,7 @@ se pide acá es recibirlo, guardarlo y reenviarlo.
 }
 ```
 
-- Contrato: OpenAPI de `llm-service` **4.31.1** (el campo existe desde la 4.27.0), esquema
+- Contrato: OpenAPI de `llm-service` **4.36.0** (el campo existe desde la 4.27.0), esquema
   `TutorInteractionInput`.
 - `course_section_id` es el **UUID de la sección de Cursos** (Tema 02). Puede ser una unidad o una
   sub-unidad: se manda tal cual, sin buscar su unidad.
@@ -61,8 +65,12 @@ se pide acá es recibirlo, guardarlo y reenviarlo.
 - Un valor que no es UUID responde **400** `ProblemDetail`.
 - Entra en la huella de idempotencia solo cuando está presente: los reintentos con el mismo
   `Idempotency-Key` tienen que mandar el mismo valor.
+3. **Reenviarlo también en `ConversationRequest`** al abrir la conversación en `POST /api/llm/v1/tutor/conversations`:
+   desde la versión **4.36.0** de OpenAPI, el esquema `CreateConversationRequest` acepta opcionalmente `course_section_id` (uuid) para que el mensaje de bienvenida (`welcome_message`) y el tutor acoten el material a esa unidad y anteriores.
 
-## Preguntas para Tema 04
+> **Bienvenida (disponible desde OpenAPI 4.36.0).** El mensaje de bienvenida se genera al crear la conversación y ahora respeta la unidad: se manda también en `POST /api/llm/v1/tutor/conversations` desde la 4.36.0. Si el intento tiene sección de Cursos, enviarlo allí para que la lista de material de referencia no incluya unidades posteriores.
+
+## Preguntas para Tema 05
 
 - **P1.** ¿Hay intentos que se crean sin pasar por el Motor (escritorio, reintentos, demo)? Esos
   quedarían sin sección.
