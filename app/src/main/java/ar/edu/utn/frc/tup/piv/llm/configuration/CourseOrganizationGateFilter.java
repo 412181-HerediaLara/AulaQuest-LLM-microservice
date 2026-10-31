@@ -105,9 +105,13 @@ public class CourseOrganizationGateFilter extends OncePerRequestFilter {
       @NonNull HttpServletResponse response,
       @NonNull FilterChain chain)
       throws ServletException, IOException {
+    if (!isPrivate(request) || !hasGatewayPrincipal(request)) {
+      chain.doFilter(request, response);
+      return;
+    }
     OrganizationScopeContext organizationScope = organizationScopeProvider.getIfAvailable();
     CourseOrganizationRegistry registry = registryProvider.getIfAvailable();
-    if (organizationScope == null || registry == null || !isPrivate(request)) {
+    if (organizationScope == null || registry == null) {
       chain.doFilter(request, response);
       return;
     }
@@ -229,6 +233,24 @@ public class CourseOrganizationGateFilter extends OncePerRequestFilter {
     String path = request.getRequestURI();
     return (path.equals(privateApiPath) || path.startsWith(privateApiPath + "/"))
         && !(path.equals(publicApiPath) || path.startsWith(publicApiPath + "/"));
+  }
+
+  /**
+   * The identity filter must authenticate a user or service before course
+   * ownership is resolved; anonymous requests proceed to Spring Security's
+   * 401 handler without querying Courses.
+   */
+  private static boolean hasGatewayPrincipal(HttpServletRequest request) {
+    String principalType = request.getHeader(IdentityHeaders.PRINCIPAL_TYPE);
+    if ("user".equals(principalType)) {
+      String userId = request.getHeader(IdentityHeaders.USER_ID);
+      return userId != null && !userId.isBlank();
+    }
+    if ("service".equals(principalType)) {
+      String serviceId = request.getHeader(IdentityHeaders.SERVICE_ID);
+      return serviceId != null && !serviceId.isBlank();
+    }
+    return false;
   }
 
   private static boolean hasJsonBody(HttpServletRequest request) {

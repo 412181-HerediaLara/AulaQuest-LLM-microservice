@@ -51,6 +51,20 @@ class CourseOrganizationGateFilterTest {
         provider(scope), provider(registry), provider(ownership), new ObjectMapper());
   }
 
+  @Test
+  void anonymousCourseRequestReachesAuthenticationBeforeResolvingOwnership() throws Exception {
+    String path = "/api/llm/courses/" + COURSE + "/rubrics";
+    var request = new MockHttpServletRequest("GET", path);
+    request.setRequestURI(path);
+    request.addHeader(IdentityHeaders.ORGANIZATION_ID, TUP.toString());
+
+    var outcome = run(request);
+
+    assertThat(outcome.passed).isTrue();
+    verify(registry, never()).find(any());
+    verify(ownership, never()).verify(any(), any());
+  }
+
   @AfterEach
   void clear() {
     RequestContextHolder.resetRequestAttributes();

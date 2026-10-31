@@ -67,7 +67,8 @@ public class CourseConsumptionController {
    * @return resumen sin fondos */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_BUDGET_READ,
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {AUTHZ_PERMISSION_LLM_BUDGET_READ})
   @GetMapping
   public CourseConsumptionResponse summary(@PathVariable(COURSE) String course,
       @ModelAttribute CourseConsumptionParameters parameters) {
@@ -80,7 +81,8 @@ public class CourseConsumptionController {
    * @return agrupación por dominio */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_BUDGET_READ,
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {AUTHZ_PERMISSION_LLM_BUDGET_READ})
   @GetMapping("/domains")
   public DomainsResponse domains(@PathVariable(COURSE) String course,
       @ModelAttribute CourseConsumptionParameters parameters) {
@@ -94,7 +96,8 @@ public class CourseConsumptionController {
    * @return serie UTC acotada */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_BUDGET_READ,
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {AUTHZ_PERMISSION_LLM_BUDGET_READ})
   @GetMapping("/timeseries")
   public TimeseriesResponse timeseries(@PathVariable(COURSE) String course,
       @ModelAttribute CourseConsumptionParameters parameters,
@@ -111,7 +114,8 @@ public class CourseConsumptionController {
    * @return alumnos con uso del tutor, solo UUID */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_BUDGET_READ,
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {AUTHZ_PERMISSION_LLM_BUDGET_READ})
   @GetMapping("/students")
   public CourseStudentUsageResponse students(@PathVariable(COURSE) String course,
       @ModelAttribute CourseStudentUsageParameters parameters) {
