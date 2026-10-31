@@ -189,11 +189,12 @@ class CourseBudgetDeferralIT extends AbstractIntegrationIT {
   private void spentBudget(UUID courseId) {
     fixTotal(courseId, 1, "0.0100");
     jdbc.update(
-        "INSERT INTO llm.ai_call_log (occurred_at, function_key, provider, model, domain,"
+        "INSERT INTO llm.ai_call_log (occurred_at, organization_id, function_key, provider, model, domain,"
             + " course_cohort_id, course_ai_enabled, input_tokens, output_tokens, cost_usd,"
-            + " latency_ms, outcome, attempts) VALUES (?, 'TUTOR', 'fake', 'fake', 'tutor',"
+            + " latency_ms, outcome, attempts) VALUES (?, ?::uuid, 'TUTOR', 'fake', 'fake', 'tutor',"
             + " ?, true, 10, 10, ?, 5, 'OK', 1)",
         java.sql.Timestamp.from(Instant.now()),
+        TestOrganization.ID,
         courseId,
         new BigDecimal("0.01000000"));
   }

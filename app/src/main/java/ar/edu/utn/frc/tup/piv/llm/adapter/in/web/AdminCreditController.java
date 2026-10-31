@@ -42,7 +42,10 @@ public class AdminCreditController {
   }
 
   /** @return fórmula y política inmutable */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_CONSUMPTION_READ, legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_CONSUMPTION_READ,
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {AUTHZ_PERMISSION_LLM_CONSUMPTION_READ})
   @GetMapping("/credit-policy")
   public CreditResponses.AdminPolicy policy() {
     var actor = authorization.requirePermittedConsumptionActor();
@@ -52,7 +55,10 @@ public class AdminCreditController {
 
   /** @param parameters cuenta explícita, no listado global de personas
    * @return saldo respaldado por USD */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_CONSUMPTION_READ, legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_CONSUMPTION_READ,
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {AUTHZ_PERMISSION_LLM_CONSUMPTION_READ})
   @GetMapping("/credits")
   public CreditResponses.AdminSummary summary(@RequestParam Map<String, String> parameters) {
     var actor = authorization.requirePermittedConsumptionActor();
@@ -65,7 +71,10 @@ public class AdminCreditController {
 
   /** @param parameters cuenta, vista y filtros financieros
    * @return historial auditado */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_CONSUMPTION_READ, legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_CONSUMPTION_READ,
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {AUTHZ_PERMISSION_LLM_CONSUMPTION_READ})
   @GetMapping("/credits/history")
   public CreditResponses.AdminHistory history(@RequestParam Map<String, String> parameters) {
     var actor = authorization.requirePermittedConsumptionActor();
@@ -77,7 +86,10 @@ public class AdminCreditController {
 
   /** @param parameters período y filtros públicos, no columnas
    * @return intentos persistidos auditados */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_CONSUMPTION_READ, legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_CONSUMPTION_READ,
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {AUTHZ_PERMISSION_LLM_CONSUMPTION_READ})
   @GetMapping("/calls")
   public CreditResponses.CallPage calls(@RequestParam Map<String, String> parameters) {
     var actor = authorization.requirePermittedConsumptionActor();
