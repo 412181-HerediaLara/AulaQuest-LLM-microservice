@@ -22,7 +22,7 @@ Para evitar adelantar contenidos de unidades posteriores sin depender de la repu
 ## Regla vigente
 
 1. **Unidad actual y anteriores:** Con `llm.rag.unit-scope.enabled=true` y `course_section_id` conocido, el tutor y el mensaje de bienvenida usan las secciones de la unidad del desafío y las de las unidades anteriores (con todos sus descendientes / sub-secciones).
-2. **Material sin sección:** Documentos activos sin enlaces y sin secci?n conocida fuera del alcance, o con enlaces activos cuyo material no tiene fila en `llm.rag_material_sections` o tiene `course_section_id` nulo, permanecen siempre visibles.
+2. **Material sin sección:** Documentos activos sin enlaces y sin sección conocida fuera del alcance, o con enlaces activos cuyo material no tiene fila en `llm.rag_material_sections` o tiene `course_section_id` nulo, permanecen siempre visibles.
 3. **Documento con varios enlaces:** Un documento físico indexado con varios enlaces entra si al menos uno de sus enlaces pertenece a una sección dentro del alcance permitido.
 4. **Resiliencia y degradación segura:** Sin flag, sin sección, con sección desconocida o si Cursos falla, se utiliza todo el material del curso sin emitir HTTP 5xx.
 5. **Caché acotada:** Las secciones de Cursos se cachean por cohorte en `TutorUnitScope` con TTL configurable (`llm.rag.unit-scope.sections-cache-ttl-seconds: 60`). Una falla de Cursos se cachea por el TTL como lista vacía para no penalizar el tiempo de respuesta en cada turno.

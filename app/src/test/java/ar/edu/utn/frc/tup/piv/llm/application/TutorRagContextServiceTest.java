@@ -232,7 +232,7 @@ class TutorRagContextServiceTest {
     verify(unitScope).documentsFor(cohort, sectionId);
     verify(vectorStore).searchTopK(eq(cohort), eq(List.of(documentId)), any(), eq(candidates(3)));
 
-    contextService.contextFor(cohort, "?qu? es un AVL?");
+    contextService.contextFor(cohort, "¿qué es un AVL?");
     verify(vectorStore).searchTopK(
         eq(cohort), eq(List.of(documentId, excludedId)), any(), eq(candidates(3)));
   }

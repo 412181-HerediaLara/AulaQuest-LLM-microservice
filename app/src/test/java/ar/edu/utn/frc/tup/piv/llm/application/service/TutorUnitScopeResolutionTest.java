@@ -136,7 +136,7 @@ class TutorUnitScopeResolutionTest {
     when(courses.sections(COHORT))
         .thenReturn(List.of(new PublicSections.Section(UNIT_1, null, true, true, 1)));
     when(materials.unitScopeDocuments(COHORT, Set.of(UNIT_1)))
-        .thenThrow(new IllegalStateException("fall? persistencia"));
+        .thenThrow(new IllegalStateException("falló persistencia"));
     assertThat(scope.documentsFor(COHORT, UNIT_1)).isEmpty();
   }
 

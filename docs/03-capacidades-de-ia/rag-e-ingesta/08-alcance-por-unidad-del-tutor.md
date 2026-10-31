@@ -36,7 +36,7 @@ Cuando el alumno formula una pregunta al Tutor durante un desafío práctico o a
 1. **Unidad actual y anteriores:**
    Si el pedido incluye la sección del desafío (`course_section_id`), el servicio resuelve las secciones activas de la unidad del desafío y de las unidades anteriores (con todos sus descendientes / sub-secciones). Las raíces (secciones con `parent_section_id IS NULL`) se ordenan por `order_index` cuando cada ?ndice es ?nico y no nulo; ante ?ndices nulos o duplicados se usa todo el curso. El alcance incluye todas las unidades hasta la unidad raíz del desafío inclusive, y sus sub-secciones.
 2. **Material sin sección o subido directo:**
-   Los documentos activos de la cohorte sin enlaces y sin secci?n conocida fuera del alcance, o con un enlace activo cuyo material no tiene fila en `llm.rag_material_sections`, o tiene `course_section_id` nulo, están siempre incluidos en el alcance.
+   Los documentos activos de la cohorte sin enlaces y sin sección conocida fuera del alcance, o con un enlace activo cuyo material no tiene fila en `llm.rag_material_sections`, o tiene `course_section_id` nulo, están siempre incluidos en el alcance.
 3. **Documento compartido con varios enlaces:**
    Si un documento físico indexado cuenta con varios enlaces activos en la cohorte, entra si al menos uno de sus enlaces pertenece a una sección dentro del alcance de la unidad o carece de sección asignada.
 4. **Material de unidades posteriores excluido:**
@@ -48,7 +48,7 @@ Cuando el alumno formula una pregunta al Tutor durante un desafío práctico o a
 
 ## 4. Quién manda cada dato (Fronteras arquitectónicas)
 
-`llm-service` consulta la estructura de secciones de Cursos por el API Gateway (`GET /api/course/course-cohorts/{id}/sections` con scope `course.sections.read`) y la cachea por cohorte (`TutorUnitScope`, TTL default 60 s). Con cach? fr?a, si Cursos tarda m?s que el presupuesto de recuperaci?n, ese turno responde sin material; la b?squeda contin?a y llena la cach? para el siguiente turno.
+`llm-service` consulta la estructura de secciones de Cursos por el API Gateway (`GET /api/course/course-cohorts/{id}/sections` con scope `course.sections.read`) y la cachea por cohorte (`TutorUnitScope`, TTL default 60 s). Con caché fría, si Cursos tarda más que el presupuesto de recuperación, ese turno responde sin material; la búsqueda continúa y llena la caché para el siguiente turno.
 
 ```
 [ Desafíos Prácticos (Tema 05) ] ──( POST /interactions /conversations + course_section_id )──> [ llm-service: Tutor ]

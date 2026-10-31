@@ -34,7 +34,7 @@ public class TutorUnitScope {
   /** Tope de cohortes en caché antes de purgar las vencidas. */
   private static final int MAX_CACHED_COHORTS = 10_000;
 
-  /** Vigencia m?xima de una falla de Cursos. */
+  /** Vigencia máxima de una falla de Cursos. */
   private static final Duration FAILURE_TTL = Duration.ofSeconds(10);
 
   /** Estructura de secciones de Cursos. */
