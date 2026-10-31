@@ -91,7 +91,7 @@ public class CourseAiToggledListener {
       return;
     }
     cache.evict(cohortId);
-    LOG.info("Cach? invalidada [course_cohort_id={}, event_id={}, traceparent={}, X-Request-Id={}]",
+    LOG.info("Caché invalidada [course_cohort_id={}, event_id={}, traceparent={}, X-Request-Id={}]",
         cohortId, eventId, traceparent, requestId);
   }
 }
