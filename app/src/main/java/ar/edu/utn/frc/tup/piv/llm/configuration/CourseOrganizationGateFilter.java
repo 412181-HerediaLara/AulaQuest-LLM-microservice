@@ -239,6 +239,9 @@ public class CourseOrganizationGateFilter extends OncePerRequestFilter {
    * The identity filter must authenticate a user or service before course
    * ownership is resolved; anonymous requests proceed to Spring Security's
    * 401 handler without querying Courses.
+   *
+   * @param request incoming HTTP request
+   * @return whether the request carries an authenticated user or service principal
    */
   private static boolean hasGatewayPrincipal(HttpServletRequest request) {
     String principalType = request.getHeader(IdentityHeaders.PRINCIPAL_TYPE);
