@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.p4.authz.PermissionSource;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.support.GatewayHeaders;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
@@ -208,6 +209,7 @@ public abstract class AbstractIntegrationIT {
     return request
         .header("X-Principal-Type", "service")
         .header("X-Service-Id", "backoffice-service")
+        .header("X-Organization-Id", TestOrganization.ID.toString())
         .header(
             "X-Service-Scopes",
             "llm.golden-set.manage llm.rubric-template.manage llm.tutor.interact llm.rag.query"
@@ -230,6 +232,7 @@ public abstract class AbstractIntegrationIT {
     resetIdentityStubs();
     CURSOS_DEL_DOCENTE.add(courseId);
     return GatewayHeaders.humanAs(TEACHER, "PROFESSOR").apply(request)
+        .header("X-Organization-Id", TestOrganization.ID.toString())
         .header("X-Teacher-Course-Ids", courseId.toString())
         .contentType(org.springframework.http.MediaType.APPLICATION_JSON);
   }
@@ -240,6 +243,7 @@ public abstract class AbstractIntegrationIT {
           org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request) {
     resetIdentityStubs();
     return GatewayHeaders.humanAs(TEACHER, "TEACHER").apply(request)
+        .header("X-Organization-Id", TestOrganization.ID.toString())
         .contentType(org.springframework.http.MediaType.APPLICATION_JSON);
   }
 
@@ -249,6 +253,7 @@ public abstract class AbstractIntegrationIT {
     resetIdentityStubs();
     USUARIOS_ADMIN.add(TEACHER.toString());
     return GatewayHeaders.humanAs(TEACHER, "ADMIN").apply(request)
+        .header("X-Organization-Id", TestOrganization.ID.toString())
         .contentType(org.springframework.http.MediaType.APPLICATION_JSON);
   }
 
@@ -259,6 +264,7 @@ public abstract class AbstractIntegrationIT {
     return request
         .header("X-Principal-Type", "service")
         .header("X-Service-Id", "backoffice-service")
+        .header("X-Organization-Id", TestOrganization.ID.toString())
         .header("X-Service-Scopes", "llm.institutional-calibration.manage llm.model-assignment.manage")
         .header("X-Delegated-User", TEACHER.toString())
         .header("X-Actor-Id", TEACHER.toString())

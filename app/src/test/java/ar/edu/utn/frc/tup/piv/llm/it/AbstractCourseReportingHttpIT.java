@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.JdbcCourseConsumptionQueries;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort.Membership;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
@@ -100,6 +101,7 @@ abstract class AbstractCourseReportingHttpIT extends AbstractIntegrationIT {
     headers.set("X-Principal-Type", "user");
     headers.set("X-User-Id", user.toString());
     headers.set("X-User-Roles", roles);
+    headers.set("X-Organization-Id", TestOrganization.ID.toString());
     headers.set("X-Request-Id", requestId);
     headers.set("traceparent", TRACE);
     headers.setContentType(MediaType.APPLICATION_JSON);
