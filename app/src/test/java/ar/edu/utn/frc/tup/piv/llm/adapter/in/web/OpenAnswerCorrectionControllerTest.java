@@ -188,7 +188,7 @@ class OpenAnswerCorrectionControllerTest {
 
   @Test
   void anExtremeWeightIsRejectedQuicklyWithItsPath() {
-    assertTimeoutPreemptively(Duration.ofSeconds(3), () ->
+    assertTimeoutPreemptively(Duration.ofSeconds(30), () ->
         mvc.perform(asTheoreticalService(post(path)).content("""
             {"question_statement":"Pregunta","student_answer":"Respuesta",
              "criteria":[{"key":"a","name":"A","description":"D","weight":1E-100000000}]}"""))

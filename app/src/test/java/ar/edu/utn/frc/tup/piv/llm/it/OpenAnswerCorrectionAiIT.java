@@ -201,8 +201,8 @@ class OpenAnswerCorrectionAiIT extends AbstractGenerationIT {
     verify(judge, never()).evaluate(any(), any(), anyList(), any(), any());
   }
 
-  // 400: la rúbrica tiene tope y rubric_ref tiene que identificar la rúbrica y traer su texto; no
-  // reserva la clave.
+  // Con criterios, una caída del proveedor tampoco queda fijada: sale UNAVAILABLE sin desglose y el
+  // reintento con la misma clave vuelve a llamar al modelo.
   @Test
   void aCriteriaProviderOutageAllowsRetryWithTheSameKey() throws Exception {
     var evaluation = new RubricEvaluation(true, 0.72, "Explica la politica.", "fake-evaluator-v1",
@@ -227,6 +227,8 @@ class OpenAnswerCorrectionAiIT extends AbstractGenerationIT {
     verify(judge, times(2)).evaluateCriteria(any(), any(), anyList(), any(), any());
   }
 
+  // 400: la rúbrica tiene tope y rubric_ref tiene que identificar la rúbrica y traer su texto; no
+  // reserva la clave.
   @Test
   void anOversizedRubricOrAnIncompleteRubricRefIsRejected() throws Exception {
     String origin = approvedOrigin();
