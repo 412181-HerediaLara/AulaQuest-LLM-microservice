@@ -34,6 +34,9 @@ public class TutorUnitScope {
   /** Tope de cohortes en caché antes de purgar las vencidas. */
   private static final int MAX_CACHED_COHORTS = 10_000;
 
+  /** Vigencia m?xima de una falla de Cursos. */
+  private static final Duration FAILURE_TTL = Duration.ofSeconds(10);
+
   /** Estructura de secciones de Cursos. */
   private final CourseSectionsPort courses;
 
@@ -126,9 +129,11 @@ public class TutorUnitScope {
       return cached.sections();
     }
     List<PublicSections.Section> sections;
+    Duration cacheTtl = ttl;
     try {
       sections = courses.sections(courseCohortId);
       if (sections == null) {
+        cacheTtl = ttl.compareTo(FAILURE_TTL) < 0 ? ttl : FAILURE_TTL;
         sections = List.of();
       }
     } catch (RuntimeException unavailable) {
@@ -137,10 +142,16 @@ public class TutorUnitScope {
           courseCohortId,
           unavailable.getClass().getSimpleName());
       sections = List.of();
+      cacheTtl = ttl.compareTo(FAILURE_TTL) < 0 ? ttl : FAILURE_TTL;
     }
-    cache.put(courseCohortId, new Cached(sections, now.plus(ttl)));
+    cache.put(courseCohortId, new Cached(sections, now.plus(cacheTtl)));
     evictIfNeeded(now);
     return sections;
+  }
+
+  /** @return cantidad de cohortes cacheadas */
+  int cacheSize() {
+    return cache.size();
   }
 
   private void evictIfNeeded(Instant now) {

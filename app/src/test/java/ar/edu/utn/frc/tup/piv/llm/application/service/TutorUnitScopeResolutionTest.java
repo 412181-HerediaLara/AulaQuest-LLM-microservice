@@ -84,7 +84,7 @@ class TutorUnitScopeResolutionTest {
   }
 
   @Test
-  void cachesCoursesFailureForTtlDurationWithoutRetryingImmediately() {
+  void retriesCoursesFailureAfterTenSeconds() {
     when(courses.sections(COHORT)).thenThrow(new RuntimeException("Cursos caído"));
 
     Optional<Set<UUID>> first = scope.documentsFor(COHORT, UNIT_1);
@@ -92,13 +92,13 @@ class TutorUnitScopeResolutionTest {
     verify(courses, times(1)).sections(COHORT);
 
     // Segunda llamada dentro del TTL: usa la falla cacheada sin volver a llamar
-    now.set(now.get().plusSeconds(20));
+    now.set(now.get().plusSeconds(9));
     Optional<Set<UUID>> second = scope.documentsFor(COHORT, UNIT_1);
     assertThat(second).isEmpty();
     verify(courses, times(1)).sections(COHORT);
 
     // Pasado el TTL: vuelve a consultar Cursos
-    now.set(now.get().plusSeconds(50));
+    now.set(now.get().plusSeconds(1));
     doReturn(List.of(new PublicSections.Section(UNIT_1, null, true, true, 1)))
         .when(courses).sections(COHORT);
     when(materials.unitScopeDocuments(COHORT, Set.of(UNIT_1))).thenReturn(Set.of(DOC_1));
@@ -128,6 +128,16 @@ class TutorUnitScopeResolutionTest {
       now.set(now.get().plusMillis(1));
       scope.documentsFor(cohortId, secId);
     }
+    assertThat(scope.cacheSize()).isEqualTo(10_000);
+  }
+
+  @Test
+  void returnsEmptyWhenMaterialLookupFails() {
+    when(courses.sections(COHORT))
+        .thenReturn(List.of(new PublicSections.Section(UNIT_1, null, true, true, 1)));
+    when(materials.unitScopeDocuments(COHORT, Set.of(UNIT_1)))
+        .thenThrow(new IllegalStateException("fall? persistencia"));
+    assertThat(scope.documentsFor(COHORT, UNIT_1)).isEmpty();
   }
 
   @Test
