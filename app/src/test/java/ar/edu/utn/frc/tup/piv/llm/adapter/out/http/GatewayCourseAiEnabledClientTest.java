@@ -442,4 +442,95 @@ class GatewayCourseAiEnabledClientTest {
     assertThat(sent.getFirst("X-Request-Id")).isNotBlank();
     assertThat(sent.getFirst("traceparent")).isNull();
   }
+
+  @Test
+  @SuppressWarnings({"unchecked", "rawtypes"})
+  void statesTheOrganizationBecauseCoursesCannotTellItFromAServiceToken() throws Exception {
+    UUID organization = UUID.fromString("a0000000-0000-4000-8000-000000000001");
+    RestClient client = mock(RestClient.class);
+    RestClient.Builder builder = mock(RestClient.Builder.class);
+    RestClient.RequestHeadersUriSpec uriSpec = mock(RestClient.RequestHeadersUriSpec.class);
+    RestClient.RequestHeadersSpec headersSpec = mock(RestClient.RequestHeadersSpec.class);
+    RestClient.ResponseSpec responseSpec = mock(RestClient.ResponseSpec.class);
+    when(builder.baseUrl(anyString())).thenReturn(builder);
+    when(builder.requestFactory(any(ClientHttpRequestFactory.class))).thenReturn(builder);
+    when(builder.build()).thenReturn(client);
+    when(client.get()).thenReturn(uriSpec);
+    when(uriSpec.uri(anyString(), any(Object[].class))).thenReturn(headersSpec);
+    when(headersSpec.headers(any())).thenReturn(headersSpec);
+    when(headersSpec.accept(any(MediaType.class))).thenReturn(headersSpec);
+    when(headersSpec.retrieve()).thenReturn(responseSpec);
+    when(responseSpec.body(any(Class.class))).thenAnswer(inv -> cohort(true));
+    GatewayCourseAiEnabledClient scoped =
+        new GatewayCourseAiEnabledClient(
+            builder,
+            "http://gateway",
+            new CourseServiceBearerToken("service-token", null),
+            new GatewayCourseAiEnabledClient.CacheSettings(60, 1500, 3),
+            new MutableClock(),
+            CourseCallOrganization.fixed(organization));
+
+    assertThat(scoped.findAiEnabled(COHORT)).contains(true);
+
+    verify(uriSpec)
+        .uri(
+            "/api/course/course-cohorts/{courseCohortId}?organization_id={organizationId}",
+            COHORT,
+            organization);
+  }
+
+  @Test
+  void findStatusReturnsAiEnabledAndCalibrationStatus() throws Exception {
+    Chain chain = chain();
+    when(chain.responseSpec().body(any(Class.class)))
+        .thenAnswer(inv -> cohort(true, "APPROVED", null));
+
+    var status = chain.client().findStatus(COHORT);
+    assertThat(status).isPresent();
+    assertThat(status.get().aiEnabled()).isTrue();
+    assertThat(status.get().calibrationStatus()).isEqualTo("APPROVED");
+    assertThat(status.get().isEffective()).isTrue();
+  }
+
+  @Test
+  void findStatusReturnsEmptyForNullOrNotFound() {
+    Chain chain = chain();
+    assertThat(chain.client().findStatus(null)).isEmpty();
+
+    when(chain.responseSpec().body(any(Class.class)))
+        .thenThrow(http(HttpStatus.NOT_FOUND));
+    assertThat(chain.client().findStatus(COHORT)).isEmpty();
+  }
+
+  @Test
+  void findStatusPreservesCachedValueWhenCoursesTimesOutAfterApproved() throws Exception {
+    Chain chain = chain();
+    when(chain.responseSpec().body(any(Class.class)))
+        .thenAnswer(inv -> cohort(true, "APPROVED", null))
+        .thenThrow(new ResourceAccessException("timeout"));
+
+    var status = chain.client().findStatus(COHORT);
+    assertThat(status).isPresent();
+    assertThat(status.get().aiEnabled()).isTrue();
+    assertThat(status.get().calibrationStatus()).isEqualTo("APPROVED");
+    assertThat(status.get().isEffective()).isTrue();
+
+    // Vence el TTL normal (60 s configurados en el test)
+    chain.clock().advanceSeconds(61);
+
+    // Ante timeout de Courses, se activa el backoff pero se preserva el último valor conocido
+    var statusAfterTimeout = chain.client().findStatus(COHORT);
+    assertThat(statusAfterTimeout).isPresent();
+    assertThat(statusAfterTimeout.get().aiEnabled()).isTrue();
+    assertThat(statusAfterTimeout.get().calibrationStatus()).isEqualTo("APPROVED");
+    assertThat(statusAfterTimeout.get().isEffective()).isTrue();
+
+    // Dentro de la ventana de backoff de falla no reintenta ni descarta el valor cacheado
+    chain.clock().advanceSeconds(5);
+    var statusInBackoff = chain.client().findStatus(COHORT);
+    assertThat(statusInBackoff).isPresent();
+    assertThat(statusInBackoff.get().aiEnabled()).isTrue();
+    assertThat(statusInBackoff.get().calibrationStatus()).isEqualTo("APPROVED");
+    verify(chain.responseSpec(), times(2)).body(any(Class.class));
+  }
 }

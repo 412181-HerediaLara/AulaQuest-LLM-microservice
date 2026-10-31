@@ -297,7 +297,8 @@ public class RagChatService {
       return sinFuente(request, actor);
     }
 
-    // La generación se lee ANTES de cargar las fuentes activas: una invalidación
+    // La generación se lee ANTES de cargar las fuentes activas: una
+    // invalidación
     // que se confirme en el medio deja esta respuesta bajo la generación vieja.
     long cacheGeneration = guardrail.cacheGeneration(request.courseCohortId());
     Set<UUID> activeIds =
@@ -344,7 +345,8 @@ public class RagChatService {
 
     SupportPolicy policy = supportPolicies.current();
 
-    // Curso sin IA: búsqueda con el embedding local y síntesis extractiva (0 tokens).
+    // Curso sin IA: búsqueda con el embedding local y síntesis extractiva (0
+    // tokens).
     if (!courseHasAi) {
       // La métrica SIN_IA describe "respuesta sin modelo": puede recuperar por
       // léxico o por similitud con el vector en proceso.
@@ -356,7 +358,8 @@ public class RagChatService {
       return respondWithoutModel(answering, policy);
     }
 
-    // Modo SIN IA (LLM-EP09-H10, T9): recuperación léxica y síntesis extractiva,
+    // Modo SIN IA (LLM-EP09-H10, T9): recuperación léxica y síntesis
+    // extractiva,
     // sin vectorizar la pregunta ni invocar al modelo (0 tokens).
     if (modalitySelector.selected() == RagModality.SIN_IA) {
       metrics.recordModality(RagModality.SIN_IA);
@@ -415,7 +418,8 @@ public class RagChatService {
     var authorizedDocIds = answering.authorizedDocIds();
     EmbeddingResult queryEmbedding;
     try {
-      // ADR-027: la pregunta se vectoriza con el modelo de embeddings del curso.
+      // ADR-027: la pregunta se vectoriza con el modelo de embeddings del
+      // curso.
       queryEmbedding = AiCallScope.with(
           RagChatInvocation.attribution(request.courseCohortId()),
           () -> embeddings.embed(request.pregunta(), embeddingTimeout));
@@ -423,10 +427,13 @@ public class RagChatService {
         | InvalidEmbeddingException
         | ProviderUnavailableException
         | ProviderException exception) {
-      // LLM-EP09-H10 (T12): ante un fallo del proveedor de embeddings se reintenta
+      // LLM-EP09-H10 (T12): ante un fallo del proveedor de embeddings se
+      // reintenta
       // por el camino léxico si el fallback está habilitado (mismo contrato).
-      // ProviderException y ProviderUnavailableException incluidos: una caída del
-      // proveedor (breaker abierto, onnx-local caído) degrada a léxico; nunca se
+      // ProviderException y ProviderUnavailableException incluidos: una caída
+      // del
+      // proveedor (breaker abierto, onnx-local caído) degrada a léxico; nunca
+      // se
       // responde 503 por los embeddings.
       if (modalitySelector.fallbackEnabled()) {
         LOG.warn(
@@ -460,8 +467,10 @@ public class RagChatService {
 
   // Curso sin IA: la pregunta se vectoriza en proceso (ONNX local) y la
   // respuesta es extractiva. Es una operación gratuita: ante cualquier falla
-  // esperable del embedding (timeout, vector inválido, configuración, proveedor,
-  // presupuesto del gateway o curso que dejó de habilitar el RAG en el medio) se
+  // esperable del embedding (timeout, vector inválido, configuración,
+  // proveedor,
+  // presupuesto del gateway o curso que dejó de habilitar el RAG en el medio)
+  // se
   // degrada a búsqueda léxica.
   private Response respondWithoutModel(Answering answering, SupportPolicy policy) {
     var request = answering.request();
@@ -563,8 +572,10 @@ public class RagChatService {
       respuestaTexto = verdict.texto();
       estado = verdict.estado();
     } else if (modalitySelector.fallbackEnabled()) {
-      // LLM-EP09-H10 (T12): el modelo no respondió (cuota/red/breaker). Se degrada
-      // a síntesis extractiva sobre la MISMA evidencia recuperada, sin re-invocar
+      // LLM-EP09-H10 (T12): el modelo no respondió (cuota/red/breaker). Se
+      // degrada
+      // a síntesis extractiva sobre la MISMA evidencia recuperada, sin
+      // re-invocar
       // al modelo ni repetir la recuperación.
       respuestaTexto = ExtractiveAnswerSynthesizer.synthesize(contextChunks);
       estado = ESTADO_OK;

@@ -1,5 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.GESTOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_READ_ONLY_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.goldenset.CourseGoldenSetVersionResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rubric.RubricPackDeriveGoldenSetRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rubric.RubricPackInputRequest;
@@ -26,7 +32,10 @@ import org.springframework.web.bind.annotation.RestController;
 /** Recurso de packs modulares configurables por curso. */
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}/rubric-packs")
-public final class CourseRubricPackController {
+public class CourseRubricPackController {
+
+  /** Authorization rule for these endpoints. */
+  private static final String AUTHZ_PERMISSION_LLM_RUBRIC_WRITE = "llm.rubric.write";
   /** Casos de uso de packs configurables. */
   private final CourseRubricPackService packs;
   /** Autoriza identidad docente humana. */
@@ -52,6 +61,9 @@ public final class CourseRubricPackController {
    * @param courseId curso propietario
    * @return página de versiones
    */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.rubric.read",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping
   public PackPage list(@PathVariable UUID courseId) {
     authorize(courseId);
@@ -64,6 +76,9 @@ public final class CourseRubricPackController {
    * @param input contenido inicial
    * @return respuesta creada
    */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_RUBRIC_WRITE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping
   public ResponseEntity<RubricPackResponse> create(@PathVariable UUID courseId,
       @RequestBody RubricPackInputRequest input) {
@@ -78,6 +93,9 @@ public final class CourseRubricPackController {
    * @param versionId versión solicitada
    * @return contenido del pack
    */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.rubric.read",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping("/{versionId}")
   public RubricPackResponse get(@PathVariable UUID courseId, @PathVariable UUID versionId) {
     authorize(courseId);
@@ -92,6 +110,9 @@ public final class CourseRubricPackController {
    * @param input contenido nuevo
    * @return borrador actualizado
    */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_RUBRIC_WRITE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PatchMapping("/{versionId}")
   public RubricPackResponse update(@PathVariable UUID courseId, @PathVariable UUID versionId,
       @RequestHeader("If-Match") long revision, @RequestBody RubricPackInputRequest input) {
@@ -106,6 +127,9 @@ public final class CourseRubricPackController {
    * @param request Golden Set usado para validar las referencias de cada clave
    * @return versión publicada
    */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_RUBRIC_WRITE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/{versionId}/publish")
   public RubricPackResponse publish(@PathVariable UUID courseId, @PathVariable UUID versionId,
       @RequestBody RubricPackPublishRequest request) {
@@ -121,6 +145,9 @@ public final class CourseRubricPackController {
    * @param request Golden Set publicado del que se parte
    * @return el nuevo borrador de Golden Set, con las claves ya estampadas
    */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_RUBRIC_WRITE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/{versionId}/derive-golden-set")
   public ResponseEntity<CourseGoldenSetVersionResponse> deriveGoldenSet(
       @PathVariable UUID courseId, @PathVariable UUID versionId,
@@ -137,6 +164,9 @@ public final class CourseRubricPackController {
    * @param versionId versión publicada origen
    * @return respuesta creada
    */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_RUBRIC_WRITE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/{versionId}/next-version")
   public ResponseEntity<RubricPackResponse> nextVersion(@PathVariable UUID courseId,
       @PathVariable UUID versionId) {
@@ -151,6 +181,9 @@ public final class CourseRubricPackController {
    * @param versionId versión de la familia a retirar
    * @return respuesta vacía
    */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_RUBRIC_WRITE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @DeleteMapping("/{versionId}")
   public ResponseEntity<Void> retire(@PathVariable UUID courseId, @PathVariable UUID versionId) {
     packs.retire(courseId, versionId, authorizeMutation(courseId));
@@ -158,13 +191,13 @@ public final class CourseRubricPackController {
   }
 
   private CallerIdentity authorize(UUID courseId) {
-    var actor = authorization.requireHumanTeacher();
+    var actor = authorization.requirePermittedUser();
     courseAuthorization.requireCourseTeacher(courseId, actor);
     return actor;
   }
 
   private CallerIdentity authorizeMutation(UUID courseId) {
-    var actor = authorization.requireHumanTeacher();
+    var actor = authorization.requirePermittedUser();
     courseAuthorization.requireCourseMutation(courseId, actor);
     return actor;
   }

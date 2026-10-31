@@ -147,7 +147,8 @@ public class ProviderCredentialAdminRepository implements ProviderCredentialAdmi
             + " union all select upper(b.function),'respaldo '||b.priority,b.priority,d.id,d.model_id,"
             + "b.course_cohort_id from llm.course_function_model_backups b"
             + " join llm.model_deployments d on d.id=b.model_deployment_id where d.credential_id=?"
-            // El evaluador anterior rige mientras el nuevo del curso espera calibración:
+            // El evaluador anterior rige mientras el nuevo del curso espera
+            // calibración:
             // quitar su credencial dejaría al curso sin evaluador.
             + " union all select upper(f.function),'anterior',8,d.id,d.model_id,f.course_cohort_id"
             + " from llm.course_function_model_config f join llm.model_deployments d"
@@ -174,7 +175,8 @@ public class ProviderCredentialAdminRepository implements ProviderCredentialAdmi
             + " union all select upper(function)||' · respaldo '||priority||' · curso '||course_cohort_id"
             + " from llm.course_function_model_backups where model_deployment_id=?"
             // Con un evaluador nuevo pendiente de calibración rige el anterior
-            // (FunctionModelConfigRepository): quitarlo dejaría al curso sin el que usa.
+            // (FunctionModelConfigRepository): quitarlo dejaría al curso sin el
+            // que usa.
             + " union all select upper(function)||' · anterior · curso '||course_cohort_id"
             + " from llm.course_function_model_config where previous_model_deployment_id=?"
             + " and activation_state<>'ACTIVE' order by 1",
@@ -187,7 +189,8 @@ public class ProviderCredentialAdminRepository implements ProviderCredentialAdmi
   @Override
   public List<Model> models(UUID credentialId) {
     // Archivar un candidato a evaluador no lo saca de la función que lo usa: el
-    // runtime lo sigue invocando, así que la tarjeta tiene que mostrarlo. Con un
+    // runtime lo sigue invocando, así que la tarjeta tiene que mostrarlo. Con
+    // un
     // evaluador de curso pendiente de calibración rige el anterior
     // (FunctionModelConfigRepository), que también está en uso.
     return modelsWhere(" and (d.candidate_archived_at is null or d.id in ("

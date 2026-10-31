@@ -215,7 +215,8 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
     }
     return physical.execute(ModelFunction.EVALUATOR, AiCallScope.current(), request.timeout(), session -> {
       var reply = gateway.invoke(deploymentId, credential, request);
-      // Rubric parsing happens later in RealCalibrationExecutor, not at this boundary.
+      // Rubric parsing happens later in RealCalibrationExecutor, not at this
+      // boundary.
       GatewayPhysicalAccounting.finish(session, PhysicalEvidence.Outcome.UNKNOWN);
       return reply(reply, session);
     });

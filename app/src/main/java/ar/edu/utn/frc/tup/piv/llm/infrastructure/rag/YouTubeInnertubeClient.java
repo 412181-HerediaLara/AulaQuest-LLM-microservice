@@ -283,8 +283,10 @@ public class YouTubeInnertubeClient {
     try {
       String startUrl =
           UriComponentsBuilder.fromUriString(baseUrl).path(WATCH_PATH + videoId).build().toUriString();
-      // El GET /watch con UA móvil responde 302 a m.youtube.com; el fetcher sigue
-      // el redirect a mano validando cada destino con el guard de SSRF. Sin key,
+      // El GET /watch con UA móvil responde 302 a m.youtube.com; el fetcher
+      // sigue
+      // el redirect a mano validando cada destino con el guard de SSRF. Sin
+      // key,
       // el llamador igual invoca el player (RF2).
       return cacheKeyFrom(watchFetcher.fetch(startUrl, ANDROID_UA));
     } catch (Exception watchFailure) {

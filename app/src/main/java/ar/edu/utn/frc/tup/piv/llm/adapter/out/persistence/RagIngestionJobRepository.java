@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventOutboxRepository;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.Collection;
@@ -76,10 +77,14 @@ public class RagIngestionJobRepository
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
+  /** Bound tenant for resource reads; queue discovery remains an internal operation. */
+  private final OrganizationScopeContext organizations;
 
-  /** @param jdbcParam plantilla JDBC del datasource propio del servicio. */
-  public RagIngestionJobRepository(JdbcTemplate jdbcParam) {
+  /** @param jdbcParam database access
+   * @param organizationsParam trusted request or job context */
+  public RagIngestionJobRepository(JdbcTemplate jdbcParam, OrganizationScopeContext organizationsParam) {
     this.jdbc = jdbcParam;
+    this.organizations = organizationsParam;
   }
 
   /** Encola el trabajo salvo que el material ya tenga uno QUEUED, RUNNING o
@@ -93,10 +98,13 @@ public class RagIngestionJobRepository
   public Optional<RagIngestionJob> enqueue(
       UUID courseCohortId, RagIngestionJob.Source source) {
     UUID id = UUID.randomUUID();
-    // Serializa solo a los encolados del mismo material de esa cohorte, y hace que
+    // Serializa solo a los encolados del mismo material de esa cohorte, y hace
+    // que
     // el NOT EXISTS vea el INSERT de la transacción concurrente; sin esto dos
-    // requests simultáneos pasarían el filtro y duplicaríamos descarga y embeddings.
-    // execute() no acepta varargs y query() no: se ejecuta con un RowCallbackHandler
+    // requests simultáneos pasarían el filtro y duplicaríamos descarga y
+    // embeddings.
+    // execute() no acepta varargs y query() no: se ejecuta con un
+    // RowCallbackHandler
     // porque el resultado se descarta.
     jdbc.query(
         "select pg_advisory_xact_lock(hashtextextended(?, 0))",
@@ -209,9 +217,12 @@ public class RagIngestionJobRepository
       logInterrupted(job, "descartado a DLQ");
       logDeadLetter(job.id(), WORKER_INTERRUPTED);
     }
-    // El retraso importa: con next_attempt_at = now() el tick siguiente reclama el
-    // huérfano en el mismo ciclo y el backoff configurado nunca llega a aplicarse.
-    // Es justo el caso que más lo necesita, porque el trabajo anterior se perdió
+    // El retraso importa: con next_attempt_at = now() el tick siguiente reclama
+    // el
+    // huérfano en el mismo ciclo y el backoff configurado nunca llega a
+    // aplicarse.
+    // Es justo el caso que más lo necesita, porque el trabajo anterior se
+    // perdió
     // por un worker que murió.
     List<RagIngestionJob> requeued =
         jdbc.query(
@@ -463,9 +474,10 @@ public class RagIngestionJobRepository
   public Optional<RagIngestionJob> findById(UUID id) {
     return jdbc
         .query(
-            SELECT_COLUMNS + " from llm.rag_ingestion_jobs where id = ?",
+            SELECT_COLUMNS + " from llm.rag_ingestion_jobs where id = ?"
+                + " and organization_id is not distinct from coalesce(?::uuid, organization_id)",
             (rs, rowNum) -> mapRow(rs),
-            id)
+            id, organizations.optionalOrganizationFilter().orElse(null))
         .stream()
         .findFirst();
   }

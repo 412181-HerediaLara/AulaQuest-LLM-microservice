@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIngestionServic
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialRetirementService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.CourseMaterialKafkaConfiguration;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.configuration.RagSourceProperties;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentUploadValidator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
@@ -14,6 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryUrl;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportedMediaTypes;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.YouTubeUrl;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventEnvelope;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -110,24 +112,28 @@ public class CourseMaterialListener {
 
   /** Orígenes aceptados además de FILE (contrato v1.4.0, propuestos). */
   private final RagSourceProperties sources;
+  /** Registra la organización dueña del curso que declara el evento. */
+  private final EventCourseOwnership ownership;
+  /** Scope de organización instalado durante el procesamiento del evento. */
+  private final OrganizationScopeContext organizationScope;
 
   /** Sección de Cursos de cada material (V180). */
   private final MaterialSectionRecorder sections;
 
   /** @param materialIngestionParam servicio de encolado de ingesta
    * @param retirementParam retiro del material dado de baja
-   * @param consumedEventsParam repositorio de deduplicación
+   * @param gateParam deduplicación y organización dueña del curso del evento
    * @param deadLetterPublisherParam destino de eventos inválidos
    * @param mapperParam parser del envelope
    * @param sourcesParam flags de aceptación de LINK/VIDEO (false por defecto) */
   public CourseMaterialListener(
       RagMaterialIngestionService materialIngestionParam,
       RagMaterialRetirementService retirementParam,
-      KafkaConsumedEventsRepository consumedEventsParam,
+      InboundEventGate gateParam,
       DeadLetterPublisher deadLetterPublisherParam,
       ObjectMapper mapperParam,
       RagSourceProperties sourcesParam) {
-    this(materialIngestionParam, retirementParam, consumedEventsParam, deadLetterPublisherParam,
+    this(materialIngestionParam, retirementParam, gateParam, deadLetterPublisherParam,
         mapperParam, sourcesParam, null);
   }
 
@@ -137,17 +143,19 @@ public class CourseMaterialListener {
   CourseMaterialListener(
       RagMaterialIngestionService materialIngestionParam,
       RagMaterialRetirementService retirementParam,
-      KafkaConsumedEventsRepository consumedEventsParam,
+      InboundEventGate gateParam,
       DeadLetterPublisher deadLetterPublisherParam,
       ObjectMapper mapperParam,
       RagSourceProperties sourcesParam,
       MaterialSectionPort sectionsParam) {
     this.materialIngestion = materialIngestionParam;
     this.retirement = retirementParam;
-    this.consumedEvents = consumedEventsParam;
+    this.consumedEvents = gateParam.consumedEvents();
     this.deadLetterPublisher = deadLetterPublisherParam;
     this.mapper = mapperParam;
     this.sources = sourcesParam;
+    this.ownership = gateParam.ownership();
+    this.organizationScope = gateParam.organizationScope();
     this.sections = new MaterialSectionRecorder(sectionsParam);
   }
 
@@ -195,6 +203,36 @@ public class CourseMaterialListener {
       return;
     }
 
+    // Sin organización válida en el envelope el curso no se registra: el evento se
+    // reintenta y termina en dead-letter.
+    String organizationRejection = EnvelopeValidation.organizationRejection(envelope, headers.get(EventEnvelope.ORGANIZATION_FIELD));
+    if (organizationRejection != null) {
+      deadLetter(key, rawValue, organizationRejection, "organization_id");
+      return;
+    }
+    UUID organizationId = claimCourse(envelope);
+    if (organizationId == null) {
+      processEvent(envelope, eventType, eventId, correlation, key, rawValue);
+      return;
+    }
+    try (var ignored = organizationScope.bindOrganization(organizationId)) {
+      processEvent(envelope, eventType, eventId, correlation, key, rawValue);
+    }
+  }
+
+  /** @param envelope event envelope
+   * @param eventType supported event type
+   * @param eventId event identifier
+   * @param correlation trace headers
+   * @param key partition key
+   * @param rawValue raw body for dead-letter */
+  private void processEvent(
+      JsonNode envelope,
+      String eventType,
+      UUID eventId,
+      Correlation correlation,
+      String key,
+      String rawValue) {
     boolean isNew =
         consumedEvents.tryReserve(eventId, KafkaTopics.COURSES_EVENTS, eventType, CONSUMER_GROUP);
     if (!isNew) {
@@ -210,6 +248,22 @@ public class CourseMaterialListener {
     } else {
       enqueue(payload, correlation, key, rawValue);
     }
+  }
+
+  /** @param envelope envelope del evento; se registra el dueño del curso
+   * @return la organización validada, o {@code null} si el evento no trae curso */
+  private UUID claimCourse(JsonNode envelope) {
+    String course = text(envelope.path("payload"), COURSE_COHORT_ID_FIELD);
+    if (course == null) {
+      return null;
+    }
+    UUID courseId;
+    try {
+      courseId = UUID.fromString(course);
+    } catch (IllegalArgumentException notUuid) {
+      return null;
+    }
+    return ownership.claim(envelope, courseId);
   }
 
   /** @param payload nodo `payload` de un {@code COURSE_MATERIAL_PUBLISHED}
@@ -262,9 +316,9 @@ public class CourseMaterialListener {
     long sizeBytes = payload.path("size_bytes").asLong(0);
     String mediaType = normalizeMediaType(text(payload, "media_type"));
     String fileName = text(payload, "file_name");
-    JsonNode ownership = payload.path("ownership");
-    String uploadedBy = text(ownership, "uploaded_by");
-    String ownerService = text(ownership, "owner_service");
+    JsonNode ownershipNode = payload.path("ownership");
+    String uploadedBy = text(ownershipNode, "uploaded_by");
+    String ownerService = text(ownershipNode, "owner_service");
     String publishedAt = text(payload, "published_at");
     String language = text(payload, "language");
 
@@ -293,7 +347,8 @@ public class CourseMaterialListener {
             mediaType,
             fileName,
             sizeBytes,
-            // unit y topic se aceptan por compatibilidad pero no se aplican al RAG.
+            // unit y topic se aceptan por compatibilidad pero no se aplican al
+            // RAG.
             null,
             null,
             language,
@@ -341,7 +396,7 @@ public class CourseMaterialListener {
     String path = text(repository, "path");
     String license = text(repository, "license");
     String title = text(payload, "title");
-    JsonNode ownership = payload.path("ownership");
+    JsonNode ownershipNode = payload.path("ownership");
     String rejection =
         rejectExternal(
             sourceType,
@@ -350,8 +405,8 @@ public class CourseMaterialListener {
                 materialId,
                 version,
                 url,
-                text(ownership, "uploaded_by"),
-                text(ownership, "owner_service"),
+                text(ownershipNode, "uploaded_by"),
+                text(ownershipNode, "owner_service"),
                 text(payload, "published_at"),
                 text(payload, "language"),
                 provider,
@@ -394,7 +449,8 @@ public class CourseMaterialListener {
             null,
             displayName,
             null,
-            // unit y topic se aceptan por compatibilidad pero no se aplican al RAG.
+            // unit y topic se aceptan por compatibilidad pero no se aplican al
+            // RAG.
             null,
             null,
             text(payload, "language"),

@@ -232,7 +232,8 @@ public final class GatewayPhysicalAccounting {
           throw new EconomicFailure(EconomicFailure.Reason.MISSING_CONFIGURATION);
         }
         if (costQuotes.nonBillableLocal(attempt.target())) {
-          // Hecho físico canónico, pero no una retención financiera con tarifa ficticia.
+          // Hecho físico canónico, pero no una retención financiera con tarifa
+          // ficticia.
           return durable(() -> providerCost.observeNonBillable(physical, new PhysicalAttemptPort.Request(operation, attempt, deadline)));
         }
         var maximum = costQuotes.quote(attempt.target(), attempt.price(), bounds);
@@ -288,7 +289,8 @@ public final class GatewayPhysicalAccounting {
     }
 
     private Boolean courseMode() {
-      // Snapshot por intento: no congelar toda la cadena si el modo cambia en failover.
+      // Snapshot por intento: no congelar toda la cadena si el modo cambia en
+      // failover.
       UUID course = operation.attribution().courseCohortId();
       if (course == null || courseModes == null) {
         return null;

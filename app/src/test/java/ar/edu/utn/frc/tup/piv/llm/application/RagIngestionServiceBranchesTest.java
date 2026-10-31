@@ -108,7 +108,7 @@ class RagIngestionServiceBranchesTest {
     ArgumentCaptor<List<DocumentChunk>> captor = ArgumentCaptor.forClass(List.class);
     verify(vectorStore).indexChunks(any(), captor.capture(), anyList());
     assertThat(captor.getValue().get(0).contentText())
-        .contains("Figura/Diagrama: Arquitectura")
+        .doesNotContain("[Fuente:")
         .contains("Tipo: DIAGRAMA_DOCUMENTO")
         .contains("```mermaid");
     assertThat(captor.getValue().get(0).pageNumber()).isEqualTo(2);

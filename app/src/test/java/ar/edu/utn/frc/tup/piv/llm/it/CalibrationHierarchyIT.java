@@ -48,7 +48,7 @@ class CalibrationHierarchyIT extends AbstractIntegrationIT {
   @BeforeEach
   void isolateMocksAndAuthorization() {
     reset(challenges, hierarchy, rebase, metrics, identity, courses);
-    when(identity.requireHumanTeacher()).thenReturn(actor);
+    when(identity.requirePermittedUser()).thenReturn(actor);
   }
 
   @Test
@@ -62,7 +62,7 @@ class CalibrationHierarchyIT extends AbstractIntegrationIT {
         .andExpect(status().isOk());
 
     reset(challenges);
-    when(identity.requireHumanTeacher()).thenReturn(actor);
+    when(identity.requirePermittedUser()).thenReturn(actor);
     when(challenges.create(any(), any(), any(), any())).thenThrow(
         new CalibrationRejectedException("CALIBRATION_OVERLAY_INVALID", "El overlay no es válido"));
     mvc.perform(asHumanTeacher(post("/api/llm/courses/{course}/challenge-calibrations", course), course)

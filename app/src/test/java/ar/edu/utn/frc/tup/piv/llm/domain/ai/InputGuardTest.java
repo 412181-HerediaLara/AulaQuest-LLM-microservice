@@ -184,6 +184,7 @@ class InputGuardTest {
     assertThat(InputGuard.safeRedirect("es")).isEqualTo(InputGuard.SAFE_REDIRECT_ES);
     assertThat(InputGuard.safeRedirect("en")).isEqualTo(InputGuard.SAFE_REDIRECT_EN);
     assertThat(InputGuard.safeRedirect(null)).isEqualTo(InputGuard.SAFE_REDIRECT_ES);
-    assertThat(InputGuard.safeRedirect("pt")).isEqualTo(InputGuard.SAFE_REDIRECT_ES);
+    assertThat(InputGuard.safeRedirect("pt")).isEqualTo(InputGuard.SAFE_REDIRECT_PT);
+    assertThat(InputGuard.safeRedirect("fr")).isEqualTo(InputGuard.SAFE_REDIRECT_ES);
   }
 }

@@ -77,7 +77,7 @@ class NotificationOutboxAdapterTest {
         .doesNotContainIgnoringCase("prompt", "transcript", "score", "secret");
 
     Object[] values = argument.getValue();
-    assertThat(values).hasSize(12);
+    assertThat(values).hasSize(13);
     assertThat(values[0]).isEqualTo(request.notificationRequestId());
     assertThat(values[1]).isEqualTo("notification-events");
     assertThat(values[2]).isEqualTo(COURSE.toString());
@@ -90,5 +90,8 @@ class NotificationOutboxAdapterTest {
     assertThat(values[9]).isEqualTo(SUBJECT.toString());
     assertThat(values[10]).isEqualTo("req-42");
     assertThat(values[11]).isEqualTo(TRACEPARENT);
+    // The row carries the organization that owns the course of the notification.
+    assertThat(sql.getValue()).contains("organization_id", "llm.course_organizations");
+    assertThat(values[12]).isEqualTo(COURSE);
   }
 }

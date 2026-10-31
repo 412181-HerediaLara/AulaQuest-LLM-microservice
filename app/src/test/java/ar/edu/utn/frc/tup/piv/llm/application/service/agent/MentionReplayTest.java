@@ -44,7 +44,8 @@ class MentionReplayTest {
             COHORT,
             "answered",
             "Una pila es LIFO.",
-            List.of(new AgentMentionLogPort.Citation("apunte.pdf", 3, "LIFO")),
+            List.of(new AgentMentionLogPort.Citation(
+                null, "apunte.pdf", 3, 0, "LIFO", "TEXT", 0.91)),
             TODAY);
 
     var response = replay.responseFor(stored, request(COHORT)).orElseThrow();
@@ -52,7 +53,28 @@ class MentionReplayTest {
     assertThat(response.replyText()).isEqualTo("Una pila es LIFO.");
     assertThat(response.status()).isEqualTo(AgentMentionService.STATUS_OK);
     assertThat(response.citations())
-        .containsExactly(new AgentMentionService.Citation("apunte.pdf", 3, "LIFO"));
+        .containsExactly(
+            new AgentMentionService.Citation(null, "apunte.pdf", 3, 0, "LIFO", "TEXT", 0.91));
+  }
+
+  @Test
+  @DisplayName("Una cita persistida antes de enriquecer el registro se repite con los campos nuevos en null")
+  void aLegacyCitationIsReplayedWithNullEnrichment() {
+    var stored =
+        new AgentMentionLogPort.Recorded(
+            COHORT,
+            "answered",
+            "Una pila es LIFO.",
+            List.of(new AgentMentionLogPort.Citation("apunte.pdf", 3, "LIFO")),
+            TODAY);
+
+    var response = replay.responseFor(stored, request(COHORT)).orElseThrow();
+
+    assertThat(response.citations()).singleElement()
+        .satisfies(citation -> {
+          assertThat(citation.pageType()).isNull();
+          assertThat(citation.similarity()).isNull();
+        });
   }
 
   @Test

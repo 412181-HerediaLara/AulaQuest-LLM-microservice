@@ -37,17 +37,32 @@ public interface TutorRagContextPort {
   /** @param fragments fragmentos que respaldan la respuesta (vacía sin respaldo)
    * @param citations fuente y página de cada fragmento, en el mismo orden
    * @param support veredicto de la política de respaldo vigente
-   * @param materialFound si la búsqueda trajo algún fragmento de la cohorte,
-   *     aunque no alcance el respaldo; falso sin material o si falló el embedding */
+   * @param materialFound si un fragmento de la cohorte alcanzó el umbral de puntaje
+   * @param nearby sin respaldo, lo recuperado por puntaje; no es fuente */
   record RagContext(
       List<DocumentChunk> fragments,
       List<Citation> citations,
       SupportAssessment support,
-      boolean materialFound) {
+      boolean materialFound,
+      List<DocumentChunk> nearby) {
     /** Copia defensivamente las listas. */
     public RagContext {
       fragments = List.copyOf(fragments);
       citations = List.copyOf(citations);
+      nearby = List.copyOf(nearby);
+    }
+
+    /** Sin fragmentos cercanos, como antes de que el agente los usara.
+     * @param fragmentsParam fragmentos que respaldan la respuesta
+     * @param citationsParam fuente y página de cada fragmento
+     * @param supportParam veredicto de la política de respaldo vigente
+     * @param materialFoundParam si un fragmento alcanzó el umbral de puntaje */
+    public RagContext(
+        List<DocumentChunk> fragmentsParam,
+        List<Citation> citationsParam,
+        SupportAssessment supportParam,
+        boolean materialFoundParam) {
+      this(fragmentsParam, citationsParam, supportParam, materialFoundParam, List.of());
     }
 
     /** Sin el dato de la búsqueda: asume que hubo material, como antes.

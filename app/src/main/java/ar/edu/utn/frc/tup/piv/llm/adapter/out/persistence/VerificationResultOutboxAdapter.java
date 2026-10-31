@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotificationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationResultPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.verification.VerificationResult;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventOutboxRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -38,12 +39,14 @@ public class VerificationResultOutboxAdapter implements VerificationResultPort {
   public boolean publish(VerificationResult result, NotificationPort.Correlation correlation) {
     return jdbc.update("""
         insert into llm.event_outbox
-          (event_id, topic, message_key, event_type, producer, occurred_at, payload, request_id, traceparent)
+          (event_id, topic, message_key, event_type, producer, occurred_at, payload, request_id, traceparent,
+           organization_id)
         values (?, ?, ?, 'VERIFICATION_RESULT', 'llm-service', now(),
           jsonb_build_object('verificationResultId', ?::text, 'courseCohortId', ?::text,
-            'deploymentId', ?::text, 'reasonCode', ?::text, 'incidentId', ?::text), ?, ?)
+            'deploymentId', ?::text, 'reasonCode', ?::text, 'incidentId', ?::text), ?, ?,
+          %s)
         on conflict (event_id) do nothing
-        """,
+        """.formatted(EventOutboxRepository.ORGANIZATION_OF_COURSE_SQL),
         result.verificationResultId(),
         topic,
         result.courseCohortId().toString(),
@@ -53,6 +56,7 @@ public class VerificationResultOutboxAdapter implements VerificationResultPort {
         result.reasonCode(),
         result.incidentId() == null ? null : result.incidentId().toString(),
         correlation.requestId(),
-        correlation.traceparent()) == 1;
+        correlation.traceparent(),
+        result.courseCohortId()) == 1;
   }
 }

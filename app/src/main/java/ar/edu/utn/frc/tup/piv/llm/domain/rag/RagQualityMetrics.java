@@ -7,10 +7,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-// KPIs agregados de una corrida de benchmarking RAG (LLM-EP09-H08). Cálculo puro.
+// KPIs agregados de una corrida de benchmarking RAG (LLM-EP09-H08). Cálculo
+// puro.
 // recall@3 = aciertos / casos con respuesta esperada; citation_rate = casos no
 // abstenidos / casos evaluados; abstention_rate = abstenidos / casos evaluados;
-// total_cases cuenta los casos efectivamente evaluados (la corrida puede abortar).
+// total_cases cuenta los casos efectivamente evaluados (la corrida puede
+// abortar).
 public record RagQualityMetrics(
     int totalCases,
     int successfulCases,

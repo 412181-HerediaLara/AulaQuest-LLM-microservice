@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.api;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.moderation.api.dto.ModerationCorpusCaseRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.api.dto.ModerationGoldenVersionsResponse;
@@ -42,19 +43,21 @@ public class ModerationGoldenAdminController {
   }
 
   /** @return las versiones del golden con su diff, de la más nueva a la más vieja */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.moderation.read", legacyRoles = {ADMIN_ROLE})
   @GetMapping(BASE + "/versions")
   public ModerationGoldenVersionsResponse versions() {
-    authorization.requireManager();
+    authorization.requirePermittedManager();
     return ModerationGoldenApiMapper.toVersions(service.versions());
   }
 
   /** Agrega un caso al golden y crea una versión nueva.
    * @param request datos del caso y motivo
    * @return 201 con el caso, la versión del golden y la del corpus */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.moderation.write", legacyRoles = {ADMIN_ROLE})
   @PostMapping(BASE + "/cases")
   public ResponseEntity<ModerationGoldenWriteResponse> addCase(
       @Valid @RequestBody ModerationCorpusCaseRequest request) {
-    CallerIdentity caller = authorization.requireManager();
+    CallerIdentity caller = authorization.requirePermittedManager();
     return ResponseEntity.status(HttpStatus.CREATED).body(
         ModerationGoldenApiMapper.toWrite(service.addCase(new CreateCorpusCaseCommand(
             request.candidate(), ModerationCorpusApiMapper.context(request.context()),

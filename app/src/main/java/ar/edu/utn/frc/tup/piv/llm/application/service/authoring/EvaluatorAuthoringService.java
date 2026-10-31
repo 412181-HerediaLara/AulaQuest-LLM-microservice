@@ -57,8 +57,12 @@ public class EvaluatorAuthoringService {
     if (!enqueued.sameRequest()) {
       throw new IdempotencyKeyReusedException();
     }
-    return store.find(request.courseCohortId(), request.kind(), enqueued.id())
+    var job = store.find(request.courseCohortId(), request.kind(), enqueued.id())
         .orElseThrow(() -> new IllegalStateException("El trabajo encolado no se encontró"));
+    if (!owner.equals(job.owner())) {
+      throw new IdempotencyKeyReusedException();
+    }
+    return job;
   }
 
   /** @param courseCohortId curso-cohorte dueño

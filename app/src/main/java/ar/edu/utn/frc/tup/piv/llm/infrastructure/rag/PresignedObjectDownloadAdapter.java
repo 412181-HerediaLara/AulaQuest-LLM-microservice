@@ -141,7 +141,8 @@ public class PresignedObjectDownloadAdapter implements ObjectDownloadPort {
       byte[] bytes = readWithinDeadline(new DigestInputStream(body, sha256));
       if (bytes.length == 0) {
         // Un objeto vacío no se arregla reintentando: es un archivo inválido
-        // (#7607). Con status 0 se clasificaba como fallo de red y se reintentaba.
+        // (#7607). Con status 0 se clasificaba como fallo de red y se
+        // reintentaba.
         throw new MaterialRejectionException("INVALID_FILE", "El objeto descargado está vacío");
       }
       return new DownloadedObject(bytes, HexFormat.of().formatHex(sha256.digest()));

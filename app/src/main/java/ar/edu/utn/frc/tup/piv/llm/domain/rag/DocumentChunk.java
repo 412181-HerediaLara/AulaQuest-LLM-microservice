@@ -151,6 +151,30 @@ public record DocumentChunk(
         new Content(content.text(), score, content.pageType(), content.imageRef()));
   }
 
+  /** @param text contenido depurado del fragmento
+   * @return una copia de este fragmento con el contenido indicado */
+  public DocumentChunk conContenido(String text) {
+    return new DocumentChunk(
+        identity,
+        location,
+        new Content(text, content.similarityScore(), content.pageType(), content.imageRef()));
+  }
+
+  /** @param index índice secuencial dentro del documento
+   * @return una copia de este fragmento con el índice indicado */
+  public DocumentChunk conIndice(int index) {
+    return new DocumentChunk(
+        identity,
+        new Location(
+            location.documentName(),
+            location.pageNumber(),
+            index,
+            location.sectionTitle(),
+            location.sourcePath(),
+            location.sourceRevision()),
+        content);
+  }
+
   /** @param pageType tipo de página de origen
    * @param imageRef referencia al objeto de la imagen
    * @return una copia de este fragmento con su clasificación visual */

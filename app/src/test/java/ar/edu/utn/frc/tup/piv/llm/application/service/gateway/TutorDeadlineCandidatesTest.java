@@ -68,6 +68,61 @@ class TutorDeadlineCandidatesTest {
   }
 
   @Test
+  void slowFirstCandidateLeavesTheReserveSoTheNextOneStillAnswers() {
+    var operation = new TutorOperation(TOTAL, 3, 3, Duration.ofMillis(800), ticker::get);
+    var executor = executor(NO_BREAKER);
+    var timeouts = new ArrayList<Duration>();
+    operation.followedByAnother(true);
+    assertThat(operation.examineCandidate()).isTrue();
+    assertThatThrownBy(() -> executor.runTutor(spec("A", timeout -> {
+      timeouts.add(timeout);
+      advance(timeout.toMillis());
+      throw new ProviderException("PROVIDER_TIMEOUT", "safe", null,
+          ProviderFailure.of(ProviderFailureCategory.TIMEOUT));
+    }), operation, observations::add)).isInstanceOf(ModelUnavailableException.class);
+    assertThat(observations.getFirst().decision().action()).isEqualTo(Action.NEXT_CANDIDATE);
+    operation.followedByAnother(false);
+    assertThat(operation.examineCandidate()).isTrue();
+    assertThat(executor.runTutor(spec("B", timeout -> {
+      timeouts.add(timeout);
+      return "ok";
+    }), operation, observations::add)).isEqualTo("ok");
+    assertThat(timeouts).containsExactly(Duration.ofMillis(1700), Duration.ofMillis(800));
+  }
+
+  @Test
+  void aTimeoutCausedByTheReserveDoesNotCountAgainstTheBreaker() {
+    var breakers = mock(ProviderBreakers.class);
+    var breaker = mock(CircuitBreaker.class);
+    when(breakers.of("a")).thenReturn(breaker);
+    when(breaker.tryAcquirePermission()).thenReturn(true);
+    var executor = new GatewayExecutor(
+        new GatewayPolicy(3, Duration.ofMillis(200), 2, 50f, Duration.ofSeconds(1)), budget, usage, breakers);
+    var reserved = new TutorOperation(TOTAL, 3, 3, Duration.ofMillis(800), ticker::get);
+    reserved.followedByAnother(true);
+    assertThat(reserved.examineCandidate()).isTrue();
+    assertThatThrownBy(() -> executor.runTutor(spec("A", timeout -> {
+      advance(timeout.toMillis());
+      throw new ProviderException("PROVIDER_TIMEOUT", "safe", null,
+          ProviderFailure.of(ProviderFailureCategory.TIMEOUT));
+    }), reserved, observations::add)).isInstanceOf(ModelUnavailableException.class);
+    assertThat(reserved.attemptCutByReserve()).isTrue();
+    assertThat(observations.getFirst().decision().action()).isEqualTo(Action.NEXT_CANDIDATE);
+    assertThat(observations.getFirst().decision().availability()).isEqualTo(Availability.IGNORE);
+    verify(breaker, never()).onError(anyLong(), eq(TimeUnit.MILLISECONDS), any());
+
+    var alone = new TutorOperation(TOTAL, 3, 3, Duration.ofMillis(800), ticker::get);
+    assertThat(alone.examineCandidate()).isTrue();
+    assertThatThrownBy(() -> executor.runTutor(spec("A", timeout -> {
+      advance(timeout.toMillis() / 2);
+      throw new ProviderException("PROVIDER_TIMEOUT", "safe", null,
+          ProviderFailure.of(ProviderFailureCategory.TIMEOUT));
+    }), alone, observations::add)).isInstanceOf(ModelUnavailableException.class);
+    assertThat(alone.attemptCutByReserve()).isFalse();
+    verify(breaker).onError(anyLong(), eq(TimeUnit.MILLISECONDS), any());
+  }
+
+  @Test
   void firstCandidateMayConsumeTheGlobalDeadlineAndStopsBeforeCandidateB() {
     var operation = operation();
     var breakers = mock(ProviderBreakers.class);

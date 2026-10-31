@@ -110,13 +110,13 @@ public class CalibrationResourceAuthorization {
     return draft;
   }
 
-  /** Requires ADMIN confirmation from the Users owner service.
+  /** Requires the skill administration permission ({@code llm.skill-admin.write}).
    * @param actor trusted caller identity
    */
-  public void requireAdmin(CallerIdentity actor) {
+  public void requireSkillAdministration(CallerIdentity actor) {
     UUID userId = actorId(actor);
-    if (!admins.isAdmin(userId, actor)) {
-      throw new CodedException(CatalogCodes.FORBIDDEN, "Admin authority required");
+    if (!admins.holdsSkillAdministration(userId, actor)) {
+      throw new CodedException(CatalogCodes.FORBIDDEN, "Skill administration permission required");
     }
   }
 

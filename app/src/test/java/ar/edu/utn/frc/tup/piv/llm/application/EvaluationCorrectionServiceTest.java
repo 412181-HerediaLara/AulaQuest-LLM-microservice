@@ -185,8 +185,8 @@ class EvaluationCorrectionServiceTest {
     var saved = service.correct(course, attempt, teacher, corrected(CorrectionOrigin.APPEAL, 90, 95, 80));
     verify(appeals).findByEvaluation(evaluationId);
     var payload = ArgumentCaptor.forClass(Object.class);
-    verify(events).enqueue(
-        eq(KafkaTopics.LLM_EVENTS), eq(attempt.toString()), eq("SCORE_CORRECTED"), payload.capture());
+    verify(events).enqueueForCourse(
+        eq(KafkaTopics.LLM_EVENTS), eq(attempt.toString()), eq("SCORE_CORRECTED"), payload.capture(), any());
 
     var event = (ScoreCorrectedEvent) payload.getValue();
     assertThat(event.identity().learnerId()).isEqualTo(learner);

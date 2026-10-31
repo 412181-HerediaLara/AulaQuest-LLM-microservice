@@ -10,6 +10,7 @@ Esta capacidad pertenece a una fase posterior. Primero leé el diseño base y lu
 6. [Spike de RAG sobre material teórico en repositorios de GitHub](06-spike-rag-repositorio-github.md)
 7. [SDD de implementación: repositorios de GitHub y Markdown editable](07-sdd-implementacion-ingesta-repositorio-github.md)
 8. [Alcance por unidad del tutor](08-alcance-por-unidad-del-tutor.md)
+9. [Spec: registro de modelos embedding-only (ONNX local)](09-spec-registro-modelos-embedding-only.md)
 
 El estado de implementación de EP-09 (incluida la **ingesta visual con OCR y el reporte de
 calidad**) está en

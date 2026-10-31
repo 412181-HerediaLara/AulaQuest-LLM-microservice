@@ -11,7 +11,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
-// "Probar conexión" pide el catálogo del proveedor con la key y la URL que manda
+// "Probar conexión" pide el catálogo del proveedor con la key y la URL que
+// manda
 // el usuario: sin un tope, se puede usar para golpear a un proveedor (o probar
 // keys ajenas) en ráfaga. Ventana deslizante de un minuto por usuario, en
 // memoria: alcanza con una réplica y no necesita tabla.

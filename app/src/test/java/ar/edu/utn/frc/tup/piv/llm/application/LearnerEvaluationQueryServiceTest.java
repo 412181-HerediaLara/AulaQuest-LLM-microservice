@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluationOwner;
 import ar.edu.utn.frc.tup.piv.llm.application.model.PublishedLearnerEvaluation;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationCorrectionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PublishedEvaluationQueryPort;
@@ -86,5 +87,16 @@ class LearnerEvaluationQueryServiceTest {
 
     assertThat(view.transcript()).isNull();
     assertThat(view.dimensions()).allSatisfy(dim -> assertThat(dim.justification()).isNull());
+  }
+
+  @Test
+  void theOwnerIsReturnedOnlyToItsLearnerWithTheRowOrganization() {
+    UUID organization = UUID.randomUUID();
+    when(published.findOwnerByAttempt(attemptId))
+        .thenReturn(Optional.of(new PublishedEvaluationOwner(learnerId, organization)));
+
+    assertThat(service.ownerFor(attemptId, learnerId))
+        .contains(new PublishedEvaluationOwner(learnerId, organization));
+    assertThat(service.ownerFor(attemptId, UUID.randomUUID())).isEmpty();
   }
 }

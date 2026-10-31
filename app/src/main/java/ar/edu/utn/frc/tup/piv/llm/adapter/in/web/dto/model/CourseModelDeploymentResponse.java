@@ -6,8 +6,10 @@ import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import java.util.UUID;
 
 // Suma a ModelDeploymentResponse el tipo, para que Embeddings ofrezca solo
-// modelos de embeddings, y la key de la que sale, para mostrar "Mis keys" aparte
-// de las de la plataforma (HU 10110 y 10112). En el JSON va todo al mismo nivel.
+// modelos de embeddings, y la key de la que sale, para mostrar "Mis keys"
+// aparte
+// de las de la plataforma (HU 10110 y 10112). En el JSON va todo al mismo
+// nivel.
 /** Un modelo que se puede elegir en un curso.
  * @param model modelo registrado
  * @param kind {@code chat}, {@code embedding} o {@code moderation}

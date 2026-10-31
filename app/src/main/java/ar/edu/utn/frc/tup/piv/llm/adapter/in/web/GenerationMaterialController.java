@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GeneratorGatewayAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
@@ -50,6 +52,7 @@ public class GenerationMaterialController {
    * @param courseCohortId curso-cohorte
    * @return los documentos, ordenados por nombre
    */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.generation.read", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
   @GetMapping("/documents")
   public Page list(@PathVariable UUID courseCohortId) {
     CallerIdentity actor = authorization.require();

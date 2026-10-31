@@ -18,10 +18,12 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIngestionServic
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialRetirementService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagVersionActivationService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.configuration.RagSourceProperties;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -47,6 +49,7 @@ class CourseMaterialListenerTest {
   private KafkaConsumedEventsRepository consumedEvents;
   private DeadLetterPublisher deadLetterPublisher;
   private CourseMaterialListener listener;
+  private final EventCourseOwnership ownership = mock(EventCourseOwnership.class);
 
   @BeforeEach
   void setUp() {
@@ -58,6 +61,7 @@ class CourseMaterialListenerTest {
     deadLetterPublisher = mock(DeadLetterPublisher.class);
     listener = newListener(false, false);
     when(consumedEvents.tryReserve(any(), any(), any(), any())).thenReturn(true);
+    when(ownership.claim(any(), any())).thenReturn(TestOrganization.ID);
   }
 
   private CourseMaterialListener newListener(boolean linkEnabled, boolean videoEnabled) {
@@ -69,7 +73,7 @@ class CourseMaterialListenerTest {
     return new CourseMaterialListener(
         materialIngestion,
         new RagMaterialRetirementService(documents, ingestionJobs, versions),
-        consumedEvents,
+        new InboundEventGate(consumedEvents, ownership, new OrganizationScopeContext("on")),
         deadLetterPublisher,
         new ObjectMapper(),
         new RagSourceProperties(linkEnabled, videoEnabled, repositoryEnabled));
@@ -110,6 +114,38 @@ class CourseMaterialListenerTest {
         + "\"ownership\":{\"uploaded_by\":\"" + UUID.randomUUID() + "\","
         + "\"owner_service\":\"courses-service\"},"
         + "\"published_at\":\"2026-10-06T18:46:30Z\"}";
+  }
+
+  @Test
+  void contradictoryOrganizationHeadersAreRejectedBeforeDedupeOrIngestion() {
+    UUID cohort = UUID.randomUUID();
+    String body = envelope("COURSE_MATERIAL_PUBLISHED", publishedPayload(cohort, UUID.randomUUID()))
+        .replace("\"payload\":", "\"organization_id\":\"" + TestOrganization.ID + "\",\"payload\":");
+    var receivedHeaders = new java.util.HashMap<>(headers());
+    receivedHeaders.put("organization_id", UUID.randomUUID().toString());
+
+    listener.onMessage(body, cohort.toString(), receivedHeaders);
+
+    verify(deadLetterPublisher).send(eq(ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics.COURSES_EVENTS),
+        eq(cohort.toString()), argThat(value -> value.contains("<redacted>") && !value.contains("?sig=")),
+        org.mockito.ArgumentMatchers.contains("organization_id"));
+    verify(materialIngestion).recordEventRejection("organization_id");
+    org.mockito.Mockito.verifyNoMoreInteractions(materialIngestion);
+    verify(consumedEvents, never()).tryReserve(any(), any(), any(), any());
+  }
+
+  @Test
+  void aMaterialEventWithoutOrganizationIsRefusedSoItIsRetriedAndDeadLettered() {
+    UUID cohort = UUID.randomUUID();
+    org.mockito.Mockito.doThrow(new EventCourseOwnership.MissingOrganizationException("none"))
+        .when(ownership).claim(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(cohort));
+    String body = envelope("COURSE_MATERIAL_PUBLISHED", publishedPayload(cohort, UUID.randomUUID()));
+
+    org.assertj.core.api.Assertions.assertThatThrownBy(
+            () -> listener.onMessage(body, cohort.toString(), headers()))
+        .isInstanceOf(EventCourseOwnership.MissingOrganizationException.class);
+
+    org.mockito.Mockito.verifyNoInteractions(materialIngestion);
   }
 
   @Test

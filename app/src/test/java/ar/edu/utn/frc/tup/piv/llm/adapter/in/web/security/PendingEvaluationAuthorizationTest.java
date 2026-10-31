@@ -35,6 +35,26 @@ class PendingEvaluationAuthorizationTest {
   }
 
   @Test
+  void aPersonPrincipalIsRejectedBecauseTheCountIsServiceOnly() {
+    var user = java.util.UUID.randomUUID();
+    var auth =
+        new UsernamePasswordAuthenticationToken(
+            user.toString(), null, List.of(new SimpleGrantedAuthority("ROLE_PROFESSOR")));
+    auth.setDetails(
+        new GatewayCallerDetails(user.toString(), "req-1", null, java.util.Set.of("PROFESSOR")));
+    SecurityContextHolder.getContext().setAuthentication(auth);
+
+    assertUnauthorized(new PendingEvaluationAuthorization("course-service", SCOPE));
+  }
+
+  @Test
+  void aServiceWithoutTheScopeIsRejected() {
+    caller("course-service", "llm.rag.query");
+
+    assertUnauthorized(new PendingEvaluationAuthorization("course-service", SCOPE));
+  }
+
+  @Test
   void theConfiguredServiceWithTheScopePasses() {
     caller("courses-service", SCOPE);
 

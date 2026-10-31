@@ -14,13 +14,17 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseOrganizationRegistry;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationAvailabilityService;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventEnvelope;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
@@ -28,6 +32,7 @@ import java.sql.SQLException;
 import java.sql.Savepoint;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
@@ -59,6 +64,10 @@ class PracticeAttemptClosedListenerTest {
   private final EvaluationAvailabilityService availability =
       mock(EvaluationAvailabilityService.class);
   private final KafkaEventProducer events = mock(KafkaEventProducer.class);
+  private final EventCourseOwnership ownership = mock(EventCourseOwnership.class);
+  private final CourseOrganizationRegistry courseOrganizations =
+      mock(CourseOrganizationRegistry.class);
+  private final OrganizationScopeContext scope = new OrganizationScopeContext("on");
   private final PracticeAttemptClosedListener listener;
 
   PracticeAttemptClosedListenerTest() throws SQLException {
@@ -68,14 +77,16 @@ class PracticeAttemptClosedListenerTest {
     when(connection.setSavepoint()).thenReturn(mock(Savepoint.class));
     var manager = mock(PlatformTransactionManager.class);
     when(manager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+    when(courseOrganizations.find(cohortId)).thenReturn(Optional.of(TestOrganization.ID));
     listener =
         new PracticeAttemptClosedListener(
-            consumed,
-            new AttemptClosedRejectionNotifier(deadLetter, events),
+            new InboundEventGate(consumed, ownership, scope),
+            new AttemptClosedRejectionNotifier(deadLetter, events, courseOrganizations, scope),
             evaluation,
             availability,
             new ObjectMapper(),
             new AttemptEvaluationGuard(), manager);
+    when(ownership.claim(any(), any())).thenReturn(TestOrganization.ID);
   }
 
   @Test
@@ -97,7 +108,54 @@ class PracticeAttemptClosedListenerTest {
     assertThat(attempt.getValue().challengeId()).isEqualTo(challengeId);
     assertThat(attempt.getValue().transcript()).hasSize(1);
     verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
-    verify(events, never()).enqueue(anyString(), anyString(), eq(REJECTED), any());
+    verify(events, never()).enqueueForCourse(anyString(), anyString(), eq(REJECTED), any(), any());
+  }
+
+  @Test
+  void aClosedAttemptIsEvaluatedInsideTheOrganizationOfTheEvent() {
+    when(consumed.tryReserve(
+            eq(eventId),
+            eq(KafkaTopics.LLM_EVENTS),
+            eq("ATTEMPT_CLOSED"),
+            eq(PracticeAttemptClosedListener.CONSUMER_GROUP)))
+        .thenReturn(true);
+    doAnswer(invocation -> {
+      assertThat(scope.requireOrganizationId()).isEqualTo(TestOrganization.ID);
+      return null;
+    }).when(evaluation).evaluate(any());
+
+    receive(attemptClosed("ATTEMPT_CLOSED", validPayload()));
+
+    verify(evaluation).evaluate(any());
+    assertThat(scope.organizationId()).isEmpty();
+  }
+
+  @Test
+  void aClosedAttemptWithoutOrganizationWhenCourseHasNoOwnerIsDeadLetteredWithoutOutboxNotification() {
+    when(courseOrganizations.find(cohortId)).thenReturn(Optional.empty());
+    org.mockito.Mockito.doThrow(new EventCourseOwnership.MissingOrganizationException("none"))
+        .when(ownership).claim(any(), eq(cohortId));
+
+    receive(attemptClosedWithoutOrganization());
+
+    verify(evaluation, never()).evaluate(any());
+    verify(deadLetter).sendRedacted(eq(KafkaTopics.LLM_EVENTS), any(), anyString(), anyString());
+    verify(events, never()).enqueueForCourse(anyString(), anyString(), eq(REJECTED), any(), any());
+  }
+
+  @Test
+  void aClosedAttemptWithoutOrganizationWhenCourseHasOwnerIsAnnounced() {
+    when(courseOrganizations.find(cohortId)).thenReturn(Optional.of(TestOrganization.ID));
+    doThrow(new EventCourseOwnership.MissingOrganizationException("none"))
+        .when(ownership).claim(any(), eq(cohortId));
+
+    receive(attemptClosedWithoutOrganization());
+
+    verify(evaluation, never()).evaluate(any());
+    verify(deadLetter).sendRedacted(eq(KafkaTopics.LLM_EVENTS), any(), anyString(), anyString());
+    AttemptClosedRejected rejected =
+        announced(AttemptClosedRejection.INVALID_PAYLOAD, attemptId.toString());
+    assertThat(rejected.attemptId()).isEqualTo(attemptId);
   }
 
   @Test
@@ -137,8 +195,8 @@ class PracticeAttemptClosedListenerTest {
 
     var payloads = ArgumentCaptor.forClass(Object.class);
     verify(events, times(5))
-        .enqueue(
-            eq(KafkaTopics.LLM_EVENTS), eq(attemptId.toString()), eq(REJECTED), payloads.capture());
+        .enqueueForCourse(
+            eq(KafkaTopics.LLM_EVENTS), eq(attemptId.toString()), eq(REJECTED), payloads.capture(), any());
     assertThat(payloads.getAllValues())
         .extracting(payload -> ((AttemptClosedRejected) payload).reasonCode())
         .containsExactly(
@@ -179,8 +237,24 @@ class PracticeAttemptClosedListenerTest {
 
     receive(attemptClosed("ATTEMPT_CLOSED", validPayload()));
 
-    verify(events, never()).enqueue(anyString(), anyString(), anyString(), any());
+    verify(events, never()).enqueueForCourse(anyString(), anyString(), anyString(), any(), any());
     verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
+  }
+
+  @Test
+  void withMultiOrgOffAChallengeWithoutCalibrationOfAnUnownedCourseIsStillAnnounced() {
+    scope.setMultiOrgMode("off");
+    when(ownership.claim(any(), any())).thenReturn(null);
+    when(courseOrganizations.find(cohortId)).thenReturn(Optional.empty());
+    when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(true);
+    when(availability.queueWhenUnavailable(eq(attemptId), eq(challengeId), eq(eventId)))
+        .thenThrow(new CalibrationNotAssignedException(challengeId));
+
+    receive(attemptClosedWithoutOrganization());
+
+    AttemptClosedRejected rejected =
+        announced(AttemptClosedRejection.CALIBRATION_NOT_ASSIGNED, attemptId.toString());
+    assertThat(rejected.attemptId()).isEqualTo(attemptId);
   }
 
   @Test
@@ -203,7 +277,7 @@ class PracticeAttemptClosedListenerTest {
   private AttemptClosedRejected announced(AttemptClosedRejection code, String expectedKey) {
     var key = ArgumentCaptor.forClass(String.class);
     var payload = ArgumentCaptor.forClass(Object.class);
-    verify(events).enqueue(eq(KafkaTopics.LLM_EVENTS), key.capture(), eq(REJECTED), payload.capture());
+    verify(events).enqueueForCourse(eq(KafkaTopics.LLM_EVENTS), key.capture(), eq(REJECTED), payload.capture(), any());
     if (expectedKey != null) {
       assertThat(key.getValue()).isEqualTo(expectedKey);
     } else {
@@ -260,7 +334,7 @@ class PracticeAttemptClosedListenerTest {
     verify(consumed, never()).tryReserve(any(), anyString(), anyString(), anyString());
     verify(evaluation, never()).evaluate(any());
     verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
-    verify(events, never()).enqueue(anyString(), anyString(), anyString(), any());
+    verify(events, never()).enqueueForCourse(anyString(), anyString(), anyString(), any(), any());
   }
 
   @Test
@@ -268,7 +342,7 @@ class PracticeAttemptClosedListenerTest {
     receive(attemptClosed(REJECTED, "{\"reason_code\":\"INVALID_PAYLOAD\"}"));
 
     verify(consumed, never()).tryReserve(any(), anyString(), anyString(), anyString());
-    verify(events, never()).enqueue(anyString(), anyString(), anyString(), any());
+    verify(events, never()).enqueueForCourse(anyString(), anyString(), anyString(), any(), any());
     verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
   }
 
@@ -440,6 +514,32 @@ class PracticeAttemptClosedListenerTest {
   }
 
   /** Recibe el evento con headers de correlación válidos. */
+  @Test
+  void contradictoryOrganizationIsDeadLetteredBeforeReservingOrEvaluating() {
+    Map<String, Object> received = headers(TRACEPARENT, REQUEST_ID);
+    received.put(EventEnvelope.ORGANIZATION_FIELD, UUID.randomUUID().toString().getBytes(StandardCharsets.UTF_8));
+
+    listener.onMessage(attemptClosed("ATTEMPT_CLOSED", validPayload()), "key", received);
+
+    verify(deadLetter).sendRedacted(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(),
+        org.mockito.ArgumentMatchers.contains("organization_id"));
+    verify(consumed, never()).tryReserve(any(), any(), any(), any());
+    verify(ownership, never()).claim(any(), any());
+    verify(evaluation, never()).evaluate(any());
+  }
+
+  @Test
+  void matchingOrganizationTransportIsEvaluated() {
+    when(consumed.tryReserve(any(), any(), any(), any())).thenReturn(true);
+    Map<String, Object> received = headers(TRACEPARENT, REQUEST_ID);
+    received.put(EventEnvelope.ORGANIZATION_FIELD, TestOrganization.ID.toString().getBytes(StandardCharsets.UTF_8));
+
+    listener.onMessage(attemptClosed("ATTEMPT_CLOSED", validPayload()), "key", received);
+
+    verify(evaluation).evaluate(any());
+    verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
+  }
+
   private void receive(String rawValue) {
     listener.onMessage(rawValue, "key", headers(TRACEPARENT, REQUEST_ID));
   }
@@ -460,6 +560,11 @@ class PracticeAttemptClosedListenerTest {
     return envelope(eventType, "1", TIMESTAMP, PRODUCER, payload);
   }
 
+  private String attemptClosedWithoutOrganization() {
+    return attemptClosed("ATTEMPT_CLOSED", validPayload())
+        .replace("\"organization_id\":\"" + TestOrganization.ID + "\",", "");
+  }
+
   private String envelope(String eventVersion, String timestamp, String producer) {
     return envelope("ATTEMPT_CLOSED", eventVersion, timestamp, producer, validPayload());
   }
@@ -468,6 +573,8 @@ class PracticeAttemptClosedListenerTest {
       String eventType, String eventVersion, String timestamp, String producer, String payload) {
     return "{\"event_id\":\""
         + eventId
+        + "\",\"organization_id\":\""
+        + TestOrganization.ID
         + "\",\"event_type\":\""
         + eventType
         + "\","

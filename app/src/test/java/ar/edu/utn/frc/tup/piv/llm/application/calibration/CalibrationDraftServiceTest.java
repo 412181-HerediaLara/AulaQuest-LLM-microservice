@@ -433,7 +433,6 @@ class CalibrationDraftServiceTest {
 
     var page = service.listAdmin(0, 10, "audit reason", actor);
     assertThat(page.items()).hasSize(1);
-    verify(authorization).requireAdmin(actor);
     verify(audit).append(any());
 
     var one = service.getAdmin(draftId, "audit reason", actor);

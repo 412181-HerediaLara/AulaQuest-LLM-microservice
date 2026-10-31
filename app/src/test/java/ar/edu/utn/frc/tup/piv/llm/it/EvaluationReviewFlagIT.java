@@ -6,9 +6,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationReviewFlagPort;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.List;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
@@ -19,8 +23,22 @@ class EvaluationReviewFlagIT extends AbstractIntegrationIT {
   private static final String SEEDED_RUBRIC = "10000000-0000-0000-0000-000000000002";
 
   @Autowired private EvaluationReviewFlagPort flags;
+  @Autowired private OrganizationScopeContext organizationScope;
+
+  private OrganizationScopeContext.Binding organizationBinding;
 
   private final UUID course = UUID.randomUUID();
+
+  /** The port runs outside an HTTP request, so the test states its organization. */
+  @BeforeEach
+  void bindTestOrganization() {
+    organizationBinding = organizationScope.bindOrganization(TestOrganization.ID);
+  }
+
+  @AfterEach
+  void closeTestOrganization() {
+    organizationBinding.close();
+  }
 
   /** Un intento diferido con señal que después se reintenta y se publica vuelve a guardar la
    * marca en cada pasada: tiene que seguir habiendo una sola fila, con las señales de la primera. */
@@ -70,8 +88,9 @@ class EvaluationReviewFlagIT extends AbstractIntegrationIT {
     assertThatThrownBy(
             () ->
                 jdbc.update(
-                    "insert into llm.evaluation_review_flags (attempt_id, course_cohort_id, signals)"
-                        + " values (?, ?, '{}')",
+                    "insert into llm.evaluation_review_flags"
+                        + " (attempt_id, course_cohort_id, signals, organization_id)"
+                        + " values (?, ?, '{}', 'a0000000-0000-4000-8000-000000000001'::uuid)",
                     UUID.randomUUID(),
                     course))
         .isInstanceOf(DataAccessException.class);
@@ -138,8 +157,10 @@ class EvaluationReviewFlagIT extends AbstractIntegrationIT {
         "INSERT INTO llm.published_evaluations (id, attempt_id, course_cohort_id, learner_id,"
             + " rubric_version_id, rubric_kind, provider, model_version_id, prompt_version,"
             + " policy_version, evaluated_content_hash, score, confidence, effective_prompt,"
-            + " request_id, traceparent) VALUES (?, ?, ?, ?, ?::uuid, 'MODULAR_CUSTOM', 'fake',"
-            + " 'fake-evaluator-v1', 'p-1', 'pol-1', ?, 80, 0.90, 'prompt', 'req-1', ?)",
+            + " request_id, traceparent, organization_id)"
+            + " VALUES (?, ?, ?, ?, ?::uuid, 'MODULAR_CUSTOM', 'fake',"
+            + " 'fake-evaluator-v1', 'p-1', 'pol-1', ?, 80, 0.90, 'prompt', 'req-1', ?, '"
+            + "a0000000-0000-4000-8000-000000000001'::uuid)",
         UUID.randomUUID(), attempt, courseId, UUID.randomUUID(), SEEDED_RUBRIC, "a".repeat(64),
         "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01");
     return attempt;
@@ -149,8 +170,9 @@ class EvaluationReviewFlagIT extends AbstractIntegrationIT {
     UUID attempt = UUID.randomUUID();
     jdbc.update(
         "INSERT INTO llm.deferred_evaluations (attempt_id, course_cohort_id, learner_id,"
-            + " transcript, retry_count, state, last_reason)"
-            + " VALUES (?, ?, ?, '[]'::jsonb, 1, 'DEFERRED', 'MODEL_UNAVAILABLE')",
+            + " transcript, retry_count, state, last_reason, organization_id)"
+            + " VALUES (?, ?, ?, '[]'::jsonb, 1, 'DEFERRED', 'MODEL_UNAVAILABLE',"
+            + " 'a0000000-0000-4000-8000-000000000001'::uuid)",
         attempt, courseId, UUID.randomUUID());
     return attempt;
   }

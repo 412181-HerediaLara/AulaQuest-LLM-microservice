@@ -422,6 +422,19 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
     return find(courseId, runId).map(CalibrationRunRepository::summary);
   }
 
+  /** {@inheritDoc} */
+  @Override
+  public List<DeploymentResult> lastResultsByDeployment(UUID courseId) {
+    return jdbc.query(
+        "select distinct on (model_deployment_id) model_deployment_id,state::text state,mae_final,"
+            + "max_individual_error,failure_code from llm.calibration_runs where course_id=?"
+            + " and state in ('PASSED','FAILED') order by model_deployment_id,created_at desc",
+        (rs, row) -> new DeploymentResult(rs.getObject("model_deployment_id", UUID.class), rs.getString("state"),
+            rs.getBigDecimal("mae_final"), rs.getObject("max_individual_error", Integer.class),
+            rs.getString("failure_code")),
+        courseId);
+  }
+
   private static ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort.CalibrationRunSummary
       summary(Run run) {
     return new ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort.CalibrationRunSummary(
@@ -595,7 +608,8 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
             .findFirst()
             .orElseThrow(
                 () -> new IllegalStateException("El candidato no tiene credencial activa"));
-    // Las instrucciones del evaluador son el prompt detallado que aprobó el docente
+    // Las instrucciones del evaluador son el prompt detallado que aprobó el
+    // docente
     // (V172) o, si no aprobó ninguno, su prompt crudo.
     var rubricMeta =
         jdbc

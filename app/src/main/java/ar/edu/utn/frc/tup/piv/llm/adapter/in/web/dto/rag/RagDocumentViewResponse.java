@@ -8,7 +8,8 @@ import java.util.UUID;
 // Documento RAG listado/subido con su avance de indexación, en snake_case
 // (contrato v1 de la interfaz docente, HU #4008). Compatibilidad hacia atrás:
 // `uploaded_at`, `file_name` y `pending_chunks` siguen emitiéndose (deprecados)
-// junto a sus nombres nuevos `created_at`, `filename` y `pending_reindex_chunks`.
+// junto a sus nombres nuevos `created_at`, `filename` y
+// `pending_reindex_chunks`.
 public record RagDocumentViewResponse(
     UUID id,
     @JsonProperty("course_cohort_id") UUID courseCohortId,

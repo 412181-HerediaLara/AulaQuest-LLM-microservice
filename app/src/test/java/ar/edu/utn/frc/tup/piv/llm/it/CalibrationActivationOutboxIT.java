@@ -24,6 +24,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationExpirationServi
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationBaselinePersistence;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationMigrationConfirmation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationWorkflowService;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import java.time.OffsetDateTime;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -58,6 +59,13 @@ class CalibrationActivationOutboxIT extends AbstractIntegrationIT {
 
   private final List<String> courses = new ArrayList<>();
 
+  /** Registers the owner the platform persists before any course event. */
+  private String owned(UUID course) {
+    jdbc.update("insert into llm.course_organizations (course_id, organization_id) values (?, ?)"
+        + " on conflict do nothing", course, TestOrganization.ID);
+    return course.toString();
+  }
+
   @AfterEach
   void cleanupOutboxRows() {
     for (String course : courses) {
@@ -68,7 +76,7 @@ class CalibrationActivationOutboxIT extends AbstractIntegrationIT {
   @Test
   void adapterRejectsEmissionWithoutACallerTransaction() {
     UUID course = UUID.randomUUID();
-    courses.add(course.toString());
+    courses.add(owned(course));
     Activation event = new Activation(
         UUID.randomUUID(), UUID.randomUUID(), course, "COURSE", UUID.randomUUID(), null, OffsetDateTime.now());
 
@@ -80,7 +88,7 @@ class CalibrationActivationOutboxIT extends AbstractIntegrationIT {
   @Test
   void rollbackRemovesTheActivationEventFromTheOutbox() {
     UUID course = UUID.randomUUID();
-    courses.add(course.toString());
+    courses.add(owned(course));
     Activation event = new Activation(
         UUID.randomUUID(), UUID.randomUUID(), course, "COURSE", UUID.randomUUID(), null, OffsetDateTime.now());
 
@@ -98,7 +106,7 @@ class CalibrationActivationOutboxIT extends AbstractIntegrationIT {
   @Test
   void redeliveringTheSameActivationEventIsIdempotent() {
     UUID course = UUID.randomUUID();
-    courses.add(course.toString());
+    courses.add(owned(course));
     UUID activationId = UUID.randomUUID();
     Activation event = new Activation(
         CalibrationActivationEventPort.eventId(activationId, "CALIBRATION_ACTIVATED"),
@@ -120,7 +128,7 @@ class CalibrationActivationOutboxIT extends AbstractIntegrationIT {
   @Test
   void activationAndSuspensionPersistDistinctDeterministicIdsAndSnakeCasePayloads() {
     UUID course = UUID.randomUUID();
-    courses.add(course.toString());
+    courses.add(owned(course));
     UUID activationId = UUID.randomUUID();
     OffsetDateTime occurredAt = OffsetDateTime.parse("2026-10-13T10:00:00Z");
     Activation activation = new Activation(
@@ -231,7 +239,7 @@ class CalibrationActivationOutboxIT extends AbstractIntegrationIT {
     UUID course = UUID.randomUUID();
     UUID runId = UUID.randomUUID();
     UUID challenge = UUID.randomUUID();
-    courses.add(course.toString());
+    courses.add(owned(course));
     CallerIdentity actor =
         new CallerIdentity("admin-service", UUID.randomUUID(), "req-service", "trace-service");
     String token = confirmations.issue(course, runId, Set.of(challenge));

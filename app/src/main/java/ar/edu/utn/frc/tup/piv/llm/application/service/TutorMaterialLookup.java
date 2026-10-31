@@ -144,7 +144,8 @@ public class TutorMaterialLookup {
       if (context.materialFound()) {
         return Result.INSUFFICIENT;
       }
-      // Sin el mensaje del alumno: el curso alcanza para revisar el id o el material.
+      // Sin el mensaje del alumno: el curso alcanza para revisar el id o el
+      // material.
       LOG.info(
           "Búsqueda de material del tutor sin fragmentos de la cohorte [curso={}]", courseCohortId);
       return Result.NO_MATERIAL;
@@ -225,7 +226,8 @@ public class TutorMaterialLookup {
      * @return el resultado y el plazo que le queda al modelo, nunca en cero */
     public Awaited awaitWithin(Duration modelBudget) {
       if (future.isDone()) {
-        // Nada que esperar (capa apagada o búsqueda ya terminada): el plazo no cambia.
+        // Nada que esperar (capa apagada o búsqueda ya terminada): el plazo no
+        // cambia.
         return new Awaited(await(), modelBudget);
       }
       long start = System.nanoTime();
@@ -241,7 +243,8 @@ public class TutorMaterialLookup {
       try {
         return future.get(left, TimeUnit.NANOSECONDS);
       } catch (TimeoutException late) {
-        // Sin el mensaje del alumno: solo lo que hace falta para ajustar el plazo.
+        // Sin el mensaje del alumno: solo lo que hace falta para ajustar el
+        // plazo.
         LOG.warn(
             "Búsqueda de material del tutor fuera de plazo [curso={}, plazo_ms={}]",
             courseCohortId,

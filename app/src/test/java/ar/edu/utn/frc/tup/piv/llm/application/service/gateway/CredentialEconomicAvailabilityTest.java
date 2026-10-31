@@ -126,6 +126,20 @@ class CredentialEconomicAvailabilityTest {
   }
 
   @Test
+  void theBreakerKeyOfATargetCarriesTheSameRevisionAsTheCall() {
+    var revisions = new GatewayTargetRevision(credentials);
+    var target = new GatewayExecutor.Target(ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction.TUTOR,
+        "openai-compatible", "model", id);
+    var resolved = revisions.resolve(new GatewayExecutor.Spec<String>(target, null, null)).target();
+    assertEquals(resolved, revisions.withRevision(target));
+    assertEquals(resolved, revisions.withRevision(resolved));
+    assertEquals(target, new GatewayTargetRevision(null).withRevision(target));
+    var keyless = new GatewayExecutor.Target(ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction.TUTOR,
+        "openai-compatible", "model", null);
+    assertEquals(keyless, revisions.withRevision(keyless));
+  }
+
+  @Test
   void revisionChangingDuringProbeOrMissingActorNeverReopens() {
     when(store.suspension(any())).thenReturn(Optional.of(UUID.randomUUID()));
     assertThrows(IllegalArgumentException.class, () -> availability.administrativeProbe(credential, null, () -> "no"));

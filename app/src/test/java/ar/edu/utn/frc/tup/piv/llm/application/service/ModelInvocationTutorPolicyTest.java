@@ -75,7 +75,10 @@ class ModelInvocationTutorPolicyTest {
     var response = tutor.respond(request, UUID.randomUUID(), actor);
 
     assertThat(response.state()).isEqualTo("unavailable");
-    assertThat(response.message()).contains("no está disponible").doesNotContain(PRIVATE);
+    assertThat(response.message()).isIn(
+        TutorUnavailability.studentMessage(TutorUnavailability.Cause.TIMEOUT, "es"),
+        TutorUnavailability.studentMessage(TutorUnavailability.Cause.CAPACITY, "es"),
+        TutorUnavailability.studentMessage(TutorUnavailability.Cause.PROVIDER, "es")).doesNotContain(PRIVATE);
     verify(port).invoke(any(ResolvedModelInvocation.class));
     verify(deployments).byId(deploymentId);
     verify(deployments, never()).listEnabledDeployments();

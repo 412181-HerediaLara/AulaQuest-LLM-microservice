@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.LexicalSearchPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialRetrievalPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagModality;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RetrievalQuery;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.StructuralNoiseFilter;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicyPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import java.time.Duration;
@@ -96,7 +97,7 @@ public class RagRetrievalService implements MaterialRetrievalPort {
       metrics.recordRetrievalDuration(Duration.ofNanos(System.nanoTime() - start), "error");
       throw exception;
     }
-    return retrieved;
+    return filterClean(retrieved);
   }
 
   private List<DocumentChunk> searchLexical(
@@ -111,7 +112,16 @@ public class RagRetrievalService implements MaterialRetrievalPort {
       metrics.recordRetrievalDuration(Duration.ofNanos(System.nanoTime() - start), "error");
       throw exception;
     }
-    return retrieved;
+    return filterClean(retrieved);
+  }
+
+  private static List<DocumentChunk> filterClean(List<DocumentChunk> chunks) {
+    if (chunks == null || chunks.isEmpty()) {
+      return List.of();
+    }
+    return chunks.stream()
+        .filter(chunk -> !StructuralNoiseFilter.isStructuralNoise(chunk))
+        .toList();
   }
 
   private void recordRetrieval(long start, List<DocumentChunk> retrieved) {

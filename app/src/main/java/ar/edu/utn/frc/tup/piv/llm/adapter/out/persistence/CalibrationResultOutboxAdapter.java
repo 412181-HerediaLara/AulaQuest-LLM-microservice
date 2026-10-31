@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationResultEventPort;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventOutboxRepository;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
@@ -44,18 +45,20 @@ public class CalibrationResultOutboxAdapter implements CalibrationResultEventPor
     String eventType = event.passed() ? APPROVED : OUT_OF_TOLERANCE;
     return jdbc.update("""
         insert into llm.event_outbox
-          (event_id, topic, message_key, event_type, producer, occurred_at, payload, request_id, traceparent)
+          (event_id, topic, message_key, event_type, producer, occurred_at, payload, request_id, traceparent,
+           organization_id)
         values (?, ?, ?, ?, 'tema-07-llm-service', ?,
           jsonb_build_object('calibration_run_id', ?::text, 'course_id', ?::text,
             'deviation_metric', ?::numeric, 'dimension_deviations', ?::jsonb, 'occurred_at', ?::text),
-          ?, ?)
+          ?, ?, %s)
         on conflict (event_id) do nothing
-        """,
+        """.formatted(EventOutboxRepository.ORGANIZATION_OF_COURSE_SQL),
         event.eventId(), topic, event.courseId().toString(), eventType,
         Timestamp.from(event.occurredAt().toInstant()),
         event.calibrationRunId().toString(), event.courseId().toString(),
         event.deviationMetric(), dimensionsJson(event.dimensionDeviations()),
-        event.occurredAt().toString(), correlation.requestId(), correlation.traceparent()) == 1;
+        event.occurredAt().toString(), correlation.requestId(), correlation.traceparent(),
+        event.courseId()) == 1;
   }
 
   /** {@inheritDoc} */
@@ -64,17 +67,19 @@ public class CalibrationResultOutboxAdapter implements CalibrationResultEventPor
   public boolean publishFailure(Failure event, Correlation correlation) {
     return jdbc.update("""
         insert into llm.event_outbox
-          (event_id, topic, message_key, event_type, producer, occurred_at, payload, request_id, traceparent)
+          (event_id, topic, message_key, event_type, producer, occurred_at, payload, request_id, traceparent,
+           organization_id)
         values (?, ?, ?, ?, 'tema-07-llm-service', ?,
           jsonb_build_object('calibration_run_id', ?::text, 'course_id', ?::text, 'reason', ?::text,
             'failed_at', ?::text),
-          ?, ?)
+          ?, ?, %s)
         on conflict (event_id) do nothing
-        """,
+        """.formatted(EventOutboxRepository.ORGANIZATION_OF_COURSE_SQL),
         event.eventId(), topic, event.courseId().toString(), RUN_FAILED,
         Timestamp.from(event.failedAt().toInstant()),
         event.runId().toString(), event.courseId().toString(), event.reason(),
-        event.failedAt().toString(), correlation.requestId(), correlation.traceparent()) == 1;
+        event.failedAt().toString(), correlation.requestId(), correlation.traceparent(),
+        event.courseId()) == 1;
   }
 
   private String dimensionsJson(Map<String, BigDecimal> deviations) {

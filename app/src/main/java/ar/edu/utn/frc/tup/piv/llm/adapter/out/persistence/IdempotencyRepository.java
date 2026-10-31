@@ -53,7 +53,8 @@ public class IdempotencyRepository implements VerificationIdempotencyPort {
     if (inserted > 0) {
       return Optional.empty();
     }
-    // "for update": dentro de una transacción, un pedido concurrente con la misma
+    // "for update": dentro de una transacción, un pedido concurrente con la
+    // misma
     // clave espera a que este confirme en lugar de leer la respuesta anterior.
     return jdbc.query(
         "select request_hash, response_body from llm.idempotency_requests where operation = ? and"

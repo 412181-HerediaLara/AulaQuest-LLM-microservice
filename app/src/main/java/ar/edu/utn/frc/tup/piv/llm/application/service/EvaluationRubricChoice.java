@@ -42,7 +42,8 @@ final class EvaluationRubricChoice {
     UUID version = found.get();
     if (!modularEnabled && RubricKind.MODULAR_CUSTOM.name().equalsIgnoreCase(rubrics.rubricKindOf(version))) {
       // Tema 05 solo acepta las 5 claves institucionales: con claves libres el
-      // evento no sale, así que se evalúa con la institucional en vez de diferir.
+      // evento no sale, así que se evalúa con la institucional en vez de
+      // diferir.
       LOG.warn("Intento {} con rúbrica calibrada modular {} y modulares apagadas: rúbrica institucional {}"
           + " [curso={}]", attempt.attemptId(), version, institutional, attempt.courseCohortId());
       return institutional;

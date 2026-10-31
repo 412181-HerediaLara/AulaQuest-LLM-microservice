@@ -173,6 +173,27 @@ values (?, 'COURSE', ?, ?, 2, ?)
     return new CourseGoldenSetVersion(versionId, familyId, 1, STATE_DRAFT, null);
   }
 
+  /** Prepara un borrador recién creado para un pack (valida contra sus claves).
+   * @param courseId curso propietario.
+   * @param versionId borrador de golden set.
+   * @param rubricVersionId pack para el que se prepara.
+   * @param dimensionKeys claves del pack.
+   * @return si el borrador era del curso y seguía en borrador. */
+  @Override
+  public boolean prepareDraft(UUID courseId, UUID versionId, UUID rubricVersionId, List<String> dimensionKeys) {
+    return jdbc.update(
+        """
+update llm.golden_set_versions v set prepared_for_rubric_version_id = ?,
+  prepared_dimension_keys = cast(? as text[]), prepared_at = now()
+from llm.golden_set_families f
+where v.id = ? and v.state = 'DRAFT' and f.id = v.family_id and f.course_id = ? and f.scope = 'COURSE'
+""",
+        rubricVersionId,
+        toTextArray(dimensionKeys),
+        versionId,
+        courseId) == 1;
+  }
+
   /** Lista las versiones del golden set del curso, con sus casos.
    * @param courseId curso a consultar.
    * @return las versiones del golden set, más recientes primero. */

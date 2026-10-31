@@ -124,7 +124,8 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
   public Reply invoke(InferenceKey key, InferenceOperation.Payload payload) {
     var attribution = new AiCallAttribution(AiCallDomain.PRACTICAL_GRADER, key.courseCohortId(), null);
     // Decisión del 2026-10-24: si un docente activó su key para el evaluador de
-    // prácticos del curso, se prueba primero; ante una falla que no generó sigue
+    // prácticos del curso, se prueba primero; ante una falla que no generó
+    // sigue
     // el modelo del curso, que es el que reservó el presupuesto. Un timeout sí
     // generó (o pudo generar): se responde resultado incierto, nunca se repite
     // con la key de la plataforma.

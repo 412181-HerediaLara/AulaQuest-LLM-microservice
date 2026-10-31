@@ -100,7 +100,8 @@ public class CalibratedEvaluatorPromotion {
       });
     } catch (RuntimeException failure) {
       // La corrida ya quedó PASSED: sin este rastro, un candidato que no se
-      // puede activar parecía promovido y el evaluador seguía siendo el anterior.
+      // puede activar parecía promovido y el evaluador seguía siendo el
+      // anterior.
       metrics.recordPromotionFailure();
       auditFailure(deploymentId, runId, failure);
       LOG.error("No se pudo activar el deployment {} que aprobó la corrida {}: el evaluador no cambió",
@@ -108,7 +109,8 @@ public class CalibratedEvaluatorPromotion {
       return;
     }
     if (!assignEvaluator) {
-      // Sin rastro, una activación exitosa se leía como corrida anterior al registro.
+      // Sin rastro, una activación exitosa se leía como corrida anterior al
+      // registro.
       auditSuccess(ACTIVATED_ACTION, deploymentId, runId);
       return;
     }

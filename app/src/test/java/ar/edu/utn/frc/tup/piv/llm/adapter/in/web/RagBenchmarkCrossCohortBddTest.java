@@ -82,7 +82,7 @@ class RagBenchmarkCrossCohortBddTest {
         .thenReturn(List.of(ajeno, propio));
     SupportPolicyPort policies = () -> new SupportPolicy(0.5, 8, 1);
     GoldenSetAuthorization authorization = mock(GoldenSetAuthorization.class);
-    when(authorization.requireAdmin())
+    when(authorization.requirePermittedAdminOrService())
         .thenReturn(new CallerIdentity("admin-service", UUID.randomUUID(), "req-4007", null));
     RagBenchmarkService runner =
         new RagBenchmarkService(embeddings, vectorStore, policies, documents, repository, 8000L);
@@ -91,7 +91,9 @@ class RagBenchmarkCrossCohortBddTest {
             .registerModule(new JavaTimeModule())
             .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
     MockMvc mvc =
-        MockMvcBuilders.standaloneSetup(new RagBenchmarkController(runner, authorization))
+        MockMvcBuilders.standaloneSetup(new RagBenchmarkController(runner, authorization,
+            ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.TestCourseAuthorization.of(
+                mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort.class))))
             .setControllerAdvice(new ApiExceptionHandler())
             .setMessageConverters(new MappingJackson2HttpMessageConverter(mapper))
             .addPlaceholderValue("app.api.private-path", "/api/llm")

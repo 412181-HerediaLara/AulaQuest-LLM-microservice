@@ -4,18 +4,22 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagBenchmarkService;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.OrganizationScopeUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagBenchmarkCase;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagBenchmarkRun;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagCaseResult;
@@ -37,16 +41,17 @@ class RagBenchmarkControllerTest {
   private static final UUID COHORT = UUID.randomUUID();
 
   private RagBenchmarkService service;
+  private final CourseAuthorization courses = mock(CourseAuthorization.class);
   private MockMvc mvc;
 
   @BeforeEach
   void setUp() {
     service = mock(RagBenchmarkService.class);
     GoldenSetAuthorization authorization = mock(GoldenSetAuthorization.class);
-    when(authorization.requireAdmin())
+    when(authorization.requirePermittedAdminOrService())
         .thenReturn(new CallerIdentity("admin-service", UUID.randomUUID(), "req-1", null));
     mvc =
-        MockMvcBuilders.standaloneSetup(new RagBenchmarkController(service, authorization))
+        MockMvcBuilders.standaloneSetup(new RagBenchmarkController(service, authorization, courses))
             .setControllerAdvice(new ApiExceptionHandler())
             .addPlaceholderValue("app.api.private-path", "/api/llm")
             .build();
@@ -68,6 +73,33 @@ class RagBenchmarkControllerTest {
         0,
         kpiAchieved,
         List.of(detail));
+  }
+
+  @Test
+  void aCohortOutsideTheCallerOrganizationIsAGeneric404BeforeRunningOrStoring() throws Exception {
+    doThrow(new OrganizationScopeUnavailableException()).when(courses)
+        .requireDelegatedPermission(eq(COHORT), any());
+
+    mvc.perform(post(URL + "/runs").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"course_cohort_id\":\"" + COHORT + "\"}"))
+        .andExpect(status().isNotFound());
+    mvc.perform(post(URL + "/cases").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"course_cohort_id\":\"" + COHORT + "\",\"query_text\":\"consulta\","
+                + "\"expect_abstention\":true}"))
+        .andExpect(status().isNotFound());
+
+    verifyNoInteractions(service);
+  }
+
+  @Test
+  void bothCourseRoutesCheckTheCohortOfTheBody() throws Exception {
+    when(service.execute(eq(COHORT), any(), any(), any(), any())).thenReturn(run(true));
+
+    mvc.perform(post(URL + "/runs").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"course_cohort_id\":\"" + COHORT + "\"}"))
+        .andExpect(status().isOk());
+
+    verify(courses).requireDelegatedPermission(eq(COHORT), any());
   }
 
   @Test

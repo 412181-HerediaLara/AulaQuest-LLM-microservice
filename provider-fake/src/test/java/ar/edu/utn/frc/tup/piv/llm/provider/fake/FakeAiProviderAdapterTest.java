@@ -451,6 +451,27 @@ class FakeAiProviderAdapterTest {
     assertThat(response.path("metadata").path("confidence").asDouble()).isEqualTo(0.8);
   }
 
+  @Test
+  void modularDimensionNamesCanContainClosingParentheses() throws Exception {
+    String prompt = "autonomia (Autonomía (básica), peso 100): criterio";
+
+    var reply = adapter.invoke(credential, invocation(FakeProviderAdapter.EVALUATOR_VALID_MODEL_ID, prompt));
+
+    assertThat(mapper.readTree(reply.text()).properties()).extracting(Map.Entry::getKey)
+        .containsExactly("autonomia");
+  }
+
+  @Test
+  void modularDimensionsKeepAllKeysWhenOneNameContainsParentheses() throws Exception {
+    String prompt = "autonomia (Autonomía (básica), peso 60): criterio\n"
+        + "claridad (Claridad, peso 40): criterio";
+
+    var reply = adapter.invoke(credential, invocation(FakeProviderAdapter.EVALUATOR_VALID_MODEL_ID, prompt));
+
+    assertThat(mapper.readTree(reply.text()).properties()).extracting(Map.Entry::getKey)
+        .containsExactly("autonomia", "claridad");
+  }
+
   private ProviderInvocation invocation(String modelId, String prompt) {
     return new ProviderInvocation(modelId, prompt, settings, Duration.ofSeconds(1));
   }

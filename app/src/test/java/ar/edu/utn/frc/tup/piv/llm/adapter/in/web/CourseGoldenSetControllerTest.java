@@ -65,14 +65,14 @@ class CourseGoldenSetControllerTest {
     CallerIdentity actor = new CallerIdentity("gateway", UUID.randomUUID(), null, null);
     CourseGoldenSetVersion copy =
         new CourseGoldenSetVersion(UUID.randomUUID(), UUID.randomUUID(), 1, "DRAFT", base);
-    when(identity.requireHumanTeacherOrService()).thenReturn(actor);
+    when(identity.requirePermittedUserOrService()).thenReturn(actor);
     when(service.copyFromPublishedBase(course, base, actor)).thenReturn(copy);
 
     var response = controller.copyFromBase(course, base);
 
     assertThat(response.getStatusCode().value()).isEqualTo(201);
     var order = org.mockito.Mockito.inOrder(identity, courses, service);
-    order.verify(identity).requireHumanTeacherOrService();
+    order.verify(identity).requirePermittedUserOrService();
     order.verify(courses).requireCourseMutation(course, actor);
     order.verify(service).copyFromPublishedBase(course, base, actor);
   }
@@ -86,7 +86,7 @@ class CourseGoldenSetControllerTest {
     UUID course = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
     CallerIdentity actor = new CallerIdentity("gateway", UUID.randomUUID(), null, null);
-    when(identity.requireHumanTeacherOrService()).thenReturn(actor);
+    when(identity.requirePermittedUserOrService()).thenReturn(actor);
     when(service.list(course)).thenReturn(java.util.List.of());
     assertThat(controller.list(course).items()).isEmpty();
     verify(courses).requireCourseTeacher(course, actor);
@@ -99,13 +99,13 @@ class CourseGoldenSetControllerTest {
     var courses = mock(CourseAuthorization.class);
     var controller = goldenSetController(service, identity, courses);
     UUID course = UUID.randomUUID(), version = UUID.randomUUID();
-    when(identity.requireHumanTeacherOrService()).thenReturn(TEACHER);
+    when(identity.requirePermittedUserOrService()).thenReturn(TEACHER);
     when(service.getDetails(course, List.of(version))).thenReturn(List.of());
 
     assertThat(controller.getDetailsBatch(course, new GoldenSetDetailsBatchRequest(List.of(version))).items())
         .isEmpty();
     var order = org.mockito.Mockito.inOrder(identity, courses, service);
-    order.verify(identity).requireHumanTeacherOrService();
+    order.verify(identity).requirePermittedUserOrService();
     order.verify(courses).requireCourseTeacher(course, TEACHER);
     order.verify(service).getDetails(course, List.of(version));
   }
@@ -119,7 +119,7 @@ class CourseGoldenSetControllerTest {
     UUID course = UUID.randomUUID(), version = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
     CallerIdentity actor = new CallerIdentity("gateway", UUID.randomUUID(), null, null);
-    when(identity.requireHumanTeacherOrService()).thenReturn(actor);
+    when(identity.requirePermittedUserOrService()).thenReturn(actor);
 
     var response = controller.publish(course, version);
 
@@ -137,7 +137,7 @@ class CourseGoldenSetControllerTest {
     UUID course = UUID.randomUUID(), version = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
     CallerIdentity actor = new CallerIdentity("gateway", UUID.randomUUID(), null, null);
-    when(identity.requireHumanTeacherOrService()).thenReturn(actor);
+    when(identity.requirePermittedUserOrService()).thenReturn(actor);
     CourseGoldenSetVersion next =
         new CourseGoldenSetVersion(UUID.randomUUID(), UUID.randomUUID(), 2, "DRAFT", version);
     when(service.createNextVersion(course, version, actor)).thenReturn(next);
@@ -409,7 +409,7 @@ class CourseGoldenSetControllerTest {
 
   private static GoldenSetAuthorization identityOf(CallerIdentity actor) {
     var identity = mock(GoldenSetAuthorization.class);
-    when(identity.requireHumanTeacherOrService()).thenReturn(actor);
+    when(identity.requirePermittedUserOrService()).thenReturn(actor);
     return identity;
   }
 

@@ -60,7 +60,8 @@ public class CalibrationRunWorker {
 
   private void executeClaimed(UUID runId) {
     var previous = MDC.getCopyOfContextMap();
-    // Execution-local correlation, not a reconstructed HTTP parent from the queue.
+    // Execution-local correlation, not a reconstructed HTTP parent from the
+    // queue.
     MDC.clear();
     MDC.put(TraceContext.REQUEST_ID_MDC_KEY, runId.toString());
     MDC.put(TraceContext.TRACEPARENT_MDC_KEY,

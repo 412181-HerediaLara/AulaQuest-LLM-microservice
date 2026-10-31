@@ -288,6 +288,9 @@ llm:
     tutor:
       max-candidates: ${LLM_GATEWAY_TUTOR_MAX_CANDIDATES:3}
       max-attempts: ${LLM_GATEWAY_TUTOR_MAX_ATTEMPTS:3}
+      # Lo que un candidato le deja al siguiente: un modelo lento no se lleva todo el plazo
+      # y el alternativo todavía llega a responder dentro del plazo del turno.
+      fallback-reserve-ms: ${LLM_GATEWAY_TUTOR_FALLBACK_RESERVE_MS:1500}
     pricing:
       usd-per-1k-tokens:
         # La clave es el proveedor del deployment: Groq se registra como "openai-compatible".
@@ -396,6 +399,16 @@ llm:
     detailed-prompt:
       enabled: ${LLM_EVALUATION_DETAILED_PROMPT_ENABLED:false}
       poll-delay-ms: ${LLM_EVALUATION_DETAILED_PROMPT_POLL_DELAY_MS:2000}
+    # Armado simplificado de rúbrica (modos A y C): validación previa, bloqueo y límites.
+    rubric-authoring:
+      preflight-max-output-tokens: ${LLM_RUBRIC_AUTHORING_PREFLIGHT_MAX_OUTPUT_TOKENS:400}
+      max-attempts: ${LLM_RUBRIC_AUTHORING_MAX_ATTEMPTS:3}
+      lock-minutes: ${LLM_RUBRIC_AUTHORING_LOCK_MINUTES:10}
+      min-prompt-chars: ${LLM_RUBRIC_AUTHORING_MIN_PROMPT_CHARS:80}
+      min-description-chars: ${LLM_RUBRIC_AUTHORING_MIN_DESCRIPTION_CHARS:15}
+      preflight-ttl-minutes: ${LLM_RUBRIC_AUTHORING_PREFLIGHT_TTL_MINUTES:30}
+      default-case-count: ${LLM_RUBRIC_AUTHORING_DEFAULT_CASE_COUNT:3}
+      max-paste-chars: ${LLM_RUBRIC_AUTHORING_MAX_PASTE_CHARS:100000}
     # La rúbrica sale de la calibración vigente (del desafío o, si no hay, del curso): la del
     # docente se usa solo si la calibró. Sin calibración, o si la calibrada es modular con
     # modular-rubrics apagado, se usa rubric-version-id (la institucional). Apagado: siempre esa.
@@ -447,10 +460,10 @@ llm:
     trusted-service: chat-service
     required-scope: llm.agent.mention
     enforce-gateway-identity: ${LLM_AGENT_ENFORCE_GATEWAY_IDENTITY:false}
-    # #4050: all (por defecto) = el agente atiende todos los cursos; per-course = solo los
-    # habilitados en llm.course_agent_settings (un curso sin fila se ignora sin RAG ni modelo).
-    # El docente prende el agente de su curso con PUT /courses/{id}/agent. El flip a per-course
-    # es un rollout aparte, con los cursos activos ya habilitados: no se cambia con este feature.
+    # #4050: all (por defecto) = el agente atiende todos los cursos salvo los que el docente apagó
+    # con PUT /courses/{id}/agent; per-course = solo los habilitados en llm.course_agent_settings
+    # (un curso sin fila se ignora sin RAG ni modelo). El flip a per-course es un rollout aparte,
+    # con los cursos activos ya habilitados: no se cambia con este feature.
     enablement-mode: ${LLM_AGENT_ENABLEMENT_MODE:all}
     # El agente responde en lugares públicos y solo cita material de secciones abiertas para todo
     # el curso. Las secciones se leen de Cursos (scopes course.sections.read y
@@ -460,6 +473,13 @@ llm:
     # mientras Identity no otorgue course.sections.read y course.restrictions.read (hoy Users los
     # rechaza y, cerrado, el agente no cita nada). Con los scopes otorgados volver a true.
     public-material-filter: ${LLM_AGENT_PUBLIC_MATERIAL_FILTER:true}
+    # El agente charla como un ayudante de cátedra: responde con el material y sus citas, con lo
+    # que sabe sobre un tema del curso (con el aviso de que no está en el material), saluda y
+    # rechaza con amabilidad lo ajeno al curso. Si la respuesta se pasa del largo máximo, el
+    # modelo la condensa antes de publicarla. En false vuelven el prompt estricto y la abstención
+    # sin modelo (0 tokens) cuando el material no respalda la mención.
+    conversational:
+      enabled: ${LLM_AGENT_CONVERSATIONAL_ENABLED:true}
     # Completa la sección del material indexado antes de V180 (scope course.activities.read).
     # Apagado hasta que Cursos otorgue los scopes: sin ellos solo genera 403 cada corrida.
     section-backfill:
@@ -533,9 +553,10 @@ llm:
   tutor:
     trusted-service: practice-service
     required-scope: llm.tutor.interact
-    # El API Gateway corta a los 3 s: el tutor responde antes, con un solo intento
-    # (ver ModelInvocationService).
-    invocation-timeout-ms: ${LLM_TUTOR_INVOCATION_TIMEOUT_MS:2500}
+    # Plazo del turno, desde que llega a llm-service: clasificador y material (en paralelo,
+    # hasta 1,5 s), modelo y respaldo. El API Gateway corta a los 25 s y el cliente de Tema 05
+    # a los 30 s (verificado en prod el 2026-10-27; el default del Gateway es 3 s).
+    invocation-timeout-ms: ${LLM_TUTOR_INVOCATION_TIMEOUT_MS:6000}
     daily-quota: ${LLM_TUTOR_DAILY_QUOTA:60}
     max-messages-per-challenge: ${LLM_TUTOR_MAX_MESSAGES_PER_CHALLENGE:15}
     quota-enabled: ${LLM_TUTOR_QUOTA_ENABLED:true}
@@ -544,7 +565,7 @@ llm:
     # que respalde, con error o pasado timeout-ms, responde sin material.
     retrieval:
       enabled: ${LLM_TUTOR_RETRIEVAL_ENABLED:false}
-      timeout-ms: ${LLM_TUTOR_RETRIEVAL_TIMEOUT_MS:800}
+      timeout-ms: ${LLM_TUTOR_RETRIEVAL_TIMEOUT_MS:1500}
     # Tutor sin IA (US #9097): si el modelo no responde, una pregunta guía elegida por reglas de un
     # catálogo, con origin "rules", en lugar del aviso de no disponible. Apagado, todo sigue igual.
     # No encender en el servidor hasta que Tema 05 acepte "rules": hoy su cliente lo rechaza.
@@ -556,7 +577,7 @@ llm:
     # El tiempo que usa se descuenta de invocation-timeout-ms.
     intent-classifier:
       enabled: ${LLM_TUTOR_INTENT_CLASSIFIER_ENABLED:true}
-      timeout-ms: ${LLM_TUTOR_INTENT_CLASSIFIER_TIMEOUT_MS:1000}
+      timeout-ms: ${LLM_TUTOR_INTENT_CLASSIFIER_TIMEOUT_MS:1500}
   courses:
     base-url: ${LLM_COURSES_BASE_URL}
     service-token: ${LLM_COURSES_SERVICE_TOKEN:}
@@ -577,6 +598,11 @@ llm:
     roster-timeout-ms: ${LLM_COURSES_ROSTER_TIMEOUT_MS:5000}
     # Scopes del token para leer secciones, restricciones y actividades (filtro del agente).
     sections-token-scope: ${LLM_COURSES_SECTIONS_TOKEN_SCOPE:course.sections.read course.restrictions.read course.activities.read}
+    # Exige calibration_status = APPROVED además de ai_enabled = true para resolver
+    # el modo efectivo AI_ENABLED (Issue #352). Apagado por defecto para permitir que
+    # cohortes en borrador o pendientes puedan redactar consignas y generar rúbricas
+    # antes de calibrar. Al encenderlo (true), la IA efectiva exige calibración aprobada.
+    require-approved-calibration: ${LLM_COURSES_REQUIRE_APPROVED_CALIBRATION:false}
   users:
     base-url: ${LLM_USERS_BASE_URL:http://api-gateway}
   context-budget:
@@ -961,6 +987,15 @@ app:
   security:
     # El Bearer se decodifica SIN verificar firma; solo para dev/tests (ver GatewayIdentityFilter).
     trust-unsigned-bearer: ${TRUST_UNSIGNED_BEARER:false}
+authz:
+  mode: ${AUTHZ_MODE:off}
+  users-base-url: ${USERS_AUTHZ_BASE_URL:}
+  catalog-path: ${AUTHZ_CATALOG_PATH:}
+  cache:
+    ttl: ${AUTHZ_CACHE_TTL:PT60S}
+    stale-grace: ${AUTHZ_CACHE_STALE_GRACE:PT5M}
+multi-org:
+  mode: ${MULTI_ORG_MODE:off}
 logging:
   pattern:
     level: "%5p [${spring.application.name},%X{traceId:-},%X{requestId:-}]"

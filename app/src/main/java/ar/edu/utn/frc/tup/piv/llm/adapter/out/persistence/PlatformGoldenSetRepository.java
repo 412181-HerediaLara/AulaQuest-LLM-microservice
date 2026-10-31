@@ -71,8 +71,10 @@ public class PlatformGoldenSetRepository implements PlatformGoldenSetPort {
    *     está en uso */
   @Override
   public Optional<CourseGoldenSetVersion> createDraft(String name, UUID actorId) {
-    // Sin índice único para PLATFORM (el de nombre es solo de COURSE): el lock de
-    // la transacción serializa las altas para que dos con el mismo nombre no pasen.
+    // Sin índice único para PLATFORM (el de nombre es solo de COURSE): el lock
+    // de
+    // la transacción serializa las altas para que dos con el mismo nombre no
+    // pasen.
     jdbc.queryForList("select pg_advisory_xact_lock(hashtext(?))", NAME_LOCK_KEY);
     Boolean taken = jdbc.queryForObject(
         "select exists(select 1 from llm.golden_set_families f where f.scope = 'PLATFORM'"
