@@ -2,8 +2,10 @@ package ar.edu.utn.frc.tup.piv.llm.domain.openanswer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -36,6 +38,17 @@ class GradingCriteriaTest {
 
     assertThat(GradingCriteria.problems(items, "Instrucción general")).isEmpty();
     assertThat(new GradingCriteria(items).items()).hasSize(3);
+  }
+
+  @Test
+  void extremeWeightScalesAreRejectedQuicklyAndTheLimitIsAccepted() {
+    for (String weight : List.of("1E-100000000", "1E-2000000000")) {
+      assertTimeoutPreemptively(Duration.ofSeconds(3), () ->
+          assertThat(GradingCriteria.problems(List.of(criterion("a", weight)), null))
+              .containsExactly("criteria[0].weight supera los 100 decimales"));
+    }
+    assertThat(GradingCriteria.problems(List.of(criterion("a", "0." + "0".repeat(99) + "1"),
+        criterion("b", "99." + "9".repeat(100))), null)).isEmpty();
   }
 
   @Test

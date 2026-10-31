@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasItem;
 import static org.mockito.ArgumentMatchers.any;
@@ -34,6 +35,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.RubricEvaluation;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -182,6 +184,16 @@ class OpenAnswerCorrectionControllerTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.corrector_version").value("open-answer-ai-v2"))
         .andExpect(jsonPath("$.criteria_scores").doesNotExist());
+  }
+
+  @Test
+  void anExtremeWeightIsRejectedQuicklyWithItsPath() {
+    assertTimeoutPreemptively(Duration.ofSeconds(3), () ->
+        mvc.perform(asTheoreticalService(post(path)).content("""
+            {"question_statement":"Pregunta","student_answer":"Respuesta",
+             "criteria":[{"key":"a","name":"A","description":"D","weight":1E-100000000}]}"""))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.violations", hasItem("criteria[0].weight supera los 100 decimales"))));
   }
 
   @Test

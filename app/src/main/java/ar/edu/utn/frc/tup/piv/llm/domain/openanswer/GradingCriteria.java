@@ -38,6 +38,9 @@ public record GradingCriteria(List<GradingCriterion> items) {
   /** Los pesos suman exactamente esto. */
   private static final BigDecimal TOTAL_WEIGHT = BigDecimal.valueOf(100);
 
+  /** Tope de decimales para evitar sumas de costo excesivo. */
+  private static final int MAX_WEIGHT_DECIMALS = 100;
+
   /** Decimales del total con los que se decide si es correcta. */
   private static final int DECISION_SCALE = 1;
 
@@ -155,6 +158,10 @@ public record GradingCriteria(List<GradingCriterion> items) {
   }
 
   private static BigDecimal checkWeight(BigDecimal weight, String path, List<String> problems) {
+    if (weight != null && weight.scale() > MAX_WEIGHT_DECIMALS) {
+      problems.add(path + ".weight supera los " + MAX_WEIGHT_DECIMALS + " decimales");
+      return BigDecimal.ZERO;
+    }
     if (weight == null || weight.signum() <= 0 || weight.compareTo(TOTAL_WEIGHT) > 0) {
       problems.add(path + ".weight tiene que ser mayor que 0 y hasta 100");
       return BigDecimal.ZERO;
