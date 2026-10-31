@@ -1,10 +1,16 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.40.0
+  version: 4.41.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.41.0 (aditivo)
+
+    `GET /v1/courses/{courseCohortId}/generation-requests` suma `draft` en cada pedido que ya tiene
+    borrador: su última versión, su estado y sus preguntas contadas por estado de revisión. No se
+    envía en un pedido sin borrador ni en `GET .../generation-requests/{generationRequestId}`.
 
     ## Cambios de la 4.40.0 (aditivo)
 
@@ -8000,6 +8006,20 @@ components:
         failure_code: { type: string, enum: [GENERATION_FAILED, INSUFFICIENT_MATERIAL, INVALID_REQUEST, ATTEMPTS_EXHAUSTED, AI_DISABLED, PERSONAL_KEY_FAILED], description: 'Motivo del último fallo; un pedido que espera un reintento lo conserva. PERSONAL_KEY_FAILED (4.7.0): falló la key personal que el docente activó para el generador; no se reintenta ni cae a la key del sistema.' }
         failure_detail: { type: string, description: Explicación sin datos internos. }
         parameters: { $ref: '#/components/schemas/GenerationRequestParameters' }
+        draft:
+          type: object
+          description: Última versión del borrador, sin sus preguntas. Solo en el listado y en un pedido que ya tiene borrador.
+          required: [version, status, counts]
+          properties:
+            version: { type: integer, minimum: 1 }
+            status: { type: string, enum: [IN_REVIEW, APPROVED] }
+            counts:
+              type: object
+              required: [pending, approved, discarded]
+              properties:
+                pending: { type: integer, minimum: 0 }
+                approved: { type: integer, minimum: 0 }
+                discarded: { type: integer, minimum: 0 }
     OpenAnswerCorrectionRequest:
       type: object
       description: Pedido de corrección de una pregunta abierta. No trae datos del alumno, solo su respuesta.

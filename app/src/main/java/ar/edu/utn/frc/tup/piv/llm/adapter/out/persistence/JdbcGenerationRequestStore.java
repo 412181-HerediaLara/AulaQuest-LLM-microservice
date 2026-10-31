@@ -4,6 +4,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.GenerationRequestStore;
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.GenerationJobsEnabled;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.Difficulty;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DocumentRange;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftStatus;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationSpec;
@@ -22,7 +24,9 @@ import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.Collection;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -40,6 +44,22 @@ import org.springframework.stereotype.Repository;
 @Repository
 @GenerationJobsEnabled
 public class JdbcGenerationRequestStore implements GenerationRequestStore {
+
+  /** La última versión del borrador de cada pedido, con sus conteos. */
+  private static final String DRAFT_SUMMARIES =
+      """
+      select d.generation_request_id, d.version, d.status,
+        count(*) filter (where q.review_status = 'PENDING') as pending,
+        count(*) filter (where q.review_status = 'APPROVED') as approved,
+        count(*) filter (where q.review_status = 'DISCARDED') as discarded
+      from llm.generation_drafts d
+      left join llm.generation_draft_questions q on q.draft_id = d.id
+      where d.course_cohort_id = ? and d.generation_request_id = any(?)
+        and d.version = (
+          select max(v.version) from llm.generation_drafts v
+          where v.generation_request_id = d.generation_request_id)
+      group by d.generation_request_id, d.version, d.status
+      """;
 
   /** Columnas de {@code generation_requests} que lee {@link #mapRequest}. */
   private static final String COLUMNS =
@@ -187,6 +207,34 @@ public class JdbcGenerationRequestStore implements GenerationRequestStore {
         requests,
         courseCohortId,
         requestedBy);
+  }
+
+  /** {@inheritDoc}. */
+  @Override
+  public Map<UUID, DraftSummary> draftSummaries(
+      UUID courseCohortId, Collection<UUID> requestIds) {
+    if (requestIds.isEmpty()) {
+      return Map.of();
+    }
+    Map<UUID, DraftSummary> summaries = new HashMap<>();
+    jdbc.query(
+        connection -> {
+          var statement = connection.prepareStatement(DRAFT_SUMMARIES);
+          statement.setObject(1, courseCohortId);
+          statement.setArray(2, connection.createArrayOf("uuid", requestIds.toArray()));
+          return statement;
+        },
+        (RowCallbackHandler)
+            rs ->
+                summaries.put(
+                    rs.getObject("generation_request_id", UUID.class),
+                    new DraftSummary(
+                        rs.getInt("version"),
+                        DraftStatus.valueOf(rs.getString("status")),
+                        rs.getInt("pending"),
+                        rs.getInt("approved"),
+                        rs.getInt("discarded"))));
+    return summaries;
   }
 
   /** {@inheritDoc}. */

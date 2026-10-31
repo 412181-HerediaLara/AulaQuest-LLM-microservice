@@ -13,6 +13,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ChoiceConfig;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.Difficulty;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DocumentRange;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftStatus;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationSpec;
@@ -159,7 +161,12 @@ public class GenerationRequestController {
   @GetMapping
   public Page list(@PathVariable UUID courseCohortId) {
     CallerIdentity actor = authorize(courseCohortId);
-    return new Page(service.list(courseCohortId, actor).stream().map(Status::of).toList());
+    List<GenerationRequest> requests = service.list(courseCohortId, actor);
+    Map<UUID, DraftSummary> drafts = service.draftSummaries(courseCohortId, requests);
+    return new Page(
+        requests.stream()
+            .map(request -> Status.of(request, drafts.get(request.id())))
+            .toList());
   }
 
   private CallerIdentity authorize(UUID courseCohortId) {
@@ -279,9 +286,14 @@ public class GenerationRequestController {
       int attempts,
       @JsonProperty("failure_code") String failureCode,
       @JsonProperty("failure_detail") String failureDetail,
-      Parameters parameters) {
+      Parameters parameters,
+      @JsonInclude(JsonInclude.Include.NON_NULL) DraftBrief draft) {
 
     static Status of(GenerationRequest request) {
+      return of(request, null);
+    }
+
+    static Status of(GenerationRequest request, DraftSummary draft) {
       var state = request.state();
       var failure = state.failure();
       return new Status(
@@ -295,9 +307,24 @@ public class GenerationRequestController {
           state.attempts(),
           failure == null ? null : failure.code(),
           failure == null ? null : failure.detail(),
-          Parameters.of(request.spec()));
+          Parameters.of(request.spec()),
+          draft == null ? null : DraftBrief.of(draft));
     }
   }
+
+  // Última versión del borrador, solo en el listado: sin las preguntas.
+  public record DraftBrief(int version, DraftStatus status, Counts counts) {
+
+    static DraftBrief of(DraftSummary draft) {
+      return new DraftBrief(
+          draft.version(),
+          draft.status(),
+          new Counts(draft.pending(), draft.approved(), draft.discarded()));
+    }
+  }
+
+  // Conteos por estado de revisión.
+  public record Counts(int pending, int approved, int discarded) { }
 
   // Parámetros para reintentar el pedido igual, en el formato del alta.
   // Sin kind ni total_questions; lo opcional ausente no se envía.

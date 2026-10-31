@@ -35,6 +35,9 @@ class JdbcGenerationDraftStoreIT extends AbstractGenerationIT {
   @Autowired
   private GenerationDraftStore draftStore;
 
+  @Autowired
+  private ar.edu.utn.frc.tup.piv.llm.application.port.out.GenerationRequestStore requestStore;
+
   private UUID insertReadyRequest(UUID requestId) {
     jdbc.update(
         """
@@ -448,6 +451,59 @@ class JdbcGenerationDraftStoreIT extends AbstractGenerationIT {
     // Re-aprobar devuelve false porque ya no está IN_REVIEW
     boolean doubleApproved = draftStore.markApproved(COHORT, draft.id(), approval);
     assertThat(doubleApproved).isFalse();
+  }
+
+  @Test
+  @DisplayName("draftSummaries resume la última versión de cada pedido y omite los que no tienen")
+  void summarizesTheLastVersionOfEachRequest() {
+    UUID approved = insertReadyRequest(UUID.randomUUID());
+    UUID withoutDraft = insertReadyRequest(UUID.randomUUID());
+    SourceFragment src = GeneratorFixtures.fragment(UUID.randomUUID(), "doc.pdf", 1, 0);
+    ReviewDraft firstVersion =
+        GeneratorFixtures.reviewDraft(
+            approved,
+            COHORT,
+            TEACHER,
+            List.of(
+                GeneratorFixtures.reviewedQuestion(1, ReviewStatus.APPROVED, src),
+                GeneratorFixtures.reviewedQuestion(2, ReviewStatus.DISCARDED, src)));
+    draftStore.saveInitialDraftIfAbsent(firstVersion);
+    draftStore.markApproved(
+        COHORT, firstVersion.id(), new DraftApproval(TEACHER, Instant.now(), 1, 1));
+
+    var summaries = requestStore.draftSummaries(COHORT, List.of(approved, withoutDraft));
+
+    assertThat(summaries).containsOnlyKeys(approved);
+    assertThat(summaries.get(approved).version()).isEqualTo(1);
+    assertThat(summaries.get(approved).status().name()).isEqualTo("APPROVED");
+    assertThat(summaries.get(approved).approved()).isEqualTo(1);
+    assertThat(summaries.get(approved).discarded()).isEqualTo(1);
+
+    draftStore.createNextVersion(
+        draftStore
+            .findByVersion(COHORT, approved, 1)
+            .orElseThrow()
+            .createNextVersion(UUID.randomUUID(), TEACHER, Instant.now()));
+
+    var afterNewVersion = requestStore.draftSummaries(COHORT, List.of(approved));
+    assertThat(afterNewVersion.get(approved).version()).isEqualTo(2);
+    assertThat(afterNewVersion.get(approved).status().name()).isEqualTo("IN_REVIEW");
+  }
+
+  @Test
+  @DisplayName("draftSummaries no devuelve borradores de otro curso ni consulta sin pedidos")
+  void keepsTheSummariesInsideTheCourse() {
+    UUID request = insertReadyRequest(UUID.randomUUID());
+    SourceFragment src = GeneratorFixtures.fragment(UUID.randomUUID(), "doc.pdf", 1, 0);
+    draftStore.saveInitialDraftIfAbsent(
+        GeneratorFixtures.reviewDraft(
+            request,
+            COHORT,
+            TEACHER,
+            List.of(GeneratorFixtures.reviewedQuestion(1, ReviewStatus.PENDING, src))));
+
+    assertThat(requestStore.draftSummaries(UUID.randomUUID(), List.of(request))).isEmpty();
+    assertThat(requestStore.draftSummaries(COHORT, List.of())).isEmpty();
   }
 
   @Test

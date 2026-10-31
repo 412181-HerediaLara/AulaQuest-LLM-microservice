@@ -259,7 +259,8 @@ validación final es la del servicio:
     ve en E2, así que sus `instructions` no llegan a nadie más. El front tampoco debe registrarlas.
 
 - E2 devuelve `{ "items": [ <estado>, … ] }`, del más nuevo al más viejo. Trae solo los pedidos del
-  docente que consulta, con un tope de 100 y sin paginar.
+  docente que consulta, con un tope de 100 y sin paginar. Cada pedido con borrador suma `draft`: su
+  última `version`, su `status` y sus `counts` (`pending`, `approved`, `discarded`).
 - **`status`:**
 
   | Valor | Qué hace el front |

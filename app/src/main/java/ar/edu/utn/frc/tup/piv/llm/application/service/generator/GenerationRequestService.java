@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaExceededExcepti
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DailyQuota;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.Difficulty;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DocumentRange;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationRequestValidator;
@@ -214,6 +215,19 @@ public class GenerationRequestService {
   @Transactional(readOnly = true)
   public List<GenerationRequest> list(UUID courseCohortId, CallerIdentity actor) {
     return store.list(courseCohortId, actor.delegatedUserId());
+  }
+
+  /**
+   * Última versión del borrador de los pedidos dados.
+   *
+   * @param courseCohortId curso-cohorte
+   * @param requests pedidos ya autorizados, como los que devuelve {@link #list}
+   * @return el resumen por pedido; un pedido sin borrador no aparece
+   */
+  public Map<UUID, DraftSummary> draftSummaries(
+      UUID courseCohortId, List<GenerationRequest> requests) {
+    return store.draftSummaries(
+        courseCohortId, requests.stream().map(GenerationRequest::id).toList());
   }
 
   // Un pedido rechazado no crea fila, así que no consume cupo.

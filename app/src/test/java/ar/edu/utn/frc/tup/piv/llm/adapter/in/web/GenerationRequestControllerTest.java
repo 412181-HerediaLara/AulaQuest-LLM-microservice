@@ -429,6 +429,44 @@ class GenerationRequestControllerTest {
   }
 
   @Test
+  void theListSaysTheLastDraftOfEachRequestThatHasOne() throws Exception {
+    var withDraft = GenerationFixtures.request(GenerationStatus.READY, 1);
+    var withoutDraft = pending();
+    when(service.list(eq(course), any())).thenReturn(List.of(withDraft, withoutDraft));
+    when(service.draftSummaries(course, List.of(withDraft, withoutDraft)))
+        .thenReturn(
+            java.util.Map.of(
+                withDraft.id(),
+                new ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftSummary(
+                    2,
+                    ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftStatus.IN_REVIEW,
+                    1,
+                    4,
+                    10)));
+
+    mvc.perform(asTeacher(get(base)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items[0].status").value("READY"))
+        .andExpect(jsonPath("$.items[0].draft.version").value(2))
+        .andExpect(jsonPath("$.items[0].draft.status").value("IN_REVIEW"))
+        .andExpect(jsonPath("$.items[0].draft.counts.pending").value(1))
+        .andExpect(jsonPath("$.items[0].draft.counts.approved").value(4))
+        .andExpect(jsonPath("$.items[0].draft.counts.discarded").value(10))
+        .andExpect(jsonPath("$.items[1].draft").doesNotExist());
+  }
+
+  @Test
+  void theStatusOfOneRequestDoesNotChange() throws Exception {
+    var request = GenerationFixtures.request(GenerationStatus.READY, 1);
+    when(service.get(eq(course), eq(request.id()), any())).thenReturn(request);
+
+    mvc.perform(asTeacher(get(base + "/" + request.id())))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status").value("READY"))
+        .andExpect(jsonPath("$.draft").doesNotExist());
+  }
+
+  @Test
   void theListReturnsTheTeachersRequests() throws Exception {
     var first = pending();
     var second = GenerationFixtures.request(GenerationStatus.READY, 1);
