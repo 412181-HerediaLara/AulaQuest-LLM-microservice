@@ -121,6 +121,17 @@ class GatewayOpenAnswerJudgeCriteriaTest {
   }
 
   @Test
+  void promptLimitsTextByCodePointsWithoutSplittingEmoji() {
+    String emoji = "\uD83D\uDE00";
+    String instructions = emoji.repeat(2100);
+    replying(REPLY).evaluateCriteria("s", new CriteriaRubric(instructions, RUBRIC.criteria()),
+        List.of(), "a", DEADLINE);
+    assertThat(received.get(0).request().userPrompt()).contains("<rubrica>" + instructions + "</rubrica>");
+    assertThat(JudgePromptText.safe("a".repeat(3999) + emoji + "x"))
+        .isEqualTo("a".repeat(3999) + emoji);
+  }
+
+  @Test
   void withoutAGeneralInstructionThereIsNoRubricTag() {
     var rubric = new CriteriaRubric("  ", RUBRIC.criteria());
 

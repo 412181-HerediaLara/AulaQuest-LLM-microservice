@@ -90,6 +90,17 @@ class CorrectionCommandValidatorTest {
     assertThat(blank.gradingInstructions()).isNull();
   }
 
+  @Test
+  void gradingInstructionsAreLimitedByCodePoints() {
+    String instructions = "\uD83D\uDE00".repeat(2100);
+    var valid = CorrectionCommandValidator.validate(new OpenAnswerCorrectionCommand(
+        COURSE, "Enunciado", "Respuesta", null, null, null, instructions, null, null), DEFAULTS);
+    assertThat(valid.gradingInstructions()).isEqualTo(instructions);
+    assertThat(violationsOf(new OpenAnswerCorrectionCommand(COURSE, "Enunciado", "Respuesta",
+        null, null, null, "\uD83D\uDE00".repeat(4001), null, null)))
+        .containsExactly("grading_instructions supera los 4000 caracteres");
+  }
+
   // rubric_ref es informativa, pero si viene tiene que identificar la rúbrica.
   @Test
   void anIncompleteRubricRefIsRejected() {

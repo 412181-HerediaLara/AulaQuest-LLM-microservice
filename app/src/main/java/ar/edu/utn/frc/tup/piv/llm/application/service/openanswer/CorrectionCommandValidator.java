@@ -44,7 +44,8 @@ final class CorrectionCommandValidator {
       violations.add("reference_answer supera los " + REFERENCE_MAX_CHARS + " caracteres");
     }
     if (command.gradingInstructions() != null
-        && command.gradingInstructions().length() > GRADING_INSTRUCTIONS_MAX_CHARS) {
+        && command.gradingInstructions().codePointCount(0, command.gradingInstructions().length())
+            > GRADING_INSTRUCTIONS_MAX_CHARS) {
       violations.add("grading_instructions supera los " + GRADING_INSTRUCTIONS_MAX_CHARS + " caracteres");
     }
     rubricRef(command.rubricRef(), command.gradingInstructions(), violations);

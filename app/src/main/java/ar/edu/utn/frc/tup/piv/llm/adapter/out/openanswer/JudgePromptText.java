@@ -73,6 +73,7 @@ final class JudgePromptText {
     if (text == null) {
       return "";
     }
-    return text.length() <= MAX_TEXT_CHARS ? text : text.substring(0, MAX_TEXT_CHARS);
+    return text.codePointCount(0, text.length()) <= MAX_TEXT_CHARS
+        ? text : text.substring(0, text.offsetByCodePoints(0, MAX_TEXT_CHARS));
   }
 }
