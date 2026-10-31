@@ -88,9 +88,14 @@ class TutorInteractionServiceAiDisabledTest {
     when(modePort.modeOf(cohort)).thenReturn(mode);
 
     var request = request(cohort, "hola tutor, no entiendo", "es");
+    var materials = mock(TutorMaterials.class);
+    service.setTutorMaterials(materials);
+    var selected = new TutorInteractionService.Request(request.identity(), request.content(), request.safety(),
+        List.of(UUID.randomUUID()));
     UUID key = UUID.randomUUID();
 
-    var response = service.respond(request, key, actor);
+    var response = service.respond(selected, key, actor);
+    verifyNoInteractions(materials);
 
     assertThat(response.state()).isEqualTo("unavailable");
     assertThat(response.message())

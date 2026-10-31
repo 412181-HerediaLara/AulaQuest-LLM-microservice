@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.37.0
+  version: 4.38.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.38.0 (aditivo)
+
+    `GET /tutor/materials` lista el material activo disponible en el alcance de la cohorte y sección. `POST /tutor/interactions` acepta `document_ids` para limitar la búsqueda a esos documentos; los identificadores fuera del alcance se ignoran y una selección sin documentos válidos responde 422. La selección no se persiste.
 
     ## Cambios de la 4.37.0 (aditivo)
 
@@ -1934,6 +1938,35 @@ paths:
       parameters: [{name: function, in: path, required: true, schema: {type: string}}, {$ref: '#/components/parameters/ModelAssignmentIdempotencyKey'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ModelCandidateChainInput'}}}}
       responses: {'200': {description: Applied candidate chain, content: {application/json: {schema: {$ref: '#/components/schemas/ModelCandidateChain'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /tutor/materials:
+    get:
+      summary: Lista el material disponible para el tutor
+      operationId: listTutorMaterials
+      security: [{gatewayService: []}]
+      parameters:
+        - {name: course_cohort_id, in: query, required: true, schema: {type: string, format: uuid}}
+        - {name: course_section_id, in: query, required: false, schema: {type: string, format: uuid}}
+        - {name: learner_id, in: query, required: false, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Material disponible
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name]
+                      properties:
+                        id: {type: string, format: uuid}
+                        name: {type: string}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
   /tutor/interactions:
     post:
       summary: Invoke the protected tutor from practice-service
@@ -1960,7 +1993,7 @@ paths:
         '403': { description: X-Delegated-User presente pero inválido o distinto de learner_id, content: { application/problem+json: { schema: { type: object } } } }
         '404': { description: Conversación especificada en conversacion_id inexistente o ajena al alumno, content: { application/problem+json: { schema: { type: object } } } }
         '409': { description: Misma Idempotency-Key con la solicitud original todavía en curso, content: { application/problem+json: { schema: { type: object } } } }
-        '422': { description: Cuerpo inválido (campo obligatorio ausente, risk_level fuera de high/medium/low) o Idempotency-Key reusada con otro payload, content: { application/problem+json: { schema: { type: object } } } }
+        '422': { description: Cuerpo inválido (campo obligatorio ausente, risk_level fuera de high/medium/low, document_ids vacío, con null, más de 100 o sin identificadores válidos) o Idempotency-Key reusada con otro payload, content: { application/problem+json: { schema: { type: object } } } }
         '429': { description: 'Cuota diaria (con Retry-After), tope por desafío o presupuesto individual insuficiente (ai_balance_exhausted, sin Retry-After)', content: { application/problem+json: { schema: { type: object } } } }
         '503': { description: 'En ENFORCE, ai_pricing_unavailable o dependency_unavailable; sin despacho inseguro', content: {application/problem+json: {schema: {type: object}}}}
   /attempts/{attemptId}/evaluation:
@@ -7778,6 +7811,7 @@ components:
         conversacion_id: {type: string, format: uuid, description: Opcional. Agrupa turnos de una misma conversación; si se omite el servicio crea una y la devuelve en la respuesta.}
         expected_solution: {type: string, writeOnly: true, description: Opcional. Only practice-service may send this field over M2M. Se usa solo en memoria para el guardarraíl anti-fuga; nunca se persiste, audita ni devuelve.}
         course_section_id: {type: string, format: uuid, description: "Opcional (desde la 4.27.0). Sección de Cursos donde está el desafío (unidad o sub-unidad). Con ella, el tutor usa el material de esa unidad y de las anteriores, más el material sin unidad; sin ella, o si la sección es desconocida o si Cursos falla, todo el material del curso. Un valor que no es uuid responde 400."}
+        document_ids: {type: [array, 'null'], minItems: 1, maxItems: 100, items: {type: string, format: uuid}, description: 'Selección opcional de hasta 100 documentos; ausente usa todo el alcance y los identificadores fuera del alcance se ignoran. Lista vacía, con null, de más de 100 o sin identificadores válidos responde 422.'}
     TutorInteractionResponse:
       type: object
       required: [message, state, conversacion_id]

@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -40,6 +41,8 @@ public class TutorInteractionController {
    * Límite de longitud segura para procesar la cabecera Accept-Language.
    */
   private static final int MAX_ACCEPT_LANGUAGE_LENGTH = 256;
+  /** Máximo de documentos seleccionados. */
+  private static final int MAX_DOCUMENTS = 100;
 
   /**
    * Resuelve la respuesta del tutor a una interacción del alumno.
@@ -83,7 +86,8 @@ public class TutorInteractionController {
                 body.courseSectionId()),
             new TutorInteractionService.Request.Content(
                 body.message(), body.conversacionId(), language),
-            new TutorInteractionService.Request.Safety(body.riskLevel(), body.expectedSolution()));
+            new TutorInteractionService.Request.Safety(body.riskLevel(), body.expectedSolution()),
+            body.documentIds());
     return TutorInteractionResponse.from(service.respond(request, idempotencyKey, actor));
   }
 
@@ -127,6 +131,11 @@ public class TutorInteractionController {
       throw CatalogCodes.unprocessable(
           "attemptId, challengeId, courseCohortId y learnerId son obligatorios", missing);
     }
+    if (body.documentIds() != null && (body.documentIds().isEmpty()
+        || body.documentIds().size() > MAX_DOCUMENTS || body.documentIds().stream().anyMatch(Objects::isNull))) {
+      throw CatalogCodes.unprocessable("document_ids debe contener entre 1 y 100 identificadores válidos",
+          "document_ids", CatalogCodes.VALIDATION_INVALID_VALUE, Map.of());
+    }
     if (body.message() == null || body.message().isBlank()) {
       throw CatalogCodes.unprocessable("message es obligatorio", "message",
           CatalogCodes.VALIDATION_REQUIRED, Map.of());
@@ -150,11 +159,21 @@ public class TutorInteractionController {
   /** Espejo del contrato, con la solución esperada solo en memoria.
    * @param identity identificadores de la interacción
    * @param content mensaje y conversación asociada
-   * @param safety nivel de riesgo y solución esperada */
+   * @param safety nivel de riesgo y solución esperada
+   * @param documentIds selección opcional de documentos */
   public record Request(
       @JsonUnwrapped Identity identity,
       @JsonUnwrapped Content content,
-      @JsonUnwrapped Safety safety) {
+      @JsonUnwrapped Safety safety,
+      @JsonProperty("document_ids") List<UUID> documentIds) {
+
+    /** Constructor de compatibilidad.
+     * @param identityParam identidad
+     * @param contentParam contenido
+     * @param safetyParam seguridad */
+    public Request(Identity identityParam, Content contentParam, Safety safetyParam) {
+      this(identityParam, contentParam, safetyParam, null);
+    }
 
     /**
      * Identificadores de la interacción.
@@ -272,7 +291,7 @@ public class TutorInteractionController {
       this(
           new Identity(attemptIdParam, challengeIdParam, courseCohortIdParam, learnerIdParam),
           new Content(messageParam, conversacionIdParam),
-          new Safety(riskLevelParam, null));
+          new Safety(riskLevelParam, null), null);
     }
 
     @Override

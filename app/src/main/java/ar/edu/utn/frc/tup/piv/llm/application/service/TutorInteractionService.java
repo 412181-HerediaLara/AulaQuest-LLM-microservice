@@ -42,6 +42,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -141,6 +142,14 @@ public class TutorInteractionService {
   private final TutorEconomicGate economy;
   /** Guarda de disponibilidad de IA por cohorte (#prob-curso-sin-ia-sin-llm). */
   private CourseAiGuard courseAiGuard;
+  /** Resolución de documentos seleccionados. */
+  private TutorMaterials tutorMaterials;
+
+  /** @param materials resolución de selección de material */
+  @Autowired
+  void setTutorMaterials(TutorMaterials materials) {
+    this.tutorMaterials = materials;
+  }
 
   /** Persistencia de una conversación y sus turnos: siempre se leen/escriben
    * juntas.
@@ -345,12 +354,23 @@ public class TutorInteractionService {
       return parse(replay.get());
     }
 
+    boolean withoutAi = courseAiGuard != null && !courseAiGuard.allows(request.courseCohortId());
+    Set<UUID> selected = null;
+    if (!withoutAi && request.documentIds() != null) {
+      try {
+        selected = tutorMaterials.resolve(request.courseCohortId(), request.courseSectionId(), request.documentIds());
+      } catch (RuntimeException ex) {
+        idempotency.release(OPERATION, actor, idempotencyKey);
+        throw ex;
+      }
+    }
+    final Set<UUID> resolved = selected;
     UUID interactionId = UUID.randomUUID();
     String traceId = actor != null ? actor.traceId() : null;
 
     TurnResult turn =
-        shortCircuit(request, existing, traceId)
-            .orElseGet(() -> modelTurn(request, existing, traceId, actor, idempotencyKey, interactionId, arrived));
+        shortCircuit(request, existing, traceId, withoutAi)
+            .orElseGet(() -> modelTurn(request, existing, actor, idempotencyKey, interactionId, arrived, resolved));
     Response response = turn.response();
     Guardrail guard = turn.guard();
 
@@ -366,8 +386,7 @@ public class TutorInteractionService {
   }
 
   // Curso sin IA o entrada sospechosa: responde sin cuota ni modelo.
-  private Optional<TurnResult> shortCircuit(Request request, Conversation existing, String traceId) {
-    boolean withoutAi = courseAiGuard != null && !courseAiGuard.allows(request.courseCohortId());
+  private Optional<TurnResult> shortCircuit(Request request, Conversation existing, String traceId, boolean withoutAi) {
     if (!withoutAi && !inputGuard.isSuspicious(request.message())) {
       return Optional.empty();
     }
@@ -384,8 +403,9 @@ public class TutorInteractionService {
 
   // Turno normal: cuota, conversación y llamada al modelo con su alcance de IA.
   private TurnResult modelTurn(
-      Request request, Conversation existing, String traceId, CallerIdentity actor, UUID idempotencyKey,
-      UUID interactionId, long arrived) {
+      Request request, Conversation existing, CallerIdentity actor, UUID idempotencyKey,
+      UUID interactionId, long arrived, Set<UUID> resolved) {
+    String traceId = actor != null ? actor.traceId() : null;
     try {
       quotaPolicy.enforce(
           request.learnerId(),
@@ -404,14 +424,14 @@ public class TutorInteractionService {
     return AiCallScope.with(
         new AiCallAttribution(AiCallDomain.TUTOR, request.courseCohortId(), request.learnerId()),
         () -> economy.turn(new TutorEconomicGate.Input(actor, idempotencyKey, request.fingerprint(), interactionId),
-            left(arrived), () -> classifiedTurn(request, conversation, traceId, actor, idempotencyKey, arrived)));
+            left(arrived), () -> classifiedTurn(request, conversation, traceId, actor, idempotencyKey, arrived, resolved)));
   }
 
   // Capa 4: solo un mensaje legítimo (o uno que no se pudo clasificar) llega
   // al modelo, con el tiempo que dejó libre el clasificador.
   private TurnResult classifiedTurn(
       Request request, Conversation conversation, String traceId, CallerIdentity actor, UUID idempotencyKey,
-      long arrived) {
+      long arrived, Set<UUID> selected) {
     // Capa 3 en paralelo con la 4: las dos necesitan solo el mensaje, así que la
     // búsqueda no le suma tiempo al turno. Si la capa 4 corta, no se la espera.
     var lookup =
@@ -419,7 +439,7 @@ public class TutorInteractionService {
             request.courseCohortId(),
             request.courseSectionId(),
             request.message(),
-            AiCallScope.current());
+            AiCallScope.current(), selected);
     var decision = intentGate.decide(request.message(), left(arrived), request.language());
     if (decision.blocked() != null) {
       return new TurnResult(
@@ -768,11 +788,27 @@ public class TutorInteractionService {
   /** Solicitud de interacción del alumno con el tutor.
    * @param identity identificadores de la interacción
    * @param content mensaje y conversación asociada
-   * @param safety riesgo y solución esperada para evaluación interna */
+   * @param safety riesgo y solución esperada para evaluación interna
+   * @param documentIds selección opcional de documentos */
   public record Request(
       @JsonUnwrapped Identity identity,
       @JsonUnwrapped Content content,
-      @JsonUnwrapped Safety safety) {
+      @JsonUnwrapped Safety safety, List<UUID> documentIds) {
+
+    /** Conserva una copia inmutable de los documentos. */
+    public Request {
+      if (documentIds != null) {
+        documentIds = List.copyOf(documentIds);
+      }
+    }
+
+    /** Constructor de compatibilidad.
+     * @param identityParam identidad
+     * @param contentParam contenido
+     * @param safetyParam seguridad */
+    public Request(Identity identityParam, Content contentParam, Safety safetyParam) {
+      this(identityParam, contentParam, safetyParam, null);
+    }
 
     /** Identificadores de la interacción.
      * @param attemptId intento relacionado
@@ -892,10 +928,14 @@ public class TutorInteractionService {
                 + riskLevel()
                 + "|"
                 + conversacionId();
+        var full = new StringBuilder(canonical);
         if (courseSectionId() != null) {
-          canonical = canonical + "|" + courseSectionId();
+          full.append('|').append(courseSectionId());
         }
-        return HexFormat.of().formatHex(digest.digest(canonical.getBytes(StandardCharsets.UTF_8)));
+        if (documentIds != null) {
+          full.append('|').append(documentIds.stream().distinct().sorted().toList());
+        }
+        return HexFormat.of().formatHex(digest.digest(full.toString().getBytes(StandardCharsets.UTF_8)));
       } catch (NoSuchAlgorithmException exception) {
         throw new IllegalStateException(exception);
       }
