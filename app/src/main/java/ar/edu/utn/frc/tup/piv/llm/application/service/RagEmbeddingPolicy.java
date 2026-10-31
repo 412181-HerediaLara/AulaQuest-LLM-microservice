@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagErrorClassifier;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Supplier;
 
@@ -43,8 +44,13 @@ final class RagEmbeddingPolicy {
    * @param body trabajo que invoca al modelo
    * @return lo que devuelve el cuerpo */
   static <T> T withCourseScope(UUID courseCohortId, Supplier<T> body) {
+    var current = AiCallScope.current();
+    UUID userId = current.domain() == AiCallDomain.RAG
+        && Objects.equals(current.courseCohortId(), courseCohortId)
+        ? current.userId()
+        : null;
     return AiCallScope.with(
-        new AiCallAttribution(AiCallDomain.RAG, courseCohortId, null), body);
+        new AiCallAttribution(AiCallDomain.RAG, courseCohortId, userId), body);
   }
 
   /** Relanza el fallo si es permanente (configuración inválida o vector de otra

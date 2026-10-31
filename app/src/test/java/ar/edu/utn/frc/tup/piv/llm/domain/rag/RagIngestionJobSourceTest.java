@@ -31,6 +31,6 @@ class RagIngestionJobSourceTest {
         "c1", SourceType.REPOSITORY, "https://github.com/utn-frc/apuntes", null, 1,
         new RagIngestionJob.Correlation("tp", "req"),
         null, null, null, "apuntes", null, null, null, null,
-        ref, "docs/02-arquitectura", "CC-BY-4.0", null);
+        ref, "docs/02-arquitectura", "CC-BY-4.0", null, null);
   }
 }

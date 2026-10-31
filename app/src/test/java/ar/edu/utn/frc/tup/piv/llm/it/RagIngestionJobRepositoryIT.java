@@ -342,7 +342,7 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
                 2048L,
                 unit,
                 topic,
-                null, null, null, null, null))
+                null, null, null, null, null, null))
         .orElseThrow();
   }
 
@@ -368,7 +368,7 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
                     2048L,
                     null,
                     null,
-                    null, null, null, null, null))
+                    null, null, null, null, null, null))
             .orElseThrow();
 
     assertThat(repository.findById(job.id()).orElseThrow().source().mediaType())
@@ -397,6 +397,34 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
     assertThat(repository.findById(job.id()).orElseThrow().source())
         .extracting(RagIngestionJob.Source::unit, RagIngestionJob.Source::topic)
         .containsExactly(null, null);
+  }
+
+  @Test
+  void uploadedBySurvivesQueueAndClaim() {
+    UUID uploader = UUID.randomUUID();
+    RagIngestionJob.Source source =
+        new RagIngestionJob.Source(
+            "uploaded-content-1",
+            SourceType.LINK,
+            "https://x",
+            null,
+            1,
+            new RagIngestionJob.Correlation("tp", "req"),
+            null, null, null, null, null, null, null, null, null, null, null, null, uploader);
+    RagIngestionJob job = repository.enqueue(cohort, source).orElseThrow();
+
+    assertThat(repository.findById(job.id()).orElseThrow().uploadedBy())
+        .isEqualTo(uploader);
+    RagIngestionJob claimed = repository.claimNextQueued().orElseThrow();
+    assertThat(claimed.uploadedBy()).isEqualTo(uploader);
+  }
+
+  @Test
+  void legacyJobsReadNullUploadedBy() {
+    RagIngestionJob job = enqueued();
+
+    assertThat(repository.findById(job.id()).orElseThrow().uploadedBy())
+        .isNull();
   }
 
   /** `next_attempt_at` crudo: {@code RagIngestionJob.Progress} no lo expone. */

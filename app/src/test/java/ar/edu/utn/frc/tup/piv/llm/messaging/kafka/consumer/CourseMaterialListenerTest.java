@@ -614,15 +614,20 @@ class CourseMaterialListenerTest {
   @Test
   void anExplicitFileSourceTypeIsEnqueued() {
     UUID cohort = UUID.randomUUID();
+    UUID user = UUID.randomUUID();
     String body =
         envelope(
             "COURSE_MATERIAL_PUBLISHED",
             publishedPayload(cohort, UUID.randomUUID())
-                .replace("\"media_type\"", "\"source_type\":\"FILE\",\"media_type\""));
+                .replace("\"media_type\"", "\"source_type\":\"FILE\",\"media_type\"")
+                .replaceAll("\"uploaded_by\":\"[^\"]+\"", "\"uploaded_by\":\"" + user + "\""));
 
     listener.onMessage(body, cohort.toString(), headers());
 
-    verify(materialIngestion).enqueue(eq(cohort), any());
+    ArgumentCaptor<ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob.Source> source =
+        ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob.Source.class);
+    verify(materialIngestion).enqueue(eq(cohort), source.capture());
+    assertThat(source.getValue().uploadedBy()).isEqualTo(user);
     verifyNoInteractions(deadLetterPublisher);
   }
 
@@ -1061,6 +1066,7 @@ class CourseMaterialListenerTest {
     assertThat(source.getValue().sourcePath()).isEqualTo("docs/02-arquitectura");
     assertThat(source.getValue().license()).isEqualTo("CC-BY-4.0");
     assertThat(source.getValue().fileName()).isEqualTo("Apuntes de Arquitectura");
+    assertThat(source.getValue().uploadedBy()).isNotNull();
   }
 
   @Test

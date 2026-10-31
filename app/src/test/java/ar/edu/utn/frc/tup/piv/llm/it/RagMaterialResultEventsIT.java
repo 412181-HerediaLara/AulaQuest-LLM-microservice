@@ -325,7 +325,7 @@ class RagMaterialResultEventsIT extends AbstractIntegrationIT {
                 (long) pdf.length,
                 null,
                 null,
-                null, null, null, null, null))
+                null, null, null, null, null, null))
         .orElseThrow();
   }
 

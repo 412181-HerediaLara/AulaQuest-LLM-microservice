@@ -430,7 +430,7 @@ public class RagIngestionJobWorker {
       }
       RagMaterialIndexer.Indexed indexed =
           AiCallScope.with(
-              new AiCallAttribution(AiCallDomain.RAG, job.courseCohortId(), null),
+              new AiCallAttribution(AiCallDomain.RAG, job.courseCohortId(), job.uploadedBy()),
               () -> {
                 Extraction extracted = extract(job);
                 return ingestion.ingestText(job, extracted.pages(), extracted.bytes());

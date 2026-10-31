@@ -17,6 +17,8 @@
 
 INSERT INTO llm.ai_model_price (provider, model, usd_per_1k_input, usd_per_1k_output, effective_from)
 VALUES
+  -- Modelo de embeddings local (Gratuito por arquitectura)
+  ('onnx-local',             'multilingual-e5-base',         0.000000, 0.000000, '2026-10-01T00:00:00Z'),
   -- Groq al 2026-10-03 (ep-05/medicion-modelo-real.md)
   ('openai-compatible', 'openai/gpt-oss-120b', 0.000150, 0.000600, '2026-10-03T00:00:00Z'),
   ('openai-compatible', 'openai/gpt-oss-20b',  0.000075, 0.000300, '2026-10-03T00:00:00Z'),
