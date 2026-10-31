@@ -73,7 +73,7 @@ public class Par14Thresholds {
     source = sourceParam;
     owners = ownersParam;
     clock = clockParam;
-    platform = new PlatformThresholds(sourceParam);
+    platform = new PlatformThresholds(sourceParam, clockParam);
   }
 
   /** @param organizationId organización del evento, o nulo para plataforma
