@@ -63,11 +63,15 @@ class CourseAiToggledIT extends AbstractIntegrationIT {
     UUID cohort = COHORT;
     assertThat(client.findAiEnabled(cohort)).contains(true);
     assertThat(client.findAiEnabled(cohort)).contains(true);
-    String event = "{\"event_id\":\"" + UUID.randomUUID()
-        + "\",\"event_type\":\"COURSE_COHORT_AI_TOGGLED\",\"event_version\":1,"
+    UUID eventId = UUID.randomUUID();
+    String eventType = "COURSE_COHORT_AI_TOGGLED";
+    String event = "{\"event_id\":\"" + eventId
+        + "\",\"event_type\":\"" + eventType + "\",\"event_version\":1,"
         + "\"timestamp\":\"2026-10-31T12:00:00Z\",\"producer\":\"tema-02-courses-service\","
-        + "\"payload\":{\"course_cohort_id\":\"" + cohort + "\"}}";
-    send(cohort, event);
+        + "\"organization_id\":\"" + UUID.randomUUID() + "\","
+        + "\"payload\":{\"course_cohort_id\":\"" + cohort
+        + "\",\"ai_enabled\":false,\"changed_at\":\"2026-10-31T12:00:00Z\"}}";
+    send(cohort, event, eventId, eventType);
     long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
     while (client.findAiEnabled(cohort).orElse(true) && System.nanoTime() < deadline) {
       Thread.sleep(25);
@@ -75,12 +79,14 @@ class CourseAiToggledIT extends AbstractIntegrationIT {
     assertThat(client.findAiEnabled(cohort)).contains(false);
     assertThat(REQUESTS.get()).isEqualTo(2);
     String material = "{\"event_type\":\"COURSE_MATERIAL_PUBLISHED\"}";
-    send(cohort, material);
+    send(cohort, material, UUID.randomUUID(), "COURSE_MATERIAL_PUBLISHED");
     verify(materialListener, timeout(30000)).onMessage(eq(material), eq(cohort.toString()), any());
   }
 
-  private void send(UUID cohort, String body) throws Exception {
+  private void send(UUID cohort, String body, UUID eventId, String eventType) throws Exception {
     ProducerRecord<String, String> record = new ProducerRecord<>("courses.events", cohort.toString(), body);
+    record.headers().add("eventId", eventId.toString().getBytes(StandardCharsets.UTF_8));
+    record.headers().add("eventType", eventType.getBytes(StandardCharsets.UTF_8));
     record.headers().add("traceparent", "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
         .getBytes(StandardCharsets.UTF_8));
     record.headers().add("X-Request-Id", "req-it".getBytes(StandardCharsets.UTF_8));
