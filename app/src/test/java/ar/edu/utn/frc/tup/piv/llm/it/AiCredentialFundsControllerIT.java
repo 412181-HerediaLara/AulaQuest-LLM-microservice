@@ -19,12 +19,14 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 /** Saldo aproximado por key (2026-10-23), con Postgres real: keys globales,
  * de curso y personales; corrección, recarga y consumo según los tokens. */
 @DisplayName("/api/llm/admin/consumption/credentials")
+@Import(TestCourseOwnershipConfiguration.class)
 class AiCredentialFundsControllerIT extends AbstractIntegrationIT {
 
   private static final String CREDENTIALS = "/api/llm/admin/consumption/credentials";
