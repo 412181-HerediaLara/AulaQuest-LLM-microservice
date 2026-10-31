@@ -20,7 +20,7 @@ esos detalles: los enlaza.
 | Quién lo cambia | Gestor o docente, en Courses. Apagarlo o encenderlo se puede siempre; la IA efectiva exige `ai_enabled = true` y `calibration_status = APPROVED` cuando está activo el flag estricto de calibración. |
 | Cómo lo lee llm-service | `GET /api/course/course-cohorts/{id}?organization_id={org}` por el API Gateway, con token de servicio y scope `course.cohorts.read` (o `course.enrollment.read`, que Courses también acepta). |
 | Acuerdo | [tpi-course#111](https://github.com/2026-P4-BE/tpi-course/issues/111), [tpi-course#246](https://github.com/2026-P4-BE/tpi-course/issues/246), formalizado en [tpi-llm#352](https://github.com/2026-P4-BE/tpi-llm/issues/352). |
-| Evento de cambio | No hay. Por eso la caché es corta. |
+| Evento de cambio | Propuesto (`COURSE_COHORT_AI_TOGGLED` en `courses.events`), consumo implementado en `llm-service` detrás de flag (`LLM_COURSES_AI_ENABLED_EVENTS_ENABLED`, default `false`). Hoy Cursos todavía no lo publica; rige la caché con TTL de respaldo. |
 
 ## 2. Flujo dentro de llm-service
 
@@ -30,6 +30,7 @@ Courses: cohorte.ai_enabled + calibration_status
         ▼
 GatewayCourseAiEnabledClient          adapter/out/http
   · caché por cohorte, 10 s (llm.courses.ai-enabled-cache-ttl-seconds)
+  · invalidación por evento COURSE_COHORT_AI_TOGGLED (propuesto, detrás de flag)
   · permiso de calibración, 3 s (llm.courses.calibration-permission-cache-ttl-seconds)
   · timeout 1,5 s; tras una falla espera 10 s antes de reintentar
   · una sola consulta en vuelo por cohorte
@@ -180,21 +181,27 @@ Ninguno se implementa en este documento. Cada uno se carga y prioriza por separa
   sale `APP_CLIENT_SECRET`») por una lectura de `secret/tpi/g03/env` al arrancar, para que una
   rotación de Identity no corte la consulta a Courses.
 - **P9 · Demora al cambiar el modo.** Un cambio de `ai_enabled` en Courses se ve recién al vencer la
-  caché (§2), porque no hay evento de cambio.
+  caché (§2), porque hoy Cursos no publica evento de cambio.
   1. **Hecho (2026-10-24): TTL de 60 s a 10 s**
      ([registro](../registro/2026-10-24-ttl-cache-ai-enabled.md)). `application.yml` y
      `compose.server.yaml` pasan `LLM_COURSES_AI_ENABLED_CACHE_TTL_SECONDS` (default 10). No hay
      sondeo: solo se consulta cuando llega un pedido de IA con la caché vencida y, con una sola
      consulta en vuelo por cohorte, el tope es de 6 por minuto por cohorte en uso. Costo real: con
      Courses caído, cada 10 s un pedido espera hasta 1,5 s el timeout antes de usar el último valor.
-  2. **Pendiente: invalidar por evento (requiere a Tema 02).** Que Courses publique en
-     `courses.events` un evento al cambiar `ai_enabled` (p. ej. `COURSE_COHORT_AI_TOGGLED` con
-     `course_cohort_id` y `ai_enabled`, después del commit, clave `course_cohort_id`). Del lado de
-     llm-service es chico: ya consumimos `courses.events` (`CourseMaterialListener`), basta un
-     `event_type` más que borre la entrada de la cohorte en `GatewayCourseAiEnabledClient`; el TTL
-     queda como respaldo. Cambia el contrato AsyncAPI, así que se acuerda antes. La caché es en
-     memoria por instancia: con varias réplicas en el mismo consumer group el evento llega a una
-     sola, y cada instancia necesitaría su propio group.
+  2. **Listo de nuestro lado, falta Tema 02: invalidar por evento**
+     ([registro](../registro/2026-10-31-evento-cambio-ai-enabled.md)). Listener
+     `CourseAiToggledListener` implementado sobre `courses.events` con group propio
+     `tema-07-llm-service-ai-cache-group` (para no competir con `CourseMaterialListener`), protegido
+     por la feature flag `LLM_COURSES_AI_ENABLED_EVENTS_ENABLED` (por defecto `false`). Al recibir
+     `COURSE_COHORT_AI_TOGGLED` (clave `course_cohort_id`), borra la entrada de la cohorte en
+     `GatewayCourseAiEnabledClient` sin leer `ai_enabled` del evento (Cursos sigue siendo la fuente de
+     verdad); la próxima consulta HTTP trae el valor fresco. El TTL de 10 s queda de respaldo.
+     Cuando el evento ande en producción en Cursos, el TTL sube a 300 s, que es lo que realmente baja
+     las consultas a Cursos.
+     - **Límite conocido**: la caché es por proceso y hoy hay una sola réplica. Con varias
+       réplicas en el mismo group, solo una borraría y el resto esperaría al TTL.
+     - **Efecto con Cursos caído**: tras un evento se borra el último valor conocido, así que el modo
+       queda `UNKNOWN` (no habilita gasto) hasta que Cursos responda.
 
 ## 6. Cómo verificarlo
 
