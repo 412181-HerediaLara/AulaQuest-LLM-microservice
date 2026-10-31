@@ -55,6 +55,18 @@ public class MaterialSectionRepository implements MaterialSectionPort, RagUnitOr
           + "   where l.document_id = d.id and l.active = true"
           + "   and (s.course_section_id is null or s.course_section_id = any(?))))";
 
+  /** Documentos activos dentro del alcance de secciones: sin enlaces, o con un
+   * enlace activo cuyo material no tiene fila en rag_material_sections, tiene
+   * course_section_id nulo o está en las secciones dadas. */
+  private static final String UNIT_SCOPE_DOCUMENTS =
+      "select d.id from llm.rag_documents d where d.course_cohort_id = ? and d.active = true and ("
+          + " not exists (select 1 from llm.rag_material_documents l where l.document_id = d.id)"
+          + " or exists (select 1 from llm.rag_material_documents l"
+          + "   left join llm.rag_material_sections s on s.course_cohort_id = l.course_cohort_id"
+          + "   and s.content_id = l.content_id"
+          + "   where l.document_id = d.id and l.active = true"
+          + "   and (s.course_section_id is null or s.course_section_id = any(?))))";
+
   /** Materiales con enlace activo y sin sección conocida. */
   private static final String WITHOUT_SECTION =
       "select distinct l.content_id from llm.rag_material_documents l"
@@ -109,6 +121,19 @@ public class MaterialSectionRepository implements MaterialSectionPort, RagUnitOr
         statement -> {
           statement.setObject(1, courseCohortId);
           statement.setArray(2, statement.getConnection().createArrayOf("uuid", sections));
+        },
+        (rs, n) -> rs.getObject("id", UUID.class)));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Set<UUID> unitScopeDocuments(UUID courseCohortId, Set<UUID> sections) {
+    Object[] sectionsArray = sections.toArray();
+    return new HashSet<>(jdbc.query(
+        UNIT_SCOPE_DOCUMENTS,
+        statement -> {
+          statement.setObject(1, courseCohortId);
+          statement.setArray(2, statement.getConnection().createArrayOf("uuid", sectionsArray));
         },
         (rs, n) -> rs.getObject("id", UUID.class)));
   }

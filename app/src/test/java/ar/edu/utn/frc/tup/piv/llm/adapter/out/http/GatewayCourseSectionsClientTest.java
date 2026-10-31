@@ -32,11 +32,11 @@ class GatewayCourseSectionsClientTest {
   void readsEveryPageOfSectionsAndTheirRestrictions() {
     server.expect(requestTo(BASE + "/sections?page=0&size=50"))
         .andExpect(header("Authorization", "Bearer svc-token"))
-        .andRespond(withSuccess("{\"content\":[{\"id\":\"" + ROOT + "\",\"is_visible\":true,\"is_active\":true}],"
+        .andRespond(withSuccess("{\"content\":[{\"id\":\"" + ROOT + "\",\"is_visible\":true,\"is_active\":true,\"order_index\":1}],"
             + "\"total_pages\":2}", MediaType.APPLICATION_JSON));
     server.expect(requestTo(BASE + "/sections?page=1&size=50"))
         .andRespond(withSuccess("{\"content\":[{\"id\":\"" + CHILD + "\",\"parent_section_id\":\"" + ROOT + "\","
-            + "\"is_visible\":false}],\"total_pages\":2}", MediaType.APPLICATION_JSON));
+            + "\"is_visible\":false,\"order_index\":2}],\"total_pages\":2}", MediaType.APPLICATION_JSON));
     server.expect(requestTo(BASE + "/restrictions"))
         .andRespond(withSuccess("{\"course_cohort_id\":\"" + COHORT + "\",\"sections\":[{\"course_section_id\":\""
             + ROOT + "\",\"restriction\":{\"operator\":\"ALL\",\"on_unmet\":\"HIDDEN\",\"conditions\":"
@@ -46,9 +46,23 @@ class GatewayCourseSectionsClientTest {
     var structure = client.structure(COHORT);
 
     assertThat(structure.sections()).containsExactly(
-        new PublicSections.Section(ROOT, null, true, true), new PublicSections.Section(CHILD, ROOT, false, true));
+        new PublicSections.Section(ROOT, null, true, true, 1), new PublicSections.Section(CHILD, ROOT, false, true, 2));
     assertThat(structure.restrictions().get(ROOT).conditions())
         .containsExactly(new PublicSections.Condition("DATE", Instant.parse("2026-10-01T00:00:00Z"), null));
+    server.verify();
+  }
+
+  @Test
+  void readsSectionsAloneWithoutRestrictions() {
+    server.expect(requestTo(BASE + "/sections?page=0&size=50"))
+        .andExpect(header("Authorization", "Bearer svc-token"))
+        .andRespond(withSuccess("{\"content\":[{\"id\":\"" + ROOT + "\",\"is_visible\":true,\"is_active\":true,\"order_index\":1}],"
+            + "\"total_pages\":1}", MediaType.APPLICATION_JSON));
+
+    var sections = client.sections(COHORT);
+
+    assertThat(sections).containsExactly(
+        new PublicSections.Section(ROOT, null, true, true, 1));
     server.verify();
   }
 
@@ -83,7 +97,7 @@ class GatewayCourseSectionsClientTest {
         .andRespond(withSuccess("{\"sections\":[]}", MediaType.APPLICATION_JSON));
 
     assertThat(client.structure(COHORT).sections())
-        .containsExactly(new PublicSections.Section(ROOT, null, true, true));
+        .containsExactly(new PublicSections.Section(ROOT, null, true, true, null));
   }
 
   @Test
@@ -101,6 +115,10 @@ class GatewayCourseSectionsClientTest {
   void aCoursesFailureIsReportedAsUnavailable() {
     server.expect(requestTo(BASE + "/sections?page=0&size=50")).andRespond(withServerError());
     assertThatThrownBy(() -> client.structure(COHORT)).isInstanceOf(CodedException.class);
+
+    server.reset();
+    server.expect(requestTo(BASE + "/sections?page=0&size=50")).andRespond(withServerError());
+    assertThatThrownBy(() -> client.sections(COHORT)).isInstanceOf(CodedException.class);
 
     server.reset();
     server.expect(requestTo(BASE + "/activities?sectionIds=" + ROOT)).andRespond(withServerError());
