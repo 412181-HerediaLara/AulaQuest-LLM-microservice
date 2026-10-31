@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasItem;
 import static org.mockito.ArgumentMatchers.any;
@@ -23,16 +24,23 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.openanswer.OpenAnswerPrope
 import ar.edu.utn.frc.tup.piv.llm.application.service.openanswer.ReferenceMaterialService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayIdentityFilter;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.AiOutcome;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CorrectionVerdict;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CriterionScore;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingCriterion;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.ReferenceKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.ReferenceMaterial;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.ReviewReason;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.RubricEvaluation;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
@@ -55,6 +63,7 @@ class OpenAnswerCorrectionControllerTest {
 
   private final ReferenceMaterialService references = mock(ReferenceMaterialService.class);
   private final VerificationIdempotencyPort idempotency = mock(VerificationIdempotencyPort.class);
+  private final AiCorrectionRefiner refiner = mock(AiCorrectionRefiner.class);
   private final UUID course = UUID.randomUUID();
   private final String path = "/api/llm/v1/courses/" + course + "/open-answer-corrections";
   private MockMvc mvc;
@@ -62,7 +71,6 @@ class OpenAnswerCorrectionControllerTest {
   @BeforeEach
   void setUp() {
     var properties = new OpenAnswerProperties(TRUSTED, SCOPE, 0.7, 0.3, 2, 10);
-    var refiner = mock(AiCorrectionRefiner.class);
     when(refiner.refine(any(), any()))
         .thenReturn(new AiCorrectionRefiner.AiRefinement(AiOutcome.NOT_APPLIED, null, null));
     var service = new OpenAnswerCorrectionService(
@@ -133,6 +141,63 @@ class OpenAnswerCorrectionControllerTest {
         .andExpect(jsonPath("$.review_reason").value("NO_SUPPORT"))
         .andExpect(jsonPath("$.reference_kind").value("NONE"))
         .andExpect(jsonPath("$.coverage").doesNotExist());
+  }
+
+  // 4.36.0: los criterios llegan al camino con IA y el desglose vuelve en snake_case.
+  @Test
+  void criteriaReachTheAiPathAndTheBreakdownComesBack() throws Exception {
+    var evaluation = new RubricEvaluation(true, 0.72, "Bien.", "model-x", "open-answer-rubric-v2", List.of(
+        new CriterionScore("concepto", "Concepto", new BigDecimal("60"), 0.9, "Explica."),
+        new CriterionScore("ejemplo", "Ejemplo", new BigDecimal("40"), 0.45, "Flojo.")));
+    var verdict = new CorrectionVerdict(true, true, ReviewReason.RUBRIC_MET, 1.0, List.of(), List.of());
+    when(refiner.refine(any(), any())).thenReturn(new AiCorrectionRefiner.AiRefinement(AiOutcome.APPLIED, verdict, evaluation));
+
+    mvc.perform(asTheoreticalService(post(path)).content("""
+            {"question_statement":"Explicá el aislamiento.","student_answer":"Una no ve a la otra.",
+             "grading_instructions":"No penalizar ortografía",
+             "criteria":[{"key":"concepto","name":"Concepto","description":"Explica","weight":60},
+                         {"key":"ejemplo","name":"Ejemplo","description":"Da un ejemplo","weight":40}]}"""))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.score").value(0.72))
+        .andExpect(jsonPath("$.corrector_version").value("open-answer-ai-v3"))
+        .andExpect(jsonPath("$.prompt_version").value("open-answer-rubric-v2"))
+        .andExpect(jsonPath("$.criteria_scores[0].key").value("concepto"))
+        .andExpect(jsonPath("$.criteria_scores[0].weight").value(60))
+        .andExpect(jsonPath("$.criteria_scores[1].score").value(0.45))
+        .andExpect(jsonPath("$.criteria_scores[1].justification").value("Flojo."));
+
+    var question = ArgumentCaptor.forClass(AiCorrectionRefiner.AiQuestion.class);
+    verify(refiner).refine(question.capture(), any());
+    assertThat(question.getValue().criteria().items()).extracting(GradingCriterion::key)
+        .containsExactly("concepto", "ejemplo");
+  }
+
+  @Test
+  void withoutCriteriaTheBreakdownDoesNotTravel() throws Exception {
+    var evaluation = new RubricEvaluation(true, 1.0, "Bien.", "model-x", "open-answer-rubric-v1");
+    var verdict = new CorrectionVerdict(true, true, ReviewReason.RUBRIC_MET, 1.0, List.of(), List.of());
+    when(refiner.refine(any(), any())).thenReturn(new AiCorrectionRefiner.AiRefinement(AiOutcome.APPLIED, verdict, evaluation));
+
+    mvc.perform(asTheoreticalService(post(path)).content(BODY))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.corrector_version").value("open-answer-ai-v2"))
+        .andExpect(jsonPath("$.criteria_scores").doesNotExist());
+  }
+
+  @Test
+  void invalidCriteriaAreABadRequestWithTheirPathAndDoNotReserveTheKey() throws Exception {
+    mvc.perform(asTheoreticalService(post(path)).content("""
+            {"question_statement":"Explicá.","student_answer":"Respuesta.",
+             "criteria":[{"key":"concepto","name":"Concepto","description":"Explica","weight":60},
+                         null,
+                         {"key":"concepto","name":"Otro","description":"Otro","weight":40}]}"""))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error").value("validation_error"))
+        .andExpect(jsonPath("$.violations", contains(
+            "criteria[1] es obligatorio",
+            "criteria[2].key se repite")));
+
+    verify(idempotency, never()).replay(anyString(), any(), any(), anyString());
   }
 
   @Test

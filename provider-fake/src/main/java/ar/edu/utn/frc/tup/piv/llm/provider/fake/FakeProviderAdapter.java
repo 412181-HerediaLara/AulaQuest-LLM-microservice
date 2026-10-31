@@ -194,9 +194,7 @@ public final class FakeProviderAdapter implements AiProviderAdapter {
               tutorReply(invocation.prompt());
           case TUTOR_INVALID_MODEL_ID -> "";
           case EVALUATOR_VALID_MODEL_ID, EVALUATOR_MODEL_ID, EVALUATOR_FIXTURE_MODEL_ID ->
-              invocation.prompt().startsWith(OPEN_ANSWER_RUBRIC_MARKER)
-                  ? OPEN_ANSWER_RUBRIC_REPLY
-                  : evaluatorReplies.create(invocation.prompt());
+              evaluatorModelReply(invocation.prompt());
           case EVALUATOR_INVALID_MODEL_ID -> "no soy json";
           case GENERATOR_MODEL_ID -> invocation.prompt().startsWith(RUBRIC_SUGGESTION_MARKER)
               ? RUBRIC_SUGGESTION_REPLY
@@ -279,6 +277,18 @@ public final class FakeProviderAdapter implements AiProviderAdapter {
     String[] words = text.trim().split("\\s+");
     int limit = Math.min(count, words.length);
     return String.join(" ", Arrays.asList(words).subList(0, limit));
+  }
+
+  // Con el modelo del evaluador responden el evaluador del tutor y el
+  // corrector de abiertas (texto libre o por criterios, que va primero porque
+  // su prompt también empieza con la marca del corrector).
+  private String evaluatorModelReply(String prompt) {
+    if (prompt.startsWith(FakeOpenAnswerCriteriaReply.MARKER)) {
+      return FakeOpenAnswerCriteriaReply.create(prompt);
+    }
+    return prompt.startsWith(OPEN_ANSWER_RUBRIC_MARKER)
+        ? OPEN_ANSWER_RUBRIC_REPLY
+        : evaluatorReplies.create(prompt);
   }
 
   /** @param prompt prompt recibido, con la marca de modo si la trae
