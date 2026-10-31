@@ -55,9 +55,12 @@ public class MaterialSectionRepository implements MaterialSectionPort, RagUnitOr
           + "   where l.document_id = d.id and l.active = true"
           + "   and (s.course_section_id is null or s.course_section_id = any(?))))";
 
-  /** Documentos activos dentro del alcance de secciones: sin enlaces, o con un
-   * enlace activo cuyo material no tiene fila en rag_material_sections, tiene
-   * course_section_id nulo o está en las secciones dadas. */
+  /** Índice del segundo parámetro de secciones de UNIT_SCOPE_DOCUMENTS. */
+  private static final int LINKED_SECTIONS_PARAMETER = 3;
+
+  /** Documentos activos del alcance: sin enlaces y sin sección conocida fuera de
+   * las dadas, o con un enlace activo cuyo material no tiene fila en
+   * rag_material_sections, tiene course_section_id nulo o está en las dadas. */
   private static final String UNIT_SCOPE_DOCUMENTS =
       "select d.id from llm.rag_documents d where d.course_cohort_id = ? and d.active = true and ("
           + " (not exists (select 1 from llm.rag_material_documents l where l.document_id = d.id)"
@@ -137,7 +140,8 @@ public class MaterialSectionRepository implements MaterialSectionPort, RagUnitOr
         statement -> {
           statement.setObject(1, courseCohortId);
           statement.setArray(2, statement.getConnection().createArrayOf("uuid", sectionsArray));
-          statement.setArray(3, statement.getConnection().createArrayOf("uuid", sectionsArray));
+          statement.setArray(
+              LINKED_SECTIONS_PARAMETER, statement.getConnection().createArrayOf("uuid", sectionsArray));
         },
         (rs, n) -> rs.getObject("id", UUID.class)));
   }

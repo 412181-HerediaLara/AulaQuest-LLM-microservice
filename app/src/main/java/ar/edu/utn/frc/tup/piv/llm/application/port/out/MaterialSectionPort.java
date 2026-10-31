@@ -29,8 +29,8 @@ public interface MaterialSectionPort {
    * @return ids de los documentos citables */
   Set<UUID> publicDocuments(UUID courseCohortId, Set<UUID> openSections);
 
-  /** Documentos activos sin enlaces, o con un enlace activo a un material sin
-   * sección conocida, sin sección o con su sección entre las dadas.
+  /** Documentos activos sin enlaces y sin sección conocida fuera de las dadas, o
+   * con un enlace activo a un material sin sección o con su sección entre ellas.
    * @param courseCohortId cohorte
    * @param sections secciones dentro del alcance
    * @return ids de los documentos permitidos */
