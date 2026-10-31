@@ -62,19 +62,19 @@ class CourseUnitsTest {
   }
 
   @Test
-  void resolvesTiesByUuid() {
+  void returnsEmptyForDuplicateRootOrder() {
     UUID rootA = UUID.fromString("00000000-0000-4000-8000-000000000001");
     UUID rootB = UUID.fromString("00000000-0000-4000-8000-000000000002");
     List<PublicSections.Section> sections = List.of(
         new PublicSections.Section(rootB, null, true, true, 1),
         new PublicSections.Section(rootA, null, true, true, 1));
 
-    assertThat(CourseUnits.sectionsUpToUnitOf(sections, rootA)).hasValue(Set.of(rootA));
-    assertThat(CourseUnits.sectionsUpToUnitOf(sections, rootB)).hasValue(Set.of(rootA, rootB));
+    assertThat(CourseUnits.sectionsUpToUnitOf(sections, rootA)).isEmpty();
+    assertThat(CourseUnits.sectionsUpToUnitOf(sections, rootB)).isEmpty();
   }
 
   @Test
-  void putsNullOrderIndexAtTheEnd() {
+  void returnsEmptyForMissingRootOrder() {
     UUID rootWithOrder = UUID.fromString("00000000-0000-4000-8000-000000000001");
     UUID rootWithoutOrderA = UUID.fromString("00000000-0000-4000-8000-000000000002");
     UUID rootWithoutOrderB = UUID.fromString("00000000-0000-4000-8000-000000000003");
@@ -84,11 +84,11 @@ class CourseUnitsTest {
         new PublicSections.Section(rootWithoutOrderA, null, true, true, null));
 
     assertThat(CourseUnits.sectionsUpToUnitOf(sections, rootWithOrder))
-        .hasValue(Set.of(rootWithOrder));
+        .isEmpty();
     assertThat(CourseUnits.sectionsUpToUnitOf(sections, rootWithoutOrderA))
-        .hasValue(Set.of(rootWithOrder, rootWithoutOrderA));
+        .isEmpty();
     assertThat(CourseUnits.sectionsUpToUnitOf(sections, rootWithoutOrderB))
-        .hasValue(Set.of(rootWithOrder, rootWithoutOrderA, rootWithoutOrderB));
+        .isEmpty();
   }
 
   @Test

@@ -1,7 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.rag;
 
 import java.util.ArrayDeque;
-import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashSet;
 import java.util.List;
@@ -33,6 +32,13 @@ public final class CourseUnits {
         .filter(PublicSections.Section::active)
         .collect(Collectors.toMap(
             PublicSections.Section::id, Function.identity(), (first, second) -> first));
+    Set<Integer> orders = new HashSet<>();
+    for (PublicSections.Section section : active.values()) {
+      if (section.parentId() == null
+          && (section.orderIndex() == null || !orders.add(section.orderIndex()))) {
+        return Optional.empty();
+      }
+    }
     return unitOf(active, sectionId).map(unit -> upToUnit(active, unit));
   }
 
@@ -52,12 +58,9 @@ public final class CourseUnits {
 
   private static Set<UUID> upToUnit(
       Map<UUID, PublicSections.Section> active, PublicSections.Section unit) {
-    Comparator<PublicSections.Section> programOrder = Comparator
-        .comparing(PublicSections.Section::orderIndex, Comparator.nullsLast(Comparator.naturalOrder()))
-        .thenComparing(PublicSections.Section::id);
     List<UUID> units = active.values().stream()
         .filter(section -> section.parentId() == null)
-        .filter(section -> programOrder.compare(section, unit) <= 0)
+        .filter(section -> section.orderIndex() <= unit.orderIndex())
         .map(PublicSections.Section::id)
         .toList();
     return withDescendants(active, units);
