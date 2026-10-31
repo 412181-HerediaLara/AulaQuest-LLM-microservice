@@ -16,7 +16,7 @@ import org.junit.jupiter.api.Test;
 class OpenAnswerAiConfigurationTest {
 
   private final OpenAnswerAiConfiguration configuration =
-      new OpenAnswerAiConfiguration(new ObjectMapper());
+      new OpenAnswerAiConfiguration(new ObjectMapper(), new java.math.BigDecimal("0.6"));
   private final OpenAnswerAiProperties properties =
       new OpenAnswerAiProperties(true, Duration.ofSeconds(5),
           Duration.ofSeconds(15), Duration.ofSeconds(2), null);
