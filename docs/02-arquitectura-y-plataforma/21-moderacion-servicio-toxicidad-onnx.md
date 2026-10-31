@@ -33,6 +33,11 @@ El contrato completo está en `docs/api.md` del repositorio del servicio.
 
 - Pedido: `{"text": "..."}`. `text` debe ser un string no vacío de hasta **5000 caracteres**; solo se leen los primeros
   **256 tokens**.
+  `llm-service` recorta el candidato a 5000 caracteres y lo parte en ventanas de 800 que se solapan 100
+  (hasta 3 pedidos con los mensajes de chat de 2000 caracteres; 7 con el tope de 5000). Se queda con el máximo de cada
+  score, así un insulto o amenaza al final del texto no queda fuera de lo que lee el modelo. Las ventanas van en
+  paralelo dentro de un solo intento del AI Gateway, así que el tiempo es el de una llamada. Si una ventana falla,
+  falla la clasificación y prueba el siguiente proveedor.
 - Respuesta 200: `{"model":"multilingual-toxicity-small","scores":{...las siete...}}`.
 - Errores (`{"error","message"}`, sin trazas): 400 `invalid_request`, 401 `unauthorized`, 413 `text_too_long`,
   503 `service_busy` (saturado), 500 `inference_failed` / `internal_error`.

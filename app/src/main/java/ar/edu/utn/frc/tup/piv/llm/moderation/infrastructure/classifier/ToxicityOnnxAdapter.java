@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier;
 
+import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationResult;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationReasonCode;
@@ -10,10 +11,17 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
@@ -44,8 +52,18 @@ public class ToxicityOnnxAdapter implements MeteredClassifier {
   static final String ENDPOINT = "/api/v1/toxicity/classify";
   /** Cabecera de la API key del servicio. */
   static final String API_KEY_HEADER = "X-API-Key";
+  /** Cabecera W3C de traza que se propaga al servicio. */
+  static final String TRACEPARENT_HEADER = "traceparent";
+  /** Cabecera de correlación que se propaga al servicio. */
+  static final String REQUEST_ID_HEADER = "X-Request-Id";
   /** Tope de caracteres que acepta el servicio por pedido. */
   static final int MAX_TEXT_CHARS = 5000;
+  /** Caracteres por ventana: el modelo solo lee los primeros 256 tokens, que en
+   * español rondan los 1000 caracteres; 800 deja margen para textos con muchos
+   * tokens por palabra. */
+  static final int WINDOW_CHARS = 800;
+  /** Solapamiento entre ventanas, para no cortar un insulto o amenaza en el borde. */
+  static final int WINDOW_OVERLAP_CHARS = 100;
   /** Score mínimo para marcar; la severidad la decide el umbral. */
   static final double DEFAULT_FLAG_FLOOR = 0.10;
   /** Categoría cuando el score mayor no es de una categoría pública. */
@@ -165,9 +183,21 @@ public class ToxicityOnnxAdapter implements MeteredClassifier {
     if (text.isBlank()) {
       return new Metered(ClassificationResult.allow(PROVIDER), null);
     }
-    String response = ClassifierHttp.call(PROVIDER, model, () -> post(text));
+    // Todas las ventanas van en un solo intento del gateway (uno por clasificación)
+    // y en paralelo, para que el tiempo total sea el de una llamada. Se queda el
+    // máximo de cada score: un texto es tan tóxico como su peor tramo. Una ventana
+    // que falla hace fallar todo.
+    List<String> windows = windows(text);
+    Trace trace = Trace.current();
+    List<String> responses = ClassifierHttp.call(PROVIDER, model, () -> postAll(windows, trace));
     ClassifierHttp.usage(null, null);
-    return ClassifierHttp.parsed(() -> new Metered(toResult(parseScores(response)), null));
+    return ClassifierHttp.parsed(() -> {
+      Map<String, Double> worst = new HashMap<>();
+      for (String response : responses) {
+        parseScores(response, model).forEach((name, value) -> worst.merge(name, value, Math::max));
+      }
+      return new Metered(toResult(worst), null);
+    });
   }
 
   /** No pensado para extensión.
@@ -185,11 +215,56 @@ public class ToxicityOnnxAdapter implements MeteredClassifier {
     return Optional.of(new ProviderConfig(PROVIDER, model, mode + "|" + flagFloor));
   }
 
-  private String post(String text) {
+  /** Una ventana se manda en el hilo del llamador; varias, cada una en su hilo
+   * virtual. Si una falla se cancelan las demás y se relanza su error.
+   * @param windows ventanas del candidato
+   * @param trace cabeceras de traza del pedido en curso
+   * @return las respuestas, en el orden de las ventanas */
+  private List<String> postAll(List<String> windows, Trace trace) {
+    if (windows.size() == 1) {
+      // Una respuesta vacía llega como null y la rechaza el parser.
+      List<String> single = new ArrayList<>();
+      single.add(post(windows.getFirst(), trace));
+      return single;
+    }
+    try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+      List<Future<String>> pending = new ArrayList<>();
+      for (String window : windows) {
+        pending.add(pool.submit(() -> post(window, trace)));
+      }
+      List<String> responses = new ArrayList<>();
+      try {
+        for (Future<String> response : pending) {
+          responses.add(response.get());
+        }
+      } catch (ExecutionException failure) {
+        pool.shutdownNow();
+        if (failure.getCause() instanceof RuntimeException cause) {
+          throw cause;
+        }
+        throw new IllegalStateException(PROVIDER + " window failed", failure.getCause());
+      } catch (InterruptedException interrupted) {
+        pool.shutdownNow();
+        Thread.currentThread().interrupt();
+        throw new IllegalStateException(PROVIDER + " interrupted", interrupted);
+      }
+      return responses;
+    }
+  }
+
+  private String post(String text, Trace trace) {
     try {
       return restClient
           .post()
           .uri(ENDPOINT)
+          .headers(headers -> {
+            if (trace.traceparent() != null) {
+              headers.set(TRACEPARENT_HEADER, trace.traceparent());
+            }
+            if (trace.requestId() != null) {
+              headers.set(REQUEST_ID_HEADER, trace.requestId());
+            }
+          })
           .body(new ClassifyRequest(text))
           .retrieve()
           .body(String.class);
@@ -216,8 +291,43 @@ public class ToxicityOnnxAdapter implements MeteredClassifier {
     return candidate.substring(0, end);
   }
 
-  private static Map<String, Double> parseScores(String raw) {
-    JsonNode scores = parseRoot(raw).get("scores");
+  /** Parte el texto en ventanas de {@link #WINDOW_CHARS} que se solapan en
+   * {@link #WINDOW_OVERLAP_CHARS}, sin partir un par sustituto.
+   * @param text texto ya recortado a {@link #MAX_TEXT_CHARS}
+   * @return las ventanas, en orden; una sola si el texto entra entero */
+  static List<String> windows(String text) {
+    List<String> windows = new ArrayList<>();
+    int start = 0;
+    while (true) {
+      int end = Math.min(start + WINDOW_CHARS, text.length());
+      if (end < text.length() && Character.isHighSurrogate(text.charAt(end - 1))) {
+        end--;
+      }
+      windows.add(text.substring(start, end));
+      if (end == text.length()) {
+        return windows;
+      }
+      start = end - WINDOW_OVERLAP_CHARS;
+      if (Character.isLowSurrogate(text.charAt(start))) {
+        start--;
+      }
+    }
+  }
+
+  /** Exige los siete scores y que el servicio responda con el modelo configurado:
+   * otro modelo detrás de la URL daría scores con otra calibración.
+   * @param raw respuesta del servicio
+   * @param expectedModel modelo configurado
+   * @return los siete scores */
+  private static Map<String, Double> parseScores(String raw, String expectedModel) {
+    JsonNode root = parseRoot(raw);
+    JsonNode modelNode = root.get("model");
+    if (modelNode == null || !modelNode.isTextual()
+        || !modelNode.asText().strip().toLowerCase(Locale.ROOT)
+            .equals(expectedModel.strip().toLowerCase(Locale.ROOT))) {
+      throw new IllegalStateException(PROVIDER + " answered with an unexpected model");
+    }
+    JsonNode scores = root.get("scores");
     if (scores == null || !scores.isObject()) {
       throw new IllegalStateException(PROVIDER + " returned response without scores");
     }
@@ -273,6 +383,20 @@ public class ToxicityOnnxAdapter implements MeteredClassifier {
       throw new IllegalStateException(PROVIDER + ": falta " + name);
     }
     return value;
+  }
+
+  /** Traza del pedido en curso, leída del MDC en el hilo del llamador (los hilos
+   * de las ventanas no lo heredan). Un valor inválido queda en null y no se manda.
+   * @param traceparent cabecera W3C, o null
+   * @param requestId id de correlación, o null */
+  private record Trace(String traceparent, String requestId) {
+    static Trace current() {
+      String traceparent = MDC.get(TraceContext.TRACEPARENT_MDC_KEY);
+      String requestId = MDC.get(TraceContext.REQUEST_ID_MDC_KEY);
+      return new Trace(
+          TraceContext.isValidTraceparent(traceparent) ? traceparent : null,
+          TraceContext.isValidRequestId(requestId) ? requestId : null);
+    }
   }
 
   /** Cuerpo del pedido al servicio.

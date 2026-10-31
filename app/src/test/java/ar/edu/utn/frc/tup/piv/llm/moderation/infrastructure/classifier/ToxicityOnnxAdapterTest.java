@@ -10,7 +10,20 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiModelPricePort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.PhysicalAttemptPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.EconomicTelemetry;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalAccounting;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalScope;
+import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationResult;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ContextMessage;
@@ -19,13 +32,16 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationReasonCode;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.http.Fault;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.MDC;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
@@ -211,15 +227,54 @@ class ToxicityOnnxAdapterTest {
   }
 
   @Test
-  void aLongCandidateIsCutToTheLimitOfTheService() {
+  void aLongCandidateIsCutToTheLimitAndSentInWindowsTheModelCanRead() {
     respond(scores(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0));
 
     adapter.classifyMetered(
         new ClassificationRequest("a".repeat(6000), List.of(), "curso-42", "student"));
 
-    server.verify(postRequestedFor(urlEqualTo(ToxicityOnnxAdapter.ENDPOINT))
+    // 5000 caracteres en ventanas de 800 que avanzan de a 700: 7 pedidos.
+    server.verify(7, postRequestedFor(urlEqualTo(ToxicityOnnxAdapter.ENDPOINT)));
+    server.verify(0, postRequestedFor(urlEqualTo(ToxicityOnnxAdapter.ENDPOINT))
         .withRequestBody(matchingJsonPath(
-            "$.text", com.github.tomakehurst.wiremock.client.WireMock.matching("a{5000}"))));
+            "$.text", com.github.tomakehurst.wiremock.client.WireMock.matching("a{801,}"))));
+  }
+
+  @Test
+  void anInsultBeyondTheFirstWindowIsStillFlagged() {
+    String tail = "sos un inutil";
+    server.stubFor(post(urlEqualTo(ToxicityOnnxAdapter.ENDPOINT))
+        .willReturn(aResponse().withHeader("Content-Type", "application/json")
+            .withBody(scores(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0))));
+    server.stubFor(post(urlEqualTo(ToxicityOnnxAdapter.ENDPOINT))
+        .withRequestBody(matchingJsonPath(
+            "$.text", com.github.tomakehurst.wiremock.client.WireMock.containing(tail)))
+        .willReturn(aResponse().withHeader("Content-Type", "application/json")
+            .withBody(scores(0.9, 0.0, 0.0, 0.0, 0.9, 0.0, 0.0))));
+
+    ClassificationResult result = adapter.classifyMetered(
+        new ClassificationRequest("a".repeat(3000) + " " + tail, List.of(), "curso-42", "student")).result();
+
+    assertThat(result.flagged()).isTrue();
+    assertThat(result.category()).isEqualTo("INSULT");
+  }
+
+  @Test
+  void windowsOverlapCoverTheWholeTextAndNeverSplitASurrogatePair() {
+    assertThat(ToxicityOnnxAdapter.windows("corto")).containsExactly("corto");
+    String exact = "a".repeat(ToxicityOnnxAdapter.WINDOW_CHARS);
+    assertThat(ToxicityOnnxAdapter.windows(exact)).containsExactly(exact);
+
+    String text = "a".repeat(ToxicityOnnxAdapter.WINDOW_CHARS - 1) + "😀" + "b".repeat(1000);
+    List<String> windows = ToxicityOnnxAdapter.windows(text);
+    assertThat(windows).allSatisfy(window -> {
+      assertThat(window.length()).isLessThanOrEqualTo(ToxicityOnnxAdapter.WINDOW_CHARS);
+      assertThat(Character.isLowSurrogate(window.charAt(0))).isFalse();
+      assertThat(Character.isHighSurrogate(window.charAt(window.length() - 1))).isFalse();
+    });
+    assertThat(windows.getFirst()).hasSize(ToxicityOnnxAdapter.WINDOW_CHARS - 1);
+    assertThat(windows.getLast()).endsWith("b".repeat(ToxicityOnnxAdapter.WINDOW_OVERLAP_CHARS));
+    assertThat(String.join("", windows)).contains("😀");
   }
 
   @Test
@@ -398,5 +453,89 @@ class ToxicityOnnxAdapterTest {
     assertThat(ToxicityOnnxSettings.parseFlagFloor("1.5")).isEqualTo(ToxicityOnnxAdapter.DEFAULT_FLAG_FLOOR);
     assertThat(ToxicityOnnxSettings.parseFlagFloor("NaN")).isEqualTo(ToxicityOnnxAdapter.DEFAULT_FLAG_FLOOR);
     assertThat(ToxicityOnnxSettings.parseFlagFloor("  ")).isEqualTo(ToxicityOnnxAdapter.DEFAULT_FLAG_FLOOR);
+  }
+
+  @Test
+  void propagatesTraceparentAndRequestIdFromTheCurrentRequest() {
+    respond(scores(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0));
+    String traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+    MDC.put(TraceContext.TRACEPARENT_MDC_KEY, traceparent);
+    MDC.put(TraceContext.REQUEST_ID_MDC_KEY, "req-123");
+    try {
+      classify();
+    } finally {
+      MDC.remove(TraceContext.TRACEPARENT_MDC_KEY);
+      MDC.remove(TraceContext.REQUEST_ID_MDC_KEY);
+    }
+    server.verify(postRequestedFor(urlEqualTo(ToxicityOnnxAdapter.ENDPOINT))
+        .withHeader(ToxicityOnnxAdapter.TRACEPARENT_HEADER, equalTo(traceparent))
+        .withHeader(ToxicityOnnxAdapter.REQUEST_ID_HEADER, equalTo("req-123")));
+  }
+
+  @Test
+  void omitsTraceHeadersWhenThereIsNoValidContext() {
+    respond(scores(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0));
+    MDC.put(TraceContext.TRACEPARENT_MDC_KEY, "no-es-un-traceparent");
+    try {
+      classify();
+    } finally {
+      MDC.remove(TraceContext.TRACEPARENT_MDC_KEY);
+    }
+    server.verify(postRequestedFor(urlEqualTo(ToxicityOnnxAdapter.ENDPOINT))
+        .withHeader(ToxicityOnnxAdapter.TRACEPARENT_HEADER, absent())
+        .withHeader(ToxicityOnnxAdapter.REQUEST_ID_HEADER, absent()));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"\"model\":\"otro-modelo\",", "", "\"model\":7,"})
+  void rejectsAResponseFromAnotherModel(String modelField) {
+    respond(scores(0, 0, 0, 0, 0, 0, 0).replace("\"model\":\"" + MODEL + "\",", modelField));
+    assertThatThrownBy(this::classify)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("unexpected model");
+  }
+
+  @Test
+  void allWindowsShareOneGatewayAttempt() {
+    respond(scores(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0));
+    PhysicalAttemptPort physical = mock(PhysicalAttemptPort.class);
+    AiModelPricePort prices = mock(AiModelPricePort.class);
+    when(physical.prepare(any())).thenReturn(true);
+    when(prices.findSnapshot(any(), any(), any())).thenReturn(Optional.empty());
+    GatewayPhysicalAccounting accounting = new GatewayPhysicalAccounting(
+        physical, prices, new EconomicTelemetry(new SimpleMeterRegistry()), true);
+    ClassificationRequest longText =
+        new ClassificationRequest("a".repeat(2000), List.of(), "curso-42", "student");
+
+    MDC.put(TraceContext.REQUEST_ID_MDC_KEY, "req-windows");
+    MDC.put(TraceContext.TRACEPARENT_MDC_KEY, "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01");
+    ClassificationResult result;
+    try {
+      result = GatewayPhysicalScope.operation(() -> accounting.execute(
+          ModelFunction.SOCIAL_MODERATION, AiCallAttribution.NONE, Duration.ofSeconds(5),
+          session -> adapter.classifyMetered(longText).result()));
+    } finally {
+      MDC.remove(TraceContext.REQUEST_ID_MDC_KEY);
+      MDC.remove(TraceContext.TRACEPARENT_MDC_KEY);
+    }
+
+    assertThat(result.flagged()).isFalse();
+    server.verify(3, postRequestedFor(urlEqualTo(ToxicityOnnxAdapter.ENDPOINT)));
+    verify(physical, times(1)).prepare(any());
+  }
+
+  @Test
+  void aFailingWindowFailsTheWholeClassificationWithItsStatus() {
+    respond(scores(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0));
+    server.stubFor(post(urlEqualTo(ToxicityOnnxAdapter.ENDPOINT))
+        .withRequestBody(matchingJsonPath(
+            "$.text", com.github.tomakehurst.wiremock.client.WireMock.containing("zzz")))
+        .willReturn(aResponse().withStatus(401).withBody("{\"error\":\"x\",\"message\":\"x\"}")));
+
+    assertThatThrownBy(() -> adapter.classifyMetered(
+        new ClassificationRequest("a".repeat(1500) + "zzz", List.of(), "curso-42", "student")))
+        .isInstanceOfSatisfying(RestClientResponseException.class,
+            failure -> assertThat(failure.getStatusCode().value()).isEqualTo(401));
+    assertThat(unauthorized.get()).isEqualTo(1);
   }
 }
