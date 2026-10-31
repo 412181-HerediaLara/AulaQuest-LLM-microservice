@@ -131,9 +131,10 @@ public class CalibrationEvaluationRunner {
   }
 
   private void evaluate(UUID runId, CalibrationRun run) {
+    var thresholds = limits.forPlatformRun();
     String kind = rubrics.rubricKindOf(run.rubricVersionId());
     if (KIND_MODULAR_CUSTOM.equalsIgnoreCase(kind)) {
-      evaluateModular(runId, run);
+      evaluateModular(runId, run, thresholds);
       return;
     }
 
@@ -147,7 +148,7 @@ public class CalibrationEvaluationRunner {
       caseScores.add(evaluateCase(runId, testCase, systemPrompt, weights));
     }
 
-    CalibrationMetrics.Result result = CalibrationMetrics.assess(caseScores, weights, limits.forPlatformRun());
+    CalibrationMetrics.Result result = CalibrationMetrics.assess(caseScores, weights, thresholds);
     runs.recordProgress(
         runId, PROGRESS_COMPLETE, result.maeFinal().doubleValue(), result.maxIndividualError());
     workflow.finish(runId, result.passed());
@@ -160,7 +161,7 @@ public class CalibrationEvaluationRunner {
    * @param runId identificador de corrida
    * @param run datos persistidos de la corrida
    */
-  private void evaluateModular(UUID runId, CalibrationRun run) {
+  private void evaluateModular(UUID runId, CalibrationRun run, CalibrationMetrics.Thresholds thresholds) {
     var definitions = rubrics.effectiveDimensions(run.rubricVersionId());
     Map<String, BigDecimal> weights = new java.util.LinkedHashMap<>();
     for (var definition : definitions) {
@@ -193,7 +194,7 @@ public class CalibrationEvaluationRunner {
       human.add(expected);
       model.add(actual);
     }
-    CalibrationMetrics.Result result = CalibrationMetrics.assessDynamic(human, model, weights, limits.forPlatformRun());
+    CalibrationMetrics.Result result = CalibrationMetrics.assessDynamic(human, model, weights, thresholds);
     runs.recordProgress(runId, PROGRESS_COMPLETE, result.maeFinal().doubleValue(),
         result.maxIndividualError());
     workflow.finish(runId, result.passed());

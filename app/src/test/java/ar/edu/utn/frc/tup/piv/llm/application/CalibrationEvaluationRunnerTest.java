@@ -51,6 +51,29 @@ class CalibrationEvaluationRunnerTest {
   }
 
   @Test
+  void unavailablePlatformThresholdsFailBeforeEitherKindEvaluatesCases() {
+    for (String kind : List.of("STANDARD", "MODULAR_CUSTOM")) {
+      var runs = mock(CalibrationRunProgressPort.class);
+      var run = mock(CalibrationRun.class);
+      when(runs.findById(runId)).thenReturn(Optional.of(run));
+      var rubrics = mock(EffectiveRubricConfigurationPort.class);
+      when(rubrics.rubricKindOf(any())).thenReturn(kind);
+      var results = mock(CalibrationCaseResultPort.class);
+      var models = mock(ModelInvocationService.class);
+      var workflow = mock(CalibrationWorkflowService.class);
+      var runner = new CalibrationEvaluationRunner(
+          new CalibrationEvaluationRunner.Repositories(runs, results, rubrics, mock(GoldenSetCasesPort.class)),
+          models, workflow, mapper, 8000, new Par14Thresholds());
+
+      runner.run(runId);
+
+      verify(workflow).finish(runId, false);
+      verify(models, never()).invokeEvaluator(any(), anyString(), anyString(), any(), any(EvaluatorInvocationOptions.class));
+      verify(results, never()).record(any());
+    }
+  }
+
+  @Test
   void theSpringProxyDoesNotOpenATransactionAroundTheLegacyProviderCall() {
     var caseResults = mock(CalibrationCaseResultPort.class);
     var models = mock(ModelInvocationService.class);
