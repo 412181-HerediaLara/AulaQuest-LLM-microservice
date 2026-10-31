@@ -262,7 +262,7 @@ Propuesta técnica para invalidar la caché de `ai_enabled` por evento en vez de
 *Nota sobre el envelope:* en la plataforma y en `EnvelopeEntrante` del AsyncAPI, `event_version` es el entero `1` (no string `"1.0"`). `organization_id` es opcional (viaja preferentemente como header `organization_id`).
 
 **Qué hace `llm-service` con este evento:**
-- Borra de inmediato la entrada de la cohorte en su caché en memoria (`GatewayCourseAiEnabledClient`).
+- Al recibirlo, borra la entrada de la cohorte en su caché en memoria (`GatewayCourseAiEnabledClient`).
 - **No lee** `ai_enabled` del payload del evento: Cursos se mantiene como la única fuente de verdad; la próxima consulta HTTP (`GET /api/course/course-cohorts/{id}`) obtendrá el estado confirmado y consistente.
 - La invalidación es completamente idempotente: un evento duplicado o recibido fuera de orden solo provoca una invalidación inocua.
 - El TTL de caché queda como mecanismo de respaldo.

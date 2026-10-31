@@ -13,9 +13,9 @@ Reducir aún más el TTL aumentaría innecesariamente el tráfico sobre el API G
 
 ## Motivo
 
-Permitir que la invalidación sea inmediata y reactiva cuando el docente cambia el modo de la cohorte en
-Cursos. Al notificar el cambio mediante un evento Kafka, la caché se invalida al instante de persistirse el
-hecho en Cursos. El TTL pasa a ser solo un mecanismo de respaldo y, una vez que Tema 02 adopte el evento en
+Permitir que la invalidación sea reactiva cuando el docente cambia el modo de la cohorte en
+Cursos. Al llegar el evento Kafka, la caché se invalida sin esperar al TTL. El TTL pasa a ser solo un
+mecanismo de respaldo y, una vez que Tema 02 adopte el evento en
 producción, podrá aumentarse a 300 s, reduciendo sustancialmente las consultas HTTP hacia Cursos.
 
 ## Regla vigente
@@ -51,6 +51,8 @@ producción, podrá aumentarse a 300 s, reduciendo sustancialmente las consultas
 - `docs/03-capacidades-de-ia/09-modo-ia-por-curso.md` (§1, §2 y P9 paso 2 actualizado a listo de nuestro lado).
 
 ## Evidencia
+
+- Gate: `./mvnw verify -DforkCount=2` en verde sobre `5d243929e` (9488 tests unitarios y 1840 de integración en `app`, 95,98 % de líneas).
 
 - Pruebas unitarias: `CourseAiToggledListenerTest`, `GatewayCourseAiEnabledClientTest` y `CourseMaterialListenerTest`.
 - Pruebas de integración: `CourseAiToggledIT` y `CourseAiToggledDisabledIT` (con Kafka y validación de toggle).
