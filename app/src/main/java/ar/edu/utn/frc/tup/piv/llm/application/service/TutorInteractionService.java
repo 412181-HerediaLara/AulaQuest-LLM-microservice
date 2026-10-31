@@ -354,23 +354,12 @@ public class TutorInteractionService {
       return parse(replay.get());
     }
 
-    boolean withoutAi = courseAiGuard != null && !courseAiGuard.allows(request.courseCohortId());
-    Set<UUID> selected = null;
-    if (!withoutAi && request.documentIds() != null) {
-      try {
-        selected = tutorMaterials.resolve(request.courseCohortId(), request.courseSectionId(), request.documentIds());
-      } catch (RuntimeException ex) {
-        idempotency.release(OPERATION, actor, idempotencyKey);
-        throw ex;
-      }
-    }
-    final Set<UUID> resolved = selected;
     UUID interactionId = UUID.randomUUID();
     String traceId = actor != null ? actor.traceId() : null;
 
     TurnResult turn =
-        shortCircuit(request, existing, traceId, withoutAi)
-            .orElseGet(() -> modelTurn(request, existing, actor, idempotencyKey, interactionId, arrived, resolved));
+        shortCircuit(request, existing, traceId)
+            .orElseGet(() -> modelTurn(request, existing, traceId, actor, idempotencyKey, interactionId, arrived));
     Response response = turn.response();
     Guardrail guard = turn.guard();
 
@@ -386,7 +375,8 @@ public class TutorInteractionService {
   }
 
   // Curso sin IA o entrada sospechosa: responde sin cuota ni modelo.
-  private Optional<TurnResult> shortCircuit(Request request, Conversation existing, String traceId, boolean withoutAi) {
+  private Optional<TurnResult> shortCircuit(Request request, Conversation existing, String traceId) {
+    boolean withoutAi = courseAiGuard != null && !courseAiGuard.allows(request.courseCohortId());
     if (!withoutAi && !inputGuard.isSuspicious(request.message())) {
       return Optional.empty();
     }
@@ -403,9 +393,17 @@ public class TutorInteractionService {
 
   // Turno normal: cuota, conversación y llamada al modelo con su alcance de IA.
   private TurnResult modelTurn(
-      Request request, Conversation existing, CallerIdentity actor, UUID idempotencyKey,
-      UUID interactionId, long arrived, Set<UUID> resolved) {
-    String traceId = actor != null ? actor.traceId() : null;
+      Request request, Conversation existing, String traceId, CallerIdentity actor, UUID idempotencyKey,
+      UUID interactionId, long arrived) {
+    Set<UUID> resolved;
+    try {
+      resolved = Optional.ofNullable(request.documentIds())
+          .map(ids -> tutorMaterials.resolve(request.courseCohortId(), request.courseSectionId(), ids))
+          .orElse(null);
+    } catch (RuntimeException ex) {
+      idempotency.release(OPERATION, actor, idempotencyKey);
+      throw ex;
+    }
     try {
       quotaPolicy.enforce(
           request.learnerId(),
