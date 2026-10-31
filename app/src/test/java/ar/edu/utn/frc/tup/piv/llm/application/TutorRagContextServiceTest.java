@@ -198,6 +198,14 @@ class TutorRagContextServiceTest {
   void resolvesContextRestrictedToAllowedDocumentsWhenScopeIsPresent() {
     TutorUnitScope unitScope = mock(TutorUnitScope.class);
     UUID sectionId = UUID.randomUUID();
+    UUID excludedId = UUID.randomUUID();
+    when(documents.findActiveByCourse(cohort)).thenReturn(List.of(
+        new RagDocument(new RagDocument.Identity(documentId, cohort, OffsetDateTime.now()),
+            new RagDocument.Metadata("apunte.pdf", 10, 1, 1, "p"),
+            new RagDocument.Lifecycle(true)),
+        new RagDocument(new RagDocument.Identity(excludedId, cohort, OffsetDateTime.now()),
+            new RagDocument.Metadata("otro.pdf", 10, 1, 1, "p"),
+            new RagDocument.Lifecycle(true))));
     when(unitScope.documentsFor(cohort, sectionId)).thenReturn(Optional.of(Set.of(documentId)));
     when(vectorStore.searchTopK(any(), any(), any(), anyInt()))
         .thenReturn(List.of(chunk(1, 0.9), chunk(2, 0.8)));
@@ -223,6 +231,10 @@ class TutorRagContextServiceTest {
     assertThat(context.support()).isInstanceOf(SupportAssessment.Supported.class);
     verify(unitScope).documentsFor(cohort, sectionId);
     verify(vectorStore).searchTopK(eq(cohort), eq(List.of(documentId)), any(), eq(candidates(3)));
+
+    contextService.contextFor(cohort, "?qu? es un AVL?");
+    verify(vectorStore).searchTopK(
+        eq(cohort), eq(List.of(documentId, excludedId)), any(), eq(candidates(3)));
   }
 
   @Test
