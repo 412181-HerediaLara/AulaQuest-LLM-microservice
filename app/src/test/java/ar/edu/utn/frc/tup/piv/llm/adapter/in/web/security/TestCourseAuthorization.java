@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import ar.edu.utn.frc.tup.piv.llm.support.FixedOrganizationScope;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
+import java.util.Optional;
 
 /** Builds {@link CourseAuthorization} for unit tests that do not exercise
  * delegated organization administration. */
@@ -28,6 +30,7 @@ public final class TestCourseAuthorization {
   public static CourseAuthorization of(
       CourseMembershipPort memberships, boolean requireMembership, OrganizationAdministration administration) {
     return new CourseAuthorization(memberships, requireMembership, administration,
-        new CourseOrganizationAuthorization(null, new FixedOrganizationScope(), null));
+        new CourseOrganizationAuthorization(
+            course -> Optional.of(TestOrganization.ID), new FixedOrganizationScope(), null));
   }
 }
