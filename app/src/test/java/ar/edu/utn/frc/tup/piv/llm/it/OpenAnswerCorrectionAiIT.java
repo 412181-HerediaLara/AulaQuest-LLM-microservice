@@ -184,15 +184,7 @@ class OpenAnswerCorrectionAiIT extends AbstractGenerationIT {
             new CriterionScore("politica", "Política", new BigDecimal("60"), 0.9, "Dice LIFO."),
             new CriterionScore("operaciones", "Operaciones", new BigDecimal("40"), 0.45, "Falta pop.")));
     when(judge.evaluateCriteria(any(), any(), anyList(), any(), any())).thenReturn(evaluation);
-    var node = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(
-        body(PARAPHRASE, approvedOrigin(), "No penalizar ortografía"));
-    node.remove("rubric_ref");
-    var criteria = node.putArray("criteria");
-    criteria.addObject().put("key", "politica").put("name", "Política").put("description", "Nombra LIFO")
-        .put("weight", 60);
-    criteria.addObject().put("key", "operaciones").put("name", "Operaciones").put("description", "Push y pop")
-        .put("weight", 40);
-    String body = json.writeValueAsString(node);
+    String body = criteriaBody();
     UUID key = UUID.randomUUID();
 
     for (int attempt = 0; attempt < 2; attempt++) {
@@ -212,6 +204,30 @@ class OpenAnswerCorrectionAiIT extends AbstractGenerationIT {
   // 400: la rúbrica tiene tope y rubric_ref tiene que identificar la rúbrica y traer su texto; no
   // reserva la clave.
   @Test
+  void aCriteriaProviderOutageAllowsRetryWithTheSameKey() throws Exception {
+    var evaluation = new RubricEvaluation(true, 0.72, "Explica la politica.", "fake-evaluator-v1",
+        "open-answer-rubric-v2", List.of(
+            new CriterionScore("politica", "Politica", new BigDecimal("60"), 0.9, "Dice LIFO."),
+            new CriterionScore("operaciones", "Operaciones", new BigDecimal("40"), 0.45, "Falta pop.")));
+    when(judge.evaluateCriteria(any(), any(), anyList(), any(), any()))
+        .thenThrow(new AiCorrectionUnavailableException("caido", new IllegalStateException()))
+        .thenReturn(evaluation);
+    String body = criteriaBody();
+    UUID key = UUID.randomUUID();
+    mvc.perform(correction(body, key))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.ai_outcome").value("UNAVAILABLE"))
+        .andExpect(jsonPath("$.correction_path").value("NO_AI"))
+        .andExpect(jsonPath("$.criteria_scores").doesNotExist());
+    mvc.perform(correction(body, key))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.ai_outcome").value("APPLIED"))
+        .andExpect(jsonPath("$.criteria_scores[0].key").value("politica"))
+        .andExpect(jsonPath("$.criteria_scores[1].key").value("operaciones"));
+    verify(judge, times(2)).evaluateCriteria(any(), any(), anyList(), any(), any());
+  }
+
+  @Test
   void anOversizedRubricOrAnIncompleteRubricRefIsRejected() throws Exception {
     String origin = approvedOrigin();
     var tooLong = json.readTree(body(PARAPHRASE, origin, "r".repeat(4001)));
@@ -228,6 +244,18 @@ class OpenAnswerCorrectionAiIT extends AbstractGenerationIT {
           .andExpect(jsonPath("$.error").value("validation_error"));
     }
     verifyNoInteractions(judge);
+  }
+
+  private String criteriaBody() throws Exception {
+    var node = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(
+        body(PARAPHRASE, approvedOrigin(), "No penalizar ortografía"));
+    node.remove("rubric_ref");
+    var criteria = node.putArray("criteria");
+    criteria.addObject().put("key", "politica").put("name", "Política").put("description", "Nombra LIFO")
+        .put("weight", 60);
+    criteria.addObject().put("key", "operaciones").put("name", "Operaciones").put("description", "Push y pop")
+        .put("weight", 40);
+    return json.writeValueAsString(node);
   }
 
   private MockHttpServletRequestBuilder correction(String jsonBody, UUID key) {
