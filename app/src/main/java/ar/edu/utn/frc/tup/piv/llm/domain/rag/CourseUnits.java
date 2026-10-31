@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.rag;
 
 import java.util.ArrayDeque;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashSet;
 import java.util.List;
@@ -14,8 +15,15 @@ import java.util.stream.Collectors;
 /** Secciones que entran en el alcance de un desafío (HU 11990): las de su
  * unidad y las de las anteriores, con sus sub-secciones. Una unidad es una
  * sección activa de primer nivel; se ordenan por orderIndex, con los nulos al
- * final y desempate por id. */
+ * final y desempate por id. La visibilidad no se mira: una unidad oculta pero
+ * activa entra en el alcance a propósito (el tutor puede apoyarse en ella). */
 public final class CourseUnits {
+
+  /** Orden de las unidades: orderIndex ascendente, nulos al final, luego id. */
+  private static final Comparator<PublicSections.Section> UNIT_ORDER = Comparator
+      .comparing(PublicSections.Section::orderIndex,
+          Comparator.nullsLast(Comparator.<Integer>naturalOrder()))
+      .thenComparing(PublicSections.Section::id);
 
   private CourseUnits() { }
 
@@ -32,13 +40,6 @@ public final class CourseUnits {
         .filter(PublicSections.Section::active)
         .collect(Collectors.toMap(
             PublicSections.Section::id, Function.identity(), (first, second) -> first));
-    Set<Integer> orders = new HashSet<>();
-    for (PublicSections.Section section : active.values()) {
-      if (section.parentId() == null
-          && (section.orderIndex() == null || !orders.add(section.orderIndex()))) {
-        return Optional.empty();
-      }
-    }
     return unitOf(active, sectionId).map(unit -> upToUnit(active, unit));
   }
 
@@ -60,7 +61,7 @@ public final class CourseUnits {
       Map<UUID, PublicSections.Section> active, PublicSections.Section unit) {
     List<UUID> units = active.values().stream()
         .filter(section -> section.parentId() == null)
-        .filter(section -> section.orderIndex() <= unit.orderIndex())
+        .filter(section -> UNIT_ORDER.compare(section, unit) <= 0)
         .map(PublicSections.Section::id)
         .toList();
     return withDescendants(active, units);

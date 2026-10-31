@@ -538,18 +538,6 @@ class AgentMentionControllerIT {
       return matched.subList(0, Math.min(topK, matched.size()));
     }
 
-    // El @agente no acota por unidad (HU 11990): solo lo usa el tutor.
-    @Override
-    public List<DocumentChunk> searchTopKUpToUnit(
-        UUID courseCohortId,
-        List<UUID> documentIds,
-        float[] queryVector,
-        int topK,
-        boolean excludeInstructionSuspect,
-        int maxUnitOrder) {
-      throw new UnsupportedOperationException("el agente no acota por unidad");
-    }
-
     @Override
     public List<DocumentChunk> getChunks(UUID documentId) {
       return List.of();

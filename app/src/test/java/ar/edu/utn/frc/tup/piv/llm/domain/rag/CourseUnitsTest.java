@@ -62,20 +62,20 @@ class CourseUnitsTest {
   }
 
   @Test
-  void returnsEmptyForDuplicateRootOrder() {
+  void breaksDuplicateRootOrderById() {
     UUID rootA = UUID.fromString("00000000-0000-4000-8000-000000000001");
     UUID rootB = UUID.fromString("00000000-0000-4000-8000-000000000002");
     List<PublicSections.Section> sections = List.of(
         new PublicSections.Section(rootB, null, true, true, 1),
         new PublicSections.Section(rootA, null, true, true, 1));
 
-    assertThat(CourseUnits.sectionsUpToUnitOf(sections, rootA)).isEmpty();
-    assertThat(CourseUnits.sectionsUpToUnitOf(sections, rootB)).isEmpty();
+    assertThat(CourseUnits.sectionsUpToUnitOf(sections, rootA)).hasValue(Set.of(rootA));
+    assertThat(CourseUnits.sectionsUpToUnitOf(sections, rootB)).hasValue(Set.of(rootA, rootB));
   }
 
   @Test
-  void returnsEmptyForMissingRootOrder() {
-    UUID rootWithOrder = UUID.fromString("00000000-0000-4000-8000-000000000001");
+  void placesRootsWithoutOrderLastAndBreaksTiesById() {
+    UUID rootWithOrder = UUID.fromString("00000000-0000-4000-8000-000000000009");
     UUID rootWithoutOrderA = UUID.fromString("00000000-0000-4000-8000-000000000002");
     UUID rootWithoutOrderB = UUID.fromString("00000000-0000-4000-8000-000000000003");
     List<PublicSections.Section> sections = List.of(
@@ -84,11 +84,24 @@ class CourseUnitsTest {
         new PublicSections.Section(rootWithoutOrderA, null, true, true, null));
 
     assertThat(CourseUnits.sectionsUpToUnitOf(sections, rootWithOrder))
-        .isEmpty();
+        .hasValue(Set.of(rootWithOrder));
     assertThat(CourseUnits.sectionsUpToUnitOf(sections, rootWithoutOrderA))
-        .isEmpty();
+        .hasValue(Set.of(rootWithOrder, rootWithoutOrderA));
     assertThat(CourseUnits.sectionsUpToUnitOf(sections, rootWithoutOrderB))
-        .isEmpty();
+        .hasValue(Set.of(rootWithOrder, rootWithoutOrderA, rootWithoutOrderB));
+  }
+
+  @Test
+  void includesHiddenButActiveSections() {
+    UUID hiddenUnit = UUID.fromString("00000000-0000-4000-8000-000000000010");
+    UUID hiddenSub = UUID.fromString("00000000-0000-4000-8000-000000000011");
+    List<PublicSections.Section> sections = List.of(
+        new PublicSections.Section(UNIT_1, null, true, true, 1),
+        new PublicSections.Section(hiddenUnit, null, false, true, 2),
+        new PublicSections.Section(hiddenSub, hiddenUnit, false, true, 1));
+
+    assertThat(CourseUnits.sectionsUpToUnitOf(sections, hiddenSub))
+        .hasValue(Set.of(UNIT_1, hiddenUnit, hiddenSub));
   }
 
   @Test

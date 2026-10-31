@@ -21,6 +21,11 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -138,6 +143,43 @@ class TutorUnitScopeResolutionTest {
     when(materials.unitScopeDocuments(COHORT, Set.of(UNIT_1)))
         .thenThrow(new IllegalStateException("falló persistencia"));
     assertThat(scope.documentsFor(COHORT, UNIT_1)).isEmpty();
+  }
+
+  @Test
+  void concurrentMissesShareASingleCoursesCall() throws Exception {
+    CountDownLatch inCourses = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    when(courses.sections(COHORT)).thenAnswer(invocation -> {
+      inCourses.countDown();
+      release.await(5, TimeUnit.SECONDS);
+      return List.of(new PublicSections.Section(UNIT_1, null, true, true, 1));
+    });
+    when(materials.unitScopeDocuments(any(), any())).thenReturn(Set.of(DOC_1));
+    ExecutorService pool = Executors.newFixedThreadPool(2);
+    try {
+      Future<Optional<Set<UUID>>> first = pool.submit(() -> scope.documentsFor(COHORT, UNIT_1));
+      assertThat(inCourses.await(5, TimeUnit.SECONDS)).isTrue();
+      Future<Optional<Set<UUID>>> second = pool.submit(() -> scope.documentsFor(COHORT, UNIT_1));
+      Thread.sleep(100);
+      release.countDown();
+
+      assertThat(first.get(5, TimeUnit.SECONDS)).hasValue(Set.of(DOC_1));
+      assertThat(second.get(5, TimeUnit.SECONDS)).hasValue(Set.of(DOC_1));
+    } finally {
+      pool.shutdownNow();
+    }
+    verify(courses, times(1)).sections(COHORT);
+  }
+
+  @Test
+  void anErrorWhileLoadingDoesNotLeaveTheCohortStuck() {
+    when(courses.sections(COHORT))
+        .thenThrow(new AssertionError("corte inesperado"))
+        .thenReturn(List.of(new PublicSections.Section(UNIT_1, null, true, true, 1)));
+    when(materials.unitScopeDocuments(any(), any())).thenReturn(Set.of(DOC_1));
+
+    assertThatThrownBy(() -> scope.documentsFor(COHORT, UNIT_1)).isInstanceOf(AssertionError.class);
+    assertThat(scope.documentsFor(COHORT, UNIT_1)).hasValue(Set.of(DOC_1));
   }
 
   @Test

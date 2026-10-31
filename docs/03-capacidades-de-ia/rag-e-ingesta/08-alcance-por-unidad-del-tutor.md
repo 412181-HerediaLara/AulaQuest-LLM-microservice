@@ -34,7 +34,7 @@ El objetivo de esta capacidad es acotar la búsqueda contextual de modo que el T
 Cuando el alumno formula una pregunta al Tutor durante un desafío práctico o abre una conversación con bienvenida:
 
 1. **Unidad actual y anteriores:**
-   Si el pedido incluye la sección del desafío (`course_section_id`), el servicio resuelve las secciones activas de la unidad del desafío y de las unidades anteriores (con todos sus descendientes / sub-secciones). Las raíces (secciones con `parent_section_id IS NULL`) se ordenan por `order_index` cuando cada ?ndice es ?nico y no nulo; ante ?ndices nulos o duplicados se usa todo el curso. El alcance incluye todas las unidades hasta la unidad raíz del desafío inclusive, y sus sub-secciones.
+   Si el pedido incluye la sección del desafío (`course_section_id`), el servicio resuelve las secciones activas de la unidad del desafío y de las unidades anteriores (con todos sus descendientes / sub-secciones). Las raíces (secciones con `parent_section_id IS NULL`) se ordenan por `order_index` por `order_index` ascendente, con los nulos al final y desempate por `id`, así que nunca hace falta caer a todo el curso por un orden ambiguo. Se consideran solo las secciones activas; la visibilidad no se mira a propósito, así que una unidad oculta pero activa entra en el alcance (a diferencia del filtro público del @agente, que sí la respeta). El alcance incluye todas las unidades hasta la unidad raíz del desafío inclusive, y sus sub-secciones.
 2. **Material sin sección o subido directo:**
    Los documentos activos de la cohorte sin enlaces y sin sección conocida fuera del alcance, o con un enlace activo cuyo material no tiene fila en `llm.rag_material_sections`, o tiene `course_section_id` nulo, están siempre incluidos en el alcance.
 3. **Documento compartido con varios enlaces:**
@@ -91,7 +91,7 @@ El mecanismo está diseñado con retrocompatibilidad estricta y tolerancia a fal
 
 ### 6.2. Persistencia
 - La tabla `llm.rag_material_sections` (V180, V191) se mantiene sin cambios: la columna `course_section_id` se sigue vinculando con `llm.rag_material_documents` en `MaterialSectionRepository.unitScopeDocuments`.
-- `unit_order` y `findUnitOrder` se mantienen sin tocar para preservar compatibilidad con código existente, pero quedan sin uso en el flujo del tutor.
+- La columna `unit_order` se sigue escribiendo al ingerir el material, pero ya no se lee: se retiraron `RagUnitOrderQueryPort`, `MaterialSectionRepository.findUnitOrder` y `VectorStorePort.searchTopKUpToUnit`, que quedaron sin llamadas al pasar a la estructura de secciones de Cursos.
 
 ---
 

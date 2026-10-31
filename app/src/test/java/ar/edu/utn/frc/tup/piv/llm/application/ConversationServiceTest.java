@@ -167,6 +167,42 @@ class ConversationServiceTest {
   }
 
   @Test
+  void addingASectionToAReusedKeyIsRejected() {
+    var conversations = mock(ConversationRepository.class);
+    when(conversations.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+    var idempotency = mock(IdempotencyRepository.class);
+    var storedHash = new AtomicReference<String>();
+    var storedResponse = new AtomicReference<JsonNode>();
+    when(idempotency.replay(any(), any(), any(), any())).thenAnswer(invocation -> {
+      String hash = invocation.getArgument(3);
+      if (storedHash.get() == null) {
+        storedHash.set(hash);
+        return Optional.empty();
+      }
+      if (!storedHash.get().equals(hash)) {
+        throw new CodedException(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED, "Clave reutilizada")
+            .withHttpStatus(422);
+      }
+      return Optional.of(storedResponse.get());
+    });
+    doAnswer(invocation -> {
+      storedResponse.set(invocation.getArgument(4));
+      return null;
+    }).when(idempotency).complete(any(), any(), any(), any(), any());
+    var service = new ConversationService(
+        conversations, mock(MessageRepository.class), idempotency, mock(AuditRepository.class), mapper);
+    var identity = new ConversationIdentity(UUID.randomUUID(), UUID.randomUUID(), null);
+    UUID key = UUID.randomUUID();
+
+    service.create(new CreateRequest(identity, "Conversacion", key, actor));
+    assertThatThrownBy(() -> service.create(
+        new CreateRequest(identity, "Conversacion", key, actor, UUID.randomUUID())))
+        .satisfies(error -> assertCoded(error, "LLM_IDEMPOTENCY_KEY_REUSED",
+            HttpStatus.UNPROCESSABLE_ENTITY));
+    verify(conversations).save(any());
+  }
+
+  @Test
   void sectionParticipatesInIdempotencyAndIdenticalRequestsReplay() {
     var conversations = mock(ConversationRepository.class);
     when(conversations.save(any())).thenAnswer(invocation -> invocation.getArgument(0));

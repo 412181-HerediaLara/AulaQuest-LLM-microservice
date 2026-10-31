@@ -7,12 +7,14 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.PublicSections;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -54,6 +56,11 @@ public class TutorUnitScope {
 
   /** Secciones por cohorte con su vencimiento. */
   private final Map<UUID, Cached> cache = new ConcurrentHashMap<>();
+
+  /** Lecturas a Cursos en curso por cohorte: los pedidos simultáneos esperan la
+   * misma en lugar de repetirla. */
+  private final Map<UUID, CompletableFuture<List<PublicSections.Section>>> inFlight =
+      new ConcurrentHashMap<>();
 
   /**
    * @param coursesParam estructura de secciones de Cursos
@@ -110,6 +117,10 @@ public class TutorUnitScope {
       List<PublicSections.Section> sections = cohortSections(courseCohortId);
       Optional<Set<UUID>> unitSections = CourseUnits.sectionsUpToUnitOf(sections, courseSectionId);
       if (unitSections.isEmpty()) {
+        LOG.info(
+            "Sin alcance por unidad para la cohorte {} y la sección {}: se usa todo el curso",
+            courseCohortId,
+            courseSectionId);
         return Optional.empty();
       }
       return Optional.of(materials.unitScopeDocuments(courseCohortId, unitSections.get()));
@@ -128,6 +139,25 @@ public class TutorUnitScope {
     if (cached != null && now.isBefore(cached.expiresAt())) {
       return cached.sections();
     }
+    CompletableFuture<List<PublicSections.Section>> mine = new CompletableFuture<>();
+    CompletableFuture<List<PublicSections.Section>> running =
+        inFlight.putIfAbsent(courseCohortId, mine);
+    if (running != null) {
+      return running.join();
+    }
+    try {
+      List<PublicSections.Section> sections = load(courseCohortId, now);
+      mine.complete(sections);
+      return sections;
+    } finally {
+      // Si load cortó con una excepción, los que esperaban no quedan colgados.
+      mine.completeExceptionally(new IllegalStateException("lectura de secciones interrumpida"));
+      inFlight.remove(courseCohortId, mine);
+    }
+  }
+
+  // Lee de Cursos y guarda el resultado; una falla se recuerda por poco tiempo.
+  private List<PublicSections.Section> load(UUID courseCohortId, Instant now) {
     List<PublicSections.Section> sections;
     Duration cacheTtl = ttl;
     try {
@@ -159,11 +189,14 @@ public class TutorUnitScope {
       return;
     }
     cache.entrySet().removeIf(entry -> !now.isBefore(entry.getValue().expiresAt()));
-    while (cache.size() > MAX_CACHED_COHORTS) {
+    int excess = cache.size() - MAX_CACHED_COHORTS;
+    if (excess > 0) {
       cache.entrySet().stream()
-          .min((left, right) -> left.getValue().expiresAt().compareTo(right.getValue().expiresAt()))
+          .sorted(Comparator.comparing(entry -> entry.getValue().expiresAt()))
+          .limit(excess)
           .map(Map.Entry::getKey)
-          .ifPresent(cache::remove);
+          .toList()
+          .forEach(cache::remove);
     }
   }
 
