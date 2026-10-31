@@ -78,7 +78,8 @@ public class ConversationController {
                     body.courseCohortId(), effectiveLearnerId, body.challengeId()),
                 body.titulo(),
                 idempotencyKey,
-                actor),
+                actor,
+                body.courseSectionId()),
             TutorInteractionController.normalizeLanguage(acceptLanguage));
     return ResponseEntity.status(HttpStatus.CREATED)
         .body(ConversationResponse.from(opened.conversation()).withWelcome(opened.welcome()));
@@ -166,12 +167,23 @@ public class ConversationController {
    * @param courseCohortId cohorte del curso
    * @param learnerId alumno propietario
    * @param challengeId desafío asociado
-   * @param titulo título de la conversación */
+   * @param titulo título de la conversación
+   * @param courseSectionId sección de Cursos del desafío, o {@code null} */
   public record CreateRequest(
       @JsonProperty("course_cohort_id") UUID courseCohortId,
       @JsonProperty(LEARNER_ID_PARAM) UUID learnerId,
       @JsonProperty("challenge_id") UUID challengeId,
-      String titulo) { }
+      String titulo,
+      @JsonProperty("course_section_id") UUID courseSectionId) {
+    /** Sin sección.
+     * @param cohortParam cohorte
+     * @param learnerParam alumno
+     * @param challengeParam desafío
+     * @param tituloParam título */
+    public CreateRequest(UUID cohortParam, UUID learnerParam, UUID challengeParam, String tituloParam) {
+      this(cohortParam, learnerParam, challengeParam, tituloParam, null);
+    }
+  }
 
   /** @param contenido texto del mensaje
    * @param learnerId alumno que envía el mensaje

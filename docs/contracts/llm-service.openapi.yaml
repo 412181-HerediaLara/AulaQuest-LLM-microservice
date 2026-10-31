@@ -1,10 +1,15 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.36.0
+  version: 4.37.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.37.0 (aditivo)
+
+    `POST /tutor/conversations` acepta el campo opcional `course_section_id` (uuid) en `CreateConversationRequest`: la sección de Cursos donde está el desafío (unidad o sub-unidad). Con él, la bienvenida (`welcome_message`) usa el material de esa unidad y de las anteriores, más el material sin unidad. Cada `POST /tutor/interactions` debe enviar su propio `course_section_id`; una interacción sin ese campo usa todo el curso. Si el curso tiene material pero ninguno entra en el alcance de la unidad, la bienvenida responde que no hay material de referencia para esa unidad todavía. Sin el campo, si la sección es desconocida o si Cursos falla, se usa todo el material del curso. Un valor que no es uuid responde 400 `application/problem+json`. La misma `Idempotency-Key` compara `course_section_id` solo si está presente, para compatibilidad con claves previas.
+    El filtro por unidad en el tutor y la bienvenida rige con `llm.rag.unit-scope.enabled=true` (apagado por defecto), leyendo el árbol de `/sections` de Cursos por el Gateway.
 
     ## Cambios de la 4.36.0 (aditivo)
 
@@ -7772,7 +7777,7 @@ components:
         risk_level: {type: string, enum: [high, medium, low]}
         conversacion_id: {type: string, format: uuid, description: Opcional. Agrupa turnos de una misma conversación; si se omite el servicio crea una y la devuelve en la respuesta.}
         expected_solution: {type: string, writeOnly: true, description: Opcional. Only practice-service may send this field over M2M. Se usa solo en memoria para el guardarraíl anti-fuga; nunca se persiste, audita ni devuelve.}
-        course_section_id: {type: string, format: uuid, description: "Opcional (desde la 4.27.0). Sección de Cursos donde está el desafío (unidad o sub-unidad). Con ella, el tutor usa el material de esa unidad y de las anteriores, más el material sin unidad; sin ella, o si la sección es desconocida, todo el material del curso. Un valor que no es uuid responde 400."}
+        course_section_id: {type: string, format: uuid, description: "Opcional (desde la 4.27.0). Sección de Cursos donde está el desafío (unidad o sub-unidad). Con ella, el tutor usa el material de esa unidad y de las anteriores, más el material sin unidad; sin ella, o si la sección es desconocida o si Cursos falla, todo el material del curso. Un valor que no es uuid responde 400."}
     TutorInteractionResponse:
       type: object
       required: [message, state, conversacion_id]
@@ -7790,6 +7795,7 @@ components:
         learner_id: {type: string, format: uuid, description: Opcional; si se omite, usa la identidad delegada.}
         challenge_id: {type: string, format: uuid}
         titulo: {type: string, minLength: 1}
+        course_section_id: {type: string, format: uuid, description: "Opcional (desde la 4.37.0). Sección de Cursos donde está el desafío (unidad o sub-unidad). Con ella, welcome_message usa el material de esa unidad y de las anteriores, más el material sin unidad. Cada POST /tutor/interactions debe enviar su propio course_section_id; una interacción sin ese campo usa todo el curso; sin ella, o si la sección es desconocida o si Cursos falla, todo el material del curso. Un valor que no es uuid responde 400."}
     AppendMessageRequest:
       type: object
       required: [contenido]

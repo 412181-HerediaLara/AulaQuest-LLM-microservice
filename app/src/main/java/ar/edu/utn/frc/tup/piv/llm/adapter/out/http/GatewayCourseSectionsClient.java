@@ -7,6 +7,8 @@ import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.PublicSections;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.net.http.HttpClient;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -20,6 +22,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.ClientHttpRequestFactory;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
@@ -50,6 +54,8 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
   private static final String COURSES = "courses";
   /** Detalle cuando Courses no responde. */
   private static final String UNAVAILABLE = "Courses no está disponible";
+  /** Timeout de conexión y de lectura por defecto, en milisegundos. */
+  private static final long DEFAULT_TIMEOUT_MS = 5000;
 
   /** Cliente HTTP hacia courses-service, vía el API Gateway. */
   private final RestClient client;
@@ -64,15 +70,25 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
       @Value("${llm.courses.base-url}") String gatewayBaseUrl,
       @Value("${app.client-id:llm-service}") String clientId,
       @Value("${app.client-secret:}") String clientSecret,
-      @Value("${llm.courses.sections-token-scope:" + DEFAULT_SCOPES + "}") String scopes,
-      @Value("${llm.users.base-url:http://api-gateway:8080}") String usersBaseUrl,
+      Settings settings,
       CourseCallOrganization callOrganizationParam) {
     this(builder, gatewayBaseUrl,
         ClientCredentialsCourseServiceTokenProvider.forAudience(
-            builder, usersBaseUrl, clientId, clientSecret,
-            new ClientCredentialsCourseServiceTokenProvider.Target(scopes, COURSE_AUDIENCE)),
+            builder, settings.usersBaseUrl(), clientId, clientSecret,
+            new ClientCredentialsCourseServiceTokenProvider.Target(settings.scopes(), COURSE_AUDIENCE)),
+        settings.timeoutMs(),
         callOrganizationParam);
   }
+
+  /** Configuración de la lectura de secciones.
+   * @param scopes scopes del token M2M
+   * @param timeoutMs timeout de conexión y de lectura, en milisegundos
+   * @param usersBaseUrl URL base de Users para pedir el token */
+  @Component
+  record Settings(
+      @Value("${llm.courses.sections-token-scope:" + DEFAULT_SCOPES + "}") String scopes,
+      @Value("${llm.courses.sections-timeout-ms:5000}") long timeoutMs,
+      @Value("${llm.users.base-url:http://api-gateway:8080}") String usersBaseUrl) { }
 
   /** @param builder builder de {@link RestClient}
    * @param gatewayBaseUrl URL base del Gateway para Cursos
@@ -92,16 +108,59 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
   public GatewayCourseSectionsClient(
       RestClient.Builder builder, String gatewayBaseUrl, CourseServiceTokenProvider tokenProviderParam,
       CourseCallOrganization callOrganizationParam) {
-    this.client = builder.baseUrl(gatewayBaseUrl).build();
+    this(builder, gatewayBaseUrl, tokenProviderParam, null, callOrganizationParam);
+  }
+
+  /**
+   * @param builder builder de {@link RestClient}
+   * @param gatewayBaseUrl URL base del Gateway para Cursos
+   * @param tokenProviderParam proveedor del token M2M
+   * @param timeoutMs timeout de conexión y lectura en milisegundos
+   * @param callOrganizationParam organización que se informa a Cursos
+   */
+  public GatewayCourseSectionsClient(
+      RestClient.Builder builder, String gatewayBaseUrl, CourseServiceTokenProvider tokenProviderParam,
+      long timeoutMs, CourseCallOrganization callOrganizationParam) {
+    this(builder, gatewayBaseUrl, tokenProviderParam, bounded(Duration.ofMillis(timeoutMs)), callOrganizationParam);
+  }
+
+  private GatewayCourseSectionsClient(
+      RestClient.Builder builder, String gatewayBaseUrl, CourseServiceTokenProvider tokenProviderParam,
+      ClientHttpRequestFactory requestFactory, CourseCallOrganization callOrganizationParam) {
+    RestClient.Builder configured = builder.baseUrl(gatewayBaseUrl);
+    if (requestFactory != null) {
+      configured = configured.requestFactory(requestFactory);
+    }
+    this.client = configured.build();
     this.tokenProvider = tokenProviderParam;
     this.callOrganization = callOrganizationParam;
+  }
+
+  private static ClientHttpRequestFactory bounded(Duration timeout) {
+    JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(
+        HttpClient.newBuilder()
+            .followRedirects(HttpClient.Redirect.NEVER)
+            .connectTimeout(timeout)
+            .build());
+    factory.setReadTimeout(timeout);
+    return factory;
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public List<PublicSections.Section> sections(UUID courseCohortId) {
+    try {
+      return fetchSections(courseCohortId);
+    } catch (RuntimeException failure) {
+      throw CatalogCodes.unavailable(UNAVAILABLE, COURSES, failure);
+    }
   }
 
   /** {@inheritDoc} */
   @Override
   public Structure structure(UUID courseCohortId) {
     try {
-      return new Structure(sections(courseCohortId), restrictions(courseCohortId));
+      return new Structure(fetchSections(courseCohortId), restrictions(courseCohortId));
     } catch (RuntimeException failure) {
       throw CatalogCodes.unavailable(UNAVAILABLE, COURSES, failure);
     }
@@ -136,7 +195,7 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
     return bySection;
   }
 
-  private List<PublicSections.Section> sections(UUID courseCohortId) {
+  private List<PublicSections.Section> fetchSections(UUID courseCohortId) {
     List<PublicSections.Section> sections = new ArrayList<>();
     Optional<UUID> organizationId = callOrganization.forCourse(courseCohortId);
     for (int page = 0; page < MAX_PAGES; page++) {
@@ -154,7 +213,7 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
       }
       for (SectionItem item : body.content()) {
         sections.add(new PublicSections.Section(item.id(), item.parentId(),
-            Boolean.TRUE.equals(item.visible()), !Boolean.FALSE.equals(item.active())));
+            Boolean.TRUE.equals(item.visible()), !Boolean.FALSE.equals(item.active()), item.orderIndex()));
       }
       boolean lastPage = body.totalPages() == null
           ? body.content().size() < PAGE_SIZE
@@ -229,10 +288,12 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
   /** @param id sección
    * @param parentId padre, si es subsección
    * @param visible visibilidad para alumnos
-   * @param active si no está dada de baja */
+   * @param active si no está dada de baja
+   * @param orderIndex posición u orden relativo */
   @JsonIgnoreProperties(ignoreUnknown = true)
   private record SectionItem(UUID id, @JsonProperty("parent_section_id") UUID parentId,
-      @JsonProperty("is_visible") Boolean visible, @JsonProperty("is_active") Boolean active) { }
+      @JsonProperty("is_visible") Boolean visible, @JsonProperty("is_active") Boolean active,
+      @JsonProperty("order_index") Integer orderIndex) { }
 
   /** @param sections restricciones por sección */
   @JsonIgnoreProperties(ignoreUnknown = true)

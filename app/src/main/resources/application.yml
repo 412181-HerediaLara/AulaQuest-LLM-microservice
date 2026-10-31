@@ -606,6 +606,8 @@ llm:
     roster-timeout-ms: ${LLM_COURSES_ROSTER_TIMEOUT_MS:5000}
     # Scopes del token para leer secciones, restricciones y actividades (filtro del agente).
     sections-token-scope: ${LLM_COURSES_SECTIONS_TOKEN_SCOPE:course.sections.read course.restrictions.read course.activities.read}
+    # Timeout de conexión y de lectura de las secciones de Cursos.
+    sections-timeout-ms: ${LLM_COURSES_SECTIONS_TIMEOUT_MS:1000}
     # Exige calibration_status = APPROVED además de ai_enabled = true para resolver
     # el modo efectivo AI_ENABLED (Issue #352). Apagado por defecto para permitir que
     # cohortes en borrador o pendientes puedan redactar consignas y generar rúbricas
@@ -619,11 +621,13 @@ llm:
     trusted-service: practice-service
     required-scope: llm.rag.query
     embedding-timeout-ms: 8000
-    # HU 11990: alcance del tutor por unidad. Apagado por defecto: el tutor busca en todo
-    # el curso aunque llegue course_section_id. Se enciende (LLM_RAG_UNITSCOPE_ENABLED=true)
-    # cuando Cursos y Desafío práctico ya envían los datos.
+    # HU 11990 / OpenAPI 4.37.0: alcance del tutor por unidad. Apagado por defecto: el tutor y la bienvenida
+    # buscan en todo el curso aunque llegue course_section_id. Se enciende (LLM_RAG_UNITSCOPE_ENABLED=true)
+    # cuando los otros servicios mandan la sección del desafío.
     unit-scope:
-      enabled: false
+      enabled: ${LLM_RAG_UNITSCOPE_ENABLED:false}
+      # Vigencia de las secciones de una cohorte en caché para el tutor, en segundos.
+      sections-cache-ttl-seconds: ${LLM_RAG_UNITSCOPE_SECTIONS_CACHE_TTL_SECONDS:60}
     # LLM-EP09-H10 (T2/T3): índice léxico (FTS nativo) y selector de modalidad de
     # indexado. `both` (default) escribe vectores y léxico; `lexical` no invoca al
     # proveedor de embeddings; `vectors` deja de mantener el índice léxico.
