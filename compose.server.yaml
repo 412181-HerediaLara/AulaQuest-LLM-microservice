@@ -216,7 +216,9 @@ services:
       LLM_OPEN_ANSWER_ENABLED: "${LLM_OPEN_ANSWER_ENABLED:-false}"
       LLM_OPEN_ANSWER_AI_ENABLED: "${LLM_OPEN_ANSWER_AI_ENABLED:-false}"
       # RAG: hosts internos admitidos como destino de las URLs prefirmadas del material (host o host:puerto,
-      # separados por coma). Vacío, el Garage de plataforma (IP de tailnet) se rechaza y no se indexa nada.
+      # separados por coma). Tiene que ser el host del public-endpoint de almacenamiento contra el que firma
+      # Cursos (tpi-course, application.properties). Vacío, el Garage de plataforma (IP de tailnet) se
+      # rechaza, no se indexa ningún FILE y llm-service avisa con un WARN al arrancar (LLM-007).
       LLM_RAG_PRESIGNED_ALLOWED_HOSTS: "${LLM_RAG_PRESIGNED_ALLOWED_HOSTS:-}"
       # RAG con embeddings locales (ADR-023). El server los enciende por defecto: sin el modelo
       # montado en /models/multilingual-e5-base (volumen de abajo, LLM_ONNX_MODEL_DIR) el arranque
