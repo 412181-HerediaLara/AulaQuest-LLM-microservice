@@ -64,6 +64,8 @@ public class ToxicityOnnxAdapter implements MeteredClassifier {
   static final int WINDOW_CHARS = 800;
   /** Solapamiento entre ventanas, para no cortar un insulto o amenaza en el borde. */
   static final int WINDOW_OVERLAP_CHARS = 100;
+  /** Cantidad de ventanas con la que no hace falta un hilo aparte. */
+  private static final int SINGLE_WINDOW = 1;
   /** Score mínimo para marcar; la severidad la decide el umbral. */
   static final double DEFAULT_FLAG_FLOOR = 0.10;
   /** Categoría cuando el score mayor no es de una categoría pública. */
@@ -221,7 +223,7 @@ public class ToxicityOnnxAdapter implements MeteredClassifier {
    * @param trace cabeceras de traza del pedido en curso
    * @return las respuestas, en el orden de las ventanas */
   private List<String> postAll(List<String> windows, Trace trace) {
-    if (windows.size() == 1) {
+    if (windows.size() == SINGLE_WINDOW) {
       // Una respuesta vacía llega como null y la rechaza el parser.
       List<String> single = new ArrayList<>();
       single.add(post(windows.getFirst(), trace));
@@ -239,10 +241,16 @@ public class ToxicityOnnxAdapter implements MeteredClassifier {
         }
       } catch (ExecutionException failure) {
         pool.shutdownNow();
-        if (failure.getCause() instanceof RuntimeException cause) {
-          throw cause;
+        Throwable cause = failure.getCause();
+        if (cause instanceof RuntimeException runtime) {
+          // Se relanza el error original (status HTTP incluido) y la traza del
+          // hilo de la ventana queda como suprimida.
+          runtime.addSuppressed(failure);
+          throw runtime;
         }
-        throw new IllegalStateException(PROVIDER + " window failed", failure.getCause());
+        IllegalStateException wrapped = new IllegalStateException(PROVIDER + " window failed", cause);
+        wrapped.addSuppressed(failure);
+        throw wrapped;
       } catch (InterruptedException interrupted) {
         pool.shutdownNow();
         Thread.currentThread().interrupt();
