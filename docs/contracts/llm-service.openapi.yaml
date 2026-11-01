@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.38.0
+  version: 4.39.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.39.0 (aditivo)
+
+    `POST /courses/{courseId}/rubric-authoring/confirmations` acepta `origin: MANUAL` (sin validación previa, sin bloqueo y sin IA; `user_prompt` optativo) y `base_rubric_version_id` opcional para guardar la versión siguiente de una familia. Una rúbrica nueva con nombre o criterios repetidos responde 409 `LLM_RUBRIC_NAME_TAKEN` / `LLM_RUBRIC_DUPLICATE_CONTENT`; un nombre repetido de rúbrica o golden set que choca en la base responde 409 `LLM_RUBRIC_NAME_TAKEN` / `LLM_GOLDEN_SET_NAME_TAKEN`. Nueva `POST /courses/{courseId}/rubric-packs/{versionId}/golden-set-confirmations` (a mano): publica casos preparados para el pack y lanza la calibración.
 
     ## Cambios de la 4.38.0
 

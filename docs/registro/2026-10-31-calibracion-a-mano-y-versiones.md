@@ -50,7 +50,7 @@ Todo sigue detrás de `llm.evaluation.detailed-prompt.enabled`, solo para docent
 
 ## Contratos y base
 
-- OpenAPI 4.38.0 aditivo: `MANUAL` en `origin` (también en `provenance`), `base_rubric_version_id` opcional,
+- OpenAPI 4.39.0 aditivo: `MANUAL` en `origin` (también en `provenance`), `base_rubric_version_id` opcional,
   `rubric_name` y `user_prompt` pasan a condicionales (todo pedido válido antes sigue siendo válido), 404 en
   `confirmations`, endpoint y esquemas `GoldenSetConfirmationInput` / `GoldenSetConfirmation`, y los tres
   códigos nuevos en el catálogo.
