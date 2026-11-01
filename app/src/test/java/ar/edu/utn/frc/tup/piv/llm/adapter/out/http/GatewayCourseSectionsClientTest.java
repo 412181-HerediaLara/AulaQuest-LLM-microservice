@@ -63,7 +63,7 @@ class GatewayCourseSectionsClientTest {
 
   @Test
   void readsSectionsAloneWithoutRestrictions() {
-    server.expect(requestTo(BASE + "/sections?page=0&size=50"))
+    server.expect(requestTo(BASE + "/sections?page=0&size=50&organization_id=" + ORG))
         .andExpect(header("Authorization", "Bearer svc-token"))
         .andRespond(withSuccess("{\"content\":[{\"id\":\"" + ROOT + "\",\"is_visible\":true,\"is_active\":true,\"order_index\":1}],"
             + "\"total_pages\":1}", MediaType.APPLICATION_JSON));
