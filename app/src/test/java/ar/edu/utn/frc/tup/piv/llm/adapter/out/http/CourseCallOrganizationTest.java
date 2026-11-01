@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.http;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -33,10 +34,11 @@ class CourseCallOrganizationTest {
   }
 
   @Test
-  void anUnknownOrUnreadableOwnerStatesNoOrganization() {
+  void anUnreadableOwnerPropagatesTheFailure() {
     when(registry.find(COHORT)).thenThrow(new IllegalStateException("db down"));
 
-    assertThat(resolver().forCourse(COHORT)).isEmpty();
+    assertThatThrownBy(() -> resolver().forCourse(COHORT))
+        .isInstanceOf(IllegalStateException.class);
     assertThat(CourseCallOrganization.NONE.forCourse(COHORT)).isEmpty();
   }
 }

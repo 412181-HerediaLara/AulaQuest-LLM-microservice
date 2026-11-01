@@ -105,6 +105,10 @@ class GatewayCourseAiEnabledClientTest {
   }
 
   private static Chain chain(ServiceTokenProvider provider) {
+    return chain(provider, CourseCallOrganization.fixed(ORG));
+  }
+
+  private static Chain chain(ServiceTokenProvider provider, CourseCallOrganization organization) {
     RestClient client = mock(RestClient.class);
     RestClient.Builder builder = mock(RestClient.Builder.class);
     @SuppressWarnings("rawtypes")
@@ -129,7 +133,7 @@ class GatewayCourseAiEnabledClientTest {
             new OrganizationServiceToken(provider),
             new GatewayCourseAiEnabledClient.CacheSettings(60, 1500, 3),
             clock,
-            CourseCallOrganization.fixed(ORG)),
+            organization),
         clock,
         headersSpec,
         responseSpec);
@@ -138,6 +142,31 @@ class GatewayCourseAiEnabledClientTest {
   private static RestClientResponseException http(HttpStatus status) {
     return new RestClientResponseException(
         "boom", status.value(), status.getReasonPhrase(), null, new byte[0], StandardCharsets.UTF_8);
+  }
+
+  @Test
+  void missingOwnerIsNotCachedAndCanBeRegistered() throws Exception {
+    java.util.concurrent.atomic.AtomicReference<Optional<UUID>> owner =
+        new java.util.concurrent.atomic.AtomicReference<>(Optional.empty());
+    Chain chain = chain((audience, scopes, behalf, org) -> "token",
+        new CourseCallOrganization(id -> owner.get()));
+    assertThat(chain.client().findAiEnabled(COHORT)).isEmpty();
+    assertThat(chain.client().cachedCohorts()).isZero();
+    verify(chain.responseSpec(), never()).body(any(Class.class));
+    owner.set(Optional.of(ORG));
+    when(chain.responseSpec().body(any(Class.class))).thenAnswer(inv -> cohort(true));
+    assertThat(chain.client().findAiEnabled(COHORT)).contains(true);
+    verify(chain.responseSpec()).body(any(Class.class));
+  }
+
+  @Test
+  void registryFailureBacksOff() {
+    Chain chain = chain((audience, scopes, behalf, org) -> "token",
+        new CourseCallOrganization(id -> { throw new IllegalStateException(); }));
+    assertThat(chain.client().findAiEnabled(COHORT)).isEmpty();
+    assertThat(chain.client().cachedCohorts()).isEqualTo(1);
+    assertThat(chain.client().findAiEnabled(COHORT)).isEmpty();
+    verify(chain.responseSpec(), never()).body(any(Class.class));
   }
 
   @Test

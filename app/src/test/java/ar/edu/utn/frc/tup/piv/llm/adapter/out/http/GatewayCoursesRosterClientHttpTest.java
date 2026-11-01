@@ -107,6 +107,26 @@ class GatewayCoursesRosterClientHttpTest {
   }
 
   @Test
+  void missingOwnerAndRegistryFailureDoNotCallCourses() {
+    GatewayCoursesRosterClient missing = new GatewayCoursesRosterClient(
+        RestClient.builder(), "http://127.0.0.1:" + server.getAddress().getPort(),
+        new OrganizationServiceToken((audience, scopes, behalf, org) -> "token"),
+        30, 5000, Clock.systemUTC(), CourseCallOrganization.NONE);
+    assertThatThrownBy(() -> missing.rolesOf(COHORT, CALLER))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext
+            .OrganizationScopeUnavailableException.class);
+    GatewayCoursesRosterClient failed = new GatewayCoursesRosterClient(
+        RestClient.builder(), "http://127.0.0.1:" + server.getAddress().getPort(),
+        new OrganizationServiceToken((audience, scopes, behalf, org) -> "token"),
+        30, 5000, Clock.systemUTC(),
+        new CourseCallOrganization(id -> { throw new IllegalStateException(); }));
+    assertThatThrownBy(() -> failed.rolesOf(COHORT, CALLER))
+        .isInstanceOfSatisfying(CodedException.class,
+            ex -> assertThat(LlmErrorCode.statusOf(ex)).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
+    assertThat(requests).isEmpty();
+  }
+
+  @Test
   void readsTheRolesWithTheServiceTokenAndTraceAndNothingPersonal() {
     UUID student = UUID.randomUUID();
     UUID teacher = UUID.randomUUID();
@@ -268,7 +288,7 @@ class GatewayCoursesRosterClientHttpTest {
         new OrganizationServiceToken((audience, scopes, onBehalfOf, organizationId) -> "service-token"),
         30,
         200,
-        Clock.systemUTC());
+        Clock.systemUTC(), CourseCallOrganization.fixed(ORGANIZATION));
     Instant started = Instant.now();
 
     assertThatThrownBy(() -> bounded.rolesOf(COHORT, CALLER))

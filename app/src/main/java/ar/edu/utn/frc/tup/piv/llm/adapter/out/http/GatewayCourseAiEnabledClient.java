@@ -298,17 +298,16 @@ public class GatewayCourseAiEnabledClient
       // The token carries the organization; organization_id is only compared by
       // Courses against the header the Gateway writes from the token claim.
       Optional<UUID> organizationId = callOrganization.forCourse(courseCohortId);
+      if (organizationId.isEmpty()) {
+        return failedValue(null, now, true);
+      }
       CohortResponse response =
           client
               .get()
-              .uri(organizationId.isPresent()
-                      ? "/api/course/course-cohorts/{courseCohortId}?"
-                          + CourseCallOrganization.ORGANIZATION_PARAM + "={organizationId}"
-                      : "/api/course/course-cohorts/{courseCohortId}",
-                  organizationId.isPresent()
-                      ? new Object[] {courseCohortId, organizationId.get()}
-                      : new Object[] {courseCohortId})
-              .headers(headers -> propagateCorrelation(headers, organizationId.orElse(null)))
+              .uri("/api/course/course-cohorts/{courseCohortId}?"
+                      + CourseCallOrganization.ORGANIZATION_PARAM + "={organizationId}",
+                  courseCohortId, organizationId.get())
+              .headers(headers -> propagateCorrelation(headers, organizationId.get()))
               .accept(MediaType.APPLICATION_JSON)
               .retrieve()
               .body(CohortResponse.class);
@@ -348,8 +347,14 @@ public class GatewayCourseAiEnabledClient
    * @return la entrada fallida guardada */
   private CourseAiEnabledEntries.CachedValue backOff(
       UUID courseCohortId, CourseAiEnabledEntries.CachedValue lastKnown, Instant now, boolean notFound) {
-    CourseAiEnabledEntries.CachedValue value =
-        new CourseAiEnabledEntries.CachedValue(
+    CourseAiEnabledEntries.CachedValue value = failedValue(lastKnown, now, notFound);
+    store(courseCohortId, value);
+    return value;
+  }
+
+  private static CourseAiEnabledEntries.CachedValue failedValue(
+      CourseAiEnabledEntries.CachedValue lastKnown, Instant now, boolean notFound) {
+    return new CourseAiEnabledEntries.CachedValue(
             lastKnown == null ? null : lastKnown.aiEnabled(),
             lastKnown == null ? null : lastKnown.calibrationStatus(),
             lastKnown == null ? null : lastKnown.aiRequestedAt(),
@@ -357,8 +362,6 @@ public class GatewayCourseAiEnabledClient
             now.plus(FAILURE_BACKOFF),
             true,
             notFound);
-    store(courseCohortId, value);
-    return value;
   }
 
   /** Guarda un valor respetando el tope de la caché.

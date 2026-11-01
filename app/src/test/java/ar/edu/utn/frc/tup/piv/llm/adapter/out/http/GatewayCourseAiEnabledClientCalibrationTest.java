@@ -81,9 +81,8 @@ class GatewayCourseAiEnabledClientCalibrationTest {
             builder,
             "http://gateway",
             new OrganizationServiceToken((audience, scopes, onBehalfOf, organizationId) -> "service-token"),
-            60,
-            1500,
-            clock);
+            new GatewayCourseAiEnabledClient.CacheSettings(60, 1500, 3),
+            clock, CourseCallOrganization.fixed(UUID.randomUUID()));
     return new Chain(instance, clock, responseSpec);
   }
 

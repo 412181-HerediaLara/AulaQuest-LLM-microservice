@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.http;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.OrganizationScopeUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -75,24 +76,25 @@ public class GatewayCoursesMembershipClient implements CourseMembershipPort {
       throw new CodedException(
           CatalogCodes.LLM_DELEGATED_IDENTITY_INVALID, "Cohorte o usuario delegado inválido");
     }
+    Optional<UUID> organization;
+    try {
+      organization = callOrganization.forCourse(courseCohortId);
+    } catch (RuntimeException exception) {
+      throw CatalogCodes.unavailable(COURSES_UNAVAILABLE, COURSES, exception);
+    }
+    UUID organizationId = organization.orElseThrow(OrganizationScopeUnavailableException::new);
     MembershipResponse response;
     try {
       // The token carries the organization; organization_id is only compared by
       // Courses against the header the Gateway writes from the token claim.
-      Optional<UUID> organizationId = callOrganization.forCourse(courseCohortId);
       String membershipUri =
           "/api/course/course-cohorts/{courseCohortId}/membership?user_id={userId}";
       response =
           client
               .get()
-              .uri(organizationId.isPresent()
-                      ? membershipUri + "&" + CourseCallOrganization.ORGANIZATION_PARAM
-                          + "={organizationId}"
-                      : membershipUri,
-                  organizationId.isPresent()
-                      ? new Object[] {courseCohortId, userId, organizationId.get()}
-                      : new Object[] {courseCohortId, userId})
-              .headers(headers -> propagateCorrelation(headers, caller, organizationId.orElse(null)))
+              .uri(membershipUri + "&" + CourseCallOrganization.ORGANIZATION_PARAM
+                      + "={organizationId}", courseCohortId, userId, organizationId)
+              .headers(headers -> propagateCorrelation(headers, caller, organizationId))
               .accept(MediaType.APPLICATION_JSON)
               .retrieve()
               .body(MembershipResponse.class);

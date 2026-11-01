@@ -123,6 +123,24 @@ class GatewayCoursesMembershipClientTest {
   }
 
   @Test
+  void missingOwnerAndRegistryFailureDoNotCallCourses() {
+    RestClient http = mock(RestClient.class);
+    RestClient.Builder builder = mock(RestClient.Builder.class);
+    when(builder.baseUrl(anyString())).thenReturn(builder);
+    when(builder.build()).thenReturn(http);
+    GatewayCoursesMembershipClient missing = new GatewayCoursesMembershipClient(
+        builder, "http://gateway", TOKENS, CourseCallOrganization.NONE);
+    assertThatThrownBy(() -> missing.membership(COURSE, USER, CALLER))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext
+            .OrganizationScopeUnavailableException.class);
+    GatewayCoursesMembershipClient failed = new GatewayCoursesMembershipClient(
+        builder, "http://gateway", TOKENS,
+        new CourseCallOrganization(id -> { throw new IllegalStateException(); }));
+    assertUnavailable(() -> failed.membership(COURSE, USER, CALLER));
+    verify(http, org.mockito.Mockito.never()).get();
+  }
+
+  @Test
   void membershipPropagatesCorrelationAndDefaultRequestIdWhenMissing() throws Exception {
     Chain chain = chain();
     when(chain.responseSpec().body(any(Class.class)))

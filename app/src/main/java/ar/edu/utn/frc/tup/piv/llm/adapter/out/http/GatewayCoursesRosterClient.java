@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.http;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.OrganizationScopeUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseRosterPort;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -198,10 +199,17 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
   }
 
   private Map<UUID, String> fetch(UUID courseCohortId, CallerIdentity caller) {
+    Optional<UUID> organization;
+    try {
+      organization = callOrganization.forCourse(courseCohortId);
+    } catch (RuntimeException exception) {
+      throw CatalogCodes.unavailable(COURSES_UNAVAILABLE, COURSES, exception);
+    }
+    UUID organizationId = organization.orElseThrow(OrganizationScopeUnavailableException::new);
     Map<UUID, String> roles = new HashMap<>();
     try {
       for (int page = 0; page < MAX_PAGES; page++) {
-        ParticipantPage body = page(courseCohortId, page, caller);
+        ParticipantPage body = page(courseCohortId, page, caller, organizationId);
         if (body == null || body.content() == null) {
           return roles;
         }
@@ -234,20 +242,19 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
         : page + 1 >= body.totalPages();
   }
 
-  private ParticipantPage page(UUID courseCohortId, int page, CallerIdentity caller) {
+  private ParticipantPage page(
+      UUID courseCohortId, int page, CallerIdentity caller, UUID organizationId) {
     // The token carries the organization; organization_id is only compared by
     // Courses against the header the Gateway writes from the token claim.
-    Optional<UUID> organizationId = callOrganization.forCourse(courseCohortId);
     return client
         .get()
         .uri(uri -> {
           uri.path("/api/course/course-cohorts/{courseCohortId}/participants")
               .queryParam("page", page).queryParam("size", PAGE_SIZE);
-          organizationId.ifPresent(
-              id -> uri.queryParam(CourseCallOrganization.ORGANIZATION_PARAM, id));
+          uri.queryParam(CourseCallOrganization.ORGANIZATION_PARAM, organizationId);
           return uri.build(courseCohortId);
         })
-        .headers(headers -> propagateCorrelation(headers, caller, organizationId.orElse(null)))
+        .headers(headers -> propagateCorrelation(headers, caller, organizationId))
         .accept(MediaType.APPLICATION_JSON)
         .retrieve()
         .body(ParticipantPage.class);
