@@ -86,6 +86,26 @@ public abstract class AbstractIntegrationIT {
   @org.springframework.beans.factory.annotation.Autowired
   protected ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.EncryptedSecretService crypto;
 
+  @org.springframework.beans.factory.annotation.Autowired
+  private ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext organizationScope;
+
+  private ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.Binding organizationBinding;
+
+  /**
+   * Los ITs invocan casos de uso desde el hilo del test, donde en producción ya actuó el filtro o
+   * el listener que fija la organización. Solo afecta a este hilo: un worker en otro hilo sigue
+   * teniendo que fijar la suya y un request de MockMvc usa la de sus headers.
+   */
+  @BeforeEach
+  void bindTestOrganization() {
+    organizationBinding = organizationScope.bindOrganization(TestOrganization.ID);
+  }
+
+  @org.junit.jupiter.api.AfterEach
+  void releaseTestOrganization() {
+    organizationBinding.close();
+  }
+
   @MockitoBean
   protected CourseAiModePort modes;
 
