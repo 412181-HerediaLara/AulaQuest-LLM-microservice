@@ -705,6 +705,21 @@ terminar la operación. `PRACTICAL_GRADER` no se calibra. Detalle, contratos afe
 **Qué tendría que pasar para revisarla:** que el profesor rechace el reparto o que Practical pida que el
 servicio guarde o calibre su perfil de corrección.
 
+### ADR-031 — Economía de Créditos por partidas
+
+**Decisión (2026-10-31, aprobada por el usuario; sin habilitar):** una sola bolsa por cohorte con
+contribuciones ADMIN y docentes de procedencia independiente, USD como autoridad (`CREDITS_V1`), partidas
+FIFO, congelación selectiva por fuente, derechos comprados protegidos y compras que cubren deuda previa. El
+PUT ADMIN legacy conserva su semántica y responde `409 economic_contract_upgrade_required` cuando pisaría
+aportes independientes. V199–V203 son aditivas (Flyway las aplica al desplegar; ninguna cohorte se incorpora
+sola) y las rutas `/api/llm/v2/credits/**` quedan apagadas por defecto. La
+integración comercial (B8) está bloqueada hasta que Mercado, Accounting e Identity acuerden sus contratos
+([requisitos, sección D](../contracts/requisitos-a-otros-micros.md#d-requisitos-comerciales-de-la-economía-de-créditos-b8)).
+Detalle en [ADR-031 local](adr/ADR-031-economia-creditos-por-partidas.md).
+
+**Qué tendría que pasar para revisarla:** que el Product Owner cambie el reparto de financiación o que
+Mercado/Accounting no puedan garantizar reserva previa al cobro y compensación de cobros sin entrega.
+
 
 ---
 
