@@ -80,9 +80,9 @@ class DelegatedBudgetPermissionIT extends AbstractIntegrationIT {
     allowed.set(false);
     mvc.perform(GatewayHeaders.humanAs(TEACHER, "PROFESSOR").apply(command(UUID.randomUUID()))
         .header("X-Organization-Id", organization)).andExpect(status().isForbidden());
-    // Preserve the existing service-scope error contract; person permission denials are 403.
+    // A valid service without the route's scope now gets 403, as the shared authz starter answers.
     mvc.perform(service(command(UUID.randomUUID()), organization, "unrelated.scope"))
-        .andExpect(status().isUnauthorized());
+        .andExpect(status().isForbidden());
     assertThat(allocationCount()).isZero();
   }
 
