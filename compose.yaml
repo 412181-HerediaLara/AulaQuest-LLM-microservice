@@ -67,7 +67,7 @@ services:
       EUREKA_URL: ${EUREKA_URL:-http://eureka:8761/eureka/}
       GATEWAY_URL: ${GATEWAY_URL:-http://api-gateway:8080}
       APP_CLIENT_ID: llm-service
-      APP_CLIENT_SECRET: ${APP_CLIENT_SECRET:-}
+      APP_CLIENT_SECRET: ${APP_CLIENT_SECRET:-fixture-llm-service-secret}
       # event-bus:29092 es el bus de la plataforma (KAFKA.pdf). Por defecto se usa el broker local "kafka-local"
       # de este compose; si la plataforma está levantada en la red tpi-platform, apuntar a event-bus:29092.
       KAFKA_BOOTSTRAP: ${KAFKA_BOOTSTRAP:-kafka-local:29092}

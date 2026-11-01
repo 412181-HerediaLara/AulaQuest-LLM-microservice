@@ -87,7 +87,7 @@ services:
       GATEWAY_URL: "${GATEWAY_URL:-http://tpi-plataforma.tail767776.ts.net:8080}"
       JWKS_URL: "${JWKS_URL:-http://tpi-plataforma.tail767776.ts.net:8080/.well-known/jwks.json}"
       APP_CLIENT_ID: "${APP_CLIENT_ID:-llm-service}"
-      APP_CLIENT_SECRET: "${APP_CLIENT_SECRET:-}"
+      APP_CLIENT_SECRET: "${APP_CLIENT_SECRET:-fixture-llm-service-secret}"
       # Eureka: NO registrar la sombra (si se registra como llm-service el gateway le rutea tráfico real)
       EUREKA_URL: "${EUREKA_URL:-http://tpi-plataforma.tail767776.ts.net:8761/eureka/}"
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: "${EUREKA_URL:-http://tpi-plataforma.tail767776.ts.net:8761/eureka/}"
