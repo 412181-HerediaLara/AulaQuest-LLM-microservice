@@ -68,8 +68,12 @@ public class ProviderCredentialController {
   /** Authorization code of these routes. */
   private static final String AUTHZ_PERMISSION_LLM_CATALOG_READ = "llm.catalog.read";
 
+  /** Authorization rule for the provider and credential reads. */
+  private static final String AUTHZ_PERMISSION_LLM_PROVIDER_READ = "llm.provider.read";
   /** Authorization rule for these endpoints. */
   private static final String AUTHZ_PERMISSION_LLM_PROVIDER_WRITE = "llm.provider.write";
+  /** Scope de servicio de Back Office para las rutas de credenciales. */
+  private static final String BACK_OFFICE_SCOPE = "llm.golden-set.manage";
   /** Authorization rule for the global evaluator-model catalogue (write). */
   private static final String AUTHZ_PERMISSION_LLM_CATALOG_WRITE = "llm.catalog.write";
   /** Timeout de la prueba de conexión rápida de una credencial/modelo. */
@@ -197,7 +201,10 @@ public class ProviderCredentialController {
 
   /** Lista los adaptadores de proveedor instalados.
    * @return página con los proveedores disponibles. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.provider.read", legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_PROVIDER_READ,
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {AUTHZ_PERMISSION_LLM_PROVIDER_READ, BACK_OFFICE_SCOPE})
   @GetMapping("/providers")
   public ProviderPage providers() {
     authorize();
@@ -207,7 +214,10 @@ public class ProviderCredentialController {
 
   /** Lista las credenciales de proveedor configuradas.
    * @return página con las credenciales configuradas. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.provider.read", legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_PROVIDER_READ,
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {AUTHZ_PERMISSION_LLM_PROVIDER_READ, BACK_OFFICE_SCOPE})
   @GetMapping("/provider-credentials")
   public CredentialPage credentials() {
     authorize();
@@ -221,7 +231,10 @@ public class ProviderCredentialController {
    * @param request proveedor, nombre visible, configuración y secretos
    * @return la credencial creada (sin exponer los secretos).
    * @throws IllegalArgumentException si los secretos no se pueden */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_PROVIDER_WRITE, legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_PROVIDER_WRITE,
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {AUTHZ_PERMISSION_LLM_PROVIDER_WRITE, BACK_OFFICE_SCOPE})
   @PostMapping("/provider-credentials")
   public CredentialSummaryResponse create(
       @Valid @RequestBody CreateCredential request) {
@@ -265,7 +278,10 @@ public class ProviderCredentialController {
    * su key del Vault, archiva sus modelos y lo deshabilita (ADR-027).
    * @param id proveedor a quitar.
    */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_PROVIDER_WRITE, legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_PROVIDER_WRITE,
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {AUTHZ_PERMISSION_LLM_PROVIDER_WRITE, BACK_OFFICE_SCOPE})
   @DeleteMapping("/provider-credentials/{id}")
   public void disable(@PathVariable UUID id) {
     authorize();
@@ -276,7 +292,10 @@ public class ProviderCredentialController {
    * @param id credencial activa a usar.
    * @return los modelos descubiertos que el servidor permite registrar.
    * @throws IllegalStateException si la credencial no está activa. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_PROVIDER_WRITE, legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_PROVIDER_WRITE,
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {AUTHZ_PERMISSION_LLM_PROVIDER_WRITE, BACK_OFFICE_SCOPE})
   @PostMapping("/provider-credentials/{id}/discover-models")
   public ModelPage discover(@PathVariable UUID id) {
     authorize();
@@ -300,7 +319,10 @@ public class ProviderCredentialController {
    * @param request modelo a probar.
    * @return la respuesta del modelo a la prueba.
    * @throws IllegalStateException si la credencial no está activa */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_PROVIDER_WRITE, legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_PROVIDER_WRITE,
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {AUTHZ_PERMISSION_LLM_PROVIDER_WRITE, BACK_OFFICE_SCOPE})
   @PostMapping("/provider-credentials/{id}/test-model")
   public ChatResponse testModel(
       @PathVariable UUID id,
@@ -336,7 +358,10 @@ public class ProviderCredentialController {
    * @param request modelo y slot del candidato.
    * @return el candidato registrado.
    * @throws IllegalStateException si la credencial no está activa. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_PROVIDER_WRITE, legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_PROVIDER_WRITE,
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {AUTHZ_PERMISSION_LLM_PROVIDER_WRITE, BACK_OFFICE_SCOPE})
   @PostMapping("/provider-credentials/{id}/deployments")
   public DeploymentResponse deployment(
       @PathVariable UUID id,
