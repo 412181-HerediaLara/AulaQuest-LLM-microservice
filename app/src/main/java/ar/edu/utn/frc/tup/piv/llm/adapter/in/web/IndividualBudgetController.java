@@ -108,7 +108,7 @@ public class IndividualBudgetController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.my-budget.read",
       legacyRoles = {STUDENT_ROLE},
-      serviceScopes = {"llm.my-budget.read"})
+      serviceScopes = {"llm.my-budget.read", "llm.tutor.interact"})
   @GetMapping("/me/ai-economic-balance")
   public EconomicBalanceResponse mine(@RequestParam(COHORT_ID) String courseId) {
     UUID course = uuid(COHORT_ID, courseId);

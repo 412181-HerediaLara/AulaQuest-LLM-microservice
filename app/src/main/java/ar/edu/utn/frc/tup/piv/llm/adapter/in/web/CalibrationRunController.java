@@ -160,7 +160,7 @@ public class CalibrationRunController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.calibrations.read",
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
-      serviceScopes = {"llm.calibration.read"})
+      serviceScopes = {"llm.calibration.read", SERVICE_SCOPE})
   @GetMapping
   public CalibrationPage list(@PathVariable UUID courseId) {
     authorize(courseId);
@@ -173,7 +173,7 @@ public class CalibrationRunController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.calibrations.read",
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
-      serviceScopes = {"llm.calibration.read"})
+      serviceScopes = {"llm.calibration.read", SERVICE_SCOPE})
   @GetMapping("/stability-groups")
   public StabilityPage groups(@PathVariable UUID courseId) {
     authorize(courseId);
@@ -249,7 +249,7 @@ public class CalibrationRunController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.calibrations.read",
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
-      serviceScopes = {"llm.calibration.read"})
+      serviceScopes = {"llm.calibration.read", SERVICE_SCOPE})
   @GetMapping("/{runId}")
   public CalibrationRunResponse get(
       @PathVariable UUID courseId, @PathVariable UUID runId) {

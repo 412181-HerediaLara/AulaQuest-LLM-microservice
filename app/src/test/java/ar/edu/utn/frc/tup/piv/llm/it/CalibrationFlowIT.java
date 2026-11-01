@@ -290,9 +290,12 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
                         + preview.path("preview_token").asText()
                         + "\",\"challenge_ids\":[]}"))
         .andExpect(status().isOk());
-    mvc.perform(asHumanTeacher(get(base + "/active-calibration"), s.course()))
+    // Back Office lee las corridas como servicio con el alumno delegado, igual que el estado.
+    mvc.perform(asTeacher(get(base + "/calibrations"), s.course()))
         .andExpect(status().isOk());
-    mvc.perform(asHumanTeacher(get(base + "/challenge-calibration-assignments"), s.course()))
+    mvc.perform(asTeacher(get(base + "/active-calibration"), s.course()))
+        .andExpect(status().isOk());
+    mvc.perform(asTeacher(get(base + "/challenge-calibration-assignments"), s.course()))
         .andExpect(status().isOk());
     mvc.perform(asTeacher(get(base + "/pending-evaluations"), s.course()))
         .andExpect(status().isOk());

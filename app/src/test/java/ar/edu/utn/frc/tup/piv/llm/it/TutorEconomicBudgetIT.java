@@ -386,9 +386,7 @@ class TutorEconomicBudgetIT extends AbstractIntegrationIT {
     assertThat(attemptCount(student)).isEqualTo(6);
     var balance = mvc.perform(economicAs(student, get("/api/llm/me/ai-economic-balance"))
         .param("course_cohort_id", COURSE.toString())).andReturn().getResponse();
-    assertThat(json.readTree(balance.getContentAsString()).path("available_usd").asText())
-        .as(balance.getStatus() + " " + balance.getContentAsString())
-        .isEqualTo("0.99950000");
+    assertThat(json.readTree(balance.getContentAsString()).path("available_usd").asText()).isEqualTo("0.99950000");
     PROVIDER.verify(4, WireMock.postRequestedFor(WireMock.urlEqualTo("/v1/chat/completions")));
     PROVIDER.verify(2, WireMock.postRequestedFor(WireMock.urlEqualTo("/v1/embeddings")));
   }
@@ -557,15 +555,8 @@ class TutorEconomicBudgetIT extends AbstractIntegrationIT {
     assertThat(PROVIDER.getAllServeEvents()).isEmpty();
   }
 
-  /** Practice como servicio que lee el saldo del alumno: la ruta declara {@code llm.my-budget.read}. */
   private static MockHttpServletRequestBuilder economicAs(UUID student, MockHttpServletRequestBuilder request) {
-    return request
-        .header("X-Principal-Type", "service")
-        .header("X-Service-Id", "practice-service")
-        .header("X-Service-Scopes", "llm.tutor.interact llm.rag.query llm.my-budget.read")
-        .header("X-Delegated-User", student.toString())
-        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
-        .header("X-Request-Id", UUID.randomUUID().toString())
+    return practiceAs(student, request).header("X-Request-Id", UUID.randomUUID().toString())
         .header("traceparent", "00-12345678901234567890123456789012-1234567890123456-01");
   }
 

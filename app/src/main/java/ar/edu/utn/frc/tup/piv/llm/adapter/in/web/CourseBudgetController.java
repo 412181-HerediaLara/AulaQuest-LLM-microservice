@@ -278,7 +278,7 @@ public class CourseBudgetController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.my-budget.read",
       legacyRoles = {STUDENT_ROLE},
-      serviceScopes = {"llm.my-budget.read"})
+      serviceScopes = {"llm.my-budget.read", "llm.tutor.interact"})
   @GetMapping("/me/ai-budget")
   public MyBudgetResponse mine(
       @RequestParam(name = COURSE, required = false) String courseId) {

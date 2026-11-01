@@ -74,7 +74,7 @@ public class CourseEvaluationStatusController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.evaluation.read",
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
-      serviceScopes = {"llm.calibration.read"})
+      serviceScopes = {"llm.calibration.read", SERVICE_SCOPE})
   @GetMapping("/active-calibration")
   public ResponseEntity<ActiveCalibrationResponse> activeCalibration(
       @PathVariable UUID courseId) {
@@ -92,7 +92,7 @@ public class CourseEvaluationStatusController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.evaluation.read",
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
-      serviceScopes = {"llm.calibration.read"})
+      serviceScopes = {"llm.calibration.read", SERVICE_SCOPE})
   @GetMapping("/challenge-calibration-assignments")
   public AssignmentPage assignments(
       @PathVariable UUID courseId) {
