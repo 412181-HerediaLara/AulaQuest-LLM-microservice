@@ -79,7 +79,7 @@ public class OrganizationReceivingFilter extends OncePerRequestFilter {
           "La llamada de servicio no informa la organización.");
       return;
     }
-    if (header != null && query != null && !query.isBlank() && !header.equals(uuidOrNull(query))) {
+    if (header != null && query != null && !header.equals(uuidOrNull(query))) {
       write(request, response, HttpStatus.FORBIDDEN, MISMATCH,
           "La organización del parámetro no coincide con la del token.");
       return;

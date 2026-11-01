@@ -66,6 +66,19 @@ class OrganizationReceivingFilterTest {
   }
 
   @Test
+  void uppercaseQueriesAreComparedAsUuids() throws Exception {
+    var same = new MockFilterChain();
+    var accepted = run(request(TENANT, "service", ORG_A, ORG_A.toString().toUpperCase(java.util.Locale.ROOT)), same);
+    var rejected = run(request(TENANT, "service", ORG_A, ORG_B.toString().toUpperCase(java.util.Locale.ROOT)),
+        new MockFilterChain());
+
+    assertThat(accepted.getStatus()).isEqualTo(200);
+    assertThat(same.getRequest()).isNotNull();
+    assertThat(rejected.getStatus()).isEqualTo(403);
+    assertThat(body(rejected).path("type").asText()).isEqualTo("https://tpi.utn.frc/errors/organization-mismatch");
+  }
+
+  @Test
   void aMalformedQueryIs400() throws Exception {
     var response = run(request(TENANT, "person", ORG_A, "not-a-uuid"), new MockFilterChain());
 
