@@ -97,7 +97,7 @@ class GoldenSetConfirmationServiceTest {
         eq(new CourseGoldenSetService.PreparedFor(PACK, List.of("autonomia", "claridad"))), eq(ACTOR));
     order.verify(goldenSets, times(3)).addCase(eq(COURSE), eq(GOLDEN), any(GoldenSetCaseInput.class), eq(ACTOR));
     order.verify(goldenSets).publish(COURSE, GOLDEN, ACTOR);
-    order.verify(calibrations).create(eq(COURSE), eq(null), eq(RubricBundleConfirmationService.BASELINE),
+    order.verify(calibrations).create(eq(COURSE), eq(null), eq(GoldenSetConfirmationService.BASELINE),
         eq(new ResourceSelection(PACK, GOLDEN, null, List.of())), eq(ACTOR));
     order.verify(calibrations).startRun(COURSE, DRAFT, KEY, ACTOR);
     var added = ArgumentCaptor.forClass(GoldenSetCaseInput.class);
@@ -107,15 +107,16 @@ class GoldenSetConfirmationServiceTest {
   }
 
   @Test
-  void theSameKeyForTheSamePackReturnsWhatWasCreatedAndAnotherPackIsRejected() {
+  void theSameKeyForTheSamePackReturnsWhatWasCreatedAndABundleOrAnotherPackIsRejected() {
     when(lookup.findByIdempotencyKey(COURSE, KEY)).thenReturn(
-        Optional.of(new RubricConfirmationLookupPort.ConfirmedRun(RUN, PACK, GOLDEN, "RUNNING", true)),
-        Optional.of(new RubricConfirmationLookupPort.ConfirmedRun(RUN, UUID.randomUUID(), GOLDEN, "RUNNING", true)),
-        Optional.of(new RubricConfirmationLookupPort.ConfirmedRun(RUN, PACK, GOLDEN, "RUNNING", false)));
+        Optional.of(new RubricConfirmationLookupPort.ConfirmedRun(RUN, PACK, GOLDEN, "RUNNING", true, true)),
+        Optional.of(new RubricConfirmationLookupPort.ConfirmedRun(RUN, UUID.randomUUID(), GOLDEN, "RUNNING", true, true)),
+        Optional.of(new RubricConfirmationLookupPort.ConfirmedRun(RUN, PACK, GOLDEN, "RUNNING", true, false)),
+        Optional.of(new RubricConfirmationLookupPort.ConfirmedRun(RUN, PACK, GOLDEN, "RUNNING", false, false)));
 
     assertThat(service.confirm(request("MANUAL", "Casos nuevos", cases(3)), ACTOR))
         .isEqualTo(new GoldenSetConfirmationService.Confirmed(GOLDEN, RUN, "RUNNING"));
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < 3; i++) {
       assertThatThrownBy(() -> service.confirm(request("MANUAL", "Casos nuevos", cases(3)), ACTOR))
           .isInstanceOfSatisfying(CodedException.class,
               e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED));

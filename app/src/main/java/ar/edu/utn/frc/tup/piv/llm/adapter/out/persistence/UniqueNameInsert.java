@@ -11,7 +11,8 @@ final class UniqueNameInsert {
   private UniqueNameInsert() {
   }
 
-  /** @param insert inserción de la familia
+  /** Ejecuta la inserción y traduce solo el choque del índice del nombre.
+   * @param insert inserción de la familia
    * @param constraint índice único del nombre
    * @param code código del catálogo para el choque
    * @param name nombre que se quiso usar */

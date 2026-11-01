@@ -107,7 +107,8 @@ public final class RubricAuthoringDtos {
     }
   }
 
-  /** @param origin AI_ASSISTED, EXTERNAL_AI o MANUAL
+  /** Cuerpo de la confirmación de un bundle.
+   * @param origin AI_ASSISTED, EXTERNAL_AI o MANUAL
    * @param rubricName nombre de la rúbrica y del golden set; optativo con base
    * @param userPrompt user prompt aceptado; queda como prompt detallado
    * @param bundle bundle revisado, con la forma de la respuesta
@@ -116,13 +117,15 @@ public final class RubricAuthoringDtos {
       @JsonProperty("user_prompt") String userPrompt, JsonNode bundle,
       @JsonProperty("base_rubric_version_id") UUID baseRubricVersionId) { }
 
-  /** @param origin por ahora solo MANUAL
+  /** Cuerpo de los casos de prueba nuevos de un pack.
+   * @param origin por ahora solo MANUAL
    * @param name nombre de los casos de prueba
    * @param goldenCases casos, con la forma de los del bundle */
   public record GoldenSetConfirmationRequest(String origin, String name,
       @JsonProperty("golden_cases") JsonNode goldenCases) { }
 
-  /** @param goldenSetVersionId golden set publicado
+  /** Respuesta de los casos de prueba nuevos.
+   * @param goldenSetVersionId golden set publicado
    * @param calibrationRunId corrida de calibración encolada
    * @param state estado de la corrida
    * @param links rutas para seguir la corrida */

@@ -840,7 +840,7 @@ paths:
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {$ref: '#/components/requestBodies/GoldenSetInput'}
-      responses: {'201': {$ref: '#/components/responses/GoldenSetVersion'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+      responses: {'201': {$ref: '#/components/responses/GoldenSetVersion'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/golden-sets/details:batch:
     post:
       summary: Get Golden Set details in one batch
@@ -1084,11 +1084,12 @@ paths:
         AI_ASSISTED respeta el bloqueo del modo A (429); MANUAL no pasa por la validación previa ni por el bloqueo,
         no usa IA de autoría y no exige `user_prompt` (sin él no se aprueba prompt detallado).
         Sin `base_rubric_version_id` crea una rúbrica nueva (versión 1): 409 `LLM_RUBRIC_NAME_TAKEN` si el nombre
-        ya existe y 409 `LLM_RUBRIC_DUPLICATE_CONTENT` (con `family_id`, `rubric_version_id`, `name` y `version` en
-        `params`) si los criterios (y a mano también los niveles) son iguales a los de otra rúbrica guardada del curso.
-        Con `base_rubric_version_id` guarda la versión siguiente de esa familia, con su nombre, aunque no cambie
+        ya existe y, solo con `origin` MANUAL, 409 `LLM_RUBRIC_DUPLICATE_CONTENT` (con `family_id`, `rubric_version_id`,
+        `name` y `version` en `params`) si criterios y niveles son iguales a los de otra rúbrica guardada del curso.
+        Con `base_rubric_version_id` guarda la versión siguiente de esa familia, con su nombre actual, aunque no cambie
         nada: 404 si la versión no es del curso y 409 `LLM_VERSION_SOURCE_NOT_PUBLISHED` si no está publicada; su
-        golden set se llama «rúbrica · vN». Un golden set con el mismo nombre responde 409 `LLM_GOLDEN_SET_NAME_TAKEN`.
+        golden set se llama «rúbrica · vN». La versión siguiente no hereda el prompt detallado de la base: sin
+        `user_prompt` queda sin prompt aprobado. Un golden set con el mismo nombre responde 409 `LLM_GOLDEN_SET_NAME_TAKEN`.
         La rúbrica 1..N calibrada no se usa en la evaluación de intentos reales mientras
         `llm.evaluation.modular-rubrics.enabled` siga apagado.
       operationId: confirmRubricBundle
@@ -4360,7 +4361,7 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricPackInput'}}}}
-      responses: {'201': {$ref: '#/components/responses/RubricPack'}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+      responses: {'201': {$ref: '#/components/responses/RubricPack'}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/rubric-packs/{versionId}:
     get:
       summary: Get a configurable course rubric pack version
@@ -4406,8 +4407,8 @@ paths:
         casos con las reglas del bundle (422 `RUBRIC_BUNDLE_INVALID`, un error por ruta en `errors`); 404 si el pack
         no es del curso, 409 `LLM_VERSION_SOURCE_NOT_PUBLISHED` si no está publicado y 409
         `LLM_GOLDEN_SET_NAME_TAKEN` si el nombre ya existe. Exige `llm.rubric.write` y `llm.golden-set.write`.
-        Repetir la misma `Idempotency-Key` para el mismo pack devuelve lo ya creado; usada por otra corrida, 409
-        `LLM_IDEMPOTENCY_KEY_REUSED`.
+        Repetir la misma `Idempotency-Key` para el mismo pack devuelve lo ya creado; usada por otra corrida, otro pack o
+        `rubric-authoring/confirmations`, 409 `LLM_IDEMPOTENCY_KEY_REUSED`. Sin clave o mal formada responde 422.
       operationId: confirmGoldenSetForCourseRubricPack
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: versionId, in: path, required: true, schema: {type: string, format: uuid}}, {$ref: '#/components/parameters/IdempotencyKey'}]

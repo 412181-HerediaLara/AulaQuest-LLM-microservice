@@ -19,20 +19,22 @@ Todo sigue detrás de `llm.evaluation.detailed-prompt.enabled`, solo para docent
 
 - **A mano (`origin: MANUAL`)** en `confirmations`: mismo bundle, misma validación por ruta, misma transacción
   y misma corrida. No pasa por la validación previa ni por el bloqueo de 3 intentos (nunca 429) y no usa IA de
-  autoría. `user_prompt` es optativo: sin él no se aprueba prompt detallado y la calibración usa el `user_prompt`
-  del pack (V172). Los casos quedan con `metadata.origin = MANUAL`.
+  autoría. `user_prompt` es optativo: sin él no se aprueba prompt detallado y la calibración corre con el
+  `user_prompt` del pack, que en estos packs está vacío. Los casos quedan con `metadata.origin = MANUAL`.
 - **Versión siguiente (`base_rubric_version_id`)**, en los tres orígenes: guarda la rúbrica como versión
   siguiente de esa familia (`createNext` + `update` del borrador; `based_on_version_id` = la base), con el
-  nombre de la familia. Si viene `rubric_name` distinto, 422. Base de otro curso o inexistente: 404; no
+  nombre actual de la familia, aunque haya cambiado después de publicar la base. Si viene `rubric_name` distinto,
+  422. No hereda el prompt detallado de la base, porque se aprobó para los criterios de esa versión. Base de otro curso o inexistente: 404; no
   publicada: 409 `LLM_VERSION_SOURCE_NOT_PUBLISHED`. **No** hay regla de "tenés que cambiar algo" (decisión de
   Lucas). Su golden set se llama «rúbrica · vN» (recortado a 160) porque los nombres de golden set son únicos
   por curso desde V2.
 - **Rúbrica nueva repetida** (sin base), validado antes de insertar:
   - 409 `LLM_RUBRIC_NAME_TAKEN` si otra rúbrica activa del curso tiene ese nombre.
-  - 409 `LLM_RUBRIC_DUPLICATE_CONTENT` si los criterios (nombre, descripción y peso, sin claves ni orden, sin
-    mayúsculas ni espacios de más) son iguales a los de una versión guardada (no borrador) del curso; a mano se
-    comparan también los niveles (conducta, nota y ejemplo). Los casos no se comparan: casos distintos para la
-    misma rúbrica van por el endpoint nuevo. `params` trae `family_id`, `rubric_version_id`, `name`, `version`.
+  - Solo con `origin: MANUAL`, 409 `LLM_RUBRIC_DUPLICATE_CONTENT` si los criterios (nombre, descripción y peso, sin
+    claves ni orden, sin mayúsculas ni espacios de más) y los niveles (conducta, nota y ejemplo) son iguales a los de
+    una versión guardada (no borrador) del curso. Con IA no aplica, para no rechazar pedidos que ya eran válidos. Los
+    casos no se comparan: casos distintos para la misma rúbrica van por el endpoint nuevo. `params` trae `family_id`,
+    `rubric_version_id`, `name`, `version`.
   - La huella se calcula al vuelo sobre `GET rubric-packs`; sin columna nueva.
 - **Choque en la base**: el índice `rubric_families_course_name_active_unique` y
   `golden_set_families_course_name_unique` se traducen en el repositorio JDBC (`UniqueNameInsert`) a 409
@@ -42,18 +44,20 @@ Todo sigue detrás de `llm.evaluation.detailed-prompt.enabled`, solo para docent
   `Idempotency-Key` obligatoria): `{origin: MANUAL, name, golden_cases[3..5]}`. Pack publicado del curso; los
   casos se validan con las reglas del bundle contra las claves del pack (422 `RUBRIC_BUNDLE_INVALID` con un
   error por ruta). Crea el golden set preparado para el pack, lo publica y lanza la calibración en una
-  transacción. La misma clave para el mismo pack devuelve lo ya creado; con otro pack u otra corrida, 409
-  `LLM_IDEMPOTENCY_KEY_REUSED`. Con IA (`AI_ASSISTED`/`EXTERNAL_AI`) responde 422: queda para una segunda etapa.
+  transacción. La misma clave para el mismo pack devuelve lo ya creado; con otro pack, otra corrida o una
+  clave de `confirmations`, 409 `LLM_IDEMPOTENCY_KEY_REUSED`. El borrador de calibración lleva
+  `operation: golden-set` en `baseline` para distinguirlo, sin DDL. Con IA (`AI_ASSISTED`/`EXTERNAL_AI`) responde 422: queda para una segunda etapa.
 - **Plantillas (P2b)**: `GET /rubric-templates` ya sirve sin cambios. Cada dimensión trae `key` (enum en
   mayúsculas), `label`, `criterion`, `weight` y `anchors`; el front mapea `key` en minúsculas → `key`,
   `label` → `name`, `criterion` → `description`.
 
 ## Contratos y base
 
-- OpenAPI 4.39.0 aditivo: `MANUAL` en `origin` (también en `provenance`), `base_rubric_version_id` opcional,
-  `rubric_name` y `user_prompt` pasan a condicionales (todo pedido válido antes sigue siendo válido), 404 en
-  `confirmations`, endpoint y esquemas `GoldenSetConfirmationInput` / `GoldenSetConfirmation`, y los tres
-  códigos nuevos en el catálogo.
+- OpenAPI 4.40.0 (develop ya usó la 4.39.0). Aditivo: `MANUAL` en `origin` (también en `provenance`),
+  `base_rubric_version_id` opcional, `rubric_name` y `user_prompt` pasan a condicionales, 404 en `confirmations`,
+  endpoint y esquemas `GoldenSetConfirmationInput` / `GoldenSetConfirmation`, y los tres códigos nuevos en el catálogo.
+- **No aditivo:** `POST rubric-packs` y `POST golden-sets` con nombre repetido pasan de 422 `CONFLICT` a 409. Hay que
+  avisarlo a quienes consumen esas rutas.
 - Sin migraciones ni DDL. AsyncAPI sin cambios; `ATTEMPT_CLOSED` no se toca.
 
 ## Pendiente
@@ -67,7 +71,8 @@ Todo sigue detrás de `llm.evaluation.detailed-prompt.enabled`, solo para docent
   `CourseGoldenSetConfirmationControllerTest`, `CourseRubricAuthoringControllerTest`, `UniqueNameInsertTest`;
   contrato: `OpenApiContractTest`, `OpenApiSecurityConsistencyTest`, `LlmErrorCodeContractTest`,
   `PersonRoutePermissionsTest`.
-- IT contra Postgres: `CalibrationManualAndVersionsIT` (a mano sin prompt, nombre y contenido repetidos,
-  versión siguiente sin cambios, 404/422, casos nuevos con 201/409/422/404).
-- Gate (`git diff --check`, `./mvnw clean compile`, `./mvnw verify`): ver el handoff
-  `TPI/HANDOFF/handoff-backend-calibracion.md`.
+- IT contra Postgres: `CalibrationManualAndVersionsIT` (a mano sin prompt, nombre y contenido repetidos, versión
+  siguiente sin cambios y sin heredar prompt, familia renombrada, índice del nombre en `POST rubric-packs`, reintento e
+  idempotencia entre endpoints, clave mal formada, casos nuevos con 201/409/422/404, y calibración sin prompt medida
+  hasta el final).
+- Gate (`git diff --check`, `./mvnw clean compile`, `./mvnw verify`, `./mvnw jacoco:report`): resultado en el PR #380.

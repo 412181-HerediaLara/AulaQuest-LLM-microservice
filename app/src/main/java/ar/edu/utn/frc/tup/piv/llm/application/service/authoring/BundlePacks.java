@@ -19,7 +19,8 @@ final class BundlePacks {
   private BundlePacks() {
   }
 
-  /** @param packs packs del curso
+  /** Guarda el pack como familia nueva o como versión siguiente de la base.
+   * @param packs packs del curso
    * @param courseId curso
    * @param content nombre, base y bundle validado
    * @param actor docente
@@ -35,28 +36,33 @@ final class BundlePacks {
       throw new CodedException(CatalogCodes.LLM_RUBRIC_NAME_TAKEN,
           "Ya hay una rúbrica del curso con ese nombre", Map.<String, Object>of("name", content.name()));
     }
-    boolean withLevels = content.bundle().provenance() != null
-        && content.bundle().provenance().origin() == RubricAuthoringOrigin.MANUAL;
-    RubricContentPrint.sameAs(existing, content.bundle(), withLevels).ifPresent(same -> {
-      throw new CodedException(CatalogCodes.LLM_RUBRIC_DUPLICATE_CONTENT,
-          "Los criterios son iguales a los de otra rúbrica del curso",
-          Map.<String, Object>of("family_id", same.familyId(), "rubric_version_id", same.id(), "name", same.name(),
-              "version", same.version()));
-    });
+    // Solo a mano: con IA el pedido ya era válido antes de esta regla
+    // y debe seguir siéndolo.
+    if (content.bundle().provenance() != null
+        && content.bundle().provenance().origin() == RubricAuthoringOrigin.MANUAL) {
+      RubricContentPrint.sameAs(existing, content.bundle()).ifPresent(same -> {
+        throw new CodedException(CatalogCodes.LLM_RUBRIC_DUPLICATE_CONTENT,
+            "Los criterios y niveles son iguales a los de otra rúbrica del curso",
+            Map.<String, Object>of("family_id", same.familyId(), "rubric_version_id", same.id(), "name", same.name(),
+                "version", same.version()));
+      });
+    }
     var pack = packs.create(courseId, BundleResources.pack(content.name(), content.bundle()), actor);
     return new Saved(pack, content.name());
   }
 
   private static Saved next(CourseRubricPackService packs, UUID courseId, Content content, CallerIdentity actor) {
-    PackVersion base = packs.get(courseId, content.baseVersionId());
-    if (content.name() != null && !content.name().equals(base.name())) {
+    packs.get(courseId, content.baseVersionId());
+    // El borrador trae el nombre actual de la familia, que pudo cambiar
+    // después de publicar la base.
+    PackVersion draft = packs.nextVersion(courseId, content.baseVersionId(), actor);
+    if (content.name() != null && !content.name().equals(draft.name())) {
       throw CatalogCodes.unprocessable("La versión siguiente conserva el nombre de la rúbrica", "rubric_name",
-          CatalogCodes.VALIDATION_INVALID_VALUE, Map.of("name", base.name()));
+          CatalogCodes.VALIDATION_INVALID_VALUE, Map.of("name", draft.name()));
     }
-    PackVersion draft = packs.nextVersion(courseId, base.id(), actor);
     PackVersion pack = packs.update(courseId, draft.id(), draft.revision(),
-        BundleResources.pack(base.name(), content.bundle()), actor);
-    return new Saved(pack, goldenSetName(base.name(), pack.version()));
+        BundleResources.pack(draft.name(), content.bundle()), actor);
+    return new Saved(pack, goldenSetName(draft.name(), pack.version()));
   }
 
   private static String goldenSetName(String rubricName, int version) {
@@ -65,12 +71,14 @@ final class BundlePacks {
     return (rubricName.length() > room ? rubricName.substring(0, room) : rubricName) + suffix;
   }
 
-  /** @param name nombre recortado, o {@code null} con base
+  /** Lo que se guarda en una confirmación.
+   * @param name nombre recortado, o {@code null} con base
    * @param baseVersionId versión de la que se parte, o {@code null}
    * @param bundle bundle validado */
   record Content(String name, UUID baseVersionId, RubricBundle bundle) { }
 
-  /** @param pack pack en borrador
+  /** Resultado de guardar el pack.
+   * @param pack pack en borrador
    * @param goldenSetName nombre del golden set que lo acompaña */
   record Saved(PackVersion pack, String goldenSetName) { }
 }

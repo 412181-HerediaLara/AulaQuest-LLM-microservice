@@ -47,7 +47,8 @@ public class CourseGoldenSetConfirmationController {
   /** Códigos extra de la confirmación. */
   private final RubricAuthoringPermissions permissions;
 
-  /** @param confirmationParam confirmación de los casos
+  /** Crea el controlador.
+   * @param confirmationParam confirmación de los casos
    * @param authorizationParam identidad del llamador
    * @param courseAuthorizationParam docente del curso
    * @param permissionsParam códigos extra de la confirmación */
@@ -60,7 +61,8 @@ public class CourseGoldenSetConfirmationController {
     this.permissions = permissionsParam;
   }
 
-  /** @param courseId curso
+  /** Publica los casos para el pack y lanza su calibración.
+   * @param courseId curso
    * @param versionId pack publicado
    * @param headers Idempotency-Key obligatoria, X-Request-Id y traceparent
    * @param request origen, nombre y casos

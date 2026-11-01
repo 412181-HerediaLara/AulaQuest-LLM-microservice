@@ -12,7 +12,8 @@ public interface RubricConfirmationLookupPort {
    * @param idempotencyKey clave de la confirmación */
   void lockKey(UUID courseId, UUID idempotencyKey);
 
-  /** @param courseId curso
+  /** Busca la corrida que dejó una confirmación anterior con esa clave.
+   * @param courseId curso
    * @param idempotencyKey clave de la confirmación
    * @return la corrida y los recursos que calibra, si ya existe */
   Optional<ConfirmedRun> findByIdempotencyKey(UUID courseId, UUID idempotencyKey);
@@ -21,7 +22,8 @@ public interface RubricConfirmationLookupPort {
    * @param rubricVersionId rúbrica publicada
    * @param goldenSetVersionId golden set publicado
    * @param state estado de la corrida
-   * @param fromConfirmation si la creó una confirmación y no otra corrida */
+   * @param fromConfirmation si la creó una confirmación y no otra corrida
+   * @param goldenSetOnly si la confirmación solo cargó casos nuevos para un pack */
   record ConfirmedRun(UUID runId, UUID rubricVersionId, UUID goldenSetVersionId, String state,
-      boolean fromConfirmation) { }
+      boolean fromConfirmation, boolean goldenSetOnly) { }
 }

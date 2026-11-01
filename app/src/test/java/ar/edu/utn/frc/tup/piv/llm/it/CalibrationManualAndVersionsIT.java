@@ -5,14 +5,19 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.Par14Thresholds;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseCalibrationPermissionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.BundleFixtures;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.worker.CalibrationRunWorker;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.ResultActions;
@@ -25,6 +30,9 @@ import org.springframework.test.web.servlet.ResultActions;
     "llm.evaluation.detailed-prompt.poll-delay-ms=3600000"})
 class CalibrationManualAndVersionsIT extends AbstractIntegrationIT {
   @MockitoBean CourseCalibrationPermissionPort calibrationPermissions;
+  @Autowired CalibrationRunWorker worker;
+  @Autowired CalibrationRunRepository runs;
+  @Autowired Par14Thresholds par14;
 
   /** Courses no está levantado: el permiso de calibración se resuelve como ALLOWED. */
   @BeforeEach
@@ -51,10 +59,25 @@ class CalibrationManualAndVersionsIT extends AbstractIntegrationIT {
   }
 
   private ResultActions post(UUID course, String path, String body) throws Exception {
+    return post(course, path, UUID.randomUUID().toString(), body);
+  }
+
+  private ResultActions post(UUID course, String path, String key, String body) throws Exception {
     return mvc.perform(asHumanTeacher(
             org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(
                 "/api/llm/courses/" + course + path), course)
-        .header("Idempotency-Key", UUID.randomUUID().toString()).content(body));
+        .header("Idempotency-Key", key).content(body));
+  }
+
+  private static String newCases(String name, int count) {
+    ObjectNode body = BundleFixtures.MAPPER.createObjectNode().put("origin", "MANUAL").put("name", name);
+    body.set("golden_cases", BundleFixtures.bundle(count).get("golden_cases"));
+    return body.toString();
+  }
+
+  private UUID published(UUID course, String name) throws Exception {
+    var created = body(confirm(course, manual(name, null, BundleFixtures.bundle(3))).andExpect(status().isCreated()));
+    return UUID.fromString(created.path("rubric_version_id").asText());
   }
 
   private static String manual(String name, UUID base, ObjectNode bundle) {
@@ -159,5 +182,132 @@ class CalibrationManualAndVersionsIT extends AbstractIntegrationIT {
     post(course, "/rubric-packs/" + UUID.randomUUID() + "/golden-set-confirmations", body.toString())
         .andExpect(status().isNotFound());
     assertThat(count("select count(*) from llm.golden_set_families where course_id = ?", course)).isEqualTo(2);
+  }
+
+  @Test
+  void theSameKeyRepeatsTheCasesOnlyForTheSamePackAndEndpoint() throws Exception {
+    UUID course = UUID.randomUUID();
+    UUID pack = published(course, "Clave");
+    ObjectNode otherLevels = BundleFixtures.bundle(3);
+    ((ObjectNode) otherLevels.path("dimensions").get(0).path("levels").path("low")).put("behavior", "Otra cosa");
+    var otherRubric = body(confirm(course, manual("Otra clave", null, otherLevels)).andExpect(status().isCreated()));
+    UUID other = UUID.fromString(otherRubric.path("rubric_version_id").asText());
+    String key = UUID.randomUUID().toString();
+    String cases = "/rubric-packs/" + pack + "/golden-set-confirmations";
+
+    var first = body(post(course, cases, key, newCases("Repetibles", 3)).andExpect(status().isCreated()));
+    var again = body(post(course, cases, key, newCases("Repetibles", 3)).andExpect(status().isCreated()));
+
+    assertThat(again.path("golden_set_version_id")).isEqualTo(first.path("golden_set_version_id"));
+    assertThat(again.path("calibration_run_id")).isEqualTo(first.path("calibration_run_id"));
+    assertThat(count("select count(*) from llm.golden_set_families where course_id = ? and name = 'Repetibles'", course))
+        .isEqualTo(1);
+
+    JsonNode otherPack = body(post(course, "/rubric-packs/" + other + "/golden-set-confirmations", key,
+        newCases("Repetibles", 3)).andExpect(status().isConflict()));
+    assertThat(otherPack.path("code").asText()).isEqualTo("LLM_IDEMPOTENCY_KEY_REUSED");
+    JsonNode otherEndpoint = body(post(course, "/rubric-authoring/confirmations", key,
+        manual("Con otra clave", null, BundleFixtures.bundle(3))).andExpect(status().isConflict()));
+    assertThat(otherEndpoint.path("code").asText()).isEqualTo("LLM_IDEMPOTENCY_KEY_REUSED");
+  }
+
+  @Test
+  void aKeyOfABundleCannotBeReusedForNewCases() throws Exception {
+    UUID course = UUID.randomUUID();
+    String key = UUID.randomUUID().toString();
+    var created = body(post(course, "/rubric-authoring/confirmations", key,
+        manual("Bundle", null, BundleFixtures.bundle(3))).andExpect(status().isCreated()));
+    String cases = "/rubric-packs/" + created.path("rubric_version_id").asText() + "/golden-set-confirmations";
+
+    JsonNode reused = body(post(course, cases, key, newCases("Otros", 3)).andExpect(status().isConflict()));
+
+    assertThat(reused.path("code").asText()).isEqualTo("LLM_IDEMPOTENCY_KEY_REUSED");
+  }
+
+  @Test
+  void aMalformedKeyIsRejectedBeforeCreatingAnything() throws Exception {
+    UUID course = UUID.randomUUID();
+    UUID pack = published(course, "Clave rota");
+
+    post(course, "/rubric-packs/" + pack + "/golden-set-confirmations", "no-es-uuid", newCases("Rotos", 3))
+        .andExpect(status().isUnprocessableEntity());
+
+    assertThat(count("select count(*) from llm.golden_set_families where course_id = ? and name = 'Rotos'", course))
+        .isZero();
+  }
+
+  @Test
+  void theNameIndexOfARubricPackAnswersConflict() throws Exception {
+    UUID course = UUID.randomUUID();
+    String pack = "{\"name\":\"Repetido\",\"dimensions\":[]}";
+    post(course, "/rubric-packs", pack).andExpect(status().isCreated());
+
+    JsonNode taken = body(post(course, "/rubric-packs", pack).andExpect(status().isConflict()));
+
+    assertThat(taken.path("code").asText()).isEqualTo("LLM_RUBRIC_NAME_TAKEN");
+  }
+
+  @Test
+  void theNextVersionDoesNotInheritTheApprovedPrompt() throws Exception {
+    UUID course = UUID.randomUUID();
+    ObjectNode withPrompt = (ObjectNode) BundleFixtures.MAPPER.readTree(manual("Con prompt", null,
+        BundleFixtures.bundle(3)));
+    withPrompt.put("user_prompt", "Evaluá con criterio estricto.");
+    var first = body(confirm(course, withPrompt.toString()).andExpect(status().isCreated()));
+    UUID base = UUID.fromString(first.path("rubric_version_id").asText());
+    assertThat(jdbc.queryForObject("select detailed_prompt from llm.rubric_version_v2 where id = ?", String.class,
+        base)).isNotNull();
+
+    var next = body(confirm(course, manual(null, base, BundleFixtures.bundle(3))).andExpect(status().isCreated()));
+
+    assertThat(jdbc.queryForObject("select detailed_prompt from llm.rubric_version_v2 where id = ?", String.class,
+        UUID.fromString(next.path("rubric_version_id").asText()))).isNull();
+  }
+
+  @Test
+  void aNextVersionFromAnOlderBaseDoesNotUndoARename() throws Exception {
+    UUID course = UUID.randomUUID();
+    UUID base = published(course, "Original");
+    UUID family = jdbc.queryForObject("select family_id from llm.rubric_version_v2 where id = ?", UUID.class, base);
+    jdbc.update("update llm.rubric_families set name = 'Renombrada' where id = ?", family);
+
+    var next = body(confirm(course, manual(null, base, BundleFixtures.bundle(3))).andExpect(status().isCreated()));
+
+    assertThat(jdbc.queryForObject("select name from llm.rubric_families where id = ?", String.class, family))
+        .isEqualTo("Renombrada");
+    assertThat(jdbc.queryForObject("select name from llm.rubric_version_v2 where id = ?", String.class,
+        UUID.fromString(next.path("rubric_version_id").asText()))).isEqualTo("Renombrada");
+    assertThat(jdbc.queryForObject("select f.name from llm.golden_set_versions v join llm.golden_set_families f"
+        + " on f.id = v.family_id where v.id = ?", String.class,
+        UUID.fromString(next.path("golden_set_version_id").asText()))).isEqualTo("Renombrada · v2");
+  }
+
+  /** Sin prompt detallado y con user_prompt vacío, el modelo igual evalúa los casos y se calculan las métricas. El
+   * fake no acierta los puntajes de esta rúbrica: PAR14_NOT_MET prueba que la corrida llegó a medirse. */
+  @Test
+  void aManualRubricWithoutPromptIsEvaluatedToTheEnd() throws Exception {
+    var limits = BundleFixtures.MAPPER.createObjectNode().put("average", 3.5).put("dimension", 8);
+    par14.update(null, limits, System.currentTimeMillis());
+    par14.update(TestOrganization.ID, limits, System.currentTimeMillis());
+    jdbc.update("delete from llm.gateway_budget_policies where function_key = 'EVALUATOR'");
+    jdbc.update("insert into llm.gateway_budget_policies (policy_id, function_key, period_kind, max_calls, max_tokens,"
+        + " max_cost_usd, reason) values (?, 'EVALUATOR', 'UTC_DAY', 100000, 100000000, 100000.0, 'Calibration IT')",
+        UUID.randomUUID());
+    jdbc.update("update llm.model_deployments set model_id = ? where calibration_target", "fake-evaluator-valid");
+    var queued = runs.claimNextQueued();
+    while (queued.isPresent()) {
+      runs.fail(queued.orElseThrow().id(), "TEST_DRAINED", "Fila residual de otro IT");
+      queued = runs.claimNextQueued();
+    }
+    UUID course = UUID.randomUUID();
+    var created = body(confirm(course, manual("Hasta el final", null, BundleFixtures.bundle(3)))
+        .andExpect(status().isCreated()));
+
+    worker.dispatch();
+
+    var run = jdbc.queryForMap("select failure_code, mae_final, effective_prompt from llm.calibration_runs where id = ?",
+        UUID.fromString(created.path("calibration_run_id").asText()));
+    assertThat(run).containsEntry("failure_code", "PAR14_NOT_MET").containsEntry("effective_prompt", "");
+    assertThat(run.get("mae_final")).isNotNull();
   }
 }

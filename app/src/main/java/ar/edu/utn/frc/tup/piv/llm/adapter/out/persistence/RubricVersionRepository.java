@@ -983,8 +983,8 @@ from llm.rubric_version_v2 v where v.id = ?
         """
         insert into llm.rubric_version_v2
           (id, family_id, version_no, name, rubric_kind, user_prompt, based_on_version_id, created_by_user_id)
-        values (?, ?, ?, ?, 'MODULAR_CUSTOM', '', ?, ?)
-        """, nextId, pack.familyId(), next, pack.name(), versionId, actorId);
+        values (?, ?, ?, (select name from llm.rubric_families where id = ?), 'MODULAR_CUSTOM', '', ?, ?)
+        """, nextId, pack.familyId(), next, pack.familyId(), versionId, actorId);
     jdbc.update(
         """
         insert into llm.rubric_custom_dimensions

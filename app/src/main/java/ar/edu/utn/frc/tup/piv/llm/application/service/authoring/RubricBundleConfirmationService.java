@@ -74,7 +74,7 @@ public class RubricBundleConfirmationService {
     var previous = confirmations.findByIdempotencyKey(request.courseId(), request.idempotencyKey());
     if (previous.isPresent()) {
       var run = previous.get();
-      if (!run.fromConfirmation()) {
+      if (!run.fromConfirmation() || run.goldenSetOnly()) {
         throw new CodedException(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED,
             "La clave ya se usó para otra corrida de calibración del curso");
       }
@@ -104,7 +104,8 @@ public class RubricBundleConfirmationService {
     return new Confirmed(pack.id(), goldenSet.id(), run.id(), run.state());
   }
 
-  /** @param aiGuard guarda de IA
+  /** Guardas que se revisan antes de confirmar.
+   * @param aiGuard guarda de IA
    * @param locks bloqueo de pedidos asistidos */
   @org.springframework.stereotype.Component
   @DetailedPromptEnabled
@@ -156,11 +157,13 @@ public class RubricBundleConfirmationService {
   public record Confirmation(UUID courseId, String origin, Target target, String userPrompt, JsonNode bundle,
       UUID idempotencyKey) { }
 
-  /** @param rubricName nombre de la rúbrica nueva; optativo con base
+  /** Dónde se guarda la rúbrica: familia nueva o versión siguiente.
+   * @param rubricName nombre de la rúbrica nueva; optativo con base
    * @param baseRubricVersionId versión publicada de la que sale la siguiente */
   public record Target(String rubricName, UUID baseRubricVersionId) { }
 
-  /** @param rubricVersionId rúbrica publicada
+  /** Lo que dejó la confirmación.
+   * @param rubricVersionId rúbrica publicada
    * @param goldenSetVersionId golden set publicado
    * @param calibrationRunId corrida encolada
    * @param state estado de la corrida */

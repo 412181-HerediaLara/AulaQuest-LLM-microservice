@@ -26,6 +26,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @DetailedPromptEnabled
 public class GoldenSetConfirmationService {
+  /** Línea de base del borrador: la operación distingue la clave de la de un bundle. */
+  static final String BASELINE = "{\"source\":\"rubric-authoring\",\"operation\":\"golden-set\"}";
   /** Largo máximo del nombre, el del golden set. */
   private static final int MAX_NAME = 160;
 
@@ -40,7 +42,8 @@ public class GoldenSetConfirmationService {
   /** Si el curso puede gastar IA en calibrar. */
   private final CourseAiGuard aiGuard;
 
-  /** @param packsParam packs
+  /** Crea el servicio.
+   * @param packsParam packs
    * @param goldenSetsParam golden sets
    * @param calibrationsParam calibración
    * @param confirmationsParam confirmaciones anteriores
@@ -66,7 +69,7 @@ public class GoldenSetConfirmationService {
     var previous = confirmations.findByIdempotencyKey(courseId, request.idempotencyKey());
     if (previous.isPresent()) {
       var run = previous.get();
-      if (!run.fromConfirmation() || !request.rubricVersionId().equals(run.rubricVersionId())) {
+      if (!run.goldenSetOnly() || !request.rubricVersionId().equals(run.rubricVersionId())) {
         throw new CodedException(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED,
             "La clave ya se usó para otra corrida de calibración del curso");
       }
@@ -90,7 +93,7 @@ public class GoldenSetConfirmationService {
     BundleResources.cases(cases, keys, RubricAuthoringOrigin.MANUAL.name())
         .forEach(c -> goldenSets.addCase(courseId, goldenSet.id(), c, actor));
     goldenSets.publish(courseId, goldenSet.id(), actor);
-    var draft = calibrations.create(courseId, null, RubricBundleConfirmationService.BASELINE,
+    var draft = calibrations.create(courseId, null, BASELINE,
         new ResourceSelection(pack.id(), goldenSet.id(), null, List.of()), actor);
     var run = calibrations.startRun(courseId, draft.draftId(), request.idempotencyKey(), actor);
     return new Confirmed(goldenSet.id(), run.id(), run.state());
@@ -119,7 +122,8 @@ public class GoldenSetConfirmationService {
   public record Confirmation(UUID courseId, UUID rubricVersionId, String origin, String name, JsonNode goldenCases,
       UUID idempotencyKey) { }
 
-  /** @param goldenSetVersionId golden set publicado
+  /** Lo que dejó la confirmación.
+   * @param goldenSetVersionId golden set publicado
    * @param calibrationRunId corrida encolada
    * @param state estado de la corrida */
   public record Confirmed(UUID goldenSetVersionId, UUID calibrationRunId, String state) { }

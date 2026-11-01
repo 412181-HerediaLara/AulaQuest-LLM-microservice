@@ -13,7 +13,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /** Huella del contenido de una rúbrica, sin claves ni orden: criterios por
- * nombre, descripción y peso; con niveles, también conducta, nota y ejemplo. */
+ * nombre, descripción y peso, y sus niveles por conducta, nota y ejemplo. */
 final class RubricContentPrint {
   /** Separador de campos, que no aparece en texto normalizado. */
   private static final String SEP = "\u001f";
@@ -26,30 +26,23 @@ final class RubricContentPrint {
   /** Busca una versión ya guardada (no borrador) con el mismo contenido.
    * @param packs versiones activas del curso
    * @param bundle bundle validado
-   * @param withLevels si también se comparan los niveles
    * @return la primera versión igual, si hay */
-  static Optional<PackVersion> sameAs(List<PackVersion> packs, RubricBundle bundle, boolean withLevels) {
-    List<String> wanted = bundle.dimensions().stream().map(d -> line(d, withLevels)).sorted().toList();
+  static Optional<PackVersion> sameAs(List<PackVersion> packs, RubricBundle bundle) {
+    List<String> wanted = bundle.dimensions().stream().map(RubricContentPrint::line).sorted().toList();
     return packs.stream()
         .filter(p -> !"DRAFT".equals(p.state()) && p.dimensions() != null)
-        .filter(p -> wanted.equals(p.dimensions().stream().map(d -> line(d, withLevels)).sorted().toList()))
+        .filter(p -> wanted.equals(p.dimensions().stream().map(RubricContentPrint::line).sorted().toList()))
         .findFirst();
   }
 
-  private static String line(RubricDimensionSpec d, boolean withLevels) {
+  private static String line(RubricDimensionSpec d) {
     String base = String.join(SEP, text(d.name()), text(d.description()), weight(d.weight()));
-    if (!withLevels) {
-      return base;
-    }
     return Stream.of(d.anchors().low(), d.anchors().medium(), d.anchors().high())
         .map(RubricContentPrint::anchor).reduce(base, (a, b) -> a + SEP + b);
   }
 
-  private static String line(RubricDraftService.DimensionCustomInput d, boolean withLevels) {
+  private static String line(RubricDraftService.DimensionCustomInput d) {
     String base = String.join(SEP, text(d.label()), text(d.criterion()), weight(d.weight()));
-    if (!withLevels) {
-      return base;
-    }
     var anchors = d.anchors();
     return Stream.of(anchors == null ? null : anchors.low(), anchors == null ? null : anchors.medium(),
         anchors == null ? null : anchors.high()).map(RubricContentPrint::anchor).reduce(base, (a, b) -> a + SEP + b);
