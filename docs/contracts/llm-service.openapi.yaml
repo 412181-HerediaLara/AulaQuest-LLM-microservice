@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.35.0
+  version: 4.36.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
@@ -641,6 +641,34 @@ servers:
 security:
   - serviceJwt: []
 paths:
+  /api/llm/v2/credits/courses/{course}/funding/requests/me:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1funding~1requests~1me'
+  /api/llm/v2/credits/courses/{course}/funding/economy:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1funding~1economy'
+  /api/llm/v2/credits/courses/{course}/economy:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1economy'
+  /api/llm/v2/credits/courses/{course}/funding/admin-contribution:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1funding~1admin-contribution'
+  /api/llm/v2/credits/courses/{course}/funding/backing:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1funding~1backing'
+  /api/llm/v2/credits/courses/{course}/funding/cancellations:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1funding~1cancellations'
+  /api/llm/v2/credits/courses/{course}/funding/decisions:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1funding~1decisions'
+  /api/llm/v2/credits/courses/{course}/funding/limits:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1funding~1limits'
+  /api/llm/v2/credits/courses/{course}/funding/requests:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1funding~1requests'
+  /api/llm/v2/credits/courses/{course}/funding/sources:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1funding~1sources'
+  /api/llm/v2/credits/courses/{course}/funding/substitutions:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1funding~1substitutions'
+  /api/llm/v2/credits/courses/{course}/me:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1me'
+  /api/llm/v2/credits/courses/{course}/me/history:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1me~1history'
+  /api/llm/v2/credits/courses/{course}/students/{student}:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1students~1{student}'
   /admin/rubric-templates:
     get:
       summary: List institutional rubric templates
@@ -3419,6 +3447,11 @@ paths:
       description: |-
         Solo ADMIN. Cada total distinto agrega una versión; repetir el vigente no. El total no puede quedar por
         debajo de lo ya asignado a los alumnos (422 `invalid_amount` con `minimum_usd`). El motivo es obligatorio.
+        Conserva total absoluto en cohortes legacy. En MANAGED con aportes docentes aprobados, cambiar el
+        total devuelve 409 `economic_contract_upgrade_required`, sin modificar presupuesto ni aportes.
+        No se reinterpreta el importe como contribución ADMIN. Repetir el total vigente conserva las
+        validaciones financieras y no crea otra versión. La transición requiere el nuevo comando de
+        contribuciones y adaptación frontend antes de habilitar fuentes docentes; aún no hay activación pública.
       operationId: fixCourseAiBudget
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/BudgetCourseId'}]
@@ -3427,6 +3460,20 @@ paths:
         '200': {description: Bolsa vigente del curso, content: {application/json: {schema: {$ref: '#/components/schemas/CourseBudget'}}}}
         '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
         '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '409':
+          description: El contrato legacy no puede sobrescribir aportes independientes; no se aplica ningún cambio.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+              example:
+                title: Conflict
+                status: 409
+                detail: La cohorte contiene aportes independientes. Utilice la gestión de contribuciones.
+                code: economic_contract_upgrade_required
+                params: {}
+                errors: []
+                request_id: request-example
+                traceparent: 00-11111111111111111111111111111111-1111111111111111-01
         '422': {$ref: '#/components/responses/ConsumptionProblem'}
         '503': {$ref: '#/components/responses/ConsumptionProblem'}
   /courses/{course_cohort_id}/ai-budget:
@@ -8883,7 +8930,10 @@ components:
       required: [id, source, delta_usd, allocated_usd, actor_id, actor_service, reason, created_at]
       properties:
         id: {type: string, format: uuid}
-        source: {type: string, enum: [ADMIN_POOL, PROFESSOR_ASSIGNMENT, AUTO_INITIAL, ADMIN_TOP_UP, PROFESSOR_TOP_UP]}
+        source:
+          type: string
+          enum: [ADMIN_POOL, PROFESSOR_ASSIGNMENT, AUTO_INITIAL, ADMIN_TOP_UP, PROFESSOR_TOP_UP, MARKET_PURCHASE]
+          description: 'MARKET_PURCHASE identifica adquisición comercial interna; requiere adaptar consumidores estrictos antes de habilitar compras. No cambia los orígenes históricos ni acredita integración externa.'
         delta_usd: {$ref: '#/components/schemas/FinancialUsd'}
         allocated_usd: {$ref: '#/components/schemas/FinancialUsd'}
         actor_id: {type: [string, 'null'], format: uuid}

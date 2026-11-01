@@ -36,7 +36,7 @@ import org.yaml.snakeyaml.Yaml;
 
 /**
  * Closes the migration by proving the code and the HTTP contracts agree: the Jackson-effective
- * property names that the {@code @RestController}s emit or accept are declared in the two OpenAPI
+ * property names that the {@code @RestController}s emit or accept are declared in the published OpenAPI
  * documents. It bridges the U01 controller analyzer and the U02 contract parser, so a boundary DTO
  * that renames a field without updating its contract fails here.
  *
@@ -53,6 +53,7 @@ class ContractCoherenceTest {
   private static final String FIXTURE_PREFIX = BASE_PACKAGE + ".contract.fixtures";
   private static final String OPENAPI = "docs/contracts/llm-service.openapi.yaml";
   private static final String MODERACION = "docs/contracts/llm-service-v1-moderacion.openapi.yaml";
+  private static final String CREDITS = "docs/contracts/credit-economy.openapi.json";
 
   /** Lower bound so a broken discovery or contract read cannot make the test pass vacuously. */
   private static final int MIN_COVERED_TYPES = 25;
@@ -78,11 +79,13 @@ class ContractCoherenceTest {
     Path root = repoRoot();
     Map<String, Object> mainDocument = load(root.resolve(OPENAPI));
     Map<String, Object> moderationDocument = load(root.resolve(MODERACION));
+    Map<String, Object> creditsDocument = load(root.resolve(CREDITS));
 
-    // Both contracts must themselves travel in snake_case (reuses the U02 parser).
+    // Every published contract, including the additive credits document, is guarded.
     List<FileResult> contractChecks = List.of(
         ContractSnakeCaseAnalyzer.analyzeOpenApi(OPENAPI, mainDocument),
-        ContractSnakeCaseAnalyzer.analyzeOpenApi(MODERACION, moderationDocument));
+        ContractSnakeCaseAnalyzer.analyzeOpenApi(MODERACION, moderationDocument),
+        ContractSnakeCaseAnalyzer.analyzeOpenApi(CREDITS, creditsDocument));
     assertThat(contractChecks)
         .as("the OpenAPI documents must be snake_case before comparing them with the code")
         .allSatisfy(result -> assertThat(result.violations()).isEmpty());
@@ -90,10 +93,12 @@ class ContractCoherenceTest {
     Set<String> declared = new TreeSet<>();
     collectNames(mainDocument, mainDocument, declared, new TreeSet<>());
     collectNames(moderationDocument, moderationDocument, declared, new TreeSet<>());
+    collectNames(creditsDocument, creditsDocument, declared, new TreeSet<>());
 
     Map<String, Set<String>> schemas = new TreeMap<>();
     collectSchemaProperties(mainDocument, schemas);
     collectSchemaProperties(moderationDocument, schemas);
+    collectSchemaProperties(creditsDocument, schemas);
 
     AnalysisResult analysis = new SnakeCaseHttpContractAnalyzer().analyze(discoverControllers());
 
