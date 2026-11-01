@@ -1,10 +1,25 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.35.0
+  version: 4.38.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.38.0
+
+    En rutas privadas de organización, el Gateway escribe `X-Organization-Id` desde el claim firmado del token de servicio. La query opcional `organization_id` solo se compara con ese header y nunca aporta la identidad. Sin header válido para un servicio se responde 403 con tipo `https://tpi.utn.frc/errors/organization-required`; si la query difiere, 403 `https://tpi.utn.frc/errors/organization-mismatch`; si la query no es UUID válido, 400 `https://tpi.utn.frc/errors/organization-malformed`. Las respuestas son `application/problem+json`. Las rutas públicas y los diagnósticos `/internal` y `/whoami` están exceptuados.
+
+    Las rutas de presupuesto y consumo accesibles a Back Office aceptan `llm.golden-set.manage` o el scope específico de servicio: `llm.budget.read`, `llm.budget.write`, `llm.budget-admin.write`, `llm.consumption.read` o `llm.consumption.write`, según la operación. Las rutas personales conservan `llm.my-budget.read`. También se aplican los permisos y requisitos de identidad delegada de cada operación: la falta de identidad responde 401 y un servicio válido sin el scope requerido responde 403.
+
+    ## Cambios de la 4.37.0 (aditivo)
+
+    `POST /tutor/conversations` acepta el campo opcional `course_section_id` (uuid) en `CreateConversationRequest`: la sección de Cursos donde está el desafío (unidad o sub-unidad). Con él, la bienvenida (`welcome_message`) usa el material de esa unidad y de las anteriores, más el material sin unidad. Cada `POST /tutor/interactions` debe enviar su propio `course_section_id`; una interacción sin ese campo usa todo el curso. Si el curso tiene material pero ninguno entra en el alcance de la unidad, la bienvenida responde que no hay material de referencia para esa unidad todavía. Sin el campo, si la sección es desconocida o si Cursos falla, se usa todo el material del curso. Un valor que no es uuid responde 400 `application/problem+json`. La misma `Idempotency-Key` compara `course_section_id` solo si está presente, para compatibilidad con claves previas.
+    El filtro por unidad en el tutor y la bienvenida rige con `llm.rag.unit-scope.enabled=true` (apagado por defecto), leyendo el árbol de `/sections` de Cursos por el Gateway.
+
+    ## Cambios de la 4.36.0 (aditivo)
+
+    `POST /v1/courses/{courseCohortId}/open-answer-corrections` acepta `criteria`: la rúbrica del docente armada con 1 a 10 criterios con nombre, descripción y peso (los pesos suman 100), como las dimensiones de prácticos. El modelo puntúa cada criterio sin ver los pesos; LLM calcula `score` como el total ponderado (sin redondear) y decide `correct` con ese total redondeado a un decimal, mitad hacia arriba, contra un umbral de 0,6 (desde 0,55 es `RUBRIC_MET`). Con criterios, `grading_instructions` es una instrucción general para todos. La respuesta suma `criteria_scores` con el desglose, solo para el docente, y sale con `prompt_version` `open-answer-rubric-v2` y `corrector_version` `open-answer-ai-v3`. Un pedido sin `criteria` se corrige igual que antes.
 
     ## Cambios de la 4.35.0 (aditivo)
 
@@ -20,7 +35,7 @@ info:
 
     ## Cambios de la 4.33.0 (cambia un status de error; acordado con Tema 04)
 
-    Con `MULTI_ORG_MODE=on`, cuando Cursos no puede verificar la organización de una cohorte que
+    Cuando Cursos no puede verificar la organización de una cohorte que
     llm-service todavía no registró (error, timeout o conexión caída), la respuesta pasa a ser `503`
     con `Retry-After: 30`, `error: dependency_unavailable`, `code: SERVICE_UNAVAILABLE` y
     `params.dependency: courses` (la misma forma que los demás 503 por Cursos), en lugar del
@@ -29,7 +44,7 @@ info:
     `Idempotency-Key` y no dice nada de la cohorte. El `404` uniforme queda solo para "no es de esa
     organización" (o falta la organización en una cohorte no registrada) y "operación apagada". Si un
     pedido nombra varias cohortes y alguna es de otra organización, gana el `404`. Una cohorte ya
-    registrada no consulta a Cursos y no cambia. Con `MULTI_ORG_MODE=off` nada bloquea, como antes.
+    registrada no consulta a Cursos y no cambia.
     Aplica a toda ruta privada con cohorte en el path, la query o el cuerpo JSON. Se declara la
     respuesta reutilizable `CourseOwnershipUnavailable` y se suma como `503` a cada operación con
     cohorte en el path (`/courses/{id}/…`, `/v1/courses/{id}/…` y `/admin/courses/{id}/…`) que no
@@ -41,12 +56,10 @@ info:
     ## Cambios de la 4.32.0 (aditivo)
 
     `POST /v1/courses/{courseCohortId}/open-answer-corrections` declara `organization_id` en la query, que
-    ya se aceptaba. Lo manda Tema 04 desde su barrido, con su token de servicio: el gateway borra
-    `X-Organization-Id` en los tokens de servicio, así que la query es el único canal de la
-    organización. Tema 04 la toma del contenido persistido y nunca manda un valor por defecto. Con un
-    token de persona se ignora. Si la cohorte no está registrada, llm-service confirma con Cursos que
-    pertenece a esa organización antes de registrarla. Con `MULTI_ORG_MODE=on`, una organización que no
-    es la dueña, o su ausencia en una cohorte no registrada, responde el `404` uniforme, sin reservar la
+    ya se aceptaba. Tema 04 puede enviarla desde el contenido persistido, nunca con un valor por defecto;
+    solo se compara con `X-Organization-Id` escrito por el Gateway desde el token firmado. Si la cohorte
+    no está registrada, llm-service confirma con Cursos que pertenece a esa organización antes de registrarla.
+    Una organización que no es la dueña responde el `404` uniforme, sin reservar la
     `Idempotency-Key` ni llamar a la IA; se declara ese `404` en la operación. Sin cambios en el cuerpo
     ni en la respuesta.
 
@@ -2319,9 +2332,8 @@ paths:
         '401': { description: Sin identidad de servicio, servicio no confiable o sin el scope `llm.open-answer.grade`. }
         '404':
           description: >-
-            Operación apagada (`llm.open-answer.enabled=false`) o cohorte fuera de la organización: con
-            `MULTI_ORG_MODE=on`, `organization_id` no es la dueña de la cohorte, o falta y la cohorte no está
-            registrada. La respuesta es la misma en todos los casos y no dice si la cohorte existe en otra
+            Operación apagada (`llm.open-answer.enabled=false`) o cohorte fuera de la organización.
+            La respuesta es la misma en todos los casos y no dice si la cohorte existe en otra
             organización. No reserva la `Idempotency-Key` ni llama a la IA. Tema 04 no reintenta y deja la
             respuesta sin sugerencia. Desde la 4.33.0 no cubre las fallas de Cursos: si no se pudo verificar
             la cohorte, la respuesta es `503`.
@@ -5559,11 +5571,10 @@ components:
       in: query
       required: false
       description: >-
-        Organización de la cohorte. Obligatorio cuando llama un servicio con token propio
-        (X-Principal-Type: service): el gateway borra X-Organization-Id en los tokens de
-        servicio, así que este parámetro es el único canal. Con un token de persona se ignora
-        y rige X-Organization-Id. Con una organización que no es la dueña de la cohorte, o sin
-        él en una cohorte que llm-service todavía no registró, la respuesta es el 404 uniforme.
+        Comparación opcional con X-Organization-Id, escrito por el Gateway desde el token firmado.
+        No aporta la identidad de organización. Una query inválida responde 400 organization-malformed;
+        si difiere del header responde 403 organization-mismatch. Un servicio sin header válido recibe
+        403 organization-required. Una cohorte de otra organización responde el 404 uniforme.
         Si Cursos no puede confirmar la dueña de una cohorte no registrada, la respuesta es 503
         con Retry-After y se reintenta con el mismo valor.
       schema:
@@ -5694,7 +5705,7 @@ components:
                 request_id: req-1
     CourseOwnershipUnavailable:
       description: >-
-        Con `MULTI_ORG_MODE=on`, Cursos no pudo verificar la organización de una cohorte que llm-service
+        Cursos no pudo verificar la organización de una cohorte que llm-service
         todavía no registró (error, timeout o conexión caída). Es pasajero: reintentar después de los
         segundos de `Retry-After`, con la misma `Idempotency-Key` si la operación la usa. No se registró
         la cohorte, no se reservó la clave y no se llamó a la IA. El cuerpo no dice si la cohorte existe
@@ -7768,7 +7779,7 @@ components:
         risk_level: {type: string, enum: [high, medium, low]}
         conversacion_id: {type: string, format: uuid, description: Opcional. Agrupa turnos de una misma conversación; si se omite el servicio crea una y la devuelve en la respuesta.}
         expected_solution: {type: string, writeOnly: true, description: Opcional. Only practice-service may send this field over M2M. Se usa solo en memoria para el guardarraíl anti-fuga; nunca se persiste, audita ni devuelve.}
-        course_section_id: {type: string, format: uuid, description: "Opcional (desde la 4.27.0). Sección de Cursos donde está el desafío (unidad o sub-unidad). Con ella, el tutor usa el material de esa unidad y de las anteriores, más el material sin unidad; sin ella, o si la sección es desconocida, todo el material del curso. Un valor que no es uuid responde 400."}
+        course_section_id: {type: string, format: uuid, description: "Opcional (desde la 4.27.0). Sección de Cursos donde está el desafío (unidad o sub-unidad). Con ella, el tutor usa el material de esa unidad y de las anteriores, más el material sin unidad; sin ella, o si la sección es desconocida o si Cursos falla, todo el material del curso. Un valor que no es uuid responde 400."}
     TutorInteractionResponse:
       type: object
       required: [message, state, conversacion_id]
@@ -7786,6 +7797,7 @@ components:
         learner_id: {type: string, format: uuid, description: Opcional; si se omite, usa la identidad delegada.}
         challenge_id: {type: string, format: uuid}
         titulo: {type: string, minLength: 1}
+        course_section_id: {type: string, format: uuid, description: "Opcional (desde la 4.37.0). Sección de Cursos donde está el desafío (unidad o sub-unidad). Con ella, welcome_message usa el material de esa unidad y de las anteriores, más el material sin unidad. Cada POST /tutor/interactions debe enviar su propio course_section_id; una interacción sin ese campo usa todo el curso; sin ella, o si la sección es desconocida o si Cursos falla, todo el material del curso. Un valor que no es uuid responde 400."}
     AppendMessageRequest:
       type: object
       required: [contenido]
@@ -7983,6 +7995,21 @@ components:
         tolerance: { $ref: '#/components/schemas/OpenAnswerTolerance' }
         grading_instructions: { type: string, maxLength: 4000, description: "Rúbrica o instrucción del docente (criterion.grading_instructions del ítem), de la versión de la pregunta que vio el alumno. Solo la usa el camino con IA. Sin ella se usa la rúbrica predefinida por defecto (`general-criteria` de GET /v1/open-answer-rubrics). Es criterio del docente, nunca llega al alumno." }
         rubric_ref: { $ref: '#/components/schemas/OpenAnswerRubricRef' }
+        criteria:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items: { $ref: '#/components/schemas/OpenAnswerGradingCriterion' }
+          description: "4.36.0. Criterios de la rúbrica (criterion.criteria del ítem), de la versión de la pregunta que vio el alumno. Los pesos suman exactamente 100 y las claves no se repiten. Los nombres, descripciones y grading_instructions juntos no pasan de 4000 caracteres (code points). Solo los usa el camino con IA; con criterios, grading_instructions es una instrucción general. Un criterio inválido es 400 con una violación por ruta."
+    OpenAnswerGradingCriterion:
+      type: object
+      description: Criterio de la rúbrica del docente, como una dimensión de prácticos. Es criterio del docente, nunca llega al alumno.
+      required: [key, name, description, weight]
+      properties:
+        key: { type: string, pattern: '^[\p{Ll}\p{Nd}_]{1,40}$', description: Identificador del criterio dentro de la pregunta; vuelve en criteria_scores. }
+        name: { type: string, minLength: 1, maxLength: 100, description: Nombre visible. }
+        description: { type: string, minLength: 1, maxLength: 1000, description: Qué evalúa el criterio. }
+        weight: { type: number, exclusiveMinimum: 0, maximum: 100, description: Peso del criterio; acepta decimales. }
     OpenAnswerRubricRef:
       type: object
       description: Rúbrica predefinida de la que salió grading_instructions (id y version de GET /v1/open-answer-rubrics). Solo informativa, no se valida contra el catálogo; el texto viaja siempre en grading_instructions, y un rubric_ref sin grading_instructions es 400.
@@ -8058,6 +8085,20 @@ components:
         justification: { type: string, maxLength: 2000, description: "Por qué la rúbrica se cumple o no. Solo con ai_outcome APPLIED. Solo para el docente: nunca llega al alumno ni a los logs, y se muestra como texto." }
         prompt_version: { type: string, description: Versión del prompt base de LLM que produjo el resultado. Solo con ai_outcome APPLIED. }
         model: { type: string, description: Modelo que produjo el resultado. Solo con ai_outcome APPLIED. }
+        criteria_scores:
+          type: array
+          items: { $ref: '#/components/schemas/OpenAnswerCriterionScore' }
+          description: "4.36.0. Desglose por criterio, en el orden del pedido. Solo con ai_outcome APPLIED y un pedido con criteria. score ya es el total ponderado: Tema 04 no recalcula nada con esta lista. Solo para el docente."
+    OpenAnswerCriterionScore:
+      type: object
+      description: Puntaje que el modelo le dio a un criterio. No es una nota.
+      required: [key, name, weight, score, justification]
+      properties:
+        key: { type: string }
+        name: { type: string }
+        weight: { type: number }
+        score: { type: number, minimum: 0, maximum: 1 }
+        justification: { type: string, maxLength: 1000, description: Por qué. Solo para el docente; se muestra como texto. }
     OpenAnswerProblem:
       type: object
       description: RFC 7807 con las propiedades que agrega llm-service.

@@ -40,6 +40,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}/golden-sets")
 public class CourseGoldenSetController {
+  /** Scope de servicio que acepta el contrato de estas rutas. */
+  private static final String SERVICE_SCOPE = "llm.golden-set.manage";
+
 
   /**
    * Authorization rule for these endpoints.
@@ -102,7 +105,8 @@ public class CourseGoldenSetController {
    * @return 201 Created con el borrador copiado. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE,
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @PostMapping("/copy-from-base/{baseVersionId}")
   public ResponseEntity<CourseGoldenSetVersionResponse> copyFromBase(
       @PathVariable UUID courseId,
@@ -123,7 +127,8 @@ public class CourseGoldenSetController {
    */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.golden-set.read",
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping("/base-versions")
   public BaseVersionPage baseVersions(@PathVariable UUID courseId) {
     var actor = authorization.requirePermittedUserOrService();
@@ -137,7 +142,8 @@ public class CourseGoldenSetController {
    * @return página con las versiones del golden set. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.golden-set.read",
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping
   public GoldenSetPage list(@PathVariable UUID courseId) {
     var actor = authorization.requirePermittedUserOrService();
@@ -152,7 +158,8 @@ public class CourseGoldenSetController {
    * @return 201 Created con el borrador creado. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE,
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @PostMapping
   public ResponseEntity<CourseGoldenSetVersionResponse> create(
       @PathVariable UUID courseId,
@@ -172,7 +179,8 @@ public class CourseGoldenSetController {
    * @return 201 Created con el caso agregado. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE,
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @PostMapping("/{versionId}/cases")
   public ResponseEntity<GoldenSetCaseSummaryResponse> addCase(
       @PathVariable UUID courseId,
@@ -198,7 +206,8 @@ public class CourseGoldenSetController {
    * @return el detalle de la versión solicitada. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.golden-set.read",
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping("/{versionId}")
   public GoldenSetDetailResponse get(
       @PathVariable UUID courseId,
@@ -215,7 +224,8 @@ public class CourseGoldenSetController {
    */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE,
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @PostMapping("/details:batch")
   public GoldenSetDetailsBatchResponse getDetailsBatch(
       @PathVariable UUID courseId,
@@ -232,7 +242,8 @@ public class CourseGoldenSetController {
    * @return el caso actualizado. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE,
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @PatchMapping("/{versionId}/cases/{caseId}")
   public GoldenSetCaseSummaryResponse updateCase(
       @PathVariable UUID courseId,
@@ -252,7 +263,8 @@ public class CourseGoldenSetController {
    * @return 204 No Content. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE,
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @DeleteMapping("/{versionId}/cases/{caseId}")
   public ResponseEntity<Void> deleteCase(
       @PathVariable UUID courseId,
@@ -270,7 +282,8 @@ public class CourseGoldenSetController {
    * @return 200 OK. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE,
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @PostMapping("/{versionId}/publish")
   public ResponseEntity<Void> publish(
       @PathVariable UUID courseId,
@@ -293,7 +306,8 @@ public class CourseGoldenSetController {
    * @return 201 Created con el nuevo borrador. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE,
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @PostMapping("/{versionId}/next-version")
   public ResponseEntity<CourseGoldenSetVersionResponse> createNextVersion(
       @PathVariable UUID courseId,
@@ -327,7 +341,8 @@ public class CourseGoldenSetController {
    * @return 204 No Content. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE,
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @DeleteMapping("/{versionId}")
   public ResponseEntity<Void> deleteUnusedDraft(
       @PathVariable UUID courseId,

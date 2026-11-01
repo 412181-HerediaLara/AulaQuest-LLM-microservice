@@ -73,6 +73,7 @@ class RagIngestionDeferredNoAiIT extends AbstractIntegrationIT {
   @BeforeEach
   void setUp() {
     cohortId = UUID.randomUUID();
+    ownCourse(cohortId);
     materialId = "mat-" + UUID.randomUUID();
     cleanTables();
   }

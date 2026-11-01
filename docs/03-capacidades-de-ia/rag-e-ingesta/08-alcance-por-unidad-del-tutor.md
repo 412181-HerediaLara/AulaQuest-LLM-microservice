@@ -1,7 +1,7 @@
 # Nota de capacidad — Alcance de material por unidad en el Tutor
 
 > Especificación funcional y técnica de la regla de filtrado RAG por unidad pedagógica
-> para el Tutor Inteligente (HU 11990 · Tarea 11999 · FR-010).
+> para el Tutor Inteligente y la bienvenida (HU 11990 · Tarea 11999 · FR-010).
 
 ## 1. Metadatos
 
@@ -9,11 +9,11 @@
 - **Servicio:** `llm-service` (Tema 07).
 - **Épica / Historia:** G03 — Tutor / HU 11990 (`hu-11990`).
 - **Contratos:**
-  - OpenAPI: **4.27.0** (`docs/contracts/llm-service.openapi.yaml`).
+  - OpenAPI: **4.37.0** (`docs/contracts/llm-service.openapi.yaml`).
   - AsyncAPI de material: **1.8.0** (`docs/contracts/equipos/llm-service-courses-service-material-ingestion.asyncapi.yaml`).
 - **Migración de persistencia:** **V191** (`V191__rag_material_unit_scope.sql`).
 - **Estado:** implementado y documentado.
-- **Ficha de registro:** [`docs/registro/2026-10-21-tutor-rag-alcance-por-unidad.md`](../../registro/2026-10-21-tutor-rag-alcance-por-unidad.md).
+- **Ficha de registro:** [`docs/registro/2026-10-31-tutor-unidad-desde-secciones.md`](../../registro/2026-10-31-tutor-unidad-desde-secciones.md).
 
 ---
 
@@ -23,51 +23,46 @@ Hasta la incorporación de esta regla, la recuperación de fragmentos del Tutor 
 
 - Un alumno resolviendo un desafío práctico perteneciente a la **Unidad 1** podía recibir explicaciones, pistas o fragmentos conceptuales extraídos de documentos de la **Unidad 4** o unidades posteriores si coincidían semánticamente con su consulta.
 - El campo `unit` provisto originalmente por el microservicio de Cursos (`courses-service`) es texto libre descriptivo (por ejemplo, el nombre asignado por el docente a la sección) y no provee un orden numérico confiable para discriminar la secuencia pedagógica.
-- Aunque Cursos publicaba el identificador de sección (`course_section_id`), `llm-service` no lo persistía en sus estructuras de material ni disponía de la jerarquía ni del orden numérico de la unidad.
+- La resolución basada en el árbol de `/sections` de Cursos (`parent_section_id` y `order_index`, leídos por el Gateway) resuelve la unidad pedagógica (sección raíz) y su orden relativo sin depender de metadatos manuales en eventos de ingesta.
 
-El objetivo de esta capacidad es acotar la búsqueda contextual de modo que el Tutor use exclusivamente el material de la unidad en la que se encuentra el alumno y de las unidades anteriores, sin adelantar contenidos.
+El objetivo de esta capacidad es acotar la búsqueda contextual de modo que el Tutor y su mensaje de bienvenida usen exclusivamente el material de la unidad en la que se encuentra el alumno y de las unidades anteriores, sin adelantar contenidos.
 
 ---
 
 ## 3. La regla de alcance por unidad
 
-Cuando el alumno formula una pregunta al Tutor durante un desafío práctico, el contexto RAG se filtra bajo las siguientes premisas:
+Cuando el alumno formula una pregunta al Tutor durante un desafío práctico o abre una conversación con bienvenida:
 
 1. **Unidad actual y anteriores:**
-   Si el pedido incluye la sección del desafío (`course_section_id`), el Tutor resuelve el orden numérico de la unidad correspondiente (`maxUnitOrder`). En la búsqueda vectorial (vínculos de `llm.rag_material_documents` con la unidad de cada material en `llm.rag_material_sections`), únicamente se recuperan fragmentos cuyo orden de unidad sea menor o igual al orden resuelto (`unit_order <= maxUnitOrder`), además del material general sin unidad.
-2. **Material sin unidad siempre visible:**
-   Los materiales que cuelgan del curso en general (sin sección de unidad asignada o con `unit_order IS NULL`) se consideran transversales y están siempre visibles y disponibles para todas las unidades.
-3. **Documento compartido toma el menor orden:**
-   Si un documento físico indexado está vinculado a múltiples materiales de distintas unidades (por ejemplo, utilizado tanto en la Unidad 1 como en la Unidad 3), se adopta el **menor orden** entre sus vínculos activos (`min(s.unit_order)`). De este modo, el material resulta accesible desde la primera unidad pedagógica en que se necesita.
-4. **Un vínculo sin unidad hace visible al documento:**
-   Si un documento físico cuenta con varios vínculos activos en la cohorte y al menos uno de ellos no posee unidad asignada (`unit_order IS NULL`), el documento se mantiene visible para cualquier consulta de cualquier unidad (`having bool_and(s.unit_order is not null)`).
-5. **Mayor orden ante órdenes distintos para una misma sección:**
-   Si para una misma sección existieran inconsistencias temporales o múltiples vínculos activos con distinto `unit_order` (por ejemplo, ante un reordenamiento de contenidos en Cursos aún no convergente), `llm-service` resuelve el orden tomando el **mayor** (`max(unit_order)`), garantizando la opción más permisiva para no privar al estudiante de material pertinente.
+   Si el pedido incluye la sección del desafío (`course_section_id`), el servicio resuelve las secciones activas de la unidad del desafío y de las unidades anteriores (con todos sus descendientes / sub-secciones). Las raíces (secciones con `parent_section_id IS NULL`) se ordenan por `order_index` por `order_index` ascendente, con los nulos al final y desempate por `id`, así que nunca hace falta caer a todo el curso por un orden ambiguo. Se consideran solo las secciones activas; la visibilidad no se mira a propósito, así que una unidad oculta pero activa entra en el alcance (a diferencia del filtro público del @agente, que sí la respeta). El alcance incluye todas las unidades hasta la unidad raíz del desafío inclusive, y sus sub-secciones.
+2. **Material sin sección o subido directo:**
+   Los documentos activos de la cohorte sin enlaces y sin sección conocida fuera del alcance, o con un enlace activo cuyo material no tiene fila en `llm.rag_material_sections`, o tiene `course_section_id` nulo, están siempre incluidos en el alcance.
+3. **Documento compartido con varios enlaces:**
+   Si un documento físico indexado cuenta con varios enlaces activos en la cohorte, entra si al menos uno de sus enlaces pertenece a una sección dentro del alcance de la unidad o carece de sección asignada.
+4. **Material de unidades posteriores excluido:**
+   Los documentos cuyo único material asociado pertenezca exclusivamente a secciones de unidades posteriores quedan excluidos del contexto RAG del tutor y de la lista de bienvenida.
+5. **`unit_order` queda sin uso para el filtro:**
+   La columna `unit_order` de `llm.rag_material_sections` (V191) queda sin uso para la delimitación del alcance del tutor, resolviéndose el orden directamente desde la jerarquía y orden de secciones leída de Cursos.
 
 ---
 
 ## 4. Quién manda cada dato (Fronteras arquitectónicas)
 
-Para esta regla, `llm-service` **no consulta a Cursos en el momento de la pregunta**: el llamador y los eventos suministran los datos necesarios. (El @agente sí lee la estructura de secciones de Cursos por el API Gateway, con `GatewayCourseSectionsClient`; hoy Identity no otorga los scopes `course.sections.read` y `course.restrictions.read`, así que derivar la unidad de esa estructura dependería de otro equipo igual que el evento.)
+`llm-service` consulta la estructura de secciones de Cursos por el API Gateway (`GET /api/course/course-cohorts/{id}/sections` con scope `course.sections.read`) y la cachea por cohorte (`TutorUnitScope`, TTL default 60 s). Con caché fría, si Cursos tarda más que el presupuesto de recuperación, ese turno responde sin material; la búsqueda continúa y llena la caché para el siguiente turno.
 
 ```
-[ Desafío Práctico ] ──( HTTP POST /interactions + course_section_id )──> [ llm-service: Tutor ]
-                                                                                   │
-                                                                           (resuelve orden)
-                                                                                   │
-[ Cursos (courses-service) ] ──( Kafka: COURSE_MATERIAL_PUBLISHED )────────> [ llm-service: Ingesta ]
-  - course_section_id                                                       (guarda sección, unidad
-  - unit_section_id                                                          y orden en
-  - unit_order                                                               rag_material_sections)
+[ Desafíos Prácticos (Tema 05) ] ──( POST /interactions /conversations + course_section_id )──> [ llm-service: Tutor ]
+                                                                                                      │
+                                                                                               (GET /sections)
+                                                                                                      ↓
+                                                                                          [ Cursos (courses-service) ]
 ```
 
-- **Desafío práctico (`practical-challenges`):**
-  Envía el campo opcional `course_section_id` (UUID) en el cuerpo del pedido `POST /api/llm/v1/tutor/interactions` dentro de `TutorInteractionInput`.
+- **Desafíos Prácticos (Tema 05, `practical-challenges`):**
+  Envía el campo opcional `course_section_id` (UUID) en el cuerpo del pedido `POST /api/llm/v1/tutor/interactions` dentro de `TutorInteractionInput`, y en `POST /api/llm/v1/tutor/conversations` dentro de `CreateConversationRequest`. Hasta que llegue, el operador no debe esperar filtrado por unidad.
+  El intento lo crea el Motor (Tema 03), que recibe del roadmap el `nodeId`, no la sección. El `sectionId` del front es el de Roadmap; la sección de Cursos es su `courseSectionId`, que solo existe si la sección refleja una de Cursos. Por eso el dato baja Roadmap → Motor → Desafíos Prácticos al crear el intento.
 - **Cursos (`courses-service`):**
-  En el evento Kafka `COURSE_MATERIAL_PUBLISHED`, suministra los metadatos de ubicación:
-  - `course_section_id` (UUID): sección directa a la que pertenece el material.
-  - `unit_section_id` (UUID): identificador de la sección de primer nivel (unidad raíz).
-  - `unit_order` (Integer ≥ 0): posición u orden numérico de la unidad en el programa del curso.
+  Provee las secciones de la cohorte vía `/sections` con `id`, `parent_section_id`, `is_active`, `is_visible` y `order_index`.
 
 ---
 
@@ -76,43 +71,39 @@ Para esta regla, `llm-service` **no consulta a Cursos en el momento de la pregun
 El mecanismo está diseñado con retrocompatibilidad estricta y tolerancia a fallos:
 
 - **Sin sección (`course_section_id` ausente o nulo):**
-  Si el cliente no envía la sección (por ejemplo, clientes legados o llamados donde no aplica un desafío puntual), el Tutor conserva su comportamiento previo y busca en todo el material de la cohorte.
-- **Sección desconocida:**
-  Si el identificador de sección enviado no coincide con ningún material indexado de la cohorte en `llm-service`, se asume que no hay orden determinable y la búsqueda se ejecuta sobre todo el material del curso.
-- **Falla de persistencia al resolver el orden:**
-  Si ocurre una falla transitoria de base de datos o timeout al resolver el orden de la sección en `TutorRagContextService`, la excepción es capturada de forma defensiva, se emite un log de advertencia `WARN` con el identificador de cohorte y tipo de excepción (sin filtrar datos sensibles ni el mensaje del alumno), y la búsqueda prosigue sin filtro sobre todo el curso, evitando retornar HTTP 5xx.
+  Si el cliente no envía la sección (por ejemplo, clientes legados o llamados donde no aplica un desafío puntual), el Tutor y la bienvenida conservan su comportamiento previo y buscan en todo el material de la cohorte.
+- **Sección desconocida o inactiva:**
+  Si el identificador de sección enviado no coincide con ninguna sección activa de la cohorte en Cursos, o presenta ciclos o padres faltantes, se asume que no hay orden determinable y la búsqueda se ejecuta sobre todo el material del curso.
+- **Falla de Cursos o persistencia:**
+  Si ocurre una falla transitoria de red, timeout o base de datos al consultar Cursos o resolver documentos, la excepción es capturada de forma defensiva, se emite un log de advertencia `WARN` con el identificador de cohorte y tipo de excepción (sin filtrar datos sensibles ni el mensaje del alumno), la falla de Cursos se cachea por el TTL como lista vacía para no demorar turnos sucesivos, y la búsqueda prosigue sin filtro sobre todo el curso, evitando retornar HTTP 5xx.
 - **Idempotencia:**
-  El campo `course_section_id` se incorpora a la huella de idempotencia (`TutorInteractionService.Request.fingerprint()`) únicamente cuando está presente, asegurando que las huellas de solicitudes previas sin sección se mantengan idénticas.
+  El campo `course_section_id` se incorpora a la huella de idempotencia (`TutorInteractionService.Request.fingerprint()` y `ConversationService.CreateRequest`) únicamente cuando está presente, asegurando que las huellas de solicitudes previas sin sección se mantengan idénticas.
 
 ---
 
 ## 6. Persistencia y contratos
 
 ### 6.1. Contratos actualizados
-- **OpenAPI 4.27.0** ([`llm-service.openapi.yaml`](../../contracts/llm-service.openapi.yaml)):
-  Se adiciona el campo opcional `course_section_id` (formato UUID) en el esquema `TutorInteractionInput`. Un valor que no sea UUID es rechazado con código 400 ProblemDetail (RFC 7807) por la infraestructura estándar de validación.
+- **OpenAPI, desde la 4.37.0** ([`llm-service.openapi.yaml`](../../contracts/llm-service.openapi.yaml)):
+  Se adiciona el campo opcional `course_section_id` (formato UUID) en los esquemas `CreateConversationRequest` y `TutorInteractionInput`. Un valor que no sea UUID es rechazado con código 400 ProblemDetail (RFC 7807) por la infraestructura estándar de validación.
 - **AsyncAPI de material 1.8.0** ([`llm-service-courses-service-material-ingestion.asyncapi.yaml`](../../contracts/equipos/llm-service-courses-service-material-ingestion.asyncapi.yaml)):
-  Se agregan los campos opcionales `course_section_id`, `unit_section_id` y `unit_order` en el payload de `CourseMaterialPublishedEvent`.
+  Conserva los campos opcionales `course_section_id`, `unit_section_id` y `unit_order` en el payload de `CourseMaterialPublishedEvent`.
 
-### 6.2. Persistencia (Migración Flyway V191)
-La migración `V191__rag_material_unit_scope.sql` es puramente aditiva y no realiza operaciones destructivas ni backfills:
-- Añade `unit_section_id` (UUID, nullable) y `unit_order` (INTEGER ≥ 0, nullable) a `llm.rag_material_sections`, la tabla de V180 que ya guarda el `course_section_id` de cada material (cohorte + `content_id`) para el @agente. La sección no se duplica: tutor y agente leen la misma fila.
-- La ubicación no pasa por la cola de ingesta (`rag_ingestion_jobs` y `RagIngestionJob.Source` no cambian): `MaterialSectionRecorder` la guarda al recibir `COURSE_MATERIAL_PUBLISHED`, igual que la sección de V180.
-- Crea índices por cohorte y sección, y por cohorte y sección de unidad, para resolver el orden (`MaterialSectionRepository.findUnitOrder`).
+### 6.2. Persistencia
+- La tabla `llm.rag_material_sections` (V180, V191) se mantiene sin cambios: la columna `course_section_id` se sigue vinculando con `llm.rag_material_documents` en `MaterialSectionRepository.unitScopeDocuments`.
+- La columna `unit_order` se sigue escribiendo al ingerir el material, pero ya no se lee: se retiraron `RagUnitOrderQueryPort`, `MaterialSectionRepository.findUnitOrder` y `VectorStorePort.searchTopKUpToUnit`, que quedaron sin llamadas al pasar a la estructura de secciones de Cursos.
 
 ---
 
 ## 7. Límites conocidos y consideraciones de datos
 
 1. **Sub-unidad sin material propio:**
-   Si un desafío práctico se ubica en una sub-unidad o sub-sección que no posee ningún material indexado con su respectivo orden, `llm-service` no puede inferir a qué unidad pertenece ni cuál es su orden. En este escenario, la regla de seguridad establece una búsqueda sobre **todo el curso**.
-2. **Materiales ya indexados previamente:**
-   El material indexado antes de la migración V191 carece de `unit_section_id` y `unit_order` (`NULL`, o sin fila en `rag_material_sections`; el backfill de secciones del agente completa solo la sección, no la unidad). En consecuencia, es considerado material general del curso y permanece visible para todas las unidades hasta que Cursos republique el material con los nuevos metadatos.
-3. **Inconsistencias o datos sucios en Cursos:**
-   Si en Cursos se clasifica material en secciones erróneas (por ejemplo, apuntes de la Unidad 3 asociados a la Unidad 1 o descripciones anómalas), el filtro de `llm-service` actuará conforme a los metadatos suministrados en el evento. La exactitud del filtro depende de la rigurosidad de los datos de origen.
-4. **Sacar un material de una unidad (republicación):**
-   Un evento con `course_section_id` (aunque sea `null`) trae la ubicación completa: `course_section_id`, `unit_section_id` y `unit_order` se reemplazan juntos y la unidad que no viene (o viene inválida) se borra. Si Cursos mueve un material de una unidad a la raíz del curso, la republicación sin unidad lo vuelve visible para todas las unidades. Si el evento no trae `course_section_id`, no se toca nada (regla de V180). El backfill de secciones del agente sigue escribiendo solo la sección y conserva la unidad, porque no la conoce.
-5. **Seguridad y confidencialidad:**
+   Al resolverse la unidad navegando el árbol de secciones por `parent_section_id` hasta la raíz, cualquier sub-unidad activa se asocia correctamente a su unidad pedagógica raíz independientemente de si tiene materiales propios asignados.
+2. **Material sin sección conocida:**
+   El material indexado sin sección (`course_section_id IS NULL` o sin fila en `rag_material_sections`) es considerado material general del curso y permanece visible para todas las unidades.
+3. **Inconsistencias en Cursos:**
+   Si en Cursos se asigna un orden erróneo o padres faltantes, el árbol de secciones reflejará dichos datos. Si una sección apunta a un padre inexistente o forma ciclos, el filtro falla de forma segura devolviendo búsqueda sobre todo el curso.
+4. **Seguridad y confidencialidad:**
    La consulta, el filtrado y el registro de advertencias se ejecutan sin almacenar ni exponer prompts de sistema, soluciones de desafíos ni credenciales de API.
 
 ---
@@ -121,24 +112,35 @@ La migración `V191__rag_material_unit_scope.sql` es puramente aditiva y no real
 
 La funcionalidad queda **apagada** (`llm.rag.unit-scope.enabled=false`, variable
 `LLM_RAG_UNITSCOPE_ENABLED` en `compose.yaml`, `compose.server.yaml` y `compose.mesh.yaml`). Se
-prende cuando los otros equipos manden los datos y pase una prueba de punta a punta con un evento de
-Cursos y una pregunta al tutor con sección.
+prende cuando los otros equipos manden la sección del desafío y pase una prueba de punta a punta con
+una pregunta al tutor con sección.
 
-**Decisión pendiente (se revisa con la rama ya mergeada en `develop`): de dónde sale la unidad.**
+**Decisión (2026-10-31): la unidad se lee del árbol de `/sections` de Cursos** (`parent_section_id` y
+`order_index`, por el Gateway), no del evento. **Implementada en OpenAPI 4.37.0:** §3 a §7 describen la
+regla implementada, que resuelve la jerarquía desde `/sections`.
 
-| | Opción A — evento de Cursos (implementada) | Opción B — árbol de `/sections` |
+| | Evento de Cursos (descartada) | Árbol de `/sections` (elegida) |
 |---|---|---|
 | Dato | `unit_section_id` y `unit_order` en `COURSE_MATERIAL_PUBLISHED` | `parent_section_id` y `order_index` leídos por el Gateway |
-| Equipos | Tema 04 + Tema 02 | Tema 04 + Tema 01 |
+| Equipos | Roadmap + Tema 03 + Tema 05 + Tema 02 | Roadmap + Tema 03 + Tema 05 |
 | Reordenar unidades | Cursos republica el material afectado | Se toma solo |
-| Material ya publicado | Cursos lo republica una vez | Cubierto si ya tiene sección (V180) |
-| Costo en llm-service | Ninguno extra | Consulta a Cursos con caché; se sacan V191 y la AsyncAPI 1.8.0 |
+| Material ya publicado | Cursos lo republica una vez | Cubierto si ya tiene sección conocida (V180) |
+| Cambios en llm-service | Ninguno | `SectionItem` de `GatewayCourseSectionsClient` tiene que mapear `order_index`; consulta a Cursos con caché |
 
-Borradores de issues (**no abiertos**):
+V191 y los campos de la AsyncAPI 1.8.0 quedan como están: son aditivos y sacarlos exigiría otra migración.
 
-- [Tema 04 — sección del intento en las preguntas al tutor](../../contracts/equipos/tema-04-issue-seccion-del-intento-para-el-tutor.md) (hace falta en las dos opciones).
-- [Tema 02 — unidad y orden del material](../../contracts/equipos/tema-02-issue-unidad-y-orden-del-material.md) (opción A).
-- [Tema 01 — scopes de secciones para llm-service](../../contracts/equipos/tema-01-issue-scopes-secciones-para-el-tutor.md) (opción B).
+**Riesgo conocido:** `create` numera entre hermanos y `reorder` numera todas las secciones de la cohorte,
+así que al mezclarlos una unidad nueva puede quedar antes de otra existente. Se reporta a Cursos, pero no
+bloquea el filtro: se corrige reordenando.
+
+Borradores de issues (**no abiertos**, revisados contra `develop` de los otros equipos el 2026-10-31):
+
+- [Roadmap — sección de Cursos del nodo en la respuesta del Gate](../../contracts/equipos/roadmap-issue-seccion-del-nodo-en-el-gate.md) (necesaria).
+- [Tema 03 — sección de Cursos del nodo al crear el intento](../../contracts/equipos/tema-03-issue-seccion-del-nodo-para-el-intento.md) (necesaria).
+- [Tema 05 — sección del intento en las preguntas al tutor](../../contracts/equipos/tema-05-issue-seccion-del-intento-para-el-tutor.md) (necesaria).
+- [Tema 02 — orden de las secciones al crear después de reordenar](../../contracts/equipos/tema-02-issue-orden-de-secciones-al-crear.md) (defecto, no bloquea).
+- [Tema 02 — unidad y orden del material](../../contracts/equipos/tema-02-issue-unidad-y-orden-del-material.md) (no se abre).
+- [Tema 01 — scopes de secciones para llm-service](../../contracts/equipos/tema-01-issue-scopes-secciones-para-el-tutor.md) (no se abre: scopes ya otorgados).
 
 Estado en producción (server 2, 2026-10-25, solo lectura): V189; 27 materiales activos en 9
 cohortes, 16 sin sección conocida y ninguno con unidad.

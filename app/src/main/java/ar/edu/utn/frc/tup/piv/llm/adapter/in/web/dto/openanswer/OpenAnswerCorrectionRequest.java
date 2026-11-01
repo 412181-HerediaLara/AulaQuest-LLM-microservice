@@ -1,7 +1,10 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.openanswer;
 
 import ar.edu.utn.frc.tup.piv.llm.application.service.openanswer.OpenAnswerCorrectionCommand;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingCriterion;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.math.BigDecimal;
+import java.util.List;
 import java.util.UUID;
 
 // Cuerpo de POST /v1/courses/{courseCohortId}/open-answer-corrections.
@@ -13,6 +16,7 @@ import java.util.UUID;
 // - tolerance: umbrales de la pregunta, opcionales.
 // - gradingInstructions: rúbrica o instrucción del docente, opcional.
 // - rubricRef: rúbrica predefinida de la que salió, opcional.
+// - criteria: criterios con nombre, descripción y peso, opcionales (4.36.0).
 public record OpenAnswerCorrectionRequest(
     @JsonProperty("question_statement") String questionStatement,
     @JsonProperty("student_answer") String studentAnswer,
@@ -20,7 +24,8 @@ public record OpenAnswerCorrectionRequest(
     @JsonProperty("origin") Origin origin,
     @JsonProperty("tolerance") Tolerance tolerance,
     @JsonProperty("grading_instructions") String gradingInstructions,
-    @JsonProperty("rubric_ref") RubricRef rubricRef) {
+    @JsonProperty("rubric_ref") RubricRef rubricRef,
+    @JsonProperty("criteria") List<Criterion> criteria) {
 
   /** Arma el pedido para el caso de uso.
    * @param courseCohortId cohorte de la ruta
@@ -34,7 +39,26 @@ public record OpenAnswerCorrectionRequest(
         origin == null ? null : origin.toCommand(),
         tolerance == null ? null : tolerance.toCommand(),
         gradingInstructions,
-        rubricRef == null ? null : rubricRef.toCommand());
+        rubricRef == null ? null : rubricRef.toCommand(),
+        criteria == null ? null : criteria.stream().map(Criterion::toDomain).toList());
+  }
+
+  // Criterio de la rúbrica (registro 2026-10-31); lo valida el caso de uso.
+  // Un elemento null llega como null para que el rechazo diga su posición.
+  /** @param key identificador dentro de la pregunta
+   * @param name nombre visible
+   * @param description qué evalúa
+   * @param weight peso; los de la rúbrica suman 100 */
+  public record Criterion(
+      @JsonProperty("key") String key,
+      @JsonProperty("name") String name,
+      @JsonProperty("description") String description,
+      @JsonProperty("weight") BigDecimal weight) {
+
+    static GradingCriterion toDomain(Criterion criterion) {
+      return criterion == null ? null
+          : new GradingCriterion(criterion.key(), criterion.name(), criterion.description(), criterion.weight());
+    }
   }
 
   // Rúbrica predefinida de la que salió grading_instructions (D5).

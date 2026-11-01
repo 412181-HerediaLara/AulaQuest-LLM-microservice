@@ -89,6 +89,7 @@ class RagMaterialResultEventsIT extends AbstractIntegrationIT {
   void freshMaterial() {
     jdbc.update("delete from llm.rag_ingestion_jobs");
     cohortId = UUID.randomUUID();
+    ownCourse(cohortId);
     materialId = UUID.randomUUID().toString();
   }
 
@@ -157,6 +158,29 @@ class RagMaterialResultEventsIT extends AbstractIntegrationIT {
     assertThat(jobs.observeMaterialResults(now.minusHours(1), now.plusMinutes(1)).missing())
         .extracting(RagIngestionJob::id)
         .containsExactly(job.id());
+  }
+
+  @Test
+  void expiredStagingWithoutOutboxIsNotAMissingMaterialResult() throws Exception {
+    byte[] pdf = pdf(LINE, 40);
+    RagIngestionJob expired = enqueued(pdf, sha256(pdf));
+    assertThat(jobs.claimNextQueued()).get().extracting(RagIngestionJob::id).isEqualTo(expired.id());
+    assertThat(jobs.markDeadLetter(expired.id(), 0, "STAGING_EXPIRED")).isTrue();
+    assertThat(outbox("MATERIAL_INDEXED")).isEmpty();
+    assertThat(outbox("MATERIAL_INDEXING_FAILED")).isEmpty();
+    OffsetDateTime now = OffsetDateTime.now();
+    var observation = jobs.observeMaterialResults(now.minusHours(1), now.plusMinutes(1));
+    assertThat(observation.results()).isZero();
+    assertThat(observation.failures()).isZero();
+    assertThat(observation.missing()).isEmpty();
+
+    RagIngestionJob failed = enqueued(pdf, sha256(pdf));
+    assertThat(jobs.claimNextQueued()).get().extracting(RagIngestionJob::id).isEqualTo(failed.id());
+    assertThat(jobs.markDeadLetter(failed.id(), 1, "DOWNLOAD_FAILED")).isTrue();
+    observation = jobs.observeMaterialResults(now.minusHours(1), now.plusMinutes(1));
+    assertThat(observation.results()).isEqualTo(1);
+    assertThat(observation.failures()).isEqualTo(1);
+    assertThat(observation.missing()).extracting(RagIngestionJob::id).containsExactly(failed.id());
   }
 
   @Test

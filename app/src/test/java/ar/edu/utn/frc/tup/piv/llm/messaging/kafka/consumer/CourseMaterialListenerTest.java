@@ -21,6 +21,7 @@ import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.configuration.RagSourceProperties;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob.Source;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
@@ -73,7 +74,7 @@ class CourseMaterialListenerTest {
     return new CourseMaterialListener(
         materialIngestion,
         new RagMaterialRetirementService(documents, ingestionJobs, versions),
-        new InboundEventGate(consumedEvents, ownership, new OrganizationScopeContext("on")),
+        new InboundEventGate(consumedEvents, ownership, new OrganizationScopeContext()),
         deadLetterPublisher,
         new ObjectMapper(),
         new RagSourceProperties(linkEnabled, videoEnabled, repositoryEnabled));
@@ -624,8 +625,8 @@ class CourseMaterialListenerTest {
 
     listener.onMessage(body, cohort.toString(), headers());
 
-    ArgumentCaptor<ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob.Source> source =
-        ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob.Source.class);
+    ArgumentCaptor<Source> source =
+        ArgumentCaptor.forClass(Source.class);
     verify(materialIngestion).enqueue(eq(cohort), source.capture());
     assertThat(source.getValue().uploadedBy()).isEqualTo(user);
     verifyNoInteractions(deadLetterPublisher);
@@ -1058,8 +1059,8 @@ class CourseMaterialListenerTest {
     repositoryListener.onMessage(
         envelope("COURSE_MATERIAL_PUBLISHED", payload), cohort.toString(), headers());
 
-    ArgumentCaptor<ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob.Source> source =
-        ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob.Source.class);
+    ArgumentCaptor<Source> source =
+        ArgumentCaptor.forClass(Source.class);
     verify(materialIngestion).enqueue(eq(cohort), source.capture());
     assertThat(source.getValue().sourceType()).isEqualTo(SourceType.REPOSITORY);
     assertThat(source.getValue().sourceRef()).isEqualTo(commit);
@@ -1090,8 +1091,8 @@ class CourseMaterialListenerTest {
     repositoryListener.onMessage(
         envelope("COURSE_MATERIAL_PUBLISHED", payload), cohort.toString(), headers());
 
-    ArgumentCaptor<ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob.Source> source =
-        ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob.Source.class);
+    ArgumentCaptor<Source> source =
+        ArgumentCaptor.forClass(Source.class);
     verify(materialIngestion).enqueue(eq(cohort), source.capture());
     assertThat(source.getValue().fileName()).hasSize(255);
   }
@@ -1189,8 +1190,8 @@ class CourseMaterialListenerTest {
     repositoryListener.onMessage(
         envelope("COURSE_MATERIAL_PUBLISHED", payload), cohort.toString(), headers());
 
-    ArgumentCaptor<ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob.Source> source =
-        ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob.Source.class);
+    ArgumentCaptor<Source> source =
+        ArgumentCaptor.forClass(Source.class);
     verify(materialIngestion).enqueue(eq(cohort), source.capture());
     assertThat(source.getValue().license()).isNull();
     assertThat(source.getValue().url())
@@ -1259,5 +1260,12 @@ class CourseMaterialListenerTest {
     verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(),
         eq("COURSE_MATERIAL_PUBLISHED con url de REPOSITORY fuera de GitHub"));
     verify(materialIngestion, never()).enqueue(any(), any());
+  }
+
+  @Test
+  void aiToggleIsIgnoredWithoutReservationOrDeadLetter() {
+    listener.onMessage(envelope("COURSE_COHORT_AI_TOGGLED", "{}"), "key", headers());
+    verify(consumedEvents, never()).tryReserve(any(), any(), any(), any());
+    verifyNoInteractions(deadLetterPublisher);
   }
 }

@@ -111,6 +111,6 @@ class AgentMentionTransactionIT extends AbstractIntegrationIT {
   private static InboundEventGate gate(KafkaConsumedEventsRepository consumed) {
     EventCourseOwnership ownership = mock(EventCourseOwnership.class);
     when(ownership.claim(any(), any())).thenReturn(IT_ORGANIZATION);
-    return new InboundEventGate(consumed, ownership, new OrganizationScopeContext("on"));
+    return new InboundEventGate(consumed, ownership, new OrganizationScopeContext());
   }
 }

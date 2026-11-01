@@ -9,10 +9,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort.Membership;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseOwnershipPort;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.JdbcEconomicLedgerAdapter;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PhysicalAttemptPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCostLedgerPort;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
@@ -68,6 +70,7 @@ class CourseBudgetControllerIT extends AbstractIntegrationIT {
   private static final String KEY = "Idempotency-Key";
 
   @MockitoBean private CourseMembershipPort memberships;
+  @MockitoBean private CourseOwnershipPort ownership;
   @Autowired private JdbcEconomicLedgerAdapter ledger;
 
   private final AtomicBoolean coursesDown = new AtomicBoolean();
@@ -75,6 +78,11 @@ class CourseBudgetControllerIT extends AbstractIntegrationIT {
   @BeforeEach
   void seed() {
     coursesDown.set(false);
+    org.mockito.Mockito.lenient()
+        .when(ownership.verify(any(), any()))
+        .thenAnswer(call -> TestOrganization.ID.equals(call.getArgument(1))
+            ? CourseOwnershipPort.Ownership.OWNED
+            : CourseOwnershipPort.Ownership.NOT_OWNED);
     var students = Set.of(S1, S2, S3);
     org.mockito.Mockito.when(memberships.membership(any(), any(), any()))
         .thenAnswer(
@@ -650,7 +658,9 @@ class CourseBudgetControllerIT extends AbstractIntegrationIT {
     return request
         .header("X-Principal-Type", "service")
         .header("X-Service-Id", "backoffice-service")
-        .header("X-Service-Scopes", "llm.golden-set.manage")
+        .header(
+            "X-Service-Scopes",
+            "llm.golden-set.manage llm.budget-admin.write llm.budget.read llm.budget.write")
         .header("X-Delegated-User", TEACHER.toString())
         .header("X-Actor-Id", TEACHER.toString())
         .header("X-User-Roles", "ADMIN")
@@ -662,13 +672,21 @@ class CourseBudgetControllerIT extends AbstractIntegrationIT {
     return request
         .header("X-Principal-Type", "service")
         .header("X-Service-Id", "practice-service")
-        .header("X-Service-Scopes", "llm.tutor.interact")
+        .header("X-Service-Scopes", "llm.tutor.interact llm.my-budget.read")
         .header("X-Delegated-User", student.toString())
         .header("X-User-Roles", "STUDENT");
   }
 
   private MockHttpServletRequestBuilder teacher(MockHttpServletRequestBuilder request) {
-    return asTeacher(request, COURSE);
+    return asTeacher(request, COURSE)
+        .with(mockRequest -> {
+          mockRequest.removeHeader("X-Service-Scopes");
+          mockRequest.addHeader(
+              "X-Service-Scopes",
+              "llm.golden-set.manage llm.rubric-template.manage llm.tutor.interact llm.rag.query"
+                  + " llm.generator.manage llm.budget.read llm.budget.write");
+          return mockRequest;
+        });
   }
 
   private MockHttpServletResponse call(MockHttpServletRequestBuilder request) throws Exception {

@@ -29,6 +29,8 @@ class RagDocumentRepositoryIT extends AbstractIntegrationIT {
   @Autowired JdbcTemplate jdbc;
 
   private RagDocument document(UUID cohort, String fileName, boolean active) {
+    // El trigger de organización copia el dueño solo si el curso ya está registrado al insertar.
+    ownCourse(cohort);
     return new RagDocument(
         new RagDocument.Identity(UUID.randomUUID(), cohort, OffsetDateTime.now()),
         new RagDocument.Metadata(fileName, 100, 3, 7, "preview"),
@@ -102,10 +104,12 @@ class RagDocumentRepositoryIT extends AbstractIntegrationIT {
   @Test
   void getPdfBytesReturnsTheExactBytesThatWereStored() {
     UUID id = UUID.randomUUID();
+    UUID cohort = UUID.randomUUID();
+    ownCourse(cohort);
     byte[] original = "contenido-binario-del-pdf".getBytes();
     repository.save(
         new RagDocument(
-            new RagDocument.Identity(id, UUID.randomUUID(), OffsetDateTime.now()),
+            new RagDocument.Identity(id, cohort, OffsetDateTime.now()),
             new RagDocument.Metadata("doc.pdf", original.length, 1, 1, "preview"),
             new RagDocument.Lifecycle(true)),
         original);

@@ -43,7 +43,10 @@ public class ModerationGoldenAdminController {
   }
 
   /** @return las versiones del golden con su diff, de la más nueva a la más vieja */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.moderation.read", legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.moderation.read",
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {"llm.moderation-corpus.manage"})
   @GetMapping(BASE + "/versions")
   public ModerationGoldenVersionsResponse versions() {
     authorization.requirePermittedManager();
@@ -53,7 +56,10 @@ public class ModerationGoldenAdminController {
   /** Agrega un caso al golden y crea una versión nueva.
    * @param request datos del caso y motivo
    * @return 201 con el caso, la versión del golden y la del corpus */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.moderation.write", legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.moderation.write",
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {"llm.moderation-corpus.manage"})
   @PostMapping(BASE + "/cases")
   public ResponseEntity<ModerationGoldenWriteResponse> addCase(
       @Valid @RequestBody ModerationCorpusCaseRequest request) {

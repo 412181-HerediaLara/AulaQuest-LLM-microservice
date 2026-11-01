@@ -11,6 +11,12 @@ import org.junit.jupiter.api.Test;
 class CalibrationVerdictTest {
   private static final CalibrationVerdict.Worst PROGRESSION_CASE_1 =
       new CalibrationVerdict.Worst(1, "PROGRESSION", 30);
+  private static final Thresholds TEST_THRESHOLDS = new Thresholds(new BigDecimal("5"), 10);
+
+  private static String explain(String model, BigDecimal mae, int maxError,
+      CalibrationVerdict.Worst worst) {
+    return CalibrationVerdict.explain(model, mae, maxError, worst, TEST_THRESHOLDS);
+  }
 
   @Test
   void theMessageQuotesTheThresholdsThatDecidedTheRun() {
@@ -24,13 +30,13 @@ class CalibrationVerdictTest {
 
   @Test
   void passingRunNeedsNoExplanation() {
-    assertThat(CalibrationVerdict.explain("gpt-4o", new BigDecimal("5.0000"), 10, null)).isNull();
+    assertThat(explain("gpt-4o", new BigDecimal("5.0000"), 10, null)).isNull();
   }
 
   @Test
   void explainsWhenOnlyTheIndividualErrorFails() {
     String detail =
-        CalibrationVerdict.explain("gpt-4o-mini", new BigDecimal("3.9000"), 30, PROGRESSION_CASE_1);
+        explain("gpt-4o-mini", new BigDecimal("3.9000"), 30, PROGRESSION_CASE_1);
 
     assertThat(detail)
         .isEqualTo(
@@ -42,7 +48,7 @@ class CalibrationVerdictTest {
 
   @Test
   void explainsWhenOnlyTheMaeFails() {
-    String detail = CalibrationVerdict.explain("m", new BigDecimal("7.2500"), 10, null);
+    String detail = explain("m", new BigDecimal("7.2500"), 10, null);
 
     assertThat(detail)
         .contains("en promedio se desvió 7,3 puntos del criterio docente (máximo 5)")
@@ -52,7 +58,7 @@ class CalibrationVerdictTest {
 
   @Test
   void explainsWhenBothThresholdsFail() {
-    String detail = CalibrationVerdict.explain("m", new BigDecimal("8.0000"), 40,
+    String detail = explain("m", new BigDecimal("8.0000"), 40,
         new CalibrationVerdict.Worst(3, "CUSTOM", 40));
 
     assertThat(detail)
@@ -62,20 +68,20 @@ class CalibrationVerdictTest {
 
   @Test
   void omitsTheLocationWhenItIsUnknownOrDoesNotMatchTheMaximum() {
-    assertThat(CalibrationVerdict.explain("m", new BigDecimal("1"), 30, null))
+    assertThat(explain("m", new BigDecimal("1"), 30, null))
         .doesNotContain("en el caso");
-    assertThat(CalibrationVerdict.explain("m", new BigDecimal("1"), 30,
+    assertThat(explain("m", new BigDecimal("1"), 30,
         new CalibrationVerdict.Worst(1, "CLARITY", 20)))
         .doesNotContain("en el caso");
   }
 
   @Test
   void blankModelAndLongModelAreHandled() {
-    assertThat(CalibrationVerdict.explain(null, new BigDecimal("9"), 10, null))
+    assertThat(explain(null, new BigDecimal("9"), 10, null))
         .startsWith("El modelo no alcanzó la precisión requerida");
-    assertThat(CalibrationVerdict.explain(" ", new BigDecimal("9"), 10, null))
+    assertThat(explain(" ", new BigDecimal("9"), 10, null))
         .startsWith("El modelo no alcanzó la precisión requerida");
-    String detail = CalibrationVerdict.explain("x".repeat(200), new BigDecimal("9"), 30,
+    String detail = explain("x".repeat(200), new BigDecimal("9"), 30,
         PROGRESSION_CASE_1);
     assertThat(detail).hasSizeLessThanOrEqualTo(280).endsWith("Golden Set.");
   }
@@ -84,7 +90,7 @@ class CalibrationVerdictTest {
   void neverExceedsTheColumnLength() {
     var worst = new CalibrationVerdict.Worst(1, "D".repeat(300), 30);
 
-    assertThat(CalibrationVerdict.explain("m", new BigDecimal("9"), 30, worst)).hasSize(280);
+    assertThat(explain("m", new BigDecimal("9"), 30, worst)).hasSize(280);
   }
 
   @Test
@@ -111,9 +117,9 @@ class CalibrationVerdictTest {
   @Test
   void neverUsesInternalJargon() {
     var cases = List.of(
-        CalibrationVerdict.explain("m", new BigDecimal("3.9"), 30, PROGRESSION_CASE_1),
-        CalibrationVerdict.explain("m", new BigDecimal("7.5"), 10, null),
-        CalibrationVerdict.explain("m", new BigDecimal("8"), 40, PROGRESSION_CASE_1));
+        explain("m", new BigDecimal("3.9"), 30, PROGRESSION_CASE_1),
+        explain("m", new BigDecimal("7.5"), 10, null),
+        explain("m", new BigDecimal("8"), 40, PROGRESSION_CASE_1));
 
     assertThat(cases).allSatisfy(detail -> assertThat(detail).doesNotContain("PAR-14", "PAR14", "MAE"));
   }

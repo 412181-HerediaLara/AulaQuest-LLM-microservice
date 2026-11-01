@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.http;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiEnabledCacheEvictionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiEnabledPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseCalibrationPermissionPort;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
@@ -41,7 +42,7 @@ import org.springframework.web.client.RestClientResponseException;
 @Primary
 @Component
 public class GatewayCourseAiEnabledClient
-    implements CourseAiEnabledPort, CourseCalibrationPermissionPort {
+    implements CourseAiEnabledPort, CourseCalibrationPermissionPort, CourseAiEnabledCacheEvictionPort {
   /** Espera antes de volver a consultar tras una falla. */
   private static final Duration FAILURE_BACKOFF = Duration.ofSeconds(10);
 
@@ -69,8 +70,8 @@ public class GatewayCourseAiEnabledClient
   /** Cliente HTTP hacia courses-service, vía el API Gateway. */
   private final RestClient client;
 
-  /** Token M2M para Courses: estático o renovable. */
-  private final CourseServiceBearerToken serviceToken;
+  /** Organization-bound M2M token for Courses. */
+  private final OrganizationServiceToken serviceToken;
 
   /** Vigencia del valor de {@code ai_enabled} cacheado. */
   private final Duration ttl;
@@ -93,14 +94,14 @@ public class GatewayCourseAiEnabledClient
 
   /** @param builder builder de {@link RestClient}
    * @param gatewayBaseUrl URL base del Gateway
-   * @param serviceTokenParam token M2M para Courses, estático o renovable
+   * @param serviceTokenParam organization-bound M2M token for Courses
    * @param ttlSeconds vigencia de la caché de {@code ai_enabled}, en segundos
    * @param timeoutMs timeout de conexión y de lectura, en ms
    * @param clockParam reloj del servicio */
   public GatewayCourseAiEnabledClient(
       RestClient.Builder builder,
       @Value("${llm.courses.base-url}") String gatewayBaseUrl,
-      CourseServiceBearerToken serviceTokenParam,
+      OrganizationServiceToken serviceTokenParam,
       @Value("${llm.courses.ai-enabled-cache-ttl-seconds:10}") long ttlSeconds,
       @Value("${llm.courses.ai-enabled-timeout-ms:1500}") long timeoutMs,
       Clock clockParam) {
@@ -111,7 +112,7 @@ public class GatewayCourseAiEnabledClient
   GatewayCourseAiEnabledClient(
       RestClient.Builder builder,
       String gatewayBaseUrl,
-      CourseServiceBearerToken serviceTokenParam,
+      OrganizationServiceToken serviceTokenParam,
       long ttlSeconds,
       long timeoutMs,
       long calibrationTtlSeconds,
@@ -123,7 +124,7 @@ public class GatewayCourseAiEnabledClient
 
   /** @param builder builder de {@link RestClient}
    * @param gatewayBaseUrl URL base del Gateway
-   * @param serviceTokenParam token M2M para Courses, estático o renovable
+   * @param serviceTokenParam organization-bound M2M token for Courses
    * @param environment propiedades {@code llm.courses.*} de la caché y del timeout
    * @param clockParam reloj del servicio
    * @param callOrganizationParam organización que la llamada M2M informa a Courses */
@@ -131,7 +132,7 @@ public class GatewayCourseAiEnabledClient
   GatewayCourseAiEnabledClient(
       RestClient.Builder builder,
       @Value("${llm.courses.base-url}") String gatewayBaseUrl,
-      CourseServiceBearerToken serviceTokenParam,
+      OrganizationServiceToken serviceTokenParam,
       Environment environment,
       Clock clockParam,
       CourseCallOrganization callOrganizationParam) {
@@ -149,14 +150,14 @@ public class GatewayCourseAiEnabledClient
 
   /** @param builder builder de {@link RestClient}
    * @param gatewayBaseUrl URL base del Gateway
-   * @param serviceTokenParam token M2M para Courses, estático o renovable
+   * @param serviceTokenParam organization-bound M2M token for Courses
    * @param settings vigencias de la caché y timeout de la llamada
    * @param clockParam reloj del servicio
    * @param callOrganizationParam organización que la llamada M2M informa a Courses */
   GatewayCourseAiEnabledClient(
       RestClient.Builder builder,
       String gatewayBaseUrl,
-      CourseServiceBearerToken serviceTokenParam,
+      OrganizationServiceToken serviceTokenParam,
       CacheSettings settings,
       Clock clockParam,
       CourseCallOrganization callOrganizationParam) {
@@ -206,6 +207,22 @@ public class GatewayCourseAiEnabledClient
       return Optional.empty();
     }
     return toStatus(getCachedOrRefresh(courseCohortId));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public void evict(UUID courseCohortIdParam) {
+    if (courseCohortIdParam == null) {
+      return;
+    }
+    ReentrantLock lock = lockFor(courseCohortIdParam);
+    lock.lock();
+    try {
+      // El valor es obsoleto: si Cursos falla, no debe volver a habilitar gasto.
+      cache.remove(courseCohortIdParam);
+    } finally {
+      lock.unlock();
+    }
   }
 
   private CourseAiEnabledEntries.CachedValue getCachedOrRefresh(UUID courseCohortId) {
@@ -278,20 +295,19 @@ public class GatewayCourseAiEnabledClient
   private CourseAiEnabledEntries.CachedValue refresh(UUID courseCohortId, CourseAiEnabledEntries.CachedValue stale) {
     Instant now = clock.instant();
     try {
-      // A service token carries no organization: Courses needs organization_id
-      // or answers 404.
+      // The token carries the organization; organization_id is only compared by
+      // Courses against the header the Gateway writes from the token claim.
       Optional<UUID> organizationId = callOrganization.forCourse(courseCohortId);
+      if (organizationId.isEmpty()) {
+        return failedValue(null, now, true);
+      }
       CohortResponse response =
           client
               .get()
-              .uri(organizationId.isPresent()
-                      ? "/api/course/course-cohorts/{courseCohortId}?"
-                          + CourseCallOrganization.ORGANIZATION_PARAM + "={organizationId}"
-                      : "/api/course/course-cohorts/{courseCohortId}",
-                  organizationId.isPresent()
-                      ? new Object[] {courseCohortId, organizationId.get()}
-                      : new Object[] {courseCohortId})
-              .headers(this::propagateCorrelation)
+              .uri("/api/course/course-cohorts/{courseCohortId}?"
+                      + CourseCallOrganization.ORGANIZATION_PARAM + "={organizationId}",
+                  courseCohortId, organizationId.get())
+              .headers(headers -> propagateCorrelation(headers, organizationId.get()))
               .accept(MediaType.APPLICATION_JSON)
               .retrieve()
               .body(CohortResponse.class);
@@ -331,8 +347,14 @@ public class GatewayCourseAiEnabledClient
    * @return la entrada fallida guardada */
   private CourseAiEnabledEntries.CachedValue backOff(
       UUID courseCohortId, CourseAiEnabledEntries.CachedValue lastKnown, Instant now, boolean notFound) {
-    CourseAiEnabledEntries.CachedValue value =
-        new CourseAiEnabledEntries.CachedValue(
+    CourseAiEnabledEntries.CachedValue value = failedValue(lastKnown, now, notFound);
+    store(courseCohortId, value);
+    return value;
+  }
+
+  private static CourseAiEnabledEntries.CachedValue failedValue(
+      CourseAiEnabledEntries.CachedValue lastKnown, Instant now, boolean notFound) {
+    return new CourseAiEnabledEntries.CachedValue(
             lastKnown == null ? null : lastKnown.aiEnabled(),
             lastKnown == null ? null : lastKnown.calibrationStatus(),
             lastKnown == null ? null : lastKnown.aiRequestedAt(),
@@ -340,8 +362,6 @@ public class GatewayCourseAiEnabledClient
             now.plus(FAILURE_BACKOFF),
             true,
             notFound);
-    store(courseCohortId, value);
-    return value;
   }
 
   /** Guarda un valor respetando el tope de la caché.
@@ -359,9 +379,9 @@ public class GatewayCourseAiEnabledClient
     cache.put(courseCohortId, value);
   }
 
-  private void propagateCorrelation(MultiValueMap<String, String> headers) {
+  private void propagateCorrelation(MultiValueMap<String, String> headers, UUID organizationId) {
     // Si el emisor falla, la excepción cae en refresh() y se aplica la espera.
-    headers.set(HttpHeaders.AUTHORIZATION, "Bearer " + serviceToken.value());
+    headers.set(HttpHeaders.AUTHORIZATION, "Bearer " + serviceToken.forCourses(organizationId));
     String requestId = MDC.get(TraceContext.REQUEST_ID_MDC_KEY);
     headers.set(
         "X-Request-Id",

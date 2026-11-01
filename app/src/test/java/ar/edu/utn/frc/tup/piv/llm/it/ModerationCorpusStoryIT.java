@@ -133,7 +133,7 @@ class ModerationCorpusStoryIT extends AbstractIntegrationIT {
                 .header("X-Service-Scopes", "llm.golden-set.manage")
                 .header("X-Delegated-User", TEACHER.toString())
                 .header("X-User-Roles", "ADMIN"))
-        .andExpect(status().isUnauthorized())
+        .andExpect(status().isForbidden())
         .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
         .andExpect(jsonPath("$.request_id").value("req-401"));
   }

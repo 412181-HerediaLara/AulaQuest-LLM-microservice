@@ -26,6 +26,18 @@ import org.springframework.test.context.TestPropertySource;
 // Los casos de promoción a EVALUATOR necesitan el interruptor, apagado por defecto.
 @TestPropertySource(properties = "llm.calibrations.promote-evaluator.enabled=true")
 class PlatformCalibrationIT extends AbstractIntegrationIT {
+  /** PAR-14 de plataforma publicado como lo hace Backoffice (evento): sin valor la corrida falla. */
+  @BeforeEach
+  void seedPlatformPar14() {
+    var limits = new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode()
+        .put("average", 3.5).put("dimension", 8);
+    par14.update(null, limits, System.currentTimeMillis());
+    par14.update(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID, limits, System.currentTimeMillis());
+  }
+
+  @org.springframework.beans.factory.annotation.Autowired
+  private ar.edu.utn.frc.tup.piv.llm.application.parameter.Par14Thresholds par14;
+
   static final String PERFECT =
       "{\\\"AUTONOMY\\\":85,\\\"CLARITY\\\":90,\\\"PROGRESSION\\\":88,\\\"COMPLIANCE\\\":92,\\\"EFFICIENCY\\\":85}";
 
@@ -227,8 +239,11 @@ class PlatformCalibrationIT extends AbstractIntegrationIT {
     var transcript = new com.fasterxml.jackson.databind.ObjectMapper().createArrayNode();
     transcript.addObject().put("role", "student").put("content", "no entiendo mi recursión");
 
+    // El curso del intento es propio de la organización de test: la evaluación lo confirma antes de puntuar.
+    UUID course = UUID.randomUUID();
+    ownCourse(course);
     attempts.evaluate(new ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService
-        .ClosedAttempt(attemptId, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), transcript));
+        .ClosedAttempt(attemptId, course, UUID.randomUUID(), UUID.randomUUID(), transcript));
 
     await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(jdbc.queryForObject(
         "select count(*) from llm.event_outbox where event_type='SCORE_CALCULATED' and message_key=?",

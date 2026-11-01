@@ -384,6 +384,19 @@ class FakeAiProviderAdapterTest {
         .doesNotContain("\"justification\": \"Justificación fake con la rúbrica.\"");
   }
 
+  // Registro 2026-10-31: el prompt por criterios recibe un puntaje por cada criterio que trae.
+  @Test
+  void theOpenAnswerCriteriaPromptGetsOneScorePerCriterion() {
+    var reply = adapter.invoke(credential, invocation(FakeProviderAdapter.EVALUATOR_MODEL_ID,
+        "Sos un corrector de preguntas abiertas por criterios.\n\n"
+            + "<criterio clave=\"concepto\">Nombre: C</criterio>\n<criterio clave=\"ejemplo_1\">Nombre: E</criterio>"));
+
+    assertThat(reply.text())
+        .isEqualTo("{\"criteria\": [{\"key\": \"concepto\", \"score\": 1.0, \"justification\": "
+            + "\"Justificación fake del criterio.\"}, {\"key\": \"ejemplo_1\", \"score\": 1.0, \"justification\": "
+            + "\"Justificación fake del criterio.\"}], \"justification\": \"Justificación fake por criterios.\"}");
+  }
+
   @Test
   void theRubricSuggestionPromptGetsARubricWithBothGeneratorModels() {
     String prompt = "Sos un asistente que ayuda a un docente a escribir la rúbrica de una pregunta.\n\n"

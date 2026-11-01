@@ -23,6 +23,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.AiOutcome;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.RubricEvaluation;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CorrectionPath;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CorrectionVerdict;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CriterionScore;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingCriterion;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.InvalidCorrectionRequestException;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.ReferenceKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.ReferenceMaterial;
@@ -30,6 +32,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.ReviewReason;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -106,7 +109,7 @@ class OpenAnswerCorrectionServiceTest {
   void aReferenceAnswerWithoutMaterialStillContributesTerms() {
     when(references.referenceFor(eq(COURSE), any(), any())).thenReturn(ReferenceMaterial.none());
     var command = new OpenAnswerCorrectionCommand(
-        COURSE, "Enunciado", GOOD_ANSWER, "aislamiento transacción cambios", null, null, null, null);
+        COURSE, "Enunciado", GOOD_ANSWER, "aislamiento transacción cambios", null, null, null, null, null);
 
     var result = service.correct(command, KEY, CALLER);
 
@@ -325,6 +328,47 @@ class OpenAnswerCorrectionServiceTest {
     verify(refiner, never()).refine(any(), any());
   }
 
+  // Registro 2026-10-31: con criterios, la versión es la v3 y la respuesta
+  // guardada se relee igual, con su desglose.
+  @Test
+  void aCriteriaCorrectionUsesTheV3VersionAndIsReadBackWithItsBreakdown() throws Exception {
+    var criteria = List.of(new GradingCriterion("concepto", "Concepto", "Explica", new BigDecimal("100")));
+    var evaluation = new RubricEvaluation(true, 0.8, "Bien.", "model-x", "open-answer-rubric-v2",
+        List.of(new CriterionScore("concepto", "Concepto", new BigDecimal("100"), 0.8, "Explica bien.")));
+    var verdict = new CorrectionVerdict(true, true, ReviewReason.RUBRIC_MET, 1.0, List.of(), List.of());
+    when(refiner.refine(any(), any())).thenReturn(AiCorrectionRefiner.AiRefinement.applied(verdict, evaluation));
+    var command = new OpenAnswerCorrectionCommand(COURSE, "Explicá qué garantiza el aislamiento.",
+        GOOD_ANSWER, null, null, null, "Instrucción general", null, criteria);
+
+    var result = service.correct(command, KEY, CALLER);
+
+    assertThat(result.correctorVersion())
+        .isEqualTo(OpenAnswerCorrectionService.AI_CRITERIA_CORRECTOR_VERSION).isEqualTo("open-answer-ai-v3");
+    var question = ArgumentCaptor.forClass(AiCorrectionRefiner.AiQuestion.class);
+    verify(refiner).refine(question.capture(), any());
+    assertThat(question.getValue().criteria().items()).isEqualTo(criteria);
+    assertThat(question.getValue().gradingInstructions()).isEqualTo("Instrucción general");
+    JsonNode stored = mapper.valueToTree(result);
+    assertThat(mapper.treeToValue(stored, OpenAnswerCorrectionResult.class)).isEqualTo(result);
+  }
+
+  // Una evaluación guardada antes del 2026-10-31 no trae criteria: se lee con la lista vacía.
+  @Test
+  void anEvaluationStoredBeforeTheCriteriaIsStillReadable() {
+    var verdict = new CorrectionVerdict(true, true, ReviewReason.RUBRIC_MET, 1.0, List.of(), List.of());
+    var before = new OpenAnswerCorrectionResult(verdict, CorrectionPath.AI, ReferenceKind.NONE, false,
+        "open-answer-ai-v2", AiOutcome.APPLIED, MET);
+    var stored = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.valueToTree(before);
+    ((com.fasterxml.jackson.databind.node.ObjectNode) stored.get("evaluation")).remove("criteria");
+    when(idempotency.replay(anyString(), any(), any(), anyString())).thenReturn(Optional.of(stored));
+
+    var replayed = service.correct(command(GOOD_ANSWER, null, null), KEY, CALLER);
+
+    assertThat(replayed.evaluation().criteria()).isEmpty();
+    assertThat(replayed.evaluation().score()).isEqualTo(0.9);
+    verify(refiner, never()).refine(any(), any());
+  }
+
   // H02: el camino con IA recibe el enunciado, el material y la marca de sospecha.
   @Test
   void theAiPathReceivesTheQuestionMaterialAndBaseVerdict() {
@@ -400,6 +444,6 @@ class OpenAnswerCorrectionServiceTest {
       OpenAnswerCorrectionCommand.Origin origin,
       OpenAnswerCorrectionCommand.Tolerance tolerance) {
     return new OpenAnswerCorrectionCommand(
-        COURSE, "Explicá qué garantiza el aislamiento.", answer, null, origin, tolerance, RUBRIC, null);
+        COURSE, "Explicá qué garantiza el aislamiento.", answer, null, origin, tolerance, RUBRIC, null, null);
   }
 }

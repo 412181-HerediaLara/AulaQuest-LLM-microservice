@@ -52,12 +52,11 @@ class AttemptClosedDeadLetterRedactionTest {
   private final EventCourseOwnership ownership = mock(EventCourseOwnership.class);
   private final PracticeAttemptClosedListener listener =
       new PracticeAttemptClosedListener(
-          new InboundEventGate(consumed, ownership, new OrganizationScopeContext("on")),
+          new InboundEventGate(consumed, ownership, new OrganizationScopeContext()),
           new AttemptClosedRejectionNotifier(
               new DeadLetterPublisher(jdbc),
               mock(KafkaEventProducer.class),
-              mock(CourseOrganizationRegistry.class),
-              new OrganizationScopeContext("on")),
+              mock(CourseOrganizationRegistry.class)),
           evaluation,
           availability,
           new ObjectMapper(),

@@ -33,6 +33,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/model-assignments")
 public class ModelAssignmentController {
+  /** Scope de servicio que acepta el contrato de estas rutas. */
+  private static final String SERVICE_SCOPE = "llm.model-assignment.manage";
+
   /**
    * Resuelve la identidad del llamador a partir de las cabeceras.
    */
@@ -72,7 +75,10 @@ public class ModelAssignmentController {
    *     model_deployment_id}
    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException si
    */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.catalog.read", legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.catalog.read",
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping("/{function}")
   public Assignment get(@PathVariable String function) {
     authorize();
@@ -93,7 +99,10 @@ public class ModelAssignmentController {
    * Solo el agente admite volver a heredar; en las demás funciones la ruta
    * no existe (405).
    * @return la asignación efectiva después de borrar el override global */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.catalog.write", legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.catalog.write",
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @DeleteMapping("/agent")
   public Assignment deleteAgent() {
     authorize();
@@ -107,7 +116,10 @@ public class ModelAssignmentController {
    * @return la asignación aplicada.
    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException si
    *     {@code function} no es una función */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.catalog.write", legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.catalog.write",
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @PutMapping("/{function}")
   public Assignment put(
       @PathVariable String function,
@@ -126,7 +138,10 @@ public class ModelAssignmentController {
 
   /** @param function valor de la ruta de función
    * @return configuración de candidatos de TUTOR o de la moderación social */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.catalog.read", legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.catalog.read",
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping("/{function}/candidates")
   public CandidateResponse candidates(@PathVariable String function) {
     authorize();
@@ -143,7 +158,10 @@ public class ModelAssignmentController {
    * @param body cadena de candidatos
    * @param idempotencyKey clave de la solicitud
    * @return configuración de candidatos persistida */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.catalog.write", legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.catalog.write",
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @PutMapping("/{function}/candidates")
   public CandidateResponse putCandidates(@PathVariable String function, @Valid @RequestBody CandidatePutRequest body,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey) {

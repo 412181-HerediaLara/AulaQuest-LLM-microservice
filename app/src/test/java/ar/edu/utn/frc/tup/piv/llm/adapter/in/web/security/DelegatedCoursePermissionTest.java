@@ -41,7 +41,7 @@ class DelegatedCoursePermissionTest {
   private final AtomicReference<UUID> sourceOrganization = new AtomicReference<>(organization);
   private final AtomicInteger loads = new AtomicInteger();
   private final AuthzProperties properties = new AuthzProperties();
-  private final OrganizationScopeContext scope = new OrganizationScopeContext("on");
+  private final OrganizationScopeContext scope = new OrganizationScopeContext();
   private final CallerIdentity actor = new CallerIdentity("backoffice-service", teacher, "delegated-test", null);
   private PermissionCache cache;
   private DelegatedCoursePermission permission;

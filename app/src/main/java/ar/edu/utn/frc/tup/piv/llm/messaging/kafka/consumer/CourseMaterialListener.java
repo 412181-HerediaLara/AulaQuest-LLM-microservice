@@ -181,8 +181,12 @@ public class CourseMaterialListener {
 
     String eventType = envelope.path("event_type").asText(null);
     if (!isSupportedEvent(eventType)) {
-      LOG.warn(
-          "Evento de courses.events ignorado por tipo no soportado [eventType={}]", eventType);
+      if (CourseAiToggledListener.AI_TOGGLED.equals(eventType)) {
+        LOG.debug("Evento de courses.events ignorado [eventType={}]", eventType);
+      } else {
+        LOG.warn(
+            "Evento de courses.events ignorado por tipo no soportado [eventType={}]", eventType);
+      }
       return;
     }
 

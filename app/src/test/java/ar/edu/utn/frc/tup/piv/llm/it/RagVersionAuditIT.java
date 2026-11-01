@@ -40,6 +40,7 @@ class RagVersionAuditIT extends AbstractIntegrationIT {
   private final UUID cohort = UUID.randomUUID();
 
   private RagDocument ingest(int version, String text) {
+    ownCourse(cohort);
     RagIngestionJob job =
         jobQueue
             .enqueue(

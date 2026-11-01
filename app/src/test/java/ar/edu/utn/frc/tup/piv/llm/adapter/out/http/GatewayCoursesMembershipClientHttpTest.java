@@ -59,7 +59,8 @@ class GatewayCoursesMembershipClientHttpTest {
         new GatewayCoursesMembershipClient(
             RestClient.builder(),
             "http://127.0.0.1:" + server.getAddress().getPort(),
-            "service-token");
+            new OrganizationServiceToken((audience, scopes, onBehalfOf, organizationId) -> "service-token"),
+            CourseCallOrganization.fixed(UUID.fromString("a0000000-0000-4000-8000-000000000001")));
   }
 
   @AfterEach
@@ -85,7 +86,8 @@ class GatewayCoursesMembershipClientHttpTest {
     client.membership(COHORT, USER, CALLER);
 
     assertThat(requestLine.get())
-        .isEqualTo("/api/course/course-cohorts/" + COHORT + "/membership?user_id=" + USER);
+        .isEqualTo("/api/course/course-cohorts/" + COHORT + "/membership?user_id=" + USER
+            + "&organization_id=a0000000-0000-4000-8000-000000000001");
     assertThat(authorization.get()).isEqualTo("Bearer service-token");
   }
 
@@ -177,14 +179,13 @@ class GatewayCoursesMembershipClientHttpTest {
   }
 
   @Test
-  void statesTheOrganizationBecauseCoursesCannotTellItFromAServiceToken() {
+  void statesTheOrganizationAsAComparisonBesidesTheOrganizationBoundToken() {
     UUID organization = UUID.fromString("a0000000-0000-4000-8000-000000000001");
     GatewayCoursesMembershipClient scoped =
         new GatewayCoursesMembershipClient(
             RestClient.builder(),
             "http://127.0.0.1:" + server.getAddress().getPort(),
-            "service-token",
-            null,
+            new OrganizationServiceToken((audience, scopes, onBehalfOf, organizationId) -> "service-token"),
             CourseCallOrganization.fixed(organization));
     respond(200, membership("PROFESSOR", true));
 

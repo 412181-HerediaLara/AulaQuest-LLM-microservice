@@ -19,6 +19,8 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobReposit
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIndexer;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingConfigurationException;
@@ -28,6 +30,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DownloadedObject;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlDocumentExtractionPort;
@@ -36,7 +39,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlNestingTooDeepException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidDocumentSourceException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MarkdownExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialStagingPort;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.DownloadedObject;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort;
@@ -66,8 +68,6 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
-import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -87,6 +87,7 @@ class RagIngestionJobWorkerTest {
       List.of(Duration.ofSeconds(30), Duration.ofSeconds(120), Duration.ofSeconds(300));
 
   private final UUID cohort = UUID.randomUUID();
+  private final UUID organization = UUID.randomUUID();
   private RagIngestionJobRepository jobs;
   private RagMaterialIndexer ingestion;
   private UrlExtractionPort urlExtraction;
@@ -171,7 +172,7 @@ class RagIngestionJobWorkerTest {
         new RagIngestionJobWorker.Extractors(
             urlExtraction,
             new RagIngestionJobWorker.Extractors.Downloads(
-                courseContent, objectDownload, staging),
+                courseContent, objectDownload, staging, id -> java.util.Optional.of(organization)),
             videoTranscript,
             new RagIngestionJobWorker.Extractors.Documents(
                 documentExtraction, diagramDetection, ocr, markdownExtraction,
@@ -188,7 +189,7 @@ class RagIngestionJobWorkerTest {
         new RagIngestionJobWorker.Extractors(
             urlExtraction,
             new RagIngestionJobWorker.Extractors.Downloads(
-                courseContent, objectDownload, staging),
+                courseContent, objectDownload, staging, id -> java.util.Optional.of(organization)),
             videoTranscript,
             new RagIngestionJobWorker.Extractors.Documents(
                 documentExtraction, diagramDetection, ocr),
@@ -312,7 +313,7 @@ class RagIngestionJobWorkerTest {
   }
 
   @Test
-  void attributionIncludesUploadedByUserWhenPresent() {
+  void uploaderRemainsAuditableWithoutBeingChargedAsAStudent() {
     UUID userId = UUID.randomUUID();
     RagIngestionJob.Source source =
         new RagIngestionJob.Source(
@@ -338,7 +339,8 @@ class RagIngestionJobWorkerTest {
     assertThat(seenScope.get()).isNotNull();
     assertThat(seenScope.get().domain()).isEqualTo(AiCallDomain.RAG);
     assertThat(seenScope.get().courseCohortId()).isEqualTo(cohort);
-    assertThat(seenScope.get().userId()).isEqualTo(userId);
+    assertThat(seenScope.get().userId()).isNull();
+    assertThat(job.uploadedBy()).isEqualTo(userId);
   }
 
   @Test
@@ -406,7 +408,7 @@ class RagIngestionJobWorkerTest {
     worker.processNext();
 
     verify(videoTranscript).extractTranscript("https://youtu.be/x", null);
-    verify(courseContent, never()).downloadTranscript(any(), any(), any());
+    verify(courseContent, never()).downloadTranscript(any(), any(), any(), any());
   }
 
   @Test
@@ -480,7 +482,7 @@ class RagIngestionJobWorkerTest {
     worker.processNext();
 
     verify(objectDownload).download("https://storage/obj?sig=1", "tp", "req");
-    verify(courseContent, never()).downloadDocument(any(), any(), any());
+    verify(courseContent, never()).downloadDocument(any(), any(), any(), any());
     verify(failures).completeAndReport(any(), any(), anyInt());
   }
 
@@ -699,14 +701,14 @@ class RagIngestionJobWorkerTest {
     RagIngestionJob job = job(SourceType.FILE, "/download", null, 1);
     onlyOneJob(job);
     byte[] pdf = "%PDF-1.7 legacy".getBytes();
-    when(courseContent.downloadDocument("/download", "tp", "req")).thenReturn(pdf);
+    when(courseContent.downloadDocument(organization, "/download", "tp", "req")).thenReturn(pdf);
     when(documentExtraction.extractTextWithPages(pdf))
         .thenReturn(new ExtractedDocument(1, List.of(new ExtractedPage(1, "pagina")), "pagina"));
     when(ingestion.ingestText(any(), anyList(), any())).thenReturn(new RagMaterialIndexer.Indexed(document(), 1));
 
     worker.processNext();
 
-    verify(courseContent).downloadDocument("/download", "tp", "req");
+    verify(courseContent).downloadDocument(organization, "/download", "tp", "req");
     verify(objectDownload, never()).download(any(), any(), any());
     verify(failures).completeAndReport(any(), any(), anyInt());
   }
@@ -1017,7 +1019,7 @@ class RagIngestionJobWorkerTest {
   void aVideoWithTranscriptUrlNormalizesTheDownloadedTranscript() {
     RagIngestionJob job = job(SourceType.VIDEO, "https://youtube.com/watch?v=1", "/transcript", 1);
     onlyOneJob(job);
-    when(courseContent.downloadTranscript("/transcript", "tp", "req"))
+    when(courseContent.downloadTranscript(organization, "/transcript", "tp", "req"))
         .thenReturn("WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nHola mundo");
     when(ingestion.ingestText(any(), anyList(), any())).thenReturn(new RagMaterialIndexer.Indexed(document(), 1));
 

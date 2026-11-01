@@ -30,6 +30,10 @@ class AiTimeseriesRepositoryIT extends AbstractIntegrationIT {
   @BeforeEach
   void seed() {
     jdbc.update("delete from llm.ai_call_log");
+    // Los cursos pertenecen a la organización de test antes de los inserts: el trigger de
+    // organización de ai_call_log copia el dueño registrado, y el reporte filtra por organización.
+    ownCourse(COURSE);
+    ownCourse(COURSE_NO_AI);
     row("tutor", COURSE, true, "2026-08-31T23:59:59Z", "1.00000000");
     row("tutor", COURSE, true, "2026-09-01T00:00:00Z", "2.00000000");
     // Domingo y lunes: el limite entre dos semanas ISO.

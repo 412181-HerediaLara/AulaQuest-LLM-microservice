@@ -44,7 +44,7 @@ class RequiredResourceEventConsumerTest {
     var apply = new ApplyRequiredResourceEventUseCase(registry, deduplication);
     var properties = new RequiredResourceKafkaConfiguration.Properties(TOPIC, null);
     consumer = new RequiredResourceEventConsumer(
-        apply, deadLetter, mapper, properties, ownership, new OrganizationScopeContext("on"));
+        apply, deadLetter, mapper, properties, ownership, new OrganizationScopeContext());
     org.mockito.Mockito.when(ownership.claim(org.mockito.ArgumentMatchers.any(),
         org.mockito.ArgumentMatchers.any())).thenReturn(TestOrganization.ID);
   }
@@ -179,7 +179,7 @@ class RequiredResourceEventConsumerTest {
     var blank = new RequiredResourceKafkaConfiguration.Properties(" ", null);
 
     assertThatThrownBy(() -> new RequiredResourceEventConsumer(
-            apply, deadLetter, mapper, blank, ownership, new OrganizationScopeContext("on")))
+            apply, deadLetter, mapper, blank, ownership, new OrganizationScopeContext()))
         .isInstanceOf(IllegalStateException.class);
   }
 

@@ -29,6 +29,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/admin/rag/benchmark")
 public class RagBenchmarkController {
+  /** Scope de servicio que acepta el contrato de estas rutas. */
+  private static final String SERVICE_SCOPE = "llm.golden-set.manage";
+
   /**
    * Runner de evaluación del benchmark.
    */
@@ -59,7 +62,10 @@ public class RagBenchmarkController {
    * @param body cohorte y política opcional de la corrida
    * @return la corrida evaluada con sus KPIs
    */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rag-admin.write", legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.rag-admin.write",
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @PostMapping("/runs")
   public RagBenchmarkRunResponse execute(
       @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
@@ -74,7 +80,10 @@ public class RagBenchmarkController {
   /** Consulta una corrida por id.
    * @param runId corrida a consultar
    * @return la corrida con su detalle */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rag-admin.read", legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.rag-admin.read",
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping("/runs/{runId}")
   public RagBenchmarkRunResponse get(@PathVariable UUID runId) {
     authorization.requirePermittedAdminOrService();
@@ -84,7 +93,10 @@ public class RagBenchmarkController {
   /** Carga un caso de prueba del benchmark.
    * @param body caso a cargar
    * @return el caso persistido */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.rag-admin.write", legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.rag-admin.write",
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @PostMapping("/cases")
   @ResponseStatus(HttpStatus.CREATED)
   public RagBenchmarkCaseResponse createCase(
