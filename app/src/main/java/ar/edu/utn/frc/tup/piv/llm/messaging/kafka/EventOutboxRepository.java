@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.piv.llm.messaging.kafka;
 
-import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import java.sql.Timestamp;
@@ -33,10 +32,10 @@ public class EventOutboxRepository {
   public static final String MATERIAL_INDEXING_FAILED = "MATERIAL_INDEXING_FAILED";
 
   /** Organización de un curso para las filas del outbox: el dueño registrado en
-   * {@code llm.course_organizations}, o NULL si el curso nunca se registró (la
-   * restricción de {@code llm.event_outbox} rechaza la fila). Recibe el id del
-   * curso como único parámetro y no debe usarse con un curso nulo (evento de
-   * plataforma). */
+   * {@code llm.course_organizations}. El SQL produce NULL si no hay dueño, y
+   * {@link #organizationOfCourse(Object)} rechaza ese caso. Recibe el id del
+   * curso como único parámetro; un curso nulo representa un evento de plataforma
+   * y no usa esta consulta. */
   public static final String ORGANIZATION_OF_COURSE_SQL =
       // El id pasa a uuid en una subconsulta no correlacionada (un id que no es
       // UUID da null): así la búsqueda usa la PK y no recorre la tabla.
@@ -49,25 +48,13 @@ public class EventOutboxRepository {
   private final JdbcTemplate jdbc;
   /** Serializa el payload del evento a JSON con los nombres del cable en snake_case. */
   private final ObjectMapper mapper;
-  /** Modo multi-organización; sin él, un curso sin dueño siempre es un error. */
-  private final OrganizationScopeContext organizationScope;
 
   /** @param jdbcParam acceso JDBC a usar
    * @param mapperParam serializador JSON a usar */
-  public EventOutboxRepository(JdbcTemplate jdbcParam, ObjectMapper mapperParam) {
-    this(jdbcParam, mapperParam, null);
-  }
-
-  /** @param jdbcParam acceso JDBC a usar
-   * @param mapperParam serializador JSON a usar
-   * @param organizationScopeParam modo multi-organización vigente */
   @Autowired
-  public EventOutboxRepository(
-      JdbcTemplate jdbcParam, ObjectMapper mapperParam,
-      OrganizationScopeContext organizationScopeParam) {
+  public EventOutboxRepository(JdbcTemplate jdbcParam, ObjectMapper mapperParam) {
     this.jdbc = jdbcParam;
     this.mapper = snakeCasePayloadMapper(mapperParam);
-    this.organizationScope = organizationScopeParam;
   }
 
   /** El cable va en snake_case y el interior en camelCase: el nombre se decide
@@ -115,17 +102,15 @@ public class EventOutboxRepository {
   /** @param courseId curso del agregado que reporta el evento, o {@code null}
    *     si el evento es de plataforma
    * @return la organización dueña del curso, o {@code null} para un evento de
-   *     plataforma o de un curso sin dueño registrado con multi-org apagado
-   * @throws IllegalStateException si el curso nunca se registró y multi-org
-   *     está encendido: no hay organización por defecto */
+   *     plataforma
+   * @throws IllegalStateException si el curso nunca se registró */
   public UUID organizationOfCourse(Object courseId) {
     if (courseId == null) {
       return null;
     }
     UUID organizationId = jdbc.queryForObject(
         "select " + ORGANIZATION_OF_COURSE_SQL, UUID.class, courseId.toString());
-    if (organizationId == null
-        && (organizationScope == null || organizationScope.isMultiOrgEnabled())) {
+    if (organizationId == null) {
       throw new IllegalStateException("Course has no owning organization");
     }
     return organizationId;

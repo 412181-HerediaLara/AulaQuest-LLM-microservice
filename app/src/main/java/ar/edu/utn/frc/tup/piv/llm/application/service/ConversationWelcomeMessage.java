@@ -18,10 +18,10 @@ final class ConversationWelcomeMessage {
 
   static Message create(
       TutorWelcome welcome, MessageRepository messages, Conversation conversation,
-      CallerIdentity actor, String language) {
+      CallerIdentity actor, UUID courseSectionId, String language) {
     String traceId = actor != null ? actor.traceId() : null;
     try {
-      String text = welcome.message(conversation.courseCohortId(), language);
+      String text = welcome.message(conversation.courseCohortId(), courseSectionId, language);
       if (text == null) {
         return null;
       }

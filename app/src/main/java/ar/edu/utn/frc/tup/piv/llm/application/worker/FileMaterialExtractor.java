@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.application.worker;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseOrganizationQueryPort;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.OrganizationScopeUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentUploadValidator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DownloadedObject;
@@ -27,6 +29,8 @@ final class FileMaterialExtractor {
 
   /** Descarga documentos legacy por el Gateway de Cursos. */
   private final CourseContentPort courseContent;
+  /** Persisted course owners. */
+  private final CourseOrganizationQueryPort courseOwners;
 
   /** Extrae documentos ofimáticos y texto. */
   private final DocumentExtractionPort documents;
@@ -48,17 +52,20 @@ final class FileMaterialExtractor {
 
   /** @param sources extractores configurados para FILE
    * @param courseContentParam descarga legacy por el Gateway
+   * @param courseOwnersParam dueños persistidos de cursos
    * @param materialsParam descarga por referencia
    * @param maxUploadBytes tope de bytes del archivo
    * @param imageOcrBudget presupuesto máximo del OCR */
   FileMaterialExtractor(
       RagIngestionJobWorker.Extractors.Documents sources,
       CourseContentPort courseContentParam,
+      CourseOrganizationQueryPort courseOwnersParam,
       MaterialFetcher materialsParam,
       long maxUploadBytes,
       Duration imageOcrBudget) {
     this.materials = materialsParam;
     this.courseContent = courseContentParam;
+    this.courseOwners = courseOwnersParam;
     this.documents = sources.extraction();
     this.markdown = sources.markdown();
     this.html = sources.html();
@@ -133,7 +140,8 @@ final class FileMaterialExtractor {
   }
 
   private Extraction extractLegacy(RagIngestionJob job) {
-    byte[] bytes = courseContent.downloadDocument(job.url(), job.traceparent(), job.requestId());
+    byte[] bytes = courseContent.downloadDocument(courseOwners.find(job.courseCohortId())
+        .orElseThrow(OrganizationScopeUnavailableException::new), job.url(), job.traceparent(), job.requestId());
     validator.validateContent(bytes, job.contentId());
     return extractPdf(bytes);
   }

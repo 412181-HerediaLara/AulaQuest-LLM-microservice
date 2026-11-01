@@ -25,6 +25,8 @@ import org.springframework.test.context.DynamicPropertySource;
  * proving persisted (not mocked) dead-letter behaviour. */
 class RequiredResourceEventDeadLetterIT extends AbstractIntegrationIT {
   private static final String TOPIC = "it-required-resources";
+  /** Sin header organization_id: la comprobación de transporte no aplica. */
+  private static final java.util.Map<String, Object> NO_HEADERS = java.util.Map.of();
   private static final String TRACE =
       "00-cccccccccccccccccccccccccccccccc-dddddddddddddddd-01";
 
@@ -55,7 +57,7 @@ class RequiredResourceEventDeadLetterIT extends AbstractIntegrationIT {
     org.mockito.Mockito.when(ownership.claim(org.mockito.ArgumentMatchers.any(),
         org.mockito.ArgumentMatchers.any())).thenReturn(UUID.randomUUID());
     consumer = new RequiredResourceEventConsumer(
-        apply, deadLetter, json, properties, ownership, new OrganizationScopeContext("on"));
+        apply, deadLetter, json, properties, ownership, new OrganizationScopeContext());
   }
 
   @Test
@@ -64,7 +66,7 @@ class RequiredResourceEventDeadLetterIT extends AbstractIntegrationIT {
     String raw = "{\"event_id\":\"" + UUID.randomUUID() + "\",\"marker\":\"" + marker
         + "\",\"payload\":{\"sourceVersion\":1}}";
 
-    consumer.onMessage(raw, marker, "req-" + marker, TRACE);
+    consumer.onMessage(raw, marker, "req-" + marker, TRACE, NO_HEADERS);
 
     assertThat(deadLetterRows(raw, "REQUIRED_RESOURCE_PAYLOAD_INVALID")).isEqualTo(1);
   }
@@ -75,11 +77,11 @@ class RequiredResourceEventDeadLetterIT extends AbstractIntegrationIT {
     UUID cohort = UUID.randomUUID();
 
     String first = envelope(UUID.randomUUID(), 1, true, challenge, cohort);
-    consumer.onMessage(first, "key-1", "req-1", TRACE);
+    consumer.onMessage(first, "key-1", "req-1", TRACE, NO_HEADERS);
     assertThat(registry.find(RequiredResource.ResourceType.CHALLENGE, challenge, cohort)).isPresent();
 
     String conflict = envelope(UUID.randomUUID(), 1, false, challenge, cohort);
-    consumer.onMessage(conflict, "key-1", "req-1", TRACE);
+    consumer.onMessage(conflict, "key-1", "req-1", TRACE, NO_HEADERS);
 
     assertThat(deadLetterRows(conflict, "REQUIRED_RESOURCE_VERSION_CONFLICT")).isEqualTo(1);
     assertThat(
@@ -97,7 +99,7 @@ class RequiredResourceEventDeadLetterIT extends AbstractIntegrationIT {
     UUID cohort = UUID.randomUUID();
     String raw = envelope(UUID.randomUUID(), 1, true, challenge, cohort);
 
-    consumer.onMessage(raw, "key-" + challenge, "req", null);
+    consumer.onMessage(raw, "key-" + challenge, "req", null, NO_HEADERS);
 
     assertThat(deadLetterRows(raw, "REQUIRED_RESOURCE_PAYLOAD_INVALID")).isEqualTo(1);
   }

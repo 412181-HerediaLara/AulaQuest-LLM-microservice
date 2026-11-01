@@ -103,7 +103,7 @@ abstract class AbstractOpenAnswerGraderIT extends AbstractGenerationIT {
   }
 
   /** Pedido de generación con un borrador aprobado cuya pregunta 1 sale de los apuntes. */
-  private String approvedOrigin() throws Exception {
+  protected String approvedOrigin() throws Exception {
     String requestId = accept(UUID.randomUUID());
     assertThat(runner.runNext()).isTrue();
     ReviewDraft draft = draftStore.saveInitialDraftIfAbsent(ReviewDraft.initial(

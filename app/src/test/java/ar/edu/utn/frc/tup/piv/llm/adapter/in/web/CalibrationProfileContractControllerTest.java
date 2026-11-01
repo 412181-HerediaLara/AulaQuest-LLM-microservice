@@ -265,6 +265,7 @@ class CalibrationProfileContractControllerTest {
 
   @Test
   void activationPreviewRejectsReadOnlyTeacherBeforeIssuingAConfirmation() {
+    when(identity.requirePermittedUser()).thenReturn(actor());
     var readOnly = new CalibrationProfileContractController(
         CourseMembershipFixtures.readOnlyTeacher(), lifecycle, identity,
         new CalibrationProfileContractController.CalibrationWorkflowDependencies(

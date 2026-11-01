@@ -27,6 +27,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.lang.NonNull;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -34,10 +37,14 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * Keeps course routes (path, query or JSON body) inside the owning organization:
  * owners come from the registry or are confirmed by Cursos before being stored.
  * A mismatch answers the uniform 404; a Cursos outage on an unregistered course
- * answers 503 with Retry-After. With multi-org off nothing blocks.
+ * answers 503 with Retry-After.
  */
 @Component
 public class CourseOrganizationGateFilter extends OncePerRequestFilter {
+  /** Principal types supplied by the gateway. */
+  private static final String USER_PRINCIPAL = "user";
+  /** Principal type for service calls. */
+  private static final String SERVICE_PRINCIPAL = "service";
 
   /** UUID fragment shared by the path and parameter patterns. */
   private static final String UUID_PATTERN =
@@ -105,13 +112,16 @@ public class CourseOrganizationGateFilter extends OncePerRequestFilter {
       @NonNull HttpServletResponse response,
       @NonNull FilterChain chain)
       throws ServletException, IOException {
-    OrganizationScopeContext organizationScope = organizationScopeProvider.getIfAvailable();
-    CourseOrganizationRegistry registry = registryProvider.getIfAvailable();
-    if (organizationScope == null || registry == null || !isPrivate(request)) {
+    if (!isPrivate(request) || !hasIdentity(request)) {
       chain.doFilter(request, response);
       return;
     }
-    boolean enforce = organizationScope.isMultiOrgEnabled();
+    OrganizationScopeContext organizationScope = organizationScopeProvider.getIfAvailable();
+    CourseOrganizationRegistry registry = registryProvider.getIfAvailable();
+    if (organizationScope == null || registry == null) {
+      chain.doFilter(request, response);
+      return;
+    }
     HttpServletRequest effective = request;
     CachedBodyRequest cached = null;
     if (hasJsonBody(request)) {
@@ -130,7 +140,7 @@ public class CourseOrganizationGateFilter extends OncePerRequestFilter {
     }
     Optional<UUID> asserted = organizationScope.assertedOrganization(request);
     Set<UUID> owners = new LinkedHashSet<>();
-    Verdict verdict = ownersOf(courses, asserted, registry, enforce, owners);
+    Verdict verdict = ownersOf(courses, asserted, registry, owners);
     if (verdict == Verdict.NOT_FOUND) {
       OrganizationNotFoundResponse.write(request, response, objectMapper);
       return;
@@ -141,13 +151,8 @@ public class CourseOrganizationGateFilter extends OncePerRequestFilter {
       return;
     }
     if (owners.size() > SINGLE_OWNER) {
-      if (enforce) {
-        OrganizationNotFoundResponse.write(request, response, objectMapper);
-        return;
-      }
-      // Con el guard apagado no hay una única organización que fijar: la
-      // request sigue como en develop y cada fila conserva su dueño.
-      owners.clear();
+      OrganizationNotFoundResponse.write(request, response, objectMapper);
+      return;
     }
     if (owners.size() == SINGLE_OWNER) {
       organizationScope.bindRequestOrganization(owners.iterator().next());
@@ -155,24 +160,22 @@ public class CourseOrganizationGateFilter extends OncePerRequestFilter {
     chain.doFilter(effective, response);
   }
 
-  // Con la guarda encendida, una cohorte rechazada responde 404 enseguida. Una
-  // caída de Cursos responde 503 solo si ninguna otra cohorte fue rechazada: el
-  // rechazo definitivo gana, así el llamador no reintenta algo que nunca pasa.
-  // Con la guarda apagada nada bloquea y lo no resuelto se saltea.
+  // Una cohorte rechazada responde 404 enseguida. Una caída de Cursos responde
+  // 503 solo si ninguna otra cohorte fue rechazada: el rechazo definitivo gana,
+  // así el llamador no reintenta algo que nunca pasa.
   private Verdict ownersOf(
       Set<UUID> courses,
       Optional<UUID> asserted,
       CourseOrganizationRegistry registry,
-      boolean enforce,
       Set<UUID> owners) {
     Verdict verdict = Verdict.OWNER;
     for (UUID course : courses) {
-      Resolution resolution = ownerOfCourse(course, asserted, registry, enforce);
+      Resolution resolution = ownerOfCourse(course, asserted, registry);
       if (resolution.verdict() == Verdict.OWNER) {
         owners.add(resolution.owner());
-      } else if (enforce && resolution.verdict() == Verdict.NOT_FOUND) {
+      } else if (resolution.verdict() == Verdict.NOT_FOUND) {
         return Verdict.NOT_FOUND;
-      } else if (enforce) {
+      } else {
         verdict = Verdict.UNAVAILABLE;
       }
     }
@@ -184,18 +187,13 @@ public class CourseOrganizationGateFilter extends OncePerRequestFilter {
   private Resolution ownerOfCourse(
       UUID course,
       Optional<UUID> asserted,
-      CourseOrganizationRegistry registry,
-      boolean enforce) {
+      CourseOrganizationRegistry registry) {
     Optional<UUID> owner = registry.find(course);
     if (owner.isPresent()) {
       if (asserted.isEmpty() || asserted.get().equals(owner.get())) {
         return Resolution.of(owner.get());
       }
-      if (enforce) {
-        return Resolution.NOT_FOUND;
-      }
-      LOG.debug("La organización afirmada no coincide con la dueña; el modo off no bloquea");
-      return Resolution.of(owner.get());
+      return Resolution.NOT_FOUND;
     }
     if (asserted.isEmpty()) {
       return Resolution.NOT_FOUND;
@@ -209,9 +207,7 @@ public class CourseOrganizationGateFilter extends OncePerRequestFilter {
       return Resolution.NOT_FOUND;
     }
     UUID winner = registry.claim(course, asserted.get());
-    return winner.equals(asserted.get()) || !enforce
-        ? Resolution.of(winner)
-        : Resolution.NOT_FOUND;
+    return winner.equals(asserted.get()) ? Resolution.of(winner) : Resolution.NOT_FOUND;
   }
 
   /** Why the guard lets a course through or stops the request. */
@@ -244,6 +240,24 @@ public class CourseOrganizationGateFilter extends OncePerRequestFilter {
     String path = request.getRequestURI();
     return (path.equals(privateApiPath) || path.startsWith(privateApiPath + "/"))
         && !(path.equals(publicApiPath) || path.startsWith(publicApiPath + "/"));
+  }
+
+  /**
+   * Resolve ownership for gateway headers or an authenticated security context.
+   * Anonymous requests proceed to Spring Security without querying Courses.
+   *
+   * @param request incoming HTTP request
+   * @return whether the request has a principal or authenticated identity
+   */
+  private static boolean hasIdentity(HttpServletRequest request) {
+    Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+    String principalType = request.getHeader(IdentityHeaders.PRINCIPAL_TYPE);
+    String userId = request.getHeader(IdentityHeaders.USER_ID);
+    String serviceId = request.getHeader(IdentityHeaders.SERVICE_ID);
+    return authentication != null && authentication.isAuthenticated()
+        && !(authentication instanceof AnonymousAuthenticationToken)
+        || USER_PRINCIPAL.equals(principalType) && userId != null && !userId.isBlank()
+        || SERVICE_PRINCIPAL.equals(principalType) && serviceId != null && !serviceId.isBlank();
   }
 
   private static boolean hasJsonBody(HttpServletRequest request) {

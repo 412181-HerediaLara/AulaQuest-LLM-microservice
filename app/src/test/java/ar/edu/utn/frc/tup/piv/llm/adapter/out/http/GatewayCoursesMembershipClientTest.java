@@ -13,7 +13,6 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort.Membership;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseServiceTokenProvider;
 import java.lang.reflect.Constructor;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
@@ -31,6 +30,9 @@ class GatewayCoursesMembershipClientTest {
 
   private static final UUID COURSE = UUID.randomUUID();
   private static final UUID USER = UUID.randomUUID();
+  private static final UUID ORG = UUID.fromString("a0000000-0000-4000-8000-000000000001");
+  private static final OrganizationServiceToken TOKENS =
+      new OrganizationServiceToken((audience, scopes, onBehalfOf, organizationId) -> "service-token");
   private static final CallerIdentity CALLER =
       new CallerIdentity("workbench", USER, "req-1", "tp-1");
 
@@ -55,12 +57,13 @@ class GatewayCoursesMembershipClientTest {
     when(builder.baseUrl(anyString())).thenReturn(builder);
     when(builder.build()).thenReturn(client);
     when(client.get()).thenReturn(uriSpec);
-    when(uriSpec.uri(anyString(), any(), any())).thenReturn(headersSpec);
+    when(uriSpec.uri(anyString(), any(Object[].class))).thenReturn(headersSpec);
     when(headersSpec.headers(any())).thenReturn(headersSpec);
     when(headersSpec.accept(any(MediaType.class))).thenReturn(headersSpec);
     when(headersSpec.retrieve()).thenReturn(responseSpec);
     return new Chain(
-        new GatewayCoursesMembershipClient(builder, "http://gateway", "service-token"),
+        new GatewayCoursesMembershipClient(
+            builder, "http://gateway", TOKENS, CourseCallOrganization.fixed(ORG)),
         uriSpec,
         headersSpec,
         responseSpec);
@@ -86,19 +89,57 @@ class GatewayCoursesMembershipClientTest {
   }
 
   @Test
-  void membershipAsksTheProviderForATokenWhenTheStaticOneIsBlank() throws Exception {
+  void membershipRequestsTheCourseTokenForTheOrganizationOfTheCohort() {
     RestClient.Builder builder = mock(RestClient.Builder.class);
     when(builder.clone()).thenReturn(builder);
     when(builder.baseUrl(anyString())).thenReturn(builder);
     when(builder.build()).thenReturn(mock(RestClient.class));
-    CourseServiceTokenProvider provider = mock(CourseServiceTokenProvider.class);
-    when(provider.getAccessToken()).thenReturn("issued-token");
-    GatewayCoursesMembershipClient client =
-        new GatewayCoursesMembershipClient(builder, "http://gateway", "  ", provider);
+    java.util.List<String> requested = new java.util.ArrayList<>();
+    GatewayCoursesMembershipClient client = new GatewayCoursesMembershipClient(
+        builder, "http://gateway",
+        new OrganizationServiceToken((audience, scopes, onBehalfOf, organizationId) -> {
+          requested.add(audience + "|" + scopes + "|" + organizationId);
+          return "issued-token";
+        }),
+        CourseCallOrganization.fixed(ORG));
     HttpHeaders sent = new HttpHeaders();
-    ReflectionTestUtils.invokeMethod(client, "propagateCorrelation", sent, CALLER);
+
+    ReflectionTestUtils.invokeMethod(client, "propagateCorrelation", sent, CALLER, ORG);
 
     assertThat(sent.getFirst(HttpHeaders.AUTHORIZATION)).isEqualTo("Bearer issued-token");
+    assertThat(requested).containsExactly("course-service|[course.enrollment.read]|" + ORG);
+  }
+
+  @Test
+  void membershipWithoutAnOrganizationNeverGetsAToken() {
+    GatewayCoursesMembershipClient client = new GatewayCoursesMembershipClient(
+        mock(RestClient.Builder.class, org.mockito.Mockito.RETURNS_SELF), "http://gateway", TOKENS,
+        CourseCallOrganization.NONE);
+    HttpHeaders sent = new HttpHeaders();
+
+    assertThatThrownBy(
+            () -> ReflectionTestUtils.invokeMethod(client, "propagateCorrelation", sent, CALLER, null))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext
+            .OrganizationScopeUnavailableException.class);
+    assertThat(sent.getFirst(HttpHeaders.AUTHORIZATION)).isNull();
+  }
+
+  @Test
+  void missingOwnerAndRegistryFailureDoNotCallCourses() {
+    RestClient http = mock(RestClient.class);
+    RestClient.Builder builder = mock(RestClient.Builder.class);
+    when(builder.baseUrl(anyString())).thenReturn(builder);
+    when(builder.build()).thenReturn(http);
+    GatewayCoursesMembershipClient missing = new GatewayCoursesMembershipClient(
+        builder, "http://gateway", TOKENS, CourseCallOrganization.NONE);
+    assertThatThrownBy(() -> missing.membership(COURSE, USER, CALLER))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext
+            .OrganizationScopeUnavailableException.class);
+    GatewayCoursesMembershipClient failed = new GatewayCoursesMembershipClient(
+        builder, "http://gateway", TOKENS,
+        new CourseCallOrganization(id -> { throw new IllegalStateException(); }));
+    assertUnavailable(() -> failed.membership(COURSE, USER, CALLER));
+    verify(http, org.mockito.Mockito.never()).get();
   }
 
   @Test

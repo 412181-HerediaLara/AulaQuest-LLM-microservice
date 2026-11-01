@@ -17,6 +17,8 @@ public final class ModerationGatewayProviders {
   public static final String OPENAI_KEY = "openai-moderation";
   /** Clave de Jev en el gateway. */
   public static final String JEV_KEY = "jev-moderation";
+  /** Clave del servicio de toxicidad propio en el gateway. */
+  public static final String ONNX_KEY = "onnx-toxicity-moderation";
   /** Sufijo de la clave de los lotes. */
   private static final String BATCH_SUFFIX = "-batch";
   /** Sufijo de la clave de la cola de re-moderación. */
@@ -25,7 +27,11 @@ public final class ModerationGatewayProviders {
   private static final String FALLBACK_SUFFIX = "-moderation";
   /** Id de proveedor de moderación → clave del gateway. */
   private static final Map<String, String> KEYS =
-      Map.of("llama-guard", GROQ_KEY, "omni-moderation", OPENAI_KEY, "jev", JEV_KEY);
+      Map.of(
+          "llama-guard", GROQ_KEY,
+          "omni-moderation", OPENAI_KEY,
+          "jev", JEV_KEY,
+          "onnx-toxicity", ONNX_KEY);
 
   private ModerationGatewayProviders() { }
 

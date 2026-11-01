@@ -60,9 +60,24 @@ public class ConversationService {
   /** @param identity identidad de la conversación
    * @param titulo título solicitado
    * @param idempotencyKey clave de idempotencia
-   * @param actor identidad solicitante */
+   * @param actor identidad solicitante
+   * @param courseSectionId sección de Cursos del desafío, o {@code null} */
   public record CreateRequest(
-      ConversationIdentity identity, String titulo, UUID idempotencyKey, CallerIdentity actor) { }
+      ConversationIdentity identity,
+      String titulo,
+      UUID idempotencyKey,
+      CallerIdentity actor,
+      UUID courseSectionId) {
+    /** Sin sección.
+     * @param identityParam identidad de la conversación
+     * @param tituloParam título solicitado
+     * @param keyParam clave de idempotencia
+     * @param actorParam identidad solicitante */
+    public CreateRequest(
+        ConversationIdentity identityParam, String tituloParam, UUID keyParam, CallerIdentity actorParam) {
+      this(identityParam, tituloParam, keyParam, actorParam, null);
+    }
+  }
 
   /** @param conversation conversación creada, o la original si se repitió la clave
    * @param welcome primer mensaje del tutor, o {@code null} si no hay bienvenida */
@@ -144,7 +159,8 @@ public class ConversationService {
       return new Opened(conversation, ConversationWelcomeMessage.saved(messageRepository, conversation.id()));
     }
     return new Opened(conversation,
-        ConversationWelcomeMessage.create(welcome, messageRepository, conversation, request.actor(), language));
+        ConversationWelcomeMessage.create(
+            welcome, messageRepository, conversation, request.actor(), request.courseSectionId(), language));
   }
 
   private Created createOnce(CreateRequest request) {
@@ -159,7 +175,7 @@ public class ConversationService {
       throw missingIdentifiers(courseCohortId, learnerId);
     }
 
-    String hash = hash(courseCohortId, learnerId, challengeId, titulo);
+    String hash = hash(courseCohortId, learnerId, challengeId, titulo, request.courseSectionId());
     var replay = idempotency.replay(OPERATION, actor, idempotencyKey, hash);
     if (replay.isPresent()) {
       return new Created(parse(replay.get()), true);
@@ -345,10 +361,12 @@ public class ConversationService {
     }
   }
 
-  private String hash(UUID courseCohortId, UUID learnerId, UUID challengeId, String titulo) {
+  private String hash(
+      UUID courseCohortId, UUID learnerId, UUID challengeId, String titulo, UUID courseSectionId) {
     try {
       var digest = MessageDigest.getInstance("SHA-256");
-      String canonical = courseCohortId + "|" + learnerId + "|" + challengeId + "|" + titulo;
+      String canonical = courseCohortId + "|" + learnerId + "|" + challengeId + "|" + titulo
+          + (courseSectionId != null ? "|" + courseSectionId : "");
       return HexFormat.of().formatHex(digest.digest(canonical.getBytes(StandardCharsets.UTF_8)));
     } catch (NoSuchAlgorithmException exception) {
       throw new IllegalStateException(exception);

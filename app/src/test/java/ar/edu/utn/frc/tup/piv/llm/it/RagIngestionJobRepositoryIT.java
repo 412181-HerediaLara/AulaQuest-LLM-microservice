@@ -50,6 +50,7 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
   @BeforeEach
   void emptyQueue() {
     jdbc.update("delete from llm.rag_ingestion_jobs");
+    ownCourse(cohort);
   }
 
   /** Borra solo los documentos que creó este test: los demás ITs comparten la tabla. */
@@ -691,6 +692,9 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
   @Test
   void cancelOpenForDiscardsOnlyTheOpenJobsOfThatMaterial() {
     UUID cohort = UUID.randomUUID();
+    UUID otherCohortId = UUID.randomUUID();
+    ownCourse(cohort);
+    ownCourse(otherCohortId);
     String contentId = UUID.randomUUID().toString();
     // Versiones distintas porque la cola deduplica por
     // course_cohort_id + content_id + version: dos encolados del mismo par solo
@@ -699,7 +703,7 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
     RagIngestionJob running = enqueued(cohort, contentId, 2).orElseThrow();
     RagIngestionJob finished = enqueued(cohort, contentId, 3).orElseThrow();
     RagIngestionJob otherCohort =
-        enqueued(UUID.randomUUID(), UUID.randomUUID().toString(), 1).orElseThrow();
+        enqueued(otherCohortId, UUID.randomUUID().toString(), 1).orElseThrow();
     RagIngestionJob otherContent =
         enqueued(cohort, UUID.randomUUID().toString(), 1).orElseThrow();
     forceState(running.id(), RagJobState.RUNNING, 1, OffsetDateTime.now());

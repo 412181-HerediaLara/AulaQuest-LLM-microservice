@@ -131,6 +131,15 @@ CourseRubricPackController.nextVersion	llm.rubric.write	ADMIN,DOCENTE,GESTOR,PRO
 CourseRubricPackController.publish	llm.rubric.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseRubricPackController.retire	llm.rubric.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseRubricPackController.update	llm.rubric.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+CourseRubricAssistController.lock	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+CourseRubricAssistController.preflight	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+CourseRubricAssistController.proposal	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+CourseRubricAssistController.requestPreflight	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+CourseRubricAssistController.requestProposal	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+CourseRubricAuthoringController.confirm	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+CourseRubricAuthoringController.externalTemplate	llm.rubric.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+CourseRubricAuthoringController.externalValidation	llm.rubric.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+CourseRubricAuthoringController.promptPreview	llm.rubric.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 DeferredEvaluationSummaryController.summarize	llm.evaluation.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 EligibleInteractionsController.list	llm.golden-set.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 EligibleInteractionsController.preview	llm.golden-set.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
@@ -304,6 +313,7 @@ TeacherEvaluationController.list	llm.evaluation.read	ADMIN,DOCENTE,GESTOR,PROFES
 TeacherReviewController.correct	llm.evaluation.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 TeacherReviewController.list	llm.evaluation.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 TutorInteractionController.create	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
+TutorMaterialsController.list	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
 VersionedSkillsController.attach	llm.skill.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 VersionedSkillsController.catalog	llm.skill.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 VersionedSkillsController.clone	llm.skill.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER

@@ -10,6 +10,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
@@ -88,6 +90,59 @@ class TutorWelcomeTest {
   @Test
   void requiresTheMaterialQuery() {
     assertThatThrownBy(() -> new TutorWelcome(null)).isInstanceOf(NullPointerException.class);
+  }
+
+  @Test
+  void filtersMaterialByUnitScopeWhenScopeIsPresent() {
+    TutorUnitScope unitScope = mock(TutorUnitScope.class);
+    UUID section = UUID.randomUUID();
+    RagDocument doc1 = document("Unidad1.pdf");
+    RagDocument doc2 = document("Unidad2.pdf");
+    when(documents.findActiveByCourse(course)).thenReturn(List.of(doc1, doc2));
+    when(unitScope.documentsFor(course, section)).thenReturn(Optional.of(Set.of(doc1.id())));
+
+    TutorWelcome scopedWelcome =
+        new TutorWelcome(documents, Optional.empty(), Optional.of(unitScope));
+
+    assertThat(scopedWelcome.message(course, section, "es"))
+        .contains("Unidad1.pdf")
+        .doesNotContain("Unidad2.pdf");
+  }
+
+  @Test
+  void withoutUnitScopeListsAllCourseMaterials() {
+    TutorUnitScope unitScope = mock(TutorUnitScope.class);
+    UUID section = UUID.randomUUID();
+    RagDocument doc1 = document("Unidad1.pdf");
+    RagDocument doc2 = document("Unidad2.pdf");
+    when(documents.findActiveByCourse(course)).thenReturn(List.of(doc1, doc2));
+    when(unitScope.documentsFor(course, section)).thenReturn(Optional.empty());
+
+    TutorWelcome scopedWelcome =
+        new TutorWelcome(documents, Optional.empty(), Optional.of(unitScope));
+
+    assertThat(scopedWelcome.message(course, section, "es"))
+        .contains("Unidad1.pdf")
+        .contains("Unidad2.pdf");
+  }
+
+  @Test
+  void saysNoUnitMaterialWhenCourseHasMaterialButNoneInScopeInAllLanguages() {
+    TutorUnitScope unitScope = mock(TutorUnitScope.class);
+    UUID section = UUID.randomUUID();
+    RagDocument doc2 = document("Unidad2.pdf");
+    when(documents.findActiveByCourse(course)).thenReturn(List.of(doc2));
+    when(unitScope.documentsFor(course, section)).thenReturn(Optional.of(Set.of()));
+
+    TutorWelcome scopedWelcome =
+        new TutorWelcome(documents, Optional.empty(), Optional.of(unitScope));
+
+    assertThat(scopedWelcome.message(course, section, "es"))
+        .isEqualTo("¡Hola! Te voy a ayudar con este desafío. Para esta unidad todavía no tengo material de referencia, así que te voy a responder sin él.");
+    assertThat(scopedWelcome.message(course, section, "en"))
+        .isEqualTo("Hi! I'm here to help you with this challenge. For this unit I don't have reference material yet, so I'll answer without it.");
+    assertThat(scopedWelcome.message(course, section, "pt"))
+        .isEqualTo("Olá! Vou te ajudar com este desafio. Para esta unidade ainda não tenho material de referência, então vou responder sem ele.");
   }
 
   private RagDocument document(String name) {

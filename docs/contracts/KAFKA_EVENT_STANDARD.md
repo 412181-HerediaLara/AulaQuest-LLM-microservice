@@ -81,6 +81,7 @@ Tópicos que usa `llm-service`:
 | `llm.events` | `MESSAGE_UNBLOCKED` | `llm-service` | chat / notifications | 🔴 ídem |
 | `llm.events` | `CALIBRATION_*`, `JAILBREAK_INCIDENT_DETECTED` (propuestos) | `llm-service` | cursos, admin | 🔴 ídem |
 | `courses.events` | `COURSE_ARCHIVED` (propuesto) | courses-service (Tema 02) | `llm-service` | ✅ existe |
+| `courses.events` | `COURSE_COHORT_AI_TOGGLED` (propuesto) | courses-service (Tema 02) | `llm-service` | ✅ existe |
 | `administration.events` | `MODEL_CHANGED` (propuesto) | backoffice (Tema 12) | `llm-service` | ✅ existe |
 
 - Los nombres anteriores (`practice-events`, `evaluation-events`, `moderation-events`, `practice.events`,

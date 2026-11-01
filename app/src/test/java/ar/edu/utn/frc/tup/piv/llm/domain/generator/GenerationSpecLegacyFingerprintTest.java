@@ -14,6 +14,49 @@ class GenerationSpecLegacyFingerprintTest {
       new DocumentRange(UUID.fromString("11111111-1111-1111-1111-111111111111"), 1, 4);
 
   @Test
+  @DisplayName("la distribución cambia la huella, sin importar el orden de sus filas")
+  void theDistributionIsPartOfTheFingerprint() {
+    var type = new TypeDistribution(QuestionType.TRUE_FALSE, 1, 0, 0);
+    var other = new TypeDistribution(QuestionType.OPEN_ANSWER, 0, 1, 0);
+    var scope =
+        new MaterialScope(java.util.List.of(new DocumentRange(java.util.UUID.randomUUID(), 1, 2)), null);
+    GenerationSpec first =
+        new GenerationSpec(
+            GenerationKind.THEORY, PlanRequest.ofDistribution(2, java.util.List.of(type, other)), scope, null, 1L);
+    GenerationSpec sameInOtherOrder =
+        new GenerationSpec(
+            GenerationKind.THEORY, PlanRequest.ofDistribution(2, java.util.List.of(other, type)), scope, null, 2L);
+    var byPercents = PlanRequest.ofDistribution(2, java.util.List.of(type, other));
+    GenerationSpec withoutDistribution =
+        new GenerationSpec(
+            GenerationKind.THEORY,
+            new PlanRequest(2, byPercents.typePercent(), byPercents.difficultyPercent()),
+            scope,
+            null,
+            1L);
+
+    assertThat(sameInOtherOrder.fingerprint()).isEqualTo(first.fingerprint());
+    assertThat(withoutDistribution.fingerprint()).isNotEqualTo(first.fingerprint());
+  }
+
+  @Test
+  @DisplayName("la huella de las formas no depende de cómo se imprime su record")
+  void theFingerprintOfTheShapesIsPinned() {
+    var row =
+        new TypeDistribution(
+            QuestionType.MULTIPLE_CHOICE, 1, 0, 0, List.of(new ChoiceConfig(5, 2)));
+    var spec =
+        new GenerationSpec(
+            GenerationKind.THEORY,
+            PlanRequest.ofDistribution(1, List.of(row)),
+            new MaterialScope(List.of(NOTES), null),
+            null,
+            1L);
+
+    assertThat(spec.fingerprint()).isEqualTo("6f55244039c4150994869d6746a695c62b02e946b1df38ef27fd818bf86a37df");
+  }
+
+  @Test
   @DisplayName("sin tipos renombrados, la huella anterior es la misma que la actual")
   void legacyFingerprintEqualsTheCurrentOneWithoutRenamedTypes() {
     GenerationSpec spec =

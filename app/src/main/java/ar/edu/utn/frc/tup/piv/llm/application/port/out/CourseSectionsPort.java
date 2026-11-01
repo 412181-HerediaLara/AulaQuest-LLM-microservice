@@ -14,6 +14,13 @@ public interface CourseSectionsPort {
   Structure structure(UUID courseCohortId);
 
   /** @param courseCohortId cohorte
+   * @return secciones activas (también las ocultas) de la cohorte
+   * @throws RuntimeException si Cursos no responde o rechaza al servicio */
+  default List<PublicSections.Section> sections(UUID courseCohortId) {
+    return structure(courseCohortId).sections();
+  }
+
+  /** @param courseCohortId cohorte
    * @param sectionIds secciones a leer
    * @return sección de cada material (id de Cursos) de esas secciones */
   Map<String, UUID> materialSections(UUID courseCohortId, List<UUID> sectionIds);

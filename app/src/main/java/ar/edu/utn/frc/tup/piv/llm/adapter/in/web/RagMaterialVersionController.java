@@ -24,6 +24,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/rag/materials")
 public class RagMaterialVersionController {
+  /** Scope de servicio que acepta el contrato de estas rutas. */
+  private static final String SERVICE_SCOPE = "llm.rag.query";
+
   /** Largo máximo de {@code content_id} (columna VARCHAR(255)). */
   static final int CONTENT_ID_MAX_LENGTH = 255;
 
@@ -50,7 +53,9 @@ public class RagMaterialVersionController {
    * @param courseCohortId cohorte propietaria
    * @return las versiones del material, de la más nueva a la más vieja */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = "llm.rag.read", legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      value = "llm.rag.read",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping("/{content_id}/versions")
   public List<RagMaterialVersionResponse> listVersions(
       @PathVariable("content_id") String contentId,

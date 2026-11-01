@@ -87,7 +87,8 @@ class GenerationMaterialControllerTest {
             get(url)
                 .header("X-Principal-Type", "user")
                 .header("X-User-Id", teacher.toString())
-                .header("X-User-Roles", "PROFESSOR"))
+                .header("X-User-Roles", "PROFESSOR")
+                .header("X-Organization-Id", UUID.randomUUID().toString()))
         .andExpect(status().isOk());
     verify(courses)
         .requireGenerationTeacher(
@@ -102,7 +103,8 @@ class GenerationMaterialControllerTest {
             get(url)
                 .header("X-Principal-Type", "user")
                 .header("X-User-Id", UUID.randomUUID().toString())
-                .header("X-User-Roles", "STUDENT"))
+                .header("X-User-Roles", "STUDENT")
+                .header("X-Organization-Id", UUID.randomUUID().toString()))
         .andExpect(status().isForbidden());
   }
 

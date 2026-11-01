@@ -84,6 +84,7 @@ class RagIngestionJobWorkerTest {
       List.of(Duration.ofSeconds(30), Duration.ofSeconds(120), Duration.ofSeconds(300));
 
   private final UUID cohort = UUID.randomUUID();
+  private final UUID organization = UUID.randomUUID();
   private RagIngestionJobRepository jobs;
   private RagMaterialIndexer ingestion;
   private UrlExtractionPort urlExtraction;
@@ -168,7 +169,7 @@ class RagIngestionJobWorkerTest {
         new RagIngestionJobWorker.Extractors(
             urlExtraction,
             new RagIngestionJobWorker.Extractors.Downloads(
-                courseContent, objectDownload, staging),
+                courseContent, objectDownload, staging, id -> java.util.Optional.of(organization)),
             videoTranscript,
             new RagIngestionJobWorker.Extractors.Documents(
                 documentExtraction, diagramDetection, ocr, markdownExtraction,
@@ -185,7 +186,7 @@ class RagIngestionJobWorkerTest {
         new RagIngestionJobWorker.Extractors(
             urlExtraction,
             new RagIngestionJobWorker.Extractors.Downloads(
-                courseContent, objectDownload, staging),
+                courseContent, objectDownload, staging, id -> java.util.Optional.of(organization)),
             videoTranscript,
             new RagIngestionJobWorker.Extractors.Documents(
                 documentExtraction, diagramDetection, ocr),
@@ -373,7 +374,7 @@ class RagIngestionJobWorkerTest {
     worker.processNext();
 
     verify(videoTranscript).extractTranscript("https://youtu.be/x", null);
-    verify(courseContent, never()).downloadTranscript(any(), any(), any());
+    verify(courseContent, never()).downloadTranscript(any(), any(), any(), any());
   }
 
   @Test
@@ -447,7 +448,7 @@ class RagIngestionJobWorkerTest {
     worker.processNext();
 
     verify(objectDownload).download("https://storage/obj?sig=1", "tp", "req");
-    verify(courseContent, never()).downloadDocument(any(), any(), any());
+    verify(courseContent, never()).downloadDocument(any(), any(), any(), any());
     verify(failures).completeAndReport(any(), any(), anyInt());
   }
 
@@ -666,14 +667,14 @@ class RagIngestionJobWorkerTest {
     RagIngestionJob job = job(SourceType.FILE, "/download", null, 1);
     onlyOneJob(job);
     byte[] pdf = "%PDF-1.7 legacy".getBytes();
-    when(courseContent.downloadDocument("/download", "tp", "req")).thenReturn(pdf);
+    when(courseContent.downloadDocument(organization, "/download", "tp", "req")).thenReturn(pdf);
     when(documentExtraction.extractTextWithPages(pdf))
         .thenReturn(new ExtractedDocument(1, List.of(new ExtractedPage(1, "pagina")), "pagina"));
     when(ingestion.ingestText(any(), anyList(), any())).thenReturn(new RagMaterialIndexer.Indexed(document(), 1));
 
     worker.processNext();
 
-    verify(courseContent).downloadDocument("/download", "tp", "req");
+    verify(courseContent).downloadDocument(organization, "/download", "tp", "req");
     verify(objectDownload, never()).download(any(), any(), any());
     verify(failures).completeAndReport(any(), any(), anyInt());
   }
@@ -984,7 +985,7 @@ class RagIngestionJobWorkerTest {
   void aVideoWithTranscriptUrlNormalizesTheDownloadedTranscript() {
     RagIngestionJob job = job(SourceType.VIDEO, "https://youtube.com/watch?v=1", "/transcript", 1);
     onlyOneJob(job);
-    when(courseContent.downloadTranscript("/transcript", "tp", "req"))
+    when(courseContent.downloadTranscript(organization, "/transcript", "tp", "req"))
         .thenReturn("WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nHola mundo");
     when(ingestion.ingestText(any(), anyList(), any())).thenReturn(new RagMaterialIndexer.Indexed(document(), 1));
 

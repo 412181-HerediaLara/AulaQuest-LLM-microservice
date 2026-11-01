@@ -2,7 +2,6 @@ package ar.edu.utn.frc.tup.piv.llm.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -13,7 +12,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagUnitOrderQueryPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.TutorUnitScope;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TutorRagContextPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorRagContextService;
@@ -28,11 +27,11 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicyPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import java.time.OffsetDateTime;
 import java.util.List;
-import java.util.OptionalInt;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.dao.DataAccessResourceFailureException;
 
 /** #3961: el contexto RAG para el tutor usa la recuperación por cohorte existente y la misma
  * política de respaldo que el chat. */
@@ -116,6 +115,36 @@ class TutorRagContextServiceTest {
   }
 
   @Test
+  void withoutSupportTheNearbyChunksComeByScoreWithoutNaN() {
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt()))
+        .thenReturn(List.of(chunk(1, 0.4), chunk(2, Double.NaN), chunk(3, 0.6)));
+
+    var context = port.contextFor(cohort, "hola");
+
+    assertThat(context.support().supported()).isFalse();
+    assertThat(context.nearby()).extracting(DocumentChunk::pageNumber).containsExactly(3, 1);
+  }
+
+  @Test
+  void allChunksBelowThresholdAreNearbyButDoNotCountAsMaterialFound() {
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt()))
+        .thenReturn(List.of(chunk(1, 0.4), chunk(2, 0.6), chunk(3, 0.2)));
+
+    var context = port.contextFor(cohort, "hola");
+
+    assertThat(context.materialFound()).isFalse();
+    assertThat(context.nearby()).extracting(DocumentChunk::pageNumber).containsExactly(2, 1, 3);
+  }
+
+  @Test
+  void withSupportThereAreNoNearbyChunks() {
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt()))
+        .thenReturn(List.of(chunk(1, 0.9), chunk(2, 0.8)));
+
+    assertThat(port.contextFor(cohort, "¿qué es un AVL?").nearby()).isEmpty();
+  }
+
+  @Test
   void aCohortWithoutMaterialOrAFailedEmbeddingIsInsufficientSupport() {
     UUID otherCohort = UUID.randomUUID();
     when(documents.findActiveByCourse(otherCohort)).thenReturn(List.of());
@@ -165,11 +194,19 @@ class TutorRagContextServiceTest {
   }
 
   @Test
-  void knownSectionRetrievesCohortContextWithResolvedOrder() {
-    RagUnitOrderQueryPort unitOrders = mock(RagUnitOrderQueryPort.class);
+  void resolvesContextRestrictedToAllowedDocumentsWhenScopeIsPresent() {
+    TutorUnitScope unitScope = mock(TutorUnitScope.class);
     UUID sectionId = UUID.randomUUID();
-    when(unitOrders.findUnitOrder(cohort, sectionId)).thenReturn(OptionalInt.of(2));
-    when(vectorStore.searchTopKUpToUnit(any(), any(), any(), anyInt(), anyBoolean(), anyInt()))
+    UUID excludedId = UUID.randomUUID();
+    when(documents.findActiveByCourse(cohort)).thenReturn(List.of(
+        new RagDocument(new RagDocument.Identity(documentId, cohort, OffsetDateTime.now()),
+            new RagDocument.Metadata("apunte.pdf", 10, 1, 1, "p"),
+            new RagDocument.Lifecycle(true)),
+        new RagDocument(new RagDocument.Identity(excludedId, cohort, OffsetDateTime.now()),
+            new RagDocument.Metadata("otro.pdf", 10, 1, 1, "p"),
+            new RagDocument.Lifecycle(true))));
+    when(unitScope.documentsFor(cohort, sectionId)).thenReturn(Optional.of(Set.of(documentId)));
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt()))
         .thenReturn(List.of(chunk(1, 0.9), chunk(2, 0.8)));
 
     var contextService =
@@ -186,22 +223,83 @@ class TutorRagContextServiceTest {
                 return false;
               }
             },
-            unitOrders,
-            true);
+            unitScope);
 
     var context = contextService.contextFor(cohort, sectionId, "¿qué es un AVL?");
 
     assertThat(context.support()).isInstanceOf(SupportAssessment.Supported.class);
-    verify(unitOrders).findUnitOrder(cohort, sectionId);
-    verify(vectorStore)
-        .searchTopKUpToUnit(eq(cohort), eq(List.of(documentId)), any(), eq(candidates(3)), eq(false), eq(2));
+    verify(unitScope).documentsFor(cohort, sectionId);
+    verify(vectorStore).searchTopK(eq(cohort), eq(List.of(documentId)), any(), eq(candidates(3)));
+
+    contextService.contextFor(cohort, "¿qué es un AVL?");
+    verify(vectorStore).searchTopK(
+        eq(cohort), eq(List.of(documentId, excludedId)), any(), eq(candidates(3)));
+  }
+
+  @Test
+  void withoutUnitScopeFallsBackToWholeCourse() {
+    TutorUnitScope unitScope = mock(TutorUnitScope.class);
+    UUID sectionId = UUID.randomUUID();
+    when(unitScope.documentsFor(cohort, sectionId)).thenReturn(Optional.empty());
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt()))
+        .thenReturn(List.of(chunk(1, 0.9), chunk(2, 0.8)));
+
+    var contextService =
+        new TutorRagContextService(
+            new RagQueryService(documents, embeddings, vectorStore),
+            new SupportPolicyPort() {
+              @Override
+              public SupportPolicy current() {
+                return new SupportPolicy(0.7, 3, 2);
+              }
+
+              @Override
+              public boolean excludeSuspectChunks() {
+                return false;
+              }
+            },
+            unitScope);
+
+    var context = contextService.contextFor(cohort, sectionId, "¿qué es un AVL?");
+
+    assertThat(context.support()).isInstanceOf(SupportAssessment.Supported.class);
+    verify(unitScope).documentsFor(cohort, sectionId);
+    verify(vectorStore).searchTopK(eq(cohort), eq(List.of(documentId)), any(), eq(candidates(3)));
+  }
+
+  @Test
+  void withUnitScopeEmptyListRestrictsToEmptySet() {
+    TutorUnitScope unitScope = mock(TutorUnitScope.class);
+    UUID sectionId = UUID.randomUUID();
+    when(unitScope.documentsFor(cohort, sectionId)).thenReturn(Optional.of(Set.of()));
+
+    var contextService =
+        new TutorRagContextService(
+            new RagQueryService(documents, embeddings, vectorStore),
+            new SupportPolicyPort() {
+              @Override
+              public SupportPolicy current() {
+                return new SupportPolicy(0.7, 3, 2);
+              }
+
+              @Override
+              public boolean excludeSuspectChunks() {
+                return false;
+              }
+            },
+            unitScope);
+
+    var context = contextService.contextFor(cohort, sectionId, "¿qué es un AVL?");
+
+    assertThat(context.support()).isInstanceOf(SupportAssessment.InsufficientSupport.class);
+    assertThat(context.materialFound()).isFalse();
+    verify(unitScope).documentsFor(cohort, sectionId);
     verify(vectorStore, never()).searchTopK(any(), any(), any(), anyInt());
   }
 
   @Test
-  void unitScopeDisabledIgnoresSectionAndSearchesWholeCourse() {
-    RagUnitOrderQueryPort unitOrders = mock(RagUnitOrderQueryPort.class);
-    UUID sectionId = UUID.randomUUID();
+  void nullSectionDoesNotConsultScopeAndFallsBackToWholeCourse() {
+    TutorUnitScope unitScope = mock(TutorUnitScope.class);
     when(vectorStore.searchTopK(any(), any(), any(), anyInt()))
         .thenReturn(List.of(chunk(1, 0.9), chunk(2, 0.8)));
 
@@ -219,131 +317,24 @@ class TutorRagContextServiceTest {
                 return false;
               }
             },
-            unitOrders,
-            false);
-
-    var context = contextService.contextFor(cohort, sectionId, "¿qué es un AVL?");
-
-    assertThat(context.support()).isInstanceOf(SupportAssessment.Supported.class);
-    verifyNoInteractions(unitOrders);
-    verify(vectorStore, never())
-        .searchTopKUpToUnit(any(), any(), any(), anyInt(), anyBoolean(), anyInt());
-    verify(vectorStore).searchTopK(eq(cohort), eq(List.of(documentId)), any(), eq(candidates(3)));
-  }
-
-  @Test
-  void unknownSectionFallsBackToFourArgumentRetrievalWithoutOrder() {
-    RagUnitOrderQueryPort unitOrders = mock(RagUnitOrderQueryPort.class);
-    UUID unknownSection = UUID.randomUUID();
-    when(unitOrders.findUnitOrder(cohort, unknownSection)).thenReturn(OptionalInt.empty());
-    when(vectorStore.searchTopK(any(), any(), any(), anyInt()))
-        .thenReturn(List.of(chunk(1, 0.9), chunk(2, 0.8)));
-
-    var contextService =
-        new TutorRagContextService(
-            new RagQueryService(documents, embeddings, vectorStore),
-            new SupportPolicyPort() {
-              @Override
-              public SupportPolicy current() {
-                return new SupportPolicy(0.7, 3, 2);
-              }
-
-              @Override
-              public boolean excludeSuspectChunks() {
-                return false;
-              }
-            },
-            unitOrders,
-            true);
-
-    var context = contextService.contextFor(cohort, unknownSection, "¿qué es un AVL?");
-
-    assertThat(context.support()).isInstanceOf(SupportAssessment.Supported.class);
-    verify(unitOrders).findUnitOrder(cohort, unknownSection);
-    verify(vectorStore).searchTopK(eq(cohort), eq(List.of(documentId)), any(), eq(candidates(3)));
-    verify(vectorStore, never())
-        .searchTopKUpToUnit(any(), any(), any(), anyInt(), anyBoolean(), anyInt());
-  }
-
-  @Test
-  void databaseFailureFallsBackToFourArgumentRetrievalWithoutPropagating() {
-    RagUnitOrderQueryPort unitOrders = mock(RagUnitOrderQueryPort.class);
-    UUID sectionId = UUID.randomUUID();
-    when(unitOrders.findUnitOrder(cohort, sectionId))
-        .thenThrow(new DataAccessResourceFailureException("DB down"));
-    when(vectorStore.searchTopK(any(), any(), any(), anyInt()))
-        .thenReturn(List.of(chunk(1, 0.9), chunk(2, 0.8)));
-
-    var contextService =
-        new TutorRagContextService(
-            new RagQueryService(documents, embeddings, vectorStore),
-            new SupportPolicyPort() {
-              @Override
-              public SupportPolicy current() {
-                return new SupportPolicy(0.7, 3, 2);
-              }
-
-              @Override
-              public boolean excludeSuspectChunks() {
-                return false;
-              }
-            },
-            unitOrders,
-            true);
-
-    var context = contextService.contextFor(cohort, sectionId, "¿qué es un AVL?");
-
-    assertThat(context.support()).isInstanceOf(SupportAssessment.Supported.class);
-    verify(unitOrders).findUnitOrder(cohort, sectionId);
-    verify(vectorStore).searchTopK(eq(cohort), eq(List.of(documentId)), any(), eq(candidates(3)));
-    verify(vectorStore, never())
-        .searchTopKUpToUnit(any(), any(), any(), anyInt(), anyBoolean(), anyInt());
-  }
-
-  @Test
-  void nullSectionDoesNotConsultPortAndFallsBackToFourArgumentRetrieval() {
-    RagUnitOrderQueryPort unitOrders = mock(RagUnitOrderQueryPort.class);
-    when(vectorStore.searchTopK(any(), any(), any(), anyInt()))
-        .thenReturn(List.of(chunk(1, 0.9), chunk(2, 0.8)));
-
-    var contextService =
-        new TutorRagContextService(
-            new RagQueryService(documents, embeddings, vectorStore),
-            new SupportPolicyPort() {
-              @Override
-              public SupportPolicy current() {
-                return new SupportPolicy(0.7, 3, 2);
-              }
-
-              @Override
-              public boolean excludeSuspectChunks() {
-                return false;
-              }
-            },
-            unitOrders,
-            true);
+            unitScope);
 
     var context = contextService.contextFor(cohort, null, "¿qué es un AVL?");
 
     assertThat(context.support()).isInstanceOf(SupportAssessment.Supported.class);
-    verify(unitOrders, never()).findUnitOrder(any(), any());
+    verify(unitScope, never()).documentsFor(any(), any());
     verify(vectorStore).searchTopK(eq(cohort), eq(List.of(documentId)), any(), eq(candidates(3)));
-    verify(vectorStore, never())
-        .searchTopKUpToUnit(any(), any(), any(), anyInt(), anyBoolean(), anyInt());
   }
 
   @Test
-  void twoArgumentConstructorDoesNotResolveUnitOrder() {
+  void twoArgumentConstructorDoesNotHaveScope() {
     UUID sectionId = UUID.randomUUID();
     when(vectorStore.searchTopK(any(), any(), any(), anyInt()))
         .thenReturn(List.of(chunk(1, 0.9), chunk(2, 0.8)));
 
-    // port uses the 2-argument constructor from setUp()
     var context = port.contextFor(cohort, sectionId, "¿qué es un AVL?");
 
     assertThat(context.support()).isInstanceOf(SupportAssessment.Supported.class);
     verify(vectorStore).searchTopK(eq(cohort), eq(List.of(documentId)), any(), eq(candidates(3)));
-    verify(vectorStore, never())
-        .searchTopKUpToUnit(any(), any(), any(), anyInt(), anyBoolean(), anyInt());
   }
 }

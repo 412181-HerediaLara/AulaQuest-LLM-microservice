@@ -3,8 +3,8 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.http;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.OrganizationScopeUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseServiceTokenProvider;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
@@ -40,11 +40,8 @@ public class GatewayCoursesMembershipClient implements CourseMembershipPort {
   /** Cliente HTTP hacia courses-service, vía el API Gateway. */
   private final RestClient client;
 
-  /** Token M2M estático; en blanco se pide uno por client_credentials. */
-  private final String serviceToken;
-
-  /** Emisor de tokens M2M renovables, usado cuando no hay token estático. */
-  private final CourseServiceTokenProvider tokenProvider;
+  /** Organization-bound M2M token for Courses. */
+  private final OrganizationServiceToken serviceToken;
 
   /** Organization the M2M call states to Courses as {@code organization_id}. */
   private final CourseCallOrganization callOrganization;
@@ -52,8 +49,7 @@ public class GatewayCoursesMembershipClient implements CourseMembershipPort {
   /**
    * @param builder builder de {@link RestClient} usado para construir
    * @param gatewayBaseUrl URL base del Gateway para llamadas a Courses.
-   * @param serviceTokenParam token de servicio M2M.
-   * @param tokenProviderParam emisor de tokens M2M si el estático está vacío.
+   * @param serviceTokenParam organization-bound M2M token for Courses.
    * @param callOrganizationParam organization stated to Courses as {@code
    *     organization_id}.
    */
@@ -61,36 +57,11 @@ public class GatewayCoursesMembershipClient implements CourseMembershipPort {
   public GatewayCoursesMembershipClient(
       RestClient.Builder builder,
       @Value("${llm.courses.base-url}") String gatewayBaseUrl,
-      @Value("${llm.courses.service-token:}") String serviceTokenParam,
-      CourseServiceTokenProvider tokenProviderParam,
+      OrganizationServiceToken serviceTokenParam,
       CourseCallOrganization callOrganizationParam) {
     this.client = builder.clone().baseUrl(gatewayBaseUrl).build();
     this.serviceToken = serviceTokenParam;
-    this.tokenProvider = tokenProviderParam;
     this.callOrganization = callOrganizationParam;
-  }
-
-  /** Constructor without organization, for clients built outside Spring.
-   * @param builder builder de {@link RestClient} usado para construir
-   * @param gatewayBaseUrl URL base del Gateway para llamadas a Courses.
-   * @param serviceTokenParam token de servicio M2M.
-   * @param tokenProviderParam emisor de tokens M2M si el estático está vacío. */
-  public GatewayCoursesMembershipClient(
-      RestClient.Builder builder,
-      String gatewayBaseUrl,
-      String serviceTokenParam,
-      CourseServiceTokenProvider tokenProviderParam) {
-    this(builder, gatewayBaseUrl, serviceTokenParam, tokenProviderParam,
-        CourseCallOrganization.NONE);
-  }
-
-  /** Constructor con token estático, sin emisor.
-   * @param builder builder de {@link RestClient} usado para construir
-   * @param gatewayBaseUrl URL base del Gateway para llamadas a Courses.
-   * @param serviceTokenParam token de servicio M2M. */
-  public GatewayCoursesMembershipClient(
-      RestClient.Builder builder, String gatewayBaseUrl, String serviceTokenParam) {
-    this(builder, gatewayBaseUrl, serviceTokenParam, null);
   }
 
   /** Consulta la membresía del usuario en la cohorte contra courses-service.
@@ -105,24 +76,25 @@ public class GatewayCoursesMembershipClient implements CourseMembershipPort {
       throw new CodedException(
           CatalogCodes.LLM_DELEGATED_IDENTITY_INVALID, "Cohorte o usuario delegado inválido");
     }
+    Optional<UUID> organization;
+    try {
+      organization = callOrganization.forCourse(courseCohortId);
+    } catch (RuntimeException exception) {
+      throw CatalogCodes.unavailable(COURSES_UNAVAILABLE, COURSES, exception);
+    }
+    UUID organizationId = organization.orElseThrow(OrganizationScopeUnavailableException::new);
     MembershipResponse response;
     try {
-      // A service token carries no organization: Courses needs organization_id
-      // or answers 404.
-      Optional<UUID> organizationId = callOrganization.forCourse(courseCohortId);
+      // The token carries the organization; organization_id is only compared by
+      // Courses against the header the Gateway writes from the token claim.
       String membershipUri =
           "/api/course/course-cohorts/{courseCohortId}/membership?user_id={userId}";
       response =
           client
               .get()
-              .uri(organizationId.isPresent()
-                      ? membershipUri + "&" + CourseCallOrganization.ORGANIZATION_PARAM
-                          + "={organizationId}"
-                      : membershipUri,
-                  organizationId.isPresent()
-                      ? new Object[] {courseCohortId, userId, organizationId.get()}
-                      : new Object[] {courseCohortId, userId})
-              .headers(headers -> propagateCorrelation(headers, caller))
+              .uri(membershipUri + "&" + CourseCallOrganization.ORGANIZATION_PARAM
+                      + "={organizationId}", courseCohortId, userId, organizationId)
+              .headers(headers -> propagateCorrelation(headers, caller, organizationId))
               .accept(MediaType.APPLICATION_JSON)
               .retrieve()
               .body(MembershipResponse.class);
@@ -162,12 +134,9 @@ public class GatewayCoursesMembershipClient implements CourseMembershipPort {
     return CatalogCodes.unavailable(COURSES_UNAVAILABLE, COURSES, exception);
   }
 
-  private void propagateCorrelation(MultiValueMap<String, String> headers, CallerIdentity caller) {
-    String token =
-        (serviceToken == null || serviceToken.isBlank()) && tokenProvider != null
-            ? tokenProvider.getAccessToken()
-            : serviceToken;
-    headers.set(HttpHeaders.AUTHORIZATION, "Bearer " + token);
+  private void propagateCorrelation(
+      MultiValueMap<String, String> headers, CallerIdentity caller, UUID organizationId) {
+    headers.set(HttpHeaders.AUTHORIZATION, "Bearer " + serviceToken.forCourses(organizationId));
     headers.set(
         "X-Request-Id",
         caller != null && caller.requestId() != null

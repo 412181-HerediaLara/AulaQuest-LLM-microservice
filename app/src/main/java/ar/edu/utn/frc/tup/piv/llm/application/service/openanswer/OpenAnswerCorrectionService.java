@@ -49,6 +49,10 @@ public class OpenAnswerCorrectionService {
    * (registro 2026-10-23). La v1 era similitud por embeddings y juez. */
   static final String AI_CORRECTOR_VERSION = "open-answer-ai-v2";
 
+  /** Versión del camino con IA con criterios con peso: total ponderado y
+   * umbral redondeado (registro 2026-10-31). */
+  static final String AI_CRITERIA_CORRECTOR_VERSION = "open-answer-ai-v3";
+
   /** Métrica de correcciones por camino, motivo y origen del material. */
   static final String CORRECTIONS = "llm.open_answer.corrections";
 
@@ -158,11 +162,14 @@ public class OpenAnswerCorrectionService {
         || TEXT_SCREEN.hasInstructionEvasion(valid.studentAnswer());
     AiCorrectionRefiner.AiRefinement withAi = refiner.refine(
         new AiCorrectionRefiner.AiQuestion(courseCohortId, valid.questionStatement(),
-            valid.gradingInstructions(), reference.fragments(), valid.studentAnswer(), suspect),
+            valid.gradingInstructions(), reference.fragments(), valid.studentAnswer(), suspect,
+            valid.criteria()),
         verdict);
     if (withAi.outcome() == AiOutcome.APPLIED) {
+      String version = withAi.evaluation().criteria().isEmpty()
+          ? AI_CORRECTOR_VERSION : AI_CRITERIA_CORRECTOR_VERSION;
       return new OpenAnswerCorrectionResult(withAi.verdict(), CorrectionPath.AI, reference.kind(),
-          suspect, AI_CORRECTOR_VERSION, AiOutcome.APPLIED, withAi.evaluation());
+          suspect, version, AiOutcome.APPLIED, withAi.evaluation());
     }
     return new OpenAnswerCorrectionResult(verdict, CorrectionPath.NO_AI, reference.kind(), suspect,
         CORRECTOR_VERSION, withAi.outcome(), null);

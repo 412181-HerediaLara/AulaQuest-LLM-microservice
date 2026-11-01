@@ -1,0 +1,147 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service.authoring;
+
+import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationDraftService;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort.ResourceSelection;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RubricConfirmationLookupPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseGoldenSetService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseRubricPackService;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJob;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricAuthoringOrigin;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricBundle;
+import com.fasterxml.jackson.databind.JsonNode;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Confirma un bundle (modos A y C): crea y publica golden set y rúbrica,
+ * aprueba el user prompt como prompt detallado y lanza la calibración, todo en
+ * una transacción. Si algo falla no queda nada a medias. */
+@Service
+@DetailedPromptEnabled
+public class RubricBundleConfirmationService {
+  /** Línea de base mínima del borrador de calibración: la selección va aparte. */
+  static final String BASELINE = "{\"source\":\"rubric-authoring\"}";
+  /** Largo máximo del nombre, el del pack. */
+  private static final int MAX_NAME = 160;
+
+  /** Packs de rúbrica del curso. */
+  private final CourseRubricPackService packs;
+  /** Golden sets del curso. */
+  private final CourseGoldenSetService goldenSets;
+  /** Aprobación del user prompt como prompt detallado. */
+  private final BundlePromptApprover prompts;
+  /** Borradores y corridas de calibración. */
+  private final CalibrationDraftService calibrations;
+  /** Confirmaciones anteriores por clave. */
+  private final RubricConfirmationLookupPort confirmations;
+  /** Bloqueo de pedidos asistidos. */
+  private final AuthoringLockService locks;
+  /** Si el curso puede gastar IA en calibrar. */
+  private final CourseAiGuard aiGuard;
+
+  /** @param packsParam packs
+   * @param goldenSetsParam golden sets
+   * @param promptsParam aprobación del prompt
+   * @param calibrationsParam calibración
+   * @param confirmationsParam confirmaciones anteriores
+   * @param guards guardas de IA y bloqueo */
+  public RubricBundleConfirmationService(CourseRubricPackService packsParam, CourseGoldenSetService goldenSetsParam,
+      BundlePromptApprover promptsParam, CalibrationDraftService calibrationsParam,
+      RubricConfirmationLookupPort confirmationsParam, Guards guards) {
+    this.packs = packsParam;
+    this.goldenSets = goldenSetsParam;
+    this.prompts = promptsParam;
+    this.calibrations = calibrationsParam;
+    this.confirmations = confirmationsParam;
+    this.aiGuard = guards.aiGuard();
+    this.locks = guards.locks();
+  }
+
+  /** La misma clave devuelve lo que ya se creó; si no, crea todo de una vez.
+   * Pedidos simultáneos con la misma clave se atienden de a uno.
+   * @param request curso, origen, nombre, prompt, bundle y clave
+   * @param actor docente, con su traza
+   * @return rúbrica, golden set y corrida; un bundle inválido no crea nada */
+  @Transactional
+  public Confirmed confirm(Confirmation request, CallerIdentity actor) {
+    confirmations.lockKey(request.courseId(), request.idempotencyKey());
+    var previous = confirmations.findByIdempotencyKey(request.courseId(), request.idempotencyKey());
+    if (previous.isPresent()) {
+      var run = previous.get();
+      if (!run.fromConfirmation()) {
+        throw new CodedException(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED,
+            "La clave ya se usó para otra corrida de calibración del curso");
+      }
+      return new Confirmed(run.rubricVersionId(), run.goldenSetVersionId(), run.runId(), run.state());
+    }
+    if (RubricAuthoringOrigin.AI_ASSISTED.name().equals(request.origin())) {
+      locks.requireUnblocked(new AuthoringJob.Owner(request.courseId(), actor.delegatedUserId()));
+    }
+    Checked checked = check(request);
+    aiGuard.requireCalibration(request.courseId(), AiCallDomain.PLATFORM);
+    UUID courseId = request.courseId();
+    RubricBundle bundle = checked.bundle();
+    var pack = packs.create(courseId, BundleResources.pack(checked.name(), bundle), actor);
+    var goldenSet = goldenSets.createPreparedDraft(courseId, checked.name(),
+        new CourseGoldenSetService.PreparedFor(pack.id(), bundle.keys()), actor);
+    BundleResources.cases(bundle).forEach(c -> goldenSets.addCase(courseId, goldenSet.id(), c, actor));
+    goldenSets.publish(courseId, goldenSet.id(), actor);
+    prompts.approve(courseId, pack.id(), checked.prompt(), bundle, actor);
+    packs.publish(courseId, pack.id(), goldenSet.id(), actor);
+    var draft = calibrations.create(courseId, null, BASELINE,
+        new ResourceSelection(pack.id(), goldenSet.id(), null, List.of()), actor);
+    var run = calibrations.startRun(courseId, draft.draftId(), request.idempotencyKey(), actor);
+    return new Confirmed(pack.id(), goldenSet.id(), run.id(), run.state());
+  }
+
+  /** @param aiGuard guarda de IA
+   * @param locks bloqueo de pedidos asistidos */
+  @org.springframework.stereotype.Component
+  @DetailedPromptEnabled
+  public record Guards(CourseAiGuard aiGuard, AuthoringLockService locks) { }
+
+  private static Checked check(Confirmation request) {
+    RubricAuthoringOrigin origin;
+    String name;
+    String prompt;
+    try {
+      origin = RubricAuthoringOrigin.valueOf(request.origin() == null ? "" : request.origin());
+      name = request.rubricName() == null ? "" : request.rubricName().trim();
+      if (name.isEmpty() || name.length() > MAX_NAME) {
+        throw new IllegalArgumentException("rubric_name must have 1 to 160 characters");
+      }
+      prompt = UserPromptBuilder.accepted(request.userPrompt());
+    } catch (IllegalArgumentException invalid) {
+      throw CatalogCodes.unprocessable(invalid);
+    }
+    RubricBundle bundle = RubricBundleValidator.validate(request.bundle(),
+        new RubricBundle.Provenance(origin, UserPromptBuilder.TEMPLATE_VERSION, null));
+    return new Checked(name, prompt, bundle);
+  }
+
+  /** @param courseId curso, de la ruta
+   * @param origin AI_ASSISTED o EXTERNAL_AI
+   * @param rubricName nombre de la rúbrica y del golden set
+   * @param userPrompt user prompt aceptado
+   * @param bundle bundle revisado, sin validar
+   * @param idempotencyKey clave del pedido */
+  public record Confirmation(UUID courseId, String origin, String rubricName, String userPrompt, JsonNode bundle,
+      UUID idempotencyKey) { }
+
+  /** @param rubricVersionId rúbrica publicada
+   * @param goldenSetVersionId golden set publicado
+   * @param calibrationRunId corrida encolada
+   * @param state estado de la corrida */
+  public record Confirmed(UUID rubricVersionId, UUID goldenSetVersionId, UUID calibrationRunId, String state) { }
+
+  /** @param name nombre recortado
+   * @param prompt user prompt aceptado
+   * @param bundle bundle validado */
+  private record Checked(String name, String prompt, RubricBundle bundle) { }
+}

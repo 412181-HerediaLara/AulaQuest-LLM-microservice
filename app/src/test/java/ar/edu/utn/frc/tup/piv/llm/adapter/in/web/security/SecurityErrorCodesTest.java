@@ -60,7 +60,7 @@ class SecurityErrorCodesTest {
     var memberships = mock(CourseMembershipPort.class);
     when(memberships.membership(any(), any(), any()))
         .thenReturn(new CourseMembershipPort.Membership("STUDENT", "ACTIVE", true, false));
-    var authorization = new CourseAuthorization(memberships);
+    var authorization = TestCourseAuthorization.of(memberships);
     UUID courseId = UUID.randomUUID();
     var actor = new CallerIdentity("x", UUID.randomUUID(), null, null);
 

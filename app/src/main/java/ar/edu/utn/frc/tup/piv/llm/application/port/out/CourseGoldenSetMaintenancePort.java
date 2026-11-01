@@ -15,4 +15,12 @@ public interface CourseGoldenSetMaintenancePort {
    * @param caseId caso a quitar
    * @return si se quitó: el caso es de un borrador del curso */
   boolean deleteDraftCase(UUID courseId, UUID versionId, UUID caseId);
+
+  /** Prepara un borrador recién creado para un pack (valida contra sus claves).
+   * @param courseId curso propietario
+   * @param versionId borrador de golden set
+   * @param rubricVersionId pack para el que se prepara
+   * @param dimensionKeys claves del pack
+   * @return si el borrador era del curso y seguía en borrador */
+  boolean prepareDraft(UUID courseId, UUID versionId, UUID rubricVersionId, List<String> dimensionKeys);
 }

@@ -80,10 +80,9 @@ class GatewayCourseAiEnabledClientCalibrationTest {
         new GatewayCourseAiEnabledClient(
             builder,
             "http://gateway",
-            new CourseServiceBearerToken("service-token", null),
-            60,
-            1500,
-            clock);
+            new OrganizationServiceToken((audience, scopes, onBehalfOf, organizationId) -> "service-token"),
+            new GatewayCourseAiEnabledClient.CacheSettings(60, 1500, 3),
+            clock, CourseCallOrganization.fixed(UUID.randomUUID()));
     return new Chain(instance, clock, responseSpec);
   }
 
@@ -114,6 +113,12 @@ class GatewayCourseAiEnabledClientCalibrationTest {
   @Test
   void allowsWhenAiIsEnabled() throws Exception {
     assertThat(permission(chain(), true, "APPROVED", null))
+        .isEqualTo(CalibrationPermission.ALLOWED);
+  }
+
+  @Test
+  void allowsWhenAiIsEnabledEvenIfPendingWithoutRequest() throws Exception {
+    assertThat(permission(chain(), true, "PENDING", null))
         .isEqualTo(CalibrationPermission.ALLOWED);
   }
 

@@ -208,6 +208,7 @@ Headers: `Idempotency-Key: <uuid>`, `Content-Type: application/json`.
 | `kind` | sí | Tema 04 siempre manda `THEORY` |
 | `total_questions` | sí | 1 a 30 |
 | `type_percent` | sí | enteros por tipo, suman 100. Las claves van en snake_case; también se aceptan en mayúscula. La misma clave en las dos formas da 400 |
+| `distribution` | no | cantidades exactas: `[{ type, easy, medium, hard, choices? }]`, un tipo por fila, cada cantidad hasta el tope de preguntas, que suman `total_questions`. En `MULTIPLE_CHOICE`, `choices` lleva una forma `{ options, correct }` por pregunta (de 2 a 6 opciones, con alguna incorrecta); una pregunta con varias correctas usa `correct_option_indexes` en lugar de `correct_option_index`. Con este campo no hacen falta los porcentajes y, si llegan, se ignoran. |
 | `difficulty_percent` | sí | enteros por dificultad, suman 100. Mismas reglas de claves que `type_percent` |
 | `documents` | sí | 1 a 5, sin repetir; `page_from` y `page_to` son opcionales y tienen que existir en el documento |
 | `focus_topic` | no | hasta 200 caracteres |
@@ -258,7 +259,8 @@ validación final es la del servicio:
     ve en E2, así que sus `instructions` no llegan a nadie más. El front tampoco debe registrarlas.
 
 - E2 devuelve `{ "items": [ <estado>, … ] }`, del más nuevo al más viejo. Trae solo los pedidos del
-  docente que consulta, con un tope de 100 y sin paginar.
+  docente que consulta, con un tope de 100 y sin paginar. Cada pedido con borrador suma `draft`: su
+  última `version`, su `status` y sus `counts` (`pending`, `approved`, `discarded`).
 - **`status`:**
 
   | Valor | Qué hace el front |

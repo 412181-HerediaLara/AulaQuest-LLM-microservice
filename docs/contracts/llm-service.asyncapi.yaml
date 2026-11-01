@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 9.20.0
+  version: 9.21.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -104,8 +104,10 @@ channels:
       resultado para esa versión aunque después se encienda la IA. Si la IA se enciende dentro de las
       24 h que dura la copia en staging, llm-service lo indexa por su cuenta; pasado ese plazo la URL
       prefirmada ya venció y hace falta publicar una versión nueva del material.
+      COURSE_COHORT_AI_TOGGLED, propuesto a Tema 02, consumo detrás de flag, apagado por defecto.
     messages:
       courseArchived: { $ref: '#/components/messages/CourseArchived' }
+      courseCohortAiToggled: { $ref: '#/components/messages/CourseCohortAiToggled' }
       materialPublished: { $ref: '#/components/messages/CourseMaterialPublished' }
       materialRetired: { $ref: '#/components/messages/CourseMaterialRetired' }
   chat.events:
@@ -154,6 +156,11 @@ operations:
     channel: { $ref: '#/channels/llm.events' }
     x-implementation-status: implemented
   consumeCourseArchived:
+    action: receive
+    channel: { $ref: '#/channels/courses.events' }
+    x-implementation-status: implemented
+    x-message-key: course_cohort_id
+  consumeCourseCohortAiToggled:
     action: receive
     channel: { $ref: '#/channels/courses.events' }
     x-implementation-status: implemented
@@ -357,6 +364,9 @@ components:
     CourseArchived:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/CourseArchivedEvent' }
+    CourseCohortAiToggled:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/CourseCohortAiToggledEvent' }
     ModelChanged:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/ModelChangedEvent' }
@@ -496,7 +506,9 @@ components:
       type: object
       description: >
         Envelope de los eventos que llm-service consume (ATTEMPT_CLOSED y COURSE_MATERIAL_*). Son exactamente
-        estos seis campos en snake_case, todos obligatorios. No se aceptan aliases camelCase.
+        estos seis campos en snake_case, todos obligatorios. Los eventos procesados por EventCourseOwnership
+        exigen además `organization_id`; sin él se rechazan. COURSE_COHORT_AI_TOGGLED es una excepción:
+        sin organización todavía invalida la caché. No se aceptan aliases camelCase.
       required: [event_id, event_type, event_version, timestamp, producer, payload]
       additionalProperties: false
       properties:
@@ -511,6 +523,7 @@ components:
             Versión del contrato del payload. La plataforma acepta solo `1`. Un ATTEMPT_CLOSED que llega sin
             event_version o con otro valor se rechaza a `event_dead_letter`.
         timestamp: { type: string, format: date-time, description: "Momento en que ocurrió, ISO-8601 en UTC." }
+        organization_id: { type: string, format: uuid, description: "Organización del evento; obligatoria cuando interviene EventCourseOwnership." }
         producer:
           type: string
           description: >
@@ -585,6 +598,7 @@ components:
       allOf:
         - $ref: '#/components/schemas/EnvelopeEntrante'
         - type: object
+          required: [organization_id]
           properties:
             event_type: { const: COURSE_ARCHIVED }
             payload:
@@ -596,6 +610,25 @@ components:
                 archived_at: { type: string, format: date-time, pattern: 'Z$' }
                 archived_by: { type: string, format: uuid, description: "Usuario que archivó; si viene, es el actor de la auditoría (opcional)." }
                 final_state: { type: string, enum: [ARCHIVED, CLOSED], description: "Archivo o cierre de la cohorte; llm-service retira el material en ambos." }
+    CourseCohortAiToggledEvent:
+      description: >
+        PROPUESTO: Tema 02 todavía no lo publica. Evento entrante de courses-service cuando se enciende o
+        apaga la IA de una cohorte; se publica después del commit del cambio. llm-service borra la entrada de la
+        cohorte en su caché y no lee `ai_enabled` del evento, porque Cursos sigue siendo la fuente de verdad
+        (la próxima consulta trae el valor). Un evento repetido o fuera de orden no hace daño. El TTL queda
+        de respaldo. Consumo implementado detrás de flag apagada por defecto. Key `course_cohort_id`.
+      allOf:
+        - $ref: '#/components/schemas/EnvelopeEntrante'
+        - type: object
+          properties:
+            event_type: { const: COURSE_COHORT_AI_TOGGLED }
+            payload:
+              type: object
+              required: [course_cohort_id, ai_enabled, changed_at]
+              properties:
+                course_cohort_id: { type: string, format: uuid, description: "Cohorte cuyo modo IA cambió. También es la key del mensaje." }
+                ai_enabled: { type: boolean, description: "Nuevo estado deseado del modo IA informado por Cursos." }
+                changed_at: { type: string, format: date-time, pattern: 'Z$', description: "Instante en que se persistió el cambio de modo en Cursos (UTC con Z)." }
     ModelChangedEvent:
       description: >
         PROPUESTO: evento entrante de Administración (Tema 12) que anuncia un cambio de modelo activo.
@@ -1257,6 +1290,7 @@ components:
       allOf:
         - $ref: '#/components/schemas/EnvelopeEntrante'
         - type: object
+          required: [organization_id]
           properties:
             event_type: { const: COURSE_MATERIAL_PUBLISHED }
             payload:
@@ -1416,6 +1450,7 @@ components:
       allOf:
         - $ref: '#/components/schemas/EnvelopeEntrante'
         - type: object
+          required: [organization_id]
           properties:
             event_type: { const: COURSE_MATERIAL_RETIRED }
             payload:
@@ -1470,6 +1505,11 @@ components:
 
 # Historial de versiones
 
+# - **v9.21.0 (2026-10-31):** se documenta el consumo de `COURSE_COHORT_AI_TOGGLED` en `courses.events`
+#   (Key `course_cohort_id`), propuesto a Tema 02. llm-service borra la entrada de la cohorte en su caché
+#   en memoria y no lee `ai_enabled` del evento (Cursos sigue siendo la fuente de verdad). Consumo implementado
+#   detrás de la flag `llm.courses.ai-enabled-events.enabled`, apagado por defecto. Cambio aditivo: mensaje
+#   `CourseCohortAiToggled`, esquema `CourseCohortAiToggledEvent` y operación `consumeCourseCohortAiToggled`.
 # - **v9.20.0 (2026-10-30):** `llm.events` suma `AUTHORING_CHANGESET_READY` y `AUTHORING_CHANGESET_FAILED`, que
 #   avisan a practice-service que un pedido de autoría llegó a un estado terminal para que deje de consultar su
 #   estado por HTTP. Mensajes, esquemas y la operación `publishAuthoringChangeSetStatus` son nuevos y aditivos:

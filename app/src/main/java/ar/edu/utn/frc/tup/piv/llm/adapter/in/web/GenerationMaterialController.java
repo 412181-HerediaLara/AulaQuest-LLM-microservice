@@ -23,6 +23,9 @@ import org.springframework.web.bind.annotation.RestController;
 @GenerationJobsEnabled
 @RequestMapping("${app.api.private-path}/v1/courses/{courseCohortId}/generation-material")
 public class GenerationMaterialController {
+  /** Scope de servicio que acepta el contrato de estas rutas. */
+  private static final String SERVICE_SCOPE = "llm.generator.manage";
+
   /** Casos de uso del material elegible. */
   private final GenerationMaterialService service;
   /** Resuelve la identidad autenticada a partir de los headers del Gateway. */
@@ -52,7 +55,10 @@ public class GenerationMaterialController {
    * @param courseCohortId curso-cohorte
    * @return los documentos, ordenados por nombre
    */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.generation.read", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.generation.read",
+      legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping("/documents")
   public Page list(@PathVariable UUID courseCohortId) {
     CallerIdentity actor = authorization.require();

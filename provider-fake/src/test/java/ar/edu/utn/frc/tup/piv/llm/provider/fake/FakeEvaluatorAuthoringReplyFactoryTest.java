@@ -69,4 +69,25 @@ class FakeEvaluatorAuthoringReplyFactoryTest {
     assertThat(adapter.discoverModels(credential)).extracting(m -> m.modelId())
         .contains(FakeProviderAdapter.EVALUATOR_AUTHORING_MODEL_ID);
   }
+
+  @Test
+  void theRubricPreflightIsSufficientUnlessThePromptAsksOtherwise() throws Exception {
+    String base = FakeEvaluatorAuthoringReplyFactory.RUBRIC_PREFLIGHT_TASK + "\nCLAVES: clarity,autonomy\n";
+
+    assertThat(invoke(base).path("sufficient").asBoolean()).isTrue();
+    JsonNode insufficient = invoke(base + FakeEvaluatorAuthoringReplyFactory.INSUFFICIENT_MARKER);
+    assertThat(insufficient.path("sufficient").asBoolean()).isFalse();
+    assertThat(insufficient.path("missing").get(0).path("dimension_key").asText()).isEqualTo("clarity");
+  }
+
+  @Test
+  void theRubricLevelsAndCasesCoverEveryKey() throws Exception {
+    JsonNode levels = invoke(FakeEvaluatorAuthoringReplyFactory.RUBRIC_LEVELS_TASK + "\nCLAVES: clarity,autonomy\n");
+    assertThat(levels.path("dimensions")).hasSize(2);
+    assertThat(levels.at("/dimensions/1/levels/high/reference_score").asInt()).isEqualTo(90);
+    assertThat(levels.at("/dimensions/0/levels/low/example").asText()).isNotBlank();
+
+    JsonNode rubricCase = invoke(FakeEvaluatorAuthoringReplyFactory.RUBRIC_CASE_TASK + "\nCLAVES: clarity\nNIVEL: LOW\n");
+    assertThat(rubricCase.path("reference_scores").path("clarity").asInt()).isEqualTo(20);
+  }
 }

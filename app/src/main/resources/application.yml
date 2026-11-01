@@ -326,6 +326,10 @@ llm:
         jev-moderation: 0.0006
         jev-moderation-batch: 0.0006
         jev-moderation-queue: 0.0006
+        # Servicio de toxicidad propio (ONNX): sin costo por llamada.
+        onnx-toxicity-moderation: 0.0
+        onnx-toxicity-moderation-batch: 0.0
+        onnx-toxicity-moderation-queue: 0.0
         fake: 0.0
         onnx-local: 0.0
   provider:
@@ -405,6 +409,16 @@ llm:
     detailed-prompt:
       enabled: ${LLM_EVALUATION_DETAILED_PROMPT_ENABLED:false}
       poll-delay-ms: ${LLM_EVALUATION_DETAILED_PROMPT_POLL_DELAY_MS:2000}
+    # Armado simplificado de rúbrica (modos A y C): validación previa, bloqueo y límites.
+    rubric-authoring:
+      preflight-max-output-tokens: ${LLM_RUBRIC_AUTHORING_PREFLIGHT_MAX_OUTPUT_TOKENS:400}
+      max-attempts: ${LLM_RUBRIC_AUTHORING_MAX_ATTEMPTS:3}
+      lock-minutes: ${LLM_RUBRIC_AUTHORING_LOCK_MINUTES:10}
+      min-prompt-chars: ${LLM_RUBRIC_AUTHORING_MIN_PROMPT_CHARS:80}
+      min-description-chars: ${LLM_RUBRIC_AUTHORING_MIN_DESCRIPTION_CHARS:15}
+      preflight-ttl-minutes: ${LLM_RUBRIC_AUTHORING_PREFLIGHT_TTL_MINUTES:30}
+      default-case-count: ${LLM_RUBRIC_AUTHORING_DEFAULT_CASE_COUNT:3}
+      max-paste-chars: ${LLM_RUBRIC_AUTHORING_MAX_PASTE_CHARS:100000}
     # La rúbrica sale de la calibración vigente (del desafío o, si no hay, del curso): la del
     # docente se usa solo si la calibró. Sin calibración, o si la calibrada es modular con
     # modular-rubrics apagado, se usa rubric-version-id (la institucional). Apagado: siempre esa.
@@ -469,6 +483,13 @@ llm:
     # mientras Identity no otorgue course.sections.read y course.restrictions.read (hoy Users los
     # rechaza y, cerrado, el agente no cita nada). Con los scopes otorgados volver a true.
     public-material-filter: ${LLM_AGENT_PUBLIC_MATERIAL_FILTER:true}
+    # El agente charla como un ayudante de cátedra: responde con el material y sus citas, con lo
+    # que sabe sobre un tema del curso (con el aviso de que no está en el material), saluda y
+    # rechaza con amabilidad lo ajeno al curso. Si la respuesta se pasa del largo máximo, el
+    # modelo la condensa antes de publicarla. En false vuelven el prompt estricto y la abstención
+    # sin modelo (0 tokens) cuando el material no respalda la mención.
+    conversational:
+      enabled: ${LLM_AGENT_CONVERSATIONAL_ENABLED:true}
     # Completa la sección del material indexado antes de V180 (scope course.activities.read).
     # Apagado hasta que Cursos otorgue los scopes: sin ellos solo genera 403 cada corrida.
     section-backfill:
@@ -539,6 +560,11 @@ llm:
       # gasta cuota igual.
       deadline: ${LLM_OPEN_ANSWER_AI_DEADLINE:15s}
       judge-min-time: ${LLM_OPEN_ANSWER_AI_JUDGE_MIN_TIME:2s}
+      # Registro 2026-10-31: con criterios con peso, el total ponderado se redondea a un decimal
+      # (mitad hacia arriba) solo para decidir; es correcta si el redondeado llega a este umbral
+      # (0,6: desde 0,55). El score viaja sin redondear. De más de 0 hasta 1; fuera de rango no arranca.
+      criteria:
+        correct-threshold: ${LLM_OPEN_ANSWER_AI_CRITERIA_CORRECT_THRESHOLD:0.6}
   tutor:
     trusted-service: practice-service
     required-scope: llm.tutor.interact
@@ -569,12 +595,14 @@ llm:
       timeout-ms: ${LLM_TUTOR_INTENT_CLASSIFIER_TIMEOUT_MS:1500}
   courses:
     base-url: ${LLM_COURSES_BASE_URL}
-    service-token: ${LLM_COURSES_SERVICE_TOKEN:}
-    token-uri: ${LLM_COURSES_TOKEN_URI:/api/users/public/auth/token}
     # Cursos no avisa cuando cambia ai_enabled: el nuevo modo se ve al vencer esta
-    # caché. Con una sola consulta en vuelo por cohorte, es una consulta por cohorte
+    # caché; con la flag encendida, COURSE_COHORT_AI_TOGGLED borra la entrada y el
+    # TTL queda como respaldo. Con una sola consulta en vuelo por cohorte, es una
+    # consulta por cohorte
     # en uso cada TTL (más las del permiso de calibración, durante una corrida).
     ai-enabled-cache-ttl-seconds: ${LLM_COURSES_AI_ENABLED_CACHE_TTL_SECONDS:10}
+    ai-enabled-events:
+      enabled: ${LLM_COURSES_AI_ENABLED_EVENTS_ENABLED:false}
     # El permiso de calibración no puede esperar los 10 s de ai_enabled: Cursos
     # escribe ai_requested_at justo antes de calibrar. Una ventana corta evita
     # consultar a Courses en cada caso de la corrida sin bloquear el pedido.
@@ -587,6 +615,13 @@ llm:
     roster-timeout-ms: ${LLM_COURSES_ROSTER_TIMEOUT_MS:5000}
     # Scopes del token para leer secciones, restricciones y actividades (filtro del agente).
     sections-token-scope: ${LLM_COURSES_SECTIONS_TOKEN_SCOPE:course.sections.read course.restrictions.read course.activities.read}
+    # Timeout de conexión y de lectura de las secciones de Cursos.
+    sections-timeout-ms: ${LLM_COURSES_SECTIONS_TIMEOUT_MS:1000}
+    # Exige calibration_status = APPROVED además de ai_enabled = true para resolver
+    # el modo efectivo AI_ENABLED (Issue #352). Apagado por defecto para permitir que
+    # cohortes en borrador o pendientes puedan redactar consignas y generar rúbricas
+    # antes de calibrar. Al encenderlo (true), la IA efectiva exige calibración aprobada.
+    require-approved-calibration: ${LLM_COURSES_REQUIRE_APPROVED_CALIBRATION:false}
   users:
     base-url: ${LLM_USERS_BASE_URL:http://api-gateway}
   context-budget:
@@ -595,11 +630,13 @@ llm:
     trusted-service: practice-service
     required-scope: llm.rag.query
     embedding-timeout-ms: 8000
-    # HU 11990: alcance del tutor por unidad. Apagado por defecto: el tutor busca en todo
-    # el curso aunque llegue course_section_id. Se enciende (LLM_RAG_UNITSCOPE_ENABLED=true)
-    # cuando Cursos y Desafío práctico ya envían los datos.
+    # HU 11990 / OpenAPI 4.37.0: alcance del tutor por unidad. Apagado por defecto: el tutor y la bienvenida
+    # buscan en todo el curso aunque llegue course_section_id. Se enciende (LLM_RAG_UNITSCOPE_ENABLED=true)
+    # cuando los otros servicios mandan la sección del desafío.
     unit-scope:
-      enabled: false
+      enabled: ${LLM_RAG_UNITSCOPE_ENABLED:false}
+      # Vigencia de las secciones de una cohorte en caché para el tutor, en segundos.
+      sections-cache-ttl-seconds: ${LLM_RAG_UNITSCOPE_SECTIONS_CACHE_TTL_SECONDS:60}
     # LLM-EP09-H10 (T2/T3): índice léxico (FTS nativo) y selector de modalidad de
     # indexado. `both` (default) escribe vectores y léxico; `lexical` no invoca al
     # proveedor de embeddings; `vectors` deja de mantener el índice léxico.
@@ -786,6 +823,21 @@ llm:
         api-key: ${LLM_MODERATION_LLAMA_GUARD_API_KEY:}
         model: ${LLM_MODERATION_LLAMA_GUARD_MODEL:openai/gpt-oss-safeguard-20b}
         timeout-ms: ${LLM_MODERATION_LLAMA_GUARD_HTTP_TIMEOUT_MS:5000}  # techo HTTP; ver omni
+      onnx-toxicity:
+        # Servicio propio de toxicidad (multilingual-toxicity-small, ONNX). Apagado por defecto: sin enabled y
+        # sin api-key no se registra y el ruteo sigue sin él. Autentica con la cabecera X-API-Key.
+        # Corre con min-replicas 1: el arranque en frío (~11 s) solo aparece tras un reinicio o un redespliegue. Ahí
+        # en vivo corta antes (routing.call-timeout-ms) y cae al siguiente proveedor; la cola de re-moderación sí la espera.
+        enabled: ${LLM_MODERATION_ONNX_TOXICITY_ENABLED:false}
+        base-url: ${LLM_MODERATION_ONNX_TOXICITY_URL:}
+        api-key: ${LLM_MODERATION_ONNX_TOXICITY_API_KEY:}
+        model: ${LLM_MODERATION_ONNX_TOXICITY_MODEL:multilingual-toxicity-small}
+        timeout-ms: ${LLM_MODERATION_ONNX_TOXICITY_HTTP_TIMEOUT_MS:5000}  # techo HTTP; ver omni
+        # CATEGORY_MAX: el mayor de amenaza, sexual, ataque a identidad, insulto y toxicidad severa.
+        # GLOBAL_TOXICITY: la probabilidad global "toxicity". Se elige al calibrar.
+        score-mode: ${LLM_MODERATION_ONNX_TOXICITY_SCORE_MODE:CATEGORY_MAX}
+        # Score mínimo para marcar; la severidad la decide el umbral de severity.providers (hoy: default).
+        flag-floor: ${LLM_MODERATION_ONNX_TOXICITY_FLAG_FLOOR:0.10}
     offensive:
       default-threshold: 0.70
     # Respaldo sin IA (docs/02-arquitectura-y-plataforma/20-moderacion-respaldo-sin-ia.md): solo actúa si ningún
@@ -812,6 +864,8 @@ llm:
         llama-guard:
           media: 0.50
           alta: 0.85
+        # onnx-toxicity: SIN CALIBRAR. Rige "default" (0.50 / 0.85) hasta correr SeverityThresholdCalibrator
+        # sobre calibration-set.jsonl; no copiar valores de otro proveedor, sus escalas no se comparan.
       # EP-08 (H03-03, H04-07): the safeguard answers a category, not a score, so its severity comes from
       # the category of our policy (prompts/moderation/safeguard-policy-v2.txt). Calibrated (H05-05): the
       # calibrator keeps this map; a category it flags is never lowered to BAJA. An unlisted category is MEDIA.
@@ -842,8 +896,12 @@ llm:
     # p95 1132 ms, y omni entre 0,3 y 2,9 s; con 300/700/800 ms casi todo quedaba PENDING.
     routing:
       mode: ${LLM_MODERATION_ROUTING_MODE:PRIORITY}
-      order: llama-guard, omni-moderation
+      # Solo rige sin asignación de Back Office (la asignación manda). Un proveedor registrado que no figura
+      # acá queda al final: el onnx-toxicity, si se enciende, entra como último respaldo hasta que se elija otro
+      # orden (LLM_MODERATION_ROUTING_ORDER o la asignación de Back Office).
+      order: ${LLM_MODERATION_ROUTING_ORDER:llama-guard, omni-moderation}
       call-timeout-ms:
+        onnx-toxicity: ${LLM_MODERATION_ONNX_TOXICITY_TIMEOUT_MS:1800}
         llama-guard: ${LLM_MODERATION_LLAMA_GUARD_TIMEOUT_MS:1800}
         jev: ${LLM_MODERATION_JEV_TIMEOUT_MS:1800}
     # EP-08: la cola de re-moderación (worker) no la espera chat: cada proveedor tiene hasta 5 s.
@@ -878,8 +936,8 @@ llm:
       unresolved-timeout-days: ${MODERATION_RETENTION_UNRESOLVED_TIMEOUT_DAYS:90}
       cron: ${MODERATION_RETENTION_CRON:0 0 3 * * *}
   backoffice:
-    # Lectura de PAR-14 (umbrales de calibración) por HTTP, vía el Gateway, con el scope
-    # backoffice.parameters.read. Sin variable propia usa el mismo Gateway que Cursos.
+    # Valor efectivo por organización de los parámetros (PAR-14 y t07.*) por HTTP, vía el Gateway,
+    # con el scope backoffice.parameters.read. Sin variable propia usa el mismo Gateway que Cursos.
     base-url: ${LLM_BACKOFFICE_BASE_URL:${llm.courses.base-url}}
     token-scope: ${LLM_BACKOFFICE_TOKEN_SCOPE:backoffice.parameters.read}
   parameters:
@@ -979,13 +1037,17 @@ app:
     trust-unsigned-bearer: ${TRUST_UNSIGNED_BEARER:false}
 authz:
   mode: ${AUTHZ_MODE:off}
+  # Proveedor compartido de tokens de servicio del starter: la caché se indexa por audiencia,
+  # scopes, usuario delegado y organización, así que un token nunca cruza organizaciones.
+  service-token:
+    url: ${USERS_TOKEN_URL:${app.gateway-url}/api/users/public/auth/token}
+    client-id: ${app.client-id}
+    client-secret: ${app.client-secret}
   users-base-url: ${USERS_AUTHZ_BASE_URL:}
   catalog-path: ${AUTHZ_CATALOG_PATH:}
   cache:
     ttl: ${AUTHZ_CACHE_TTL:PT60S}
     stale-grace: ${AUTHZ_CACHE_STALE_GRACE:PT5M}
-multi-org:
-  mode: ${MULTI_ORG_MODE:off}
 logging:
   pattern:
     level: "%5p [${spring.application.name},%X{traceId:-},%X{requestId:-}]"

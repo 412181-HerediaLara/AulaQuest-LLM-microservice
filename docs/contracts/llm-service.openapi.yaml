@@ -1,10 +1,48 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.35.0
+  version: 4.42.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.42.0 (aditivo)
+
+    `GET /v1/courses/{courseCohortId}/generation-requests` suma `draft` en cada pedido que ya tiene
+    borrador: su última versión, su estado y sus preguntas contadas por estado de revisión. No se
+    envía en un pedido sin borrador ni en `GET .../generation-requests/{generationRequestId}`.
+
+    ## Cambios de la 4.41.0 (aditivo)
+
+    En `distribution`, una fila de `MULTIPLE_CHOICE` acepta `choices`: una forma `{ options, correct }` por
+    pregunta, de 2 a 6 opciones y con al menos una incorrecta. Una pregunta con varias correctas envía
+    `correct_option_indexes` y no `correct_option_index`; la edición acepta el mismo campo y lo rechaza si el pedido no definió la forma. Sin `choices`,
+    una pregunta sigue con la cantidad configurada de opciones y una sola correcta.
+
+    ## Cambios de la 4.40.0 (aditivo)
+
+    `POST /v1/courses/{courseCohortId}/generation-requests` acepta `distribution`: cantidades exactas por
+    tipo y dificultad. Con ese campo, `type_percent` y `difficulty_percent` no hacen falta y se ignoran;
+    sin él, el pedido se comporta como antes. `parameters` la devuelve para repetir el pedido.
+
+    ## Cambios de la 4.39.0 (aditivo)
+
+    `GET /tutor/materials` lista el material activo disponible en el alcance de la cohorte y sección. `POST /tutor/interactions` acepta `document_ids` para limitar la búsqueda a esos documentos; los identificadores fuera del alcance se ignoran y una selección sin documentos válidos responde 422. La selección no se persiste.
+
+    ## Cambios de la 4.38.0
+
+    En rutas privadas de organización, el Gateway escribe `X-Organization-Id` desde el claim firmado del token de servicio. La query opcional `organization_id` solo se compara con ese header y nunca aporta la identidad. Sin header válido para un servicio se responde 403 con tipo `https://tpi.utn.frc/errors/organization-required`; si la query difiere, 403 `https://tpi.utn.frc/errors/organization-mismatch`; si la query no es UUID válido, 400 `https://tpi.utn.frc/errors/organization-malformed`. Las respuestas son `application/problem+json`. Las rutas públicas y los diagnósticos `/internal` y `/whoami` están exceptuados.
+
+    Las rutas de presupuesto y consumo accesibles a Back Office aceptan `llm.golden-set.manage` o el scope específico de servicio: `llm.budget.read`, `llm.budget.write`, `llm.budget-admin.write`, `llm.consumption.read` o `llm.consumption.write`, según la operación. Las rutas personales conservan `llm.my-budget.read`. También se aplican los permisos y requisitos de identidad delegada de cada operación: la falta de identidad responde 401 y un servicio válido sin el scope requerido responde 403.
+
+    ## Cambios de la 4.37.0 (aditivo)
+
+    `POST /tutor/conversations` acepta el campo opcional `course_section_id` (uuid) en `CreateConversationRequest`: la sección de Cursos donde está el desafío (unidad o sub-unidad). Con él, la bienvenida (`welcome_message`) usa el material de esa unidad y de las anteriores, más el material sin unidad. Cada `POST /tutor/interactions` debe enviar su propio `course_section_id`; una interacción sin ese campo usa todo el curso. Si el curso tiene material pero ninguno entra en el alcance de la unidad, la bienvenida responde que no hay material de referencia para esa unidad todavía. Sin el campo, si la sección es desconocida o si Cursos falla, se usa todo el material del curso. Un valor que no es uuid responde 400 `application/problem+json`. La misma `Idempotency-Key` compara `course_section_id` solo si está presente, para compatibilidad con claves previas.
+    El filtro por unidad en el tutor y la bienvenida rige con `llm.rag.unit-scope.enabled=true` (apagado por defecto), leyendo el árbol de `/sections` de Cursos por el Gateway.
+
+    ## Cambios de la 4.36.0 (aditivo)
+
+    `POST /v1/courses/{courseCohortId}/open-answer-corrections` acepta `criteria`: la rúbrica del docente armada con 1 a 10 criterios con nombre, descripción y peso (los pesos suman 100), como las dimensiones de prácticos. El modelo puntúa cada criterio sin ver los pesos; LLM calcula `score` como el total ponderado (sin redondear) y decide `correct` con ese total redondeado a un decimal, mitad hacia arriba, contra un umbral de 0,6 (desde 0,55 es `RUBRIC_MET`). Con criterios, `grading_instructions` es una instrucción general para todos. La respuesta suma `criteria_scores` con el desglose, solo para el docente, y sale con `prompt_version` `open-answer-rubric-v2` y `corrector_version` `open-answer-ai-v3`. Un pedido sin `criteria` se corrige igual que antes.
 
     ## Cambios de la 4.35.0 (aditivo)
 
@@ -20,7 +58,7 @@ info:
 
     ## Cambios de la 4.33.0 (cambia un status de error; acordado con Tema 04)
 
-    Con `MULTI_ORG_MODE=on`, cuando Cursos no puede verificar la organización de una cohorte que
+    Cuando Cursos no puede verificar la organización de una cohorte que
     llm-service todavía no registró (error, timeout o conexión caída), la respuesta pasa a ser `503`
     con `Retry-After: 30`, `error: dependency_unavailable`, `code: SERVICE_UNAVAILABLE` y
     `params.dependency: courses` (la misma forma que los demás 503 por Cursos), en lugar del
@@ -29,7 +67,7 @@ info:
     `Idempotency-Key` y no dice nada de la cohorte. El `404` uniforme queda solo para "no es de esa
     organización" (o falta la organización en una cohorte no registrada) y "operación apagada". Si un
     pedido nombra varias cohortes y alguna es de otra organización, gana el `404`. Una cohorte ya
-    registrada no consulta a Cursos y no cambia. Con `MULTI_ORG_MODE=off` nada bloquea, como antes.
+    registrada no consulta a Cursos y no cambia.
     Aplica a toda ruta privada con cohorte en el path, la query o el cuerpo JSON. Se declara la
     respuesta reutilizable `CourseOwnershipUnavailable` y se suma como `503` a cada operación con
     cohorte en el path (`/courses/{id}/…`, `/v1/courses/{id}/…` y `/admin/courses/{id}/…`) que no
@@ -41,12 +79,10 @@ info:
     ## Cambios de la 4.32.0 (aditivo)
 
     `POST /v1/courses/{courseCohortId}/open-answer-corrections` declara `organization_id` en la query, que
-    ya se aceptaba. Lo manda Tema 04 desde su barrido, con su token de servicio: el gateway borra
-    `X-Organization-Id` en los tokens de servicio, así que la query es el único canal de la
-    organización. Tema 04 la toma del contenido persistido y nunca manda un valor por defecto. Con un
-    token de persona se ignora. Si la cohorte no está registrada, llm-service confirma con Cursos que
-    pertenece a esa organización antes de registrarla. Con `MULTI_ORG_MODE=on`, una organización que no
-    es la dueña, o su ausencia en una cohorte no registrada, responde el `404` uniforme, sin reservar la
+    ya se aceptaba. Tema 04 puede enviarla desde el contenido persistido, nunca con un valor por defecto;
+    solo se compara con `X-Organization-Id` escrito por el Gateway desde el token firmado. Si la cohorte
+    no está registrada, llm-service confirma con Cursos que pertenece a esa organización antes de registrarla.
+    Una organización que no es la dueña responde el `404` uniforme, sin reservar la
     `Idempotency-Key` ni llamar a la IA; se declara ese `404` en la operación. Sin cambios en el cuerpo
     ni en la respuesta.
 
@@ -983,6 +1019,89 @@ paths:
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: draftId, in: path, required: true, schema: {type: string, format: uuid}}]
       responses: {'200': {description: Estado del pedido, content: {application/json: {schema: {$ref: '#/components/schemas/EvaluationPromptDraft'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/rubric-authoring/prompt-previews:
+    post:
+      summary: Arma, sin IA, el user prompt de una rúbrica asistida para aceptar, editar o rechazar
+      description: Detrás de `llm.evaluation.detailed-prompt.enabled`. Solo personas docentes del curso con escritura. No guarda nada.
+      operationId: previewRubricUserPrompt
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricPromptPreviewInput'}}}}
+      responses: {'200': {description: User prompt sugerido, content: {application/json: {schema: {$ref: '#/components/schemas/RubricPromptPreview'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/rubric-authoring/external-templates:
+    post:
+      summary: Modo C - instrucciones y plantilla JSON reducida para que el docente use su propia IA
+      description: No gasta IA de la plataforma ni guarda nada. La plantilla no incluye ids, versiones, estados ni el system prompt.
+      operationId: getRubricExternalTemplate
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricExternalTemplateInput'}}}}
+      responses: {'200': {description: Instrucciones y plantilla, content: {application/json: {schema: {$ref: '#/components/schemas/RubricExternalTemplate'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/rubric-authoring/external-validations:
+    post:
+      summary: Modo C - valida sin guardar el JSON que devolvió la IA externa
+      description: Nombre, peso y descripción salen de `dimensions`; del texto pegado solo se toman claves, niveles y casos. Siempre 200; los errores van con su ruta.
+      operationId: validateRubricExternalBundle
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricExternalValidationInput'}}}}
+      responses: {'200': {description: Resultado de la validación, content: {application/json: {schema: {$ref: '#/components/schemas/RubricExternalValidation'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/rubric-authoring/preflights:
+    post:
+      summary: Modo A - encola la validación previa barata del user prompt (202 + consulta)
+      description: Chequeo local sin tokens (422) y una llamada corta al modelo. Tres insuficientes seguidas bloquean 10 minutos (429). Un pedido activo por persona y curso (409).
+      operationId: requestRubricPreflight
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/OptionalIdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricAssistInput'}}}}
+      responses: {'202': {description: Pedido encolado, content: {application/json: {schema: {$ref: '#/components/schemas/RubricAssistJob'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/RubricAuthoringBlocked'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/rubric-authoring/preflights/{preflightId}:
+    get:
+      summary: Modo A - estado de una validación previa propia y, si terminó, qué falta
+      operationId: getRubricPreflight
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: preflightId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: Estado del pedido, content: {application/json: {schema: {$ref: '#/components/schemas/RubricAssistJob'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/rubric-authoring/proposals:
+    post:
+      summary: Modo A - encola la propuesta de niveles y golden set (202 + consulta)
+      description: Exige `preflight_id` de la última validación previa suficiente y vigente de la persona para el mismo user prompt y dimensiones (409 si no).
+      operationId: requestRubricProposal
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/OptionalIdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricAssistInput'}}}}
+      responses: {'202': {description: Pedido encolado, content: {application/json: {schema: {$ref: '#/components/schemas/RubricAssistJob'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/RubricAuthoringBlocked'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/rubric-authoring/proposals/{proposalId}:
+    get:
+      summary: Modo A - estado de una propuesta propia y, si terminó, el bundle propuesto
+      operationId: getRubricProposal
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: proposalId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: Estado del pedido, content: {application/json: {schema: {$ref: '#/components/schemas/RubricAssistJob'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/rubric-authoring/lock:
+    get:
+      summary: Modo A - si la persona está bloqueada en el curso, hasta cuándo e intentos usados
+      operationId: getRubricAuthoringLock
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: Estado del bloqueo, content: {application/json: {schema: {$ref: '#/components/schemas/RubricAuthoringLock'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/rubric-authoring/confirmations:
+    post:
+      summary: Modos A y C - publica golden set y rúbrica, aprueba el user prompt y encola la calibración
+      description: >
+        Síncrona y en una sola transacción: si cualquier paso falla no queda nada creado. Revalida el bundle
+        desde cero (422 `RUBRIC_BUNDLE_INVALID` o `RUBRIC_BUNDLE_SCHEMA_UNSUPPORTED`, con un error por ruta en
+        `errors`). Exige además `llm.rubric.write` y `llm.golden-set.write`. Repetir la misma
+        `Idempotency-Key` devuelve lo ya creado, aun con pedidos simultáneos (se atienden de a uno); una clave ya
+        usada por otra corrida de calibración del curso responde 409 `LLM_IDEMPOTENCY_KEY_REUSED`. Con `origin`
+        AI_ASSISTED respeta el bloqueo del modo A (429).
+        La rúbrica 1..N calibrada no se usa en la evaluación de intentos reales mientras
+        `llm.evaluation.modular-rubrics.enabled` siga apagado.
+      operationId: confirmRubricBundle
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricBundleConfirmationInput'}}}}
+      responses: {'201': {description: Recursos publicados y corrida encolada, content: {application/json: {schema: {$ref: '#/components/schemas/RubricBundleConfirmation'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/RubricAuthoringBlocked'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/calibrations:
     get:
       summary: List Calibration Runs
@@ -1842,6 +1961,37 @@ paths:
       parameters: [{name: function, in: path, required: true, schema: {type: string}}, {$ref: '#/components/parameters/ModelAssignmentIdempotencyKey'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ModelCandidateChainInput'}}}}
       responses: {'200': {description: Applied candidate chain, content: {application/json: {schema: {$ref: '#/components/schemas/ModelCandidateChain'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /tutor/materials:
+    get:
+      summary: Lista el material disponible para el tutor
+      operationId: listTutorMaterials
+      security: [{gatewayService: []}]
+      parameters:
+        - {name: course_cohort_id, in: query, required: true, schema: {type: string, format: uuid}}
+        - {name: course_section_id, in: query, required: false, schema: {type: string, format: uuid}}
+        - {name: learner_id, in: query, required: false, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Material disponible
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name]
+                      properties:
+                        id: {type: string, format: uuid}
+                        name: {type: string}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}
   /tutor/interactions:
     post:
       summary: Invoke the protected tutor from practice-service
@@ -1868,7 +2018,7 @@ paths:
         '403': { description: X-Delegated-User presente pero inválido o distinto de learner_id, content: { application/problem+json: { schema: { type: object } } } }
         '404': { description: Conversación especificada en conversacion_id inexistente o ajena al alumno, content: { application/problem+json: { schema: { type: object } } } }
         '409': { description: Misma Idempotency-Key con la solicitud original todavía en curso, content: { application/problem+json: { schema: { type: object } } } }
-        '422': { description: Cuerpo inválido (campo obligatorio ausente, risk_level fuera de high/medium/low) o Idempotency-Key reusada con otro payload, content: { application/problem+json: { schema: { type: object } } } }
+        '422': { description: Cuerpo inválido (campo obligatorio ausente, risk_level fuera de high/medium/low, document_ids vacío, con null, más de 100 o sin identificadores válidos) o Idempotency-Key reusada con otro payload, content: { application/problem+json: { schema: { type: object } } } }
         '429': { description: 'Cuota diaria (con Retry-After), tope por desafío o presupuesto individual insuficiente (ai_balance_exhausted, sin Retry-After)', content: { application/problem+json: { schema: { type: object } } } }
         '503': { description: 'En ENFORCE, ai_pricing_unavailable o dependency_unavailable; sin despacho inseguro', content: {application/problem+json: {schema: {type: object}}}}
   /attempts/{attemptId}/evaluation:
@@ -2236,9 +2386,8 @@ paths:
         '401': { description: Sin identidad de servicio, servicio no confiable o sin el scope `llm.open-answer.grade`. }
         '404':
           description: >-
-            Operación apagada (`llm.open-answer.enabled=false`) o cohorte fuera de la organización: con
-            `MULTI_ORG_MODE=on`, `organization_id` no es la dueña de la cohorte, o falta y la cohorte no está
-            registrada. La respuesta es la misma en todos los casos y no dice si la cohorte existe en otra
+            Operación apagada (`llm.open-answer.enabled=false`) o cohorte fuera de la organización.
+            La respuesta es la misma en todos los casos y no dice si la cohorte existe en otra
             organización. No reserva la `Idempotency-Key` ni llama a la IA. Tema 04 no reintenta y deja la
             respuesta sin sugerencia. Desde la 4.33.0 no cubre las fallas de Cursos: si no se pudo verificar
             la cohorte, la respuesta es `503`.
@@ -5476,11 +5625,10 @@ components:
       in: query
       required: false
       description: >-
-        Organización de la cohorte. Obligatorio cuando llama un servicio con token propio
-        (X-Principal-Type: service): el gateway borra X-Organization-Id en los tokens de
-        servicio, así que este parámetro es el único canal. Con un token de persona se ignora
-        y rige X-Organization-Id. Con una organización que no es la dueña de la cohorte, o sin
-        él en una cohorte que llm-service todavía no registró, la respuesta es el 404 uniforme.
+        Comparación opcional con X-Organization-Id, escrito por el Gateway desde el token firmado.
+        No aporta la identidad de organización. Una query inválida responde 400 organization-malformed;
+        si difiere del header responde 403 organization-mismatch. Un servicio sin header válido recibe
+        403 organization-required. Una cohorte de otra organización responde el 404 uniforme.
         Si Cursos no puede confirmar la dueña de una cohorte no registrada, la respuesta es 503
         con Retry-After y se reintenta con el mismo valor.
       schema:
@@ -5611,7 +5759,7 @@ components:
                 request_id: req-1
     CourseOwnershipUnavailable:
       description: >-
-        Con `MULTI_ORG_MODE=on`, Cursos no pudo verificar la organización de una cohorte que llm-service
+        Cursos no pudo verificar la organización de una cohorte que llm-service
         todavía no registró (error, timeout o conexión caída). Es pasajero: reintentar después de los
         segundos de `Retry-After`, con la misma `Idempotency-Key` si la operación la usa. No se registró
         la cohorte, no se reservó la clave y no se llamó a la IA. El cuerpo no dice si la cohorte existe
@@ -5644,6 +5792,7 @@ components:
       headers: {Retry-After: {schema: {type: integer, minimum: 1}}}
       content: {application/problem+json: {schema: {type: object}}}
     Problem: {description: 'RFC 9457 Problem Details con las extensiones comunes: `code` (identificador estable), `params` (datos variables, puede ser `{}`), `errors` (lista de errores de validacion, `[]` si no aplica) y `timestamp` (ISO-8601 UTC).'}
+    RubricAuthoringBlocked: {description: 'Problem `EVALUATION_AUTHORING_BLOCKED` con `retry_after` (segundos) y `blocked_until` (ISO-8601)', headers: {Retry-After: {schema: {type: integer}}}}
     ModelNotRegistrable:
       description: 'Invalid request, or a model the provider does not offer (fixed list of Groq, OpenRouter, Gemini and official OpenAI, which only offers omni-moderation-latest and registers no embeddings) or the server does not enable (llm.providers.discovery.allowed-models): code=VALIDATION_ERROR, error=validation_error, field=model_id. Nothing is saved.'
       content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}
@@ -6681,6 +6830,12 @@ components:
         - LLM_RUBRIC_TEMPLATE_NOT_FOUND
         - LLM_GOLDEN_SET_NOT_PUBLISHED
         - LLM_GOLDEN_SET_REFERENCES_INCOMPLETE
+        - RUBRIC_BUNDLE_INVALID
+        - RUBRIC_BUNDLE_SCHEMA_UNSUPPORTED
+        - EVALUATION_AUTHORING_BLOCKED
+        - AUTHORING_JOB_ACTIVE
+        - AUTHORING_PREFLIGHT_REQUIRED
+        - AUTHORING_CALIBRATION_UNAVAILABLE
         - LLM_BASELINE_RUBRIC_NOT_FOUND
         - LLM_BASELINE_RUBRIC_NOT_PUBLISHED
         - LLM_OVERLAY_NO_CUSTOM_DIMENSIONS
@@ -7163,6 +7318,23 @@ components:
       properties: {id: {type: string, format: uuid}, attempt_id: {type: string, format: uuid}, assignment_id: {type: string, format: uuid}, calibration_run_id: {type: string, format: uuid, description: 'Immutable calibration version applied to the attempt'}, state: {type: string, enum: [QUEUED, RUNNING, COMPLETED, FAILED]}, reason: {type: string, enum: [CALIBRATION_UNAVAILABLE]}, queued_at: {type: string, format: date-time}}
     Job: {type: object, required: [id, state], properties: {id: {type: string, format: uuid}, state: {type: string, enum: [QUEUED, RUNNING, COMPLETED, FAILED]}}}
     EvaluationPromptDraftInput: {type: object, required: [teacher_prompt, dimensions], properties: {teacher_prompt: {type: string, minLength: 1, maxLength: 4000}, dimensions: {type: array, minItems: 1, maxItems: 10, description: 'Pesos > 0 que suman 100; claves únicas', items: {$ref: '#/components/schemas/RubricDimensionInput'}}}}
+    RubricAuthoringDimensionInput: {type: object, required: [key, name, weight, description], properties: {key: {type: string, pattern: '^[a-z0-9_]{1,40}$'}, name: {type: string, maxLength: 120}, weight: {type: number, exclusiveMinimum: 0, maximum: 100}, description: {type: string, maxLength: 1000}}}
+    RubricPromptPreviewInput: {type: object, required: [dimensions], properties: {dimensions: {type: array, minItems: 1, maxItems: 10, description: 'Pesos que suman 100; claves únicas', items: {$ref: '#/components/schemas/RubricAuthoringDimensionInput'}}, case_count: {type: integer, minimum: 3, maximum: 5, description: 'Por defecto llm.evaluation.rubric-authoring.default-case-count (3)'}}}
+    RubricPromptPreview: {type: object, required: [user_prompt, template_version, case_count], properties: {user_prompt: {type: string, maxLength: 4000}, template_version: {type: string}, case_count: {type: integer}}}
+    RubricExternalTemplateInput: {type: object, required: [dimensions, user_prompt], properties: {dimensions: {type: array, minItems: 1, maxItems: 10, items: {$ref: '#/components/schemas/RubricAuthoringDimensionInput'}}, user_prompt: {type: string, minLength: 1, maxLength: 4000}, case_count: {type: integer, minimum: 3, maximum: 5}}}
+    RubricExternalTemplate: {type: object, required: [schema_version, instructions_text, json_template], properties: {schema_version: {type: integer, enum: [1]}, instructions_text: {type: string}, json_template: {$ref: '#/components/schemas/RubricBundle'}}}
+    RubricExternalValidationInput: {type: object, required: [dimensions, pasted_text], properties: {dimensions: {type: array, minItems: 1, maxItems: 10, items: {$ref: '#/components/schemas/RubricAuthoringDimensionInput'}}, pasted_text: {type: string, maxLength: 100000, description: 'Lo que devolvió la IA externa; puede venir envuelto en Markdown'}}}
+    RubricExternalValidation: {type: object, required: [valid, errors], properties: {valid: {type: boolean}, errors: {type: array, items: {$ref: '#/components/schemas/RubricBundleError'}}, bundle: {$ref: '#/components/schemas/RubricBundle'}}}
+    RubricBundleError: {type: object, required: [path, code, message], properties: {path: {type: string, example: 'golden_cases[2].reference_scores.claridad'}, code: {type: string, enum: [REQUIRED, INVALID_TYPE, TOO_LONG, OUT_OF_RANGE, UNKNOWN_FIELD, INVALID_VALUE, KEYS_MISMATCH, ROLES_MISSING, LEVELS_NOT_ORDERED, NOT_JSON, DIMENSIONS_INVALID, WEIGHTS_INVALID]}, message: {type: string}}}
+    RubricBundle: {type: object, required: [schema_version, dimensions, golden_cases], description: 'Sin ids internos, revisiones, estados ni checksums', properties: {schema_version: {type: integer, enum: [1]}, dimensions: {type: array, minItems: 1, maxItems: 10, items: {$ref: '#/components/schemas/RubricBundleDimension'}}, golden_cases: {type: array, minItems: 3, maxItems: 5, items: {$ref: '#/components/schemas/RubricBundleCase'}}, provenance: {type: object, properties: {origin: {type: string, enum: [AI_ASSISTED, EXTERNAL_AI]}, generator_version: {type: string}, model: {type: string, description: Solo informativo}}}}}
+    RubricBundleDimension: {type: object, required: [key, name, weight, description, levels], properties: {key: {type: string, pattern: '^[a-z0-9_]{1,40}$'}, name: {type: string, maxLength: 120}, weight: {type: number}, description: {type: string, maxLength: 1000}, levels: {type: object, required: [low, medium, high], description: 'low < medium < high en reference_score', properties: {low: {$ref: '#/components/schemas/RubricBundleLevel'}, medium: {$ref: '#/components/schemas/RubricBundleLevel'}, high: {$ref: '#/components/schemas/RubricBundleLevel'}}}}}
+    RubricBundleLevel: {type: object, required: [behavior, example, reference_score], properties: {behavior: {type: string, maxLength: 1000}, example: {type: string, maxLength: 1000}, reference_score: {type: integer, minimum: 0, maximum: 100}}}
+    RubricBundleCase: {type: object, required: [transcript, reference_scores, score_justifications], properties: {level_hint: {type: string, enum: [LOW, MEDIUM, HIGH]}, transcript: {type: array, minItems: 2, maxItems: 12, items: {type: object, required: [role, content], properties: {role: {type: string, enum: [STUDENT, TUTOR]}, content: {type: string, maxLength: 2000}}}}, reference_scores: {type: object, description: 'Exactamente las claves de las dimensiones', additionalProperties: {type: integer, minimum: 0, maximum: 100}}, score_justifications: {type: object, additionalProperties: {type: string, maxLength: 2000}}}}
+    RubricAssistInput: {type: object, required: [user_prompt, dimensions], properties: {user_prompt: {type: string, minLength: 1, maxLength: 4000}, dimensions: {type: array, minItems: 1, maxItems: 10, items: {$ref: '#/components/schemas/RubricAuthoringDimensionInput'}}, case_count: {type: integer, minimum: 3, maximum: 5}, preflight_id: {type: string, format: uuid, description: 'Obligatorio en la propuesta'}}}
+    RubricAssistJob: {type: object, required: [id, status, attempts], description: 'result solo con COMPLETED: en la validación previa {sufficient, missing[{dimension_key, reason}]}; en la propuesta, un RubricBundle', properties: {id: {type: string, format: uuid}, status: {type: string, enum: [QUEUED, RUNNING, COMPLETED, FAILED]}, attempts: {type: integer}, failure_code: {type: string, enum: [AI_DISABLED, BUDGET_EXHAUSTED, INVALID_MODEL_OUTPUT, AUTHORING_FAILED]}, result: {type: object, additionalProperties: true}}}
+    RubricAuthoringLock: {type: object, required: [blocked, attempts_used], properties: {blocked: {type: boolean}, blocked_until: {type: string, format: date-time}, attempts_used: {type: integer}}}
+    RubricBundleConfirmationInput: {type: object, required: [origin, rubric_name, user_prompt, bundle], properties: {origin: {type: string, enum: [AI_ASSISTED, EXTERNAL_AI]}, rubric_name: {type: string, minLength: 1, maxLength: 160}, user_prompt: {type: string, minLength: 1, maxLength: 4000, description: 'Queda como prompt detallado: GENERATED si es el de la plantilla, EDITED si no'}, bundle: {$ref: '#/components/schemas/RubricBundle'}}}
+    RubricBundleConfirmation: {type: object, required: [rubric_version_id, golden_set_version_id, calibration_run_id, state, links], properties: {rubric_version_id: {type: string, format: uuid}, golden_set_version_id: {type: string, format: uuid}, calibration_run_id: {type: string, format: uuid}, state: {type: string}, links: {type: object, properties: {calibration_run: {type: string}}}}}
     RubricDimensionInput: {type: object, required: [key, name, weight, description, anchors], properties: {key: {type: string, pattern: '^[a-z0-9_]{1,40}$'}, name: {type: string, maxLength: 120}, weight: {type: number, exclusiveMinimum: 0, maximum: 100}, description: {type: string, maxLength: 1000}, anchors: {type: object, required: [low, medium, high], properties: {low: {$ref: '#/components/schemas/RubricAnchorInput'}, medium: {$ref: '#/components/schemas/RubricAnchorInput'}, high: {$ref: '#/components/schemas/RubricAnchorInput'}}}}}
     RubricAnchorInput: {type: object, required: [behavior, reference_score], properties: {behavior: {type: string, maxLength: 1000}, reference_score: {type: integer, minimum: 0, maximum: 100}, example: {type: string, maxLength: 1000}}}
     EvaluationPromptDraft: {type: object, required: [id, state], description: 'Job del asistente; result solo con state COMPLETED y error solo con FAILED', properties: {id: {type: string, format: uuid}, state: {type: string, enum: [QUEUED, RUNNING, COMPLETED, FAILED]}, result: {type: object, required: [detailed_prompt, warnings, generator_version], properties: {detailed_prompt: {type: string, maxLength: 12000}, warnings: {type: array, maxItems: 20, items: {type: object, required: [type, message], properties: {type: {type: string, enum: [AMBIGUITY, ASSUMPTION, WEIGHT_INCONSISTENCY, OTHER]}, message: {type: string, maxLength: 500}}}}, generator_version: {type: string}, model_id: {type: string}}}, error: {type: string, enum: [AI_DISABLED, BUDGET_EXHAUSTED, INVALID_MODEL_OUTPUT, AUTHORING_FAILED]}}}
@@ -7661,7 +7833,8 @@ components:
         risk_level: {type: string, enum: [high, medium, low]}
         conversacion_id: {type: string, format: uuid, description: Opcional. Agrupa turnos de una misma conversación; si se omite el servicio crea una y la devuelve en la respuesta.}
         expected_solution: {type: string, writeOnly: true, description: Opcional. Only practice-service may send this field over M2M. Se usa solo en memoria para el guardarraíl anti-fuga; nunca se persiste, audita ni devuelve.}
-        course_section_id: {type: string, format: uuid, description: "Opcional (desde la 4.27.0). Sección de Cursos donde está el desafío (unidad o sub-unidad). Con ella, el tutor usa el material de esa unidad y de las anteriores, más el material sin unidad; sin ella, o si la sección es desconocida, todo el material del curso. Un valor que no es uuid responde 400."}
+        course_section_id: {type: string, format: uuid, description: "Opcional (desde la 4.27.0). Sección de Cursos donde está el desafío (unidad o sub-unidad). Con ella, el tutor usa el material de esa unidad y de las anteriores, más el material sin unidad; sin ella, o si la sección es desconocida o si Cursos falla, todo el material del curso. Un valor que no es uuid responde 400."}
+        document_ids: {type: [array, 'null'], minItems: 1, maxItems: 100, items: {type: string, format: uuid}, description: 'Selección opcional de hasta 100 documentos; ausente usa todo el alcance y los identificadores fuera del alcance se ignoran. Lista vacía, con null, de más de 100 o sin identificadores válidos responde 422. Se ignora si el curso tiene la IA apagada o si el guardarraíl de entrada bloquea el mensaje, porque esos turnos no buscan material.'}
     TutorInteractionResponse:
       type: object
       required: [message, state, conversacion_id]
@@ -7679,6 +7852,7 @@ components:
         learner_id: {type: string, format: uuid, description: Opcional; si se omite, usa la identidad delegada.}
         challenge_id: {type: string, format: uuid}
         titulo: {type: string, minLength: 1}
+        course_section_id: {type: string, format: uuid, description: "Opcional (desde la 4.37.0). Sección de Cursos donde está el desafío (unidad o sub-unidad). Con ella, welcome_message usa el material de esa unidad y de las anteriores, más el material sin unidad. Cada POST /tutor/interactions debe enviar su propio course_section_id; una interacción sin ese campo usa todo el curso; sin ella, o si la sección es desconocida o si Cursos falla, todo el material del curso. Un valor que no es uuid responde 400."}
     AppendMessageRequest:
       type: object
       required: [contenido]
@@ -7828,8 +8002,12 @@ components:
         request_id: { type: string }
     CreateGenerationRequest:
       type: object
-      required: [kind, total_questions, type_percent, difficulty_percent, documents]
+      required: [kind, total_questions, documents]
       properties:
+        distribution:
+          type: array
+          description: Cantidades exactas por tipo y dificultad; su suma es `total_questions`. Con este campo no hacen falta los porcentajes, y si llegan se ignoran.
+          items: { $ref: '#/components/schemas/GenerationTypeDistribution' }
         kind: { type: string, enum: [THEORY, PRACTICAL], description: "El generador real de cada tipo llega con su historia; el simulado procesa ambos." }
         total_questions: { type: integer, minimum: 1, maximum: 30, description: "Tope configurable (llm.generator.max-questions)." }
         type_percent: { type: object, description: "Porcentaje entero por tipo de pregunta; suma 100. La clave se acepta en mayúscula (`MULTIPLE_CHOICE`) o en snake_case (`multiple_choice`, la que manda el front compartido); la misma clave en las dos formas se rechaza.", propertyNames: { enum: [MULTIPLE_CHOICE, TRUE_FALSE, SHORT_ANSWER, OPEN_ANSWER, MATCHING, ORDERING, MISSING_WORD, NUMERIC, CLOZE, multiple_choice, true_false, short_answer, open_answer, matching, ordering, missing_word, numeric, cloze] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
@@ -7864,6 +8042,20 @@ components:
         failure_code: { type: string, enum: [GENERATION_FAILED, INSUFFICIENT_MATERIAL, INVALID_REQUEST, ATTEMPTS_EXHAUSTED, AI_DISABLED, PERSONAL_KEY_FAILED], description: 'Motivo del último fallo; un pedido que espera un reintento lo conserva. PERSONAL_KEY_FAILED (4.7.0): falló la key personal que el docente activó para el generador; no se reintenta ni cae a la key del sistema.' }
         failure_detail: { type: string, description: Explicación sin datos internos. }
         parameters: { $ref: '#/components/schemas/GenerationRequestParameters' }
+        draft:
+          type: object
+          description: Última versión del borrador, sin sus preguntas. Solo en el listado y en un pedido que ya tiene borrador.
+          required: [version, status, counts]
+          properties:
+            version: { type: integer, minimum: 1 }
+            status: { type: string, enum: [IN_REVIEW, APPROVED] }
+            counts:
+              type: object
+              required: [pending, approved, discarded]
+              properties:
+                pending: { type: integer, minimum: 0 }
+                approved: { type: integer, minimum: 0 }
+                discarded: { type: integer, minimum: 0 }
     OpenAnswerCorrectionRequest:
       type: object
       description: Pedido de corrección de una pregunta abierta. No trae datos del alumno, solo su respuesta.
@@ -7876,6 +8068,21 @@ components:
         tolerance: { $ref: '#/components/schemas/OpenAnswerTolerance' }
         grading_instructions: { type: string, maxLength: 4000, description: "Rúbrica o instrucción del docente (criterion.grading_instructions del ítem), de la versión de la pregunta que vio el alumno. Solo la usa el camino con IA. Sin ella se usa la rúbrica predefinida por defecto (`general-criteria` de GET /v1/open-answer-rubrics). Es criterio del docente, nunca llega al alumno." }
         rubric_ref: { $ref: '#/components/schemas/OpenAnswerRubricRef' }
+        criteria:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items: { $ref: '#/components/schemas/OpenAnswerGradingCriterion' }
+          description: "4.36.0. Criterios de la rúbrica (criterion.criteria del ítem), de la versión de la pregunta que vio el alumno. Los pesos suman exactamente 100 y las claves no se repiten. Los nombres, descripciones y grading_instructions juntos no pasan de 4000 caracteres (code points). Solo los usa el camino con IA; con criterios, grading_instructions es una instrucción general. Un criterio inválido es 400 con una violación por ruta."
+    OpenAnswerGradingCriterion:
+      type: object
+      description: Criterio de la rúbrica del docente, como una dimensión de prácticos. Es criterio del docente, nunca llega al alumno.
+      required: [key, name, description, weight]
+      properties:
+        key: { type: string, pattern: '^[\p{Ll}\p{Nd}_]{1,40}$', description: Identificador del criterio dentro de la pregunta; vuelve en criteria_scores. }
+        name: { type: string, minLength: 1, maxLength: 100, description: Nombre visible. }
+        description: { type: string, minLength: 1, maxLength: 1000, description: Qué evalúa el criterio. }
+        weight: { type: number, exclusiveMinimum: 0, maximum: 100, description: Peso del criterio; acepta decimales. }
     OpenAnswerRubricRef:
       type: object
       description: Rúbrica predefinida de la que salió grading_instructions (id y version de GET /v1/open-answer-rubrics). Solo informativa, no se valida contra el catálogo; el texto viaja siempre en grading_instructions, y un rubric_ref sin grading_instructions es 400.
@@ -7951,6 +8158,20 @@ components:
         justification: { type: string, maxLength: 2000, description: "Por qué la rúbrica se cumple o no. Solo con ai_outcome APPLIED. Solo para el docente: nunca llega al alumno ni a los logs, y se muestra como texto." }
         prompt_version: { type: string, description: Versión del prompt base de LLM que produjo el resultado. Solo con ai_outcome APPLIED. }
         model: { type: string, description: Modelo que produjo el resultado. Solo con ai_outcome APPLIED. }
+        criteria_scores:
+          type: array
+          items: { $ref: '#/components/schemas/OpenAnswerCriterionScore' }
+          description: "4.36.0. Desglose por criterio, en el orden del pedido. Solo con ai_outcome APPLIED y un pedido con criteria. score ya es el total ponderado: Tema 04 no recalcula nada con esta lista. Solo para el docente."
+    OpenAnswerCriterionScore:
+      type: object
+      description: Puntaje que el modelo le dio a un criterio. No es una nota.
+      required: [key, name, weight, score, justification]
+      properties:
+        key: { type: string }
+        name: { type: string }
+        weight: { type: number }
+        score: { type: number, minimum: 0, maximum: 1 }
+        justification: { type: string, maxLength: 1000, description: Por qué. Solo para el docente; se muestra como texto. }
     OpenAnswerProblem:
       type: object
       description: RFC 7807 con las propiedades que agrega llm-service.
@@ -7964,6 +8185,24 @@ components:
         retry_after: { type: integer, minimum: 1, description: "Solo en 503: los mismos segundos que la cabecera Retry-After." }
         violations: { type: array, items: { type: string }, description: Solo en 400. }
         request_id: { type: string }
+    GenerationTypeDistribution:
+      type: object
+      description: Cada cantidad va de 0 al tope de preguntas de un pedido.
+      required: [type]
+      properties:
+        type: { type: string, enum: [MULTIPLE_CHOICE, TRUE_FALSE, SHORT_ANSWER, OPEN_ANSWER, MATCHING, ORDERING, MISSING_WORD, NUMERIC, CLOZE] }
+        easy: { type: integer, minimum: 0, default: 0 }
+        medium: { type: integer, minimum: 0, default: 0 }
+        hard: { type: integer, minimum: 0, default: 0 }
+        choices:
+          type: array
+          description: Solo en MULTIPLE_CHOICE. Una forma por pregunta del tipo, en orden de dificultad.
+          items:
+            type: object
+            required: [options, correct]
+            properties:
+              options: { type: integer, minimum: 2, maximum: 6 }
+              correct: { type: integer, minimum: 1, description: Menor que `options`. }
     GenerationRequestParameters:
       type: object
       description: |
@@ -7973,6 +8212,10 @@ components:
         opcional ausente no se envía. Solo lo ve el docente que hizo el pedido (el resto recibe 404): las indicaciones libres
         nunca llegan a otro docente.
       properties:
+        distribution:
+          type: array
+          description: Las cantidades pedidas por tipo y dificultad. Solo si el pedido las trajo.
+          items: { $ref: '#/components/schemas/GenerationTypeDistribution' }
         type_percent: { type: object, description: "Porcentaje entero por tipo de pregunta pedido.", propertyNames: { enum: [multiple_choice, true_false, short_answer, open_answer, matching, ordering, missing_word, numeric, cloze] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
         difficulty_percent: { type: object, description: "Porcentaje entero por dificultad pedido.", propertyNames: { enum: [easy, medium, hard] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
         documents:
@@ -8041,6 +8284,7 @@ components:
           type: array
           items: { type: string }
           description: "Opciones posibles para MULTIPLE_CHOICE."
+        correct_option_indexes: { type: array, items: { type: integer, minimum: 0 }, description: "Correctas de una MULTIPLE_CHOICE con varias. Con una sola se usa `correct_option_index`. Solo aparece si el pedido definió `choices`." }
         correct_option_index: { type: integer, minimum: 0, description: "Índice (0-based) de la opción correcta para MULTIPLE_CHOICE." }
         correct_answer: { type: boolean, description: "Respuesta esperada para TRUE_FALSE." }
         expected_answer: { type: string, description: "Respuesta esperada para SHORT_ANSWER o guía esperada para OPEN_ANSWER." }
@@ -8124,6 +8368,7 @@ components:
           type: array
           items: { type: string }
           description: "Opciones para MULTIPLE_CHOICE."
+        correct_option_indexes: { type: array, items: { type: integer, minimum: 0 }, description: "Correctas de una MULTIPLE_CHOICE con varias. Con una sola se usa `correct_option_index`. Solo aparece si el pedido definió `choices`." }
         correct_option_index: { type: integer, minimum: 0, description: "Índice de la opción correcta para MULTIPLE_CHOICE." }
         correct_answer: { type: boolean, description: "Respuesta esperada para TRUE_FALSE." }
         expected_answer: { type: string, description: "Respuesta esperada para SHORT_ANSWER o guía para OPEN_ANSWER." }

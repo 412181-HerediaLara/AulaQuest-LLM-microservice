@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.ProviderCostQuotes;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
@@ -17,6 +18,7 @@ import java.util.Map;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -58,6 +60,7 @@ class TutorEconomicBudgetIT extends AbstractIntegrationIT {
       WireMockConfiguration.wireMockConfig().bindAddress("127.0.0.1").dynamicPort());
   @MockitoBean private CourseMembershipPort memberships;
   @Autowired private RagDocumentRepository documents;
+  @Autowired private AgentMentionService agent;
   @Autowired private ar.edu.utn.frc.tup.piv.llm.application.service.RagChatService ragChat;
   @Autowired private ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort vectors;
 
@@ -110,8 +113,17 @@ class TutorEconomicBudgetIT extends AbstractIntegrationIT {
     PROVIDER.stop();
   }
 
+  @AfterEach
+  void conversationalByDefault() {
+    // El contexto se comparte entre ITs: el modo conversacional vuelve a su valor por defecto.
+    agent.setConversational(true);
+  }
+
   @BeforeEach
   void economicFixture() throws Exception {
+    // Las cuentas de este IT miden la mención que se abstiene sin modelo, que es el
+    // comportamiento con el modo conversacional apagado.
+    agent.setConversational(false);
     PROVIDER.resetAll();
     jdbc.update("delete from llm.personal_key_course_activation where course_cohort_id = ?", COURSE);
     when(modes.modeOf(any())).thenReturn(CourseAiMode.AI_ENABLED);
@@ -144,6 +156,8 @@ class TutorEconomicBudgetIT extends AbstractIntegrationIT {
         COURSE, EMBEDDING);
     jdbc.update("insert into llm.ai_model_price(id,provider,model,usd_per_1k_input,usd_per_1k_output,effective_from)"
         + " values (?,'openai-compatible','synthetic-embedding',0.001,0,'2026-01-01') on conflict (id) do nothing", EMBEDDING_PRICE);
+    // El curso es propio de la organización de test: el saldo y el RAG se leen dentro de ella.
+    ownCourse(COURSE);
     byte[] fixture = "synthetic fixture".getBytes(StandardCharsets.UTF_8);
     documents.save(new RagDocument(new RagDocument.Identity(UUID.randomUUID(), COURSE, OffsetDateTime.now()),
         new RagDocument.Metadata("synthetic.pdf", fixture.length, 1, 0, "synthetic"), new RagDocument.Lifecycle(true)), fixture);

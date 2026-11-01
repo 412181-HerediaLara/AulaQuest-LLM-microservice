@@ -24,7 +24,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 class CourseAuthorizationGenerationTest {
 
   private final CourseMembershipPort memberships = mock(CourseMembershipPort.class);
-  private final CourseAuthorization authorization = new CourseAuthorization(memberships, true);
+  private final CourseAuthorization authorization = TestCourseAuthorization.of(memberships, true);
   private final CallerIdentity actor = new CallerIdentity("u", UUID.randomUUID(), null, null);
 
   private void membershipIs(String role, String status) {
@@ -76,7 +76,7 @@ class CourseAuthorizationGenerationTest {
 
   @Test
   void theMembershipCheckCanBeSwitchedOffOnlyForTheUser() {
-    CourseAuthorization relaxed = new CourseAuthorization(memberships, false);
+    CourseAuthorization relaxed = TestCourseAuthorization.of(memberships, false);
     CallerIdentity user = CallerIdentity.ofUser(UUID.randomUUID(), null, null);
     membershipIs("STUDENT", "ACTIVE");
 
@@ -89,7 +89,7 @@ class CourseAuthorizationGenerationTest {
 
   @Test
   void aServiceIdThatLooksLikeTheUserIdIsNotTreatedAsAUser() {
-    CourseAuthorization relaxed = new CourseAuthorization(memberships, false);
+    CourseAuthorization relaxed = TestCourseAuthorization.of(memberships, false);
     UUID id = UUID.randomUUID();
     membershipIs("STUDENT", "ACTIVE");
 

@@ -15,6 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryUrl;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportedMediaTypes;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.YouTubeUrl;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventEnvelope;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -180,8 +181,12 @@ public class CourseMaterialListener {
 
     String eventType = envelope.path("event_type").asText(null);
     if (!isSupportedEvent(eventType)) {
-      LOG.warn(
-          "Evento de courses.events ignorado por tipo no soportado [eventType={}]", eventType);
+      if (CourseAiToggledListener.AI_TOGGLED.equals(eventType)) {
+        LOG.debug("Evento de courses.events ignorado [eventType={}]", eventType);
+      } else {
+        LOG.warn(
+            "Evento de courses.events ignorado por tipo no soportado [eventType={}]", eventType);
+      }
       return;
     }
 
@@ -204,6 +209,11 @@ public class CourseMaterialListener {
 
     // Sin organización válida en el envelope el curso no se registra: el evento se
     // reintenta y termina en dead-letter.
+    String organizationRejection = EnvelopeValidation.organizationRejection(envelope, headers.get(EventEnvelope.ORGANIZATION_FIELD));
+    if (organizationRejection != null) {
+      deadLetter(key, rawValue, organizationRejection, "organization_id");
+      return;
+    }
     UUID organizationId = claimCourse(envelope);
     if (organizationId == null) {
       processEvent(envelope, eventType, eventId, correlation, key, rawValue);

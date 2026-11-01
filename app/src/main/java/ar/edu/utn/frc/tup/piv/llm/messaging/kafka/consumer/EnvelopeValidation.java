@@ -120,6 +120,35 @@ final class EnvelopeValidation {
     }
   }
 
+  // Un evento con la organización en un solo lado sigue igual: la presencia y
+  // validez del tenant las decide EventCourseOwnership.
+  /** Rechaza solo si header y envelope traen organization_id y no coinciden.
+   * @param envelope evento parseado
+   * @param header header organization_id crudo, String o bytes UTF-8
+   * @return un motivo fijo y sin datos sensibles, o null */
+  static String organizationRejection(JsonNode envelope, Object header) {
+    JsonNode organization = envelope == null ? null : envelope.get(EventEnvelope.ORGANIZATION_FIELD);
+    String transported = textHeader(header);
+    if (organization == null || organization.isNull()
+        || transported == null || transported.isBlank()) {
+      return null;
+    }
+    UUID owner = organization.isTextual() ? uuidOrNull(organization.asText()) : null;
+    return owner != null && owner.equals(uuidOrNull(transported))
+        ? null
+        : "organization_id contradictorio entre header y envelope";
+  }
+
+  /** @param text texto candidato
+   * @return el UUID sin espacios alrededor, o null si no es un UUID */
+  private static UUID uuidOrNull(String text) {
+    try {
+      return UUID.fromString(text.trim());
+    } catch (IllegalArgumentException notUuid) {
+      return null;
+    }
+  }
+
   /** @param node nodo JSON
    * @return true si el nodo tiene texto no vacío */
   static boolean hasText(JsonNode node) {

@@ -35,6 +35,14 @@
 > queda para "la cohorte no es de esa organización" y "operación apagada", y una caída de Cursos al
 > verificar una cohorte nueva pasa a ser `503` con `Retry-After`, que Tema 04 reintenta en el próximo
 > barrido (sección 6).
+>
+> **Actualización 2026-10-31 (OpenAPI 4.36.0, aditivo, entra con el código):** la rúbrica pasa a
+> **criterios con nombre, descripción y peso**, como en prácticos
+> ([registro](../../registro/2026-10-31-g03-rubricas-con-criterios-y-peso.md)). El pedido suma
+> `criteria` (sección 4.2) y la respuesta, `criteria_scores` (sección 4.3). Con criterios, LLM calcula el
+> total ponderado y decide `correct`; `grading_instructions` queda como instrucción general. Las rúbricas
+> guardadas para reutilizar viven en Tema 04 y no pasan por este contrato. Un pedido sin `criteria` no
+> cambia.
 
 ---
 
@@ -102,10 +110,12 @@ El alumno nunca espera esta llamada: por eso es sincrónica (sección 4.4) y no 
 
 | Query | Obligatorio | Regla |
 |---|---|---|
-| `organization_id` | sí, con `MULTI_ORG_MODE=on` | UUID de la organización dueña de la cohorte, tomado del contenido que Tema 04 ya tiene persistido. Nunca un valor por defecto. Es el único canal: el Gateway borra `X-Organization-Id` en los tokens de servicio |
+| `organization_id` | no | UUID de la organización dueña de la cohorte, tomado del contenido persistido, nunca de un valor por defecto. Solo se compara con `X-Organization-Id`, que el Gateway escribe desde el claim firmado del token de servicio. |
 
-**Guarda de organización (con `MULTI_ORG_MODE=on`).** Antes de llegar a la corrección, Tema 07
-confirma que la cohorte es de `organization_id`:
+**Guarda de organización.** El servicio requiere un `X-Organization-Id` válido. Si falta, responde 403
+`organization-required`; si la query no coincide, 403 `organization-mismatch`; si no es un UUID válido,
+400 `organization-malformed`. Los errores son `application/problem+json`. Antes de la corrección, Tema 07
+confirma que la cohorte pertenece a la organización del header:
 
 1. Si la cohorte ya está registrada en Tema 07, compara con la dueña registrada. No consulta a Cursos.
 2. Si no está registrada, le pregunta a Cursos y, si Cursos confirma, la registra con esa
@@ -114,12 +124,12 @@ confirma que la cohorte es de `organization_id`:
 | Caso | Respuesta |
 |---|---|
 | La organización es la dueña | Sigue a la corrección |
-| La organización no es la dueña, o falta `organization_id` en una cohorte no registrada | `404` uniforme: no dice si la cohorte existe en otra organización |
+| La organización no es la dueña | `404` uniforme: no dice si la cohorte existe en otra organización |
 | Cursos no responde (error, timeout o conexión caída) al verificar una cohorte no registrada | `503` con `Retry-After: 30`. No se registra nada |
 | Cursos no responde, pero la cohorte ya está registrada | Sigue a la corrección: no se consulta a Cursos |
 
 Ni el `404` ni el `503` de la guarda reservan la `Idempotency-Key` ni llaman a la IA: el reintento
-con la misma clave se procesa como si fuera el primero. Con `MULTI_ORG_MODE=off` la guarda no bloquea.
+con la misma clave se procesa como si fuera el primero.
 
 Convenciones iguales a las del generador: JSON en `snake_case`, enums en mayúscula, campos sin valor
 omitidos, errores `application/problem+json` con `error` y `request_id`.
@@ -150,6 +160,15 @@ omitidos, errores `application/problem+json` con `error` y `request_id`.
 | `tolerance.max_edit_distance` | no | Tope de la distancia de edición para aceptar un término con typo (0 a 3) |
 | `grading_instructions` | no | Rúbrica o instrucción del docente (`criterion.grading_instructions` del ítem), hasta 4000 caracteres. **Sale de la versión de la pregunta que vio el alumno**, no de la vigente. Solo la usa el camino con IA. Sin ella se usa la rúbrica predefinida por defecto |
 | `rubric_ref` | no | Rúbrica predefinida de la que salió `grading_instructions`: `{ id, version }` del catálogo (sección 4.7). Solo informativa y no se valida contra el catálogo: el texto viaja siempre en `grading_instructions`; un `rubric_ref` sin `grading_instructions` es `400` |
+| `criteria` | no | Desde la 4.36.0. Criterios de la rúbrica (`criterion.criteria` del ítem), de 1 a 10, **de la versión de la pregunta que vio el alumno**. Cada uno `{ key, name, description, weight }`. Solo los usa el camino con IA. Con `criteria`, `grading_instructions` (si viene) es una instrucción general para todos los criterios |
+| `criteria[].key` | sí | Identificador del criterio dentro de la pregunta: letras minúsculas, dígitos y `_`, de 1 a 40 caracteres, sin repetirse (la misma regla que las dimensiones de prácticos). Es el que vuelve en `criteria_scores` |
+| `criteria[].name` | sí | Nombre visible, 1 a 100 caracteres |
+| `criteria[].description` | sí | Qué evalúa el criterio, 1 a 1000 caracteres |
+| `criteria[].weight` | sí | Peso mayor que 0 y hasta 100; acepta decimales, como en prácticos. Los pesos de todos los criterios suman exactamente 100 |
+
+Topes conjuntos: la suma de todos los `name`, `description` y `grading_instructions` no pasa de 4000
+caracteres. Los topes se cuentan en code points (un emoji cuenta como uno), igual que en Tema 04. Un
+criterio inválido es `400` con una `violation` por ruta (`criteria[1].weight`) y no reserva la clave.
 
 - El curso-cohorte sale de la ruta, no del cuerpo.
 - **La rúbrica queda fija por intento:** vive en el `criterion` versionado de la pregunta. Si el docente
@@ -208,6 +227,7 @@ Con la rúbrica del docente (camino con IA):
 | `score` | Puntaje sugerido por la rúbrica, de 0 a 1. Solo con `APPLIED`. **No es una nota** |
 | `justification` | Por qué la rúbrica se cumple o no. Solo con `APPLIED`. **Solo para el docente** (sección 7) |
 | `prompt_version` y `model` | Versión del prompt base de Tema 07 y modelo que produjeron el resultado. Solo con `APPLIED` |
+| `criteria_scores` | Desde la 4.36.0. Desglose por criterio: `[{ key, name, weight, score, justification }]`, en el orden del pedido. Solo con `APPLIED` y si el pedido trajo `criteria`. `score` de cada criterio va de 0 a 1. **Solo para el docente** (sección 7) |
 | `reference_kind` | De dónde salió el material: `GENERATOR_SOURCE` (por `origin`), `STATEMENT_SEARCH` (búsqueda por enunciado) o `NONE` |
 | `coverage` | Proporción de términos clave presentes en la respuesta, de 0 a 1. Ausente si `NO_SUPPORT` |
 | `matched_terms` y `missing_terms` | Términos clave hallados y faltantes, normalizados. **Solo para el docente** (sección 7) |
@@ -229,6 +249,36 @@ Camino con IA (desde la 4.15.0), para toda respuesta de un curso con IA, con la 
 | `RUBRIC_NOT_MET` | La respuesta no cumple la rúbrica; `score` puede reconocer una parte | `false` | `true` |
 
 `coverage`, `matched_terms` y `missing_terms` siguen siendo los del camino sin IA, para el docente.
+
+**Con `criteria` (desde la 4.36.0):** el modelo puntúa cada criterio de 0 a 1 sin conocer los pesos, y
+Tema 07 calcula el resto:
+
+- `score` = suma de `weight × score del criterio` / 100, **sin redondear**;
+- `correct` = `score` redondeado a un decimal (mitad hacia arriba) ≥ 0,6. O sea: desde 0,55 es
+  `RUBRIC_MET` y por debajo `RUBRIC_NOT_MET`. El umbral es configuración de Tema 07;
+- `prompt_version` es `open-answer-rubric-v2` y `corrector_version`, `open-answer-ai-v3`;
+- si al modelo le falta algún criterio, trae uno de más o un puntaje fuera de rango, la salida es
+  inválida: `ai_outcome: UNAVAILABLE`, como cualquier salida inválida.
+
+Ejemplo (pesos 60 y 40):
+
+```json
+{
+  "correct": true,
+  "review_reason": "RUBRIC_MET",
+  "correction_path": "AI",
+  "ai_outcome": "APPLIED",
+  "score": 0.72,
+  "corrector_version": "open-answer-ai-v3",
+  "prompt_version": "open-answer-rubric-v2",
+  "criteria_scores": [
+    { "key": "concepto", "name": "Concepto", "weight": 60, "score": 0.9, "justification": "Explica bien el aislamiento." },
+    { "key": "ejemplo", "name": "Ejemplo", "weight": 40, "score": 0.45, "justification": "El ejemplo es incompleto." }
+  ]
+}
+```
+
+(Se omiten los campos que no cambian.)
 
 `SEMANTIC_MATCH`, `SEMANTIC_MISMATCH`, `JUDGED_CONFIDENT` y `JUDGED_LOW_CONFIDENCE` (similitud y juez,
 3.18.0 a 4.14.0) ya no se producen. Pueden llegar en una respuesta guardada antes por idempotencia.
@@ -410,10 +460,10 @@ Reglas que no se negocian:
 |---|---|---|---|
 | 400 | `validation_error` | Falta `Idempotency-Key`, falta `question_statement` o `student_answer`, un campo excede su tope, `tolerance` inconsistente u `origin` incompleto. Trae `violations[]` | Lo registra como error propio. La respuesta queda en la cola manual |
 | 401 | — | Sin identidad de servicio, servicio no confiable o sin `llm.open-answer.grade` | Revisa el token y el alta del scope. Cola manual |
-| 404 | `not_found` | La operación está apagada (interruptor de la sección 9), o con `MULTI_ORG_MODE=on` la cohorte no es de `organization_id` o falta `organization_id` en una cohorte no registrada (sección 4.1). Es la misma respuesta en todos los casos y es **definitiva** | No reintenta. Cola manual |
+| 404 | `not_found` | La operación está apagada (interruptor de la sección 9), o la cohorte no pertenece a la organización (sección 4.1). Es la misma respuesta en todos los casos y es **definitiva** | No reintenta. Cola manual |
 | 409 | `request_in_progress` | Misma clave mientras el primer pedido sigue en curso | Reintenta más tarde con la misma clave |
 | 422 | `idempotency_key_reused` | Misma clave con otro cuerpo | Revisa cómo deriva la clave. Cola manual |
-| 503 | `dependency_unavailable` | Con `MULTI_ORG_MODE=on`, Cursos no pudo verificar la organización de una cohorte que Tema 07 todavía no registró. Trae `Retry-After` (segundos), `retry_after` con el mismo valor, `code: SERVICE_UNAVAILABLE` y `params.dependency: courses`. Es **pasajero** | Deja la respuesta pendiente y la reintenta en el próximo barrido, con la misma clave |
+| 503 | `dependency_unavailable` | Cursos no pudo verificar la organización de una cohorte que Tema 07 todavía no registró. Trae `Retry-After` (segundos), `retry_after` con el mismo valor, `code: SERVICE_UNAVAILABLE` y `params.dependency: courses`. Es **pasajero** | Deja la respuesta pendiente y la reintenta en el próximo barrido, con la misma clave |
 
 Una falla técnica nunca se convierte en un resultado: el `404` es solo para lo que no va a cambiar
 reintentando, y la caída de Cursos sale como `503`. Cualquier otro 4xx o 5xx se trata igual: la
@@ -429,8 +479,8 @@ inventada** (HU91 · CA3).
 2. **Cómo pasar la sugerencia a puntaje:** `correct: true` sugiere el puntaje completo del ítem;
    `false` sugiere 0. El docente puede poner cualquier otro valor.
 3. `matched_terms`, `missing_terms`, `suspect_answer`, `reference_answer`, `grading_instructions`,
-   `justification`, `score` y el material **son solo para el docente**: nunca llegan a la vista del
-   alumno ni se escriben en logs.
+   `criteria`, `criteria_scores`, `justification`, `score` y el material **son solo para el docente**:
+   nunca llegan a la vista del alumno ni se escriben en logs.
 4. El texto devuelto se muestra como texto, nunca como HTML.
 5. Un valor desconocido de `review_reason` o de `correction_path` se trata como "revisar": nunca rompe
    la cola ni se interpreta como correcto.
@@ -446,7 +496,13 @@ inventada** (HU91 · CA3).
 8. **Una falla técnica nunca es una nota:** una sugerencia con `ai_outcome: UNAVAILABLE`, desconocido
    o ausente nunca se asienta sin el docente, aunque `correct` sea `false`.
 9. **Cómo pasar `score` a puntaje:** `score` por el puntaje del ítem sugiere el puntaje parcial. Sin
-   `score`, vale la regla 2. El docente puede poner cualquier otro valor.
+   `score`, vale la regla 2. El docente puede poner cualquier otro valor. Con criterios la regla es la
+   misma: `score` ya es el total ponderado, y Tema 04 no recalcula nada con `criteria_scores`.
+10. **Criterios de la pregunta (desde la 4.36.0):** Tema 04 valida `criteria` con las mismas reglas de
+    la sección 4.2 al guardar la pregunta, y manda los de la versión que vio el alumno. Una rúbrica
+    guardada en la biblioteca de Tema 04 se copia a la pregunta al elegirla; Tema 07 solo recibe los
+    criterios copiados. Tema 04 limita los pesos a 2 decimales (CI-69) y exige `grading_instructions`
+    con `rubric_ref`; `saved_rubric_ref` y `saved_criterion_ref` quedan en Tema 04 y no se mandan.
 
 ---
 
@@ -489,11 +545,15 @@ inventada** (HU91 · CA3).
   La corrección no cambia.
 - **Lo que suma la 4.21.0, sin romper:** el asistente de rúbricas (sección 4.8). La corrección no cambia.
 - **Lo que suma la 4.32.0, sin romper:** `organization_id` en la query (sección 4.1). Ya se aceptaba;
-  ahora está declarado y probado con `MULTI_ORG_MODE=on`.
+  ahora está declarado para comparar con la organización autenticada.
 - **Cambio de la 4.33.0 (pedido por Tema 04):** una caída de Cursos al verificar una cohorte no
   registrada responde `503` con `Retry-After` en lugar del `404` uniforme (sección 6). Cambia un
   status, así que entra en "rompe" de esta sección; lo pide Tema 04, que ya trata los 5xx como
   pasajeros. El `404` para otra organización no cambia.
+- **Lo que suma la 4.36.0 (criterios con peso, 2026-10-31), sin romper:** `criteria` en el pedido y
+  `criteria_scores` en la respuesta, ambos opcionales. Un pedido sin `criteria` se corrige igual que
+  antes (`open-answer-rubric-v1`). `correct` sigue siendo una sugerencia; con criterios lo decide el
+  total ponderado (sección 4.3).
 
 ---
 

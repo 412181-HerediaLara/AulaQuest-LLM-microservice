@@ -85,6 +85,17 @@ class EvaluatorAuthoringServiceTest {
   }
 
   @Test
+  void aKeyOwnedByAnotherTeacherIsRejected() {
+    UUID id = UUID.randomUUID();
+    when(store.enqueue(any())).thenReturn(new AuthoringJobStore.Enqueued(id, true));
+    when(store.find(COURSE, AuthoringJobKind.PROMPT_DRAFT, id)).thenReturn(Optional.of(
+        new AuthoringJob(id, new AuthoringJob.Owner(COURSE, UUID.randomUUID()), AuthoringJobKind.PROMPT_DRAFT,
+            AuthoringJobStatus.QUEUED, 0, new AuthoringJob.Payload("{}", null, null))));
+    assertThatThrownBy(() -> service.submit(submission(UUID.randomUUID()), ACTOR))
+        .isInstanceOf(IdempotencyKeyReusedException.class);
+  }
+
+  @Test
   void aJobThatVanishedRightAfterEnqueueingIsAnInternalError() {
     when(store.enqueue(any())).thenReturn(new AuthoringJobStore.Enqueued(UUID.randomUUID(), true));
     when(store.find(any(), any(), any())).thenReturn(Optional.empty());

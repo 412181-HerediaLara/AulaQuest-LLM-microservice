@@ -28,6 +28,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.AiCorrectionUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.AiOutcome;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CorrectionVerdict;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CriterionScore;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingCriteria;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingCriterion;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.ReviewReason;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.RubricEvaluation;
 import java.math.BigDecimal;
@@ -39,6 +42,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
 
 /** Camino con IA del corrector con la rúbrica del docente (registro 2026-10-23). */
@@ -109,7 +113,7 @@ class AiCorrectionRefinerTest {
   void everyAnswerGoesThroughTheRubricEvenWithoutMaterial() {
     when(judge.evaluate(any(), any(), anyList(), any(), any())).thenReturn(MET);
     var full = new CorrectionVerdict(true, true, ReviewReason.FULL_COVERAGE, 1.0, List.of(), List.of());
-    var withoutMaterial = new AiQuestion(COURSE, STATEMENT, null, List.of(), ANSWER, false);
+    var withoutMaterial = new AiQuestion(COURSE, STATEMENT, null, List.of(), ANSWER, false, null);
 
     assertThat(refiner.refine(question(false), full).outcome()).isEqualTo(AiOutcome.APPLIED);
     assertThat(refiner.refine(withoutMaterial, CorrectionVerdict.noSupport()).outcome())
@@ -309,8 +313,58 @@ class AiCorrectionRefinerTest {
         budgets, consumption);
   }
 
+  // Registro 2026-10-31: con criterios se evalúa por criterio, con la
+  // instrucción general aparte, y correct sale de la evaluación.
+  @Test
+  void withCriteriaEachOneIsEvaluatedAndTheSuggestionFollowsTheTotal() {
+    var evaluation = new RubricEvaluation(false, 0.5, "Le falta el ejemplo.", "model-x", "open-answer-rubric-v2",
+        List.of(new CriterionScore("concepto", "Concepto", BigDecimal.valueOf(100), 0.5, "A medias.")));
+    when(judge.evaluateCriteria(eq(STATEMENT), any(), eq(List.of(FRAGMENT)), eq(ANSWER), any()))
+        .thenReturn(evaluation);
+
+    AiRefinement refinement = refiner.refine(criteriaQuestion(), PARTIAL);
+
+    assertThat(refinement.outcome()).isEqualTo(AiOutcome.APPLIED);
+    assertThat(refinement.verdict().reason()).isEqualTo(ReviewReason.RUBRIC_NOT_MET);
+    assertThat(refinement.evaluation().criteria()).hasSize(1);
+    var rubric = ArgumentCaptor.forClass(OpenAnswerJudgePort.CriteriaRubric.class);
+    verify(judge).evaluateCriteria(any(), rubric.capture(), anyList(), any(), any());
+    assertThat(rubric.getValue().generalInstructions()).isEqualTo(RUBRIC);
+    assertThat(rubric.getValue().criteria()).isEqualTo(CRITERIA);
+    verify(judge, never()).evaluate(any(), any(), anyList(), any(), any());
+  }
+
+  @Test
+  void withCriteriaAnExhaustedBudgetOnlyUsesTheTeachersKey() {
+    when(budget.exhausted(COURSE)).thenReturn(true);
+    when(judge.evaluateCriteriaWithPersonalKey(any(), any(), anyList(), any(), any()))
+        .thenReturn(Optional.empty());
+
+    assertThat(refiner.refine(criteriaQuestion(), PARTIAL).outcome()).isEqualTo(AiOutcome.UNAVAILABLE);
+    verify(judge, never()).evaluateCriteria(any(), any(), anyList(), any(), any());
+
+    when(judge.evaluateCriteriaWithPersonalKey(any(), any(), anyList(), any(), any()))
+        .thenReturn(Optional.of(MET));
+    assertThat(refiner.refine(criteriaQuestion(), PARTIAL).outcome()).isEqualTo(AiOutcome.APPLIED);
+  }
+
+  @Test
+  void withCriteriaAnInvalidOutputIsUnavailable() {
+    when(judge.evaluateCriteria(any(), any(), anyList(), any(), any()))
+        .thenThrow(new AiCorrectionUnavailableException("salida inválida", null));
+
+    assertThat(refiner.refine(criteriaQuestion(), PARTIAL).outcome()).isEqualTo(AiOutcome.UNAVAILABLE);
+  }
+
+  private static final GradingCriteria CRITERIA = new GradingCriteria(
+      List.of(new GradingCriterion("concepto", "Concepto", "Explica el aislamiento", BigDecimal.valueOf(100))));
+
+  private static AiQuestion criteriaQuestion() {
+    return new AiQuestion(COURSE, STATEMENT, RUBRIC, List.of(FRAGMENT), ANSWER, false, CRITERIA);
+  }
+
   private static AiQuestion question(boolean suspect) {
-    return new AiQuestion(COURSE, STATEMENT, RUBRIC, List.of(FRAGMENT), ANSWER, suspect);
+    return new AiQuestion(COURSE, STATEMENT, RUBRIC, List.of(FRAGMENT), ANSWER, suspect, null);
   }
 
   @SuppressWarnings("unchecked")

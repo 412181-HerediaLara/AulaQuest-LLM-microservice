@@ -54,6 +54,10 @@ import org.springframework.web.bind.annotation.RestController;
         + "/{generationRequestId}/draft")
 public class GenerationDraftController {
 
+  /** Permission and service scope for this operation. */
+  private static final String GENERATOR_MANAGE = "llm.generator.manage";
+
+
   /** Authorization rule for these endpoints. */
   private static final String AUTHZ_PERMISSION_LLM_GENERATION_WRITE = "llm.generation.write";
   /** Filtro de texto no confiable, usado para marcar fragmentos del material. */
@@ -114,7 +118,10 @@ public class GenerationDraftController {
    * @param generationRequestId pedido de generación
    * @param version versión pedida, opcional
    * @return el borrador con sus preguntas */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.generation.read", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.generation.read",
+      legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE},
+      serviceScopes = {GENERATOR_MANAGE})
   @GetMapping
   public DraftResponse get(
       @PathVariable UUID courseCohortId,
@@ -129,7 +136,10 @@ public class GenerationDraftController {
    * @param questionId pregunta a editar
    * @param body nuevo contenido
    * @return la pregunta editada */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_GENERATION_WRITE, legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_GENERATION_WRITE,
+      legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE},
+      serviceScopes = {GENERATOR_MANAGE})
   @PatchMapping("/questions/{questionId}")
   public QuestionResponse edit(
       @PathVariable UUID courseCohortId,
@@ -147,7 +157,10 @@ public class GenerationDraftController {
    * @param questionId pregunta a marcar
    * @param body nuevo estado de revisión
    * @return la pregunta actualizada */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_GENERATION_WRITE, legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_GENERATION_WRITE,
+      legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE},
+      serviceScopes = {GENERATOR_MANAGE})
   @PutMapping("/questions/{questionId}/review")
   public QuestionResponse review(
       @PathVariable UUID courseCohortId,
@@ -164,7 +177,10 @@ public class GenerationDraftController {
    * @param generationRequestId pedido de generación
    * @param questionId pregunta a regenerar
    * @return la pregunta regenerada */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_GENERATION_WRITE, legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_GENERATION_WRITE,
+      legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE},
+      serviceScopes = {GENERATOR_MANAGE})
   @PostMapping("/questions/{questionId}/regeneration")
   public QuestionResponse regenerate(
       @PathVariable UUID courseCohortId,
@@ -180,7 +196,10 @@ public class GenerationDraftController {
    * @param generationRequestId pedido de generación
    * @param body opciones de aprobación, opcional
    * @return el borrador aprobado */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_GENERATION_WRITE, legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_GENERATION_WRITE,
+      legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE},
+      serviceScopes = {GENERATOR_MANAGE})
   @PostMapping("/approval")
   public DraftResponse approve(
       @PathVariable UUID courseCohortId,
@@ -195,7 +214,10 @@ public class GenerationDraftController {
   /** @param courseCohortId curso-cohorte
    * @param generationRequestId pedido de generación
    * @return 201 con la versión nueva y su {@code Location} */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_GENERATION_WRITE, legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_GENERATION_WRITE,
+      legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE},
+      serviceScopes = {GENERATOR_MANAGE})
   @PostMapping("/versions")
   public ResponseEntity<DraftResponse> createVersion(
       @PathVariable UUID courseCohortId, @PathVariable UUID generationRequestId) {
@@ -248,7 +270,8 @@ public class GenerationDraftController {
       List<GapBody> gaps,
       @JsonProperty("expected_value") BigDecimal expectedValue,
       BigDecimal tolerance,
-      List<BlankBody> blanks) {
+      List<BlankBody> blanks,
+      @JsonProperty("correct_option_indexes") List<Integer> correctOptionIndexes) {
 
     DraftReviewService.EditCommand toCommand() {
       return new DraftReviewService.EditCommand(
@@ -263,7 +286,8 @@ public class GenerationDraftController {
               text,
               gaps == null ? null : gaps.stream().map(GapBody::toGap).toList(),
               new DraftReviewService.NumericEdit(expectedValue, tolerance),
-              blanks == null ? null : blanks.stream().map(BlankBody::toEdit).toList()));
+              blanks == null ? null : blanks.stream().map(BlankBody::toEdit).toList(),
+              correctOptionIndexes));
     }
   }
 
@@ -385,6 +409,9 @@ public class GenerationDraftController {
       String statement,
       List<String> options,
       @JsonProperty("correct_option_index") Integer correctOptionIndex,
+      @JsonInclude(JsonInclude.Include.NON_NULL)
+      @JsonProperty("correct_option_indexes")
+      List<Integer> correctOptionIndexes,
       @JsonProperty("correct_answer") Boolean correctAnswer,
       @JsonProperty("expected_answer") String expectedAnswer,
       List<PairBody> pairs,
@@ -405,11 +432,17 @@ public class GenerationDraftController {
     static QuestionResponse of(ReviewedQuestion question) {
       List<String> options = null;
       Integer correctOptionIndex = null;
+      List<Integer> correctOptionIndexes = null;
       Boolean correctAnswer = null;
       String expectedAnswer = null;
       if (question.answer() instanceof QuestionAnswer.Choice choice) {
         options = choice.options();
-        correctOptionIndex = choice.correctIndex();
+        // Con varias correctas no hay un índice único que informar.
+        if (choice.hasSeveralCorrect()) {
+          correctOptionIndexes = choice.correctIndexes();
+        } else {
+          correctOptionIndex = choice.correctIndex();
+        }
       } else if (question.answer() instanceof QuestionAnswer.TrueFalse trueFalse) {
         correctAnswer = trueFalse.correct();
       } else if (question.answer() instanceof QuestionAnswer.SingleWord word) {
@@ -426,6 +459,7 @@ public class GenerationDraftController {
           question.statement(),
           options,
           correctOptionIndex,
+          correctOptionIndexes,
           correctAnswer,
           expectedAnswer,
           structured.pairs(),

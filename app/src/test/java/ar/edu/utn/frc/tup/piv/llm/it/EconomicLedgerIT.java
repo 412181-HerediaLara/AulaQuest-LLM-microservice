@@ -52,6 +52,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.AfterAll;
 import org.flywaydb.core.Flyway;
@@ -66,6 +67,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -100,25 +102,39 @@ class EconomicLedgerIT {
     POSTGRES.stop();
   }
   private UUID course;
+  private UUID organization;
   private UUID student;
   private EconomicAccount account;
   private JdbcEconomicLedgerAdapter first;
   private JdbcEconomicLedgerAdapter second;
+  private OrganizationScopeContext organizationScope;
+  private OrganizationScopeContext.Binding organizationBinding;
 
   @BeforeEach
   void economicFixture() {
     jdbc = new JdbcTemplate(new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
     course = UUID.randomUUID();
+    organization = UUID.randomUUID();
     student = UUID.randomUUID();
+    organizationScope = new OrganizationScopeContext();
+    organizationBinding = organizationScope.bindOrganization(organization);
     account = new EconomicAccount(EconomicAccount.Kind.STUDENT, course, student);
     var otherSource = new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
     first = adapter(jdbc);
     second = adapter(new JdbcTemplate(otherSource));
+    jdbc.update("insert into llm.course_organizations(course_id,organization_id) values (?,?)", course, organization);
     jdbc.update("insert into llm.course_ai_budget(course_cohort_id,version,total_usd,created_by) values (?,1,10,?)", course, TEACHER);
     jdbc.update("insert into llm.student_ai_allocation"
         + "(course_cohort_id,student_id,allocated_usd,source,idempotency_key,created_by,created_at)"
         + " values (?,?,1,'ADMIN_POOL',?,?,clock_timestamp())", course, student, UUID.randomUUID(), TEACHER);
     first.open(new AccountOpening(account, Instant.EPOCH, BigDecimal.ZERO, "synthetic-opening"));
+  }
+
+  @AfterEach
+  void clearOrganizationScope() {
+    if (organizationBinding != null) {
+      organizationBinding.close();
+    }
   }
 
   @Test
@@ -1379,7 +1395,8 @@ class EconomicLedgerIT {
   private JdbcCreditCallQueryAdapter creditCalls() {
     return new JdbcCreditCallQueryAdapter(
         new NamedParameterJdbcTemplate(jdbc),
-        new DataSourceTransactionManager(jdbc.getDataSource()));
+        new DataSourceTransactionManager(jdbc.getDataSource()),
+        organizationScope);
   }
 
   private CreditReadModel.Account creditAccount() {

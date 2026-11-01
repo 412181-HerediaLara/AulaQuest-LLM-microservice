@@ -27,6 +27,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.RubricSuggestion;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import java.time.Duration;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -199,6 +200,7 @@ class OpenAnswerRubricSuggestionControllerTest {
         .header("X-Principal-Type", "user")
         .header("X-User-Id", teacher.toString())
         .header("X-User-Roles", "PROFESSOR")
+        .header("X-Organization-Id", TestOrganization.ID.toString())
         .header("X-Request-Id", "req-1")
         .contentType(MediaType.APPLICATION_JSON);
   }
