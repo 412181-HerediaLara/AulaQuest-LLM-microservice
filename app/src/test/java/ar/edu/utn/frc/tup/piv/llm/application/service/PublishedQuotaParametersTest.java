@@ -25,7 +25,7 @@ class PublishedQuotaParametersTest {
 
   @Test
   void aPublishedDailyQuotaOverridesTheConfiguredOneForTheTutorOnly() {
-    cache.update(ParameterCatalog.CHAT_DAILY_QUERIES_PER_STUDENT, "2", 1);
+    cache.update(null, ParameterCatalog.CHAT_DAILY_QUERIES_PER_STUDENT, "2", 1);
     var registry = new QuotaRegistry(CLOCK, 7, cache);
 
     registry.consume(QuotaRegistry.FUNCTION_TUTOR, "s1");
@@ -37,7 +37,7 @@ class PublishedQuotaParametersTest {
 
   @Test
   void aPerStudentOverrideStillBeatsThePublishedQuota() {
-    cache.update(ParameterCatalog.CHAT_DAILY_QUERIES_PER_STUDENT, "2", 1);
+    cache.update(null, ParameterCatalog.CHAT_DAILY_QUERIES_PER_STUDENT, "2", 1);
     var registry = new QuotaRegistry(CLOCK, 7, cache);
     registry.setLimit(QuotaRegistry.FUNCTION_TUTOR, "vip", 50);
 
@@ -46,7 +46,7 @@ class PublishedQuotaParametersTest {
 
   @Test
   void anOutOfRangePublishedQuotaIsIgnored() {
-    cache.update(ParameterCatalog.CHAT_DAILY_QUERIES_PER_STUDENT, "0", 1);
+    cache.update(null, ParameterCatalog.CHAT_DAILY_QUERIES_PER_STUDENT, "0", 1);
     var registry = new QuotaRegistry(CLOCK, 7, cache);
 
     assertThat(registry.getRemaining(QuotaRegistry.FUNCTION_TUTOR, "s1")).isEqualTo(7);
@@ -57,7 +57,7 @@ class PublishedQuotaParametersTest {
     var policy = new TutorQuotaPolicy(new QuotaRegistry(CLOCK, 60, cache), 15, true, cache);
     assertThat(policy.maxMessagesPerChallenge()).isEqualTo(15);
 
-    cache.update(ParameterCatalog.CHAT_MAX_MESSAGES_PER_EXERCISE, "20", 1);
+    cache.update(null, ParameterCatalog.CHAT_MAX_MESSAGES_PER_EXERCISE, "20", 1);
     assertThat(policy.maxMessagesPerChallenge()).isEqualTo(20);
   }
 
@@ -65,7 +65,7 @@ class PublishedQuotaParametersTest {
   void aPublishedZeroTurnsTheChallengeLimitOffAsTheConfiguredZeroDoes() {
     var policy = new TutorQuotaPolicy(new QuotaRegistry(CLOCK, 60, cache), 15, true, cache);
 
-    cache.update(ParameterCatalog.CHAT_MAX_MESSAGES_PER_EXERCISE, "0", 1);
+    cache.update(null, ParameterCatalog.CHAT_MAX_MESSAGES_PER_EXERCISE, "0", 1);
 
     assertThat(policy.maxMessagesPerChallenge()).isZero();
   }

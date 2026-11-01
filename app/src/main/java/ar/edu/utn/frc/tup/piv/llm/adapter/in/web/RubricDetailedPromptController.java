@@ -29,6 +29,9 @@ import org.springframework.web.server.ResponseStatusException;
 @DetailedPromptEnabled
 @RequestMapping("${app.api.private-path}/courses/{courseId}/rubrics/{versionId}/detailed-prompt")
 public class RubricDetailedPromptController {
+  /** Scope de servicio que acepta el contrato de estas rutas. */
+  private static final String SERVICE_SCOPE = "llm.golden-set.manage";
+
   /** Mensaje de la versión ajena o inexistente. */
   private static final String NOT_FOUND = "La rúbrica no existe o no tiene prompt aprobado";
 
@@ -55,7 +58,8 @@ public class RubricDetailedPromptController {
    * @return lo aprobado */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.rubric.write",
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @PutMapping
   public DetailedPromptResponse approve(@PathVariable UUID courseId, @PathVariable UUID versionId,
       @RequestBody ApproveRequest request) {
@@ -72,7 +76,8 @@ public class RubricDetailedPromptController {
    * @return el prompt aprobado */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.rubric.read",
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping
   public DetailedPromptResponse get(@PathVariable UUID courseId, @PathVariable UUID versionId) {
     var actor = authorization.requirePermittedUserOrService();

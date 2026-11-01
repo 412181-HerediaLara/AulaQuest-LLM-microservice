@@ -13,14 +13,16 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Thresholds;
 
 class CalibrationMetricsTest {
   private static final Map<CalibrationMetrics.Dimension, Integer> WEIGHTS =
       Map.of(AUTONOMY, 30, CLARITY, 25, PROGRESSION, 20, COMPLIANCE, 15, EFFICIENCY, 10);
+  private static final Thresholds TEST_THRESHOLDS = new Thresholds(new BigDecimal("5"), 10);
 
   @Test
   void assess_shouldPass_whenMaeAndEveryIndividualErrorMeetPar14() {
-    var result = CalibrationMetrics.assess(List.of(caseScores(80, 76)), WEIGHTS);
+    var result = CalibrationMetrics.assess(List.of(caseScores(80, 76)), WEIGHTS, TEST_THRESHOLDS);
     assertThat(result.maeFinal()).isEqualByComparingTo(new BigDecimal("4.0000"));
     assertThat(result.maxIndividualError()).isEqualTo(4);
     assertThat(result.passed()).isTrue();
@@ -28,7 +30,7 @@ class CalibrationMetricsTest {
 
   @Test
   void assess_shouldFail_whenMaeExceedsFiveEvenWithoutIndividualOutlier() {
-    var result = CalibrationMetrics.assess(List.of(caseScores(80, 74)), WEIGHTS);
+    var result = CalibrationMetrics.assess(List.of(caseScores(80, 74)), WEIGHTS, TEST_THRESHOLDS);
     assertThat(result.maeFinal()).isEqualByComparingTo(new BigDecimal("6.0000"));
     assertThat(result.maxIndividualError()).isEqualTo(6);
     assertThat(result.passed()).isFalse();
@@ -53,7 +55,8 @@ class CalibrationMetricsTest {
                         80,
                         EFFICIENCY,
                         80))),
-            WEIGHTS);
+            WEIGHTS,
+            TEST_THRESHOLDS);
     assertThat(result.maeFinal()).isEqualByComparingTo(new BigDecimal("3.3000"));
     assertThat(result.maxIndividualError()).isEqualTo(11);
     assertThat(result.passed()).isFalse();
@@ -75,17 +78,18 @@ class CalibrationMetricsTest {
                         COMPLIANCE,
                         20,
                         EFFICIENCY,
-                        10)))
+                        10),
+                    TEST_THRESHOLDS))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessage("Weights must total 100");
   }
 
   @Test
   void assess_shouldRejectNullOrEmptyCases() {
-    assertThatThrownBy(() -> CalibrationMetrics.assess(null, WEIGHTS))
+    assertThatThrownBy(() -> CalibrationMetrics.assess(null, WEIGHTS, TEST_THRESHOLDS))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessage("A calibration needs at least one case");
-    assertThatThrownBy(() -> CalibrationMetrics.assess(List.of(), WEIGHTS))
+    assertThatThrownBy(() -> CalibrationMetrics.assess(List.of(), WEIGHTS, TEST_THRESHOLDS))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessage("A calibration needs at least one case");
   }
@@ -96,7 +100,7 @@ class CalibrationMetricsTest {
     var model = List.of(Map.of("code_quality", 75, "test_runner", 85));
     var weights = Map.of("code_quality", new BigDecimal("60"), "test_runner", new BigDecimal("40"));
 
-    var result = CalibrationMetrics.assessDynamic(human, model, weights);
+    var result = CalibrationMetrics.assessDynamic(human, model, weights, TEST_THRESHOLDS);
     // humanFinal = 80*0.6 + 90*0.4 = 48 + 36 = 84
     // modelFinal = 75*0.6 + 85*0.4 = 45 + 34 = 79
     // error = |84 - 79| = 5.0000, maxIndividualError = 5
@@ -112,7 +116,7 @@ class CalibrationMetricsTest {
     var weights = Map.of(
         "code_quality", new BigDecimal("60.5"), "test_runner", new BigDecimal("39.5"));
 
-    var result = CalibrationMetrics.assessDynamic(human, model, weights);
+    var result = CalibrationMetrics.assessDynamic(human, model, weights, TEST_THRESHOLDS);
 
     assertThat(result.maeFinal()).isEqualByComparingTo(new BigDecimal("5.0000"));
     assertThat(result.maxIndividualError()).isEqualTo(5);
@@ -120,13 +124,15 @@ class CalibrationMetricsTest {
 
   @Test
   void assess_shouldRejectNullOrIncompleteWeights() {
-    assertThatThrownBy(() -> CalibrationMetrics.assess(List.of(caseScores(80, 80)), null))
+    assertThatThrownBy(() -> CalibrationMetrics.assess(
+        List.of(caseScores(80, 80)), null, TEST_THRESHOLDS))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessage("Weights must define the five dimensions");
     assertThatThrownBy(
             () ->
                 CalibrationMetrics.assess(
-                    List.of(caseScores(80, 80)), Map.of(AUTONOMY, 40, CLARITY, 40)))
+                    List.of(caseScores(80, 80)), Map.of(AUTONOMY, 40, CLARITY, 40),
+                    TEST_THRESHOLDS))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessage("Weights must define the five dimensions");
   }
@@ -135,16 +141,19 @@ class CalibrationMetricsTest {
   void assess_shouldRejectInvalidWeightsPerDimension() {
     var negative =
         Map.of(AUTONOMY, -1, CLARITY, 25, PROGRESSION, 20, COMPLIANCE, 15, EFFICIENCY, 10);
-    assertThatThrownBy(() -> CalibrationMetrics.assess(List.of(caseScores(80, 80)), negative))
+    assertThatThrownBy(() -> CalibrationMetrics.assess(
+        List.of(caseScores(80, 80)), negative, TEST_THRESHOLDS))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessage("Invalid weight for AUTONOMY");
     var over = Map.of(AUTONOMY, 30, CLARITY, 25, PROGRESSION, 20, COMPLIANCE, 150, EFFICIENCY, 10);
-    assertThatThrownBy(() -> CalibrationMetrics.assess(List.of(caseScores(80, 80)), over))
+    assertThatThrownBy(() -> CalibrationMetrics.assess(
+        List.of(caseScores(80, 80)), over, TEST_THRESHOLDS))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessage("Invalid weight for COMPLIANCE");
     Map<CalibrationMetrics.Dimension, Integer> missing = new HashMap<>(WEIGHTS);
     missing.put(EFFICIENCY, null);
-    assertThatThrownBy(() -> CalibrationMetrics.assess(List.of(caseScores(80, 80)), missing))
+    assertThatThrownBy(() -> CalibrationMetrics.assess(
+        List.of(caseScores(80, 80)), missing, TEST_THRESHOLDS))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessage("Invalid weight for EFFICIENCY");
   }

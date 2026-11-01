@@ -585,11 +585,10 @@ llm:
       timeout-ms: ${LLM_TUTOR_INTENT_CLASSIFIER_TIMEOUT_MS:1500}
   courses:
     base-url: ${LLM_COURSES_BASE_URL}
-    service-token: ${LLM_COURSES_SERVICE_TOKEN:}
-    token-uri: ${LLM_COURSES_TOKEN_URI:/api/users/public/auth/token}
-    # Sin evento el cambio se ve al vencer la caché; con la flag encendida,
-    # COURSE_COHORT_AI_TOGGLED borra la entrada y el TTL queda como respaldo.
-    # Con una sola consulta en vuelo por cohorte, es una consulta por cohorte
+    # Cursos no avisa cuando cambia ai_enabled: el nuevo modo se ve al vencer esta
+    # caché; con la flag encendida, COURSE_COHORT_AI_TOGGLED borra la entrada y el
+    # TTL queda como respaldo. Con una sola consulta en vuelo por cohorte, es una
+    # consulta por cohorte
     # en uso cada TTL (más las del permiso de calibración, durante una corrida).
     ai-enabled-cache-ttl-seconds: ${LLM_COURSES_AI_ENABLED_CACHE_TTL_SECONDS:10}
     ai-enabled-events:
@@ -906,8 +905,8 @@ llm:
       unresolved-timeout-days: ${MODERATION_RETENTION_UNRESOLVED_TIMEOUT_DAYS:90}
       cron: ${MODERATION_RETENTION_CRON:0 0 3 * * *}
   backoffice:
-    # Lectura de PAR-14 (umbrales de calibración) por HTTP, vía el Gateway, con el scope
-    # backoffice.parameters.read. Sin variable propia usa el mismo Gateway que Cursos.
+    # Valor efectivo por organización de los parámetros (PAR-14 y t07.*) por HTTP, vía el Gateway,
+    # con el scope backoffice.parameters.read. Sin variable propia usa el mismo Gateway que Cursos.
     base-url: ${LLM_BACKOFFICE_BASE_URL:${llm.courses.base-url}}
     token-scope: ${LLM_BACKOFFICE_TOKEN_SCOPE:backoffice.parameters.read}
   parameters:
@@ -1001,13 +1000,17 @@ app:
     trust-unsigned-bearer: ${TRUST_UNSIGNED_BEARER:false}
 authz:
   mode: ${AUTHZ_MODE:off}
+  # Proveedor compartido de tokens de servicio del starter: la caché se indexa por audiencia,
+  # scopes, usuario delegado y organización, así que un token nunca cruza organizaciones.
+  service-token:
+    url: ${USERS_TOKEN_URL:${app.gateway-url}/api/users/public/auth/token}
+    client-id: ${app.client-id}
+    client-secret: ${app.client-secret}
   users-base-url: ${USERS_AUTHZ_BASE_URL:}
   catalog-path: ${AUTHZ_CATALOG_PATH:}
   cache:
     ttl: ${AUTHZ_CACHE_TTL:PT60S}
     stale-grace: ${AUTHZ_CACHE_STALE_GRACE:PT5M}
-multi-org:
-  mode: ${MULTI_ORG_MODE:off}
 logging:
   pattern:
     level: "%5p [${spring.application.name},%X{traceId:-},%X{requestId:-}]"

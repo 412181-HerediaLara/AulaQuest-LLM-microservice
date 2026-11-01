@@ -110,10 +110,12 @@ El alumno nunca espera esta llamada: por eso es sincrónica (sección 4.4) y no 
 
 | Query | Obligatorio | Regla |
 |---|---|---|
-| `organization_id` | sí, con `MULTI_ORG_MODE=on` | UUID de la organización dueña de la cohorte, tomado del contenido que Tema 04 ya tiene persistido. Nunca un valor por defecto. Es el único canal: el Gateway borra `X-Organization-Id` en los tokens de servicio |
+| `organization_id` | no | UUID de la organización dueña de la cohorte, tomado del contenido persistido, nunca de un valor por defecto. Solo se compara con `X-Organization-Id`, que el Gateway escribe desde el claim firmado del token de servicio. |
 
-**Guarda de organización (con `MULTI_ORG_MODE=on`).** Antes de llegar a la corrección, Tema 07
-confirma que la cohorte es de `organization_id`:
+**Guarda de organización.** El servicio requiere un `X-Organization-Id` válido. Si falta, responde 403
+`organization-required`; si la query no coincide, 403 `organization-mismatch`; si no es un UUID válido,
+400 `organization-malformed`. Los errores son `application/problem+json`. Antes de la corrección, Tema 07
+confirma que la cohorte pertenece a la organización del header:
 
 1. Si la cohorte ya está registrada en Tema 07, compara con la dueña registrada. No consulta a Cursos.
 2. Si no está registrada, le pregunta a Cursos y, si Cursos confirma, la registra con esa
@@ -122,12 +124,12 @@ confirma que la cohorte es de `organization_id`:
 | Caso | Respuesta |
 |---|---|
 | La organización es la dueña | Sigue a la corrección |
-| La organización no es la dueña, o falta `organization_id` en una cohorte no registrada | `404` uniforme: no dice si la cohorte existe en otra organización |
+| La organización no es la dueña | `404` uniforme: no dice si la cohorte existe en otra organización |
 | Cursos no responde (error, timeout o conexión caída) al verificar una cohorte no registrada | `503` con `Retry-After: 30`. No se registra nada |
 | Cursos no responde, pero la cohorte ya está registrada | Sigue a la corrección: no se consulta a Cursos |
 
 Ni el `404` ni el `503` de la guarda reservan la `Idempotency-Key` ni llaman a la IA: el reintento
-con la misma clave se procesa como si fuera el primero. Con `MULTI_ORG_MODE=off` la guarda no bloquea.
+con la misma clave se procesa como si fuera el primero.
 
 Convenciones iguales a las del generador: JSON en `snake_case`, enums en mayúscula, campos sin valor
 omitidos, errores `application/problem+json` con `error` y `request_id`.
@@ -458,10 +460,10 @@ Reglas que no se negocian:
 |---|---|---|---|
 | 400 | `validation_error` | Falta `Idempotency-Key`, falta `question_statement` o `student_answer`, un campo excede su tope, `tolerance` inconsistente u `origin` incompleto. Trae `violations[]` | Lo registra como error propio. La respuesta queda en la cola manual |
 | 401 | — | Sin identidad de servicio, servicio no confiable o sin `llm.open-answer.grade` | Revisa el token y el alta del scope. Cola manual |
-| 404 | `not_found` | La operación está apagada (interruptor de la sección 9), o con `MULTI_ORG_MODE=on` la cohorte no es de `organization_id` o falta `organization_id` en una cohorte no registrada (sección 4.1). Es la misma respuesta en todos los casos y es **definitiva** | No reintenta. Cola manual |
+| 404 | `not_found` | La operación está apagada (interruptor de la sección 9), o la cohorte no pertenece a la organización (sección 4.1). Es la misma respuesta en todos los casos y es **definitiva** | No reintenta. Cola manual |
 | 409 | `request_in_progress` | Misma clave mientras el primer pedido sigue en curso | Reintenta más tarde con la misma clave |
 | 422 | `idempotency_key_reused` | Misma clave con otro cuerpo | Revisa cómo deriva la clave. Cola manual |
-| 503 | `dependency_unavailable` | Con `MULTI_ORG_MODE=on`, Cursos no pudo verificar la organización de una cohorte que Tema 07 todavía no registró. Trae `Retry-After` (segundos), `retry_after` con el mismo valor, `code: SERVICE_UNAVAILABLE` y `params.dependency: courses`. Es **pasajero** | Deja la respuesta pendiente y la reintenta en el próximo barrido, con la misma clave |
+| 503 | `dependency_unavailable` | Cursos no pudo verificar la organización de una cohorte que Tema 07 todavía no registró. Trae `Retry-After` (segundos), `retry_after` con el mismo valor, `code: SERVICE_UNAVAILABLE` y `params.dependency: courses`. Es **pasajero** | Deja la respuesta pendiente y la reintenta en el próximo barrido, con la misma clave |
 
 Una falla técnica nunca se convierte en un resultado: el `404` es solo para lo que no va a cambiar
 reintentando, y la caída de Cursos sale como `503`. Cualquier otro 4xx o 5xx se trata igual: la
@@ -542,7 +544,7 @@ inventada** (HU91 · CA3).
   La corrección no cambia.
 - **Lo que suma la 4.21.0, sin romper:** el asistente de rúbricas (sección 4.8). La corrección no cambia.
 - **Lo que suma la 4.32.0, sin romper:** `organization_id` en la query (sección 4.1). Ya se aceptaba;
-  ahora está declarado y probado con `MULTI_ORG_MODE=on`.
+  ahora está declarado para comparar con la organización autenticada.
 - **Cambio de la 4.33.0 (pedido por Tema 04):** una caída de Cursos al verificar una cohorte no
   registrada responde `503` con `Retry-After` en lugar del `404` uniforme (sección 6). Cambia un
   status, así que entra en "rompe" de esta sección; lo pide Tema 04, que ya trata los 5xx como

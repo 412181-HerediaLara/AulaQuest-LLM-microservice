@@ -11,12 +11,12 @@ import org.springframework.core.env.PropertySource;
 class WorkbenchCourseTokenConfigurationTest {
 
   @Test
-  void workbenchProfileUsesClientCredentialsWhenTokenEnvironmentVariableIsMissing() throws IOException {
+  void workbenchProfileDoesNotDefineAStaticCoursesToken() throws IOException {
     var propertySources = new YamlPropertySourceLoader()
         .load("workbench", new ClassPathResource("application-workbench.yml"));
 
     assertThat(find(propertySources, "llm.courses.service-token"))
-        .isEqualTo("${LLM_COURSES_SERVICE_TOKEN:}");
+        .isNull();
   }
 
   private static Object find(java.util.List<PropertySource<?>> propertySources, String key) {

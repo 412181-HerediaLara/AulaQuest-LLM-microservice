@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.http;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.OrganizationScopeUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseRosterPort;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -63,7 +64,7 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
   /** Cliente HTTP hacia courses-service, vía el API Gateway. */
   private final RestClient client;
   /** Token Bearer M2M, con la regla compartida por los clientes de Courses. */
-  private final CourseServiceBearerToken bearerToken;
+  private final OrganizationServiceToken bearerToken;
   /** Vigencia del roster cacheado. */
   private final Duration ttl;
   /** Reloj inyectable, para probar el vencimiento. */
@@ -79,7 +80,7 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
    * @param gatewayBaseUrl URL base del Gateway para llamadas a Courses
    * @param bearerTokenParam token Bearer M2M hacia Courses */
   GatewayCoursesRosterClient(
-      RestClient.Builder builder, String gatewayBaseUrl, CourseServiceBearerToken bearerTokenParam) {
+      RestClient.Builder builder, String gatewayBaseUrl, OrganizationServiceToken bearerTokenParam) {
     this(builder, gatewayBaseUrl, bearerTokenParam, DEFAULT_TTL_SECONDS, Clock.systemUTC());
   }
 
@@ -91,7 +92,7 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
   GatewayCoursesRosterClient(
       RestClient.Builder builder,
       String gatewayBaseUrl,
-      CourseServiceBearerToken bearerTokenParam,
+      OrganizationServiceToken bearerTokenParam,
       long ttlSeconds,
       Clock clockParam) {
     this(builder, gatewayBaseUrl, bearerTokenParam, ttlSeconds, DEFAULT_TIMEOUT_MS, clockParam);
@@ -106,7 +107,7 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
   GatewayCoursesRosterClient(
       RestClient.Builder builder,
       String gatewayBaseUrl,
-      CourseServiceBearerToken bearerTokenParam,
+      OrganizationServiceToken bearerTokenParam,
       long ttlSeconds,
       long timeoutMs,
       Clock clockParam) {
@@ -120,7 +121,7 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
   GatewayCoursesRosterClient(
       RestClient.Builder builder,
       @Value("${llm.courses.base-url}") String gatewayBaseUrl,
-      CourseServiceBearerToken bearerTokenParam,
+      OrganizationServiceToken bearerTokenParam,
       @Value("${llm.courses.roster-cache-ttl-seconds:30}") long ttlSeconds,
       @Value("${llm.courses.roster-timeout-ms:5000}") long timeoutMs,
       Clock clockParam,
@@ -198,10 +199,17 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
   }
 
   private Map<UUID, String> fetch(UUID courseCohortId, CallerIdentity caller) {
+    Optional<UUID> organization;
+    try {
+      organization = callOrganization.forCourse(courseCohortId);
+    } catch (RuntimeException exception) {
+      throw CatalogCodes.unavailable(COURSES_UNAVAILABLE, COURSES, exception);
+    }
+    UUID organizationId = organization.orElseThrow(OrganizationScopeUnavailableException::new);
     Map<UUID, String> roles = new HashMap<>();
     try {
       for (int page = 0; page < MAX_PAGES; page++) {
-        ParticipantPage body = page(courseCohortId, page, caller);
+        ParticipantPage body = page(courseCohortId, page, caller, organizationId);
         if (body == null || body.content() == null) {
           return roles;
         }
@@ -234,20 +242,19 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
         : page + 1 >= body.totalPages();
   }
 
-  private ParticipantPage page(UUID courseCohortId, int page, CallerIdentity caller) {
-    // Un token de servicio no lleva organización: Cursos exige
-    // organization_id o responde 404.
-    Optional<UUID> organizationId = callOrganization.forCourse(courseCohortId);
+  private ParticipantPage page(
+      UUID courseCohortId, int page, CallerIdentity caller, UUID organizationId) {
+    // The token carries the organization; organization_id is only compared by
+    // Courses against the header the Gateway writes from the token claim.
     return client
         .get()
         .uri(uri -> {
           uri.path("/api/course/course-cohorts/{courseCohortId}/participants")
               .queryParam("page", page).queryParam("size", PAGE_SIZE);
-          organizationId.ifPresent(
-              id -> uri.queryParam(CourseCallOrganization.ORGANIZATION_PARAM, id));
+          uri.queryParam(CourseCallOrganization.ORGANIZATION_PARAM, organizationId);
           return uri.build(courseCohortId);
         })
-        .headers(headers -> propagateCorrelation(headers, caller))
+        .headers(headers -> propagateCorrelation(headers, caller, organizationId))
         .accept(MediaType.APPLICATION_JSON)
         .retrieve()
         .body(ParticipantPage.class);
@@ -272,8 +279,9 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
     throw CatalogCodes.unavailable(COURSES_UNAVAILABLE, COURSES, exception);
   }
 
-  private void propagateCorrelation(MultiValueMap<String, String> headers, CallerIdentity caller) {
-    headers.set(HttpHeaders.AUTHORIZATION, "Bearer " + bearerToken.value());
+  private void propagateCorrelation(
+      MultiValueMap<String, String> headers, CallerIdentity caller, UUID organizationId) {
+    headers.set(HttpHeaders.AUTHORIZATION, "Bearer " + bearerToken.forCourses(organizationId));
     headers.set(
         "X-Request-Id",
         caller != null && caller.requestId() != null

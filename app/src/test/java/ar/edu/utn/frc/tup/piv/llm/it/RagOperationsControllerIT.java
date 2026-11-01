@@ -56,6 +56,7 @@ class RagOperationsControllerIT extends AbstractIntegrationIT {
 
   private UUID seedDocument(UUID cohort, boolean active, int chunks) {
     UUID id = UUID.randomUUID();
+    ownCourse(cohort);
     documents.save(
         new RagDocument(
             new RagDocument.Identity(id, cohort, OffsetDateTime.now()),
@@ -66,6 +67,7 @@ class RagOperationsControllerIT extends AbstractIntegrationIT {
   }
 
   private RagIngestionJob seedJob(UUID cohort, String contentId) {
+    ownCourse(cohort);
     return jobs.enqueue(
             cohort,
             new RagIngestionJob.Source(

@@ -250,7 +250,7 @@ class PublishedEvaluationRepositoryTest {
   @Test
   @SuppressWarnings("unchecked")
   void findByAttemptScopesForeignEvaluationsInBothDirections() {
-    OrganizationScopeContext scope = new OrganizationScopeContext("on");
+    OrganizationScopeContext scope = new OrganizationScopeContext();
     PublishedEvaluationRepository scopedRepository = new PublishedEvaluationRepository(jdbc, scope);
     UUID organizationA = UUID.randomUUID();
     UUID organizationB = UUID.randomUUID();
@@ -292,7 +292,7 @@ class PublishedEvaluationRepositoryTest {
 
   @Test
   void findByAttemptRequiresOrganizationWhenMultiOrgIsEnabled() {
-    OrganizationScopeContext scope = new OrganizationScopeContext("on");
+    OrganizationScopeContext scope = new OrganizationScopeContext();
     PublishedEvaluationRepository scopedRepository = new PublishedEvaluationRepository(jdbc, scope);
 
     assertThat(org.assertj.core.api.Assertions.catchThrowable(

@@ -120,8 +120,8 @@ final class EnvelopeValidation {
     }
   }
 
-  // Un evento con la organización en un solo lado sigue igual en cualquier modo
-  // multi-org: la presencia y validez del tenant las decide EventCourseOwnership.
+  // Un evento con la organización en un solo lado sigue igual: la presencia y
+  // validez del tenant las decide EventCourseOwnership.
   /** Rechaza solo si header y envelope traen organization_id y no coinciden.
    * @param envelope evento parseado
    * @param header header organization_id crudo, String o bytes UTF-8

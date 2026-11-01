@@ -49,6 +49,7 @@ class RagRetirementCacheIT extends AbstractIntegrationIT {
 
   @BeforeEach
   void useLabSupportPolicy() {
+    ownCourse(cohort);
     jdbc.update(
         "update llm.rag_support_settings set min_score = -1, top_k = 8, min_chunks = 1,"
             + " exclude_suspect_chunks = false, updated_by_user_id = null where id = 1");

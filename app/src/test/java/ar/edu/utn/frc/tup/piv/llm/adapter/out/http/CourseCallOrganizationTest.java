@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.http;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -19,31 +20,25 @@ class CourseCallOrganizationTest {
   private final CourseOrganizationRegistry registry = mock(CourseOrganizationRegistry.class);
 
   @SuppressWarnings("unchecked")
-  private CourseCallOrganization resolver(String multiOrgMode) {
+  private CourseCallOrganization resolver() {
     ObjectProvider<CourseOrganizationRegistry> provider = mock(ObjectProvider.class);
     when(provider.getIfAvailable()).thenReturn(registry);
-    return new CourseCallOrganization(new OrganizationScopeContext(multiOrgMode), provider);
-  }
-
-  @Test
-  void offModeNeverSuppliesAnOrganizationOutsideARequest() {
-    CourseCallOrganization resolver = resolver("off");
-
-    assertThat(resolver.forCourse(COHORT)).isEmpty();
+    return new CourseCallOrganization(new OrganizationScopeContext(), provider);
   }
 
   @Test
   void outsideARequestTheRecordedOwnerOfTheCourseIsUsed() {
     when(registry.find(COHORT)).thenReturn(Optional.of(OWNER));
 
-    assertThat(resolver("on").forCourse(COHORT)).contains(OWNER);
+    assertThat(resolver().forCourse(COHORT)).contains(OWNER);
   }
 
   @Test
-  void anUnknownOrUnreadableOwnerStatesNoOrganization() {
+  void anUnreadableOwnerPropagatesTheFailure() {
     when(registry.find(COHORT)).thenThrow(new IllegalStateException("db down"));
 
-    assertThat(resolver("on").forCourse(COHORT)).isEmpty();
+    assertThatThrownBy(() -> resolver().forCourse(COHORT))
+        .isInstanceOf(IllegalStateException.class);
     assertThat(CourseCallOrganization.NONE.forCourse(COHORT)).isEmpty();
   }
 }

@@ -76,7 +76,9 @@ class AttemptClosedEvaluationFlowIT extends AbstractIntegrationIT {
     }
 
     private ClosedAttempt closedAttempt(UUID attemptId, com.fasterxml.jackson.databind.JsonNode transcript) {
-        return new ClosedAttempt(attemptId, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), transcript);
+        UUID course = UUID.randomUUID();
+        ownCourse(course);
+        return new ClosedAttempt(attemptId, course, UUID.randomUUID(), UUID.randomUUID(), transcript);
     }
 
     private int countOutbox(String eventType, UUID attemptId) {

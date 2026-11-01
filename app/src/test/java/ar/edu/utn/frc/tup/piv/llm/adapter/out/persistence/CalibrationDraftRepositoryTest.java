@@ -21,7 +21,7 @@ class CalibrationDraftRepositoryTest {
     when(jdbc.query(anyString(), any(RowMapper.class), eq(draftId))).thenReturn(java.util.List.of());
 
     var selection = new CalibrationDraftRepository(jdbc,
-        new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext("off")).findResourceSelection(draftId);
+        new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext()).findResourceSelection(draftId);
 
     assertThat(selection).isPresent();
     assertThat(selection.orElseThrow().skillVersionIds()).isEmpty();

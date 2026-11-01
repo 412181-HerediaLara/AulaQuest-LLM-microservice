@@ -58,7 +58,7 @@ public final class CalibrationMetricsService {
     if (!metrics.belongsToCourse(courseId, runId)) {
       throw resourceNotFound(runId);
     }
-    BigDecimal limit = BigDecimal.valueOf(limits.current().dimension());
+    BigDecimal limit = BigDecimal.valueOf(limits.current(courseId).dimension());
     return metrics.findDimensionsByRun(runId).stream()
         .map(item -> new DimensionMetric(item.runId(), item.caseId(), item.dimension(),
             item.humanScore(), item.modelScore(), item.absoluteError(), limit))

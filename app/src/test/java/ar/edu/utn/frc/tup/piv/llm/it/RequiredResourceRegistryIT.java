@@ -1,12 +1,16 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.edu.utn.frc.tup.piv.llm.application.requiredresource.RequiredResourceDeduplicationPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseOwnershipPort;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -14,6 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 /** JDBC integration of the required-resource registry, HTTP surface and single
  * durable reservation. */
@@ -23,6 +28,9 @@ class RequiredResourceRegistryIT extends AbstractIntegrationIT {
   private static final String TRACE =
       "00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbb-01";
   private static final String SCOPE = "llm:required-resources:write";
+
+  @MockitoBean
+  private CourseOwnershipPort ownership;
 
   @Autowired
   private RequiredResourceDeduplicationPort deduplication;
@@ -35,6 +43,12 @@ class RequiredResourceRegistryIT extends AbstractIntegrationIT {
 
   @BeforeEach
   void cleanRegistry() {
+    lenient()
+        .when(ownership.verify(any(), any()))
+        .thenAnswer(
+            call -> TestOrganization.ID.equals(call.getArgument(1))
+            ? CourseOwnershipPort.Ownership.OWNED
+            : CourseOwnershipPort.Ownership.NOT_OWNED);
     jdbc.update("delete from llm.calibration_required_resource_activity");
     jdbc.update("delete from llm.calibration_required_resource_sync_batches");
     jdbc.update("delete from llm.calibration_required_resources");
@@ -45,6 +59,7 @@ class RequiredResourceRegistryIT extends AbstractIntegrationIT {
     mvc.perform(post("/api/llm/internal/required-resources/sync")
             .header("X-Principal-Type", "service")
             .header("X-Service-Id", "course-service")
+            .header("X-Organization-Id", TestOrganization.ID.toString())
             .header("X-Service-Scopes", "some.other.scope")
             .header("X-Request-Id", "req-1")
             .header("traceparent", TRACE)
@@ -55,6 +70,7 @@ class RequiredResourceRegistryIT extends AbstractIntegrationIT {
     mvc.perform(post("/api/llm/internal/required-resources/sync")
             .header("X-Principal-Type", "service")
             .header("X-Service-Id", "course-service")
+            .header("X-Organization-Id", TestOrganization.ID.toString())
             .header("X-Service-Scopes", SCOPE)
             .header("X-Request-Id", "req-2")
             .header("traceparent", TRACE)
@@ -68,6 +84,7 @@ class RequiredResourceRegistryIT extends AbstractIntegrationIT {
     mvc.perform(post("/api/llm/internal/required-resources/sync")
             .header("X-Principal-Type", "service")
             .header("X-Service-Id", "course-service")
+            .header("X-Organization-Id", TestOrganization.ID.toString())
             .header("X-Service-Scopes", SCOPE)
             .header("traceparent", TRACE)
             .contentType(MediaType.APPLICATION_JSON)
@@ -84,6 +101,7 @@ class RequiredResourceRegistryIT extends AbstractIntegrationIT {
     mvc.perform(post("/api/llm/internal/required-resources/sync")
             .header("X-Principal-Type", "service")
             .header("X-Service-Id", "course-service")
+            .header("X-Organization-Id", TestOrganization.ID.toString())
             .header("X-Service-Scopes", SCOPE)
             .header("X-Request-Id", "req-no-trace")
             .contentType(MediaType.APPLICATION_JSON)
@@ -102,6 +120,7 @@ class RequiredResourceRegistryIT extends AbstractIntegrationIT {
     mvc.perform(get("/api/llm/courses/{courseId}/calibration-status", COHORT)
             .header("X-Principal-Type", "service")
             .header("X-Service-Id", "course-service")
+            .header("X-Organization-Id", TestOrganization.ID.toString())
             .header("X-Service-Scopes", SCOPE))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.registered").value(true))
@@ -111,6 +130,7 @@ class RequiredResourceRegistryIT extends AbstractIntegrationIT {
             COHORT, UUID.randomUUID())
             .header("X-Principal-Type", "service")
             .header("X-Service-Id", "course-service")
+            .header("X-Organization-Id", TestOrganization.ID.toString())
             .header("X-Service-Scopes", SCOPE))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.registered").value(false));
@@ -118,6 +138,7 @@ class RequiredResourceRegistryIT extends AbstractIntegrationIT {
     mvc.perform(get("/api/llm/courses/{courseId}/required-resources", COHORT)
             .header("X-Principal-Type", "service")
             .header("X-Service-Id", "course-service")
+            .header("X-Organization-Id", TestOrganization.ID.toString())
             .header("X-Service-Scopes", SCOPE))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.challenges[0].resource_id").value(CHALLENGE.toString()));
@@ -146,6 +167,7 @@ class RequiredResourceRegistryIT extends AbstractIntegrationIT {
     mvc.perform(post("/api/llm/internal/required-resources/sync")
             .header("X-Principal-Type", "service")
             .header("X-Service-Id", "course-service")
+            .header("X-Organization-Id", TestOrganization.ID.toString())
             .header("X-Service-Scopes", SCOPE)
             .header("X-Request-Id", "req-9")
             .header("traceparent", TRACE)
@@ -181,6 +203,7 @@ class RequiredResourceRegistryIT extends AbstractIntegrationIT {
     return mvc.perform(post("/api/llm/internal/required-resources/sync")
         .header("X-Principal-Type", "service")
         .header("X-Service-Id", "courses-service")
+        .header("X-Organization-Id", TestOrganization.ID.toString())
         .header("X-Service-Scopes", SCOPE)
         .header("X-Request-Id", "req-" + UUID.randomUUID())
         .header("traceparent", TRACE)

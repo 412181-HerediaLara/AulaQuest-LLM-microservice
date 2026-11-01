@@ -1,11 +1,22 @@
 package ar.edu.utn.frc.tup.piv.llm.application.parameter;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Thresholds;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ParameterSourcePort;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import org.junit.jupiter.api.Test;
 
 class Par14ThresholdsTest {
@@ -17,52 +28,91 @@ class Par14ThresholdsTest {
   }
 
   @Test
-  void withoutAPublishedValueTheUsualFiveAndTenApply() {
-    assertThat(par14.current()).isEqualTo(Thresholds.DEFAULT);
-    assertThat(par14.forRun()).isEqualTo(new Thresholds(new BigDecimal("5"), 10));
+  void withoutAnEffectiveValueCalibrationFailsWithServiceUnavailable() {
+    assertThatThrownBy(par14::forPlatformRun)
+        .isInstanceOf(CodedException.class)
+        .satisfies(error -> assertThat(((CodedException) error).code()).isEqualTo("SERVICE_UNAVAILABLE"));
+    assertThatThrownBy(() -> par14.forRun(null))
+        .isInstanceOf(CodedException.class)
+        .satisfies(error -> assertThat(((CodedException) error).code()).isEqualTo("SERVICE_UNAVAILABLE"));
   }
 
   @Test
   void aPublishedObjectReplacesTheDefaults() throws Exception {
-    assertThat(par14.update(json("{\"average\":3.5,\"dimension\":8}"), 2)).isTrue();
+    assertThat(par14.update(null, json("{\"average\":3.5,\"dimension\":8}"), 2)).isTrue();
 
-    assertThat(par14.current()).isEqualTo(new Thresholds(new BigDecimal("3.5"), 8));
+    assertThat(par14.forPlatformRun()).isEqualTo(new Thresholds(new BigDecimal("3.5"), 8));
   }
 
   @Test
   void theValueMayArriveAsJsonText() throws Exception {
-    assertThat(par14.update(json("\"{\\\"average\\\":4,\\\"dimension\\\":9}\""), 1)).isTrue();
+    assertThat(par14.update(null, json("\"{\\\"average\\\":4,\\\"dimension\\\":9}\""), 1)).isTrue();
 
-    assertThat(par14.current().dimension()).isEqualTo(9);
+    assertThat(par14.forPlatformRun().dimension()).isEqualTo(9);
   }
 
   @Test
   void anOlderOrEqualVersionDoesNotReplace() throws Exception {
-    par14.update(json("{\"average\":3,\"dimension\":8}"), 5);
+    par14.update(null, json("{\"average\":3,\"dimension\":8}"), 5);
 
-    assertThat(par14.update(json("{\"average\":9,\"dimension\":9}"), 5)).isFalse();
-    assertThat(par14.update(json("{\"average\":9,\"dimension\":9}"), 4)).isFalse();
-    assertThat(par14.current().dimension()).isEqualTo(8);
+    assertThat(par14.update(null, json("{\"average\":9,\"dimension\":9}"), 5)).isFalse();
+    assertThat(par14.update(null, json("{\"average\":9,\"dimension\":9}"), 4)).isFalse();
+    assertThat(par14.forPlatformRun().dimension()).isEqualTo(8);
   }
 
   @Test
-  void invalidValuesAreIgnoredAndTheUsualOnesKeepApplying() throws Exception {
+  void invalidEventsAreIgnoredAndDoNotCreateAThresholdFallback() throws Exception {
     for (String invalid : new String[] {
         "{\"promedio\":5,\"dimension\":10}", "{\"average\":5}", "{\"average\":\"5\",\"dimension\":10}",
         "{\"average\":-1,\"dimension\":10}", "{\"average\":5,\"dimension\":101}",
         "{\"average\":5,\"dimension\":-1}", "{\"average\":5,\"dimension\":1.5}", "{\"average\":500,\"dimension\":10}",
         "{\"average\":100.9,\"dimension\":10}", "{\"average\":5,\"dimension\":\"10\"}",
         "\"not json\"", "null"}) {
-      assertThat(par14.update(json(invalid), 1)).as(invalid).isFalse();
+      assertThat(par14.update(null, json(invalid), 1)).as(invalid).isFalse();
     }
-    assertThat(par14.update(null, 1)).isFalse();
-    assertThat(par14.current()).isEqualTo(Thresholds.DEFAULT);
+    assertThat(par14.update(null, null, 1)).isFalse();
+    assertThatThrownBy(par14::forPlatformRun)
+        .isInstanceOf(CodedException.class)
+        .satisfies(error -> assertThat(((CodedException) error).code()).isEqualTo("SERVICE_UNAVAILABLE"));
   }
 
   @Test
   void theCeilingItselfIsAccepted() throws Exception {
-    assertThat(par14.update(json("{\"average\":100,\"dimension\":100}"), 1)).isTrue();
+    assertThat(par14.update(null, json("{\"average\":100,\"dimension\":100}"), 1)).isTrue();
 
-    assertThat(par14.current()).isEqualTo(new Thresholds(new BigDecimal("100"), 100));
+    assertThat(par14.forPlatformRun()).isEqualTo(new Thresholds(new BigDecimal("100"), 100));
+  }
+  @Test
+  void platformRefreshesAfterTtlAndFailsClosedWhenRefreshFails() throws Exception {
+    Clock clock = mock(Clock.class);
+    Instant start = Instant.parse("2026-01-01T00:00:00Z");
+    when(clock.instant()).thenReturn(start, start.plusSeconds(601), start.plusSeconds(1202),
+        start.plusSeconds(1203));
+    ParameterSourcePort source = mock(ParameterSourcePort.class);
+    when(source.read(null, Par14Thresholds.KEY))
+        .thenReturn(Optional.of(json("{\"average\":3,\"dimension\":8}")))
+        .thenReturn(Optional.of(json("{\"average\":4,\"dimension\":9}")))
+        .thenThrow(new IllegalStateException("offline"));
+    Par14Thresholds thresholds = new Par14Thresholds(source, null, clock);
+    assertThat(thresholds.forPlatformRun().dimension()).isEqualTo(8);
+    assertThat(thresholds.forPlatformRun().dimension()).isEqualTo(9);
+    assertThatThrownBy(thresholds::forPlatformRun).isInstanceOf(CodedException.class);
+    assertThatThrownBy(thresholds::forPlatformRun).isInstanceOf(CodedException.class);
+    verify(source, times(3)).read(null, Par14Thresholds.KEY);
+  }
+
+  @Test
+  void eventArrivingDuringPlatformRefreshWinsOverHttpResponse() throws Exception {
+    Clock clock = Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), java.time.ZoneOffset.UTC);
+    AtomicReference<Par14Thresholds> thresholds = new AtomicReference<>();
+    JsonNode event = json("{\"average\":3,\"dimension\":8}");
+    JsonNode olderRead = json("{\"average\":4,\"dimension\":9}");
+    ParameterSourcePort source = (organization, key) -> {
+      thresholds.get().update(null, event, 5);
+      return Optional.of(olderRead);
+    };
+    thresholds.set(new Par14Thresholds(source, null, clock));
+    assertThat(thresholds.get().forPlatformRun().dimension()).isEqualTo(8);
+    assertThat(thresholds.get().update(null, olderRead, 4)).isFalse();
   }
 }

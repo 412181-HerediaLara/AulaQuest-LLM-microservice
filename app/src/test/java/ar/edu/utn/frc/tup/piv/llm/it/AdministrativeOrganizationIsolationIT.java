@@ -61,12 +61,10 @@ class AdministrativeOrganizationIsolationIT extends AbstractIntegrationIT {
     insertDocument(documentB, courseB);
     jdbc.update("insert into llm.rag_ingestion_jobs(id,course_cohort_id,content_id,source_type,url,version,state)"
         + " values (?,?,'audit','LINK','https://example.invalid/material',1,'FAILED')", jobB, courseB);
-    scope.setMultiOrgMode("on");
   }
 
   @AfterEach
   void restoreMode() {
-    scope.setMultiOrgMode("off");
   }
 
   @Test

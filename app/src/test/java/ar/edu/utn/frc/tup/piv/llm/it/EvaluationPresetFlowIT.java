@@ -29,6 +29,7 @@ class EvaluationPresetFlowIT extends AbstractIntegrationIT {
   @Test
   void publishListGetAndCloneAPublicPresetEndToEnd() throws Exception {
     UUID source = UUID.randomUUID();
+    ownCourse(source);
     UUID rubric = publishedModularRubric(source);
     UUID goldenSet = publishedGoldenSet(source, 2);
     String title = "Plantilla " + UUID.randomUUID();
@@ -64,6 +65,7 @@ class EvaluationPresetFlowIT extends AbstractIntegrationIT {
     assertThat(firstCase.path("transcript").get(0).path("role").asText()).isEqualTo("STUDENT");
 
     UUID target = UUID.randomUUID();
+    ownCourse(target);
     JsonNode page =
         body(mvc.perform(asUser(get(BASE).param("q", title), OTHER_TEACHER, target)).andExpect(status().isOk()));
     assertThat(page.path("total").asInt()).isEqualTo(1);
@@ -130,6 +132,7 @@ class EvaluationPresetFlowIT extends AbstractIntegrationIT {
   @Test
   void privatePresetsAreOnlyVisibleAndClonableByTheirAuthor() throws Exception {
     UUID source = UUID.randomUUID();
+    ownCourse(source);
     UUID rubric = publishedModularRubric(source);
     String title = "Privada " + UUID.randomUUID();
     String presetId =
@@ -159,6 +162,7 @@ class EvaluationPresetFlowIT extends AbstractIntegrationIT {
 
     // El autor sí puede clonar su plantilla privada; sin Golden Set no se crea ninguno.
     UUID ownTarget = UUID.randomUUID();
+    ownCourse(ownTarget);
     mvc.perform(asHumanTeacher(post(BASE + "/" + presetId + "/clone-to-course/" + ownTarget), ownTarget)
             .header("Idempotency-Key", UUID.randomUUID().toString()))
         .andExpect(status().isCreated());
@@ -169,6 +173,7 @@ class EvaluationPresetFlowIT extends AbstractIntegrationIT {
   @Test
   void cloneByANonTeacherOfTheTargetCourseIs403AndCreatesNothing() throws Exception {
     UUID source = UUID.randomUUID();
+    ownCourse(source);
     String presetId =
         body(mvc.perform(asHumanTeacher(post(BASE), source)
                     .header("Idempotency-Key", UUID.randomUUID().toString())
@@ -178,6 +183,7 @@ class EvaluationPresetFlowIT extends AbstractIntegrationIT {
             .asText();
 
     UUID target = UUID.randomUUID();
+    ownCourse(target);
     // asTeacher declara la matrícula en otro curso: en el destino no es docente.
     mvc.perform(asHumanTeacher(post(BASE + "/" + presetId + "/clone-to-course/" + target), UUID.randomUUID())
             .header("Idempotency-Key", UUID.randomUUID().toString()))

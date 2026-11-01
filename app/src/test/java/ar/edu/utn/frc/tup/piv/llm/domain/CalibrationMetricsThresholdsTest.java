@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 class CalibrationMetricsThresholdsTest {
   private static final Map<Dimension, Integer> WEIGHTS = Map.of(Dimension.AUTONOMY, 20, Dimension.CLARITY, 20,
       Dimension.PROGRESSION, 20, Dimension.COMPLIANCE, 20, Dimension.EFFICIENCY, 20);
+  private static final Thresholds TEST_THRESHOLDS = new Thresholds(new BigDecimal("5"), 10);
 
   private static Map<Dimension, Integer> all(int value) {
     var scores = new EnumMap<Dimension, Integer>(Dimension.class);
@@ -28,10 +29,9 @@ class CalibrationMetricsThresholdsTest {
   }
 
   @Test
-  void theDefaultThresholdsAreTheUsualFiveAndTen() {
-    assertThat(Thresholds.DEFAULT).isEqualTo(new Thresholds(new BigDecimal("5"), 10));
-    assertThat(CalibrationMetrics.assess(offBy(5), WEIGHTS).passed()).isTrue();
-    assertThat(CalibrationMetrics.assess(offBy(6), WEIGHTS).passed()).isFalse();
+  void explicitlyConfiguredThresholdsApplyToTheAssessment() {
+    assertThat(CalibrationMetrics.assess(offBy(5), WEIGHTS, TEST_THRESHOLDS).passed()).isTrue();
+    assertThat(CalibrationMetrics.assess(offBy(6), WEIGHTS, TEST_THRESHOLDS).passed()).isFalse();
   }
 
   @Test
@@ -67,7 +67,7 @@ class CalibrationMetricsThresholdsTest {
     var human = List.of(Map.of("A", 70));
     var model = List.of(Map.of("A", 74));
 
-    assertThat(CalibrationMetrics.assessDynamic(human, model, weights).passed()).isTrue();
+    assertThat(CalibrationMetrics.assessDynamic(human, model, weights, TEST_THRESHOLDS).passed()).isTrue();
     assertThat(CalibrationMetrics.assessDynamic(human, model, weights, new Thresholds(new BigDecimal("3"), 10))
         .passed()).isFalse();
     assertThat(CalibrationMetrics.assessDynamic(human, model, weights, new Thresholds(new BigDecimal("5"), 3))

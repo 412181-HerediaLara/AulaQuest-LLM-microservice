@@ -44,6 +44,7 @@ class CreditConsumptionControllerIT extends AbstractIntegrationIT {
   @BeforeEach
   void creditFixture() {
     course = UUID.randomUUID();
+    ownCourse(course);
     student = UUID.randomUUID();
     when(memberships.membership(any(), any(), any())).thenAnswer(call ->
         new CourseMembershipPort.Membership(course.equals(call.getArgument(0)) && student.equals(call.getArgument(1))

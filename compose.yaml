@@ -67,7 +67,7 @@ services:
       EUREKA_URL: ${EUREKA_URL:-http://eureka:8761/eureka/}
       GATEWAY_URL: ${GATEWAY_URL:-http://api-gateway:8080}
       APP_CLIENT_ID: llm-service
-      APP_CLIENT_SECRET: ${APP_CLIENT_SECRET:-}
+      APP_CLIENT_SECRET: ${APP_CLIENT_SECRET:-fixture-llm-service-secret}
       # event-bus:29092 es el bus de la plataforma (KAFKA.pdf). Por defecto se usa el broker local "kafka-local"
       # de este compose; si la plataforma está levantada en la red tpi-platform, apuntar a event-bus:29092.
       KAFKA_BOOTSTRAP: ${KAFKA_BOOTSTRAP:-kafka-local:29092}
@@ -95,7 +95,6 @@ services:
       # The base stack has no Courses mock. These defaults make configuration
       # explicit so Spring can start; deployments must override both values.
       LLM_COURSES_BASE_URL: ${LLM_COURSES_BASE_URL:-http://host.docker.internal:4300}
-      LLM_COURSES_SERVICE_TOKEN: ${LLM_COURSES_SERVICE_TOKEN:-local-gateway-m2m-token}
       # EP-08: keys de los clasificadores del moderador (ver .env.example). Sin pasarlas acá no llegan
       # al contenedor y todo candidato queda PENDING. La de omni cae a la key contextual si falta.
       LLM_MODERATION_OMNI_API_KEY: ${LLM_MODERATION_OMNI_API_KEY:-${LLM_MODERATION_CONTEXTUAL_API_KEY:-}}

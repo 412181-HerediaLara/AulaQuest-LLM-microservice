@@ -10,6 +10,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.C
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationOutcome;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseBudgetGate;
 import ar.edu.utn.frc.tup.piv.llm.application.worker.DeferredEvaluationRetryWorker;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import java.math.BigDecimal;
@@ -33,22 +35,31 @@ class CourseBudgetDeferralIT extends AbstractIntegrationIT {
   @Autowired private DeferredEvaluationRepository deferred;
   @Autowired private CourseBudgetGate gate;
   @Autowired private PlatformTransactionManager transactionManager;
+  @Autowired private OrganizationScopeContext organizationScope;
 
   private final UUID course = UUID.randomUUID();
+  private OrganizationScopeContext.Binding organizationBinding;
 
   @BeforeEach
   void cleanTheQueueAndTurnTheCutOn() {
+    organizationBinding = organizationScope.bindOrganization(TestOrganization.ID);
     jdbc.update("DELETE FROM llm.event_outbox");
     jdbc.update("DELETE FROM llm.deferred_evaluation_resumptions");
     jdbc.update("DELETE FROM llm.deferred_evaluation_failures");
     jdbc.update("DELETE FROM llm.deferred_evaluations");
     jdbc.update("DELETE FROM llm.evaluator_incidents");
+    jdbc.update(
+        "INSERT INTO llm.course_organizations (course_id, organization_id) VALUES (?, ?)"
+            + " ON CONFLICT (course_id) DO NOTHING",
+        course,
+        TestOrganization.ID);
     ReflectionTestUtils.setField(gate, "enabled", true);
   }
 
   @AfterEach
   void turnTheCutOff() {
     ReflectionTestUtils.setField(gate, "enabled", false);
+    organizationBinding.close();
   }
 
   @Test
@@ -183,11 +194,12 @@ class CourseBudgetDeferralIT extends AbstractIntegrationIT {
   private void spentBudget(UUID courseId) {
     fixTotal(courseId, 1, "0.0100");
     jdbc.update(
-        "INSERT INTO llm.ai_call_log (occurred_at, function_key, provider, model, domain,"
+        "INSERT INTO llm.ai_call_log (occurred_at, organization_id, function_key, provider, model, domain,"
             + " course_cohort_id, course_ai_enabled, input_tokens, output_tokens, cost_usd,"
-            + " latency_ms, outcome, attempts) VALUES (?, 'TUTOR', 'fake', 'fake', 'tutor',"
+            + " latency_ms, outcome, attempts) VALUES (?, ?::uuid, 'TUTOR', 'fake', 'fake', 'tutor',"
             + " ?, true, 10, 10, ?, 5, 'OK', 1)",
         java.sql.Timestamp.from(Instant.now()),
+        TestOrganization.ID,
         courseId,
         new BigDecimal("0.01000000"));
   }
