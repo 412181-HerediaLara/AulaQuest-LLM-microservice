@@ -86,7 +86,9 @@ public class BackofficeParameterClient implements ParameterSourcePort {
     try {
       // Tenant token claim supplies the Gateway header; the optional query is
       // only a comparator. A null organization requests the platform value.
-      String token = tokens.forOrganization(AUDIENCE, scopes, organizationId);
+      String token = organizationId == null
+          ? tokens.forPlatform(AUDIENCE, scopes)
+          : tokens.forOrganization(AUDIENCE, scopes, organizationId);
       var request = client.get();
       String path = organizationId == null
           ? "/api/backoffice/parameters/{key}/effective"

@@ -32,8 +32,13 @@ class OrganizationServiceTokenTest {
   @Test
   void tenantCallsRequireAnOrganizationWhilePlatformCallsCanBeOrgless() {
     assertThatThrownBy(() -> tokens.forCourses(null)).isInstanceOf(OrganizationScopeUnavailableException.class);
-    assertThat(tokens.forOrganization("backoffice-service", List.of("x"), null))
+    assertThatThrownBy(() -> tokens.forOrganization("backoffice-service", List.of("x"), null))
+        .isInstanceOf(OrganizationScopeUnavailableException.class);
+    assertThat(tokens.forOrganization("backoffice-service", List.of("x"), ORG_A))
+        .isEqualTo("token-" + ORG_A);
+    assertThat(tokens.forPlatform("backoffice-service", List.of("x")))
         .isEqualTo("token-null");
-    assertThat(requests).containsExactly("backoffice-service|[x]|null|null");
+    assertThat(requests).containsExactly(
+        "backoffice-service|[x]|null|" + ORG_A, "backoffice-service|[x]|null|null");
   }
 }

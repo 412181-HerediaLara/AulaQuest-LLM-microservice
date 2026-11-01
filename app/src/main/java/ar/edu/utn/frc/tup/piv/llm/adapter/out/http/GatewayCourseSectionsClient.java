@@ -1,9 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.http;
 
-import ar.edu.utn.frc.tup.p4.authz.ServiceTokenProvider;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseSectionsPort;
-import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.PublicSections;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
@@ -59,7 +57,7 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
   /** Cliente HTTP hacia courses-service, vía el API Gateway. */
   private final RestClient client;
   /** Shared provider; the token is bound to the organization of each call. */
-  private final ServiceTokenProvider tokenProvider;
+  private final OrganizationServiceToken tokenProvider;
   /** Scopes of the section reads requested for the Courses audience. */
   private final List<String> scopes;
   /** Organization the M2M call states to Courses as {@code organization_id}. */
@@ -77,7 +75,7 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
   public GatewayCourseSectionsClient(
       RestClient.Builder builder,
       @Value("${llm.courses.base-url}") String gatewayBaseUrl,
-      ServiceTokenProvider tokenProviderParam,
+      OrganizationServiceToken tokenProviderParam,
       @Value("${llm.courses.sections-token-scope:" + DEFAULT_SCOPES + "}") String scopeNames,
       @Value("${llm.courses.sections-timeout-ms:5000}") long timeoutMs,
       CourseCallOrganization callOrganizationParam) {
@@ -86,7 +84,7 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
   }
 
   private GatewayCourseSectionsClient(
-      RestClient.Builder builder, String gatewayBaseUrl, ServiceTokenProvider tokenProviderParam,
+      RestClient.Builder builder, String gatewayBaseUrl, OrganizationServiceToken tokenProviderParam,
       ClientHttpRequestFactory requestFactory, String scopeNames, CourseCallOrganization callOrganizationParam) {
     RestClient.Builder configured = builder.baseUrl(gatewayBaseUrl);
     if (requestFactory != null) {
@@ -113,7 +111,7 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
    * @param tokenProviderParam shared service token provider
    * @param callOrganizationParam organization the call acts in */
   public GatewayCourseSectionsClient(
-      RestClient.Builder builder, String gatewayBaseUrl, ServiceTokenProvider tokenProviderParam,
+      RestClient.Builder builder, String gatewayBaseUrl, OrganizationServiceToken tokenProviderParam,
       CourseCallOrganization callOrganizationParam) {
     this(builder, gatewayBaseUrl, tokenProviderParam, null, DEFAULT_SCOPES, callOrganizationParam);
   }
@@ -242,11 +240,8 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
   }
 
   private void authorize(MultiValueMap<String, String> headers, UUID organizationId) {
-    if (organizationId == null) {
-      throw new OrganizationScopeContext.OrganizationScopeUnavailableException();
-    }
     headers.set(HttpHeaders.AUTHORIZATION, "Bearer "
-        + tokenProvider.token(COURSE_AUDIENCE, scopes, null, organizationId));
+        + tokenProvider.forOrganization(COURSE_AUDIENCE, scopes, organizationId));
     String requestId = MDC.get(TraceContext.REQUEST_ID_MDC_KEY);
     headers.set("X-Request-Id",
         requestId != null && !requestId.isBlank() ? requestId : UUID.randomUUID().toString());

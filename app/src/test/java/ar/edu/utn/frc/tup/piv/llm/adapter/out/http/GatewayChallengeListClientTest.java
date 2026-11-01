@@ -35,10 +35,10 @@ class GatewayChallengeListClientTest {
   private final List<String> requested = new ArrayList<>();
   private final GatewayChallengeListClient client = new GatewayChallengeListClient(
       builder, "http://gateway",
-      (audience, scopes, onBehalfOf, organizationId) -> {
+      new OrganizationServiceToken((audience, scopes, onBehalfOf, organizationId) -> {
         requested.add(audience + "|" + scopes + "|" + organizationId);
         return "svc-token";
-      },
+      }),
       "challenge.catalog.read", CourseCallOrganization.fixed(ORG));
 
   @Test
@@ -118,7 +118,7 @@ class GatewayChallengeListClientTest {
   @Test
   void aCohortWithoutAKnownOwnerNeverCallsTheChallengesService() {
     var unowned = new GatewayChallengeListClient(builder, "http://gateway",
-        (audience, scopes, onBehalfOf, organizationId) -> "never", "challenge.catalog.read",
+        new OrganizationServiceToken((audience, scopes, onBehalfOf, organizationId) -> "never"), "challenge.catalog.read",
         CourseCallOrganization.NONE);
 
     assertThatThrownBy(() -> unowned.challengesOf(COHORT, CALLER)).isInstanceOf(CodedException.class);

@@ -54,9 +54,6 @@ public class OrganizationServiceToken {
    * @throws OrganizationScopeUnavailableException if no organization is known
    */
   public String forCourses(UUID organizationId) {
-    if (organizationId == null) {
-      throw new OrganizationScopeUnavailableException();
-    }
     return forOrganization(COURSES_AUDIENCE, List.of(coursesScope), organizationId);
   }
 
@@ -69,6 +66,18 @@ public class OrganizationServiceToken {
    */
   public String forOrganization(
       String audience, Collection<String> scopes, UUID organizationId) {
+    if (organizationId == null) {
+      throw new OrganizationScopeUnavailableException();
+    }
     return provider.token(audience, scopes, null, organizationId);
+  }
+
+  /**
+   * @param audience service the token is issued for
+   * @param scopes scopes requested for that audience
+   * @return the bearer token value without an organization
+   */
+  public String forPlatform(String audience, Collection<String> scopes) {
+    return provider.token(audience, scopes, null, null);
   }
 }

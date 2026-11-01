@@ -31,10 +31,10 @@ class GatewayCourseSectionsClientTest {
   private final List<String> requested = new java.util.ArrayList<>();
   private final GatewayCourseSectionsClient client = new GatewayCourseSectionsClient(
       builder, "http://gateway",
-      (audience, scopes, onBehalfOf, organizationId) -> {
+      new OrganizationServiceToken((audience, scopes, onBehalfOf, organizationId) -> {
         requested.add(audience + "|" + scopes + "|" + organizationId);
         return "svc-token";
-      },
+      }),
       CourseCallOrganization.fixed(ORG));
 
   @Test
@@ -141,10 +141,10 @@ class GatewayCourseSectionsClientTest {
     List<String> scopedRequests = new java.util.ArrayList<>();
     GatewayCourseSectionsClient scoped = new GatewayCourseSectionsClient(
         scopedBuilder, "http://gateway",
-        (audience, scopes, onBehalfOf, organizationId) -> {
+        new OrganizationServiceToken((audience, scopes, onBehalfOf, organizationId) -> {
           scopedRequests.add(audience + "|" + scopes + "|" + organizationId);
           return "svc-token-" + organizationId;
-        },
+        }),
         CourseCallOrganization.fixed(OTHER_ORG));
     scopedServer.expect(requestTo(BASE + "/sections?page=0&size=50&organization_id=" + OTHER_ORG))
         .andExpect(header("Authorization", "Bearer svc-token-" + OTHER_ORG))
@@ -169,7 +169,7 @@ class GatewayCourseSectionsClientTest {
   void aCohortWithoutAKnownOwnerNeverCallsCourses() {
     GatewayCourseSectionsClient unowned = new GatewayCourseSectionsClient(
         RestClient.builder(), "http://gateway",
-        (audience, scopes, onBehalfOf, organizationId) -> "never", CourseCallOrganization.NONE);
+        new OrganizationServiceToken((audience, scopes, onBehalfOf, organizationId) -> "never"), CourseCallOrganization.NONE);
 
     assertThatThrownBy(() -> unowned.structure(COHORT)).isInstanceOf(CodedException.class);
   }

@@ -1,10 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.http;
 
-import ar.edu.utn.frc.tup.p4.authz.ServiceTokenProvider;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ChallengeListPort;
-import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.util.List;
 import java.util.UUID;
@@ -27,7 +25,7 @@ public class GatewayChallengeListClient implements ChallengeListPort {
   /** Cliente HTTP hacia Desafíos, vía el API Gateway. */
   private final RestClient client;
   /** Shared provider; the token is bound to the organization of the cohort. */
-  private final ServiceTokenProvider tokenProvider;
+  private final OrganizationServiceToken tokenProvider;
   /** Scope requested for the Challenges audience. */
   private final List<String> scopes;
   /** Organization that owns the cohort whose challenges are listed. */
@@ -42,7 +40,7 @@ public class GatewayChallengeListClient implements ChallengeListPort {
   public GatewayChallengeListClient(
       RestClient.Builder builder,
       @Value("${llm.challenges.base-url:${llm.courses.base-url}}") String gatewayBaseUrl,
-      ServiceTokenProvider tokenProviderParam,
+      OrganizationServiceToken tokenProviderParam,
       @Value("${llm.challenges.token-scope:challenge.catalog.read}") String scope,
       CourseCallOrganization callOrganizationParam) {
     this.client = builder.baseUrl(gatewayBaseUrl).build();
@@ -77,11 +75,8 @@ public class GatewayChallengeListClient implements ChallengeListPort {
 
   private void propagateCorrelation(
       MultiValueMap<String, String> headers, CallerIdentity caller, UUID organizationId) {
-    if (organizationId == null) {
-      throw new OrganizationScopeContext.OrganizationScopeUnavailableException();
-    }
     headers.set(HttpHeaders.AUTHORIZATION, "Bearer "
-        + tokenProvider.token(CHALLENGE_AUDIENCE, scopes, null, organizationId));
+        + tokenProvider.forOrganization(CHALLENGE_AUDIENCE, scopes, organizationId));
     headers.set(
         "X-Request-Id",
         caller != null && caller.requestId() != null
