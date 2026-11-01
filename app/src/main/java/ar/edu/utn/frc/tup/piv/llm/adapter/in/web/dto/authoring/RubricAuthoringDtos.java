@@ -107,12 +107,28 @@ public final class RubricAuthoringDtos {
     }
   }
 
-  /** @param origin AI_ASSISTED o EXTERNAL_AI
-   * @param rubricName nombre de la rúbrica y del golden set
+  /** @param origin AI_ASSISTED, EXTERNAL_AI o MANUAL
+   * @param rubricName nombre de la rúbrica y del golden set; optativo con base
    * @param userPrompt user prompt aceptado; queda como prompt detallado
-   * @param bundle bundle revisado, con la forma de la respuesta */
+   * @param bundle bundle revisado, con la forma de la respuesta
+   * @param baseRubricVersionId versión publicada de la que sale la siguiente */
   public record ConfirmationRequest(String origin, @JsonProperty("rubric_name") String rubricName,
-      @JsonProperty("user_prompt") String userPrompt, JsonNode bundle) { }
+      @JsonProperty("user_prompt") String userPrompt, JsonNode bundle,
+      @JsonProperty("base_rubric_version_id") UUID baseRubricVersionId) { }
+
+  /** @param origin por ahora solo MANUAL
+   * @param name nombre de los casos de prueba
+   * @param goldenCases casos, con la forma de los del bundle */
+  public record GoldenSetConfirmationRequest(String origin, String name,
+      @JsonProperty("golden_cases") JsonNode goldenCases) { }
+
+  /** @param goldenSetVersionId golden set publicado
+   * @param calibrationRunId corrida de calibración encolada
+   * @param state estado de la corrida
+   * @param links rutas para seguir la corrida */
+  public record GoldenSetConfirmationResponse(@JsonProperty("golden_set_version_id") UUID goldenSetVersionId,
+      @JsonProperty("calibration_run_id") UUID calibrationRunId,
+      String state, Map<String, String> links) { }
 
   /** @param rubricVersionId rúbrica publicada
    * @param goldenSetVersionId golden set publicado

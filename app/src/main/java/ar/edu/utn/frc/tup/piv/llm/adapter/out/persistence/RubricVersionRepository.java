@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.Anchors;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.DimensionCustomInput;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EffectiveRubricConfigurationPort;
@@ -895,9 +896,10 @@ from llm.rubric_version_v2 v where v.id = ?
       UUID courseId, String name, List<DimensionCustomInput> dimensions, UUID actorId) {
     UUID familyId = UUID.randomUUID();
     UUID versionId = UUID.randomUUID();
-    jdbc.update(
+    UniqueNameInsert.run(() -> jdbc.update(
         "insert into llm.rubric_families (id, scope, course_id, name, next_version, created_by_user_id)"
-            + " values (?, 'COURSE', ?, ?, 2, ?)", familyId, courseId, name, actorId);
+            + " values (?, 'COURSE', ?, ?, 2, ?)", familyId, courseId, name, actorId),
+        "rubric_families_course_name_active_unique", CatalogCodes.LLM_RUBRIC_NAME_TAKEN, name);
     jdbc.update(
         """
         insert into llm.rubric_version_v2

@@ -1,0 +1,168 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service.authoring;
+
+import static ar.edu.utn.frc.tup.piv.llm.application.service.authoring.BundleFixtures.bundle;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationDraftService;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationDraftRun;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort.ResourceSelection;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RubricConfirmationLookupPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseGoldenSetService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseRubricPackService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.DimensionCustomInput;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidRubricBundleException;
+import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft;
+import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetVersion;
+import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseInput;
+import com.fasterxml.jackson.databind.JsonNode;
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+
+/** Casos de prueba nuevos para un pack publicado: todo o nada, y solo a mano. */
+class GoldenSetConfirmationServiceTest {
+  private static final UUID COURSE = UUID.randomUUID();
+  private static final UUID PACK = UUID.randomUUID();
+  private static final UUID KEY = UUID.randomUUID();
+  private static final UUID GOLDEN = UUID.randomUUID();
+  private static final UUID DRAFT = UUID.randomUUID();
+  private static final UUID RUN = UUID.randomUUID();
+  private static final CallerIdentity ACTOR = new CallerIdentity("bff", UUID.randomUUID(), "req", null, true);
+
+  private final CourseRubricPackService packs = mock(CourseRubricPackService.class);
+  private final CourseGoldenSetService goldenSets = mock(CourseGoldenSetService.class);
+  private final CalibrationDraftService calibrations = mock(CalibrationDraftService.class);
+  private final RubricConfirmationLookupPort lookup = mock(RubricConfirmationLookupPort.class);
+  private final CourseAiGuard guard = mock(CourseAiGuard.class);
+  private final GoldenSetConfirmationService service =
+      new GoldenSetConfirmationService(packs, goldenSets, calibrations, lookup, guard);
+
+  private static JsonNode cases(int count) {
+    return bundle(count).get("golden_cases");
+  }
+
+  private static GoldenSetConfirmationService.Confirmation request(String origin, String name, JsonNode cases) {
+    return new GoldenSetConfirmationService.Confirmation(COURSE, PACK, origin, name, cases, KEY);
+  }
+
+  private static CourseRubricPackService.PackVersion pack(String state, String... keys) {
+    var dims = java.util.Arrays.stream(keys)
+        .map(k -> new DimensionCustomInput(k, k, "c", null, BigDecimal.valueOf(50))).toList();
+    return new CourseRubricPackService.PackVersion(PACK, UUID.randomUUID(), 1, "R", state, 1, dims);
+  }
+
+  private void stubHappyPath() {
+    when(lookup.findByIdempotencyKey(COURSE, KEY)).thenReturn(Optional.empty());
+    when(packs.get(COURSE, PACK)).thenReturn(pack("PUBLISHED", "autonomia", "claridad"));
+    when(goldenSets.createPreparedDraft(eq(COURSE), eq("Casos nuevos"), any(), eq(ACTOR)))
+        .thenReturn(new CourseGoldenSetVersion(GOLDEN, UUID.randomUUID(), 1, "DRAFT", null));
+    var draft = mock(CalibrationDraft.class);
+    when(draft.draftId()).thenReturn(DRAFT);
+    when(calibrations.create(eq(COURSE), eq(null), anyString(), any(), eq(ACTOR))).thenReturn(draft);
+    var run = mock(CalibrationDraftRun.class);
+    when(run.id()).thenReturn(RUN);
+    when(run.state()).thenReturn("QUEUED");
+    when(calibrations.startRun(COURSE, DRAFT, KEY, ACTOR)).thenReturn(run);
+  }
+
+  @Test
+  void createsAGoldenSetPreparedForThePackPublishesItAndQueuesTheCalibration() {
+    stubHappyPath();
+
+    var done = service.confirm(request("MANUAL", " Casos nuevos ", cases(3)), ACTOR);
+
+    assertThat(done).isEqualTo(new GoldenSetConfirmationService.Confirmed(GOLDEN, RUN, "QUEUED"));
+    var order = inOrder(guard, goldenSets, calibrations);
+    order.verify(guard).requireCalibration(COURSE, AiCallDomain.PLATFORM);
+    order.verify(goldenSets).createPreparedDraft(eq(COURSE), eq("Casos nuevos"),
+        eq(new CourseGoldenSetService.PreparedFor(PACK, List.of("autonomia", "claridad"))), eq(ACTOR));
+    order.verify(goldenSets, times(3)).addCase(eq(COURSE), eq(GOLDEN), any(GoldenSetCaseInput.class), eq(ACTOR));
+    order.verify(goldenSets).publish(COURSE, GOLDEN, ACTOR);
+    order.verify(calibrations).create(eq(COURSE), eq(null), eq(RubricBundleConfirmationService.BASELINE),
+        eq(new ResourceSelection(PACK, GOLDEN, null, List.of())), eq(ACTOR));
+    order.verify(calibrations).startRun(COURSE, DRAFT, KEY, ACTOR);
+    var added = ArgumentCaptor.forClass(GoldenSetCaseInput.class);
+    verify(goldenSets, times(3)).addCase(eq(COURSE), eq(GOLDEN), added.capture(), eq(ACTOR));
+    assertThat(added.getValue().metadata().get("origin").asText()).isEqualTo("MANUAL");
+    assertThat(added.getValue().referenceScores().get("autonomia").asInt()).isEqualTo(30);
+  }
+
+  @Test
+  void theSameKeyForTheSamePackReturnsWhatWasCreatedAndAnotherPackIsRejected() {
+    when(lookup.findByIdempotencyKey(COURSE, KEY)).thenReturn(
+        Optional.of(new RubricConfirmationLookupPort.ConfirmedRun(RUN, PACK, GOLDEN, "RUNNING", true)),
+        Optional.of(new RubricConfirmationLookupPort.ConfirmedRun(RUN, UUID.randomUUID(), GOLDEN, "RUNNING", true)),
+        Optional.of(new RubricConfirmationLookupPort.ConfirmedRun(RUN, PACK, GOLDEN, "RUNNING", false)));
+
+    assertThat(service.confirm(request("MANUAL", "Casos nuevos", cases(3)), ACTOR))
+        .isEqualTo(new GoldenSetConfirmationService.Confirmed(GOLDEN, RUN, "RUNNING"));
+    for (int i = 0; i < 2; i++) {
+      assertThatThrownBy(() -> service.confirm(request("MANUAL", "Casos nuevos", cases(3)), ACTOR))
+          .isInstanceOfSatisfying(CodedException.class,
+              e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED));
+    }
+    verifyNoInteractions(packs, goldenSets, calibrations, guard);
+  }
+
+  @Test
+  void onlyByHandAndWithAName() {
+    when(lookup.findByIdempotencyKey(COURSE, KEY)).thenReturn(Optional.empty());
+    for (var bad : List.of(request("AI_ASSISTED", "n", cases(3)), request(null, "n", cases(3)),
+        request("MANUAL", " ", cases(3)), request("MANUAL", null, cases(3)),
+        request("MANUAL", "x".repeat(161), cases(3)))) {
+      assertThatThrownBy(() -> service.confirm(bad, ACTOR)).isInstanceOfSatisfying(CodedException.class,
+          e -> assertThat(e.errors()).hasSize(1));
+    }
+    verifyNoInteractions(packs, goldenSets, calibrations, guard);
+  }
+
+  @Test
+  void aPackThatIsMissingOrNotPublishedStopsEverything() {
+    when(lookup.findByIdempotencyKey(COURSE, KEY)).thenReturn(Optional.empty());
+    when(packs.get(COURSE, PACK)).thenThrow(new ResourceNotFoundException("no"))
+        .thenReturn(pack("DRAFT", "autonomia", "claridad"));
+
+    assertThatThrownBy(() -> service.confirm(request("MANUAL", "n", cases(3)), ACTOR))
+        .isInstanceOf(ResourceNotFoundException.class);
+    assertThatThrownBy(() -> service.confirm(request("MANUAL", "n", cases(3)), ACTOR))
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_VERSION_SOURCE_NOT_PUBLISHED));
+    verifyNoInteractions(goldenSets, calibrations, guard);
+  }
+
+  @Test
+  void casesAreCheckedAgainstThePackKeysWithAnErrorPerPath() {
+    when(lookup.findByIdempotencyKey(COURSE, KEY)).thenReturn(Optional.empty());
+    when(packs.get(COURSE, PACK)).thenReturn(pack("PUBLISHED", "autonomia", "precision"));
+
+    assertThatThrownBy(() -> service.confirm(request("MANUAL", "n", cases(3)), ACTOR))
+        .isInstanceOfSatisfying(InvalidRubricBundleException.class,
+            e -> assertThat(e.violations()).isNotEmpty()
+                .allSatisfy(v -> assertThat(v.path()).startsWith("golden_cases[")));
+    when(packs.get(COURSE, PACK)).thenReturn(pack("PUBLISHED", "autonomia", "claridad"));
+    assertThatThrownBy(() -> service.confirm(request("MANUAL", "n", cases(2)), ACTOR))
+        .isInstanceOf(InvalidRubricBundleException.class);
+    assertThatThrownBy(() -> service.confirm(request("MANUAL", "n", null), ACTOR))
+        .isInstanceOf(InvalidRubricBundleException.class);
+    verifyNoInteractions(goldenSets, calibrations, guard);
+  }
+}
