@@ -282,6 +282,22 @@ class CalibrationManualAndVersionsIT extends AbstractIntegrationIT {
         UUID.fromString(next.path("golden_set_version_id").asText()))).isEqualTo("Renombrada · v2");
   }
 
+  @Test
+  void aNameFreedByARenameIsAvailableForANewRubricAndStaysTakenWhileInUse() throws Exception {
+    UUID course = UUID.randomUUID();
+    UUID base = published(course, "Original");
+    UUID family = jdbc.queryForObject("select family_id from llm.rubric_version_v2 where id = ?", UUID.class, base);
+    jdbc.update("update llm.rubric_families set name = 'Renombrada' where id = ?", family);
+
+    // La versión vieja todavía dice «Original»; la familia ya no. El nombre está libre.
+    ObjectNode otra = BundleFixtures.bundle(3);
+    otra.putArray("dimensions").add(BundleFixtures.dimension("otra", "Otra", 100));
+    confirm(course, manual("Original", null, otra)).andExpect(status().isCreated());
+
+    // El nombre vigente de la familia sigue tomado (se valida antes que el contenido).
+    confirm(course, manual("Renombrada", null, otra)).andExpect(status().isConflict());
+  }
+
   /** Sin prompt detallado y con user_prompt vacío, el modelo igual evalúa los casos y se calculan las métricas. El
    * fake no acierta los puntajes de esta rúbrica: PAR14_NOT_MET prueba que la corrida llegó a medirse. */
   @Test

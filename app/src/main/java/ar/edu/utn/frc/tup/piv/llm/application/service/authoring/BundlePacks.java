@@ -31,11 +31,13 @@ final class BundlePacks {
   }
 
   private static Saved fresh(CourseRubricPackService packs, UUID courseId, Content content, CallerIdentity actor) {
-    var existing = packs.list(courseId);
-    if (existing.stream().anyMatch(p -> content.name().equals(p.name()))) {
+    // El nombre se compara contra las familias activas, no contra las versiones:
+    // una versión vieja conserva su nombre después de un rename.
+    if (packs.nameTaken(courseId, content.name())) {
       throw new CodedException(CatalogCodes.LLM_RUBRIC_NAME_TAKEN,
           "Ya hay una rúbrica del curso con ese nombre", Map.<String, Object>of("name", content.name()));
     }
+    var existing = packs.list(courseId);
     // Solo a mano: con IA el pedido ya era válido antes de esta regla
     // y debe seguir siéndolo.
     if (content.bundle().provenance() != null
@@ -52,6 +54,8 @@ final class BundlePacks {
   }
 
   private static Saved next(CourseRubricPackService packs, UUID courseId, Content content, CallerIdentity actor) {
+    // Validación: la base debe existir en el curso (404). El valor no se usa;
+    // nextVersion trabaja sobre la familia de la base.
     packs.get(courseId, content.baseVersionId());
     // El borrador trae el nombre actual de la familia, que pudo cambiar
     // después de publicar la base.

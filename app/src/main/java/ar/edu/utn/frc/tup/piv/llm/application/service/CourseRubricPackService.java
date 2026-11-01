@@ -70,6 +70,17 @@ public class CourseRubricPackService {
   }
 
   /**
+   * Indica si el curso ya tiene una rúbrica con ese nombre, según sus familias activas.
+   * @param courseId curso propietario
+   * @param name nombre pedido
+   * @return true si el nombre ya está tomado
+   */
+  @Transactional(readOnly = true)
+  public boolean nameTaken(UUID courseId, String name) {
+    return rubrics.nameTaken(courseId, name);
+  }
+
+  /**
    * Obtiene un pack perteneciente al curso.
    * @param courseId curso propietario
    * @param versionId versión solicitada

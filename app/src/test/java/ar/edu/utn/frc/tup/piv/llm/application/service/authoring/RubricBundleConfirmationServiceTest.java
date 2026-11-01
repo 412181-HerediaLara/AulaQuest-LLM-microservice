@@ -123,13 +123,27 @@ class RubricBundleConfirmationServiceTest {
   @Test
   void aTakenNameIsRejectedBeforeCreatingAnything() {
     when(lookup.findByIdempotencyKey(COURSE, KEY)).thenReturn(Optional.empty());
-    when(packs.list(COURSE)).thenReturn(List.of(pack(UUID.randomUUID(), "A mano", "DRAFT", 1)));
+    when(packs.nameTaken(COURSE, "A mano")).thenReturn(true);
 
     assertThatThrownBy(() -> service.confirm(manual("A mano", null, null), ACTOR))
         .isInstanceOfSatisfying(CodedException.class,
             e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_RUBRIC_NAME_TAKEN));
     verify(packs, never()).create(any(), any(), any());
     verifyNoInteractions(goldenSets, calibrations);
+  }
+
+  @Test
+  void aNameThatOnlyAnOldVersionKeptIsAvailableAgain() {
+    stubHappyPath();
+    when(goldenSets.createPreparedDraft(eq(COURSE), eq("A mano"), any(), eq(ACTOR)))
+        .thenReturn(new CourseGoldenSetVersion(GOLDEN, UUID.randomUUID(), 1, "DRAFT", null));
+    // La familia se renombró a «Otra»; la versión vieja todavía dice «A mano».
+    when(packs.nameTaken(COURSE, "A mano")).thenReturn(false);
+    when(packs.list(COURSE)).thenReturn(List.of(pack(UUID.randomUUID(), "A mano", "SUPERSEDED", 1,
+        savedDims("Distinto"))));
+
+    assertThat(service.confirm(manual("A mano", null, null), ACTOR).calibrationRunId()).isEqualTo(RUN);
+    verify(packs).create(eq(COURSE), any(), eq(ACTOR));
   }
 
   @Test
