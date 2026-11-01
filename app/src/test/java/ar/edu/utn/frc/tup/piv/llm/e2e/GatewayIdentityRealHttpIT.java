@@ -222,6 +222,7 @@ class GatewayIdentityRealHttpIT {
   @Test
   void wellFormedM2mHeadersAreAcceptedOverRealHttp() {
     UUID courseId = UUID.randomUUID();
+    ownCourse(courseId);
     UUID teacherId = UUID.randomUUID();
     when(courseMembershipPort.membership(any(), any(), any()))
         .thenReturn(new CourseMembershipPort.Membership("TEACHER", "ACTIVE", true, true));
@@ -249,6 +250,7 @@ class GatewayIdentityRealHttpIT {
   @Test
   void forgedDelegatedUserHeaderBehavesLikeAbsentOne() {
     UUID courseId = UUID.randomUUID();
+    ownCourse(courseId);
     UUID teacherId = UUID.randomUUID();
     when(courseMembershipPort.membership(any(), any(), any()))
         .thenReturn(new CourseMembershipPort.Membership("TEACHER", "ACTIVE", true, true));
@@ -286,6 +288,7 @@ class GatewayIdentityRealHttpIT {
   @Test
   void anUntrustedServiceIsStillRejectedOverRealHttp() {
     UUID courseId = UUID.randomUUID();
+    ownCourse(courseId);
     HttpHeaders headers = new HttpHeaders();
     headers.set("X-Principal-Type", "service");
     headers.set("X-Service-Id", "not-admin-service");
@@ -302,5 +305,18 @@ class GatewayIdentityRealHttpIT {
             String.class);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+  }
+
+  /**
+   * Registra el curso como propio de la organización de test, como hace el evento de Cursos. Sin
+   * dueño registrado el gate consulta a Cursos, que no está levantado en este test (responde 503).
+   * @param courseId curso que el test usa
+   */
+  private void ownCourse(UUID courseId) {
+    jdbc.update(
+        "insert into llm.course_organizations (course_id, organization_id) values (?, ?)"
+            + " on conflict (course_id) do nothing",
+        courseId,
+        ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID);
   }
 }
