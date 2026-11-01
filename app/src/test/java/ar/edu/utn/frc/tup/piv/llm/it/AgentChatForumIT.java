@@ -63,7 +63,9 @@ class AgentChatForumIT extends AbstractIntegrationIT {
 
     call(teacher, "PROFESSOR", put(agent).content("{}"), 400);
     call(teacher, "STUDENT", get(agent), 403);
-    call(UUID.randomUUID(), "PROFESSOR", get("/api/llm/courses/" + UUID.randomUUID() + "/agent"), 403);
+    // Un curso de la organización al que el usuario no pertenece: 403 (un curso desconocido responde 404).
+    UUID otherCourse = owned(UUID.randomUUID());
+    call(UUID.randomUUID(), "PROFESSOR", get("/api/llm/courses/" + otherCourse + "/agent"), 403);
   }
 
   @Test
