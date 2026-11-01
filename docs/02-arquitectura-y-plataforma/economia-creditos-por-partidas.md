@@ -1057,6 +1057,59 @@ mergear así: con develop mergeado, Flyway encuentra la versión duplicada. Adem
 ejecuta el gate en CI. La evidencia es el gate local, y hay que repetirlo después de sincronizar.
 Esa discrepancia de CI se reporta a su dueño y no se toca en esta rama.
 
+### Sincronización ejecutada (autorizada por el usuario)
+
+1. `87f96aa62 chore(credits): renumerar las migraciones de créditos a V200-V204`: los cinco
+   `git mv` sin cambios de contenido, más `GatewayEconomicUpgradeIT` y los documentos vigentes. La
+   primera prueba focalizada falló con `Found more than one migration with version 200`, porque
+   `target/classes` conservaba los `.sql` con los nombres viejos. Con `clean` pasaron
+   FlywaySchemaTest 5/5, V1IsolatedSchemaTest 1/1 y GatewayEconomicUpgradeIT 12/12.
+2. `cb525ac5f Merge origin/develop` (`10def870…`, sin rebase). Resoluciones:
+   - `GatewayEconomicUpgradeIT`: la V199 de develop seguida de V200–V204, `current` = 204.
+   - OpenAPI: develop ya había usado 4.36.0–4.38.0 (otra 4.36.0 suya, de criterios de rúbrica),
+     así que nuestros cambios son la **4.39.0**, con su entrada en el historial del `info`.
+   - `docs/registro/README.md`: filas de ambos lados.
+   - **Conflicto semántico** que Git no marcó. `OrganizationScopeContext` perdió el constructor
+     con modo multi-org y ahora aplica siempre el aislamiento, equivalente al modo `"on"`. Se
+     adaptaron `CreditFundingHttpTest` y `CreditProvenanceIT`. La compilación de tests falló antes
+     de este ajuste.
+   - **`EconomicLedgerIT`** se mergeó sola, pero dejó dos `insert` de `course_organizations`
+     (uno de cada lado) y sus 74 casos fallaron con `DuplicateKeyException`. Queda una sola fila
+     con la organización que develop ata al scope, y el corte a TRACKING usa esa misma.
+     Revalidado 74/74.
+3. Antes de commitear el merge, las suites de créditos pasaron con Checkstyle y PMD: HTTP,
+   contrato, servicio, `CreditProvenanceIT` 65, `CourseBudgetControllerIT` 41,
+   `AllocationReplayIsolationIT` 6 y `EconomicLedgerIT` 74.
+
+### Gate integral sobre la rama sincronizada — aprobado
+
+HEAD `cb525ac5f`. Script secuencial `credit-b9-gate5-*`:
+
+| Gate | Resultado |
+|---|---|
+| `git diff --check` | exit 0 |
+| `mvnw.cmd clean compile` | exit 0 |
+| `mvnw.cmd verify -Dintegration=true` | exit 0, BUILD SUCCESS, 32:49 min |
+| `mvnw.cmd jacoco:report` | exit 0 |
+
+| Fase | Ejecutadas | Fallos | Errores | Skips |
+|---|---:|---:|---:|---:|
+| Providers (spi, fake, onnx-local) | 46 + 8 + 18 | 0 | 0 | 2 |
+| `llm-service` Surefire | 9.621 | 0 | 0 | 10 |
+| `llm-service` Failsafe | 1.922 | 0 | 0 | 2 |
+| `lab-fake-gateway` / `llm-platform-fixtures` | 40 / 23 + 26 | 0 | 0 | 0 |
+
+Incluye GatewayEconomicUpgradeIT 12, FlywaySchemaTest 5, V1IsolatedSchemaTest 1,
+CreditProvenanceIT 65, EconomicLedgerIT 74, CourseBudgetControllerIT 41,
+AllocationReplayIsolationIT 6 y CreditEconomyContractTest 3. Los skips son los mismos 14
+condicionados. Checkstyle 0 violaciones (10 módulos), PMD sin fallos, snake-guard 0 y
+`jacoco:check` aprobado. JaCoCo: BUNDLE **96,24 %** (274.213/284.913), `domain` 92,11 %,
+`domain.rag` 98,39 %, `domain.ai.economy.credits` 98,68 %,
+`adapter.out.persistence.economy.credits` 95,52 %.
+
+Después del gate, `git fetch` confirmó que `origin/develop` sigue en `10def870…`: la rama está
+0 commits detrás y 6 adelante. Después del gate solo se editó este documento.
+
 ## Verificación y continuación
 
 Continuar por bloques sobre la rama `feature/g03-credit-economy`. No crear commits
