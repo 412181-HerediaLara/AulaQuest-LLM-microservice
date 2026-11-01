@@ -53,6 +53,7 @@ class TutorInteractionServiceAiDisabledTest {
   private final TutorRulesFallback rulesFallback = TutorRulesFallback.disabled();
   private final CourseAiModePort modePort = mock(CourseAiModePort.class);
 
+  private final TutorMaterials materials = mock(TutorMaterials.class);
   private TutorInteractionService service;
 
   @BeforeEach
@@ -71,7 +72,8 @@ class TutorInteractionServiceAiDisabledTest {
             new TutorInteractionService.ConversationStore(conversations, messages),
             new TutorMetrics(),
             2000,
-            new TutorInteractionService.Guards(quotaPolicy, classifier, material, rulesFallback));
+            new TutorInteractionService.Policies(
+                new TutorInteractionService.Guards(quotaPolicy, classifier, material, rulesFallback), materials));
     service.setCourseAiGuard(guard);
     // La construcción consulta enabled() para describir etapas económicas; verificamos
     // que la solicitud NO_AI no consulte ni invoque al clasificador después de ese armado.
@@ -88,8 +90,6 @@ class TutorInteractionServiceAiDisabledTest {
     when(modePort.modeOf(cohort)).thenReturn(mode);
 
     var request = request(cohort, "hola tutor, no entiendo", "es");
-    var materials = mock(TutorMaterials.class);
-    service.setTutorMaterials(materials);
     var selected = new TutorInteractionService.Request(request.identity(), request.content(), request.safety(),
         List.of(UUID.randomUUID()));
     UUID key = UUID.randomUUID();

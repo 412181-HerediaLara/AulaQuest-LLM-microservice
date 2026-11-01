@@ -1,13 +1,22 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.mockito.Mockito.doThrow;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.edu.utn.frc.tup.p4.authz.AuthzProperties;
 import ar.edu.utn.frc.tup.p4.authz.PermissionCache;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import ar.edu.utn.frc.tup.piv.llm.support.GatewayHeaders;
 import java.util.UUID;
+import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -21,6 +30,7 @@ class TutorMaterialsRouteIT extends AbstractIntegrationIT {
   private static final String SCOPE = "llm.tutor.interact";
   @Autowired private AuthzProperties properties;
   @Autowired private PermissionCache cache;
+  @MockitoSpyBean private RagDocumentRepository documents;
   private final UUID organization = UUID.randomUUID();
   private final UUID course = UUID.randomUUID();
   private final UUID learner = UUID.randomUUID();
@@ -62,6 +72,53 @@ class TutorMaterialsRouteIT extends AbstractIntegrationIT {
   void otherOrganizationCannotSeeCourse() throws Exception {
     mvc.perform(service(SCOPE).header("X-Organization-Id", UUID.randomUUID()))
         .andExpect(status().isNotFound());
+  }
+
+  @Test
+  void invalidCohortReturnsProblemDetail() throws Exception {
+    mvc.perform(GatewayHeaders.serviceAs("practice-service", SCOPE)
+        .apply(get("/api/llm/tutor/materials").param("course_cohort_id", "invalid"))
+        .header("X-Organization-Id", organization))
+        .andExpect(status().isBadRequest())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+  }
+
+  @Test
+  void persistenceFailureReturnsSafeProblemDetail() throws Exception {
+    doThrow(new DataAccessResourceFailureException("sensitive database connection detail"))
+        .when(documents).findActiveByCourse(course);
+    mvc.perform(service(SCOPE).header("X-Organization-Id", organization))
+        .andExpect(status().isInternalServerError())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+        .andExpect(jsonPath("$.status").value(500))
+        .andExpect(content().string(org.hamcrest.Matchers.not(
+            org.hamcrest.Matchers.containsString("sensitive database connection detail"))));
+  }
+
+  @Test
+  void rejectedSelectionCanBeRetriedWithTheSameKey() throws Exception {
+    UUID key = UUID.randomUUID();
+    UUID attempt = UUID.randomUUID();
+    UUID challenge = UUID.randomUUID();
+    mvc.perform(interaction(key, attempt, challenge, UUID.randomUUID()))
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+    mvc.perform(interaction(key, attempt, challenge, document))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.conversacion_id").isNotEmpty());
+  }
+
+  private MockHttpServletRequestBuilder interaction(UUID key, UUID attempt, UUID challenge, UUID selected)
+      throws Exception {
+    return GatewayHeaders.serviceAs("practice-service", SCOPE)
+        .apply(post("/api/llm/tutor/interactions"))
+        .header("X-Organization-Id", organization)
+        .header("X-Delegated-User", learner.toString())
+        .header("Idempotency-Key", key.toString())
+        .contentType(MediaType.APPLICATION_JSON)
+        .content(json.writeValueAsString(Map.of("attempt_id", attempt, "challenge_id", challenge,
+            "course_cohort_id", course, "learner_id", learner, "message", "¿Cómo empiezo?",
+            "risk_level", "low", "document_ids", List.of(selected))));
   }
 
   private MockHttpServletRequestBuilder service(String scope) {

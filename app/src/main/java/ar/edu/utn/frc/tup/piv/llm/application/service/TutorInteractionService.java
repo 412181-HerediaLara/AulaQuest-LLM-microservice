@@ -143,13 +143,7 @@ public class TutorInteractionService {
   /** Guarda de disponibilidad de IA por cohorte (#prob-curso-sin-ia-sin-llm). */
   private CourseAiGuard courseAiGuard;
   /** Resolución de documentos seleccionados. */
-  private TutorMaterials tutorMaterials;
-
-  /** @param materials resolución de selección de material */
-  @Autowired
-  void setTutorMaterials(TutorMaterials materials) {
-    this.tutorMaterials = materials;
-  }
+  private final TutorMaterials tutorMaterials;
 
   /** Persistencia de una conversación y sus turnos: siempre se leen/escriben
    * juntas.
@@ -221,12 +215,18 @@ public class TutorInteractionService {
     }
   }
 
+  /** Políticas del turno y resolución de documentos seleccionados.
+   * @param guards guardas del turno
+   * @param materials resolución de documentos */
+  @org.springframework.stereotype.Component
+  public record Policies(Guards guards, TutorMaterials materials) { }
+
   /** @param modelsParam modelo
    * @param bookkeeping idempotencia y auditoría
    * @param store repositorios
    * @param metricsParam métricas
    * @param timeoutMs timeout en ms
-   * @param guards cuota y clasificador de intención */
+   * @param policies políticas del turno y selección de materiales */
   @Autowired
   public TutorInteractionService(
       ModelInvocationService modelsParam,
@@ -234,7 +234,9 @@ public class TutorInteractionService {
       ConversationStore store,
       TutorMetrics metricsParam,
       @Value("${llm.tutor.invocation-timeout-ms:8000}") long timeoutMs,
-      Guards guards) {
+      Policies policies) {
+    Guards guards = policies.guards();
+    this.tutorMaterials = policies.materials();
     TutorQuotaPolicy quotaPolicyParam = guards.quota();
     economy = new TutorEconomicGate(guards, bookkeeping, modelsParam::hasPersonalKey);
     this.models = modelsParam;
@@ -252,6 +254,18 @@ public class TutorInteractionService {
         quotaPolicyParam != null
             ? quotaPolicyParam
             : new TutorQuotaPolicy(new QuotaRegistry(), DEFAULT_MAX_MESSAGES_PER_CHALLENGE, true);
+  }
+
+  /** @param modelsParam modelo (compatibilidad sin selección de material)
+   * @param bookkeeping idempotencia y auditoría
+   * @param store repositorios
+   * @param metricsParam métricas
+   * @param timeoutMs timeout en ms
+   * @param guards cuota y clasificador de intención */
+  public TutorInteractionService(
+      ModelInvocationService modelsParam, Bookkeeping bookkeeping, ConversationStore store,
+      TutorMetrics metricsParam, long timeoutMs, Guards guards) {
+    this(modelsParam, bookkeeping, store, metricsParam, timeoutMs, new Policies(guards, null));
   }
 
   /** Guarda de IA por curso; sin ella no se verifica el modo.
