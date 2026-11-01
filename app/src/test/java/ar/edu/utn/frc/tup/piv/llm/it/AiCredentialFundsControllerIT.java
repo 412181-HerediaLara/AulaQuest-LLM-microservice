@@ -21,6 +21,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 /** Saldo aproximado por key (2026-10-23), con Postgres real: keys globales,
@@ -36,6 +38,42 @@ class AiCredentialFundsControllerIT extends AbstractIntegrationIT {
   private UUID global;
   private UUID mine;
   private final List<UUID> extra = new ArrayList<>();
+
+  // Los casos de curso consultan la membresía a Courses con un token M2M del starter de authz, que
+  // por defecto se pide al Gateway, inalcanzable en el test. El starter exige un access_token JWT
+  // con "exp"; el token opaco del stub compartido no sirve, así que este test levanta el suyo.
+  private static final com.sun.net.httpserver.HttpServer SERVICE_TOKEN_STUB = serviceTokenStub();
+
+  @DynamicPropertySource
+  static void courseServiceTokenFromStub(DynamicPropertyRegistry registry) {
+    registry.add(
+        "authz.service-token.url",
+        () -> "http://localhost:" + SERVICE_TOKEN_STUB.getAddress().getPort() + "/token");
+  }
+
+  private static com.sun.net.httpserver.HttpServer serviceTokenStub() {
+    try {
+      var server = com.sun.net.httpserver.HttpServer.create(
+          new java.net.InetSocketAddress("localhost", 0), 0);
+      var utf8 = java.nio.charset.StandardCharsets.UTF_8;
+      var encoder = java.util.Base64.getUrlEncoder().withoutPadding();
+      String header = encoder.encodeToString("{\"alg\":\"none\"}".getBytes(utf8));
+      String payload = encoder.encodeToString("{\"exp\":4102444800}".getBytes(utf8));
+      byte[] cuerpo = ("{\"access_token\":\"" + header + "." + payload + ".it\","
+          + "\"token_type\":\"Bearer\",\"expires_in\":3600}").getBytes(utf8);
+      server.createContext("/token", exchange -> {
+        exchange.getRequestBody().readAllBytes();
+        exchange.getResponseHeaders().add("Content-Type", "application/json");
+        exchange.sendResponseHeaders(200, cuerpo.length);
+        exchange.getResponseBody().write(cuerpo);
+        exchange.close();
+      });
+      server.start();
+      return server;
+    } catch (java.io.IOException error) {
+      throw new IllegalStateException("No se pudo levantar el stub del token M2M", error);
+    }
+  }
 
   @BeforeEach
   void seed() {
