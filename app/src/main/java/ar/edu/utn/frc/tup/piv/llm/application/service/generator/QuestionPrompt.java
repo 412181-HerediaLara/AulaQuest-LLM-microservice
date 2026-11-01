@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.generator;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.ChoiceConfig;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionAssignment;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionType;
 import java.util.Collections;
@@ -65,7 +66,10 @@ public final class QuestionPrompt {
         .append("\nDificultad: ")
         .append(assignment.slot().difficulty().name())
         .append("\nFormato de la respuesta: ")
-        .append(shape(assignment.slot().type(), choiceOptions))
+        .append(
+            assignment.slot().choice() == null
+                ? shape(assignment.slot().type(), choiceOptions)
+                : configuredChoice(assignment.slot().choice()))
         .append("\n\n<fragmento>\n")
         .append(clean(assignment.fragment().text()))
         .append("\n</fragmento>\n");
@@ -103,6 +107,17 @@ public final class QuestionPrompt {
       current = RESERVED_TAGS.matcher(previous).replaceAll("");
     } while (!current.equals(previous));
     return current.trim();
+  }
+
+  // La forma pedida para una opción múltiple; sin pedido se usa la de siempre.
+  private static String configuredChoice(ChoiceConfig choice) {
+    return "{\"type\":\"MULTIPLE_CHOICE\",\"statement\":\"...\",\"options\":["
+        + String.join(",", Collections.nCopies(choice.options(), "\"...\""))
+        + "],\"correctOptionIndexes\":[0]} con "
+        + choice.options()
+        + " opciones distintas y exactamente "
+        + choice.correct()
+        + " correctas (índices desde 0); las demás opciones deben ser incorrectas";
   }
 
   // Los cuatro tipos de generator-theory-v1 conservan su texto.
