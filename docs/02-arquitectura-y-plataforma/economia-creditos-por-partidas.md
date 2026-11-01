@@ -36,27 +36,28 @@ integración comercial con Mercado ni con Accounting.
 Orden de locks: credencial → política → cohorte → fuentes, órdenes y lotes, siempre ordenados por
 identificador. Las llamadas remotas (Users, Courses, Vault) ocurren fuera de las transacciones JDBC.
 
-## Migraciones V200–V206
+## Migraciones V201–V207
 
 Ninguna se aplicó fuera de Testcontainers. Ninguna migración anterior cambia. Se desarrollaron
-como V199–V203 y se renumeraron sin cambiar contenido cuando `develop` tomó la V199.
+como V199–V203 y se renumeraron sin cambiar contenido, primero a V200–V204 cuando `develop` tomó
+la V199 (después se sumaron las dos de la revisión) y luego, todas, a V201–V207 cuando tomó la V200.
 
 | Versión | Qué hace | Lock al desplegar |
 |---|---|---|
-| V200 | 8 tablas nuevas, índices, inmutabilidad; columna opcional con FK en `provider_credentials` | Tablas nuevas; en `provider_credentials`, `ACCESS EXCLUSIVE` breve por `ADD COLUMN` sin default; la FK se verifica sobre una columna toda `NULL` en la tabla chica de credenciales |
-| V201 | Corte explícito a TRACKING; triggers de tracking sobre presupuesto, asignaciones y ledger | Breve `SHARE ROW EXCLUSIVE` por `CREATE TRIGGER` |
-| V202 | Hechos canónicos y constraint triggers de conciliación diferida | Igual que V201 |
-| V203 | Respaldo y actores técnicos; recrea los `CHECK` de `student_ai_allocation` **`NOT VALID`** | `ACCESS EXCLUSIVE` breve, **sin escaneo** |
-| V204 | Reemplaza la vista `credit_source_positions` | Solo la vista |
-| V205 | Índice único parcial de compras (`credit_market_allocation_once`) | `SHARE` en `student_ai_allocation` durante un escaneo: bloquea solo escrituras de asignaciones, no lecturas ni tablas de inferencia |
-| V206 | `VALIDATE CONSTRAINT` de los dos `CHECK` | `SHARE UPDATE EXCLUSIVE`: no bloquea lecturas ni escrituras |
+| V201 | 8 tablas nuevas, índices, inmutabilidad; columna opcional con FK en `provider_credentials` | Tablas nuevas; en `provider_credentials`, `ACCESS EXCLUSIVE` breve por `ADD COLUMN` sin default; la FK se verifica sobre una columna toda `NULL` en la tabla chica de credenciales |
+| V202 | Corte explícito a TRACKING; triggers de tracking sobre presupuesto, asignaciones y ledger | Breve `SHARE ROW EXCLUSIVE` por `CREATE TRIGGER` |
+| V203 | Hechos canónicos y constraint triggers de conciliación diferida | Igual que V202 |
+| V204 | Respaldo y actores técnicos; recrea los `CHECK` de `student_ai_allocation` **`NOT VALID`** | `ACCESS EXCLUSIVE` breve, **sin escaneo** |
+| V205 | Reemplaza la vista `credit_source_positions` | Solo la vista |
+| V206 | Índice único parcial de compras (`credit_market_allocation_once`) | `SHARE` en `student_ai_allocation` durante un escaneo: bloquea solo escrituras de asignaciones, no lecturas ni tablas de inferencia |
+| V207 | `VALIDATE CONSTRAINT` de los dos `CHECK` | `SHARE UPDATE EXCLUSIVE`: no bloquea lecturas ni escrituras |
 
 `NOT VALID` es seguro porque los predicados nuevos solo amplían los de V165 (suman
-`MARKET_PURCHASE`): toda fila existente ya los cumple, y V206 no puede fallar.
+`MARKET_PURCHASE`): toda fila existente ya los cumple, y V207 no puede fallar.
 `GatewayEconomicUpgradeIT` verifica, desde 10 baselines y desde develop, que ambos `CHECK` quedan
 validados y el índice es válido.
 
-**V205 no usa `CREATE INDEX CONCURRENTLY`.** Con el lock transaccional por defecto de Flyway
+**V206 no usa `CREATE INDEX CONCURRENTLY`.** Con el lock transaccional por defecto de Flyway
 (`postgresql.transactional.lock=true`), la conexión de Flyway queda *idle in transaction* y el
 `CONCURRENTLY` espera para siempre su `virtualxid`; se reprodujo en Testcontainers. Usarlo exige
 `spring.flyway.postgresql.transactional-lock=false` en todos los entornos y en los 22 tests que
@@ -147,7 +148,7 @@ Ya no se deriva ninguna traza fija del id de la fila.
 |---|---|---|
 | 1 | Conflicto con develop y 4.39.0 duplicada | Mergeado `develop` (`794bedb8`); la 4.39.0 del tutor queda intacta y Créditos pasa a **4.40.0** con su entrada |
 | 2 | Migraciones sin aprobación | Pendiente del dueño del servicio (ver abajo) |
-| 3 | V203 bloquea `student_ai_allocation` | `CHECK` `NOT VALID` + `VALIDATE` en V206; índice en V205 sin `CONCURRENTLY`, por incompatibilidad con el lock de Flyway |
+| 3 | V203 (hoy V204) bloquea `student_ai_allocation` | `CHECK` `NOT VALID` + `VALIDATE` en V207; índice en V206 sin `CONCURRENTLY`, por incompatibilidad con el lock de Flyway |
 | 4 | Costo en el camino de inferencia | Medido: sin sobrecosto en cohortes no incorporadas; costo de TRACKING/MANAGED cuantificado; regla de no incorporar sin medir; 5→3 consultas extra |
 | 5 | Trazas fabricadas | Actor y correlación reales en el PUT legacy, en la financiación y en AUTO_INITIAL; raíz interna marcada solo sin request causal |
 | 6 | Mercado sin llamador | Se mantiene a conciencia (decisión del usuario), documentado como sin integración productiva |
@@ -159,12 +160,12 @@ Ya no se deriva ninguna traza fija del id de la fila.
 
 ## Requiere aprobación del dueño del servicio
 
-1. Las migraciones V200–V206 (AGENTS.md §3.1), incluidos los locks de V203 y V205.
+1. Las migraciones V201–V207 (AGENTS.md §3.1), incluidos los locks de V204 y V206.
 2. Mantener el esquema de Mercado (B7) congelado antes del contrato real.
-3. Si se quiere `CREATE INDEX CONCURRENTLY` en V205: pasar Flyway a
+3. Si se quiere `CREATE INDEX CONCURRENTLY` en V206: pasar Flyway a
    `postgresql.transactional.lock=false` en todos los entornos.
 4. Antes del despliegue, confirmar en cada base persistente que `flyway_schema_history` no tiene
-   versiones ≥ 200 y que nadie más tomó V200–V206.
+   versiones ≥ 201 y que nadie más tomó V201–V207.
 5. Incorporar cualquier cohorte, solo con la medición de rendimiento de su tamaño real.
 6. La carga de consultas de permisos frescos a Users (con Tema 01) antes de habilitar rutas v2.
 
@@ -192,8 +193,8 @@ Gate integral sobre el árbol de la respuesta a la revisión (código de `d46819
 
 Intentos que fallaron antes del verde, sin cambios de código entre ellos y el reintento:
 
-- Una corrida focalizada se colgó en V205 al probar `CREATE INDEX CONCURRENTLY` (ver migraciones);
-  por eso V205 quedó sin `CONCURRENTLY`.
+- Una corrida focalizada se colgó en la migración del índice (entonces V205, hoy V206) al probar `CREATE INDEX CONCURRENTLY` (ver migraciones);
+  por eso quedó sin `CONCURRENTLY`.
 - Dos rondas focalizadas fallaron por PMD (`CommentSize`, complejidad de `CreditRecording.post`,
   una variable sin uso) y se corrigieron en código, sin tocar reglas.
 - El primer gate integral falló con 2 errores en `OutboundUrlGuardTest` y `OutboundAllowlistTest`

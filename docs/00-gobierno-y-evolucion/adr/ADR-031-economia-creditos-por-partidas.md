@@ -49,7 +49,7 @@ no importan ni activan cohortes. Repetir el corte con la misma identidad no crea
 cambiar organización o evidencia produce conflicto.
 
 `TRACKING` mantiene procedencia consolidada desconocida con los writers existentes. No es
-atribución FIFO por fuente. La migración V201 registra cambios dentro de la transacción del
+atribución FIFO por fuente. La migración V202 registra cambios dentro de la transacción del
 writer, incluidos eventos intermedios que se revierten si falla la operación. Cuando aparece
 financiación independiente aprobada, el tracker rechaza writers sin atribución en lugar de
 reclasificar sus movimientos como legacy. Esta guarda no sustituye integrar esos writers.

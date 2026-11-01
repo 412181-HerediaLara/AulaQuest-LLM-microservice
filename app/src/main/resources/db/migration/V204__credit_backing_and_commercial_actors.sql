@@ -9,7 +9,7 @@ ALTER TABLE llm.student_ai_allocation
     OR (source='MARKET_PURCHASE' AND created_by IS NULL AND actor_service IS NOT NULL AND btrim(actor_service)<>'')
     OR (source NOT IN ('AUTO_INITIAL','MARKET_PURCHASE') AND created_by IS NOT NULL AND actor_service IS NULL)) NOT VALID;
 -- NOT VALID skips the full scan under ACCESS EXCLUSIVE: both predicates only widen V165, so every
--- existing row already satisfies them. V205 builds the purchase index and V206 validates both
+-- existing row already satisfies them. V206 builds the purchase index and V207 validates both
 -- constraints with a lock that does not block reads or writes.
 
 ALTER TABLE llm.credit_funding_sources ADD COLUMN restriction_reason VARCHAR(40)

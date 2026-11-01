@@ -1,4 +1,4 @@
--- Kept apart from V203 so its lock is short and isolated: SHARE on student_ai_allocation blocks only
+-- Kept apart from V204 so its lock is short and isolated: SHARE on student_ai_allocation blocks only
 -- allocation writes (not reads nor inference tables) during one scan. No MARKET_PURCHASE row exists
 -- yet. CREATE INDEX CONCURRENTLY is not used: with Flyway's default transactional advisory lock
 -- (postgresql.transactional.lock=true) it waits forever on the migrator's own open transaction.
