@@ -187,7 +187,7 @@ public class ToxicityOnnxAdapter implements MeteredClassifier {
     // que falla hace fallar todo.
     List<String> windows = windows(text);
     Trace trace = Trace.current();
-    List<String> responses = ClassifierHttp.call(PROVIDER, model, () -> postAll(windows, trace));
+    List<String> responses = ClassifierHttp.call(PROVIDER, model, () -> postCountingUnauthorized(windows, trace));
     ClassifierHttp.usage(null, null);
     return ClassifierHttp.parsed(() -> {
       Map<String, Double> worst = new HashMap<>();
@@ -256,28 +256,36 @@ public class ToxicityOnnxAdapter implements MeteredClassifier {
     }
   }
 
-  private String post(String text, Trace trace) {
+  /** Cuenta un 401 una sola vez por clasificación, no una por ventana.
+   * @param windows ventanas del candidato
+   * @param trace cabeceras de traza del pedido en curso
+   * @return las respuestas, en el orden de las ventanas */
+  private List<String> postCountingUnauthorized(List<String> windows, Trace trace) {
     try {
-      return restClient
-          .post()
-          .uri(ENDPOINT)
-          .headers(headers -> {
-            if (trace.traceparent() != null) {
-              headers.set(TRACEPARENT_HEADER, trace.traceparent());
-            }
-            if (trace.requestId() != null) {
-              headers.set(REQUEST_ID_HEADER, trace.requestId());
-            }
-          })
-          .body(new ClassifyRequest(text))
-          .retrieve()
-          .body(String.class);
+      return postAll(windows, trace);
     } catch (RestClientResponseException failure) {
       if (failure.getStatusCode().value() == HTTP_UNAUTHORIZED) {
         onUnauthorized.run();
       }
       throw failure;
     }
+  }
+
+  private String post(String text, Trace trace) {
+    return restClient
+        .post()
+        .uri(ENDPOINT)
+        .headers(headers -> {
+          if (trace.traceparent() != null) {
+            headers.set(TRACEPARENT_HEADER, trace.traceparent());
+          }
+          if (trace.requestId() != null) {
+            headers.set(REQUEST_ID_HEADER, trace.requestId());
+          }
+        })
+        .body(new ClassifyRequest(text))
+        .retrieve()
+        .body(String.class);
   }
 
   /** El servicio rechaza más de {@link #MAX_TEXT_CHARS}; no se parte un par

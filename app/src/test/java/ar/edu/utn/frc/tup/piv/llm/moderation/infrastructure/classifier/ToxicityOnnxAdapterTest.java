@@ -549,4 +549,15 @@ class ToxicityOnnxAdapterTest {
             failure -> assertThat(failure.getStatusCode().value()).isEqualTo(401));
     assertThat(unauthorized.get()).isEqualTo(1);
   }
+
+  @Test
+  void aSingle401IsCountedOncePerClassificationEvenWithManyWindows() {
+    respondStatus(401);
+
+    assertThatThrownBy(() -> adapter.classifyMetered(
+        new ClassificationRequest("a".repeat(3000), List.of(), "curso-42", "student")))
+        .isInstanceOf(RestClientResponseException.class);
+
+    assertThat(unauthorized.get()).isEqualTo(1);
+  }
 }
