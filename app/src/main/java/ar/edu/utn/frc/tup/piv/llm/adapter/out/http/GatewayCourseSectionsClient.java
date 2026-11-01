@@ -70,6 +70,7 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
    * @param gatewayBaseUrl URL base del Gateway para Cursos
    * @param tokenProviderParam shared service token provider
    * @param scopeNames scopes requested for the Courses audience, space separated
+   * @param timeoutMs timeout de conexión y lectura en milisegundos
    * @param callOrganizationParam organization the call acts in
    */
   @Autowired
