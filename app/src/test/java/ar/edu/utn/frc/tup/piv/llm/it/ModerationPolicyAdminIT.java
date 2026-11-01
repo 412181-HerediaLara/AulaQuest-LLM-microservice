@@ -119,7 +119,7 @@ class ModerationPolicyAdminIT extends AbstractIntegrationIT {
     mvc.perform(withScope(get(BASE + "/versions"), "llm.moderation-corpus.manage", "TEACHER"))
         .andExpect(status().isForbidden());
     mvc.perform(withScope(get(BASE + "/activations"), "llm.golden-set.manage", "ADMIN"))
-        .andExpect(status().isUnauthorized());
+        .andExpect(status().isForbidden());
     mvc.perform(get(BASE + "/versions")).andExpect(status().is4xxClientError());
     mvc.perform(post(BASE + "/activations").contentType(MediaType.APPLICATION_JSON)
         .content("{}")).andExpect(status().is4xxClientError());

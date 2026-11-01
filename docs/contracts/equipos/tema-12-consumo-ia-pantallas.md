@@ -440,7 +440,7 @@ Identidades:
 - **MA:** M más rol ADMIN; se conserva la guarda histórica, no se le elimina ese requisito.
 - **D:** M más membresía/permiso de mutación vigente en Courses.
 - **H:** solo ADMIN humano (políticas operativas).
-- Falta de identidad/servicio/scope: 401; rol insuficiente: 403. Delegado ausente/inválido: 403.
+- Falta de identidad: 401; servicio sin scope o rol insuficiente: 403. Delegado ausente/inválido: 403.
   No construir M/MA desde el navegador ni pedir a Back Office que falsifique esos headers.
 
 | Método y ruta completa | Identidad | Parámetros/cuerpo | DTO real | Fuente / semántica | Flags | Error y escenario | Dependencia |

@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.*;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.*;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.*;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.*;
@@ -124,6 +125,8 @@ class GatewayPhysicalAccountingIT {
   @org.junit.jupiter.params.provider.EnumSource(CourseAiMode.class)
   void physicalCourseModeSnapshotKeepsUnknownAsSqlNullAndReportsDoNotTreatItAsDisabled(CourseAiMode mode) {
     configure(ledger, true, mode);
+    UUID organization = UUID.randomUUID();
+    jdbc.update("insert into llm.course_organizations(course_id,organization_id) values (?,?)", course, organization);
     AiCallScope.with(new AiCallAttribution(AiCallDomain.TUTOR, course, null),
         () -> run(Duration.ofSeconds(5), result -> { }));
     Boolean expected = switch (mode) {
@@ -136,13 +139,15 @@ class GatewayPhysicalAccountingIT {
         jdbc.queryForObject("select course_ai_enabled is null from llm.ai_call_log where request_id = ?",
             Boolean.class, request.toString()));
     var today = LocalDate.now(ZoneOffset.UTC);
-    var reports = new AiConsumptionRepository(jdbc,
-        new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext("off"));
-    for (boolean includeNonAi : new boolean[] {false, true}) {
-      var filter = new ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter(today, today, includeNonAi);
-      long calls = reports.byModel(filter, AiCallDomain.TUTOR).stream()
-          .filter(model -> request.toString().equals(model.model())).mapToLong(model -> model.totals().calls()).sum();
-      assertEquals(includeNonAi || mode != CourseAiMode.NO_AI ? 1 : 0, calls);
+    var organizations = new OrganizationScopeContext();
+    try (var ignored = organizations.bindOrganization(organization)) {
+      var reports = new AiConsumptionRepository(jdbc, organizations);
+      for (boolean includeNonAi : new boolean[] {false, true}) {
+        var filter = new ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter(today, today, includeNonAi);
+        long calls = reports.byModel(filter, AiCallDomain.TUTOR).stream()
+            .filter(model -> request.toString().equals(model.model())).mapToLong(model -> model.totals().calls()).sum();
+        assertEquals(includeNonAi || mode != CourseAiMode.NO_AI ? 1 : 0, calls);
+      }
     }
     assertEquals(1, count());
     verifyNoInteractions(legacy);

@@ -43,6 +43,9 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}/synthetic-golden-set-cases")
 public class SyntheticGoldenSetController {
+  /** Scope de servicio que acepta el contrato de estas rutas. */
+  private static final String SERVICE_SCOPE = "llm.golden-set.manage";
+
   /** Genera propuestas de casos sintéticos de golden set con el modelo
    * evaluador. */
   private final SyntheticGoldenSetProposalService service;
@@ -95,7 +98,8 @@ public class SyntheticGoldenSetController {
    * @return 202 Accepted con el resultado de la propuesta. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.golden-set.write",
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @PostMapping
   public ResponseEntity<SyntheticProposalResponse> propose(
       @PathVariable UUID courseId,
@@ -116,7 +120,8 @@ public class SyntheticGoldenSetController {
    * @return estado y, si terminó, los casos con sus notas sugeridas */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.golden-set.read",
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping("/{proposalId}")
   public SyntheticProposalResponse get(@PathVariable UUID courseId, @PathVariable UUID proposalId) {
     var actor = authorization.requirePermittedUserOrService();

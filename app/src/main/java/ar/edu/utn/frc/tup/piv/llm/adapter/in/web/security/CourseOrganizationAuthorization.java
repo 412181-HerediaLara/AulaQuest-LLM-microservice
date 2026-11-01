@@ -29,11 +29,9 @@ public class CourseOrganizationAuthorization {
 
   /** @param course target course */
   public void requireOrganization(UUID course) {
-    if (organizations.isMultiOrgEnabled()) {
-      UUID organization = organizations.requireOrganizationId();
-      if (course == null || owners.find(course).filter(organization::equals).isEmpty()) {
-        throw new OrganizationScopeUnavailableException();
-      }
+    UUID organization = organizations.requireOrganizationId();
+    if (course == null || owners.find(course).filter(organization::equals).isEmpty()) {
+      throw new OrganizationScopeUnavailableException();
     }
   }
 

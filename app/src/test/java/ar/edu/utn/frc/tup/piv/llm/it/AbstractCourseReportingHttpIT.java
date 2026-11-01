@@ -8,6 +8,8 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.JdbcCourseConsumptionQueries;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort.Membership;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseOwnershipPort;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
@@ -56,6 +58,7 @@ abstract class AbstractCourseReportingHttpIT extends AbstractIntegrationIT {
   protected final Map<String, Membership> grants = new ConcurrentHashMap<>();
 
   @MockitoBean protected CourseMembershipPort memberships;
+  @MockitoBean protected CourseOwnershipPort ownership;
   @MockitoSpyBean protected AuditRepository audit;
   @MockitoSpyBean protected JdbcCourseConsumptionQueries queries;
 
@@ -76,6 +79,10 @@ abstract class AbstractCourseReportingHttpIT extends AbstractIntegrationIT {
     student = UUID.randomUUID();
     requestId = UUID.randomUUID().toString();
     grants.clear();
+    doAnswer(call -> TestOrganization.ID.equals(call.getArgument(1))
+        ? CourseOwnershipPort.Ownership.OWNED
+        : CourseOwnershipPort.Ownership.NOT_OWNED)
+        .when(ownership).verify(any(), any());
     grant(course, teacher, EDITOR);
     grant(course, student, new Membership("STUDENT", "ACTIVE", true, false));
     doAnswer(call -> grants.getOrDefault(call.getArgument(0) + ":" + call.getArgument(1),
@@ -100,6 +107,7 @@ abstract class AbstractCourseReportingHttpIT extends AbstractIntegrationIT {
     headers.set("X-Principal-Type", "user");
     headers.set("X-User-Id", user.toString());
     headers.set("X-User-Roles", roles);
+    headers.set("X-Organization-Id", TestOrganization.ID.toString());
     headers.set("X-Request-Id", requestId);
     headers.set("traceparent", TRACE);
     headers.setContentType(MediaType.APPLICATION_JSON);

@@ -139,9 +139,10 @@ class DeferredRetryCalibrationGateIT extends AbstractIntegrationIT {
     jdbc.update("UPDATE llm.function_model_config SET enabled = false WHERE function = 'evaluator'");
     ArrayNode transcript = json.createArrayNode();
     transcript.addObject().put("role", "user").put("content", "el alumno pregunta por recursion");
+    UUID course = UUID.randomUUID();
+    ownCourse(course);
     ClosedAttempt attempt =
-        new ClosedAttempt(
-            UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), challengeId, transcript);
+        new ClosedAttempt(UUID.randomUUID(), course, UUID.randomUUID(), challengeId, transcript);
     EvaluationOutcome first =
         evaluation.evaluate(attempt);
     assertThat(first).isEqualTo(EvaluationOutcome.DEFERRED);
@@ -182,6 +183,7 @@ class DeferredRetryCalibrationGateIT extends AbstractIntegrationIT {
   /** Asigna al desafío una corrida PASSED activa; devuelve el curso. */
   private UUID seedAssignedCalibration(UUID challengeId) {
     UUID courseId = UUID.randomUUID();
+    ownCourse(courseId);
     UUID adapterId = UUID.randomUUID();
     UUID depId = UUID.randomUUID();
     UUID rubricFamilyId = UUID.randomUUID();

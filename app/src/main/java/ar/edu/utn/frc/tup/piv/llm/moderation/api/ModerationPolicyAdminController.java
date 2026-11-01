@@ -32,6 +32,9 @@ import org.springframework.web.bind.annotation.RestController;
  * activar y volver atrás son la misma operación. */
 @RestController
 public class ModerationPolicyAdminController {
+  /** Scope de servicio que acepta el contrato de estas rutas. */
+  private static final String SERVICE_SCOPE = "llm.moderation-corpus.manage";
+
 
   /** Ruta base bajo el prefijo del Gateway (H01-06). */
   private static final String BASE =
@@ -55,7 +58,10 @@ public class ModerationPolicyAdminController {
   }
 
   /** @return las versiones, de la más nueva a la más vieja, y cuál rige */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.policy.read", legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.policy.read",
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping(BASE + "/versions")
   public ModerationPolicyVersionsResponse versions() {
     authorization.requireReader();
@@ -65,7 +71,10 @@ public class ModerationPolicyAdminController {
   /** Guarda una versión sin activarla.
    * @param request umbrales, mapas del proveedor y motivo
    * @return 201 con la versión guardada */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.policy.write", legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.policy.write",
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @PostMapping(BASE + "/versions")
   public ResponseEntity<ModerationPolicyVersionResponse> createVersion(
       @Valid @RequestBody ModerationPolicyVersionRequest request) {
@@ -76,7 +85,10 @@ public class ModerationPolicyAdminController {
   }
 
   /** @return el registro de activaciones, de la más nueva a la más vieja */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.policy.read", legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.policy.read",
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping(BASE + "/activations")
   public ModerationPolicyActivationsResponse activations() {
     authorization.requireReader();
@@ -88,7 +100,10 @@ public class ModerationPolicyAdminController {
    * @param idempotencyKey UUID que identifica el pedido; obligatorio
    * @param request versión, la que el ADMIN vio vigente y motivos
    * @return 201 con la activación registrada */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.policy.write", legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.policy.write",
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @PostMapping(BASE + "/activations")
   public ResponseEntity<ModerationPolicyActivationResponse> activate(
       @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,

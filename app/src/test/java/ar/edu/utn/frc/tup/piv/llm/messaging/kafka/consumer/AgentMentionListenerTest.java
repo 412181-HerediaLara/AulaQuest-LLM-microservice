@@ -46,7 +46,7 @@ class AgentMentionListenerTest {
   private KafkaEventProducer events;
   private AgentMentionListener listener;
   private final EventCourseOwnership ownership = mock(EventCourseOwnership.class);
-  private final OrganizationScopeContext scope = new OrganizationScopeContext("on");
+  private final OrganizationScopeContext scope = new OrganizationScopeContext();
 
   @BeforeEach
   void setUp() {

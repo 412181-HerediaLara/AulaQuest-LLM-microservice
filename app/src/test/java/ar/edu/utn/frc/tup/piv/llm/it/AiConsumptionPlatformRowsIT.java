@@ -1,0 +1,67 @@
+package ar.edu.utn.frc.tup.piv.llm.it;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiConsumptionQueryPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionRole;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.UserQuery;
+import java.math.BigDecimal;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+
+/** El informe del admin incluye el consumo sin curso sin abrir los cursos sin dueño ni los ajenos. */
+class AiConsumptionPlatformRowsIT extends AbstractIntegrationIT {
+
+  private static final Instant AT = Instant.parse("2031-03-10T12:00:00Z");
+  private static final LocalDate DAY = AT.atZone(ZoneOffset.UTC).toLocalDate();
+
+  @Autowired private AiConsumptionQueryPort repository;
+
+  @BeforeEach
+  void clean() {
+    jdbc.update("delete from llm.ai_call_log where occurred_at = ?", Timestamp.from(AT));
+  }
+
+  @Test
+  @DisplayName("Suma el consumo sin curso y el del curso propio, no el de un curso sin dueño")
+  void platformConsumptionIsReportedButUnownedCoursesStayHidden() {
+    UUID owned = UUID.randomUUID();
+    ownCourse(owned);
+    call(null);
+    call(owned);
+    call(UUID.randomUUID());
+
+    assertThat(repository.totals(new ConsumptionFilter(DAY, DAY, false)).calls()).isEqualTo(2);
+  }
+
+  @Test
+  @DisplayName("El consumo sin curso no aparece en el informe por usuario")
+  void platformConsumptionNeverReachesTheUserReport() {
+    jdbc.update(INSERT, Timestamp.from(AT), UUID.randomUUID(), null, new BigDecimal("1"));
+
+    assertThat(jdbc.queryForObject(
+            "select count(*) from llm.ai_call_log where occurred_at = ? and organization_id is null",
+            Long.class, Timestamp.from(AT)))
+        .isEqualTo(1);
+    assertThat(repository.totals(new ConsumptionFilter(DAY, DAY, false)).calls()).isEqualTo(1);
+    assertThat(repository.userCandidates(new UserQuery(ConsumptionRole.STUDENT, null, false, 0, 100)))
+        .isEmpty();
+  }
+
+  private static final String INSERT =
+      "insert into llm.ai_call_log (occurred_at, user_id, function_key, provider, model, domain,"
+          + " course_cohort_id, course_ai_enabled, input_tokens, output_tokens, cost_usd, latency_ms,"
+          + " outcome, attempts) values (?, ?, 'TUTOR', 'fake', 'm1', 'tutor', ?, true, 1, 1, ?, 1, 'OK', 1)";
+
+  private void call(UUID course) {
+    jdbc.update(INSERT, Timestamp.from(AT), null, course, new BigDecimal("1"));
+  }
+}

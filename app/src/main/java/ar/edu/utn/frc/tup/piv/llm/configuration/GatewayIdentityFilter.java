@@ -55,12 +55,6 @@ public class GatewayIdentityFilter extends OncePerRequestFilter {
   @Value("${app.security.trust-unsigned-bearer:false}")
   private boolean trustUnsignedBearer;
 
-  /**
-   * Enables the organization header requirement after rollout.
-   */
-  @Value("${multi-org.mode:off}")
-  private String multiOrgMode = "off";
-
   /** Private path requiring a Gateway organization identity. */
   @Value("${app.api.private-path:/api/llm}")
   private String privateApiPath = "/api/llm";
@@ -150,10 +144,11 @@ public class GatewayIdentityFilter extends OncePerRequestFilter {
 
   private boolean requiresOrganization(HttpServletRequest request, String principalType) {
     String path = request.getRequestURI();
-    return "on".equalsIgnoreCase(multiOrgMode)
-        && TIPO_USER.equals(principalType)
+    return TIPO_USER.equals(principalType)
         && (path.equals(privateApiPath) || path.startsWith(privateApiPath + "/"))
         && !(path.equals(publicApiPath) || path.startsWith(publicApiPath + "/"))
+        && !path.equals(privateApiPath + "/internal")
+        && !path.equals(privateApiPath + "/whoami")
         && !isPlatformRoute(path);
   }
 
@@ -178,12 +173,6 @@ public class GatewayIdentityFilter extends OncePerRequestFilter {
   private void organizationContextNotFound(HttpServletRequest request, HttpServletResponse response)
       throws IOException {
     OrganizationNotFoundResponse.write(request, response, objectMapper);
-  }
-
-  /** Sets the multi-organization mode in focused filter tests.
-   * @param mode configured multi-organization mode */
-  public void setMultiOrgMode(String mode) {
-    this.multiOrgMode = mode;
   }
 
   /** Lee, una única vez y siempre case-insensitive vía {@link

@@ -15,6 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -24,6 +25,10 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
@@ -46,14 +51,95 @@ class CourseOrganizationGateFilterTest {
   void setUp() {
     registry = mock(CourseOrganizationRegistry.class);
     ownership = mock(CourseOwnershipPort.class);
-    scope = new OrganizationScopeContext("on");
+    scope = new OrganizationScopeContext();
     filter = new CourseOrganizationGateFilter(
         provider(scope), provider(registry), provider(ownership), new ObjectMapper());
+  }
+
+  @Test
+  void anonymousCourseRequestReachesAuthenticationBeforeResolvingOwnership() throws Exception {
+    String path = "/api/llm/courses/" + COURSE + "/rubrics";
+    var request = new MockHttpServletRequest("GET", path);
+    request.setRequestURI(path);
+    request.addHeader(IdentityHeaders.ORGANIZATION_ID, TUP.toString());
+
+    var outcome = run(request);
+
+    assertThat(outcome.passed).isTrue();
+    verify(registry, never()).find(any());
+    verify(ownership, never()).verify(any(), any());
+  }
+
+  @Test
+  void authenticatedWithoutHeadersBindsRegisteredOwner() throws Exception {
+    when(registry.find(COURSE)).thenReturn(Optional.of(UBA));
+    SecurityContextHolder.getContext().setAuthentication(
+        UsernamePasswordAuthenticationToken.authenticated("user", null, List.of()));
+    var request = bareCourseRequest();
+    RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+
+    var outcome = run(request);
+
+    assertThat(outcome.response.getStatus()).isEqualTo(200);
+    assertThat(outcome.passed).isTrue();
+    assertThat(scope.organizationId()).contains(UBA);
+    verify(ownership, never()).verify(any(), any());
+    verify(registry, never()).claim(any(), any());
+  }
+
+  @Test
+  void authenticatedWithoutHeadersRejectsUnknownCourse() throws Exception {
+    when(registry.find(COURSE)).thenReturn(Optional.empty());
+    SecurityContextHolder.getContext().setAuthentication(
+        UsernamePasswordAuthenticationToken.authenticated("user", null, List.of()));
+    var request = bareCourseRequest();
+    RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+
+    var outcome = run(request);
+
+    assertThat(outcome.response.getStatus()).isEqualTo(404);
+    assertThat(outcome.response.getContentAsString()).contains("not_found");
+    assertThat(outcome.passed).isFalse();
+    assertThat(scope.organizationId()).isEmpty();
+    verify(ownership, never()).verify(any(), any());
+    verify(registry, never()).claim(any(), any());
+  }
+
+  @Test
+  void anonymousAuthenticationDoesNotResolveCourse() throws Exception {
+    SecurityContextHolder.getContext().setAuthentication(new AnonymousAuthenticationToken(
+        "key", "anonymous", List.of(new SimpleGrantedAuthority("ROLE_ANONYMOUS"))));
+    assertNoIdentityPasses();
+  }
+
+  @Test
+  void absentAuthenticationDoesNotResolveCourse() throws Exception {
+    assertNoIdentityPasses();
+  }
+
+  private void assertNoIdentityPasses() throws Exception {
+    var request = bareCourseRequest();
+    RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+    var outcome = run(request);
+    assertThat(outcome.response.getStatus()).isEqualTo(200);
+    assertThat(outcome.passed).isTrue();
+    assertThat(scope.organizationId()).isEmpty();
+    verify(registry, never()).find(any());
+    verify(registry, never()).claim(any(), any());
+    verify(ownership, never()).verify(any(), any());
+  }
+
+  private MockHttpServletRequest bareCourseRequest() {
+    String path = "/api/llm/courses/" + COURSE + "/rubrics";
+    var request = new MockHttpServletRequest("GET", path);
+    request.setRequestURI(path);
+    return request;
   }
 
   @AfterEach
   void clear() {
     RequestContextHolder.resetRequestAttributes();
+    SecurityContextHolder.clearContext();
   }
 
   @Test
@@ -206,10 +292,9 @@ class CourseOrganizationGateFilterTest {
   }
 
   @Test
-  void serviceStatingAnotherOrganizationGetsTheUniformNotFound() throws Exception {
+  void serviceBoundToAnotherOrganizationGetsTheUniformNotFound() throws Exception {
     when(registry.find(COURSE)).thenReturn(Optional.of(TUP));
-    var request = service("/api/llm/courses/" + COURSE + "/pending-evaluations/count");
-    request.setParameter("organization_id", UBA.toString());
+    var request = serviceFor("/api/llm/courses/" + COURSE + "/pending-evaluations/count", UBA);
 
     assertThat(run(request).response.getStatus()).isEqualTo(404);
   }
@@ -259,8 +344,7 @@ class CourseOrganizationGateFilterTest {
   }
 
   @Test
-  void modeOffStillRegistersAConfirmedOwnerWithoutBlocking() throws Exception {
-    scope.setMultiOrgMode("off");
+  void registersAnUncachedOwnerAfterCoursesConfirmsIt() throws Exception {
     when(registry.find(COURSE)).thenReturn(Optional.empty());
     when(ownership.verify(COURSE, UBA)).thenReturn(Ownership.OWNED);
     when(registry.claim(COURSE, UBA)).thenReturn(UBA);
@@ -273,24 +357,24 @@ class CourseOrganizationGateFilterTest {
   }
 
   @Test
-  void modeOffDoesNotRejectARequestThatContradictsThePersistedOwner() throws Exception {
-    scope.setMultiOrgMode("off");
+  void rejectsARequestThatContradictsThePersistedOwner() throws Exception {
     when(registry.find(COURSE)).thenReturn(Optional.of(TUP));
 
     var outcome = run(person("/api/llm/courses/" + COURSE + "/rubrics", UBA));
 
-    assertThat(outcome.passed).isTrue();
+    assertThat(outcome.passed).isFalse();
+    assertThat(outcome.response.getStatus()).isEqualTo(404);
     verify(ownership, never()).verify(any(), any());
   }
 
   @Test
-  void modeOffPassesAnUnknownCourseWithoutAnAssertedOrganization() throws Exception {
-    scope.setMultiOrgMode("off");
+  void rejectsAnUnknownCourseWithoutAnAssertedOrganization() throws Exception {
     when(registry.find(COURSE)).thenReturn(Optional.empty());
 
     var outcome = run(service("/api/llm/v1/courses/" + COURSE + "/code-evaluations"));
 
-    assertThat(outcome.passed).isTrue();
+    assertThat(outcome.passed).isFalse();
+    assertThat(outcome.response.getStatus()).isEqualTo(404);
     verify(registry, never()).claim(any(), any());
   }
 
@@ -350,8 +434,7 @@ class CourseOrganizationGateFilterTest {
   }
 
   @Test
-  void modeOffLetsAnUnknownCourseThroughWhileCoursesIsDown() throws Exception {
-    scope.setMultiOrgMode("off");
+  void anUnknownCourseDoesNotPassWhileCoursesIsDown() throws Exception {
     when(registry.find(COURSE)).thenReturn(Optional.empty());
     when(ownership.verify(COURSE, UBA)).thenReturn(Ownership.UNAVAILABLE);
     var request = serviceFor("/api/llm/v1/courses/" + COURSE + "/open-answer-corrections", UBA);
@@ -359,12 +442,9 @@ class CourseOrganizationGateFilterTest {
 
     var outcome = run(request);
 
-    // Igual que antes del cambio: pasa, no fija una dueña y el scope sigue con lo que afirmó el
-    // llamador.
-    assertThat(outcome.passed).isTrue();
-    assertThat(outcome.response.getStatus()).isEqualTo(200);
-    assertThat(outcome.response.getHeader("Retry-After")).isNull();
-    assertThat(scope.organizationId()).contains(UBA);
+    assertThat(outcome.passed).isFalse();
+    assertThat(outcome.response.getStatus()).isEqualTo(503);
+    assertThat(outcome.response.getHeader("Retry-After")).isEqualTo("30");
     verify(registry, never()).claim(any(), any());
   }
 
@@ -494,18 +574,16 @@ class CourseOrganizationGateFilterTest {
     assertThat(run(request).response.getStatus()).isEqualTo(404);
   }
 
-  // Con la guarda apagada, perder la carrera del registro no bloquea: sigue la ganadora.
   @Test
-  void modeOffLetsTheLoserOfAClaimRaceThrough() throws Exception {
-    scope.setMultiOrgMode("off");
+  void aCallerLosingTheOwnerClaimRaceIsRejected() throws Exception {
     when(registry.find(COURSE)).thenReturn(Optional.empty());
     when(ownership.verify(COURSE, UBA)).thenReturn(Ownership.OWNED);
     when(registry.claim(COURSE, UBA)).thenReturn(TUP);
 
     var outcome = run(person("/api/llm/courses/" + COURSE + "/rubrics", UBA));
 
-    assertThat(outcome.response.getStatus()).isEqualTo(200);
-    assertThat(outcome.passed).isTrue();
+    assertThat(outcome.response.getStatus()).isEqualTo(404);
+    assertThat(outcome.passed).isFalse();
     verify(registry).claim(COURSE, UBA);
   }
 
@@ -547,10 +625,11 @@ class CourseOrganizationGateFilterTest {
     return request;
   }
 
-  /** Token de servicio con la organización en la query, como llama Tema 04. */
+  /** Service token with the signed organization in the header and its query comparator. */
   private MockHttpServletRequest serviceFor(String path, UUID organization) {
     var request = service(path);
     request.setParameter("organization_id", organization.toString());
+    request.addHeader(IdentityHeaders.ORGANIZATION_ID, organization.toString());
     return request;
   }
 
