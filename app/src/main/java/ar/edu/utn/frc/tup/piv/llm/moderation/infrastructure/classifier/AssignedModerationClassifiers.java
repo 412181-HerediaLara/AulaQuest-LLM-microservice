@@ -55,6 +55,8 @@ public class AssignedModerationClassifiers {
   private final ProviderSecretStorePort secrets;
   /** Techo HTTP de cada tipo de clasificador, en ms. */
   private final Timeouts timeouts;
+  /** Parámetros del servicio de toxicidad (inyectados después de construir). */
+  private ToxicityOnnxConfig onnx = ToxicityOnnxConfig.defaults();
   /** Clasificadores de la última lectura; vacío si rige la configuración. */
   private final AtomicReference<Optional<List<ModerationClassifierPort>>> snapshot =
       new AtomicReference<>(Optional.empty());
@@ -92,6 +94,13 @@ public class AssignedModerationClassifiers {
     this.credentials = credentialsParam;
     this.secrets = secretsParam;
     this.timeouts = new Timeouts(safeguardTimeoutMs, omniTimeoutMs, jevTimeoutMs);
+  }
+
+  /** Parámetros del servicio de toxicidad; sin él rigen los de por defecto.
+   * @param onnxParam timeout, modo de score, piso y métrica de 401 */
+  @Autowired(required = false)
+  void setToxicityOnnxConfig(ToxicityOnnxConfig onnxParam) {
+    this.onnx = onnxParam;
   }
 
   /** No pensado para extensión.
@@ -200,6 +209,8 @@ public class AssignedModerationClassifiers {
         }
         yield new JevModerationAdapter(baseUrl, apiKey, model, timeouts.jevMs());
       }
+      case ONNX_TOXICITY ->
+          new ToxicityOnnxAdapter(baseUrl, apiKey, model, onnx);
     };
   }
 
