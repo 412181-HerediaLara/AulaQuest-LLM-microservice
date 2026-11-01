@@ -8,7 +8,7 @@ import java.util.regex.Pattern;
 
 /** Regla de la URL base del servicio: la key viaja en una cabecera, así que
  * HTTPS siempre, y HTTP solo hacia la propia máquina (desarrollo local). */
-final class ToxicityUrls {
+public final class ToxicityUrls {
   /** Nombre de la propia máquina. */
   private static final String LOCALHOST = "localhost";
   /** Esquema seguro. */
@@ -21,12 +21,15 @@ final class ToxicityUrls {
 
   private ToxicityUrls() { }
 
-  /** @param baseUrl URL base ya recortada
+  /** @param baseUrl URL base, o {@code null}; se ignoran los espacios de los extremos
    * @return si es HTTPS, o HTTP hacia loopback */
-  static boolean isSafe(String baseUrl) {
+  public static boolean isSafe(String baseUrl) {
+    if (baseUrl == null || baseUrl.isBlank()) {
+      return false;
+    }
     URI uri;
     try {
-      uri = URI.create(baseUrl);
+      uri = URI.create(baseUrl.trim());
     } catch (IllegalArgumentException malformed) {
       return false;
     }
