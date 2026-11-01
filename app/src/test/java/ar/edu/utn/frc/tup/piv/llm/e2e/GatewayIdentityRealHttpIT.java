@@ -86,6 +86,7 @@ class GatewayIdentityRealHttpIT {
   @Test
   void humanAdminReadsDurableFailoverAndQualityWithoutInventingCharges() throws Exception {
     UUID course = UUID.randomUUID();
+    ownCourse(course);
     UUID user = UUID.randomUUID();
     String model = "quality-" + UUID.randomUUID();
     var operation = new PhysicalAttemptPort.Operation(UUID.randomUUID(), ModelFunction.TUTOR,
