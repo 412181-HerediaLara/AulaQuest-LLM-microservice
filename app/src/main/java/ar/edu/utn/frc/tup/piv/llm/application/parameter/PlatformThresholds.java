@@ -60,7 +60,7 @@ final class PlatformThresholds {
         return;
       }
       if (now.isBefore(retryAt)) {
-        throw unavailable("No se pudo actualizar la configuraci?n PAR-14 de Backoffice.",
+        throw unavailable("No se pudo actualizar la configuración PAR-14 de Backoffice.",
             new IllegalStateException("effective PAR-14 value is stale"));
       }
       Par14Thresholds.Versioned before = value.get();
@@ -79,7 +79,7 @@ final class PlatformThresholds {
         throw failure;
       } catch (RuntimeException failure) {
         retryAt = now.plus(RETRY);
-        throw unavailable("No se pudo leer la configuraci?n PAR-14 de Backoffice.", failure);
+        throw unavailable("No se pudo leer la configuración PAR-14 de Backoffice.", failure);
       }
     }
   }
