@@ -17,6 +17,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/tutor/materials")
 public class TutorMaterialsController {
+  /** Scope de servicio que acepta esta ruta. */
+  private static final String SERVICE_SCOPE = "llm.tutor.interact";
+
   /** Consulta del material disponible. */
   private final TutorMaterials materials;
   /** Autorización del alumno. */
@@ -40,7 +43,10 @@ public class TutorMaterialsController {
    * @param section sección opcional
    * @param learner alumno opcional
    * @return materiales disponibles */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.conversation.read", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.conversation.read",
+      legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping
   public Response list(@RequestParam("course_cohort_id") UUID course,
       @RequestParam(value = "course_section_id", required = false) UUID section,
