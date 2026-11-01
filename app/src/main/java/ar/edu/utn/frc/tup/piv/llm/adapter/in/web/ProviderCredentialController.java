@@ -381,7 +381,10 @@ public class ProviderCredentialController {
 
   /** Lista todos los modelos candidatos (deployments) registrados.
    * @return página con los modelos candidatos. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_CATALOG_READ, legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_CATALOG_READ,
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {BACK_OFFICE_SCOPE})
   @GetMapping("/evaluator-models")
   public DeploymentPage deployments() {
     authorize();
@@ -391,7 +394,10 @@ public class ProviderCredentialController {
 
   /** Obtiene el modelo actualmente activo como evaluador.
    * @return 200 con el modelo activo, o con cuerpo nulo si no hay ninguno. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_CATALOG_READ, legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_CATALOG_READ,
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {BACK_OFFICE_SCOPE})
   @GetMapping("/evaluator-models/active")
   public ResponseEntity<DeploymentResponse> active() {
     authorize();
@@ -407,7 +413,8 @@ public class ProviderCredentialController {
    * @return 200 con el modelo objetivo, o con cuerpo nulo si no hay ninguno. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.calibrations.read",
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {BACK_OFFICE_SCOPE})
   @GetMapping("/evaluator-models/calibration-target")
   public ResponseEntity<DeploymentResponse> calibrationTarget() {
     authorization.requirePermittedUserOrService();
@@ -418,7 +425,10 @@ public class ProviderCredentialController {
   /** Se suscribe a los eventos de cambio de modelo activo, vía Server-Sent
    * Events.
    * @return el emitter suscrito. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_CATALOG_READ, legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_CATALOG_READ,
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {BACK_OFFICE_SCOPE})
   @GetMapping(value = "/evaluator-models/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
   public SseEmitter subscribeToEvents() {
     authorize();
@@ -430,7 +440,10 @@ public class ProviderCredentialController {
    * @param request mensaje a enviar.
    * @return la respuesta del modelo.
    * @throws ResourceNotFoundException si el modelo no existe. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_CATALOG_WRITE, legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_CATALOG_WRITE,
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {BACK_OFFICE_SCOPE})
   @PostMapping("/evaluator-models/{id}/chat")
   public ChatResponse chat(
       @PathVariable UUID id,
@@ -460,7 +473,10 @@ public class ProviderCredentialController {
    * @param request mensaje a enviar.
    * @return el emitter con los eventos de la respuesta en streaming.
    * @throws ResourceNotFoundException si el modelo no existe. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_CATALOG_WRITE, legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_CATALOG_WRITE,
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {BACK_OFFICE_SCOPE})
   @PostMapping(
       value = "/evaluator-models/{id}/chat/stream",
       produces = MediaType.TEXT_EVENT_STREAM_VALUE)
@@ -503,7 +519,10 @@ public class ProviderCredentialController {
    * por SSE.
    * @param id modelo candidato a activar.
    * @return el modelo activado. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_CATALOG_WRITE, legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_CATALOG_WRITE,
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {BACK_OFFICE_SCOPE})
   @PostMapping("/evaluator-models/{id}/activate")
   public DeploymentResponse activate(
       @PathVariable UUID id) {
@@ -518,7 +537,10 @@ public class ProviderCredentialController {
   /** Archiva un modelo candidato, liberando su slot.
    * @param id modelo candidato a archivar.
    */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_CATALOG_WRITE, legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_CATALOG_WRITE,
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {BACK_OFFICE_SCOPE})
   @DeleteMapping("/evaluator-models/{id}")
   public void archiveCandidate(@PathVariable UUID id) {
     authorize();
@@ -528,7 +550,10 @@ public class ProviderCredentialController {
   /** Selecciona un modelo candidato como objetivo de la próxima calibración.
    * @param id modelo candidato a seleccionar.
    * @return el modelo seleccionado. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_CATALOG_WRITE, legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_CATALOG_WRITE,
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {BACK_OFFICE_SCOPE})
   @PostMapping("/evaluator-models/{id}/select-for-calibration")
   public DeploymentResponse selectForCalibration(
       @PathVariable UUID id) {
@@ -540,7 +565,10 @@ public class ProviderCredentialController {
   /** Consulta el consumo de tokens acumulado de un modelo candidato.
    * @param id modelo candidato a consultar.
    * @return el consumo acumulado del modelo. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = AUTHZ_PERMISSION_LLM_CATALOG_READ, legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_CATALOG_READ,
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {BACK_OFFICE_SCOPE})
   @GetMapping("/evaluator-models/{id}/usage")
   public UsageResponse usage(
       @PathVariable UUID id) {

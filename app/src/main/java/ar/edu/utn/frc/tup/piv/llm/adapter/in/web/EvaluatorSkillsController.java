@@ -38,6 +38,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}")
 public class EvaluatorSkillsController {
+  /** Scope de servicio que acepta el contrato de estas rutas. */
+  private static final String SERVICE_SCOPE = "llm.golden-set.manage";
+
 
   /**
    * Authorization rule for these endpoints.
@@ -96,7 +99,8 @@ public class EvaluatorSkillsController {
    * @return el catálogo de skills, con si están habilitadas por defecto. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_SKILL_READ,
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping("/evaluator-skills")
   public List<EvaluatorSkillResponse> listCatalog() {
     if (authorization.isHumanCaller()) {
@@ -117,7 +121,8 @@ public class EvaluatorSkillsController {
    * @return el catálogo de skills visibles. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_SKILL_READ,
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping(value = "/evaluator-skills", params = "tag")
   public List<EvaluatorSkillResponse> listCatalog(
       @RequestParam(name = "tag", required = false) String tag) {
@@ -137,7 +142,8 @@ public class EvaluatorSkillsController {
    * @return el contenido e instrucciones de sistema. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_SKILL_READ,
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping("/evaluator-skills/{skillKey}/content")
   public SkillContentResponse getSkillContent(@PathVariable String skillKey) {
     CallerIdentity actor = authorization.requirePermittedUser();
@@ -166,7 +172,8 @@ public class EvaluatorSkillsController {
    * @return la skill creada. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_SKILL_WRITE,
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @PostMapping("/evaluator-skills/{skillKey}/clones")
   @ResponseStatus(HttpStatus.CREATED)
   public EvaluatorSkillResponse cloneSkill(
@@ -195,7 +202,8 @@ public class EvaluatorSkillsController {
    * @return lista de favoritos. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_SKILL_READ,
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping("/evaluator-skills/favorites")
   public List<SkillFavoriteResponse> listFavorites() {
     CallerIdentity actor = authorization.requirePermittedUser();
@@ -211,7 +219,8 @@ public class EvaluatorSkillsController {
    * @param skillKey clave de la skill. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_SKILL_WRITE,
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @PutMapping("/evaluator-skills/{skillKey}/favorite")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void addFavorite(@PathVariable String skillKey) {
@@ -226,7 +235,8 @@ public class EvaluatorSkillsController {
    * @param skillKey clave de la skill. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_SKILL_WRITE,
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @DeleteMapping("/evaluator-skills/{skillKey}/favorite")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void removeFavorite(@PathVariable String skillKey) {
@@ -241,7 +251,8 @@ public class EvaluatorSkillsController {
    */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_SKILL_READ,
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping("/evaluator-skills/tags")
   public List<String> listTags() {
     CallerIdentity actor = authorization.requirePermittedUser();
@@ -253,7 +264,8 @@ public class EvaluatorSkillsController {
    * @return skills del curso, con si están activas. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_SKILL_READ,
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping("/courses/{courseId}/evaluator-skills")
   public List<EvaluatorSkillResponse> listCourseSkills(
       @PathVariable UUID courseId) {
@@ -276,7 +288,8 @@ public class EvaluatorSkillsController {
    * @throws UnknownSkillKeyException si alguna clave de skill no existe */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_SKILL_WRITE,
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @PutMapping("/courses/{courseId}/evaluator-skills")
   public List<EvaluatorSkillResponse> updateCourseSkills(
       @PathVariable UUID courseId,

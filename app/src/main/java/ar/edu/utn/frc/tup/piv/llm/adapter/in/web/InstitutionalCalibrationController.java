@@ -37,6 +37,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/admin/institutional-calibration")
 public class InstitutionalCalibrationController {
+  /** Scope de servicio que acepta el contrato de estas rutas. */
+  private static final String SERVICE_SCOPE = "llm.institutional-calibration.manage";
+
   /** Corridas y perfil de calibración a nivel plataforma (no por curso). */
   private final CalibrationRunRepository runs;
 
@@ -70,7 +73,8 @@ public class InstitutionalCalibrationController {
    *     si no hay perfil institucional (409) */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.calibrations.read",
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping("/profile")
   public InstitutionalProfileResponse profile() {
     authorization.requireInstitutionalReader();
@@ -84,7 +88,10 @@ public class InstitutionalCalibrationController {
    * usar).
    * @param request versión de rúbrica y de golden set a configurar.
    */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibration-admin.write", legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.calibration-admin.write",
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @PostMapping("/profile")
   public void configure(@RequestBody ProfileRequest request) {
     CallerIdentity actor = authorization.requirePermittedUserOrInstitutionalManager();
@@ -95,7 +102,8 @@ public class InstitutionalCalibrationController {
    * @return página con las corridas institucionales. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.calibrations.read",
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping("/runs")
   public Page list() {
     authorization.requireInstitutionalReader();
@@ -108,7 +116,10 @@ public class InstitutionalCalibrationController {
    * @return 202 Accepted con la corrida encolada.
    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
    *     si no hay perfil institucional (409) */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.calibration-admin.write", legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.calibration-admin.write",
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @PostMapping("/runs")
   public ResponseEntity<CalibrationRunResponse> create(
       @RequestHeader("Idempotency-Key") UUID key) {
@@ -143,7 +154,8 @@ public class InstitutionalCalibrationController {
    * @throws ResourceNotFoundException si no existe o no es institucional */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.calibrations.read",
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping("/runs/{runId}")
   public RunDetail get(@PathVariable UUID runId) {
     authorization.requireInstitutionalReader();

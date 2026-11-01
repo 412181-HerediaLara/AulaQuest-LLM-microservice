@@ -26,6 +26,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}")
 public class CourseEvaluationStatusController {
+  /** Scope de servicio que acepta el contrato de estas rutas. */
+  private static final String SERVICE_SCOPE = "llm.golden-set.manage";
+
   /** Consulta calibración activa, asignaciones y evaluaciones pendientes del
    * curso. */
   private final CourseEvaluationStatusService status;
@@ -103,7 +106,8 @@ public class CourseEvaluationStatusController {
    * @return página con las evaluaciones pendientes. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.evaluation.read",
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping("/pending-evaluations")
   public PendingEvaluationPage pendingEvaluations(
       @PathVariable UUID courseId) {
