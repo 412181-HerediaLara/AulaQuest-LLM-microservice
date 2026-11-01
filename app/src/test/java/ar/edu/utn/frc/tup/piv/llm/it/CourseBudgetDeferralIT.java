@@ -14,20 +14,13 @@ import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.sun.net.httpserver.HttpServer;
-import java.io.IOException;
 import java.math.BigDecimal;
-import java.net.InetSocketAddress;
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
-import java.util.Base64;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -61,55 +54,6 @@ class CourseBudgetDeferralIT extends AbstractIntegrationIT {
         course,
         TestOrganization.ID);
     ReflectionTestUtils.setField(gate, "enabled", true);
-  }
-
-  /**
-   * Servidor de token del starter: el proveedor de tokens de servicio lee el {@code exp} del
-   * {@code access_token}, así que el token falso debe ser un JWT con ese claim.
-   */
-  private static final HttpServer SERVICE_TOKEN_STUB = startServiceTokenStub();
-
-  private static HttpServer startServiceTokenStub() {
-    try {
-      HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-      server.createContext(
-          "/token",
-          exchange -> {
-            byte[] body =
-                ("{\"access_token\":\"" + serviceToken()
-                        + "\",\"token_type\":\"Bearer\",\"expires_in\":3600}")
-                    .getBytes(StandardCharsets.UTF_8);
-            exchange.getResponseHeaders().add("Content-Type", "application/json");
-            exchange.sendResponseHeaders(200, body.length);
-            exchange.getResponseBody().write(body);
-            exchange.close();
-          });
-      server.start();
-      return server;
-    } catch (IOException error) {
-      throw new IllegalStateException("No se pudo levantar el stub de tokens de servicio", error);
-    }
-  }
-
-  private static String serviceToken() {
-    Base64.Encoder encoder = Base64.getUrlEncoder().withoutPadding();
-    String header = encoder.encodeToString("{\"alg\":\"none\"}".getBytes(StandardCharsets.UTF_8));
-    long expiresAt = Instant.now().getEpochSecond() + 3600;
-    String payload =
-        encoder.encodeToString(("{\"exp\":" + expiresAt + "}").getBytes(StandardCharsets.UTF_8));
-    return header + "." + payload + ".it";
-  }
-
-  /**
-   * El starter de autorización pide el token M2M a {@code authz.service-token.url}, que por
-   * defecto apunta al Gateway ({@code api-gateway:8080}) y no existe en el test. Apuntarlo a
-   * {@link #SERVICE_TOKEN_STUB} evita el 503 de Cursos al consultar la lista del docente.
-   */
-  @DynamicPropertySource
-  static void serviceTokenFromTheLocalStub(DynamicPropertyRegistry registry) {
-    registry.add(
-        "authz.service-token.url",
-        () -> "http://127.0.0.1:" + SERVICE_TOKEN_STUB.getAddress().getPort() + "/token");
   }
 
   @AfterEach

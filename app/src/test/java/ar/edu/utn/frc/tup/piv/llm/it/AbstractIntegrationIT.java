@@ -321,6 +321,10 @@ public abstract class AbstractIntegrationIT {
   static final java.util.Set<String> USUARIOS_ADMIN =
       IntegrationIdentityStubState.ADMIN_USERS;
 
+  /** Token M2M de los stubs: el starter de autorización decodifica el JWT y exige su {@code exp}. */
+  private static final String SERVICE_TOKEN =
+      "eyJhbGciOiJub25lIn0.eyJleHAiOjQxMDI0NDQ4MDB9.it";
+
   static final com.sun.net.httpserver.HttpServer COURSES_STUB;
 
   static {
@@ -377,7 +381,7 @@ public abstract class AbstractIntegrationIT {
             String path = exchange.getRequestURI().getPath();
             byte[] cuerpo;
             if (path.endsWith("/public/auth/token")) {
-              cuerpo = ("{\"access_token\":\"it-m2m-token\",\"token_type\":\"Bearer\","
+              cuerpo = ("{\"access_token\":\"" + SERVICE_TOKEN + "\",\"token_type\":\"Bearer\","
                   + "\"expires_in\":3600}").getBytes(java.nio.charset.StandardCharsets.UTF_8);
             } else {
               String[] partes = path.split("/");
@@ -406,5 +410,9 @@ public abstract class AbstractIntegrationIT {
         "llm.courses.base-url", () -> "http://localhost:" + COURSES_STUB.getAddress().getPort());
     registry.add(
         "llm.users.base-url", () -> "http://localhost:" + COURSES_STUB.getAddress().getPort());
+    registry.add(
+        "authz.service-token.url",
+        () -> "http://localhost:" + COURSES_STUB.getAddress().getPort()
+            + "/api/users/public/auth/token");
   }
 }
