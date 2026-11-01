@@ -84,6 +84,36 @@ class GenerationRequestValidatorTest {
   }
 
   @Test
+  void rejectsCountsWhoseSumOverflowsIntoTheTotal() {
+    assertInvalid(
+        () ->
+            validator.validatePlan(
+                PlanRequest.ofDistribution(
+                    1,
+                    java.util.List.of(
+                        new TypeDistribution(
+                            QuestionType.TRUE_FALSE, Integer.MAX_VALUE, Integer.MAX_VALUE, 3)))),
+        "distribución");
+  }
+
+  @Test
+  void saysWhenTheProblemIsTheShapes() {
+    assertInvalid(
+        () ->
+            validator.validatePlan(
+                PlanRequest.ofDistribution(
+                    2,
+                    java.util.List.of(
+                        new TypeDistribution(
+                            QuestionType.MULTIPLE_CHOICE,
+                            2,
+                            0,
+                            0,
+                            java.util.List.of(new ChoiceConfig(4, 1)))))),
+        "formas");
+  }
+
+  @Test
   void rejectsNegativeRepeatedOrMissingTypesInADistribution() {
     java.util.List.of(
             java.util.List.of(new TypeDistribution(QuestionType.TRUE_FALSE, 2, -1, 0)),

@@ -57,7 +57,8 @@ public class JdbcGenerationRequestStore implements GenerationRequestStore {
       where d.course_cohort_id = ? and d.generation_request_id = any(?)
         and d.version = (
           select max(v.version) from llm.generation_drafts v
-          where v.generation_request_id = d.generation_request_id)
+          where v.course_cohort_id = d.course_cohort_id
+            and v.generation_request_id = d.generation_request_id)
       group by d.generation_request_id, d.version, d.status
       """;
 

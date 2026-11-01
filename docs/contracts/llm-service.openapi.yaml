@@ -16,7 +16,7 @@ info:
 
     En `distribution`, una fila de `MULTIPLE_CHOICE` acepta `choices`: una forma `{ options, correct }` por
     pregunta, de 2 a 6 opciones y con al menos una incorrecta. Una pregunta con varias correctas envía
-    `correct_option_indexes` y no `correct_option_index`; la edición acepta el mismo campo. Sin `choices`,
+    `correct_option_indexes` y no `correct_option_index`; la edición acepta el mismo campo y lo rechaza si el pedido no definió la forma. Sin `choices`,
     una pregunta sigue con la cantidad configurada de opciones y una sola correcta.
 
     ## Cambios de la 4.40.0 (aditivo)
@@ -8187,6 +8187,7 @@ components:
         request_id: { type: string }
     GenerationTypeDistribution:
       type: object
+      description: Cada cantidad va de 0 al tope de preguntas de un pedido.
       required: [type]
       properties:
         type: { type: string, enum: [MULTIPLE_CHOICE, TRUE_FALSE, SHORT_ANSWER, OPEN_ANSWER, MATCHING, ORDERING, MISSING_WORD, NUMERIC, CLOZE] }
@@ -8283,7 +8284,7 @@ components:
           type: array
           items: { type: string }
           description: "Opciones posibles para MULTIPLE_CHOICE."
-        correct_option_indexes: { type: array, items: { type: integer, minimum: 0 }, description: "Correctas de una MULTIPLE_CHOICE con varias. Con una sola se usa `correct_option_index`." }
+        correct_option_indexes: { type: array, items: { type: integer, minimum: 0 }, description: "Correctas de una MULTIPLE_CHOICE con varias. Con una sola se usa `correct_option_index`. Solo aparece si el pedido definió `choices`." }
         correct_option_index: { type: integer, minimum: 0, description: "Índice (0-based) de la opción correcta para MULTIPLE_CHOICE." }
         correct_answer: { type: boolean, description: "Respuesta esperada para TRUE_FALSE." }
         expected_answer: { type: string, description: "Respuesta esperada para SHORT_ANSWER o guía esperada para OPEN_ANSWER." }
@@ -8367,7 +8368,7 @@ components:
           type: array
           items: { type: string }
           description: "Opciones para MULTIPLE_CHOICE."
-        correct_option_indexes: { type: array, items: { type: integer, minimum: 0 }, description: "Correctas de una MULTIPLE_CHOICE con varias. Con una sola se usa `correct_option_index`." }
+        correct_option_indexes: { type: array, items: { type: integer, minimum: 0 }, description: "Correctas de una MULTIPLE_CHOICE con varias. Con una sola se usa `correct_option_index`. Solo aparece si el pedido definió `choices`." }
         correct_option_index: { type: integer, minimum: 0, description: "Índice de la opción correcta para MULTIPLE_CHOICE." }
         correct_answer: { type: boolean, description: "Respuesta esperada para TRUE_FALSE." }
         expected_answer: { type: string, description: "Respuesta esperada para SHORT_ANSWER o guía para OPEN_ANSWER." }

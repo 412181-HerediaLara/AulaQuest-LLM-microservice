@@ -76,6 +76,9 @@ final class ChoiceAnswerReader {
 
   QuestionAnswer read(JsonNode root, List<String> errors) {
     List<String> options = readOptions(root, limits.choiceOptions(), errors);
+    if (root.path("correctOptionIndexes").isArray()) {
+      errors.add("correctOptionIndexes solo se acepta si el pedido definió la forma de la pregunta");
+    }
     JsonNode index = root.path("correctOptionIndex");
     if (!index.canConvertToInt() || !index.isIntegralNumber()
         || index.asInt() < 0 || index.asInt() >= options.size()) {

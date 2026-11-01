@@ -689,6 +689,58 @@ class DraftReviewServiceTest {
   }
 
   @Test
+  void aQuestionAfterAFailedOneKeepsItsOwnShape() {
+    var type = ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionType.MULTIPLE_CHOICE;
+    var difficulty = reviewedQuestion(1, ReviewStatus.PENDING, source()).difficulty();
+    var failed =
+        new ReviewedQuestion(
+            UUID.randomUUID(), 1, type, difficulty, null, null, ReviewStatus.PENDING, false, 0,
+            List.of("fallo del modelo"), source());
+    var question =
+        new ReviewedQuestion(
+            UUID.randomUUID(), 2, type, difficulty, LONG_STATEMENT,
+            new QuestionAnswer.Choice(List.of("a", "b", "c", "d", "e"), List.of(0, 1)),
+            ReviewStatus.PENDING, false, 0, List.of(), source());
+    var draft = draft(failed, question);
+    lockReturns(draft);
+    when(store.updateQuestion(eq(cohort), eq(draft.id()), any())).thenReturn(true);
+    when(store.regenerationContext(cohort, requestId))
+        .thenReturn(
+            java.util.Optional.of(
+                new GenerationDraftStore.RegenerationContext(
+                    null,
+                    null,
+                    List.of(
+                        new ar.edu.utn.frc.tup.piv.llm.domain.generator.TypeDistribution(
+                            type,
+                            2,
+                            0,
+                            0,
+                            List.of(
+                                new ar.edu.utn.frc.tup.piv.llm.domain.generator.ChoiceConfig(4, 1),
+                                new ar.edu.utn.frc.tup.piv.llm.domain.generator.ChoiceConfig(
+                                    5, 2)))))));
+
+    var updated =
+        service.editQuestion(
+            cohort,
+            requestId,
+            question.id(),
+            new DraftReviewService.EditCommand(
+                LONG_STATEMENT,
+                List.of("v", "w", "x", "y", "z"),
+                null,
+                null,
+                null,
+                new DraftReviewService.StructuredEdit(
+                    null, null, null, null, null, null, List.of(2, 4))),
+            actor);
+
+    assertThat(updated.answer())
+        .isEqualTo(new QuestionAnswer.Choice(List.of("v", "w", "x", "y", "z"), List.of(2, 4)));
+  }
+
+  @Test
   void anEditKeepsTheShapeItsRequestAskedFor() {
     var question =
         new ReviewedQuestion(

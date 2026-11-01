@@ -4,8 +4,10 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.stream.Collectors;
 
 /**
  * Lo pedido; las indicaciones libres son dato, nunca instrucciones.
@@ -56,7 +58,7 @@ public record GenerationSpec(
                     .append(row.medium())
                     .append(':')
                     .append(row.hard())
-                    .append(row.choices().isEmpty() ? "" : ":" + row.choices()));
+                    .append(canonicalChoices(row.choices())));
     for (DocumentRange range : scope.documents()) {
       canonical
           .append("|doc:")
@@ -72,6 +74,13 @@ public record GenerationSpec(
         .append("|instructions:")
         .append(instructions);
     return sha256(canonical.toString());
+  }
+
+  // Escritas a mano: la huella no puede depender de cómo se imprime el record.
+  private static String canonicalChoices(List<ChoiceConfig> choices) {
+    return choices.stream()
+        .map(choice -> ":" + choice.options() + "/" + choice.correct())
+        .collect(Collectors.joining());
   }
 
   private static void appendPercents(

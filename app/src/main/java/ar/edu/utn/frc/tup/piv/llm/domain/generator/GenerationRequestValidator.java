@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
 /** Valida el pedido contra los límites configurados y junta las violaciones. */
 public final class GenerationRequestValidator {
@@ -24,6 +25,8 @@ public final class GenerationRequestValidator {
   public static final String INSTRUCTIONS_NOT_ALLOWED =
       "Las indicaciones contienen texto no permitido";
 
+  /** Campo de la distribución. */
+  private static final String FIELD_DISTRIBUTION = "distribution";
   /** Código de validación: valor fuera de rango. */
   private static final String VALIDATION_OUT_OF_RANGE = "VALIDATION_OUT_OF_RANGE";
   /** Código de validación: valor no permitido. */
@@ -77,7 +80,7 @@ public final class GenerationRequestValidator {
           request.difficultyPercent(), "Los porcentajes por dificultad", "difficultyPercent",
           violations, details);
     } else {
-      checkDistribution(request, violations, details);
+      checkDistribution(request, limits.maxQuestions(), violations, details);
     }
     failIfAny(violations, details);
   }
@@ -168,27 +171,41 @@ public final class GenerationRequestValidator {
     }
   }
 
-  // Un tipo por fila, cantidades no negativas y la suma igual a la cantidad pedida.
+  // Un tipo por fila, cantidades dentro del tope y suma igual a lo pedido.
+  // Sin el tope, cantidades enormes desbordan y suman justo lo pedido.
   private static void checkDistribution(
-      PlanRequest request, List<String> violations, List<GenerationViolation> details) {
+      PlanRequest request,
+      int maxQuestions,
+      List<String> violations,
+      List<GenerationViolation> details) {
     List<TypeDistribution> rows = request.distribution();
     boolean invalidRow =
-        rows.stream()
-            .anyMatch(
-                row -> row.type() == null || row.easy() < 0 || row.medium() < 0 || row.hard() < 0);
+        rows.stream().anyMatch(row -> row.type() == null || hasCountOutOfRange(row, maxQuestions));
     boolean repeated =
         rows.stream().map(TypeDistribution::type).distinct().count() != rows.size();
-    boolean invalidChoices =
-        rows.stream().anyMatch(GenerationRequestValidator::hasInvalidChoices);
-    int sum = rows.stream().mapToInt(TypeDistribution::total).sum();
-    if (invalidRow || repeated || invalidChoices || sum != request.total()) {
+    if (invalidRow
+        || repeated
+        || rows.stream().mapToLong(TypeDistribution::total).sum() != request.total()) {
       violations.add(
-          "La distribución debe tener un tipo por fila, cantidades no negativas y sumar "
+          "La distribución debe tener un tipo por fila, cantidades entre 0 y "
+              + maxQuestions
+              + " y sumar "
               + request.total());
       details.add(
           new GenerationViolation(
-              "distribution", VALIDATION_INVALID_VALUE, Map.of("sum", request.total())));
+              FIELD_DISTRIBUTION, VALIDATION_INVALID_VALUE, Map.of("sum", request.total())));
     }
+    if (!invalidRow && rows.stream().anyMatch(GenerationRequestValidator::hasInvalidChoices)) {
+      violations.add(
+          "Las formas de la distribución son solo de opción múltiple, una por pregunta, "
+              + "de 2 a 6 opciones y con alguna incorrecta");
+      details.add(GenerationViolation.of(FIELD_DISTRIBUTION, VALIDATION_INVALID_VALUE));
+    }
+  }
+
+  private static boolean hasCountOutOfRange(TypeDistribution row, int maxQuestions) {
+    return IntStream.of(row.easy(), row.medium(), row.hard())
+        .anyMatch(count -> count < 0 || count > maxQuestions);
   }
 
   // Las formas son de la opción múltiple: una posible por cada pregunta del tipo.

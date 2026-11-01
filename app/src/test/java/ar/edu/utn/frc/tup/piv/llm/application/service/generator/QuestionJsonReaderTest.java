@@ -285,6 +285,17 @@ class QuestionJsonReaderTest {
   }
 
   @Test
+  void severalCorrectOptionsAreRejectedWithoutARequestedShape() {
+    assertThat(
+            errorsOf(
+                GOOD_CHOICE.replace(
+                    "\"correctOptionIndex\":1",
+                    "\"correctOptionIndex\":1,\"correctOptionIndexes\":[1,2]"),
+                QuestionType.MULTIPLE_CHOICE))
+        .contains("correctOptionIndexes solo se acepta si el pedido definió la forma de la pregunta");
+  }
+
+  @Test
   void aFractionalCorrectOptionIndexIsRejected() {
     assertThat(
             errorsOf(
