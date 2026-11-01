@@ -10,7 +10,7 @@ info:
 
     En rutas privadas de organización, el Gateway escribe `X-Organization-Id` desde el claim firmado del token de servicio. La query opcional `organization_id` solo se compara con ese header y nunca aporta la identidad. Sin header válido para un servicio se responde 403 con tipo `https://tpi.utn.frc/errors/organization-required`; si la query difiere, 403 `https://tpi.utn.frc/errors/organization-mismatch`; si la query no es UUID válido, 400 `https://tpi.utn.frc/errors/organization-malformed`. Las respuestas son `application/problem+json`. Las rutas públicas y los diagnósticos `/internal` y `/whoami` están exceptuados.
 
-    Las rutas de presupuesto y consumo accesibles a Back Office aceptan `llm.golden-set.manage` o el scope específico de servicio: `llm.budget.read`, `llm.budget.write`, `llm.budget-admin.write`, `llm.consumption.read` o `llm.consumption.write`, según la operación. Las rutas personales conservan `llm.my-budget.read`. También se aplican los permisos y requisitos de identidad delegada de cada operación.
+    Las rutas de presupuesto y consumo accesibles a Back Office aceptan `llm.golden-set.manage` o el scope específico de servicio: `llm.budget.read`, `llm.budget.write`, `llm.budget-admin.write`, `llm.consumption.read` o `llm.consumption.write`, según la operación. Las rutas personales conservan `llm.my-budget.read`. También se aplican los permisos y requisitos de identidad delegada de cada operación: la falta de identidad responde 401 y un servicio válido sin el scope requerido responde 403.
 
     ## Cambios de la 4.37.0 (aditivo)
 
