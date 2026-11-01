@@ -499,7 +499,8 @@ inventada** (HU91 · CA3).
 10. **Criterios de la pregunta (desde la 4.36.0):** Tema 04 valida `criteria` con las mismas reglas de
     la sección 4.2 al guardar la pregunta, y manda los de la versión que vio el alumno. Una rúbrica
     guardada en la biblioteca de Tema 04 se copia a la pregunta al elegirla; Tema 07 solo recibe los
-    criterios copiados.
+    criterios copiados. Tema 04 limita los pesos a 2 decimales (CI-69) y exige `grading_instructions`
+    con `rubric_ref`; `saved_rubric_ref` y `saved_criterion_ref` quedan en Tema 04 y no se mandan.
 
 ---
 

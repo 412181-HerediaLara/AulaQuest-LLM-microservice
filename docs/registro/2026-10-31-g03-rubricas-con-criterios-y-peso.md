@@ -27,12 +27,12 @@ abiertas teóricas" (Taiga ref 7726), LLM-EP12-H02 (ref 7730), con impacto en Te
 
 | # | Decisión | Detalle |
 |---|---|---|
-| R1 | Criterios en la pregunta | El `criterion` de la pregunta abierta suma `criteria`: de 1 a 10 criterios `{ key, name, description, weight }`. `key` con letras minúsculas, dígitos y `_` (hasta 40) y única (la genera el editor a partir del nombre), `name` y `description` obligatorios, `weight` mayor que 0 y hasta 100, con decimales, y la suma exacta es 100 (las mismas reglas que prácticos). Vive en Teóricos, en el mismo `criterion` versionado, **sin migración** |
+| R1 | Criterios en la pregunta | El `criterion` de la pregunta abierta suma `criteria`: de 1 a 10 criterios `{ key, name, description, weight }`. `key` con letras minúsculas, dígitos y `_` (hasta 40) y única (la genera el editor a partir del nombre), `name` y `description` obligatorios, `weight` mayor que 0 y hasta 100, con decimales, y la suma exacta es 100 (las mismas reglas que prácticos). **Teóricos limita los pesos a 2 decimales** (CI-69); LLM acepta más y el contrato no cambia. Vive en Teóricos, en el mismo `criterion` versionado, **sin migración** |
 | R2 | Topes de largo | `name` hasta 100 caracteres, `description` hasta 1000, y la suma de todos los nombres, descripciones y `grading_instructions` hasta 4000 (el tope actual de `grading_instructions`). En code points, iguales en LLM y Teóricos |
 | R3 | Texto libre junto con criterios | Si la pregunta trae `criteria` y también `grading_instructions`, el texto se manda al modelo como **instrucción general** para todos los criterios (por ejemplo, "no penalizar la ortografía"). Sin `criteria`, todo sigue igual que el 23/10 |
 | R4 | Puntaje por criterio | El modelo puntúa cada criterio de 0 a 1 con su justificación. **No recibe los pesos**: el total lo calcula LLM en código, `score = Σ (weight × score_criterio) / 100`. La respuesta suma el desglose `criteria_scores` |
 | R5 | Cuándo es correcta | El total se redondea a un decimal (mitad hacia arriba: 0,55 → 0,6; 0,54 → 0,5) **solo para decidir**: `correct = total redondeado ≥ 0,6`, o sea total ≥ 0,55. El umbral 0,6 es configurable. El `score` viaja **sin redondear** y es el que usa Teóricos para la nota sugerida (0,73 sugiere el 73 % del máximo). La cuenta se hace en decimal exacto, para que 0,55 no quede en 0,5499… |
-| R6 | Rúbricas guardadas | La biblioteca de rúbricas reutilizables vive en **Teóricos**, por curso y dentro de su organización: cualquier docente del curso la ve y la carga. Al elegirla, sus criterios **se copian** a la pregunta (como las predefinidas, D5), así que editarla después no cambia las preguntas que ya la usan. Necesita migración en Teóricos, que se aprueba aparte |
+| R6 | Rúbricas guardadas | La biblioteca reutilizable vive en **Teóricos**, por curso y dentro de su organización: cualquier docente del curso la ve y la carga. Guarda **rúbricas y también criterios sueltos** (sin peso). Al elegirlos, se **copian** a la pregunta (como las predefinidas, D5), así que editarlos después no cambia las preguntas que ya los usan. Cada criterio de la pregunta puede traer `saved_criterion_ref { id, version }` y la pregunta `saved_rubric_ref`: son trazabilidad de Teóricos y **no viajan** a LLM. Necesita migración en Teóricos, que se aprueba aparte |
 | R7 | Versiones | Con criterios, el prompt es `open-answer-rubric-v2` y la versión del corrector `open-answer-ai-v3`. Sin criterios siguen `open-answer-rubric-v1` y `open-answer-ai-v2` |
 
 ## Regla vigente
@@ -89,11 +89,19 @@ Equipos de LLM (Tema 07) y Desafíos Teóricos (Tema 04).
 
 ## Evidencia
 
-Sin evidencia de prueba todavía: este registro documenta la decisión. La evidencia será:
+En LLM (rama `feature/llm-ep12-rubricas-con-peso`):
 
-- en LLM, las pruebas de validación de `criteria` (suma distinta de 100, más de 10, `key` repetida,
-  peso 0, topes), del cálculo ponderado y del umbral (0,549 → incorrecta, 0,55 → correcta), de la
-  salida incompleta del modelo (`UNAVAILABLE`) y de compatibilidad (pedido sin `criteria` igual que
-  antes), más el caso nuevo en el IT de contrato con Teóricos;
-- en Teóricos, la validación del `criterion`, el pedido con `criteria`, el desglose en la cola del
-  docente y la biblioteca de rúbricas guardadas.
+- `GradingCriteriaTest`: validación de `criteria` (suma distinta de 100, más de 10, `key` repetida,
+  peso 0, topes), cálculo ponderado y umbral (0,549 → incorrecta, 0,55 → correcta);
+- `CorrectionCommandValidatorTest`: reglas del pedido y tope de `grading_instructions` en code points
+  (2100 emojis valen, 4001 no; `63cf2c796`);
+- `GatewayOpenAnswerJudgeCriteriaTest`: prompt v2 sin pesos, salida incompleta del modelo
+  (`UNAVAILABLE`) y recorte de justificaciones por code points;
+- `OpenAnswerCorrectionAiIT`: corrección con criterios, desglose guardado y reintento sin volver a
+  pagar la IA;
+- `OpenAnswerTheoreticalChallengeContractIT`: pedido con criterios tal como lo arma Teóricos, desglose
+  leído con las reglas de `SuggestionDetailWriter`, pesos de 2 decimales (33,33 / 33,33 / 33,34) y
+  400 sin llamar al modelo con pesos que no suman 100; pedido sin `criteria` igual que antes.
+
+En Teóricos: PR 160 (validación del `criterion` y pedido con `criteria`, en `develop`), PR 165
+(desglose en la cola del docente) y PR 166 (biblioteca de criterios y rúbricas).
