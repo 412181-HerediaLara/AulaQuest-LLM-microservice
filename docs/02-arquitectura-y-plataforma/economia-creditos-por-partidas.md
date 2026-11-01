@@ -8,6 +8,12 @@ Los logs, manifests y checkpoints que se citan por nombre (`credit-*.log`, `cred
 ronda; no se versionan. `verify.yml` no corre en PRs hacia `develop`: para revisar, la evidencia
 es el gate local integral, que debe repetirse sobre la rama sincronizada.
 
+> **Renumeración del 2026-11-01.** `develop` incorporó `V199__backfill_rag_rows_organization.sql`.
+> Con autorización del usuario, las migraciones de esta rama pasaron a **V200–V204** (`git mv`,
+> mismo contenido): V199→V200 provenance, V200→V201 legacy tracking, V201→V202 atribución
+> canónica, V202→V203 respaldo y actores, V203→V204 derechos protegidos. Las secciones
+> históricas de abajo conservan la numeración con la que se ejecutaron (V199–V203).
+
 ## Decisiones aprobadas
 
 - USD conserva la autoridad; CREDITS_V1 representa 100.000 Créditos/USD.
