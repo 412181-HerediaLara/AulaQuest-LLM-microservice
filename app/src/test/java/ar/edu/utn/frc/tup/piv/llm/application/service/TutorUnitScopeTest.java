@@ -17,6 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -154,4 +155,17 @@ class TutorUnitScopeTest {
     verify(rag).contextFor(COHORT_ID, SECTION_ID, MESSAGE);
     verify(rag, never()).contextFor(COHORT_ID, MESSAGE);
   }
+  @Test
+  void materialLookupUsesResolvedSelectionInsteadOfResolvingSectionAgain() {
+    TutorRagContextPort rag = mock(TutorRagContextPort.class);
+    Set<UUID> selected = Set.of(UUID.randomUUID());
+    when(rag.contextFor(COHORT_ID, MESSAGE, selected)).thenReturn(
+        new RagContext(List.of(), List.of(), new SupportAssessment.InsufficientSupport(0, 1)));
+    var lookup = new TutorMaterialLookup(rag, true, 1000L);
+    var attribution = new AiCallAttribution(AiCallDomain.TUTOR, COHORT_ID, LEARNER_ID);
+    lookup.start(COHORT_ID, SECTION_ID, MESSAGE, attribution, selected).await();
+    verify(rag).contextFor(COHORT_ID, MESSAGE, selected);
+    verify(rag, never()).contextFor(COHORT_ID, SECTION_ID, MESSAGE);
+  }
+
 }

@@ -313,6 +313,7 @@ TeacherEvaluationController.list	llm.evaluation.read	ADMIN,DOCENTE,GESTOR,PROFES
 TeacherReviewController.correct	llm.evaluation.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 TeacherReviewController.list	llm.evaluation.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 TutorInteractionController.create	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
+TutorMaterialsController.list	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
 VersionedSkillsController.attach	llm.skill.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 VersionedSkillsController.catalog	llm.skill.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 VersionedSkillsController.clone	llm.skill.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER

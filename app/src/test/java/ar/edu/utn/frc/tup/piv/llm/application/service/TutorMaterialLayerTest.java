@@ -197,7 +197,7 @@ class TutorMaterialLayerTest {
 
   /** Una búsqueda que llega a tiempo no deja ningún aviso. */
   @Test
-  void aSearchThatArrivesInTimeLogsNothing() {
+  void aSearchThatArrivesInTimeLogsOnlyMetadata() {
     when(rag.contextFor(any(), anyString())).thenReturn(supported(MATERIAL));
     Logger logger = (Logger) LoggerFactory.getLogger(TutorMaterialLookup.class);
     ListAppender<ILoggingEvent> appender = new ListAppender<>();
@@ -206,7 +206,11 @@ class TutorMaterialLayerTest {
     try {
       service(enabled(800)).respond(request("¿cómo arranco?"), UUID.randomUUID(), actor);
 
-      assertThat(appender.list).isEmpty();
+      assertThat(appender.list).singleElement().satisfies(event -> {
+        assertThat(event.getLevel()).isEqualTo(Level.INFO);
+        assertThat(event.getFormattedMessage()).contains("fragmentos=", "documentos=")
+            .doesNotContain("¿cómo arranco?", MATERIAL);
+      });
     } finally {
       logger.detachAppender(appender);
     }

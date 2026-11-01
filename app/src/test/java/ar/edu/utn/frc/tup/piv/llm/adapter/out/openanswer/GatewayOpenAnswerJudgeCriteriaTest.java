@@ -200,6 +200,21 @@ class GatewayOpenAnswerJudgeCriteriaTest {
     assertThat(evaluation.criteria().get(0).justification()).hasSize(CriterionScore.JUSTIFICATION_MAX_CHARS);
   }
 
+  // El recorte cuenta code points, como el dominio: no deja un surrogate suelto.
+  @Test
+  void longJustificationsAreCutWithoutSplittingAnEmoji() {
+    String reply = "{\"criteria\": [{\"key\": \"concepto\", \"score\": 1, \"justification\": \""
+        + "😀".repeat(CriterionScore.JUSTIFICATION_MAX_CHARS + 1) + "\"}, {\"key\": \"ejemplo\", \"score\": 1,"
+        + " \"justification\": \"J\"}], \"justification\": \""
+        + "😀".repeat(RubricEvaluation.JUSTIFICATION_MAX_CHARS + 1) + "\"}";
+
+    var evaluation = replying(reply).evaluateCriteria("s", RUBRIC, List.of(), "a", DEADLINE);
+
+    assertThat(evaluation.criteria().get(0).justification())
+        .isEqualTo("😀".repeat(CriterionScore.JUSTIFICATION_MAX_CHARS));
+    assertThat(evaluation.justification()).isEqualTo("😀".repeat(RubricEvaluation.JUSTIFICATION_MAX_CHARS));
+  }
+
   @Test
   void theTeacherKeyEvaluatesByCriteriaToo() {
     var routing = mock(PersonalKeyRouting.class);

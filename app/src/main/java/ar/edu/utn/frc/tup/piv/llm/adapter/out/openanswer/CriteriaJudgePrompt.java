@@ -140,9 +140,13 @@ final class CriteriaJudgePrompt {
         capped(justification.asText(), CriterionScore.JUSTIFICATION_MAX_CHARS));
   }
 
+  // En code points, como lo cuenta el dominio: no parte un emoji a la mitad.
   private static String capped(String text, int max) {
     String stripped = text.strip();
-    return stripped.length() <= max ? stripped : stripped.substring(0, max).strip();
+    if (stripped.codePointCount(0, stripped.length()) <= max) {
+      return stripped;
+    }
+    return stripped.substring(0, stripped.offsetByCodePoints(0, max)).strip();
   }
 
   // Lo que hace falta para leer la salida.

@@ -30,7 +30,7 @@ El ledger USD existente sigue siendo la única autoridad de asignaciones, reserv
 La [matriz económica y sus límites](../../02-arquitectura-y-plataforma/fronteras-economicas-creditos-y-api-keys.md)
 identifica controles institucionales separados y las garantías que no son universales.
 
-### Transición a la economía por partidas — OpenAPI 4.39.0 (2026-11-01)
+### Transición a la economía por partidas — OpenAPI 4.40.0 (2026-11-01)
 
 Cambios aditivos de [ADR-031](../../00-gobierno-y-evolucion/adr/ADR-031-economia-creditos-por-partidas.md),
 **sin habilitar** en ningún entorno. Lo que un consumidor actual debe tolerar desde ya:
