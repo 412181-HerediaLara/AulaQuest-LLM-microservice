@@ -109,7 +109,7 @@ public class CourseBudgetService {
       UUID courseCohortId, String totalText, String reason, CallerIdentity actor) {
     BigDecimal total = FundsAmount.parse(totalText);
     String note = ReasonText.required(reason);
-    UUID author = requireAuthor(actor);
+    requireAuthor(actor);
     return bookkeeping.inTransaction(
         () -> {
           budgets.lockCourse(courseCohortId);
@@ -124,7 +124,7 @@ public class CourseBudgetService {
             return view(courseCohortId, current, allocated, false);
           }
           int version = current.map(entry -> entry.version() + 1).orElse(1);
-          UUID id = budgets.appendBudget(courseCohortId, version, total, note, author);
+          UUID id = budgets.appendBudget(courseCohortId, version, total, note, actor);
           ObjectNode details =
               bookkeeping
                   .newNode()
@@ -197,7 +197,7 @@ public class CourseBudgetService {
     String note = ReasonText.optional(command.reason());
     List<UUID> ids = distinct(command.studentIds());
     CallerIdentity actor = command.actor();
-    UUID author = requireAuthor(actor);
+    requireAuthor(actor);
     Optional<JsonNode> replayed =
         replay(command, hash(ids, amount, note));
     if (replayed.isPresent()) {
@@ -205,7 +205,7 @@ public class CourseBudgetService {
     }
     try {
       activeStudents.requireAll(command.courseCohortId(), ids, actor);
-      return bookkeeping.inTransaction(() -> apply(command, ids, amount, note, author));
+      return bookkeeping.inTransaction(() -> apply(command, ids, amount, note));
     } catch (RuntimeException exception) {
       bookkeeping.release(actor, command.idempotencyKey());
       throw exception;
@@ -213,7 +213,7 @@ public class CourseBudgetService {
   }
 
   private AllocationResult apply(
-      AssignAllocation command, List<UUID> ids, BigDecimal amount, String note, UUID author) {
+      AssignAllocation command, List<UUID> ids, BigDecimal amount, String note) {
     UUID course = command.courseCohortId();
     budgets.lockCourse(course);
     BigDecimal total =
@@ -244,8 +244,7 @@ public class CourseBudgetService {
         ids.stream()
             .map(
                 id ->
-                    new NewAllocation(
-                        course, id, amount, note, command.idempotencyKey(), author, command.actor()))
+                    new NewAllocation(course, id, amount, note, command.idempotencyKey(), command.actor()))
             .toList());
     List<StudentBudgetView> views =
         ids.stream().map(id -> student(id, amount, consumed)).toList();

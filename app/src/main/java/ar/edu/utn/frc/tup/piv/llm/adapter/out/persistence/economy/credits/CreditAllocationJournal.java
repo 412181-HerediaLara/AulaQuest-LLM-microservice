@@ -33,7 +33,7 @@ public final class CreditAllocationJournal {
    * @param student allocation beneficiary
    * @param total new absolute allocation
    * @param reference canonical allocation identity
-   * @param actor actual caller, or null for AUTO_INITIAL */
+   * @param actor caller with its real correlation (AUTO_INITIAL: initiator) */
   public void change(UUID course, UUID student, BigDecimal total, UUID reference, CallerIdentity actor) {
     if (!managed(course)) {
       return;

@@ -14,6 +14,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -33,10 +34,16 @@ public class CourseBudgetRepository implements CourseBudgetPort {
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
+  /** Procedencia del total legacy, en la misma transacción. */
+  private final CreditLegacyBudgetJournal budgetJournal;
+  /** Procedencia de cada asignación, en la misma transacción. */
+  private final CreditAllocationJournal allocationJournal;
 
   /** @param jdbcParam acceso JDBC */
   public CourseBudgetRepository(JdbcTemplate jdbcParam) {
     this.jdbc = jdbcParam;
+    this.budgetJournal = new CreditLegacyBudgetJournal(jdbcParam);
+    this.allocationJournal = new CreditAllocationJournal(jdbcParam);
   }
 
   /** {@inheritDoc} */
@@ -74,11 +81,13 @@ public class CourseBudgetRepository implements CourseBudgetPort {
   /** {@inheritDoc} */
   @Override
   public UUID appendBudget(
-      UUID courseCohortId, int version, BigDecimal totalUsd, String reason, UUID createdBy) {
+      UUID courseCohortId, int version, BigDecimal totalUsd, String reason, CallerIdentity actor) {
     UUID id = UUID.randomUUID();
-    var actor = new CallerIdentity("llm-service", createdBy, id.toString(),
-        "00-" + id.toString().replace("-", "") + "-0000000000000001-01");
-    new CreditLegacyBudgetJournal(jdbc).change(courseCohortId, totalUsd, id, reason, actor);
+    UUID createdBy = Objects.requireNonNull(actor.delegatedUserId(), "createdBy");
+    // credit_commands: registra el servicio, el humano va en actor_user_id
+    // y la correlación es la del pedido real, nunca derivada de la fila.
+    budgetJournal.change(courseCohortId, totalUsd, id, reason,
+        new CallerIdentity("llm-service", createdBy, actor.requestId(), actor.traceparent()));
     jdbc.update(
         "insert into llm.course_ai_budget (id, course_cohort_id, version, total_usd, reason,"
             + " created_by, created_at) values (?, ?, ?, ?, ?, ?, clock_timestamp())",
@@ -123,10 +132,8 @@ public class CourseBudgetRepository implements CourseBudgetPort {
 
   private void appendAllocation(String source, NewAllocation allocation) {
       UUID id = UUID.randomUUID();
-      var actor = allocation.actor() == null ? new CallerIdentity("llm-service", allocation.createdBy(),
-          allocation.idempotencyKey().toString(),
-          "00-" + allocation.idempotencyKey().toString().replace("-", "") + "-0000000000000001-01") : allocation.actor();
-      new CreditAllocationJournal(jdbc).change(allocation.courseCohortId(), allocation.studentId(), allocation.allocatedUsd(), id, actor);
+      allocationJournal.change(allocation.courseCohortId(), allocation.studentId(), allocation.allocatedUsd(), id,
+          allocation.actor());
       jdbc.update(
           "insert into llm.student_ai_allocation (id, course_cohort_id, student_id, allocated_usd,"
               + " source, reason, idempotency_key, created_by, created_at)"

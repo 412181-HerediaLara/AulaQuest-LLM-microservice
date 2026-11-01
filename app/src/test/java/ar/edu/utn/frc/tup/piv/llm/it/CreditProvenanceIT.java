@@ -183,7 +183,7 @@ class CreditProvenanceIT {
           "00-11111111111111111111111111111111-1111111111111111-01", java.util.Set.of("STUDENT")));
       org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(learner);
       mvc.perform(httpRead("me")).andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
-          .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.student").value(student.toString()))
+          .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.student_id").value(student.toString()))
           .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.balance.available").value("10000.000"));
       mvc.perform(httpRead("me/history")).andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk());
       assertThat(count("credit_commands")).isEqualTo(commandsBeforeReads);
@@ -428,17 +428,25 @@ class CreditProvenanceIT {
     var transactions = new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource()));
     transactions.executeWithoutResult(status -> {
       repository.lockCourse(course);
-      repository.appendBudget(course, 2, new BigDecimal("1.2"), "institutional increase", actor);
+      repository.appendBudget(course, 2, new BigDecimal("1.2"), "institutional increase", humanActor());
       repository.appendAllocations("PROFESSOR_ASSIGNMENT", List.of(new ar.edu.utn.frc.tup.piv.llm.application.model.NewAllocation(
-          course, student, new BigDecimal("0.2"), "grant", UUID.randomUUID(), actor, null)));
+          course, student, new BigDecimal("0.2"), "grant", UUID.randomUUID(), humanActor())));
     });
+    // Los writers legacy dejan en el journal la correlación real del pedido, no una derivada del id.
+    for (String operation : List.of("credits.legacy.budget", "credits.allocation")) {
+      assertThat(jdbc.queryForMap("select actor_user_id,request_id,traceparent from llm.credit_commands"
+          + " where course_cohort_id=? and operation=? order by created_at desc limit 1", course, operation))
+          .containsEntry("actor_user_id", actor)
+          .containsEntry("request_id", "provenance-request")
+          .containsEntry("traceparent", "00-22222222222222222222222222222222-2222222222222222-01");
+    }
     assertThat(jdbc.queryForObject("select sum(allocated_usd) from llm.credit_lot_positions where course_cohort_id=?"
         + " and student_id=?", BigDecimal.class, course, student)).isEqualByComparingTo("0.2");
     assertThat(sourceFunding("ADMIN")).isEqualByComparingTo("0.2");
     transactions.executeWithoutResult(status -> {
       repository.lockCourse(course);
       repository.appendAllocations("PROFESSOR_ASSIGNMENT", List.of(new ar.edu.utn.frc.tup.piv.llm.application.model.NewAllocation(
-          course, student, new BigDecimal("0.05"), "reduce free", UUID.randomUUID(), actor, null)));
+          course, student, new BigDecimal("0.05"), "reduce free", UUID.randomUUID(), humanActor())));
     });
     assertThat(jdbc.queryForObject("select llm.credit_positions_match(?)", Boolean.class, course)).isTrue();
   }
@@ -469,7 +477,7 @@ class CreditProvenanceIT {
     transactions.executeWithoutResult(status -> {
       repository.lockCourse(course);
       repository.appendAllocations("PROFESSOR_ASSIGNMENT", List.of(new ar.edu.utn.frc.tup.piv.llm.application.model.NewAllocation(
-          course, student, new BigDecimal("0.15"), "funded grant", UUID.randomUUID(), actor, null)));
+          course, student, new BigDecimal("0.15"), "funded grant", UUID.randomUUID(), humanActor())));
     });
     var ledger = new JdbcEconomicLedgerAdapter(jdbc, new DataSourceTransactionManager(jdbc.getDataSource()));
     ledger.open(new EconomicLedgerPort.AccountOpening(new EconomicAccount(EconomicAccount.Kind.STUDENT, course, student),
@@ -477,7 +485,7 @@ class CreditProvenanceIT {
     assertThatThrownBy(() -> transactions.executeWithoutResult(status -> {
       repository.lockCourse(course);
       repository.appendAllocations("PROFESSOR_ASSIGNMENT", List.of(new ar.edu.utn.frc.tup.piv.llm.application.model.NewAllocation(
-          course, student, new BigDecimal("0.17"), "unfunded increase", UUID.randomUUID(), actor, null)));
+          course, student, new BigDecimal("0.17"), "unfunded increase", UUID.randomUUID(), humanActor())));
     })).isInstanceOf(RuntimeException.class);
     assertThat(studentSum("allocated_usd")).isEqualByComparingTo("0.15");
     assertThat(jdbc.queryForObject("select llm.credit_positions_match(?)", Boolean.class, course)).isTrue();
@@ -492,7 +500,7 @@ class CreditProvenanceIT {
     new TransactionTemplate(manager).executeWithoutResult(status -> {
       repository.lockCourse(course);
       repository.appendAllocations("PROFESSOR_ASSIGNMENT", List.of(new ar.edu.utn.frc.tup.piv.llm.application.model.NewAllocation(
-          course, UUID.randomUUID(), new BigDecimal("0.90"), "all backing assigned", UUID.randomUUID(), actor, null)));
+          course, UUID.randomUUID(), new BigDecimal("0.90"), "all backing assigned", UUID.randomUUID(), humanActor())));
     });
     var ledger = new JdbcEconomicLedgerAdapter(jdbc, manager,
         new ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository(jdbc));
@@ -533,7 +541,7 @@ class CreditProvenanceIT {
     new TransactionTemplate(manager).executeWithoutResult(status -> {
       repository.lockCourse(course);
       repository.appendAllocations("PROFESSOR_ASSIGNMENT", List.of(new ar.edu.utn.frc.tup.piv.llm.application.model.NewAllocation(
-          course, UUID.randomUUID(), new BigDecimal("0.90"), "other allocation", UUID.randomUUID(), actor, null)));
+          course, UUID.randomUUID(), new BigDecimal("0.90"), "other allocation", UUID.randomUUID(), humanActor())));
     });
     var administration = new JdbcFundingAdministration(jdbc, manager, repository, new ObjectMapper());
     administration.fixContribution(new FundingAdministrationPort.Contribution(context(), new BigDecimal("1.20"), 1));
@@ -576,7 +584,7 @@ class CreditProvenanceIT {
     new TransactionTemplate(manager).executeWithoutResult(status -> {
       repository.lockCourse(course);
       repository.appendAllocations("PROFESSOR_ASSIGNMENT", List.of(new ar.edu.utn.frc.tup.piv.llm.application.model.NewAllocation(
-          course, UUID.randomUUID(), new BigDecimal("0.90"), "other allocation", UUID.randomUUID(), actor, null)));
+          course, UUID.randomUUID(), new BigDecimal("0.90"), "other allocation", UUID.randomUUID(), humanActor())));
     });
     funding().configureLimit(new FundingRequestPort.LimitChange(context(), "COHORT", course, BigDecimal.ONE, 0));
     UUID teacher = funding().request(request(credential(), "0.20", context()));
@@ -1049,7 +1057,7 @@ class CreditProvenanceIT {
         .executeWithoutResult(status -> {
           repository.lockCourse(course);
           repository.appendAllocations("PROFESSOR_ASSIGNMENT", List.of(new ar.edu.utn.frc.tup.piv.llm.application.model.NewAllocation(
-              course, student, new BigDecimal("0.14"), "cannot confiscate purchased remainder", UUID.randomUUID(), actor, null)));
+              course, student, new BigDecimal("0.14"), "cannot confiscate purchased remainder", UUID.randomUUID(), humanActor())));
         })).isInstanceOf(RuntimeException.class);
     assertThat(studentSum("allocated_usd")).isEqualByComparingTo("0.15");
   }
@@ -1288,7 +1296,7 @@ class CreditProvenanceIT {
     new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource())).executeWithoutResult(status -> {
       repository.lockCourse(course);
       repository.appendAllocations("PROFESSOR_ASSIGNMENT", List.of(new ar.edu.utn.frc.tup.piv.llm.application.model.NewAllocation(
-          course, recipient, new BigDecimal(total), "authorized financial fixture", UUID.randomUUID(), actor,
+          course, recipient, new BigDecimal(total), "authorized financial fixture", UUID.randomUUID(),
           new ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity("test-service", actor, "request", "trace"))));
     });
   }
@@ -2117,6 +2125,12 @@ class CreditProvenanceIT {
     return new JdbcFundingApprovals(jdbc, new DataSourceTransactionManager(jdbc.getDataSource()),
         new ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseBudgetRepository(jdbc),
         new ProviderCredentialRepository(jdbc, mapper), mapper);
+  }
+
+  /** Humano autenticado con correlación real, como la que reciben los writers legacy. */
+  private ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity humanActor() {
+    return ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity.ofUser(actor, "provenance-request",
+        "00-22222222222222222222222222222222-2222222222222222-01");
   }
 
   private void managedFixture() {

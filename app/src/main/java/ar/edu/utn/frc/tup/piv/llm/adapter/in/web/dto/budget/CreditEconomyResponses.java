@@ -16,7 +16,8 @@ public final class CreditEconomyResponses {
    * @param version optimistic financial version
    * @param policy credits conversion identifier
    * @param finances exact financial capacity */
-  public record Course(UUID cohort, String mode, long version, String policy, CourseFinances finances) { }
+  public record Course(@JsonProperty("course_cohort_id") UUID cohort, String mode, long version,
+      @JsonProperty("policy_version") String policy, CourseFinances finances) { }
 
   /** @param value consistent application snapshot
    * @return public cohort projection */
@@ -64,7 +65,8 @@ public final class CreditEconomyResponses {
   /** @param cohort verified cohort
    * @param student authorized beneficiary
    * @param policy credits conversion identifier */
-  public record StudentIdentity(UUID cohort, UUID student, String policy) { }
+  public record StudentIdentity(@JsonProperty("course_cohort_id") UUID cohort, @JsonProperty("student_id") UUID student,
+      @JsonProperty("policy_version") String policy) { }
 
   /** Accounting availability and usable backing are deliberately distinct.
    * @param assigned absolute assignment

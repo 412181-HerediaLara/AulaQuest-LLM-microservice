@@ -1,8 +1,10 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.credits;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import java.math.BigDecimal;
 import java.util.UUID;
+import org.slf4j.MDC;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -51,18 +53,42 @@ final class CreditRecording {
     }
     if (command == null) {
       command = UUID.randomUUID();
-      String traceparent = trace == null ? "00-" + command.toString().replace("-", "") + "-0000000000000001-01" : trace;
+      var correlation = Correlation.of(request, trace, command);
       jdbc.update("insert into llm.credit_commands(id,course_cohort_id,organization_id,operation,caller_service,actor_user_id,"
           + "idempotency_key,fingerprint,request_id,traceparent,result)"
-          + " select ?,course_cohort_id,organization_id,?,?,?,?,?,?,?,'{\"actor_kind\":\"LEDGER\"}'::jsonb"
+          + " select ?,course_cohort_id,organization_id,?,?,?,?,?,?,?,jsonb_build_object('actor_kind','LEDGER','trace_origin',?::text)"
           + " from llm.credit_economy_cohorts where course_cohort_id=?", command, operation,
           actor == null ? "llm-service" : actor.serviceId(), actor == null ? null : actor.delegatedUserId(), command, command.toString(),
-          request == null ? command.toString() : request, traceparent, course);
+          correlation.requestId(), correlation.traceparent(), correlation.origin(), course);
     }
     UUID id = UUID.randomUUID();
     jdbc.update("insert into llm.credit_postings"
         + "(id,command_id,course_cohort_id,lot_id,dimension,delta_usd,reference_type,reference_id,related_posting_id)"
         + " values (?,?,?,?,?,?,?,?,?)", id, command, course, lot, dimension, delta, referenceType, reference, related);
     return id;
+  }
+
+  /** @param requestId persisted request id
+   * @param traceparent persisted W3C trace
+   * @param origin CALLER, THREAD or INTERNAL */
+  private record Correlation(String requestId, String traceparent, String origin) {
+    /** Caller trace, else the thread's request, else a flagged root.
+     * @param request explicit causal request, or null
+     * @param trace explicit causal trace, or null
+     * @param command command identity, the last-resort request id
+     * @return the correlation to persist */
+    static Correlation of(String request, String trace, UUID command) {
+      if (trace != null) {
+        return new Correlation(request == null ? command.toString() : request, trace, "CALLER");
+      }
+      String threadTrace = MDC.get(TraceContext.TRACEPARENT_MDC_KEY);
+      if (!TraceContext.isValidTraceparent(threadTrace)) {
+        return new Correlation(request == null ? command.toString() : request, TraceContext.newRoot(), "INTERNAL");
+      }
+      String threadRequest = MDC.get(TraceContext.REQUEST_ID_MDC_KEY);
+      String requestId = request != null ? request
+          : TraceContext.isValidRequestId(threadRequest) ? threadRequest : command.toString();
+      return new Correlation(requestId, TraceContext.childOf(threadTrace), "THREAD");
+    }
   }
 }

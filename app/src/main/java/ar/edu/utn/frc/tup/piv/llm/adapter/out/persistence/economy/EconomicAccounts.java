@@ -17,10 +17,13 @@ final class EconomicAccounts {
   private final JdbcTemplate jdbc;
   /** Bloqueo compartido con asignaciones vigentes. */
   private final EconomicSql sql;
+  /** Compromisos por fuente de las cohortes gestionadas. */
+  private final CreditCommitments commitments;
 
   EconomicAccounts(JdbcTemplate jdbcParam, EconomicSql sqlParam) {
     this.jdbc = jdbcParam;
     this.sql = sqlParam;
+    this.commitments = new CreditCommitments(jdbcParam);
   }
 
   void open(AccountOpening opening) {
@@ -116,7 +119,6 @@ final class EconomicAccounts {
           order by created_at desc, id desc limit 1) s on true
         where u.course_cohort_id = ? and u.kind = 'STUDENT'
         """, BigDecimal.class, course);
-    var commitments = new CreditCommitments(jdbc);
     boolean managed = commitments.managed(course);
     return new CourseFunding(budget.version(), budget.total(), protectedAssignments,
         managed ? commitments.excess(course) : excess, managed ? commitments.market(course) : BigDecimal.ZERO);
@@ -124,12 +126,10 @@ final class EconomicAccounts {
 
   BigDecimal distributable(java.util.UUID course) {
     var available = balance(new EconomicAccount(EconomicAccount.Kind.COURSE, course, null)).availableUsd();
-    var commitments = new CreditCommitments(jdbc);
     return commitments.managed(course) ? available.min(commitments.distributable(course)) : available;
   }
 
   BigDecimal studentDebt(EconomicAccount account) {
-    var commitments = new CreditCommitments(jdbc);
     return commitments.managed(account.courseCohortId())
         ? commitments.studentExcess(account.courseCohortId()).getOrDefault(account.studentId(), BigDecimal.ZERO)
         : balance(account).availableUsd().negate().max(BigDecimal.ZERO);

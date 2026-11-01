@@ -82,7 +82,11 @@ final class IndividualBudgetCredits {
       return initialization(account.id());
     }
     UUID allocationId = UUID.randomUUID();
-    new CreditAllocationJournal(jdbc).change(account.courseCohortId(), account.studentId(), originalAmount, allocationId, null);
+    // audit_events exige un usuario real: identifica al iniciador autenticado,
+    // no a un aprobador. AUTO_INITIAL y actor_service expresan el origen. El journal
+    // de procedencia recibe la misma traza real del pedido que disparó la asignación.
+    var system = new CallerIdentity("llm-service", initiator.delegatedUserId(), initiator.requestId(), initiator.traceparent());
+    new CreditAllocationJournal(jdbc).change(account.courseCohortId(), account.studentId(), originalAmount, allocationId, system);
     jdbc.update("""
         insert into llm.student_ai_allocation
           (id, course_cohort_id, student_id, allocated_usd, source, idempotency_key, actor_service,
@@ -90,9 +94,6 @@ final class IndividualBudgetCredits {
         values (?, ?, ?, ?, 'AUTO_INITIAL', ?, 'llm-service', ?, 'Configuración inicial prospectiva', clock_timestamp())
         """, allocationId, account.courseCohortId(), account.studentId(), originalAmount, account.id(), originalAmount);
     ready(account.id(), originalAmount, allocationId);
-    // audit_events exige un usuario real: identifica al iniciador autenticado,
-    // no a un aprobador. AUTO_INITIAL y actor_service expresan el origen.
-    var system = new CallerIdentity("llm-service", initiator.delegatedUserId(), initiator.requestId(), initiator.traceparent());
     audit.record("AI_BUDGET_INITIALIZED", "student-ai-allocation", allocationId, system,
         "{\"account_id\":\"" + account.id() + "\",\"amount_usd\":\"" + originalAmount.toPlainString() + "\"}");
     return initialization(account.id());

@@ -13,15 +13,18 @@ import org.springframework.jdbc.core.RowCallbackHandler;
 final class EconomicSql {
   /** Acceso JDBC del servicio. */
   private final JdbcTemplate jdbc;
+  /** Apertura de atribución de cohortes gestionadas, bajo el mismo lock. */
+  private final CreditLedgerJournal journal;
 
   EconomicSql(JdbcTemplate jdbcParam) {
     this.jdbc = jdbcParam;
+    this.journal = new CreditLedgerJournal(jdbcParam);
   }
 
   void lock(UUID course) {
     RowCallbackHandler ignore = rs -> { };
     jdbc.query("select pg_advisory_xact_lock(hashtextextended(?, 0))", ignore, course.toString());
-    new CreditLedgerJournal(jdbc).prepare(course);
+    journal.prepare(course);
   }
 
   void lockPhysical(UUID operationId) {

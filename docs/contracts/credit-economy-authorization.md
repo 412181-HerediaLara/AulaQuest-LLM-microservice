@@ -28,7 +28,7 @@ caché global ni se acepta un rol como sustituto de la capacidad específica.
 | Límites | `llm.budget-admin.write` | `llm.funding-limits.write` |
 | Congelar/reactivar/sustituir | `llm.budget-admin.write` | `llm.funding-backing.write` |
 | Fuentes y economía institucional | `llm.budget.read` | `llm.funding-origin.read` |
-| Consulta de límites | `llm.budget.read` | `llm.funding-limits.write` |
+| Consulta de límites | `llm.budget.read` | `llm.funding-origin.read` (lectura; no exige escritura) |
 | Solicitudes propias | `llm.budget.read` | `llm.funding.request`, docente lector y ownership |
 | Economía/alumnos para docente | `llm.budget.read` | El mismo código, fresco y con Courses |
 | Saldo/historial propio | `llm.my-budget.read` | El mismo código, fresco y alumno activo |

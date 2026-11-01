@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.credits;
 
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FundingAdministrationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FundingRequestPort.Context;
@@ -57,7 +58,8 @@ public final class JdbcFundingAdministration implements FundingAdministrationPor
             BigDecimal total = FundsAmount.parse(budget.map(value -> value.totalUsd()).orElse(BigDecimal.ZERO)
                 .add(delta).toPlainString());
             budgets.appendBudget(course, budget.map(value -> value.version() + 1).orElse(1), total,
-                context.checkpoint().evidenceReference(), context.actor());
+                context.checkpoint().evidenceReference(), CallerIdentity.ofUser(context.actor(),
+            context.checkpoint().requestId(), context.checkpoint().traceparent()));
             jdbc.update("update llm.credit_economy_cohorts set version=version+1 where course_cohort_id=?", course);
           }
         });

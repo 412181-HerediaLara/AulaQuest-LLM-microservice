@@ -89,7 +89,8 @@ public class CreditEconomyController {
       legacyRoles = {ADMIN_ROLE, DOCENTE_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE})
   @GetMapping("/funding/limits")
   public List<CreditEconomyResponses.Policy> limits(@PathVariable UUID course) {
-    var access = authorization.require(course, "llm.funding-limits.write", Membership.NONE);
+    // Lectura institucional: misma audiencia que fuentes, sin escritura.
+    var access = authorization.require(course, "llm.funding-origin.read", Membership.NONE);
     return queries.limits(access.scope()).stream().map(CreditEconomyResponses.Policy::from).toList();
   }
 

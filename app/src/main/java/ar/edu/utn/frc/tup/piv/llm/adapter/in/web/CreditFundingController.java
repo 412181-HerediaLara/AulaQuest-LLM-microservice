@@ -18,6 +18,7 @@ import java.util.UUID;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.PositiveOrZero;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -153,7 +154,8 @@ public class CreditFundingController {
   /** @param amountUsd exact absolute contribution
    * @param version expected economy version
    * @param evidence approval reference */
-  public record Amount(@NotBlank @JsonProperty(AMOUNT_USD) String amountUsd, long version, @NotBlank String evidence) { }
+  public record Amount(@NotBlank @JsonProperty(AMOUNT_USD) String amountUsd,
+      @NotNull @PositiveOrZero Long version, @NotBlank String evidence) { }
 
   /** @param credential owned key metadata identity
    * @param amountUsd exact request
@@ -170,7 +172,8 @@ public class CreditFundingController {
    * @param cohortVersion expected economy version
    * @param evidence economic decision reference */
   public record Decision(@NotNull UUID source, @NotNull Boolean approve,
-      @JsonProperty("source_version") long sourceVersion, @JsonProperty("cohort_version") long cohortVersion, String evidence) { }
+      @NotNull @PositiveOrZero @JsonProperty("source_version") Long sourceVersion,
+      @NotNull @PositiveOrZero @JsonProperty("cohort_version") Long cohortVersion, String evidence) { }
 
   /** @param kind COHORT or verified BACKING_GROUP
    * @param subject target cohort or verified group
@@ -178,10 +181,11 @@ public class CreditFundingController {
    * @param version expected policy version
    * @param evidence approved policy reference */
   public record Limit(@NotBlank String kind, @NotNull UUID subject,
-      @NotBlank @JsonProperty(AMOUNT_USD) String amountUsd, long version, String evidence) { }
+      @NotBlank @JsonProperty(AMOUNT_USD) String amountUsd, @NotNull @PositiveOrZero Long version, String evidence) { }
 
   public record Backing(@NotNull UUID source, @NotBlank String state, UUID credential,
-      @JsonProperty("source_version") long sourceVersion, @JsonProperty("cohort_version") long cohortVersion, String evidence) { }
+      @NotNull @PositiveOrZero @JsonProperty("source_version") Long sourceVersion,
+      @NotNull @PositiveOrZero @JsonProperty("cohort_version") Long cohortVersion, String evidence) { }
 
   /** @param source restricted source
    * @param amountUsd replacement amount
@@ -189,5 +193,6 @@ public class CreditFundingController {
    * @param cohortVersion expected economy version
    * @param evidence approved replacement reference */
   public record Substitution(@NotNull UUID source, @NotBlank @JsonProperty(AMOUNT_USD) String amountUsd,
-      @JsonProperty("source_version") long sourceVersion, @JsonProperty("cohort_version") long cohortVersion, String evidence) { }
+      @NotNull @PositiveOrZero @JsonProperty("source_version") Long sourceVersion,
+      @NotNull @PositiveOrZero @JsonProperty("cohort_version") Long cohortVersion, String evidence) { }
 }

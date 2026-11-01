@@ -35,7 +35,7 @@ class CreditEconomyReadHttpTest {
     when(queries.history(scope, student)).thenReturn(List.of());
     var mvc = MockMvcBuilders.standaloneSetup(new CreditEconomyController(guard, queries)).build();
     mvc.perform(get("/api/llm/v2/credits/courses/" + course + "/me").param("student", UUID.randomUUID().toString()))
-        .andExpect(status().isOk()).andExpect(jsonPath("$.student").value(student.toString()))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.student_id").value(student.toString()))
         .andExpect(jsonPath("$.balance.available").value("500.000"))
         .andExpect(jsonPath("$.balance.usable").value("100.000"))
         .andExpect(jsonPath("$.acquired.protected_total").value("400.000"))

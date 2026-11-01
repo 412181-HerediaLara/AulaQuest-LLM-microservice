@@ -187,6 +187,17 @@ class CreditFundingHttpTest {
   }
 
   @Test
+  void omittedExpectedVersionIsAValidationErrorNotAVersionConflict() throws Exception {
+    try (var ignored = organizations.bindOrganization(organization)) {
+      mvc.perform(command(course).content("{\"amount_usd\":\"1.0000\",\"evidence\":\"approved-economic-reference\"}"))
+          .andExpect(status().isBadRequest());
+      mvc.perform(command(course).content("{\"amount_usd\":\"1.0000\",\"version\":-1,\"evidence\":\"approved\"}"))
+          .andExpect(status().isBadRequest());
+    }
+    verifyNoInteractions(service);
+  }
+
+  @Test
   void persistenceFailureIsCorrelatedAndNeverExposesSqlOrSecrets() throws Exception {
     when(service.contribute(any())).thenThrow(new DataAccessResourceFailureException("private-vault-reference SQL"));
     try (var ignored = organizations.bindOrganization(organization)) {

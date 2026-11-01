@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.credits;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.credits.CreditDrawdown;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.credits.CreditFactDelta;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.credits.CreditLotAllocator;
 import java.math.BigDecimal;
 import java.util.ArrayDeque;
@@ -48,7 +50,9 @@ public final class CreditLedgerJournal {
 
   /** @param course already locked cohort, before canonical mutation */
   public void prepare(UUID course) {
-    if (!enabled() || !Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from llm.credit_economy_cohorts"
+    // One round trip on the inference path: writer flag and pending opening together.
+    if (!Boolean.TRUE.equals(jdbc.queryForObject("select coalesce(current_setting('llm.credit_writer',true),'')"
+        + "='LEDGER_V1' and exists(select 1 from llm.credit_economy_cohorts"
         + " where course_cohort_id=? and mode='MANAGED' and not attribution_ready)", Boolean.class, course))) {
       return;
     }
@@ -84,12 +88,14 @@ public final class CreditLedgerJournal {
 
   /** Applies all canonical deltas before the same transaction commits. */
   public void flush() {
-    if (!enabled()) {
+    // One round trip: the queue only counts for an upgraded writer (null otherwise).
+    String queued = jdbc.queryForObject("select case when coalesce(current_setting('llm.credit_writer',true),'')"
+        + "='LEDGER_V1' then coalesce(current_setting('llm.credit_changed',true),'') end", String.class);
+    if (queued == null) {
       return;
     }
     requireTransaction();
-    String queued = jdbc.queryForObject("select current_setting('llm.credit_changed',true)", String.class);
-    if (queued == null || queued.isBlank() || "[]".equals(queued)) {
+    if (queued.isBlank() || "[]".equals(queued)) {
       return;
     }
     var changed = facts.changed();
@@ -102,7 +108,7 @@ public final class CreditLedgerJournal {
       applyRelease(fact, transfers);
     }
     for (var fact : changed) {
-      BigDecimal required = fact.amounts().reserved().subtract(facts.current(fact, RESERVATION));
+      BigDecimal required = CreditFactDelta.missingReservation(fact.amounts().reserved(), facts.current(fact, RESERVATION));
       if (required.signum() > 0) {
         var recording = recording(fact);
         required = restore(recording, fact, refunds.get(key(fact)), required, false);
@@ -116,10 +122,8 @@ public final class CreditLedgerJournal {
 
   private void applyConsumption(CreditFinancialFact fact, Map<String, Deque<CreditFactStore.Used>> refunds) {
       var recording = recording(fact);
-      BigDecimal delta = fact.amounts().consumed().subtract(facts.current(fact, CONSUMPTION));
-      if (fact.amounts().consumed().signum() < 0 || fact.amounts().reserved().signum() < 0) {
-        throw failure(EconomicFailure.Reason.INVALID_EVIDENCE);
-      }
+      BigDecimal delta = CreditFactDelta.consumption(fact.amounts().consumed(), facts.current(fact, CONSUMPTION));
+      CreditFactDelta.requireCanonical(fact.amounts().consumed(), fact.amounts().reserved());
       if (delta.signum() < 0) {
         refunds.put(key(fact), new ArrayDeque<>(remove(recording, fact, CONSUMPTION, delta.negate(), true)));
       } else if (delta.signum() > 0) {
@@ -129,7 +133,7 @@ public final class CreditLedgerJournal {
   }
 
   private void applyRelease(CreditFinancialFact fact, Map<UUID, Deque<CreditFactStore.Used>> transfers) {
-      BigDecimal released = facts.current(fact, RESERVATION).subtract(fact.amounts().reserved());
+      BigDecimal released = CreditFactDelta.release(facts.current(fact, RESERVATION), fact.amounts().reserved());
       if (released.signum() > 0) {
         var used = remove(recording(fact), fact, RESERVATION, released, false);
         if (REQUEST.equals(fact.reference().kind())) {
@@ -143,39 +147,28 @@ public final class CreditLedgerJournal {
       post(recording, fact, positions.legacy(fact.course(), fact.student()), CONSUMPTION, required, null);
       return;
     }
-    BigDecimal remaining = required;
-    for (var segment : facts.segments(fact, RESERVATION, false)) {
-      if (remaining.signum() == 0) {
-        break;
-      }
-      BigDecimal amount = remaining.min(segment.remaining());
-      if (fact.student() != null) {
-        amount = amount.min(positions.unconsumed(segment.lot()));
-      }
-      if (amount.signum() == 0) {
-        continue;
-      }
-      var used = facts.take(recording, fact, RESERVATION, segment, amount);
-      post(recording, fact, used.lot(), CONSUMPTION, amount, used.segment());
-      remaining = remaining.subtract(amount);
-    }
+    // Order: own reservation (up to the lot's unconsumed), free usable
+    // capacity, any reservation segment left (an exposed hold settles
+    // even if frozen), course debt from active lots, a legacy deficit.
+    BigDecimal remaining = CreditDrawdown.drain(facts.segments(fact, RESERVATION, false), required,
+        segment -> fact.student() == null ? segment.remaining() : segment.remaining().min(positions.unconsumed(segment.lot())),
+        (segment, amount) -> consumeReserved(recording, fact, segment, amount));
     remaining = spendFree(recording, fact, remaining, false);
     backing.reconcile(fact.course(), fact.student());
-    for (var segment : facts.segments(fact, RESERVATION, false)) {
-      if (remaining.signum() == 0) {
-        break;
-      }
-      BigDecimal amount = remaining.min(segment.remaining());
-      var used = facts.take(recording, fact, RESERVATION, segment, amount);
-      post(recording, fact, used.lot(), CONSUMPTION, amount, used.segment());
-      remaining = remaining.subtract(amount);
-    }
+    remaining = CreditDrawdown.drain(facts.segments(fact, RESERVATION, false), remaining,
+        CreditFactStore.Segment::remaining, (segment, amount) -> consumeReserved(recording, fact, segment, amount));
     if (remaining.signum() > 0 && fact.student() != null) {
       remaining = spendFree(recording, fact, remaining, true);
     }
     if (remaining.signum() > 0) {
       post(recording, fact, positions.legacy(fact.course(), fact.student()), CONSUMPTION, remaining, null);
     }
+  }
+
+  private void consumeReserved(CreditRecording recording, CreditFinancialFact fact, CreditFactStore.Segment segment,
+      BigDecimal amount) {
+    var used = facts.take(recording, fact, RESERVATION, segment, amount);
+    post(recording, fact, used.lot(), CONSUMPTION, amount, used.segment());
   }
 
   private BigDecimal spendFree(CreditRecording recording, CreditFinancialFact fact, BigDecimal required, boolean courseDebt) {
@@ -234,19 +227,9 @@ public final class CreditLedgerJournal {
 
   private List<CreditFactStore.Used> remove(CreditRecording recording, CreditFinancialFact fact, String dimension,
       BigDecimal amount, boolean reverse) {
-    BigDecimal remaining = amount;
     List<CreditFactStore.Used> result = new ArrayList<>();
-    for (var segment : facts.segments(fact, dimension, reverse)) {
-      if (remaining.signum() == 0) {
-        break;
-      }
-      BigDecimal selected = remaining.min(segment.remaining());
-      result.add(facts.take(recording, fact, dimension, segment, selected));
-      remaining = remaining.subtract(selected);
-    }
-    if (remaining.signum() > 0) {
-      throw failure(EconomicFailure.Reason.INVALID_EVIDENCE);
-    }
+    CreditDrawdown.drainExactly(facts.segments(fact, dimension, reverse), amount, CreditFactStore.Segment::remaining,
+        (segment, selected) -> result.add(facts.take(recording, fact, dimension, segment, selected)));
     return result;
   }
 
@@ -257,10 +240,6 @@ public final class CreditLedgerJournal {
   private static void post(CreditRecording recording, CreditFinancialFact fact, UUID lot, String dimension,
       BigDecimal amount, UUID related) {
     recording.post(lot, dimension, amount, fact.reference().kind(), fact.reference().id(), related);
-  }
-
-  private boolean enabled() {
-    return "LEDGER_V1".equals(jdbc.queryForObject("select current_setting('llm.credit_writer',true)", String.class));
   }
 
   private static String key(CreditFinancialFact fact) {

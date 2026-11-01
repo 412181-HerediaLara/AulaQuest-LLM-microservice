@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CourseBudgetEntry;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CoursePool;
 import ar.edu.utn.frc.tup.piv.llm.application.model.NewAllocation;
@@ -33,10 +34,10 @@ public interface CourseBudgetPort {
    * @param version version nueva, una mas que la vigente
    * @param totalUsd nuevo total del curso
    * @param reason motivo declarado
-   * @param createdBy administrador que lo fija
+   * @param actor administrador que lo fija, con su request id y traceparent
    * @return el id de la fila guardada */
   UUID appendBudget(
-      UUID courseCohortId, int version, BigDecimal totalUsd, String reason, UUID createdBy);
+      UUID courseCohortId, int version, BigDecimal totalUsd, String reason, CallerIdentity actor);
 
   /** @param courseCohortId curso-cohorte
    * @return el total vigente asignado a cada alumno que tiene alguno */
