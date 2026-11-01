@@ -1,4 +1,9 @@
-# Economía de Créditos por partidas — implementación incremental
+# Economía de Créditos por partidas — historial de implementación y evidencia
+
+> **Historial, no estado vigente.** Registro cronológico de las rondas B0–B9, con sus intentos
+> fallidos, correcciones y logs, tal como se ejecutaron (numeración original V199–V203 y
+> OpenAPI 4.36.0). El estado vigente, las migraciones V200–V206 y la respuesta a la revisión de
+> la PR están en [economia-creditos-por-partidas.md](economia-creditos-por-partidas.md).
 
 Base: `012ae25c21278385f266e10d261b59fa5e18c6e4`. El plan funcional fue aprobado
 por el usuario. Este archivo distingue esa aprobación de la implementación efectiva.
