@@ -45,6 +45,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/llm")
 public class CourseBudgetController {
+  /** Historical scope accepted for Back Office service calls. */
+  private static final String BACK_OFFICE_SCOPE = "llm.golden-set.manage";
 
   /** Permission and service scope for this operation. */
   private static final String BUDGET_READ = "llm.budget.read";
@@ -113,7 +115,7 @@ public class CourseBudgetController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.budget-admin.write",
       legacyRoles = {ADMIN_ROLE},
-      serviceScopes = {"llm.budget-admin.write"})
+      serviceScopes = {"llm.budget-admin.write", BACK_OFFICE_SCOPE})
   @PutMapping("/admin/courses/{course_cohort_id}/ai-budget")
   public CourseBudgetResponse fixTotal(
       @PathVariable(COURSE) String courseId, @RequestBody CourseBudgetRequest body) {
@@ -129,7 +131,7 @@ public class CourseBudgetController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = BUDGET_READ,
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
-      serviceScopes = {BUDGET_READ})
+      serviceScopes = {BUDGET_READ, BACK_OFFICE_SCOPE})
   @GetMapping(BUDGET_PATH)
   public CourseBudgetResponse budget(
       @PathVariable(COURSE) String courseId,
@@ -148,7 +150,7 @@ public class CourseBudgetController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = BUDGET_READ,
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
-      serviceScopes = {BUDGET_READ})
+      serviceScopes = {BUDGET_READ, BACK_OFFICE_SCOPE})
   @GetMapping(BUDGET_PATH + "/students")
   public StudentBudgetListResponse students(
       @PathVariable(COURSE) String courseId,
@@ -169,7 +171,7 @@ public class CourseBudgetController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_BUDGET_WRITE,
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
-      serviceScopes = {AUTHZ_PERMISSION_LLM_BUDGET_WRITE})
+      serviceScopes = {AUTHZ_PERMISSION_LLM_BUDGET_WRITE, BACK_OFFICE_SCOPE})
   @PutMapping(BUDGET_PATH + "/students/{student_id}")
   public AssignmentResponse assign(
       @PathVariable(COURSE) String courseId,
@@ -201,7 +203,7 @@ public class CourseBudgetController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_BUDGET_WRITE,
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
-      serviceScopes = {AUTHZ_PERMISSION_LLM_BUDGET_WRITE})
+      serviceScopes = {AUTHZ_PERMISSION_LLM_BUDGET_WRITE, BACK_OFFICE_SCOPE})
   @PutMapping(BUDGET_PATH + "/students/{student_id}/credit-allocation")
   public CreditAssignmentResponse assignCredits(
       @PathVariable(COURSE) String courseId,
@@ -225,7 +227,7 @@ public class CourseBudgetController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_BUDGET_WRITE,
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
-      serviceScopes = {AUTHZ_PERMISSION_LLM_BUDGET_WRITE})
+      serviceScopes = {AUTHZ_PERMISSION_LLM_BUDGET_WRITE, BACK_OFFICE_SCOPE})
   @PostMapping(BUDGET_PATH + "/students/bulk")
   public BulkAssignmentResponse assignBulk(
       @PathVariable(COURSE) String courseId,
@@ -254,7 +256,7 @@ public class CourseBudgetController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_BUDGET_WRITE,
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
-      serviceScopes = {AUTHZ_PERMISSION_LLM_BUDGET_WRITE})
+      serviceScopes = {AUTHZ_PERMISSION_LLM_BUDGET_WRITE, BACK_OFFICE_SCOPE})
   @PostMapping(BUDGET_PATH + "/students/bulk/credit-allocation")
   public CreditBulkAssignmentResponse assignBulkCredits(
       @PathVariable(COURSE) String courseId,

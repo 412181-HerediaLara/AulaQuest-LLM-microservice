@@ -38,6 +38,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/admin/consumption")
 public class AiConsumptionController {
+  /** Historical scope accepted for Back Office service calls. */
+  private static final String BACK_OFFICE_SCOPE = "llm.golden-set.manage";
 
   /**
    * Authorization code of these routes.
@@ -107,7 +109,7 @@ public class AiConsumptionController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_CONSUMPTION_READ,
       legacyRoles = {ADMIN_ROLE},
-      serviceScopes = {AUTHZ_PERMISSION_LLM_CONSUMPTION_READ})
+      serviceScopes = {AUTHZ_PERMISSION_LLM_CONSUMPTION_READ, BACK_OFFICE_SCOPE})
   @GetMapping("/summary")
   public SummaryResponse summary(
       @RequestParam(name = PARAM_FROM, required = false) String from,
@@ -131,7 +133,7 @@ public class AiConsumptionController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_CONSUMPTION_READ,
       legacyRoles = {ADMIN_ROLE},
-      serviceScopes = {AUTHZ_PERMISSION_LLM_CONSUMPTION_READ})
+      serviceScopes = {AUTHZ_PERMISSION_LLM_CONSUMPTION_READ, BACK_OFFICE_SCOPE})
   @GetMapping("/users")
   public UsersResponse users(
       @RequestParam(name = "role", required = false) String role,
@@ -152,7 +154,7 @@ public class AiConsumptionController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_CONSUMPTION_READ,
       legacyRoles = {ADMIN_ROLE},
-      serviceScopes = {AUTHZ_PERMISSION_LLM_CONSUMPTION_READ})
+      serviceScopes = {AUTHZ_PERMISSION_LLM_CONSUMPTION_READ, BACK_OFFICE_SCOPE})
   @GetMapping("/providers")
   public ProvidersResponse providers(
       @RequestParam(name = PARAM_FROM, required = false) String from,
@@ -172,7 +174,7 @@ public class AiConsumptionController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.consumption.write",
       legacyRoles = {ADMIN_ROLE},
-      serviceScopes = {"llm.consumption.write"})
+      serviceScopes = {"llm.consumption.write", BACK_OFFICE_SCOPE})
   @PutMapping("/providers/{provider_key}/funds")
   public ProviderItemResponse declareFunds(
       @PathVariable("provider_key") String providerKey,
@@ -200,7 +202,7 @@ public class AiConsumptionController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_CONSUMPTION_READ,
       legacyRoles = {ADMIN_ROLE},
-      serviceScopes = {AUTHZ_PERMISSION_LLM_CONSUMPTION_READ})
+      serviceScopes = {AUTHZ_PERMISSION_LLM_CONSUMPTION_READ, BACK_OFFICE_SCOPE})
   @GetMapping("/domains")
   public DomainsResponse domains(
       @RequestParam(name = PARAM_FROM, required = false) String from,
@@ -220,7 +222,7 @@ public class AiConsumptionController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_CONSUMPTION_READ,
       legacyRoles = {ADMIN_ROLE},
-      serviceScopes = {AUTHZ_PERMISSION_LLM_CONSUMPTION_READ})
+      serviceScopes = {AUTHZ_PERMISSION_LLM_CONSUMPTION_READ, BACK_OFFICE_SCOPE})
   @GetMapping("/timeseries")
   public TimeseriesResponse timeseries(
       @RequestParam(name = "granularity", required = false) String granularity,
@@ -244,7 +246,7 @@ public class AiConsumptionController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_CONSUMPTION_READ,
       legacyRoles = {ADMIN_ROLE},
-      serviceScopes = {AUTHZ_PERMISSION_LLM_CONSUMPTION_READ})
+      serviceScopes = {AUTHZ_PERMISSION_LLM_CONSUMPTION_READ, BACK_OFFICE_SCOPE})
   @GetMapping("/domains/{domain}")
   public DomainDetailResponse domain(
       @PathVariable("domain") String domain,

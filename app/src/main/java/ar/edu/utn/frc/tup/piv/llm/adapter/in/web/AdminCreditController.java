@@ -17,6 +17,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/admin/consumption")
 public class AdminCreditController {
+  /** Historical scope accepted for Back Office service calls. */
+  private static final String BACK_OFFICE_SCOPE = "llm.golden-set.manage";
 
   /** Authorization code of these routes. */
   private static final String AUTHZ_PERMISSION_LLM_CONSUMPTION_READ = "llm.consumption.read";
@@ -45,7 +47,7 @@ public class AdminCreditController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_CONSUMPTION_READ,
       legacyRoles = {ADMIN_ROLE},
-      serviceScopes = {AUTHZ_PERMISSION_LLM_CONSUMPTION_READ})
+      serviceScopes = {AUTHZ_PERMISSION_LLM_CONSUMPTION_READ, BACK_OFFICE_SCOPE})
   @GetMapping("/credit-policy")
   public CreditResponses.AdminPolicy policy() {
     var actor = authorization.requirePermittedConsumptionActor();
@@ -58,7 +60,7 @@ public class AdminCreditController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_CONSUMPTION_READ,
       legacyRoles = {ADMIN_ROLE},
-      serviceScopes = {AUTHZ_PERMISSION_LLM_CONSUMPTION_READ})
+      serviceScopes = {AUTHZ_PERMISSION_LLM_CONSUMPTION_READ, BACK_OFFICE_SCOPE})
   @GetMapping("/credits")
   public CreditResponses.AdminSummary summary(@RequestParam Map<String, String> parameters) {
     var actor = authorization.requirePermittedConsumptionActor();
@@ -74,7 +76,7 @@ public class AdminCreditController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_CONSUMPTION_READ,
       legacyRoles = {ADMIN_ROLE},
-      serviceScopes = {AUTHZ_PERMISSION_LLM_CONSUMPTION_READ})
+      serviceScopes = {AUTHZ_PERMISSION_LLM_CONSUMPTION_READ, BACK_OFFICE_SCOPE})
   @GetMapping("/credits/history")
   public CreditResponses.AdminHistory history(@RequestParam Map<String, String> parameters) {
     var actor = authorization.requirePermittedConsumptionActor();
@@ -89,7 +91,7 @@ public class AdminCreditController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_CONSUMPTION_READ,
       legacyRoles = {ADMIN_ROLE},
-      serviceScopes = {AUTHZ_PERMISSION_LLM_CONSUMPTION_READ})
+      serviceScopes = {AUTHZ_PERMISSION_LLM_CONSUMPTION_READ, BACK_OFFICE_SCOPE})
   @GetMapping("/calls")
   public CreditResponses.CallPage calls(@RequestParam Map<String, String> parameters) {
     var actor = authorization.requirePermittedConsumptionActor();

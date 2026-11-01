@@ -69,6 +69,13 @@ class DelegatedBudgetPermissionIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void backOfficeGoldenSetScopeCanWriteWithDelegatedPermission() throws Exception {
+    mvc.perform(service(command(UUID.randomUUID()), organization, "llm.golden-set.manage"))
+        .andExpect(status().isOk());
+    assertThat(allocationCount()).isEqualTo(1);
+  }
+
+  @Test
   void humanWithoutPermissionAndServiceWithoutScopeCannotWrite() throws Exception {
     allowed.set(false);
     mvc.perform(GatewayHeaders.humanAs(TEACHER, "PROFESSOR").apply(command(UUID.randomUUID()))

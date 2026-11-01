@@ -42,6 +42,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/llm")
 public class IndividualBudgetController {
+  /** Historical scope accepted for Back Office service calls. */
+  private static final String BACK_OFFICE_SCOPE = "llm.golden-set.manage";
 
   /** Permission and service scope for this operation. */
   private static final String BUDGET_READ = "llm.budget.read";
@@ -124,7 +126,7 @@ public class IndividualBudgetController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = BUDGET_READ,
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
-      serviceScopes = {BUDGET_READ})
+      serviceScopes = {BUDGET_READ, BACK_OFFICE_SCOPE})
   @GetMapping("/courses/{course_cohort_id}/ai-budget/credits")
   public CreditCoursePoolResponse coursePool(@PathVariable(COHORT_ID) String courseId) {
     UUID course = uuid(COHORT_ID, courseId);
@@ -140,7 +142,7 @@ public class IndividualBudgetController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = BUDGET_READ,
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
-      serviceScopes = {BUDGET_READ})
+      serviceScopes = {BUDGET_READ, BACK_OFFICE_SCOPE})
   @GetMapping(STUDENT + "/balance")
   public EconomicBalanceResponse balance(@PathVariable(COHORT_ID) String courseId,
       @PathVariable(STUDENT_ID) String studentId) {
@@ -160,7 +162,7 @@ public class IndividualBudgetController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = BUDGET_WRITE,
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
-      serviceScopes = {BUDGET_WRITE})
+      serviceScopes = {BUDGET_WRITE, BACK_OFFICE_SCOPE})
   @PostMapping(STUDENT + "/top-ups")
   public BudgetCreditResponse topUp(@PathVariable(COHORT_ID) String courseId,
       @PathVariable(STUDENT_ID) String studentId, @RequestHeader(IDEMPOTENCY_KEY) String key,
@@ -181,7 +183,7 @@ public class IndividualBudgetController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = BUDGET_WRITE,
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
-      serviceScopes = {BUDGET_WRITE})
+      serviceScopes = {BUDGET_WRITE, BACK_OFFICE_SCOPE})
   @PostMapping(STUDENT + "/top-ups/credits")
   public CreditTopUpResponse topUpCredits(@PathVariable(COHORT_ID) String courseId,
       @PathVariable(STUDENT_ID) String studentId, @RequestHeader(IDEMPOTENCY_KEY) String key,
@@ -203,7 +205,7 @@ public class IndividualBudgetController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = BUDGET_WRITE,
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
-      serviceScopes = {BUDGET_WRITE})
+      serviceScopes = {BUDGET_WRITE, BACK_OFFICE_SCOPE})
   @PostMapping("/courses/{course_cohort_id}/ai-budget/students/bulk/top-ups/credits")
   public CreditBulkTopUpResponse topUpBulkCredits(@PathVariable(COHORT_ID) String courseId,
       @RequestHeader(IDEMPOTENCY_KEY) String key, @RequestBody CreditBulkTopUpBody body) {
@@ -229,7 +231,7 @@ public class IndividualBudgetController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = BUDGET_READ,
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
-      serviceScopes = {BUDGET_READ})
+      serviceScopes = {BUDGET_READ, BACK_OFFICE_SCOPE})
   @GetMapping(STUDENT + "/credits")
   public CreditPage credits(@PathVariable(COHORT_ID) String courseId, @PathVariable(STUDENT_ID) String studentId,
       @RequestParam(required = false) String cursor, @RequestParam(defaultValue = "20") int limit) {

@@ -31,6 +31,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/admin/consumption")
 public class AiCredentialFundsController {
+  /** Historical scope accepted for Back Office service calls. */
+  private static final String BACK_OFFICE_SCOPE = "llm.golden-set.manage";
 
   /** Permission and service scope for this operation. */
   private static final String CONSUMPTION_WRITE = "llm.consumption.write";
@@ -73,7 +75,7 @@ public class AiCredentialFundsController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.consumption.read",
       legacyRoles = {ADMIN_ROLE},
-      serviceScopes = {"llm.consumption.read"})
+      serviceScopes = {"llm.consumption.read", BACK_OFFICE_SCOPE})
   @GetMapping("/credentials")
   public CredentialsResponse credentials(
       @RequestParam(name = "from", required = false) String from,
@@ -93,7 +95,7 @@ public class AiCredentialFundsController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = CONSUMPTION_WRITE,
       legacyRoles = {ADMIN_ROLE},
-      serviceScopes = {CONSUMPTION_WRITE})
+      serviceScopes = {CONSUMPTION_WRITE, BACK_OFFICE_SCOPE})
   @PutMapping("/credentials/{credential_id}/funds")
   public CredentialFundsItem declare(
       @PathVariable("credential_id") UUID credentialId,
@@ -112,7 +114,7 @@ public class AiCredentialFundsController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = CONSUMPTION_WRITE,
       legacyRoles = {ADMIN_ROLE},
-      serviceScopes = {CONSUMPTION_WRITE})
+      serviceScopes = {CONSUMPTION_WRITE, BACK_OFFICE_SCOPE})
   @PostMapping("/credentials/{credential_id}/funds/top-ups")
   @ResponseStatus(HttpStatus.CREATED)
   public CredentialFundsItem topUp(
