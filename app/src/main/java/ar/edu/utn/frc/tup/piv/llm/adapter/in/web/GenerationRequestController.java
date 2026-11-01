@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.generator.GenerationJobsEn
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.GenerationRequestService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.ChoiceConfig;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.Difficulty;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DocumentRange;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationKind;
@@ -200,17 +201,49 @@ public class GenerationRequestController {
   }
 
   // Cantidades exactas de un tipo. Con esto, los porcentajes del pedido se ignoran.
-  public record DistributionItem(QuestionType type, int easy, int medium, int hard) {
+  public record DistributionItem(
+      QuestionType type,
+      int easy,
+      int medium,
+      int hard,
+      @JsonInclude(JsonInclude.Include.NON_EMPTY) List<ChoiceItem> choices) {
 
     static DistributionItem of(TypeDistribution row) {
-      return new DistributionItem(row.type(), row.easy(), row.medium(), row.hard());
+      return new DistributionItem(
+          row.type(),
+          row.easy(),
+          row.medium(),
+          row.hard(),
+          row.choices().stream().map(ChoiceItem::of).toList());
     }
 
     // Un elemento nulo pasa sin tipo para que lo rechace el validador.
     static TypeDistribution toDomain(DistributionItem item) {
       return item == null
           ? new TypeDistribution(null, 0, 0, 0)
-          : new TypeDistribution(item.type, item.easy, item.medium, item.hard);
+          : new TypeDistribution(
+              item.type,
+              item.easy,
+              item.medium,
+              item.hard,
+              item.choices == null
+                  ? List.of()
+                  : item.choices.stream().map(ChoiceItem::toDomain).toList());
+    }
+  }
+
+  // Forma de una pregunta de opción múltiple.
+  public record ChoiceItem(int options, int correct) {
+
+    static ChoiceItem of(ChoiceConfig choice) {
+      return new ChoiceItem(choice.options(), choice.correct());
+    }
+
+    // Un elemento nulo pasa sin opciones para que lo rechace el validador.
+    static ChoiceConfig toDomain(ChoiceItem item) {
+      return item == null
+          ? new ChoiceConfig(0, 0)
+          : new ChoiceConfig(item.options, item.correct);
     }
   }
 

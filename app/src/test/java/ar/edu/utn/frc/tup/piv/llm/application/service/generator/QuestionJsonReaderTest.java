@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.generator;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.GeneratedQuestion;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.ChoiceConfig;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -113,6 +115,57 @@ class QuestionJsonReaderTest {
 
     assertThat(errorsOf(tooShort, QuestionType.MULTIPLE_CHOICE)).anyMatch(e -> e.startsWith("statement"));
     assertThat(errorsOf(tooLong, QuestionType.MULTIPLE_CHOICE)).anyMatch(e -> e.startsWith("statement"));
+  }
+
+  private static final String FIVE_OPTIONS =
+      """
+      {"type":"MULTIPLE_CHOICE","statement":"¿Cuáles son estructuras lineales?",
+       "options":["Pila","Cola","Lista","Árbol","Grafo"],"correctOptionIndexes":[1,0]}""";
+
+  private GeneratedQuestion readShaped(String json, int options, int correct) {
+    return reader.read(
+        json,
+        new PlanSlot(
+            QuestionType.MULTIPLE_CHOICE, Difficulty.EASY, new ChoiceConfig(options, correct)),
+        GeneratorFixtures.fragment(java.util.UUID.randomUUID(), "doc.pdf", 1, 0));
+  }
+
+  @Test
+  void aRequestedShapeReadsItsOptionsAndSeveralCorrectOnes() {
+    var answer = (QuestionAnswer.Choice) readShaped(FIVE_OPTIONS, 5, 2).answer();
+
+    assertThat(answer.options()).hasSize(5);
+    assertThat(answer.correctIndexes()).containsExactly(0, 1);
+  }
+
+  @Test
+  void aRequestedShapeAcceptsTheSingleIndexWithOneCorrect() {
+    String json = FIVE_OPTIONS.replace("\"correctOptionIndexes\":[1,0]", "\"correctOptionIndex\":2");
+
+    var answer = (QuestionAnswer.Choice) readShaped(json, 5, 1).answer();
+
+    assertThat(answer.correctIndex()).isEqualTo(2);
+  }
+
+  @Test
+  void aRequestedShapeRejectsOtherAmountsRepeatsAndMissingOptions() {
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> readShaped(FIVE_OPTIONS, 4, 2))
+        .isInstanceOf(InvalidQuestionException.class);
+    java.util.List.of(
+            FIVE_OPTIONS.replace("[1,0]", "[1]"),
+            FIVE_OPTIONS.replace("[1,0]", "[1,1]"),
+            FIVE_OPTIONS.replace("[1,0]", "[1,9]"),
+            FIVE_OPTIONS.replace("[1,0]", "[1,\"a\"]"))
+        .forEach(
+            json ->
+                org.assertj.core.api.Assertions.assertThatThrownBy(() -> readShaped(json, 5, 2))
+                    .isInstanceOf(InvalidQuestionException.class));
+  }
+
+  @Test
+  void withoutARequestedShapeSeveralCorrectOnesAreStillRejected() {
+    assertThat(errorsOf(GOOD_CHOICE.replace("\"correctOptionIndex\":", "\"correctOptionIndexes\":"), QuestionType.MULTIPLE_CHOICE))
+        .anyMatch(e -> e.contains("correctOptionIndex"));
   }
 
   @Test

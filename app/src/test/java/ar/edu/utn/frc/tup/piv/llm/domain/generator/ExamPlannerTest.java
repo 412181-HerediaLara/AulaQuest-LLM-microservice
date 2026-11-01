@@ -30,6 +30,25 @@ class ExamPlannerTest {
   }
 
   @Test
+  void eachMultipleChoiceSlotCarriesItsOwnShape() {
+    var first = new ChoiceConfig(4, 1);
+    var second = new ChoiceConfig(5, 2);
+    ExamPlan plan =
+        new ExamPlanner(new GenerationRequestValidator(GeneratorLimits.defaults()))
+            .plan(
+                PlanRequest.ofDistribution(
+                    2,
+                    List.of(
+                        new TypeDistribution(
+                            QuestionType.MULTIPLE_CHOICE, 1, 0, 1, List.of(first, second)))));
+
+    assertThat(plan.slots())
+        .containsExactly(
+            new PlanSlot(QuestionType.MULTIPLE_CHOICE, Difficulty.EASY, first),
+            new PlanSlot(QuestionType.MULTIPLE_CHOICE, Difficulty.HARD, second));
+  }
+
+  @Test
   void aDistributionDerivesPercentsThatAddUp() {
     PlanRequest plan =
         PlanRequest.ofDistribution(

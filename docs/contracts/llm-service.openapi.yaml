@@ -1,10 +1,17 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.39.0
+  version: 4.40.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.40.0 (aditivo)
+
+    En `distribution`, una fila de `MULTIPLE_CHOICE` acepta `choices`: una forma `{ options, correct }` por
+    pregunta, de 2 a 6 opciones y con al menos una incorrecta. Una pregunta con varias correctas envía
+    `correct_option_indexes` y no `correct_option_index`; la edición acepta el mismo campo. Sin `choices`,
+    una pregunta sigue con la cantidad configurada de opciones y una sola correcta.
 
     ## Cambios de la 4.39.0 (aditivo)
 
@@ -8130,6 +8137,15 @@ components:
         easy: { type: integer, minimum: 0, default: 0 }
         medium: { type: integer, minimum: 0, default: 0 }
         hard: { type: integer, minimum: 0, default: 0 }
+        choices:
+          type: array
+          description: Solo en MULTIPLE_CHOICE. Una forma por pregunta del tipo, en orden de dificultad.
+          items:
+            type: object
+            required: [options, correct]
+            properties:
+              options: { type: integer, minimum: 2, maximum: 6 }
+              correct: { type: integer, minimum: 1, description: Menor que `options`. }
     GenerationRequestParameters:
       type: object
       description: |
@@ -8211,6 +8227,7 @@ components:
           type: array
           items: { type: string }
           description: "Opciones posibles para MULTIPLE_CHOICE."
+        correct_option_indexes: { type: array, items: { type: integer, minimum: 0 }, description: "Correctas de una MULTIPLE_CHOICE con varias. Con una sola se usa `correct_option_index`." }
         correct_option_index: { type: integer, minimum: 0, description: "Índice (0-based) de la opción correcta para MULTIPLE_CHOICE." }
         correct_answer: { type: boolean, description: "Respuesta esperada para TRUE_FALSE." }
         expected_answer: { type: string, description: "Respuesta esperada para SHORT_ANSWER o guía esperada para OPEN_ANSWER." }
@@ -8294,6 +8311,7 @@ components:
           type: array
           items: { type: string }
           description: "Opciones para MULTIPLE_CHOICE."
+        correct_option_indexes: { type: array, items: { type: integer, minimum: 0 }, description: "Correctas de una MULTIPLE_CHOICE con varias. Con una sola se usa `correct_option_index`." }
         correct_option_index: { type: integer, minimum: 0, description: "Índice de la opción correcta para MULTIPLE_CHOICE." }
         correct_answer: { type: boolean, description: "Respuesta esperada para TRUE_FALSE." }
         expected_answer: { type: string, description: "Respuesta esperada para SHORT_ANSWER o guía para OPEN_ANSWER." }

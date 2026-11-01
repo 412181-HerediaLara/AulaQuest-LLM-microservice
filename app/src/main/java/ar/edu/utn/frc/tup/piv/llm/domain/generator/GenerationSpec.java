@@ -55,7 +55,8 @@ public record GenerationSpec(
                     .append(':')
                     .append(row.medium())
                     .append(':')
-                    .append(row.hard()));
+                    .append(row.hard())
+                    .append(row.choices().isEmpty() ? "" : ":" + row.choices()));
     for (DocumentRange range : scope.documents()) {
       canonical
           .append("|doc:")

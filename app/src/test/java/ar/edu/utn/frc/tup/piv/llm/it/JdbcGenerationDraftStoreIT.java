@@ -308,6 +308,15 @@ class JdbcGenerationDraftStoreIT extends AbstractGenerationIT {
   }
 
   @Test
+  @DisplayName("regenerationContext de un pedido por porcentajes no trae distribución")
+  void aRequestByPercentsHasNoDistributionInItsContext() {
+    UUID request = insertReadyRequest(UUID.randomUUID());
+
+    assertThat(draftStore.regenerationContext(COHORT, request).orElseThrow().distribution())
+        .isEmpty();
+  }
+
+  @Test
   @DisplayName("regenerationContext devuelve el tema y las indicaciones del pedido, por cohorte")
   void readsTheRegenerationContextOfTheRequest() {
     UUID reqId = insertReadyRequest(UUID.randomUUID());

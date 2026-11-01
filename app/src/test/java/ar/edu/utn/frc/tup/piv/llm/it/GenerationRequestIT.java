@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.ChoiceConfig;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionType;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.TypeDistribution;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -117,6 +118,37 @@ class GenerationRequestIT extends AbstractGenerationIT {
             new TypeDistribution(QuestionType.OPEN_ANSWER, 0, 0, 1));
     assertThat(plan.typePercent().values().stream().mapToInt(Integer::intValue).sum())
         .isEqualTo(100);
+  }
+
+  @Test
+  void theShapeOfEachMultipleChoiceQuestionReachesTheWorker() throws Exception {
+    String body =
+        distributionBody(
+            2,
+            """
+            {"type":"MULTIPLE_CHOICE","easy":1,"medium":0,"hard":1,\
+            "choices":[{"options":4,"correct":1},{"options":5,"correct":2}]}""");
+
+    mvc.perform(create(body, UUID.randomUUID()))
+        .andExpect(status().isAccepted())
+        .andExpect(jsonPath("$.parameters.distribution[0].choices[1].options").value(5));
+
+    runner.runNext();
+
+    assertThat(producer.produced().get(0).spec().plan().distribution().get(0).choices())
+        .containsExactly(new ChoiceConfig(4, 1), new ChoiceConfig(5, 2));
+  }
+
+  @Test
+  void anImpossibleShapeAnswers400AndCreatesNothing() throws Exception {
+    String body =
+        distributionBody(
+            1,
+            """
+            {"type":"MULTIPLE_CHOICE","easy":1,"medium":0,"hard":0,\
+            "choices":[{"options":4,"correct":4}]}""");
+
+    mvc.perform(create(body, UUID.randomUUID())).andExpect(status().isBadRequest());
   }
 
   @Test

@@ -13,16 +13,49 @@ public sealed interface QuestionAnswer {
   QuestionType type();
 
   /**
-   * Opción múltiple con una sola opción correcta.
+   * Opción múltiple con una o varias opciones correctas.
    *
    * @param options opciones, todas distintas
-   * @param correctIndex posición (desde 0) de la opción correcta
+   * @param correctIndexes posiciones (desde 0) de las correctas, ordenadas
    */
-  record Choice(List<String> options, int correctIndex) implements QuestionAnswer {
+  record Choice(List<String> options, List<Integer> correctIndexes) implements QuestionAnswer {
 
-    /** Copia defensiva de las opciones. */
+    /** Copia defensiva, con las correctas en orden. */
     public Choice {
       options = List.copyOf(options);
+      correctIndexes = sorted(correctIndexes);
+    }
+
+    /**
+     * Opción múltiple con una sola correcta.
+     *
+     * @param optionsParam opciones, todas distintas
+     * @param correctIndexParam posición (desde 0) de la correcta
+     */
+    public Choice(List<String> optionsParam, int correctIndexParam) {
+      this(optionsParam, List.of(correctIndexParam));
+    }
+
+    /**
+     * Primera correcta: la única, salvo en una pregunta con varias.
+     *
+     * @return su posición, o -1 si no hay
+     */
+    public int correctIndex() {
+      return correctIndexes.isEmpty() ? -1 : correctIndexes.get(0);
+    }
+
+    /**
+     * Si tiene más de una opción correcta.
+     *
+     * @return true si tiene varias
+     */
+    public boolean hasSeveralCorrect() {
+      return correctIndexes.size() > 1;
+    }
+
+    private static List<Integer> sorted(List<Integer> indexes) {
+      return indexes.stream().sorted().toList();
     }
 
     @Override

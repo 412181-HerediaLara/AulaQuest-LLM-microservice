@@ -32,6 +32,48 @@ class GenerationRequestValidatorTest {
   }
 
   @Test
+  void acceptsAShapeForEachMultipleChoiceQuestion() {
+    validator.validatePlan(
+        PlanRequest.ofDistribution(
+            2,
+            java.util.List.of(
+                new TypeDistribution(
+                    QuestionType.MULTIPLE_CHOICE,
+                    2,
+                    0,
+                    0,
+                    java.util.List.of(new ChoiceConfig(2, 1), new ChoiceConfig(6, 5))))));
+  }
+
+  @Test
+  void rejectsImpossibleOrMissingShapes() {
+    java.util.List.of(
+            new TypeDistribution(
+                QuestionType.MULTIPLE_CHOICE, 1, 0, 0, java.util.List.of(new ChoiceConfig(1, 1))),
+            new TypeDistribution(
+                QuestionType.MULTIPLE_CHOICE, 1, 0, 0, java.util.List.of(new ChoiceConfig(7, 1))),
+            new TypeDistribution(
+                QuestionType.MULTIPLE_CHOICE, 1, 0, 0, java.util.List.of(new ChoiceConfig(4, 4))),
+            new TypeDistribution(
+                QuestionType.MULTIPLE_CHOICE, 1, 0, 0, java.util.List.of(new ChoiceConfig(4, 0))),
+            new TypeDistribution(
+                QuestionType.MULTIPLE_CHOICE,
+                1,
+                0,
+                0,
+                java.util.List.of(new ChoiceConfig(4, 1), new ChoiceConfig(4, 1))),
+            new TypeDistribution(
+                QuestionType.TRUE_FALSE, 1, 0, 0, java.util.List.of(new ChoiceConfig(4, 1))))
+        .forEach(
+            row ->
+                assertInvalid(
+                    () ->
+                        validator.validatePlan(
+                            PlanRequest.ofDistribution(1, java.util.List.of(row))),
+                    "distribución"));
+  }
+
+  @Test
   void rejectsADistributionThatDoesNotAddUp() {
     assertInvalid(
         () ->

@@ -178,8 +178,10 @@ public final class GenerationRequestValidator {
                 row -> row.type() == null || row.easy() < 0 || row.medium() < 0 || row.hard() < 0);
     boolean repeated =
         rows.stream().map(TypeDistribution::type).distinct().count() != rows.size();
+    boolean invalidChoices =
+        rows.stream().anyMatch(GenerationRequestValidator::hasInvalidChoices);
     int sum = rows.stream().mapToInt(TypeDistribution::total).sum();
-    if (invalidRow || repeated || sum != request.total()) {
+    if (invalidRow || repeated || invalidChoices || sum != request.total()) {
       violations.add(
           "La distribución debe tener un tipo por fila, cantidades no negativas y sumar "
               + request.total());
@@ -187,6 +189,16 @@ public final class GenerationRequestValidator {
           new GenerationViolation(
               "distribution", VALIDATION_INVALID_VALUE, Map.of("sum", request.total())));
     }
+  }
+
+  // Las formas son de la opción múltiple: una posible por cada pregunta del tipo.
+  private static boolean hasInvalidChoices(TypeDistribution row) {
+    if (row.choices().isEmpty()) {
+      return false;
+    }
+    return row.type() != QuestionType.MULTIPLE_CHOICE
+        || row.choices().size() != row.total()
+        || !row.choices().stream().allMatch(ChoiceConfig::isValid);
   }
 
   private static <E> void checkPercents(

@@ -1,7 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.generator;
 
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -49,13 +49,23 @@ public final class ExamPlanner {
     return new ExamPlan(slots);
   }
 
-  // Cada tipo con las cantidades pedidas, sin pasar por el reparto proporcional.
-  private static List<PlanSlot> exactSlots(List<TypeDistribution> distribution) {
+  /**
+   * Los lugares de una distribución, en el orden de las preguntas del borrador.
+   *
+   * @param distribution cantidades y formas pedidas
+   * @return un lugar por pregunta, por tipo y dificultad
+   */
+  public static List<PlanSlot> exactSlots(List<TypeDistribution> distribution) {
     List<PlanSlot> slots = new ArrayList<>();
     for (TypeDistribution row : distribution) {
+      Iterator<ChoiceConfig> choices = row.choices().iterator();
       for (Difficulty difficulty : Difficulty.values()) {
-        slots.addAll(
-            Collections.nCopies(row.count(difficulty), new PlanSlot(row.type(), difficulty)));
+        IntStream.range(0, row.count(difficulty))
+            .forEach(
+                position ->
+                    slots.add(
+                        new PlanSlot(
+                            row.type(), difficulty, choices.hasNext() ? choices.next() : null)));
       }
     }
     return slots;
