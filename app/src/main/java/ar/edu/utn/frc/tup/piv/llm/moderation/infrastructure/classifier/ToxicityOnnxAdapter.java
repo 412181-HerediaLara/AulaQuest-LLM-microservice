@@ -239,9 +239,8 @@ public class ToxicityOnnxAdapter implements MeteredClassifier {
         pool.shutdownNow();
         Throwable cause = failure.getCause();
         if (cause instanceof RuntimeException runtime) {
-          // Se relanza el error original (status HTTP incluido) y la traza del
-          // hilo de la ventana queda como suprimida.
-          runtime.addSuppressed(failure);
+          // Se relanza el error original (status HTTP incluido). No se le suma
+          // failure como suprimida: su causa es este mismo error y formaría un ciclo.
           throw runtime;
         }
         IllegalStateException wrapped = new IllegalStateException(PROVIDER + " window failed", cause);

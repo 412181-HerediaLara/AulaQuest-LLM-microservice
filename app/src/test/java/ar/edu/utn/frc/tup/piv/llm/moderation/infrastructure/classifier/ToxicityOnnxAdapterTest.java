@@ -560,4 +560,16 @@ class ToxicityOnnxAdapterTest {
 
     assertThat(unauthorized.get()).isEqualTo(1);
   }
+
+  @Test
+  void aFailingWindowIsRethrownWithoutACircularSuppressedReference() {
+    respondStatus(500);
+
+    assertThatThrownBy(() -> adapter.classifyMetered(
+        new ClassificationRequest("a".repeat(3000), List.of(), "curso-42", "student")))
+        .isInstanceOfSatisfying(RestClientResponseException.class, failure -> {
+          assertThat(failure.getStatusCode().value()).isEqualTo(500);
+          assertThat(failure.getSuppressed()).isEmpty();
+        });
+  }
 }
