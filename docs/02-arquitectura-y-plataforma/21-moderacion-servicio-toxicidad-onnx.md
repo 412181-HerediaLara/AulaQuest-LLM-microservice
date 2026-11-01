@@ -33,8 +33,11 @@ El contrato completo está en `docs/api.md` del repositorio del servicio.
 
 - Pedido: `{"text": "..."}`. `text` debe ser un string no vacío de hasta **5000 caracteres**; solo se leen los primeros
   **256 tokens**.
-  `llm-service` recorta el candidato a 5000 caracteres y lo parte en ventanas de 800 que se solapan 100
-  (hasta 3 pedidos con los mensajes de chat de 2000 caracteres; 7 con el tope de 5000). Se queda con el máximo de cada
+  `llm-service` parte el candidato en ventanas de 800 que se solapan 100
+  (hasta 3 pedidos con los mensajes de chat de 2000 caracteres; 7 con el tope de 5000). No recorta: un candidato de
+  más de 5000 caracteres falla (sin incluir el texto en el error) y la moderación prueba el siguiente proveedor, para
+  no dejar sin leer el tramo final. En la práctica no ocurre: el chat guarda hasta 2000 caracteres y el endpoint de
+  decisión de moderación rechaza con 400 más de 4096. Se queda con el máximo de cada
   score, así un insulto o amenaza al final del texto no queda fuera de lo que lee el modelo. Las ventanas van en
   paralelo dentro de un solo intento del AI Gateway, así que el tiempo es el de una llamada. Si una ventana falla,
   falla la clasificación y prueba el siguiente proveedor.

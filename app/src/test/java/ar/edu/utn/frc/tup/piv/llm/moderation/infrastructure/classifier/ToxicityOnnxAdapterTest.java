@@ -238,11 +238,12 @@ class ToxicityOnnxAdapterTest {
   }
 
   @Test
-  void aLongCandidateIsCutToTheLimitAndSentInWindowsTheModelCanRead() {
+  void aLongCandidateWithinTheLimitIsSentInWindowsTheModelCanRead() {
     respond(scores(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0));
 
     adapter.classifyMetered(
-        new ClassificationRequest("a".repeat(6000), List.of(), "curso-42", "student"));
+        new ClassificationRequest(
+            "a".repeat(ToxicityOnnxAdapter.MAX_TEXT_CHARS), List.of(), "curso-42", "student"));
 
     // 5000 caracteres en ventanas de 800 que avanzan de a 700: 7 pedidos.
     server.verify(7, postRequestedFor(urlEqualTo(ToxicityOnnxAdapter.ENDPOINT)));
@@ -289,13 +290,27 @@ class ToxicityOnnxAdapterTest {
   }
 
   @Test
-  void truncatingNeverSplitsASurrogatePair() {
-    String text = "a".repeat(ToxicityOnnxAdapter.MAX_TEXT_CHARS - 1) + "😀" + "bbb";
+  void aTextOverTheLimitFailsWithoutBeingCutOrSent() {
+    String secret = "texto-que-no-debe-aparecer";
+    String text = secret + "a".repeat(ToxicityOnnxAdapter.MAX_TEXT_CHARS);
 
-    String cut = ToxicityOnnxAdapter.truncate(text);
+    assertThatThrownBy(() -> adapter.classifyMetered(
+        new ClassificationRequest(text, List.of(), "curso-42", "student")))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageNotContaining(secret);
 
-    assertThat(cut).hasSize(ToxicityOnnxAdapter.MAX_TEXT_CHARS - 1);
-    assertThat(ToxicityOnnxAdapter.truncate("corto")).isEqualTo("corto");
+    assertThat(server.getAllServeEvents()).isEmpty();
+  }
+
+  @Test
+  void aTextExactlyAtTheLimitIsStillClassified() {
+    respond(scores(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0));
+
+    ClassificationResult result = adapter.classifyMetered(new ClassificationRequest(
+        "a".repeat(ToxicityOnnxAdapter.MAX_TEXT_CHARS), List.of(), "curso-42", "student")).result();
+
+    assertThat(result.flagged()).isFalse();
+    ToxicityOnnxAdapter.requireWithinLimit("corto");
   }
 
   @ParameterizedTest

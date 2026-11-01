@@ -174,13 +174,15 @@ public class ToxicityOnnxAdapter implements MeteredClassifier {
    * No pensado para extensión.
    * @param request candidato y contexto; solo el candidato sale del servicio
    * @return score y categoría, sin uso
-   * @throws RuntimeException si el servicio falla o responde algo inválido */
+   * @throws RuntimeException si el servicio falla, responde algo inválido o el
+   *     texto supera {@link #MAX_TEXT_CHARS} */
   @Override
   public Metered classifyMetered(ClassificationRequest request) {
-    String text = truncate(request.candidate());
+    String text = request.candidate();
     if (text.isBlank()) {
       return new Metered(ClassificationResult.allow(PROVIDER), null);
     }
+    requireWithinLimit(text);
     // Todas las ventanas van en un solo intento del gateway (uno por clasificación)
     // y en paralelo, para que el tiempo total sea el de una llamada. Se queda el
     // máximo de cada score: un texto es tan tóxico como su peor tramo. Una ventana
@@ -287,19 +289,17 @@ public class ToxicityOnnxAdapter implements MeteredClassifier {
         .body(String.class);
   }
 
-  /** El servicio rechaza más de {@link #MAX_TEXT_CHARS}; no se parte un par
-   * sustituto por la mitad.
+  /** El servicio rechaza más de {@link #MAX_TEXT_CHARS} y recortar dejaría sin
+   * leer el resto del texto, que podría traer el insulto o la amenaza: un texto
+   * más largo falla y el Round Robin prueba el siguiente proveedor. El mensaje
+   * del error no incluye el texto.
    * @param candidate texto del candidato
-   * @return el texto, recortado si hace falta */
-  static String truncate(String candidate) {
-    if (candidate.length() <= MAX_TEXT_CHARS) {
-      return candidate;
+   * @throws IllegalStateException si supera {@link #MAX_TEXT_CHARS} */
+  static void requireWithinLimit(String candidate) {
+    if (candidate.length() > MAX_TEXT_CHARS) {
+      throw new IllegalStateException(
+          PROVIDER + ": el texto supera los " + MAX_TEXT_CHARS + " caracteres que acepta el servicio");
     }
-    int end = MAX_TEXT_CHARS;
-    if (Character.isHighSurrogate(candidate.charAt(end - 1))) {
-      end--;
-    }
-    return candidate.substring(0, end);
   }
 
   /** Parte el texto en ventanas de {@link #WINDOW_CHARS} que se solapan en
