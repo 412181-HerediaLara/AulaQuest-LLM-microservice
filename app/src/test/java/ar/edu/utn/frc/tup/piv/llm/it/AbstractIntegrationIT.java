@@ -97,13 +97,25 @@ public abstract class AbstractIntegrationIT {
    * teniendo que fijar la suya y un request de MockMvc usa la de sus headers.
    */
   @BeforeEach
-  void bindTestOrganization() {
+  void bindDefaultOrganization() {
     organizationBinding = organizationScope.bindOrganization(TestOrganization.ID);
   }
 
   @org.junit.jupiter.api.AfterEach
-  void releaseTestOrganization() {
+  void releaseDefaultOrganization() {
     organizationBinding.close();
+  }
+
+  /**
+   * Registra el curso como propio de la organización de test, como hace el evento de Cursos.
+   * @param courseId curso que el test usa
+   */
+  protected void ownCourse(java.util.UUID courseId) {
+    jdbc.update(
+        "insert into llm.course_organizations (course_id, organization_id) values (?, ?)"
+            + " on conflict (course_id) do nothing",
+        courseId,
+        TestOrganization.ID);
   }
 
   @MockitoBean

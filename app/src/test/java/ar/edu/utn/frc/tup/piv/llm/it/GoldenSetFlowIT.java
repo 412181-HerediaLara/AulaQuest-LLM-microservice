@@ -284,7 +284,7 @@ class GoldenSetFlowIT extends AbstractIntegrationIT {
                 .header("X-Principal-Type", "service")
                 .header("X-Service-Id", "backoffice-service")
                 .header("X-Service-Scopes", "otro.scope"))
-        .andExpect(status().isUnauthorized());
+        .andExpect(status().isForbidden());
     mvc.perform(get(base)).andExpect(status().isUnauthorized());
     mvc.perform(asHumanTeacher(get(base), UUID.randomUUID())).andExpect(status().isForbidden());
     mvc.perform(asHumanTeacher(get(base + "/" + UUID.randomUUID()), course))
