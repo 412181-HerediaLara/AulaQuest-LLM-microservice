@@ -43,7 +43,7 @@ class CreditFundingHttpTest {
   private final UUID course = UUID.randomUUID();
   private final AtomicReference<Set<String>> grants = new AtomicReference<>(Set.of("llm.funding-admin.write", "llm.budget-admin.write"));
   private boolean permissionsAvailable = true;
-  private final OrganizationScopeContext organizations = new OrganizationScopeContext("on");
+  private final OrganizationScopeContext organizations = new OrganizationScopeContext();
   private final AuthzProperties properties = new AuthzProperties();
   private final CreditFundingService service = mock(CreditFundingService.class);
   private final CourseMembershipPort memberships = mock(CourseMembershipPort.class);

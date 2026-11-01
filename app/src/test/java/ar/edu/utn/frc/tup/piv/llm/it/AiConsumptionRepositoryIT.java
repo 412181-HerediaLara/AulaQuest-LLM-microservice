@@ -31,6 +31,9 @@ class AiConsumptionRepositoryIT extends AbstractIntegrationIT {
   @BeforeEach
   void seed() {
     jdbc.update("delete from llm.ai_call_log");
+    ownCourse(COURSE_AI);
+    ownCourse(COURSE_AI_2);
+    ownCourse(COURSE_NO_AI);
     // Dentro del rango 2026-10-01 a 2026-10-10.
     row("tutor", COURSE_AI, true, "2026-10-05T12:00:00Z", "OK", 100, 50, "1.00000000", 100, "m1");
     row("tutor", COURSE_AI, true, "2026-10-10T23:59:59Z", "PROVIDER_ERROR", 10, 0, "0", 300, "m2");
@@ -98,6 +101,7 @@ class AiConsumptionRepositoryIT extends AbstractIntegrationIT {
   @Test
   void userReportBreaksAllocationTimestampTiesByIdRatherThanInsertionOrder() {
     var course = UUID.randomUUID();
+    ownCourse(course);
     var student = UUID.randomUUID();
     var at = Timestamp.from(Instant.parse("2026-10-06T12:00:00Z"));
     // Insertar primero el id mayor: el orden de inserción no decide el último reparto.

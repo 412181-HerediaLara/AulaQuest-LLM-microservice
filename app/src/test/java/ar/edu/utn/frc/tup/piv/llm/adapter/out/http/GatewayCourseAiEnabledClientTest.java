@@ -9,7 +9,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseServiceTokenProvider;
+import ar.edu.utn.frc.tup.p4.authz.ServiceTokenProvider;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
@@ -98,11 +98,17 @@ class GatewayCourseAiEnabledClientTest {
       RestClient.RequestHeadersSpec<?> headersSpec,
       RestClient.ResponseSpec responseSpec) { }
 
+  private static final UUID ORG = UUID.fromString("a0000000-0000-4000-8000-000000000001");
+
   private static Chain chain() {
-    return chain("service-token", null);
+    return chain((audience, scopes, onBehalfOf, organizationId) -> "service-token");
   }
 
-  private static Chain chain(String serviceToken, CourseServiceTokenProvider provider) {
+  private static Chain chain(ServiceTokenProvider provider) {
+    return chain(provider, CourseCallOrganization.fixed(ORG));
+  }
+
+  private static Chain chain(ServiceTokenProvider provider, CourseCallOrganization organization) {
     RestClient client = mock(RestClient.class);
     RestClient.Builder builder = mock(RestClient.Builder.class);
     @SuppressWarnings("rawtypes")
@@ -124,10 +130,10 @@ class GatewayCourseAiEnabledClientTest {
         new GatewayCourseAiEnabledClient(
             builder,
             "http://gateway",
-            new CourseServiceBearerToken(serviceToken, provider),
-            60,
-            1500,
-            clock),
+            new OrganizationServiceToken(provider),
+            new GatewayCourseAiEnabledClient.CacheSettings(60, 1500, 3),
+            clock,
+            organization),
         clock,
         headersSpec,
         responseSpec);
@@ -136,6 +142,31 @@ class GatewayCourseAiEnabledClientTest {
   private static RestClientResponseException http(HttpStatus status) {
     return new RestClientResponseException(
         "boom", status.value(), status.getReasonPhrase(), null, new byte[0], StandardCharsets.UTF_8);
+  }
+
+  @Test
+  void missingOwnerIsNotCachedAndCanBeRegistered() throws Exception {
+    java.util.concurrent.atomic.AtomicReference<Optional<UUID>> owner =
+        new java.util.concurrent.atomic.AtomicReference<>(Optional.empty());
+    Chain chain = chain((audience, scopes, behalf, org) -> "token",
+        new CourseCallOrganization(id -> owner.get()));
+    assertThat(chain.client().findAiEnabled(COHORT)).isEmpty();
+    assertThat(chain.client().cachedCohorts()).isZero();
+    verify(chain.responseSpec(), never()).body(any(Class.class));
+    owner.set(Optional.of(ORG));
+    when(chain.responseSpec().body(any(Class.class))).thenAnswer(inv -> cohort(true));
+    assertThat(chain.client().findAiEnabled(COHORT)).contains(true);
+    verify(chain.responseSpec()).body(any(Class.class));
+  }
+
+  @Test
+  void registryFailureBacksOff() {
+    Chain chain = chain((audience, scopes, behalf, org) -> "token",
+        new CourseCallOrganization(id -> { throw new IllegalStateException(); }));
+    assertThat(chain.client().findAiEnabled(COHORT)).isEmpty();
+    assertThat(chain.client().cachedCohorts()).isEqualTo(1);
+    assertThat(chain.client().findAiEnabled(COHORT)).isEmpty();
+    verify(chain.responseSpec(), never()).body(any(Class.class));
   }
 
   @Test
@@ -257,7 +288,7 @@ class GatewayCourseAiEnabledClientTest {
     new GatewayCourseAiEnabledClient(
         builder,
         "http://gateway",
-        new CourseServiceBearerToken("service-token", null),
+        new OrganizationServiceToken((audience, scopes, onBehalfOf, organizationId) -> "service-token"),
         60,
         1500,
         new MutableClock());
@@ -386,34 +417,27 @@ class GatewayCourseAiEnabledClientTest {
 
   @Test
   @SuppressWarnings("unchecked")
-  void usesTheRenewableTokenWhenThereIsNoStaticToken() throws Exception {
-    CourseServiceTokenProvider provider = mock(CourseServiceTokenProvider.class);
-    when(provider.getAccessToken()).thenReturn("renewable-token");
-    Chain chain = chain("", provider);
+  void theTokenIsRequestedForTheCourseAudienceAndTheCohortOrganization() throws Exception {
+    java.util.List<String> requested = new java.util.ArrayList<>();
+    Chain chain = chain((audience, scopes, onBehalfOf, organizationId) -> {
+      requested.add(audience + "|" + scopes + "|" + onBehalfOf + "|" + organizationId);
+      return "org-token";
+    });
     when(chain.responseSpec().body(any(Class.class))).thenAnswer(inv -> cohort(true));
 
     assertThat(chain.client().findAiEnabled(COHORT)).contains(true);
-    assertThat(sentAuthorization(chain)).isEqualTo("Bearer renewable-token");
-  }
 
-  @Test
-  @SuppressWarnings("unchecked")
-  void prefersTheStaticTokenOverTheRenewableOne() throws Exception {
-    CourseServiceTokenProvider provider = mock(CourseServiceTokenProvider.class);
-    Chain chain = chain("service-token", provider);
-    when(chain.responseSpec().body(any(Class.class))).thenAnswer(inv -> cohort(false));
-
-    assertThat(chain.client().findAiEnabled(COHORT)).contains(false);
-    assertThat(sentAuthorization(chain)).isEqualTo("Bearer service-token");
-    verify(provider, never()).getAccessToken();
+    assertThat(sentAuthorization(chain)).isEqualTo("Bearer org-token");
+    assertThat(requested).containsExactly("course-service|[course.enrollment.read]|null|" + ORG);
   }
 
   @Test
   void aFailingTokenIssuerYieldsNoDataAndBacksOff() {
-    CourseServiceTokenProvider provider = mock(CourseServiceTokenProvider.class);
-    when(provider.getAccessToken())
-        .thenThrow(new IllegalStateException("Users no emitió el token"));
-    Chain chain = chain(null, provider);
+    java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+    Chain chain = chain((audience, scopes, onBehalfOf, organizationId) -> {
+      calls.incrementAndGet();
+      throw new IllegalStateException("Users no emitió el token");
+    });
     when(chain.headersSpec().headers(any()))
         .thenAnswer(
             inv -> {
@@ -424,7 +448,7 @@ class GatewayCourseAiEnabledClientTest {
 
     assertThat(chain.client().findAiEnabled(COHORT)).isEmpty();
     assertThat(chain.client().findAiEnabled(COHORT)).isEmpty();
-    verify(provider, times(1)).getAccessToken();
+    assertThat(calls).hasValue(1);
   }
 
   @Test
@@ -465,7 +489,7 @@ class GatewayCourseAiEnabledClientTest {
         new GatewayCourseAiEnabledClient(
             builder,
             "http://gateway",
-            new CourseServiceBearerToken("service-token", null),
+            new OrganizationServiceToken((audience, scopes, onBehalfOf, organizationId) -> "service-token"),
             new GatewayCourseAiEnabledClient.CacheSettings(60, 1500, 3),
             new MutableClock(),
             CourseCallOrganization.fixed(organization));
@@ -532,5 +556,56 @@ class GatewayCourseAiEnabledClientTest {
     assertThat(statusInBackoff.get().aiEnabled()).isTrue();
     assertThat(statusInBackoff.get().calibrationStatus()).isEqualTo("APPROVED");
     verify(chain.responseSpec(), times(2)).body(any(Class.class));
+  }
+
+  @Test
+  void evictionForcesRefreshAndFailureDoesNotReuseTheOldValue() throws Exception {
+    Chain chain = chain();
+    when(chain.responseSpec().body(any(Class.class)))
+        .thenAnswer(inv -> cohort(true))
+        .thenAnswer(inv -> cohort(false))
+        .thenThrow(http(HttpStatus.SERVICE_UNAVAILABLE));
+    assertThat(chain.client().findAiEnabled(COHORT)).contains(true);
+    chain.client().evict(null);
+    chain.client().evict(UUID.randomUUID());
+    assertThat(chain.client().findAiEnabled(COHORT)).contains(true);
+    chain.client().evict(COHORT);
+    assertThat(chain.client().findAiEnabled(COHORT)).contains(false);
+    chain.client().evict(COHORT);
+    assertThat(chain.client().findAiEnabled(COHORT)).isEmpty();
+    verify(chain.responseSpec(), times(3)).body(any(Class.class));
+  }
+
+  @Test
+  void evictionWaitsForInflightRefreshAndRemovesItsResult() throws Exception {
+    Chain chain = chain();
+    CountDownLatch entered = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    CountDownLatch evictionStarted = new CountDownLatch(1);
+    when(chain.responseSpec().body(any(Class.class)))
+        .thenAnswer(inv -> {
+          entered.countDown();
+          assertThat(release.await(10, TimeUnit.SECONDS)).isTrue();
+          return cohort(true);
+        }).thenAnswer(inv -> cohort(false));
+    ExecutorService pool = Executors.newFixedThreadPool(2);
+    try {
+      Future<Optional<Boolean>> refresh = pool.submit(() -> chain.client().findAiEnabled(COHORT));
+      assertThat(entered.await(10, TimeUnit.SECONDS)).isTrue();
+      Future<?> eviction = pool.submit(() -> {
+        evictionStarted.countDown();
+        chain.client().evict(COHORT);
+      });
+      assertThat(evictionStarted.await(10, TimeUnit.SECONDS)).isTrue();
+      assertThat(eviction.isDone()).isFalse();
+      release.countDown();
+      assertThat(refresh.get(10, TimeUnit.SECONDS)).contains(true);
+      eviction.get(10, TimeUnit.SECONDS);
+      assertThat(chain.client().findAiEnabled(COHORT)).contains(false);
+      verify(chain.responseSpec(), times(2)).body(any(Class.class));
+    } finally {
+      release.countDown();
+      pool.shutdownNow();
+    }
   }
 }

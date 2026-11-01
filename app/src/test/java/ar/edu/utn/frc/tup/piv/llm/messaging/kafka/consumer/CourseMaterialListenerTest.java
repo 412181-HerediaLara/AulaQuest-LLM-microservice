@@ -73,7 +73,7 @@ class CourseMaterialListenerTest {
     return new CourseMaterialListener(
         materialIngestion,
         new RagMaterialRetirementService(documents, ingestionJobs, versions),
-        new InboundEventGate(consumedEvents, ownership, new OrganizationScopeContext("on")),
+        new InboundEventGate(consumedEvents, ownership, new OrganizationScopeContext()),
         deadLetterPublisher,
         new ObjectMapper(),
         new RagSourceProperties(linkEnabled, videoEnabled, repositoryEnabled));
@@ -1253,5 +1253,12 @@ class CourseMaterialListenerTest {
     verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(),
         eq("COURSE_MATERIAL_PUBLISHED con url de REPOSITORY fuera de GitHub"));
     verify(materialIngestion, never()).enqueue(any(), any());
+  }
+
+  @Test
+  void aiToggleIsIgnoredWithoutReservationOrDeadLetter() {
+    listener.onMessage(envelope("COURSE_COHORT_AI_TOGGLED", "{}"), "key", headers());
+    verify(consumedEvents, never()).tryReserve(any(), any(), any(), any());
+    verifyNoInteractions(deadLetterPublisher);
   }
 }

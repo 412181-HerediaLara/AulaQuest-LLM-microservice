@@ -15,6 +15,9 @@ import org.springframework.web.bind.annotation.RestController;
  * humano por el Gateway, o el servicio administrativo con su scope. */
 @RestController
 public class ModerationProvidersAdminController {
+  /** Scope de servicio que acepta el contrato de estas rutas. */
+  private static final String SERVICE_SCOPE = "llm.model-assignment.manage";
+
 
   /** Ruta bajo el prefijo del Gateway. */
   private static final String PATH = "${app.api.private-path:/api/llm}/admin/moderation/providers";
@@ -44,7 +47,10 @@ public class ModerationProvidersAdminController {
 
   /** No pensado para extensión.
    * @return modo de ruteo y proveedores en orden, sin claves ni URLs */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.provider.read", legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.provider.read",
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping(PATH)
   public ModerationProvidersResponse providers() {
     if (HumanPrincipalSupport.isHumanCaller()) {

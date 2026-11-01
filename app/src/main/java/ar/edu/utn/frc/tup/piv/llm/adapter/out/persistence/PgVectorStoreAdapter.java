@@ -152,7 +152,7 @@ public class PgVectorStoreAdapter implements VectorStorePort {
   @Override
   public List<DocumentChunk> searchTopK(
       UUID courseCohortId, List<UUID> documentIds, float[] queryVector, int topK) {
-    return search(courseCohortId, documentIds, queryVector, topK, false, null);
+    return search(courseCohortId, documentIds, queryVector, topK, false);
   }
 
   /** Excluye los marcados (#3960) en la consulta, antes del LIMIT.
@@ -164,25 +164,7 @@ public class PgVectorStoreAdapter implements VectorStorePort {
   @Override
   public List<DocumentChunk> searchTopKExcludingSuspects(
       UUID courseCohortId, List<UUID> documentIds, float[] queryVector, int topK) {
-    return search(courseCohortId, documentIds, queryVector, topK, true, null);
-  }
-
-  /** {@inheritDoc} */
-  @Override
-  public List<DocumentChunk> searchTopKUpToUnit(
-      UUID courseCohortId,
-      List<UUID> documentIds,
-      float[] queryVector,
-      int topK,
-      boolean excludeInstructionSuspect,
-      int maxUnitOrder) {
-    return search(
-        courseCohortId,
-        documentIds,
-        queryVector,
-        topK,
-        excludeInstructionSuspect,
-        maxUnitOrder);
+    return search(courseCohortId, documentIds, queryVector, topK, true);
   }
 
   private List<DocumentChunk> search(
@@ -190,8 +172,7 @@ public class PgVectorStoreAdapter implements VectorStorePort {
       List<UUID> documentIds,
       float[] queryVector,
       int topK,
-      boolean excludeInstructionSuspect,
-      Integer maxUnitOrder) {
+      boolean excludeInstructionSuspect) {
     if (courseCohortId == null
         || documentIds == null
         || documentIds.isEmpty()
@@ -206,9 +187,6 @@ public class PgVectorStoreAdapter implements VectorStorePort {
     // fuera del search_path por defecto.
     // El CTE MATERIALIZED acota primero el universo autorizado (cohorte,
     // documentos pedidos, activos, modelo de embeddings y sospechosos).
-    // Con maxUnitOrder acota además por unidad (HU 11990), con una subconsulta
-    // sin correlación: los documentos de unidades posteriores se calculan una
-    // vez, no por fragmento.
     // nearest recupera primero los N candidatos más cercanos con el LIMIT
     // indexado, evitando calcular distancias y md5 sobre todo el corpus.
     // deduped aplica DISTINCT ON solo sobre esos N candidatos cercanos.
@@ -224,14 +202,6 @@ public class PgVectorStoreAdapter implements VectorStorePort {
             + inSql
             + ") and c.embedding is not null "
             + (excludeInstructionSuspect ? "and c.instruction_suspect = false " : "")
-            + (maxUnitOrder != null
-                ? "and c.document_id not in (select m.document_id from llm.rag_material_documents m"
-                    + " left join llm.rag_material_sections s on s.course_cohort_id = m.course_cohort_id"
-                    + " and s.content_id = m.content_id"
-                    + " where m.course_cohort_id = ? and m.active"
-                    + " group by m.document_id"
-                    + " having bool_and(s.unit_order is not null) and min(s.unit_order) > ?) "
-                : "")
             + "and (" + ACTIVE_EMBEDDING_MODEL + " is null or c.embedding_model = "
             + ACTIVE_EMBEDDING_MODEL + ")) "
             + ", nearest as (select id, course_cohort_id, document_id, document_name, page_number,"
@@ -251,10 +221,6 @@ public class PgVectorStoreAdapter implements VectorStorePort {
     List<Object> params = new ArrayList<>();
     params.add(courseCohortId);
     params.addAll(documentIds);
-    if (maxUnitOrder != null) {
-      params.add(courseCohortId);
-      params.add(maxUnitOrder);
-    }
     params.add(pgQueryVector);
     params.add(pgQueryVector);
     params.add(candidatePool);

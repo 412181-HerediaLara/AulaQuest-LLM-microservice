@@ -78,7 +78,7 @@ class CreditProvenanceIT {
         new JdbcFundingBacking(jdbc, manager, credentials, mapper), credentials);
     var properties = new ar.edu.utn.frc.tup.p4.authz.AuthzProperties();
     properties.setMode(ar.edu.utn.frc.tup.p4.authz.AuthzProperties.Mode.ON);
-    var organizations = new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext("on");
+    var organizations = new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext();
     var member = new java.util.concurrent.atomic.AtomicReference<>(
         new ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort.Membership("PROFESSOR", "ACTIVE", true, true));
     var authorization = new ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CreditEconomyAuthorization(
@@ -884,7 +884,7 @@ class CreditProvenanceIT {
     var service = new ar.edu.utn.frc.tup.piv.llm.application.service.CourseBudgetService(
         new ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseBudgetRepository(jdbc),
         new ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AiConsumptionRepository(jdbc,
-            new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext("off")), memberships,
+            new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext()), memberships,
         new ar.edu.utn.frc.tup.piv.llm.application.service.AllocationBookkeeping(idempotency, audit, mapper, new TransactionTemplate(manager)), floors);
     var authorization = org.mockito.Mockito.mock(ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization.class);
     org.mockito.Mockito.when(authorization.requirePermittedUserOrService()).thenReturn(caller);

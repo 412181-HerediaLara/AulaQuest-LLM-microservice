@@ -2,12 +2,16 @@ package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.Optional;
+import java.util.UUID;
 
-/** Lee de Backoffice el valor vigente de un parámetro global. */
+/** Reads from Backoffice the effective value of a parameter for one
+ * organization: the override of that organization, or else the platform
+ * default. */
 public interface ParameterSourcePort {
 
-  /** @param key clave del parámetro, p. ej. {@code PAR-14}
-   * @return su valor vigente, o vacío si Backoffice no lo tiene
-   * @throws RuntimeException si Backoffice no responde */
-  Optional<JsonNode> read(String key);
+  /** @param organizationId organization the value is read for; never inferred
+   * @param key parameter key, e.g. {@code PAR-14}
+   * @return its effective value, or empty if Backoffice has none
+   * @throws RuntimeException if Backoffice does not answer */
+  Optional<JsonNode> read(UUID organizationId, String key);
 }

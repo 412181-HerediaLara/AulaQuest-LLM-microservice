@@ -68,7 +68,9 @@ class EvaluatorMetricsIT extends AbstractIntegrationIT {
   private ClosedAttempt closedAttempt() {
     ArrayNode transcript = json.createArrayNode();
     transcript.addObject().put("role", "user").put("content", "recursion question");
-    return new ClosedAttempt(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), transcript);
+    UUID course = UUID.randomUUID();
+    ownCourse(course);
+    return new ClosedAttempt(UUID.randomUUID(), course, UUID.randomUUID(), UUID.randomUUID(), transcript);
   }
 
   private void evaluatorDown() {

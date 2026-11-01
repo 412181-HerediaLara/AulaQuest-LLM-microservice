@@ -4,8 +4,6 @@ import ar.edu.utn.frc.tup.p4.authz.AuthzErrorResponder;
 import ar.edu.utn.frc.tup.p4.authz.AuthzProperties;
 import ar.edu.utn.frc.tup.p4.authz.PermissionSource;
 import ar.edu.utn.frc.tup.p4.authz.ServiceTokenProvider;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.http.ClientCredentialsCourseServiceTokenProvider;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.http.ClientCredentialsCourseServiceTokenProvider.Target;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.http.GatewayPermissionSource;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -19,37 +17,16 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.client.RestClient;
 
 /**
- * Wires Users permission lookup and its service credentials.
+ * Wires the Users permission lookup. Service tokens come from the shared provider
+ * of the authorization starter, configured under {@code authz.service-token.*}.
  */
 @Configuration
 public class AuthzIntegrationConfiguration {
 
-  /** Provides a M2M token dedicated to the Users permission endpoint.
-   * @param builder shared REST client builder
-   * @param gatewayUrl Gateway base URL
-   * @param clientId registered LLM client id
-   * @param clientSecret registered LLM client secret
-   * @return token provider for the Users authorization scope */
-  @Bean
-  public ServiceTokenProvider authzServiceTokenProvider(
-      RestClient.Builder builder,
-      @Value("${app.gateway-url:http://api-gateway:8080}") String gatewayUrl,
-      @Value("${app.client-id:llm-service}") String clientId,
-      @Value("${app.client-secret:}") String clientSecret) {
-    var provider =
-        ClientCredentialsCourseServiceTokenProvider.forAudience(
-            builder,
-            gatewayUrl,
-            clientId,
-            clientSecret,
-            new Target("users.authz.read", "users-service"));
-    return provider::getAccessToken;
-  }
-
   /**
    * Uses the Jackson 2 HTTP client from this service.
    * @param builder shared REST client builder
-   * @param tokens M2M token provider
+   * @param tokens shared service token provider of the starter
    * @param properties authorization header configuration
    * @param usersBaseUrl Users authorization endpoint base URL
    * @return permission source compatible with this service's Jackson version */

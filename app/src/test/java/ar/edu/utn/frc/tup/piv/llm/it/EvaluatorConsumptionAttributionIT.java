@@ -121,7 +121,8 @@ class EvaluatorConsumptionAttributionIT extends AbstractIntegrationIT {
   private ClosedAttempt attempt() {
     ArrayNode transcript = json.createArrayNode();
     transcript.addObject().put("role", "user").put("content", TRANSCRIPT_TEXT);
-    return new ClosedAttempt(
-        UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), transcript);
+    UUID course = UUID.randomUUID();
+    ownCourse(course);
+    return new ClosedAttempt(UUID.randomUUID(), course, UUID.randomUUID(), UUID.randomUUID(), transcript);
   }
 }

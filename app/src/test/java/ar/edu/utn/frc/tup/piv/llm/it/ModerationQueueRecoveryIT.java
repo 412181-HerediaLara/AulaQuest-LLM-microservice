@@ -48,7 +48,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class ModerationQueueRecoveryIT extends AbstractIntegrationIT {
 
-    private static final String COURSE = "curso-h0605";
+    /** Los cursos reales son UUID: el registro de organización y el outbox los exigen. */
+    private static final String COURSE = "00000605-0000-4000-8000-000000000605";
 
     @Autowired ModerationRemoderationQueueJdbcRepository queue;
     @Autowired ModerationDecisionJdbcRepository decisions;
@@ -60,6 +61,7 @@ class ModerationQueueRecoveryIT extends AbstractIntegrationIT {
 
     @BeforeEach
     void drainForeignJobs() {
+        ownCourse(java.util.UUID.fromString(COURSE));
         jdbc.update("UPDATE llm.moderation_remoderation_queue SET status = 'DONE' WHERE status = 'PENDING'");
         providerUp.set(true);
         events.clear();

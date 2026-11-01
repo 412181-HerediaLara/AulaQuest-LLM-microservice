@@ -488,7 +488,7 @@ class AgentMentionControllerIT {
     private final Map<UUID, RagDocument> docs = new ConcurrentHashMap<>();
 
     SimulatedRagDocumentRepository() {
-      super(null, new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext("off"));
+      super(null, new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext());
     }
 
     void saveDoc(RagDocument doc) {
@@ -536,18 +536,6 @@ class AgentMentionControllerIT {
         }
       }
       return matched.subList(0, Math.min(topK, matched.size()));
-    }
-
-    // El @agente no acota por unidad (HU 11990): solo lo usa el tutor.
-    @Override
-    public List<DocumentChunk> searchTopKUpToUnit(
-        UUID courseCohortId,
-        List<UUID> documentIds,
-        float[] queryVector,
-        int topK,
-        boolean excludeInstructionSuspect,
-        int maxUnitOrder) {
-      throw new UnsupportedOperationException("el agente no acota por unidad");
     }
 
     @Override

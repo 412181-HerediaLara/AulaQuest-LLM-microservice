@@ -42,7 +42,7 @@ class DeferredEvaluationRetryWorkerTest {
   private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
   private final RetryPolicy policy =
       new RetryPolicy(10, Duration.ofMinutes(10));
-  private final OrganizationScopeContext scope = new OrganizationScopeContext("on");
+  private final OrganizationScopeContext scope = new OrganizationScopeContext();
   private final DeferredEvaluationRetryWorker worker;
 
   private final UUID incidentId = UUID.randomUUID();

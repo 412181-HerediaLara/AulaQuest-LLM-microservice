@@ -214,7 +214,7 @@ class OpenAnswerCorrectionIT extends AbstractGenerationIT {
             .header("Idempotency-Key", UUID.randomUUID().toString())
             .contentType(MediaType.APPLICATION_JSON)
             .content(body(COVERED_WITH_TYPO, null)))
-        .andExpect(status().isUnauthorized());
+        .andExpect(status().isForbidden());
   }
 
   @Test

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import ar.edu.utn.frc.tup.p4.authz.AuthzAutoConfiguration;
 import ar.edu.utn.frc.tup.p4.authz.AuthzProperties;
 import ar.edu.utn.frc.tup.p4.authz.PermissionSource;
+import ar.edu.utn.frc.tup.p4.authz.ServiceTokenProvider;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
@@ -34,6 +35,11 @@ class AuthzIntegrationConfigurationTest {
     @Bean
     RestClient.Builder restClientBuilder() {
       return RestClient.builder();
+    }
+
+    @Bean
+    ServiceTokenProvider serviceTokenProvider() {
+      return (audience, scopes, onBehalfOf, organizationId) -> "test-token";
     }
   }
 }

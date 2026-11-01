@@ -27,6 +27,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{course_cohort_id}/ai-consumption/credits")
 public class CourseCreditController {
+  /** Scope de servicio que acepta el contrato de estas rutas. */
+  private static final String SERVICE_SCOPE = "llm.golden-set.manage";
+
 
   /** Authorization code of these routes. */
   private static final String AUTHZ_PERMISSION_LLM_BUDGET_READ = "llm.budget.read";
@@ -69,7 +72,8 @@ public class CourseCreditController {
    * @return saldos agregados y actividad por dominio/período */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_BUDGET_READ,
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping
   public CourseCreditResponses.CourseSummary summary(@PathVariable(COHORT) String course,
       @RequestParam Map<String, String> parameters) {
@@ -82,7 +86,8 @@ public class CourseCreditController {
    * @return alumnos registrados confirmados por Courses */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_BUDGET_READ,
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping("/students")
   public CourseCreditResponses.Students students(@PathVariable(COHORT) String course,
       @RequestParam Map<String, String> parameters) {
@@ -96,7 +101,8 @@ public class CourseCreditController {
    * @return cuenta individual con costo físico separado */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_BUDGET_READ,
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping("/students/{student_id}")
   public CourseCreditResponses.Student student(@PathVariable(COHORT) String course,
       @PathVariable(LEARNER_PARAMETER) String student, @RequestParam Map<String, String> parameters) {
@@ -109,7 +115,8 @@ public class CourseCreditController {
    * @return asientos o reservas sin payloads administrativos */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_BUDGET_READ,
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping("/history")
   public CourseCreditResponses.History history(@PathVariable(COHORT) String course,
       @RequestParam Map<String, String> parameters) {

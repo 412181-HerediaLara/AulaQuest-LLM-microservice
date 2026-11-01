@@ -31,7 +31,6 @@ class GatewayIdentityOrganizationContextTest {
   @Test
   void hidesMissingOrganizationContextWithTheNotFoundProblem() throws ServletException, IOException {
     var filter = new GatewayIdentityFilter();
-    filter.setMultiOrgMode("on");
     var request = userRequest("/api/llm/courses");
     request.addHeader("X-Request-Id", "request-101");
     var response = new MockHttpServletResponse();
@@ -51,7 +50,6 @@ class GatewayIdentityOrganizationContextTest {
   void permitsAValidOrganizationAndLeavesPublicRoutesOutsideTheRequirement()
       throws ServletException, IOException {
     var filter = new GatewayIdentityFilter();
-    filter.setMultiOrgMode("on");
     var privateRequest = userRequest("/api/llm/courses");
     privateRequest.addHeader(IdentityHeaders.ORGANIZATION_ID, ORGANIZATION_ID);
     var privateChain = new MockFilterChain();
@@ -69,7 +67,7 @@ class GatewayIdentityOrganizationContextTest {
 
   @Test
   void resolvesOrganizationFromGatewayHeadersInTheServletRequestContext() {
-    var organizationScope = new OrganizationScopeContext("on");
+    var organizationScope = new OrganizationScopeContext();
     var request = userRequest("/api/llm/courses");
     request.addHeader(IdentityHeaders.ORGANIZATION_ID, ORGANIZATION_ID);
     RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
@@ -79,8 +77,8 @@ class GatewayIdentityOrganizationContextTest {
   }
 
   @Test
-  void offModeStillTakesTheOrganizationFromTheGateway() {
-    var organizationScope = new OrganizationScopeContext("off");
+  void takesTheOrganizationFromTheGateway() {
+    var organizationScope = new OrganizationScopeContext();
     var gatewayOrganization = UUID.randomUUID();
     var request = userRequest("/api/llm/courses");
     request.addHeader(IdentityHeaders.ORGANIZATION_ID, gatewayOrganization.toString());
@@ -90,8 +88,8 @@ class GatewayIdentityOrganizationContextTest {
   }
 
   @Test
-  void offModeNeverSuppliesAnOrganizationWhenTheGatewaySendsNone() {
-    var organizationScope = new OrganizationScopeContext("off");
+  void neverSuppliesAnOrganizationWhenTheGatewaySendsNone() {
+    var organizationScope = new OrganizationScopeContext();
     RequestContextHolder.setRequestAttributes(
         new ServletRequestAttributes(userRequest("/api/llm/courses")));
 
@@ -101,21 +99,20 @@ class GatewayIdentityOrganizationContextTest {
   }
 
   @Test
-  void offModeOnlyLogsARowOfAnotherOrganization() {
-    var organizationScope = new OrganizationScopeContext("off");
+  void rejectsARowOfAnotherOrganization() {
+    var organizationScope = new OrganizationScopeContext();
     var gatewayOrganization = UUID.randomUUID();
     var request = userRequest("/api/llm/courses");
     request.addHeader(IdentityHeaders.ORGANIZATION_ID, gatewayOrganization.toString());
     RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
 
-    organizationScope.bindResourceOrganization(TestOrganization.ID);
-
-    assertThat(organizationScope.requireOrganizationId()).isEqualTo(gatewayOrganization);
+    assertThatThrownBy(() -> organizationScope.bindResourceOrganization(TestOrganization.ID))
+        .isInstanceOf(OrganizationScopeContext.OrganizationScopeUnavailableException.class);
   }
 
   @Test
-  void onModeRejectsARowOfAnotherOrganization() {
-    var organizationScope = new OrganizationScopeContext("on");
+  void rejectsARowOfAnotherOrganizationUnconditionally() {
+    var organizationScope = new OrganizationScopeContext();
     var request = userRequest("/api/llm/courses");
     request.addHeader(IdentityHeaders.ORGANIZATION_ID, UUID.randomUUID().toString());
     RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
@@ -126,7 +123,7 @@ class GatewayIdentityOrganizationContextTest {
 
   @Test
   void serviceCallerCanDeriveOrganizationFromItsPersistedResource() {
-    var organizationScope = new OrganizationScopeContext("on");
+    var organizationScope = new OrganizationScopeContext();
     try (var binding = organizationScope.bindRequest("service", null)) {
       assertThat(organizationScope.organizationId()).isEmpty();
       organizationScope.bindResourceOrganization(UUID.fromString(ORGANIZATION_ID));
@@ -138,7 +135,7 @@ class GatewayIdentityOrganizationContextTest {
 
   @Test
   void serviceCallerWithoutAResourceCannotStartATenantWrite() {
-    var organizationScope = new OrganizationScopeContext("on");
+    var organizationScope = new OrganizationScopeContext();
     try (var binding = organizationScope.bindRequest("service", null)) {
       assertThatThrownBy(organizationScope::requireOrganizationId)
           .isInstanceOf(
@@ -148,7 +145,7 @@ class GatewayIdentityOrganizationContextTest {
 
   @Test
   void aWorkerBindingInstallsAndRestoresTheValidatedOrganization() {
-    var organizationScope = new OrganizationScopeContext("on");
+    var organizationScope = new OrganizationScopeContext();
     UUID organization = UUID.randomUUID();
 
     try (var binding = organizationScope.bindOrganization(organization)) {
@@ -166,7 +163,6 @@ class GatewayIdentityOrganizationContextTest {
   void globalAdminRoutesStayPlatformLevelAndDoNotNeedAnOrganization()
       throws ServletException, IOException {
     var filter = new GatewayIdentityFilter();
-    filter.setMultiOrgMode("on");
     var platform = userRequest("/api/llm/admin/consumption");
     var chain = new MockFilterChain();
 
@@ -178,7 +174,6 @@ class GatewayIdentityOrganizationContextTest {
   @Test
   void courseAdminRoutesStillNeedAnOrganization() throws ServletException, IOException {
     var filter = new GatewayIdentityFilter();
-    filter.setMultiOrgMode("on");
     var response = new MockHttpServletResponse();
 
     filter.doFilter(
@@ -193,7 +188,6 @@ class GatewayIdentityOrganizationContextTest {
   void serviceCallersAreNotRequiredToCarryAnOrganizationHeader()
       throws ServletException, IOException {
     var filter = new GatewayIdentityFilter();
-    filter.setMultiOrgMode("on");
     var request = new MockHttpServletRequest("GET", "/api/llm/courses");
     request.addHeader(IdentityHeaders.PRINCIPAL_TYPE, "service");
     request.addHeader(IdentityHeaders.SERVICE_ID, "course-service");
@@ -205,12 +199,11 @@ class GatewayIdentityOrganizationContextTest {
   }
 
   @Test
-  void serviceCallerAssertsItsOrganizationWithTheQueryParameter() {
-    var organizationScope = new OrganizationScopeContext("on");
+  void serviceCallerTakesItsOrganizationFromTheHeader() {
+    var organizationScope = new OrganizationScopeContext();
     var request = new MockHttpServletRequest("GET", "/api/llm/courses");
     request.addHeader(IdentityHeaders.PRINCIPAL_TYPE, "service");
-    request.addHeader(IdentityHeaders.ORGANIZATION_ID, UUID.randomUUID().toString());
-    request.setParameter("organization_id", ORGANIZATION_ID);
+    request.addHeader(IdentityHeaders.ORGANIZATION_ID, ORGANIZATION_ID);
     RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
 
     assertThat(organizationScope.requireOrganizationId())
@@ -219,7 +212,7 @@ class GatewayIdentityOrganizationContextTest {
 
   @Test
   void personCannotAssertAnOrganizationWithTheQueryParameter() {
-    var organizationScope = new OrganizationScopeContext("on");
+    var organizationScope = new OrganizationScopeContext();
     var request = userRequest("/api/llm/courses");
     request.setParameter("organization_id", ORGANIZATION_ID);
     RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));

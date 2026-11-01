@@ -208,6 +208,9 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
   }
 
   private void requireCourseOrganization(UUID courseId) {
+    if (courseId == null) {
+      throw LlmErrorCode.FORBIDDEN.exception("Falta el curso requerido para autorizar");
+    }
     organizationAuthorization.requireOrganization(courseId);
   }
 
@@ -216,6 +219,9 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
    * @param courseId target cohort
    * @param actor service or person already authenticated by the route */
   public void requireDelegatedPermission(UUID courseId, CallerIdentity actor) {
+    if (courseId == null || actor == null) {
+      throw LlmErrorCode.FORBIDDEN.exception("Falta el curso o la identidad para autorizar");
+    }
     organizationAuthorization.require(courseId, actor);
   }
 }

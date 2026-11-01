@@ -12,10 +12,10 @@ Las lecturas de Créditos para STUDENT, ADMIN y PROFESSOR son contratos anterior
 
 El [contrato canónico](creditos-estudiantes.md) y OpenAPI 4.28.0 son la referencia técnica. No modificar endpoints monetarios anteriores ni migrar cálculos al navegador.
 
-> **OpenAPI 4.36.0 (economía por partidas, no habilitada):** el PUT ADMIN de la bolsa puede
+> **OpenAPI 4.39.0 (economía por partidas, no habilitada):** el PUT ADMIN de la bolsa puede
 > responder `409 economic_contract_upgrade_required` y el historial de asignaciones admite el
 > origen `MARKET_PURCHASE`. Ver
-> [transición a la economía por partidas](creditos-estudiantes.md#transición-a-la-economía-por-partidas--openapi-4360-2026-11-01).
+> [transición a la economía por partidas](creditos-estudiantes.md#transición-a-la-economía-por-partidas--openapi-4390-2026-11-01).
 
 ## Administración de Créditos — Asignaciones y recargas
 

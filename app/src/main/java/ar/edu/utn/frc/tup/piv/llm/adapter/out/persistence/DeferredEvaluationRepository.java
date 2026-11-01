@@ -172,9 +172,9 @@ public class DeferredEvaluationRepository {
     requireOwnedRow(rows);
   }
 
-  /** Con multi-org encendido el upsert no toca una fila de otra organización:
+  /** El upsert no toca una fila de otra organización:
    * en vez de seguir como si se hubiera diferido (y perder el reintento), se
-   * corta con el 404 uniforme. Con multi-org apagado no compara organizaciones.
+   * corta con el 404 uniforme.
    * @param rows filas que insertó o actualizó el upsert */
   private static void requireOwnedRow(int rows) {
     if (rows == 0) {

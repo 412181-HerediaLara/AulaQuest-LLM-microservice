@@ -225,12 +225,48 @@ respondió Alexis Cantonati, confirmado por Tema 07 el 2026-10-11 y 2026-10-30):
 3. **Cohortes anteriores:** quedaron con `ai_enabled = true` (valor por defecto de la migración).
 4. **Cambios con la cohorte activa:** apagar la IA se puede siempre; encenderla exige
    `calibration_status = APPROVED` (si no, `409`). Una cohorte `ACTIVE` con `ai_enabled = true`
-   siempre tiene la calibración aprobada, por eso a Tema 07 le alcanza con `ai_enabled`. No hay
-   evento de cambio: de ahí el TTL corto.
+   siempre tiene la calibración aprobada, por eso a Tema 07 le alcanza con `ai_enabled`. Hoy
+   Cursos no publica un evento de cambio: de ahí el TTL corto, hasta que se adopte el evento propuesto
+   en §3.5.
 
 **Pendiente de Tema 07:** que una cohorte sin IA no quede bloqueada por evaluaciones pendientes ni
 por falta de modelo o proveedor es una regla de nuestros propios caminos (EP-05 y EP-12), no de
 Courses.
+
+### 3.5 RQ-CS-05 — Evento pedido: COURSE_COHORT_AI_TOGGLED
+
+Propuesta técnica para invalidar la caché de `ai_enabled` por evento en vez de depender solo del TTL corto.
+
+- **Tópico:** `courses.events` (ya existe en el broker compartido).
+- **Cuándo publicar:** inmediatamente después del commit de base de datos que persiste el cambio de `ai_enabled` en la cohorte, tanto al encender (`true`) como al apagar (`false`).
+- **Clave del mensaje (message key):** `course_cohort_id` (UUID de la cohorte, asegura orden secuencial por cohorte).
+- **Headers Kafka obligatorios (`MessageHeaders` del AsyncAPI):** `eventId`, `eventType`, `traceparent` (W3C Trace Context) y `X-Request-Id`. El header `organization_id` es opcional; si se envía, debe coincidir con el envelope.
+- **Payload y Envelope:** envelope estándar de plataforma (`contratos-kafka` / `EnvelopeEntrante` de AsyncAPI con `event_version: 1` entero).
+
+```json
+{
+  "event_id": "uuid",
+  "event_type": "COURSE_COHORT_AI_TOGGLED",
+  "event_version": 1,
+  "timestamp": "2026-11-01T12:00:00Z",
+  "producer": "tema-02-courses-service",
+  "organization_id": "uuid",
+  "payload": {
+    "course_cohort_id": "uuid",
+    "ai_enabled": true,
+    "changed_at": "2026-11-01T12:00:00Z"
+  }
+}
+```
+
+*Nota sobre el envelope:* `event_version` es el entero `1` (no string `"1.0"`). En los eventos procesados mediante `EventCourseOwnership` (`COURSE_MATERIAL_PUBLISHED`, `COURSE_MATERIAL_RETIRED` y `COURSE_ARCHIVED`), `organization_id` es obligatorio en el envelope: sin él se rechazan y no se procesan. Puede repetirse como header `organization_id`. La excepción es `COURSE_COHORT_AI_TOGGLED`: sin `organization_id` todavía invalida la caché; si header y envelope lo incluyen, deben coincidir.
+
+**Qué hace `llm-service` con este evento:**
+- Al recibirlo, borra la entrada de la cohorte en su caché en memoria (`GatewayCourseAiEnabledClient`).
+- **No lee** `ai_enabled` del payload del evento: Cursos se mantiene como la única fuente de verdad; la próxima consulta HTTP (`GET /api/course/course-cohorts/{id}`) obtendrá el estado confirmado y consistente.
+- La invalidación es completamente idempotente: un evento duplicado o recibido fuera de orden solo provoca una invalidación inocua.
+- El TTL de caché queda como mecanismo de respaldo.
+- **Estado en `llm-service`:** el listener (`CourseAiToggledListener`) ya se encuentra implementado bajo un consumer group propio (`tema-07-llm-service-ai-cache-group`), pero permanece inactivo detrás de la feature flag `LLM_COURSES_AI_ENABLED_EVENTS_ENABLED` (por defecto `false`). `llm-service` ignorará el evento mientras la flag esté apagada.
 
 ## 4. Qué le damos a Tema 02 (Tema 07 publicando por Kafka)
 

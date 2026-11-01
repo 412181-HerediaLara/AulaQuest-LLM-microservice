@@ -26,7 +26,7 @@ derechos comprados ni capacidad reservada para Mercado.
 
 ## Contratos y migraciones
 
-- OpenAPI 4.35.0 → **4.36.0**, aditivo: 409 documentado en el PUT, `MARKET_PURCHASE` en `AiBudgetCredit.source`,
+- OpenAPI **4.39.0** (sobre la 4.38.0 de develop; se preparó como 4.36.0 antes de sincronizar), aditivo: 409 documentado en el PUT, `MARKET_PURCHASE` en `AiBudgetCredit.source`,
   referencias a [`credit-economy.openapi.json`](../contracts/credit-economy.openapi.json). AsyncAPI sin cambios.
 - Flyway **V200–V204**, aditivas (tablas de fuentes, partidas, journal, comandos, cupos y órdenes; vistas y
   triggers de conciliación). Ninguna migración anterior cambia. Al desplegarse se aplican, pero ninguna cohorte

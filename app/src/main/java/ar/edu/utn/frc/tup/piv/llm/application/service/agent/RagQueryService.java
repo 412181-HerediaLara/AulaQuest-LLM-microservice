@@ -119,7 +119,7 @@ public class RagQueryService {
   public List<DocumentChunk> queryCohortContext(UUID cohortId, String queryText, int topK) {
     int targetK = topK > 0 ? topK : DEFAULT_TOP_K;
     return rankedContext(
-        cohortId, queryText, minScoreThreshold, targetK, false, null, null);
+        cohortId, queryText, minScoreThreshold, targetK, false, null);
   }
 
   /** Lo seleccionado y lo que quedó por debajo del umbral, ya sin ruido
@@ -150,26 +150,9 @@ public class RagQueryService {
       Set<UUID> allowedDocuments) {
     Objects.requireNonNull(policy, POLICY_REQUIRED);
     return ranked(cohortId, queryText, policy.minScore(), policy.topK(),
-        excludeInstructionSuspect, allowedDocuments, null);
+        excludeInstructionSuspect, allowedDocuments);
   }
 
-  // Igual que rankedCohortContextUpToUnit, con lo que quedó por debajo del umbral.
-  /** @param cohortId cohorte de la búsqueda
-   * @param queryText consulta a vectorizar
-   * @param policy política de respaldo vigente
-   * @param excludeInstructionSuspect si se excluyen los marcados
-   * @param maxUnitOrder tope de orden de unidad
-   * @return lo seleccionado y lo que no alcanzó el umbral */
-  public Ranked rankedCohortContextUpToUnitWithNearby(
-      UUID cohortId,
-      String queryText,
-      SupportPolicy policy,
-      boolean excludeInstructionSuspect,
-      int maxUnitOrder) {
-    Objects.requireNonNull(policy, POLICY_REQUIRED);
-    return ranked(cohortId, queryText, policy.minScore(), policy.topK(),
-        excludeInstructionSuspect, null, maxUnitOrder);
-  }
 
   /** @param cohortId cohorte de la búsqueda
    * @param queryText consulta a vectorizar
@@ -185,24 +168,7 @@ public class RagQueryService {
       Set<UUID> allowedDocuments) {
     Objects.requireNonNull(policy, POLICY_REQUIRED);
     return rankedContext(cohortId, queryText, policy.minScore(), policy.topK(),
-        excludeInstructionSuspect, allowedDocuments, null);
-  }
-
-  /** @param cohortId cohorte de la búsqueda
-   * @param queryText consulta a vectorizar
-   * @param policy política de respaldo vigente
-   * @param excludeInstructionSuspect si se excluyen los marcados
-   * @param maxUnitOrder tope de orden de unidad
-   * @return fragmentos ordenados y acotados a {@code policy.topK()} */
-  public List<DocumentChunk> rankedCohortContextUpToUnit(
-      UUID cohortId,
-      String queryText,
-      SupportPolicy policy,
-      boolean excludeInstructionSuspect,
-      Integer maxUnitOrder) {
-    Objects.requireNonNull(policy, POLICY_REQUIRED);
-    return rankedContext(cohortId, queryText, policy.minScore(), policy.topK(),
-        excludeInstructionSuspect, null, maxUnitOrder);
+        excludeInstructionSuspect, allowedDocuments);
   }
 
   private List<DocumentChunk> rankedContext(
@@ -211,10 +177,9 @@ public class RagQueryService {
       double minScore,
       int topK,
       boolean excludeInstructionSuspect,
-      Set<UUID> allowedDocuments,
-      Integer maxUnitOrder) {
+      Set<UUID> allowedDocuments) {
     return ranked(cohortId, queryText, minScore, topK, excludeInstructionSuspect,
-        allowedDocuments, maxUnitOrder).selected();
+        allowedDocuments).selected();
   }
 
   // Recupera, re-ordena, filtra por minScore y selecciona topK con MMR
@@ -225,11 +190,10 @@ public class RagQueryService {
       double minScore,
       int topK,
       boolean excludeInstructionSuspect,
-      Set<UUID> allowedDocuments,
-      Integer maxUnitOrder) {
+      Set<UUID> allowedDocuments) {
     List<DocumentChunk> candidates =
         retrieve(cohortId, queryText, candidateLimit(topK), excludeInstructionSuspect,
-            allowedDocuments, maxUnitOrder);
+            allowedDocuments);
     if (candidates.isEmpty()) {
       return new Ranked(List.of(), List.of());
     }
@@ -274,7 +238,7 @@ public class RagQueryService {
    * @return por similitud; vacía si no hay material o falló el embedding */
   public List<DocumentChunk> retrieveCohortContext(
       UUID cohortId, String queryText, int topK, boolean excludeInstructionSuspect) {
-    return retrieve(cohortId, queryText, topK, excludeInstructionSuspect, null, null);
+    return retrieve(cohortId, queryText, topK, excludeInstructionSuspect, null);
   }
 
   /** @param cohortId id de la cohorte a la que se restringe la búsqueda
@@ -286,22 +250,7 @@ public class RagQueryService {
   public List<DocumentChunk> retrieveCohortContext(
       UUID cohortId, String queryText, int topK, boolean excludeInstructionSuspect,
       Set<UUID> allowedDocuments) {
-    return retrieve(cohortId, queryText, topK, excludeInstructionSuspect, allowedDocuments, null);
-  }
-
-  /** @param cohortId id de la cohorte a la que se restringe la búsqueda
-   * @param queryText texto de la consulta, a vectorizar
-   * @param topK cantidad máxima a recuperar
-   * @param excludeInstructionSuspect si se excluyen sospechosos
-   * @param maxUnitOrder tope de orden de unidad, o {@code null} para no acotar
-   * @return fragmentos similares acotados por unidad */
-  public List<DocumentChunk> retrieveCohortContextUpToUnit(
-      UUID cohortId,
-      String queryText,
-      int topK,
-      boolean excludeInstructionSuspect,
-      Integer maxUnitOrder) {
-    return retrieve(cohortId, queryText, topK, excludeInstructionSuspect, null, maxUnitOrder);
+    return retrieve(cohortId, queryText, topK, excludeInstructionSuspect, allowedDocuments);
   }
 
   private List<DocumentChunk> retrieve(
@@ -309,8 +258,7 @@ public class RagQueryService {
       String queryText,
       int topK,
       boolean excludeInstructionSuspect,
-      Set<UUID> allowedDocuments,
-      Integer maxUnitOrder) {
+      Set<UUID> allowedDocuments) {
     // Mismo aislamiento por cohorte y documentos activos que
     // queryCohortContext.
     if (cohortId == null || queryText == null || queryText.isBlank() || topK <= 0) {
@@ -359,22 +307,17 @@ public class RagQueryService {
 
     // 3. Búsqueda vectorial multi-documento en el espacio de la cohorte
     List<DocumentChunk> chunks =
-        search(cohortId, authorizedDocIds, queryVector, topK, excludeInstructionSuspect, maxUnitOrder);
+        search(cohortId, authorizedDocIds, queryVector, topK, excludeInstructionSuspect);
     return chunks == null ? List.of() : chunks;
   }
 
-  // Búsqueda vectorial, acotada por orden de unidad si se pidió (HU 11990).
+  // Búsqueda vectorial, sin los sospechosos si se pidió.
   private List<DocumentChunk> search(
       UUID cohortId,
       List<UUID> documentIds,
       float[] queryVector,
       int topK,
-      boolean excludeInstructionSuspect,
-      Integer maxUnitOrder) {
-    if (maxUnitOrder != null) {
-      return vectorStore.searchTopKUpToUnit(
-          cohortId, documentIds, queryVector, topK, excludeInstructionSuspect, maxUnitOrder);
-    }
+      boolean excludeInstructionSuspect) {
     return excludeInstructionSuspect
         ? vectorStore.searchTopKExcludingSuspects(cohortId, documentIds, queryVector, topK)
         : vectorStore.searchTopK(cohortId, documentIds, queryVector, topK);
