@@ -88,9 +88,11 @@ class CourseAgentSettingsOrganizationIT extends AbstractIntegrationIT {
   void theSwitchNeedsAnOrganization() {
     UUID course = UUID.randomUUID();
 
-    assertThatThrownBy(() -> settings.save(course, false, "docente"))
-        .hasMessageContaining("Organization context is unavailable");
-    assertThatThrownBy(() -> settings.setting(course))
-        .hasMessageContaining("Organization context is unavailable");
+    try (var ignored = organizationScope.bindRequest(null, null)) {
+      assertThatThrownBy(() -> settings.save(course, false, "docente"))
+          .hasMessageContaining("Organization context is unavailable");
+      assertThatThrownBy(() -> settings.setting(course))
+          .hasMessageContaining("Organization context is unavailable");
+    }
   }
 }

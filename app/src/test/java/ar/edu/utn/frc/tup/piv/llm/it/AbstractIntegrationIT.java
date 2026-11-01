@@ -94,7 +94,7 @@ public abstract class AbstractIntegrationIT {
   /**
    * Los ITs invocan casos de uso desde el hilo del test, donde en producción ya actuó el filtro o
    * el listener que fija la organización. Solo afecta a este hilo: un worker en otro hilo sigue
-   * teniendo que fijar la suya y un request de MockMvc usa la de sus headers.
+   * teniendo que fijar la suya, y {@link TestCourseOwnershipConfiguration} la oculta a los requests.
    */
   @BeforeEach
   void bindDefaultOrganization() {
