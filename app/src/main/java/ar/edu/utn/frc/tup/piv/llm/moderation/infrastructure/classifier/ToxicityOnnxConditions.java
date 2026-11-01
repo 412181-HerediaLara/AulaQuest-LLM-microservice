@@ -14,15 +14,15 @@ final class ToxicityOnnxConditions {
 
   private ToxicityOnnxConditions() { }
 
-  private static boolean enabled(Environment env) {
+  static boolean enabled(Environment env) {
     return Boolean.parseBoolean(env.getProperty(PREFIX + "enabled", "false").trim());
   }
 
-  private static boolean hasKey(Environment env) {
+  static boolean hasKey(Environment env) {
     return !env.getProperty(PREFIX + "api-key", "").isBlank();
   }
 
-  private static boolean safeUrl(Environment env) {
+  static boolean safeUrl(Environment env) {
     return ToxicityOnnxSettings.isSafeUrl(env.getProperty(PREFIX + "base-url", ""));
   }
 

@@ -174,8 +174,7 @@ public class ToxicityOnnxAdapter implements MeteredClassifier {
    * No pensado para extensión.
    * @param request candidato y contexto; solo el candidato sale del servicio
    * @return score y categoría, sin uso
-   * @throws RuntimeException si el servicio falla, responde algo inválido o el
-   *     texto supera {@link #MAX_TEXT_CHARS} */
+   * @throws RuntimeException si el servicio falla o el texto es muy largo */
   @Override
   public Metered classifyMetered(ClassificationRequest request) {
     String text = request.candidate();
@@ -228,32 +227,43 @@ public class ToxicityOnnxAdapter implements MeteredClassifier {
       return single;
     }
     try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
-      List<Future<String>> pending = new ArrayList<>();
+      List<Future<Outcome>> pending = new ArrayList<>();
       for (String window : windows) {
-        pending.add(pool.submit(() -> post(window, trace)));
+        pending.add(pool.submit(() -> attempt(window, trace)));
       }
       List<String> responses = new ArrayList<>();
       try {
-        for (Future<String> response : pending) {
-          responses.add(response.get());
+        for (Future<Outcome> future : pending) {
+          Outcome outcome = future.get();
+          if (outcome.error() != null) {
+            // Se relanza el error original de la ventana (status HTTP incluido).
+            pool.shutdownNow();
+            throw outcome.error();
+          }
+          responses.add(outcome.body());
         }
       } catch (ExecutionException failure) {
         pool.shutdownNow();
-        Throwable cause = failure.getCause();
-        if (cause instanceof RuntimeException runtime) {
-          // Se relanza el error original (status HTTP incluido). No se le suma
-          // failure como suprimida: su causa es este mismo error y formaría un ciclo.
-          throw runtime;
-        }
-        IllegalStateException wrapped = new IllegalStateException(PROVIDER + " window failed", cause);
-        wrapped.addSuppressed(failure);
-        throw wrapped;
+        throw new IllegalStateException(PROVIDER + " window failed", failure);
       } catch (InterruptedException interrupted) {
         pool.shutdownNow();
         Thread.currentThread().interrupt();
         throw new IllegalStateException(PROVIDER + " interrupted", interrupted);
       }
       return responses;
+    }
+  }
+
+  /** Manda una ventana y devuelve su error en vez de lanzarlo, para relanzar el
+   * original sin envolverlo en el ExecutionException del hilo.
+   * @param window texto de la ventana
+   * @param trace cabeceras de traza del pedido en curso
+   * @return la respuesta, o el error de esa ventana */
+  private Outcome attempt(String window, Trace trace) {
+    try {
+      return new Outcome(post(window, trace), null);
+    } catch (RuntimeException failure) {
+      return new Outcome(null, failure);
     }
   }
 
@@ -384,8 +394,7 @@ public class ToxicityOnnxAdapter implements MeteredClassifier {
     boolean flagged = score >= flagFloor;
     String category = ModerationReasonCode.CLEAN;
     if (flagged) {
-      // Con el score global la categoría solo cuenta si su sub-score también alcanza el piso:
-      // un 0.002 de amenaza no vuelve THREAT a un texto marcado por toxicidad general.
+      // Con el score global, la categoría cuenta solo si su sub-score alcanza el piso.
       category = topScore >= flagFloor && topScore > MIN_SCORE ? CATEGORY_BY_SCORE.get(topName) : OTHER;
     }
     return new ClassificationResult(score, flagged, category, PROVIDER);
@@ -411,6 +420,11 @@ public class ToxicityOnnxAdapter implements MeteredClassifier {
           TraceContext.isValidRequestId(requestId) ? requestId : null);
     }
   }
+
+  /** Resultado de una ventana: la respuesta o el error que la hizo fallar.
+   * @param body respuesta del servicio, o null si falló
+   * @param error error de la ventana, o null si respondió */
+  private record Outcome(String body, RuntimeException error) { }
 
   /** Cuerpo del pedido al servicio.
    * @param text texto a analizar, de hasta {@link #MAX_TEXT_CHARS} caracteres */
