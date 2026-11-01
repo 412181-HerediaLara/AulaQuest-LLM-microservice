@@ -7,6 +7,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -93,6 +94,12 @@ public class TutorMaterialLookup {
       UUID courseSectionId,
       String question,
       AiCallAttribution attribution) {
+    return start(courseCohortId, courseSectionId, question, attribution, null);
+  }
+
+  // La selección ya fue resuelta en el hilo del pedido.
+  final Pending start(UUID courseCohortId, UUID courseSectionId, String question,
+      AiCallAttribution attribution, Set<UUID> selected) {
     if (!enabled || courseCohortId == null) {
       return NOTHING;
     }
@@ -100,7 +107,7 @@ public class TutorMaterialLookup {
     long deadline = System.nanoTime() + timeout.toNanos();
     var work =
         AiCallScope.propagate(
-            () -> search(courseCohortId, courseSectionId, question, attribution, logContext));
+            () -> search(courseCohortId, courseSectionId, question, attribution, logContext, selected));
     return new Pending(
         CompletableFuture.supplyAsync(
             work, executor),
@@ -120,7 +127,7 @@ public class TutorMaterialLookup {
       UUID courseSectionId,
       String question,
       AiCallAttribution attribution,
-      Map<String, String> logContext) {
+      Map<String, String> logContext, Set<UUID> selected) {
     if (logContext != null) {
       MDC.setContextMap(logContext);
     }
@@ -129,7 +136,8 @@ public class TutorMaterialLookup {
           AiCallScope.with(
               attribution,
               () ->
-                  courseSectionId == null
+                  selected != null ? rag.contextFor(courseCohortId, question, selected)
+                      : courseSectionId == null
                       ? rag.contextFor(courseCohortId, question)
                       : rag.contextFor(courseCohortId, courseSectionId, question));
       List<String> fragments =
@@ -139,6 +147,10 @@ public class TutorMaterialLookup {
               .filter(text -> !text.isBlank())
               .toList();
       if (!fragments.isEmpty()) {
+        LOG.info("Material del tutor [curso={}, fragmentos={}, documentos={}]", courseCohortId,
+            fragments.size(), context.fragments().stream().limit(MAX_FRAGMENTS)
+                .filter(chunk -> !clip(chunk.content().text()).isBlank())
+                .map(chunk -> chunk.documentId()).distinct().toList());
         return new Result(Outcome.USED, fragments);
       }
       if (context.materialFound()) {

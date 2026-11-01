@@ -300,6 +300,17 @@ class TutorInteractionHttpTest {
     verify(service, never()).respond(any(), any(), any());
   }
 
+  @Test
+  void rejectsInvalidDocumentSelections() throws Exception {
+    String body = interaction(learner);
+    for (String selection : new String[] {"[]", "[null]", "[" + ("\"" + UUID.randomUUID() + "\",").repeat(100)
+        + "\"" + UUID.randomUUID() + "\"]"}) {
+      String input = body.substring(0, body.lastIndexOf('}')) + ",\"document_ids\":" + selection + "}";
+      mvc.perform(gateway(TRUSTED, "MS,llm.tutor.interact").content(input))
+          .andExpect(status().isUnprocessableEntity());
+    }
+  }
+
   private static MockHttpServletRequestBuilder gateway(String serviceId, String scopes) {
     return post(PATH)
         .header("X-Principal-Type", "service")
