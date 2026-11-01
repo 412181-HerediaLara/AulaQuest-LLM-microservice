@@ -5,6 +5,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -48,9 +49,10 @@ class AiSummaryControllerIT extends AbstractIntegrationIT {
 
   private void row(String domain, UUID course, boolean aiEnabled, Instant at, String cost) {
     jdbc.update(
-        "insert into llm.ai_call_log (occurred_at, function_key, provider, model, domain,"
+        "insert into llm.ai_call_log (organization_id, occurred_at, function_key, provider, model, domain,"
             + " course_cohort_id, course_ai_enabled, input_tokens, output_tokens, cost_usd,"
-            + " latency_ms, outcome, attempts) values (?, 'TUTOR', 'acme', 'm1', ?, ?, ?, 100, 40, ?, 1, 'OK', 1)",
+            + " latency_ms, outcome, attempts) values (?, ?, 'TUTOR', 'acme', 'm1', ?, ?, ?, 100, 40, ?, 1, 'OK', 1)",
+        TestOrganization.ID,
         Timestamp.from(at),
         domain,
         course,
@@ -62,7 +64,7 @@ class AiSummaryControllerIT extends AbstractIntegrationIT {
     return request
         .header("X-Principal-Type", "service")
         .header("X-Service-Id", "backoffice-service")
-        .header("X-Service-Scopes", "llm.golden-set.manage")
+        .header("X-Service-Scopes", "llm.golden-set.manage llm.consumption.read")
         .header("X-Delegated-User", TEACHER.toString())
         .header("X-Actor-Id", TEACHER.toString())
         .header("X-User-Roles", "ADMIN");

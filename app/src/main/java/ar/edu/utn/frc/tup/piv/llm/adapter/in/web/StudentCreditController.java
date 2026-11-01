@@ -19,6 +19,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/me/ai-consumption")
 public class StudentCreditController {
+  /** Scope de servicio que acepta el contrato de estas rutas. */
+  private static final String SERVICE_SCOPE = "llm.tutor.interact";
+
   /** Patrón de identidad humana existente. */
   private final GoldenSetAuthorization identities;
   /** Contrato M2M vigente. */
@@ -46,7 +49,10 @@ public class StudentCreditController {
 
   /** @param parameters cohorte y período, nunca alumno
    * @return saldo actual y estadística física */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.my-budget.read", legacyRoles = {STUDENT_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.my-budget.read",
+      legacyRoles = {STUDENT_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping
   public CreditResponses.StudentSummary summary(@RequestParam Map<String, String> parameters) {
     CallerIdentity actor = actor();
@@ -58,7 +64,10 @@ public class StudentCreditController {
 
   /** @param parameters vista y cursor propios
    * @return movimientos sin detalles administrativos */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.my-budget.read", legacyRoles = {STUDENT_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.my-budget.read",
+      legacyRoles = {STUDENT_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping("/history")
   public CreditResponses.StudentHistory history(@RequestParam Map<String, String> parameters) {
     CallerIdentity actor = actor();

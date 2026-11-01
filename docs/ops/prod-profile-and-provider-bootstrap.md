@@ -47,9 +47,9 @@ through separate platform secret wiring rather than editing this file. Provider
 keys for new or course-scoped credentials are stored through the UI/API in Vault as
 described below.
 
-`LLM_COURSES_SERVICE_TOKEN` remains empty so the service uses the renewable
-client-credentials flow (`APP_CLIENT_ID`, `APP_CLIENT_SECRET`, and
-`LLM_USERS_BASE_URL`). Never add a sample or placeholder token.
+Calls to Courses always use the renewable client-credentials flow
+(`APP_CLIENT_ID`, `APP_CLIENT_SECRET`, and `LLM_USERS_BASE_URL`); there is no
+static token setting.
 
 The deployment compose files also force `LLM_CREDENTIALS_STORE=vault` and
 `LLM_GENERATOR_JOBS_PRODUCER=real`; `compose.server.yaml` also forces

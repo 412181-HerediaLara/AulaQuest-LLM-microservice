@@ -41,6 +41,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/admin/gateway")
 public class GatewayUsageController {
+  /** Scope de servicio que acepta el contrato de estas rutas. */
+  private static final String SERVICE_SCOPE = "llm.golden-set.manage";
+
   /** Maximum integer digits accepted for the daily budget cost. */
   private static final int COST_INTEGER_DIGITS = 12;
   /** Maximum fractional digits accepted for the daily budget cost. */
@@ -112,7 +115,10 @@ public class GatewayUsageController {
 
   /** Lista el historial versionado de límites diarios del evaluador y del tutor.
    * @return policy history, newest version first */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.consumption.read", legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.consumption.read",
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping("/budget-policies")
   public List<BudgetPolicyResponse> policies() {
     authorization.requireHumanAdmin();
@@ -125,7 +131,10 @@ public class GatewayUsageController {
    * @param requestId request correlation identifier
    * @param traceparent W3C trace context
    * @return newly effective policy version */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.consumption.write", legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.consumption.write",
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @PutMapping("/budget-policies/{functionKey}")
   public BudgetPolicyResponse updatePolicy(@PathVariable String functionKey,
       @Valid @RequestBody UpdateBudgetPolicyRequest request,

@@ -37,6 +37,9 @@ import org.springframework.web.bind.annotation.RestController;
  * ${app.api.private-path}/v1/agent/mentions. */
 @RestController
 public class AgentMentionController {
+  /** Scope de servicio que acepta el contrato de estas rutas. */
+  private static final String SERVICE_SCOPE = "llm.agent.mention";
+
 
   /** Servicio que resuelve la mención vía RAG; {@code null} en modo. */
   private final AgentMentionService service;
@@ -156,7 +159,10 @@ public class AgentMentionController {
    * @param request datos de la mención (hilo, remitente, texto, cohorte).
    * @param headers cabeceras HTTP de las que se extrae la identidad
    * @return 200 con la respuesta si se procesó, 204 si el remitente no está */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.conversation.write", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.conversation.write",
+      legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @PostMapping({"/api/llm/v1/agent/mentions", "${app.api.private-path:/api/llm}/v1/agent/mentions"})
   public ResponseEntity<?> handleMention(
       @Valid @RequestBody AgentMentionRequest request,

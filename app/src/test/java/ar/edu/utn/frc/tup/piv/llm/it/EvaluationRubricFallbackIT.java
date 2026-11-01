@@ -43,6 +43,7 @@ class EvaluationRubricFallbackIT extends AbstractIntegrationIT {
   @Test
   void aCalibratedCourseIsGradedWithTheTeacherRubric() {
     UUID course = UUID.randomUUID();
+    ownCourse(course);
     UUID teacherRubric = calibrate(course).rubric();
 
     assertThat(gradedRubric(course)).isEqualTo(teacherRubric);
@@ -51,6 +52,7 @@ class EvaluationRubricFallbackIT extends AbstractIntegrationIT {
   @Test
   void aCourseWithoutCalibrationIsGradedWithTheInstitutionalRubric() {
     UUID course = UUID.randomUUID();
+    ownCourse(course);
 
     assertThat(gradedRubric(course)).isEqualTo(institutional);
     assertThat(deferredRows(course)).isZero();
@@ -59,6 +61,7 @@ class EvaluationRubricFallbackIT extends AbstractIntegrationIT {
   @Test
   void anExpiredCalibrationFallsBackToTheInstitutionalRubric() {
     UUID course = UUID.randomUUID();
+    ownCourse(course);
     Calibrated calibrated = calibrate(course);
 
     new TransactionTemplate(transactionManager)
@@ -70,6 +73,7 @@ class EvaluationRubricFallbackIT extends AbstractIntegrationIT {
   @Test
   void aModularCalibrationWithTheModularFlagOffFallsBackToTheInstitutionalRubric() {
     UUID course = UUID.randomUUID();
+    ownCourse(course);
     calibrate(course);
     ReflectionTestUtils.setField(evaluation, "modularRubricsEnabled", false);
 

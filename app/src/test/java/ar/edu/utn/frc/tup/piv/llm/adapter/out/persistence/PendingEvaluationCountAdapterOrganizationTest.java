@@ -22,7 +22,7 @@ class PendingEvaluationCountAdapterOrganizationTest {
   @SuppressWarnings({"unchecked", "rawtypes"})
   void countScopesDeferredRowsByOrganization() {
     JdbcTemplate jdbc = mock(JdbcTemplate.class);
-    OrganizationScopeContext scope = new OrganizationScopeContext("on");
+    OrganizationScopeContext scope = new OrganizationScopeContext();
     PendingEvaluationCountAdapter adapter = new PendingEvaluationCountAdapter(jdbc, scope);
     UUID organizationA = UUID.randomUUID();
     UUID organizationB = UUID.randomUUID();

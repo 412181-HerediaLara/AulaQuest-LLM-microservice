@@ -34,6 +34,7 @@ class CreditRequestParametersTest {
     UUID organization = UUID.randomUUID();
     var request = new MockHttpServletRequest();
     request.addHeader("X-Principal-Type", "service");
+    request.addHeader("X-Organization-Id", organization.toString());
     request.addParameter("organization_id", organization.toString());
     RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
     var parameters = new CreditRequestParameters(Map.of("organization_id", organization.toString()));

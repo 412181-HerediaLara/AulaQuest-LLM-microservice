@@ -74,10 +74,9 @@ en cambio, se graba `course_ai_enabled = true` para no ocultar consumo real (ver
 
 ### Token de servicio
 
-El cliente manda el token estático `LLM_COURSES_SERVICE_TOKEN` si está cargado. Si está vacío, pide
-uno renovable por `client_credentials` ante Users (`CourseServiceTokenProvider`, con
-`APP_CLIENT_ID` / `APP_CLIENT_SECRET`). La elección la hace `CourseServiceBearerToken`, con la misma
-regla que ya aplica por su cuenta `GatewayCoursesMembershipClient`.
+El cliente pide un token renovable por `client_credentials` ante Users (`OrganizationServiceToken`,
+con `APP_CLIENT_ID` / `APP_CLIENT_SECRET`), ligado a la organización dueña del curso. Ya no existe un
+token estático configurable.
 
 El token renovable pide el scope `course.enrollment.read`, el único con el que `llm-service` está
 dado de alta en Users. Courses lo acepta para leer la cohorte: `getCourseCohortById` exige

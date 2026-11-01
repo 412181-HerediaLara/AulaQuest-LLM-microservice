@@ -112,7 +112,6 @@ services:
       # courses-service vía Gateway: obligatorias sin el perfil workbench (el servicio no arranca sin ellas).
       # El token M2M lo emite la plataforma (identidad); sin default a propósito: nada de tokens mock en la mesh.
       LLM_COURSES_BASE_URL: "${LLM_COURSES_BASE_URL:?Set LLM_COURSES_BASE_URL in .env}"
-      LLM_COURSES_SERVICE_TOKEN: ""
       LLM_GENERATOR_JOBS_PRODUCER: real
       LLM_GENERATOR_JOBS_ENABLED: "${LLM_GENERATOR_JOBS_ENABLED:?Set LLM_GENERATOR_JOBS_ENABLED in .env}"
       LLM_CHALLENGES_BASE_URL: "${LLM_CHALLENGES_BASE_URL:?Set LLM_CHALLENGES_BASE_URL in .env}"

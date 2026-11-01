@@ -17,7 +17,6 @@ public final class FixedOrganizationScope extends OrganizationScopeContext {
 
   /** @param organizationParam organization every operation runs for */
   public FixedOrganizationScope(UUID organizationParam) {
-    super("on");
     this.organization = organizationParam;
   }
 

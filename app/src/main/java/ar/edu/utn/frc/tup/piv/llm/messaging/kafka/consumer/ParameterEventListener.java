@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
 
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.Par14Thresholds;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.ParameterCache;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventEnvelope;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -9,6 +10,7 @@ import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import org.apache.kafka.common.TopicPartition;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -18,10 +20,9 @@ import org.springframework.kafka.listener.ConsumerSeekAware;
 import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.stereotype.Component;
 
-/** Guarda en la caché los valores que fija Backoffice.
- * Atiende {@code PARAMETER_DEFINITION_CREATED} y
- * {@code GLOBAL_CONFIGURATION_CHANGED}. Descarta con aviso lo ajeno, las
- * claves no declaradas y lo roto: nunca lanza, para no frenar la partición. */
+/** Rebuilds organization and platform parameter caches from Backoffice events.
+ * Malformed and foreign events are logged and discarded without stopping the
+ * Kafka partition. */
 @Component
 @ConditionalOnProperty(prefix = "llm.kafka", name = "enabled",
     havingValue = "true")
@@ -80,13 +81,21 @@ public class ParameterEventListener implements ConsumerSeekAware {
         LOG.warn("Evento de parámetro incompleto: descartado");
         return;
       }
+      JsonNode organization = envelope.path(EventEnvelope.ORGANIZATION_FIELD);
+      UUID organizationId = organization.isNull() || organization.isMissingNode()
+          ? null : UUID.fromString(organization.asText());
+      if (organizationId != null
+          && "PARAMETER_DEFINITION_CREATED".equals(envelope.path("event_type").asText())) {
+        // La definición de una organización no es un valor vigente.
+        return;
+      }
       String key = payload.get("param_key").asText();
       long version = versionOf(envelope, payload);
       if (Par14Thresholds.KEY.equals(key)) {
-        if (!par14.update(value, version)) {
+        if (!par14.update(organizationId, value, version)) {
           LOG.debug("PAR-14 ignorado (versión vieja o valor inválido)");
         }
-      } else if (!cache.update(key, value.asText(), version)) {
+      } else if (!cache.update(organizationId, key, value.asText(), version)) {
         LOG.debug("Parámetro ignorado (ajeno o versión vieja) [{}]", key);
       }
     } catch (Exception malformed) {

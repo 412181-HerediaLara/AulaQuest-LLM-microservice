@@ -30,7 +30,7 @@ class EvaluationOrganizationScopeRepositoryTest {
   @SuppressWarnings("unchecked")
   void appealInsertRequiresItsPublishedParentInTheActiveOrganization() {
     JdbcTemplate jdbc = mock(JdbcTemplate.class);
-    OrganizationScopeContext scope = new OrganizationScopeContext("on");
+    OrganizationScopeContext scope = new OrganizationScopeContext();
     EvaluationAppealRepository repository = new EvaluationAppealRepository(jdbc, scope);
     UUID organization = UUID.randomUUID();
     EvaluationAppeal appeal = appeal();
@@ -57,7 +57,7 @@ class EvaluationOrganizationScopeRepositoryTest {
   @SuppressWarnings("unchecked")
   void correctionReadsAndWritesAreScopedThroughThePublishedEvaluation() {
     JdbcTemplate jdbc = mock(JdbcTemplate.class);
-    OrganizationScopeContext scope = new OrganizationScopeContext("on");
+    OrganizationScopeContext scope = new OrganizationScopeContext();
     EvaluationCorrectionRepository repository =
         new EvaluationCorrectionRepository(jdbc, new ObjectMapper(), scope);
     UUID organization = UUID.randomUUID();

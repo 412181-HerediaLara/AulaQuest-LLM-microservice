@@ -151,7 +151,6 @@ class ProductionProfileConfigurationTest {
             "APP_CLIENT_ID=llm-service",
             "APP_CLIENT_SECRET=provided",
             "LLM_COURSES_BASE_URL=https://courses.internal",
-            "LLM_COURSES_SERVICE_TOKEN=provided",
             "LLM_CHALLENGES_BASE_URL=https://challenges.internal",
             "LLM_USERS_BASE_URL=https://users.internal",
             "LLM_CREDENTIALS_CACHE_TTL=PT5M",

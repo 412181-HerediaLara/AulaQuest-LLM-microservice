@@ -118,18 +118,18 @@ class CoursePendingEvaluationCountIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void aCallerWithoutTheScopeOrThatIsNotTheAgreedServiceIsA401() throws Exception {
+  void aCallerWithoutTheScopeOrThatIsNotTheAgreedServiceIsA403() throws Exception {
     mvc.perform(service(count(course), SERVICE, "llm.evaluation.read"))
-        .andExpect(status().isUnauthorized());
+        .andExpect(status().isForbidden());
     mvc.perform(service(count(course), "practice-service", SCOPE))
         .andExpect(status().isUnauthorized());
-    mvc.perform(asTeacher(count(course), course)).andExpect(status().isUnauthorized());
+    mvc.perform(asTeacher(count(course), course)).andExpect(status().isForbidden());
   }
 
   /** T11: el conteo es solo de servicio a servicio. El docente ve sus pendientes en
    * {@code GET /pending-evaluations}; el panel no consulta este conteo. */
   @Test
-  void aHumanTeacherOfTheCourseIsA401BecauseTheCountIsServiceOnly() throws Exception {
+  void aHumanTeacherOfTheCourseIsA403BecauseTheCountIsServiceOnly() throws Exception {
     deferred(course, "DEFERRED", OffsetDateTime.now(ZoneOffset.UTC));
 
     mvc.perform(asHumanTeacher(count(course), course)).andExpect(status().isUnauthorized());

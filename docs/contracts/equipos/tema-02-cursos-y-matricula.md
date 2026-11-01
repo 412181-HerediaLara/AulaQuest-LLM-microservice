@@ -240,7 +240,7 @@ Propuesta técnica para invalidar la caché de `ai_enabled` por evento en vez de
 - **Tópico:** `courses.events` (ya existe en el broker compartido).
 - **Cuándo publicar:** inmediatamente después del commit de base de datos que persiste el cambio de `ai_enabled` en la cohorte, tanto al encender (`true`) como al apagar (`false`).
 - **Clave del mensaje (message key):** `course_cohort_id` (UUID de la cohorte, asegura orden secuencial por cohorte).
-- **Headers Kafka obligatorios (`MessageHeaders` del AsyncAPI):** `eventId`, `eventType`, `traceparent` (W3C Trace Context) y `X-Request-Id`. `organization_id` es opcional y repite el del envelope.
+- **Headers Kafka obligatorios (`MessageHeaders` del AsyncAPI):** `eventId`, `eventType`, `traceparent` (W3C Trace Context) y `X-Request-Id`. El header `organization_id` es opcional; si se envía, debe coincidir con el envelope.
 - **Payload y Envelope:** envelope estándar de plataforma (`contratos-kafka` / `EnvelopeEntrante` de AsyncAPI con `event_version: 1` entero).
 
 ```json
@@ -259,7 +259,7 @@ Propuesta técnica para invalidar la caché de `ai_enabled` por evento en vez de
 }
 ```
 
-*Nota sobre el envelope:* en la plataforma y en `EnvelopeEntrante` del AsyncAPI, `event_version` es el entero `1` (no string `"1.0"`). `organization_id` es opcional (viaja preferentemente como header `organization_id`).
+*Nota sobre el envelope:* `event_version` es el entero `1` (no string `"1.0"`). En los eventos procesados mediante `EventCourseOwnership` (`COURSE_MATERIAL_PUBLISHED`, `COURSE_MATERIAL_RETIRED` y `COURSE_ARCHIVED`), `organization_id` es obligatorio en el envelope: sin él se rechazan y no se procesan. Puede repetirse como header `organization_id`. La excepción es `COURSE_COHORT_AI_TOGGLED`: sin `organization_id` todavía invalida la caché; si header y envelope lo incluyen, deben coincidir.
 
 **Qué hace `llm-service` con este evento:**
 - Al recibirlo, borra la entrada de la cohorte en su caché en memoria (`GatewayCourseAiEnabledClient`).

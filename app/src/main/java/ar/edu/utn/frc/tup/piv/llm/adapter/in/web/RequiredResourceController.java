@@ -74,7 +74,8 @@ public class RequiredResourceController {
    * @param calibration calibration filter
    * @return grouped registered resources */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = "llm.rag.read", legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      value = "llm.rag.read", legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {REGISTRY_SCOPE})
   @GetMapping("${app.api.private-path}/courses/{courseId}/required-resources")
   public RequiredResourceDtos.CourseResourcesResponse resources(
       @PathVariable UUID courseId,
@@ -92,7 +93,8 @@ public class RequiredResourceController {
    * @param courseId course cohort id
    * @return read-only status */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = "llm.rag.read", legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      value = "llm.rag.read", legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {REGISTRY_SCOPE})
   @GetMapping("${app.api.private-path}/courses/{courseId}/calibration-status")
   public RequiredResourceDtos.StatusResponse courseStatus(@PathVariable UUID courseId) {
     authorize(courseId);
@@ -104,7 +106,8 @@ public class RequiredResourceController {
    * @param challengeId challenge id
    * @return read-only status */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = "llm.rag.read", legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      value = "llm.rag.read", legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {REGISTRY_SCOPE})
   @GetMapping(
       "${app.api.private-path}/courses/{courseId}/challenges/{challengeId}/calibration-status")
   public RequiredResourceDtos.StatusResponse challengeStatus(
@@ -144,7 +147,8 @@ public class RequiredResourceController {
    * @return applied item count */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.rag.write",
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {REGISTRY_SCOPE})
   @PostMapping("${app.api.private-path}/internal/required-resources/sync")
   @PreAuthorize("hasAuthority('llm:required-resources:write')")
   public ResponseEntity<Integer> sync(

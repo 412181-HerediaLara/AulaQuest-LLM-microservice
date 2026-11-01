@@ -156,6 +156,8 @@ class TutorEconomicBudgetIT extends AbstractIntegrationIT {
         COURSE, EMBEDDING);
     jdbc.update("insert into llm.ai_model_price(id,provider,model,usd_per_1k_input,usd_per_1k_output,effective_from)"
         + " values (?,'openai-compatible','synthetic-embedding',0.001,0,'2026-01-01') on conflict (id) do nothing", EMBEDDING_PRICE);
+    // El curso es propio de la organización de test: el saldo y el RAG se leen dentro de ella.
+    ownCourse(COURSE);
     byte[] fixture = "synthetic fixture".getBytes(StandardCharsets.UTF_8);
     documents.save(new RagDocument(new RagDocument.Identity(UUID.randomUUID(), COURSE, OffsetDateTime.now()),
         new RagDocument.Metadata("synthetic.pdf", fixture.length, 1, 0, "synthetic"), new RagDocument.Lifecycle(true)), fixture);

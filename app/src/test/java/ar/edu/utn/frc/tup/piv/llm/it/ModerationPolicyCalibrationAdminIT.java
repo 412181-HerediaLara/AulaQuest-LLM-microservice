@@ -48,7 +48,7 @@ class ModerationPolicyCalibrationAdminIT extends AbstractIntegrationIT {
           .andExpect(status().isForbidden());
     }
     mvc.perform(withScope(get(BASE + "/responses"), "llm.golden-set.manage", "ADMIN"))
-        .andExpect(status().isUnauthorized());
+        .andExpect(status().isForbidden());
     mvc.perform(get(BASE + "/responses")).andExpect(status().is4xxClientError());
     mvc.perform(post(BASE + "/calibrations")).andExpect(status().is4xxClientError());
   }

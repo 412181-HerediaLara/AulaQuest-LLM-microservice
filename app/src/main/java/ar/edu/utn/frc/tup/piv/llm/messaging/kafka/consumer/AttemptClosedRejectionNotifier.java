@@ -1,7 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseOrganizationRegistry;
-import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer.AttemptClosedRejected.RejectedIds;
@@ -30,22 +29,17 @@ public class AttemptClosedRejectionNotifier {
   private final KafkaEventProducer events;
   /** Dueños registrados de los cursos. */
   private final CourseOrganizationRegistry courseOrganizations;
-  /** Modo multi-organización en vigor. */
-  private final OrganizationScopeContext organizationScope;
 
   /** @param deadLetterParam destino de los avisos rechazados
    * @param eventsParam productor que encola en el outbox
-   * @param courseOrganizationsParam dueños registrados de los cursos
-   * @param organizationScopeParam modo multi-organización en vigor */
+   * @param courseOrganizationsParam dueños registrados de los cursos */
   public AttemptClosedRejectionNotifier(
       DeadLetterPublisher deadLetterParam,
       KafkaEventProducer eventsParam,
-      CourseOrganizationRegistry courseOrganizationsParam,
-      OrganizationScopeContext organizationScopeParam) {
+      CourseOrganizationRegistry courseOrganizationsParam) {
     this.deadLetter = deadLetterParam;
     this.events = eventsParam;
     this.courseOrganizations = courseOrganizationsParam;
-    this.organizationScope = organizationScopeParam;
   }
 
   /** Registra el rechazo en dead-letter y encola el aviso en el outbox.
@@ -57,11 +51,7 @@ public class AttemptClosedRejectionNotifier {
     deadLetter.sendRedacted(
         KafkaTopics.LLM_EVENTS, message.key(), message.rawValue(), deadLetterReason);
     RejectedIds ids = ids(message.envelope());
-    // Con multi-org encendido el outbox no publica un evento de curso sin la
-    // organización dueña: el aviso se omite solo en ese caso y el rechazo
-    // queda igual en dead-letter, en vez de reintentar el mensaje para siempre.
     if (ids.courseCohortId() != null
-        && organizationScope.isMultiOrgEnabled()
         && courseOrganizations.find(ids.courseCohortId()).isEmpty()) {
       LOG.warn(
           "Rechazo de ATTEMPT_CLOSED no anunciado: el curso no tiene organización dueña"

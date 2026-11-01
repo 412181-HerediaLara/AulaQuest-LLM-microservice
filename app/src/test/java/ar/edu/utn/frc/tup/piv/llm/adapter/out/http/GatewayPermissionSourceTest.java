@@ -35,7 +35,7 @@ class GatewayPermissionSourceTest {
   private final AuthzProperties properties = new AuthzProperties();
   private final GatewayPermissionSource source =
       new GatewayPermissionSource(
-          builder.baseUrl("http://users").build(), () -> "service-token", properties.getHeaders());
+          builder.baseUrl("http://users").build(), (audience, scopes, onBehalfOf, organizationId) -> "service-token", properties.getHeaders());
 
   @AfterEach
   void clearRequestContext() {

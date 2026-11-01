@@ -29,20 +29,20 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 /**
- * El corrector de preguntas abiertas con {@code multi-org.mode=on}, como lo llama Tema 04 desde su
- * barrido: token de servicio, sin {@code X-Organization-Id} (el gateway lo borra) y con la
- * organización en {@code ?organization_id=}. Cursos se simula: confirma solo a la organización
- * dueña. Cada test usa una cohorte nueva para no heredar el registro de otro.
+ * El corrector de preguntas abiertas como lo llama Tema 04 desde su barrido: token de servicio,
+ * organización en {@code X-Organization-Id} y, cuando se envía, {@code ?organization_id=} como
+ * comparación opcional. Cursos se simula: confirma solo a la organización dueña. Cada test usa una
+ * cohorte nueva para no heredar el registro de otro.
  *
- * <p>El gateway de laboratorio del perfil {@code test} completa {@code organization_id} cuando un
- * servicio no lo manda; acá deja pasar el pedido tal cual, como el gateway real, para que los
- * escenarios sin el parámetro lleguen sin organización.</p>
+ * <p>El gateway de laboratorio del perfil {@code test} puede completar {@code organization_id};
+ * acá deja pasar el pedido tal cual para cubrir requests cuyo header de organización no incluye
+ * ese parámetro opcional.</p>
  *
  * <p>Si Cursos no responde al verificar una cohorte todavía no registrada, la respuesta es
  * {@code 503} con {@code Retry-After}, no el 404 uniforme: Tema 04 toma el 404 como definitivo y
  * reintenta los 5xx en el próximo barrido. Ese 503 tampoco reserva la clave.</p>
  */
-@TestPropertySource(properties = {"llm.open-answer.enabled=true", "multi-org.mode=on"})
+@TestPropertySource(properties = "llm.open-answer.enabled=true")
 class OpenAnswerCorrectionOrganizationIT extends AbstractIntegrationIT {
 
   private static final UUID OWNER = UUID.fromString("0a0a0a0a-0000-4000-8000-00000000000a");
@@ -108,24 +108,24 @@ class OpenAnswerCorrectionOrganizationIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void withoutOrganizationAnUnknownCohortGetsTheUniform404() throws Exception {
+  void withoutOrganizationQueryAnUnknownCohortGetsTheUniform404() throws Exception {
     UUID key = UUID.randomUUID();
 
-    mvc.perform(correction(null, key))
+    mvc.perform(correctionWithoutOrganizationQuery(OTHER, key))
         .andExpect(status().isNotFound())
         .andExpect(jsonPath("$.error").value("not_found"));
 
-    verify(ownership, never()).verify(any(), any());
+    verify(ownership).verify(cohort, OTHER);
     assertThat(storedKeys(key)).isZero();
     assertThat(registeredOwners()).isEmpty();
   }
 
-  // Documenta el comportamiento actual: una cohorte ya registrada hereda su dueña.
+  // El query es opcional: el header de la organización dueña sigue definiendo el scope.
   @Test
-  void withoutOrganizationARegisteredCohortInheritsItsOwner() throws Exception {
+  void withoutOrganizationQueryARegisteredCohortUsesHeaderOrganization() throws Exception {
     registerOwner();
 
-    mvc.perform(correction(null, UUID.randomUUID()))
+    mvc.perform(correctionWithoutOrganizationQuery(OWNER, UUID.randomUUID()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.needs_review").value(true));
 
@@ -185,8 +185,19 @@ class OpenAnswerCorrectionOrganizationIT extends AbstractIntegrationIT {
   }
 
   private MockHttpServletRequestBuilder correction(UUID organization, UUID key) throws Exception {
+    return correction(organization, key, true);
+  }
+
+  private MockHttpServletRequestBuilder correctionWithoutOrganizationQuery(
+      UUID organization, UUID key) throws Exception {
+    return correction(organization, key, false);
+  }
+
+  private MockHttpServletRequestBuilder correction(
+      UUID organization, UUID key, boolean includeOrganizationQuery) throws Exception {
     MockHttpServletRequestBuilder request = GatewayHeaders.serviceAs(SERVICE, SCOPE)
         .apply(post("/api/llm/v1/courses/" + cohort + "/open-answer-corrections"))
+        .header("X-Organization-Id", organization.toString())
         .header("X-Request-Id", "req-open-answer-org-it")
         .header("traceparent", "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01")
         .header("Idempotency-Key", key.toString())
@@ -194,9 +205,9 @@ class OpenAnswerCorrectionOrganizationIT extends AbstractIntegrationIT {
         .content(json.writeValueAsString(json.createObjectNode()
             .put("question_statement", "Explicá qué política sigue una pila.")
             .put("student_answer", "Una pila sigue la política LIFO.")));
-    return organization == null
-        ? request
-        : request.queryParam("organization_id", organization.toString());
+    return includeOrganizationQuery
+        ? request.queryParam("organization_id", organization.toString())
+        : request;
   }
 
   private void registerOwner() {

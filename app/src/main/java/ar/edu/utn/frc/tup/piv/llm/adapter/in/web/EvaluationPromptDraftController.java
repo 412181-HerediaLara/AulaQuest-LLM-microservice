@@ -36,6 +36,9 @@ import org.springframework.web.server.ResponseStatusException;
 @DetailedPromptEnabled
 @RequestMapping("${app.api.private-path}/courses/{courseId}/evaluation-prompt-drafts")
 public class EvaluationPromptDraftController {
+  /** Scope de servicio que acepta el contrato de estas rutas. */
+  private static final String SERVICE_SCOPE = "llm.golden-set.manage";
+
   /** Encola y lee los trabajos del asistente. */
   private final EvaluatorAuthoringService service;
   /** Identidad del llamador. */
@@ -64,7 +67,8 @@ public class EvaluationPromptDraftController {
    * @return 202 con el id del pedido */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.calibration.write",
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @PostMapping
   public ResponseEntity<EvaluationPromptDraftResponse> request(
       @PathVariable UUID courseId,
@@ -92,7 +96,8 @@ public class EvaluationPromptDraftController {
    * @return estado y, si terminó, el prompt propuesto */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.calibrations.read",
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping("/{draftId}")
   public EvaluationPromptDraftResponse get(@PathVariable UUID courseId, @PathVariable UUID draftId) {
     var actor = authorization.requirePermittedUserOrService();

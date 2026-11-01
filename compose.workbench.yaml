@@ -39,7 +39,6 @@ services:
       LLM_COURSES_BASE_URL: http://fake-gateway:8080
       LLM_USERS_BASE_URL: http://fake-gateway:8080
       # Sin token estático: llm-service lo pide por client_credentials (el fake-gateway solo acepta JWT firmados).
-      LLM_COURSES_SERVICE_TOKEN: ""
       APP_CLIENT_ID: ${FIXTURES_M2M_CLIENT_ID:-llm-service}
       APP_CLIENT_SECRET: ${FIXTURES_M2M_CLIENT_SECRET:-fixture-llm-service-secret}
       # Credencial fixture del cliente de Tema 05 para evaluación, tutor y RAG.
