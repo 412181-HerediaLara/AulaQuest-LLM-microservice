@@ -23,7 +23,8 @@ final class CorrectionCommandValidator {
 
   /** Largo máximo de la respuesta modelo. */
   static final int REFERENCE_MAX_CHARS = 2000;
-  /** Largo máximo de la rúbrica o instrucción del docente. */
+  /** Largo máximo de la rúbrica o instrucción del docente, en code points,
+   * como Tema 04 (registro 2026-10-31, R2). */
   static final int GRADING_INSTRUCTIONS_MAX_CHARS = 4000;
   /** Largo máximo del id de una rúbrica predefinida. */
   static final int RUBRIC_ID_MAX_CHARS = 100;
