@@ -381,7 +381,9 @@ public class ToxicityOnnxAdapter implements MeteredClassifier {
     boolean flagged = score >= flagFloor;
     String category = ModerationReasonCode.CLEAN;
     if (flagged) {
-      category = topScore > MIN_SCORE ? CATEGORY_BY_SCORE.get(topName) : OTHER;
+      // Con el score global la categoría solo cuenta si su sub-score también alcanza el piso:
+      // un 0.002 de amenaza no vuelve THREAT a un texto marcado por toxicidad general.
+      category = topScore >= flagFloor && topScore > MIN_SCORE ? CATEGORY_BY_SCORE.get(topName) : OTHER;
     }
     return new ClassificationResult(score, flagged, category, PROVIDER);
   }

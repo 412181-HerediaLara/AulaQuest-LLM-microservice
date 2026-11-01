@@ -209,6 +209,17 @@ class ToxicityOnnxAdapterTest {
   }
 
   @Test
+  void globalToxicityWithOnlyTinyCategoryScoresIsOtherNotThatCategory() {
+    respond(scores(0.9, 0.0, 0.0, 0.002, 0.001, 0.0, 0.0));
+    adapter = adapter(ToxicityOnnxAdapter.ScoreMode.GLOBAL_TOXICITY, 500);
+
+    ClassificationResult result = classify();
+
+    assertThat(result.flagged()).isTrue();
+    assertThat(result.category()).isEqualTo("OTHER");
+  }
+
+  @Test
   void globalToxicityWithNoCategoryScoreIsOther() {
     respond(scores(0.8, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0));
     adapter = adapter(ToxicityOnnxAdapter.ScoreMode.GLOBAL_TOXICITY, 500);
