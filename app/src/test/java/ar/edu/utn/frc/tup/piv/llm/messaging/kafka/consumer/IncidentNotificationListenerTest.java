@@ -172,7 +172,7 @@ class IncidentNotificationListenerTest {
     listener.onMessage(unavailable(incidentId, foreignCohort),
         foreignCohort.toString(), REQUEST_ID, TRACEPARENT);
 
-    verify(deadLetter).deadLetter(eq(KafkaTopics.EVALUATION_EVENTS),
+    verify(deadLetter).deadLetter(eq(KafkaTopics.LLM_EVENTS),
         eq(foreignCohort.toString()),
         eq(IncidentNotificationListener.INCIDENT_PAYLOAD_INVALID),
         anyString());
@@ -186,7 +186,7 @@ class IncidentNotificationListenerTest {
 
     verify(deadLetter)
         .deadLetter(
-            eq(KafkaTopics.EVALUATION_EVENTS),
+            eq(KafkaTopics.LLM_EVENTS),
             eq("key"),
             eq(IncidentNotificationListener.EVENT_JSON_INVALID),
             eq(rawValue));
@@ -200,7 +200,7 @@ class IncidentNotificationListenerTest {
 
     verify(deadLetter)
         .deadLetter(
-            eq(KafkaTopics.EVALUATION_EVENTS),
+            eq(KafkaTopics.LLM_EVENTS),
             eq("key"),
             eq(IncidentNotificationListener.EVENT_ID_INVALID),
             eq(rawValue));
@@ -213,7 +213,7 @@ class IncidentNotificationListenerTest {
 
     verify(deadLetter)
         .deadLetter(
-            eq(KafkaTopics.EVALUATION_EVENTS),
+            eq(KafkaTopics.LLM_EVENTS),
             eq("key"),
             eq(IncidentNotificationListener.INCIDENT_PAYLOAD_INVALID),
             eq(rawValue));
@@ -253,7 +253,7 @@ class IncidentNotificationListenerTest {
 
     verify(deadLetter)
         .deadLetter(
-            eq(KafkaTopics.EVALUATION_EVENTS),
+            eq(KafkaTopics.LLM_EVENTS),
             eq("key"),
             eq(IncidentNotificationListener.INCIDENT_PAYLOAD_INVALID),
             eq(rawValue));
@@ -269,7 +269,7 @@ class IncidentNotificationListenerTest {
     var capturedRaw = ArgumentCaptor.forClass(String.class);
     verify(deadLetter)
         .deadLetter(
-            eq(KafkaTopics.EVALUATION_EVENTS),
+            eq(KafkaTopics.LLM_EVENTS),
             eq("key"),
             eq(IncidentNotificationListener.EVENT_ID_INVALID),
             capturedRaw.capture());
