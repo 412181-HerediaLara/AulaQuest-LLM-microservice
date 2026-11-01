@@ -57,7 +57,7 @@ class RequiredResourceEventDeadLetterIT extends AbstractIntegrationIT {
     org.mockito.Mockito.when(ownership.claim(org.mockito.ArgumentMatchers.any(),
         org.mockito.ArgumentMatchers.any())).thenReturn(UUID.randomUUID());
     consumer = new RequiredResourceEventConsumer(
-        apply, deadLetter, json, properties, ownership, new OrganizationScopeContext("on"));
+        apply, deadLetter, json, properties, ownership, new OrganizationScopeContext());
   }
 
   @Test

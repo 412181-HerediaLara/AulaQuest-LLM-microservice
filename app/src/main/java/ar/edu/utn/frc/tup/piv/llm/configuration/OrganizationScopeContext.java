@@ -3,10 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.configuration;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Optional;
 import java.util.UUID;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -16,14 +13,11 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 @Component
 public class OrganizationScopeContext {
 
-  /** Diagnostic log; never includes identifiers. */
-  private static final Logger LOG = LoggerFactory.getLogger(OrganizationScopeContext.class);
-
   /** Gateway principal type for a person-bound request. */
   private static final String USER_PRINCIPAL = "user";
   /** Gateway principal type for a service-to-service caller. */
   private static final String SERVICE_PRINCIPAL = "service";
-  /** Query parameter a service principal uses to assert its organization. */
+  /** Query parameter that is only compared with the Gateway header. */
   public static final String ORGANIZATION_PARAM = "organization_id";
   /** Request attribute used to retain the organization derived from a resource row. */
   private static final String ORGANIZATION_ATTRIBUTE =
@@ -31,29 +25,16 @@ public class OrganizationScopeContext {
 
   /** Organization scope bound to the current synchronous request thread. */
   private final ThreadLocal<ScopeState> currentScope = new ThreadLocal<>();
-  /** Whether a conflicting row organization is rejected (on) or only logged. */
-  private volatile boolean multiOrgEnabled;
 
-  /**
-   * Creates the scope using the configured mode. The mode never supplies an
-   * organization: it only decides whether the row guard is enforced or logged.
-   * @param mode configured multi-organization mode
-   */
+  /** Creates an empty context; requests and workers bind validated scope. */
   @Autowired
-  public OrganizationScopeContext(@Value("${multi-org.mode:off}") String mode) {
-    multiOrgEnabled = "on".equalsIgnoreCase(mode);
-  }
-
-  /** Tells whether organization scoping is enforced.
-   * @return true when the multi-organization mode is on */
-  public boolean isMultiOrgEnabled() {
-    return multiOrgEnabled;
-  }
+  public OrganizationScopeContext() { }
 
   /**
-   * Returns the organization the caller asserted: the Gateway header for a
-   * person, the {@code organization_id} query parameter for a service
-   * principal. Never falls back.
+   * Returns the organization the caller asserted: the Gateway header, which the
+   * Gateway writes from the signed token claim for a person and for a service
+   * principal alike. The {@code organization_id} query parameter is never a
+   * source. Never falls back.
    * @param request current request
    * @return the asserted organization, or empty when none or malformed
    */
@@ -94,10 +75,9 @@ public class OrganizationScopeContext {
    * The caller closes the binding when the processing ends.
    * @param organizationId organization validated for the event or job
    * @return binding that restores the prior thread scope
-   * @throws OrganizationScopeUnavailableException if multi-org is on and no
-   *     organization was given */
+   * @throws OrganizationScopeUnavailableException if no organization was given */
   public Binding bindOrganization(UUID organizationId) {
-    if (organizationId == null && multiOrgEnabled) {
+    if (organizationId == null) {
       throw new OrganizationScopeUnavailableException();
     }
     ScopeState previous = currentScope.get();
@@ -148,26 +128,22 @@ public class OrganizationScopeContext {
     return organizationId().orElseThrow(OrganizationScopeUnavailableException::new);
   }
 
-  /** Organization a row is written with: required with multi-org on, the known
-   * one (or none) with it off, so an unowned course can still be written.
-   * @return the organization to store, or {@code null} with multi-org off */
+  /** Organization a row is written with.
+   * @return the required organization to store */
   public UUID organizationForWrite() {
-    return multiOrgEnabled ? requireOrganizationId() : organizationId().orElse(null);
+    return requireOrganizationId();
   }
 
-  // Se compara con "organization_id is not distinct from
-  // coalesce(?::uuid, organization_id)": null no filtra, porque con
-  // multi-org apagado una fila puede no tener organización.
-  /** Organization a read filters by: required with multi-org on, none off.
-   * @return the organization to filter by, or {@code null} with multi-org off */
+  /** Organization a tenant read filters by.
+   * @return the required organization to filter by */
   public UUID organizationFilter() {
-    return multiOrgEnabled ? requireOrganizationId() : null;
+    return requireOrganizationId();
   }
 
-  /** Optional variant of {@link #organizationFilter()}.
-   * @return the organization to filter by; empty with multi-org off */
+  /** Optional filter for explicitly platform-scoped reads.
+   * @return the organization, or empty when this operation is platform-scoped */
   public Optional<UUID> optionalOrganizationFilter() {
-    return multiOrgEnabled ? organizationId() : Optional.empty();
+    return organizationId();
   }
 
   /**
@@ -179,19 +155,11 @@ public class OrganizationScopeContext {
    */
   public void bindResourceOrganization(UUID organizationId) {
     if (organizationId == null) {
-      // Con multi-org apagado una fila puede no tener organización.
-      if (multiOrgEnabled) {
-        throw new OrganizationScopeUnavailableException();
-      }
-      return;
+      throw new OrganizationScopeUnavailableException();
     }
     Optional<UUID> requestOrganization = explicitOrganizationId();
     if (requestOrganization.isPresent() && !requestOrganization.get().equals(organizationId)) {
-      if (multiOrgEnabled) {
-        throw new OrganizationScopeUnavailableException();
-      }
-      LOG.warn("Row organization differs from the request organization; guard not enforced");
-      return;
+      throw new OrganizationScopeUnavailableException();
     }
     RequestAttributes attributes = RequestContextHolder.getRequestAttributes();
     if (attributes != null) {
@@ -200,12 +168,6 @@ public class OrganizationScopeContext {
     } else if (currentScope.get() != null) {
       currentScope.set(new ScopeState(organizationId));
     }
-  }
-
-  /** Updates the mode in focused tests.
-   * @param mode configured value of {@code multi-org.mode} */
-  public void setMultiOrgMode(String mode) {
-    this.multiOrgEnabled = "on".equalsIgnoreCase(mode);
   }
 
   private UUID resolveRequestOrganization(String principalType, String organizationHeader) {

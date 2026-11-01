@@ -67,7 +67,7 @@ class PracticeAttemptClosedListenerTest {
   private final EventCourseOwnership ownership = mock(EventCourseOwnership.class);
   private final CourseOrganizationRegistry courseOrganizations =
       mock(CourseOrganizationRegistry.class);
-  private final OrganizationScopeContext scope = new OrganizationScopeContext("on");
+  private final OrganizationScopeContext scope = new OrganizationScopeContext();
   private final PracticeAttemptClosedListener listener;
 
   PracticeAttemptClosedListenerTest() throws SQLException {
@@ -81,7 +81,7 @@ class PracticeAttemptClosedListenerTest {
     listener =
         new PracticeAttemptClosedListener(
             new InboundEventGate(consumed, ownership, scope),
-            new AttemptClosedRejectionNotifier(deadLetter, events, courseOrganizations, scope),
+            new AttemptClosedRejectionNotifier(deadLetter, events, courseOrganizations),
             evaluation,
             availability,
             new ObjectMapper(),
@@ -242,19 +242,19 @@ class PracticeAttemptClosedListenerTest {
   }
 
   @Test
-  void withMultiOrgOffAChallengeWithoutCalibrationOfAnUnownedCourseIsStillAnnounced() {
-    scope.setMultiOrgMode("off");
-    when(ownership.claim(any(), any())).thenReturn(null);
+  void anUnownedCourseCannotProduceAnAttemptRejectionEvent() {
+    when(ownership.claim(any(), any()))
+        .thenThrow(new EventCourseOwnership.MissingOrganizationException("course has no owner"));
     when(courseOrganizations.find(cohortId)).thenReturn(Optional.empty());
     when(consumed.tryReserve(eq(eventId), anyString(), anyString(), anyString())).thenReturn(true);
     when(availability.queueWhenUnavailable(eq(attemptId), eq(challengeId), eq(eventId)))
         .thenThrow(new CalibrationNotAssignedException(challengeId));
 
-    receive(attemptClosedWithoutOrganization());
+    receive(attemptClosed("ATTEMPT_CLOSED", validPayload()));
 
-    AttemptClosedRejected rejected =
-        announced(AttemptClosedRejection.CALIBRATION_NOT_ASSIGNED, attemptId.toString());
-    assertThat(rejected.attemptId()).isEqualTo(attemptId);
+    verify(events, never()).enqueueForCourse(anyString(), anyString(), anyString(), any(), any());
+    verify(deadLetter).sendRedacted(anyString(), any(), anyString(), anyString());
+    verify(availability, never()).queueWhenUnavailable(any(), any(), any());
   }
 
   @Test

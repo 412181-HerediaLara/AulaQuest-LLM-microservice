@@ -38,10 +38,10 @@ class CourseCalibrationStatusReadIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void aCallerWithoutTheScopeOrThatIsNotCoursesIsA401() throws Exception {
+  void aCallerWithoutTheScopeOrThatIsNotCoursesIsA403() throws Exception {
     mvc.perform(service(get("/api/llm/courses/{c}/active-calibration", course), SERVICE,
             "llm.evaluation.read"))
-        .andExpect(status().isUnauthorized());
+        .andExpect(status().isForbidden());
     mvc.perform(service(get("/api/llm/courses/{c}/active-calibration", course), "practice-service",
             SCOPE))
         .andExpect(status().isUnauthorized());
@@ -54,9 +54,9 @@ class CourseCalibrationStatusReadIT extends AbstractIntegrationIT {
             .contentType(MediaType.APPLICATION_JSON)
             .content("{\"rubric_version_id\":\"" + UUID.randomUUID()
                 + "\",\"golden_set_version_id\":\"" + UUID.randomUUID() + "\"}"))
-        .andExpect(status().isUnauthorized());
+        .andExpect(status().isForbidden());
     mvc.perform(asCourses(get("/api/llm/courses/{c}/pending-evaluations", course)))
-        .andExpect(status().isUnauthorized());
+        .andExpect(status().isForbidden());
   }
 
   @Test

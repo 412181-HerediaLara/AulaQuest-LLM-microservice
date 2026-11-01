@@ -27,7 +27,7 @@ class TeacherEvaluationQueryAdapterOrganizationTest {
   @SuppressWarnings({"unchecked", "rawtypes"})
   void deferredListAndDetailHideAttemptsFromOtherOrganizations() {
     JdbcTemplate jdbc = mock(JdbcTemplate.class);
-    OrganizationScopeContext scope = new OrganizationScopeContext("on");
+    OrganizationScopeContext scope = new OrganizationScopeContext();
     TeacherEvaluationQueryAdapter adapter =
         new TeacherEvaluationQueryAdapter(
             jdbc, new ObjectMapper(), mock(EvaluationCorrectionPort.class), scope);

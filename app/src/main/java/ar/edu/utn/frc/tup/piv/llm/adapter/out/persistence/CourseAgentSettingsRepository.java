@@ -9,12 +9,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 /** {@link AgentEnablementPort} sobre {@code llm.course_agent_settings} (V64).
- * La fila es del curso y lleva su organización (V196): con multi-org encendido
- * se lee y se escribe solo dentro de la organización de la operación. */
+ * La fila es del curso y lleva su organización (V196): cada operación exige
+ * el contexto validado de la organización dueña. */
 @Repository
 public class CourseAgentSettingsRepository implements AgentEnablementPort {
-  // Con multi-org apagado el filtro llega null y no filtra, porque una fila
-  // escrita sin dueño registrado puede no tener organización.
   /** Condición de organización de las lecturas. */
   private static final String ORGANIZATION_FILTER =
       " and organization_id is not distinct from coalesce(?::uuid, organization_id)";
@@ -86,8 +84,8 @@ public class CourseAgentSettingsRepository implements AgentEnablementPort {
         updatedBy,
         organizationId,
         organizationScope.organizationFilter());
-    // Con multi-org encendido el upsert no pisa la fila de otra organización:
-    // se corta con el 404 uniforme en vez de responder como si hubiera guardado.
+    // Un upsert no pisa la fila de otra organización: se corta con el 404
+    // uniforme en vez de responder como si hubiera guardado.
     if (rows == 0) {
       throw new OrganizationScopeContext.OrganizationScopeUnavailableException();
     }

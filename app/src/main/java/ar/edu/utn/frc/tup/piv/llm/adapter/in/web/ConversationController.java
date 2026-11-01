@@ -34,6 +34,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/tutor/conversations")
 public class ConversationController {
+  /** Scope de servicio que acepta el contrato de estas rutas. */
+  private static final String SERVICE_SCOPE = "llm.tutor.interact";
+
   /** Mensaje de validación cuando falta el identificador de alumno. */
   private static final String LEARNER_ID_REQUIRED = "learnerId es obligatorio";
 
@@ -59,7 +62,10 @@ public class ConversationController {
    * @param idempotencyKey clave de idempotencia
    * @param acceptLanguage idioma de la plataforma, para la bienvenida
    * @return 201 Created con la conversación y su {@code welcome_message} */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.conversation.write", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.conversation.write",
+      legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @PostMapping
   public ResponseEntity<ConversationResponse> create(
       @RequestBody CreateRequest body,
@@ -90,7 +96,10 @@ public class ConversationController {
    * @param courseCohortId cohorte a filtrar
    * @param challengeId desafío a filtrar
    * @return conversaciones filtradas */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.conversation.read", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.conversation.read",
+      legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping
   public List<ConversationResponse> list(
       @RequestParam(name = LEARNER_ID_PARAM, required = false) UUID learnerId,
@@ -109,7 +118,10 @@ public class ConversationController {
    * @param id conversación a consultar
    * @param learnerId alumno solicitante
    * @return mensajes de la conversación */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.conversation.read", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.conversation.read",
+      legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping("/{id}/messages")
   public List<MessageResponse> messages(
       @PathVariable UUID id,
@@ -139,7 +151,10 @@ public class ConversationController {
    * @param learnerId alumno solicitante
    * @param idempotencyKey clave de idempotencia
    * @return 201 Created con el mensaje */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.conversation.write", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.conversation.write",
+      legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @PostMapping("/{id}/messages")
   public ResponseEntity<MessageResponse> appendMessage(
       @PathVariable UUID id,

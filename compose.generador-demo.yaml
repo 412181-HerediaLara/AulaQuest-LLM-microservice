@@ -42,7 +42,6 @@ services:
       # Material en memoria de la demo (T0c); el archivo lo provee el montaje de solo lectura de abajo.
       LLM_GENERATOR_DEMO_MATERIAL_PATH: /app/labs/html/generador-demo/material.json
       LLM_COURSES_BASE_URL: http://courses-mock:1080
-      LLM_COURSES_SERVICE_TOKEN: local-gateway-m2m-token
     volumes:
       - ./labs/html/generador-demo/material.json:/app/labs/html/generador-demo/material.json:ro
     depends_on:

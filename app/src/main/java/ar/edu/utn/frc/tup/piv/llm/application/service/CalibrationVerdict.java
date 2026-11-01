@@ -60,15 +60,6 @@ final class CalibrationVerdict {
    * @param mae error medio ponderado de la corrida
    * @param maxError mayor error individual de la corrida
    * @param worst dónde ocurrió el mayor error, si se conoce
-   * @return el mensaje para el usuario, o {@code null} si la corrida cumple PAR-14 */
-  static String explain(String modelId, BigDecimal mae, int maxError, Worst worst) {
-    return explain(modelId, mae, maxError, worst, CalibrationMetrics.Thresholds.DEFAULT);
-  }
-
-  /** @param modelId modelo evaluado
-   * @param mae error medio ponderado de la corrida
-   * @param maxError mayor error individual de la corrida
-   * @param worst dónde ocurrió el mayor error, si se conoce
    * @param limits umbrales con los que se decidió la corrida
    * @return el mensaje para el usuario, o {@code null} si la corrida cumple PAR-14 */
   static String explain(String modelId, BigDecimal mae, int maxError, Worst worst,

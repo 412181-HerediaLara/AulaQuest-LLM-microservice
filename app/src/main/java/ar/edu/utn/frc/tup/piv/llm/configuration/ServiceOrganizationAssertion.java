@@ -6,9 +6,11 @@ import java.util.UUID;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
-/** Organización que un principal de servicio afirma con {@code organization_id}:
- * una sola regla, compartida por OrganizationScopeContext y los parámetros de
- * créditos, que nunca la leen por su cuenta. */
+/** Organización de un principal de servicio: una sola regla, compartida por
+ * OrganizationScopeContext y los parámetros de créditos. Sale únicamente del
+ * header {@code X-Organization-Id}, que el Gateway escribe desde el claim
+ * firmado del token; el query {@code organization_id} nunca la aporta, solo se
+ * compara con ella en {@link OrganizationReceivingFilter}. */
 public final class ServiceOrganizationAssertion {
   /** Tipo de principal del Gateway para un servicio. */
   private static final String SERVICE_PRINCIPAL = "service";
@@ -16,10 +18,10 @@ public final class ServiceOrganizationAssertion {
   private ServiceOrganizationAssertion() { }
 
   /** @param request request en curso
-   * @return la organización afirmada; vacío para una persona,
-   *     o si el valor falta o es inválido */
+   * @return la organización del header; vacío para una persona,
+   *     o si el header falta o es inválido */
   public static Optional<UUID> of(HttpServletRequest request) {
-    String value = request.getParameter(OrganizationScopeContext.ORGANIZATION_PARAM);
+    String value = request.getHeader(IdentityHeaders.ORGANIZATION_ID);
     if (!SERVICE_PRINCIPAL.equals(request.getHeader(IdentityHeaders.PRINCIPAL_TYPE))
         || value == null || value.isBlank()) {
       return Optional.empty();
@@ -31,7 +33,7 @@ public final class ServiceOrganizationAssertion {
     }
   }
 
-  /** @return la organización afirmada en el request en curso,
+  /** @return la organización del request en curso,
    *     o vacío fuera de un request */
   public static Optional<UUID> current() {
     return RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes

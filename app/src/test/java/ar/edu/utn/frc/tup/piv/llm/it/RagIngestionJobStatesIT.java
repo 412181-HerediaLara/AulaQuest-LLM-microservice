@@ -22,6 +22,7 @@ class RagIngestionJobStatesIT extends AbstractIntegrationIT {
   }
 
   private RagIngestionJob enqueue(UUID cohort, String contentId) {
+    ownCourse(cohort);
     return jobs.enqueue(
             cohort,
             new RagIngestionJob.Source(

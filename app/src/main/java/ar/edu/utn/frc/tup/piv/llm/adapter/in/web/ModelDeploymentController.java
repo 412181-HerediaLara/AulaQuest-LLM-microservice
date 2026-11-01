@@ -23,6 +23,9 @@ import org.springframework.web.bind.annotation.RestController;
 /** Consulta de despliegues de modelo habilitados por curso y de adapters admin. */
 @RestController
 public class ModelDeploymentController {
+  /** Scope de servicio que acepta el contrato de estas rutas. */
+  private static final String SERVICE_SCOPE = "llm.golden-set.manage";
+
   /** Consulta los modelos habilitados para calibración/evaluación. */
   private final ModelDeploymentService service;
 
@@ -55,7 +58,8 @@ public class ModelDeploymentController {
    * @return página con los modelos habilitados. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.provider-credential.read",
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping("${app.api.private-path}/courses/{courseId}/model-deployments")
   public CourseModelDeploymentPage listForCourse(
       @PathVariable UUID courseId) {
@@ -67,7 +71,10 @@ public class ModelDeploymentController {
   /** Lista los adaptadores de proveedor instalados, con los modelos habilitados
    * de cada uno.
    * @return página con los adaptadores y sus modelos. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "llm.provider.read", legacyRoles = {ADMIN_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.provider.read",
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping("${app.api.private-path}/admin/model-adapters")
   public ModelAdapterPage listAdapters() {
     if (authorization.isHumanCaller()) {

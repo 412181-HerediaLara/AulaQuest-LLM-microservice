@@ -30,6 +30,7 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -43,6 +44,34 @@ class CalibrationEvaluationRunnerTest {
   private final UUID runId = UUID.randomUUID();
   private final UUID rubricVersionId = UUID.randomUUID();
   private final UUID goldenSetVersionId = UUID.randomUUID();
+
+  @BeforeEach
+  void publishEffectivePlatformThresholds() throws Exception {
+    limits.update(null, mapper.readTree("{\"average\":5,\"dimension\":10}"), 0L);
+  }
+
+  @Test
+  void unavailablePlatformThresholdsFailBeforeEitherKindEvaluatesCases() {
+    for (String kind : List.of("STANDARD", "MODULAR_CUSTOM")) {
+      var runs = mock(CalibrationRunProgressPort.class);
+      var run = mock(CalibrationRun.class);
+      when(runs.findById(runId)).thenReturn(Optional.of(run));
+      var rubrics = mock(EffectiveRubricConfigurationPort.class);
+      when(rubrics.rubricKindOf(any())).thenReturn(kind);
+      var results = mock(CalibrationCaseResultPort.class);
+      var models = mock(ModelInvocationService.class);
+      var workflow = mock(CalibrationWorkflowService.class);
+      var runner = new CalibrationEvaluationRunner(
+          new CalibrationEvaluationRunner.Repositories(runs, results, rubrics, mock(GoldenSetCasesPort.class)),
+          models, workflow, mapper, 8000, new Par14Thresholds());
+
+      runner.run(runId);
+
+      verify(workflow).finish(runId, false);
+      verify(models, never()).invokeEvaluator(any(), anyString(), anyString(), any(), any(EvaluatorInvocationOptions.class));
+      verify(results, never()).record(any());
+    }
+  }
 
   @Test
   void theSpringProxyDoesNotOpenATransactionAroundTheLegacyProviderCall() {
@@ -89,7 +118,7 @@ class CalibrationEvaluationRunnerTest {
 
   @Test
   void aStricterPar14MakesTheSameCloseRunFail() throws Exception {
-    limits.update(mapper.readTree("{\"average\":0.5,\"dimension\":0}"), 1);
+    limits.update(null, mapper.readTree("{\"average\":0.5,\"dimension\":0}"), 1);
     var models = mock(ModelInvocationService.class);
     when(models.invokeEvaluator(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any(EvaluatorInvocationOptions.class)))
         .thenAnswer(invocation -> new ModelInvocationResult(
@@ -103,7 +132,7 @@ class CalibrationEvaluationRunnerTest {
 
   @Test
   void aLooserPar14MakesTheSameFarRunPass() throws Exception {
-    limits.update(mapper.readTree("{\"average\":100,\"dimension\":100}"), 1);
+    limits.update(null, mapper.readTree("{\"average\":100,\"dimension\":100}"), 1);
     var models = mock(ModelInvocationService.class);
     when(models.invokeEvaluator(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any(EvaluatorInvocationOptions.class)))
         .thenAnswer(invocation -> new ModelInvocationResult(
@@ -320,6 +349,8 @@ class CalibrationEvaluationRunnerTest {
         mapper.readTree("{\"argumentacion\":70,\"evidencia\":70}"));
     when(goldenSets.casesOf(goldenSetVersionId)).thenReturn(List.of(testCase));
 
+    var platformLimits = new Par14Thresholds();
+    platformLimits.update(null, mapper.readTree("{\"average\":5,\"dimension\":10}"), 0L);
     var runner = new CalibrationEvaluationRunner(
             new CalibrationEvaluationRunner.Repositories(
                 runs,
@@ -330,7 +361,7 @@ class CalibrationEvaluationRunnerTest {
             workflow,
             mapper,
             1000,
-            new Par14Thresholds());
+            platformLimits);
 
     runner.run(runId);
 

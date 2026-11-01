@@ -89,6 +89,7 @@ class RagMaterialResultEventsIT extends AbstractIntegrationIT {
   void freshMaterial() {
     jdbc.update("delete from llm.rag_ingestion_jobs");
     cohortId = UUID.randomUUID();
+    ownCourse(cohortId);
     materialId = UUID.randomUUID().toString();
   }
 

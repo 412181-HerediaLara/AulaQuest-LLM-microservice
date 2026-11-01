@@ -49,6 +49,7 @@ public class OpenAnswerCorrectionController {
    * @return la sugerencia, siempre para revisión del docente */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.evaluation.write",
+      serviceScopes = {"llm.open-answer.grade"},
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping
   public OpenAnswerCorrectionResponse correct(

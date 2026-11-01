@@ -83,6 +83,9 @@ class RagRegressionIT extends AbstractIntegrationIT {
 
   @BeforeEach
   void seedFixtures() {
+    ownCourse(COHORT);
+    // Misma organización: el otro curso es ajeno por cohorte, no por organización.
+    ownCourse(OTHER_COHORT);
     index(OWN_DOC, COHORT, OWN_NAME, OWN_TEXT, true);
     index(RETIRED_DOC, COHORT, "regresion-retirado.pdf", RETIRED_TEXT, false);
     index(FOREIGN_DOC, OTHER_COHORT, "regresion-ajeno.pdf", FOREIGN_TEXT, true);

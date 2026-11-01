@@ -37,6 +37,7 @@ class RagMaterialVersionsEndpointIT extends AbstractIntegrationIT {
   private final UUID cohort = UUID.randomUUID();
 
   private UUID indexed(int number) {
+    ownCourse(cohort);
     RagDocument document =
         new RagDocument(
             new RagDocument.Identity(UUID.randomUUID(), cohort, OffsetDateTime.now()),
