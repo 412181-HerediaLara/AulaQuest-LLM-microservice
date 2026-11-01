@@ -12,7 +12,7 @@ import java.util.Objects;
  * @param justification por qué, solo para el docente */
 public record CriterionScore(String key, String name, BigDecimal weight, double score, String justification) {
 
-  /** Largo máximo de la justificación de un criterio. */
+  /** Largo máximo de la justificación de un criterio, en code points. */
   public static final int JUSTIFICATION_MAX_CHARS = 1000;
 
   /** Exige un puntaje de 0 a 1 y una justificación acotada. El peso queda
@@ -31,7 +31,7 @@ public record CriterionScore(String key, String name, BigDecimal weight, double 
       throw new IllegalArgumentException("El puntaje de un criterio va de 0 a 1");
     }
     if (justification == null || justification.isBlank()
-        || justification.length() > JUSTIFICATION_MAX_CHARS) {
+        || justification.codePointCount(0, justification.length()) > JUSTIFICATION_MAX_CHARS) {
       throw new IllegalArgumentException("La justificación de un criterio es obligatoria y tiene hasta "
           + JUSTIFICATION_MAX_CHARS + " caracteres");
     }

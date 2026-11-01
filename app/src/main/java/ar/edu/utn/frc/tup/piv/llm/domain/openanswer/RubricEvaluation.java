@@ -21,7 +21,7 @@ public record RubricEvaluation(
     String promptVersion,
     List<CriterionScore> criteria) {
 
-  /** Largo máximo de la justificación. */
+  /** Largo máximo de la justificación, en code points. */
   public static final int JUSTIFICATION_MAX_CHARS = 2000;
 
   /** Evaluación sin criterios: la rúbrica es un solo texto.
@@ -47,7 +47,7 @@ public record RubricEvaluation(
       throw new IllegalArgumentException("El puntaje de la rúbrica va de 0 a 1");
     }
     if (justification == null || justification.isBlank()
-        || justification.length() > JUSTIFICATION_MAX_CHARS) {
+        || justification.codePointCount(0, justification.length()) > JUSTIFICATION_MAX_CHARS) {
       throw new IllegalArgumentException(
           "La justificación es obligatoria y tiene hasta " + JUSTIFICATION_MAX_CHARS + " caracteres");
     }

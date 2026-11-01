@@ -325,10 +325,12 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
 
   // Una justificación larga no invalida una evaluación ya pagada: se acorta
   // al máximo del dominio, porque un UNAVAILABLE haría pagar cada reintento.
+  // Se cuenta en code points, como el dominio: no parte un emoji a la mitad.
   private static String capped(String justification) {
-    return justification.length() <= RubricEvaluation.JUSTIFICATION_MAX_CHARS
+    int max = RubricEvaluation.JUSTIFICATION_MAX_CHARS;
+    return justification.codePointCount(0, justification.length()) <= max
         ? justification
-        : justification.substring(0, RubricEvaluation.JUSTIFICATION_MAX_CHARS).strip();
+        : justification.substring(0, justification.offsetByCodePoints(0, max)).strip();
   }
 
   // Espera por llamada y umbral de los criterios, juntos para no pasar el

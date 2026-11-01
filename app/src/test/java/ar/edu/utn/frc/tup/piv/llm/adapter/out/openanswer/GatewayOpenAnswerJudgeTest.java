@@ -330,6 +330,17 @@ class GatewayOpenAnswerJudgeTest {
     assertThat(evaluation.justification()).hasSize(RubricEvaluation.JUSTIFICATION_MAX_CHARS);
   }
 
+  // El recorte cuenta code points, como el dominio: no parte un emoji a la mitad.
+  @Test
+  void aTooLongJustificationIsCutWithoutSplittingAnEmoji() {
+    var judge = replying("{\"correct\": true, \"score\": 0.8, \"justification\": \""
+        + "😀".repeat(RubricEvaluation.JUSTIFICATION_MAX_CHARS + 1) + "\"}");
+
+    var evaluation = judge.evaluate(null, null, List.of("r"), "a", DEADLINE);
+
+    assertThat(evaluation.justification()).isEqualTo("😀".repeat(RubricEvaluation.JUSTIFICATION_MAX_CHARS));
+  }
+
   @Test
   void malformedAnswersMeanTheAiIsUnavailable() {
     for (String bad :
