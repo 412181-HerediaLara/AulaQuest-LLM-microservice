@@ -77,7 +77,6 @@ llm:
     user-view-enabled: true
   courses:
     base-url: http://localhost:4300
-    service-token: integration-test-token
   credentials:
     # Sin Vault en este perfil: las keys se cifran localmente (ADR-027 solo lo admite acá).
     store: local
