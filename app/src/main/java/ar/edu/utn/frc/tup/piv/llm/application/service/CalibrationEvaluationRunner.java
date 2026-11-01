@@ -160,6 +160,7 @@ public class CalibrationEvaluationRunner {
    * también debe conservar la semántica modular para integraciones.
    * @param runId identificador de corrida
    * @param run datos persistidos de la corrida
+   * @param thresholds umbrales efectivos para esta corrida
    */
   private void evaluateModular(UUID runId, CalibrationRun run, CalibrationMetrics.Thresholds thresholds) {
     var definitions = rubrics.effectiveDimensions(run.rubricVersionId());
