@@ -38,8 +38,10 @@ El contrato completo está en `docs/api.md` del repositorio del servicio.
   más de 5000 caracteres falla (sin incluir el texto en el error) y la moderación prueba el siguiente proveedor, para
   no dejar sin leer el tramo final. En la práctica no ocurre: el chat guarda hasta 2000 caracteres y el endpoint de
   decisión de moderación rechaza con 400 más de 4096. Se queda con el máximo de cada
-  score, así un insulto o amenaza al final del texto no queda fuera de lo que lee el modelo. Las ventanas van en
-  paralelo dentro de un solo intento del AI Gateway, así que el tiempo es el de una llamada. Si una ventana falla,
+  score, así un insulto o amenaza al final del texto no queda fuera de lo que lee el modelo. Las ventanas van
+  dentro de un solo intento del AI Gateway y en paralelo, pero con a lo sumo 4 pedidos en vuelo a la vez (el límite
+  de inferencias simultáneas del servicio, compartido entre todas las clasificaciones del adapter): con 7 ventanas el
+  tiempo es el de dos llamadas y no el de una, y el servicio no responde 503 por una sola clasificación larga. Si una ventana falla,
   falla la clasificación y prueba el siguiente proveedor.
 - Respuesta 200: `{"model":"multilingual-toxicity-small","scores":{...las siete...}}`.
   `llm-service` exige que `model` venga y sea el modelo configurado (sin distinguir mayúsculas ni espacios en los

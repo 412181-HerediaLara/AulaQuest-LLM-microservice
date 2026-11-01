@@ -21,6 +21,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.Semaphore;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -60,6 +61,8 @@ public class ToxicityOnnxAdapter implements MeteredClassifier {
   static final int WINDOW_CHARS = 800;
   /** Solapamiento entre ventanas, para no cortar un insulto o amenaza en el borde. */
   static final int WINDOW_OVERLAP_CHARS = 100;
+  /** Pedidos simultáneos al servicio (su límite es 4; más da 503). */
+  static final int MAX_CONCURRENT_REQUESTS = 4;
   /** Cantidad de ventanas con la que no hace falta un hilo aparte. */
   private static final int SINGLE_WINDOW = 1;
   /** Score mínimo para marcar; la severidad la decide el umbral. */
@@ -113,6 +116,8 @@ public class ToxicityOnnxAdapter implements MeteredClassifier {
   private final double flagFloor;
   /** Se invoca en cada 401 del servicio. */
   private final Runnable onUnauthorized;
+  /** Limita los pedidos en vuelo al servicio, entre todas las clasificaciones. */
+  private final Semaphore inFlight = new Semaphore(MAX_CONCURRENT_REQUESTS, true);
 
   /** Lo usan el bean por configuración y la asignación de Back Office.
    * @param baseUrl URL base del servicio (HTTPS, o HTTP hacia localhost)
@@ -215,7 +220,8 @@ public class ToxicityOnnxAdapter implements MeteredClassifier {
   }
 
   /** Una ventana se manda en el hilo del llamador; varias, cada una en su hilo
-   * virtual. Si una falla se cancelan las demás y se relanza su error.
+   * virtual, con a lo sumo {@link #MAX_CONCURRENT_REQUESTS} pedidos en vuelo; el
+   * resto espera su turno. Si una falla se cancelan las demás y se relanza su error.
    * @param windows ventanas del candidato
    * @param trace cabeceras de traza del pedido en curso
    * @return las respuestas, en el orden de las ventanas */
@@ -223,7 +229,11 @@ public class ToxicityOnnxAdapter implements MeteredClassifier {
     if (windows.size() == SINGLE_WINDOW) {
       // Una respuesta vacía llega como null y la rechaza el parser.
       List<String> single = new ArrayList<>();
-      single.add(post(windows.getFirst(), trace));
+      Outcome only = attempt(windows.getFirst(), trace);
+      if (only.error() != null) {
+        throw only.error();
+      }
+      single.add(only.body());
       return single;
     }
     try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -254,16 +264,24 @@ public class ToxicityOnnxAdapter implements MeteredClassifier {
     }
   }
 
-  /** Manda una ventana y devuelve su error en vez de lanzarlo, para relanzar el
-   * original sin envolverlo en el ExecutionException del hilo.
+  /** Manda una ventana cuando hay lugar y devuelve su error en vez de lanzarlo,
+   * para relanzar el original sin envolverlo en el ExecutionException del hilo.
    * @param window texto de la ventana
    * @param trace cabeceras de traza del pedido en curso
    * @return la respuesta, o el error de esa ventana */
   private Outcome attempt(String window, Trace trace) {
     try {
+      inFlight.acquire();
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      return new Outcome(null, new IllegalStateException(PROVIDER + " interrupted", interrupted));
+    }
+    try {
       return new Outcome(post(window, trace), null);
     } catch (RuntimeException failure) {
       return new Outcome(null, failure);
+    } finally {
+      inFlight.release();
     }
   }
 

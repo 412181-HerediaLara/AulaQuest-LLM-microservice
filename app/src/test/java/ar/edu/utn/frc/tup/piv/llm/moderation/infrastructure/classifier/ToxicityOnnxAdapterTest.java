@@ -42,6 +42,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.MDC;
+import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
@@ -50,6 +51,8 @@ class ToxicityOnnxAdapterTest {
 
   private static final String MODEL = "multilingual-toxicity-small";
   private static final String API_KEY = "test-onnx-key";
+  /** Holgado: la primera llamada de una JVM fría tarda más de 500 ms y vencía. */
+  private static final int RESPONSE_TIMEOUT_MS = 5000;
   private static final String CONTEXT_TEXT = "que onda con el tp";
   private static final ClassificationRequest REQUEST = new ClassificationRequest(
       "sos un inutil",
@@ -66,7 +69,7 @@ class ToxicityOnnxAdapterTest {
     server = new WireMockServer(wireMockConfig().bindAddress("127.0.0.1").dynamicPort());
     server.start();
     unauthorized = new AtomicInteger();
-    adapter = adapter(ToxicityOnnxAdapter.ScoreMode.CATEGORY_MAX, 500);
+    adapter = adapter(ToxicityOnnxAdapter.ScoreMode.CATEGORY_MAX, RESPONSE_TIMEOUT_MS);
   }
 
   @AfterEach
@@ -199,7 +202,7 @@ class ToxicityOnnxAdapterTest {
   @Test
   void globalToxicityModeUsesTheGlobalScoreAndKeepsTheTopCategory() {
     respond(scores(0.8, 0.0, 0.0, 0.0, 0.3, 0.0, 0.0));
-    adapter = adapter(ToxicityOnnxAdapter.ScoreMode.GLOBAL_TOXICITY, 500);
+    adapter = adapter(ToxicityOnnxAdapter.ScoreMode.GLOBAL_TOXICITY, RESPONSE_TIMEOUT_MS);
 
     ClassificationResult result = classify();
 
@@ -211,7 +214,7 @@ class ToxicityOnnxAdapterTest {
   @Test
   void globalToxicityWithOnlyTinyCategoryScoresIsOtherNotThatCategory() {
     respond(scores(0.9, 0.0, 0.0, 0.002, 0.001, 0.0, 0.0));
-    adapter = adapter(ToxicityOnnxAdapter.ScoreMode.GLOBAL_TOXICITY, 500);
+    adapter = adapter(ToxicityOnnxAdapter.ScoreMode.GLOBAL_TOXICITY, RESPONSE_TIMEOUT_MS);
 
     ClassificationResult result = classify();
 
@@ -222,7 +225,7 @@ class ToxicityOnnxAdapterTest {
   @Test
   void globalToxicityWithNoCategoryScoreIsOther() {
     respond(scores(0.8, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0));
-    adapter = adapter(ToxicityOnnxAdapter.ScoreMode.GLOBAL_TOXICITY, 500);
+    adapter = adapter(ToxicityOnnxAdapter.ScoreMode.GLOBAL_TOXICITY, RESPONSE_TIMEOUT_MS);
 
     assertThat(classify().category()).isEqualTo("OTHER");
   }
@@ -402,7 +405,7 @@ class ToxicityOnnxAdapterTest {
     respond(scores(0.0, 0.0, 0.0, 0.0, 0.9, 0.0, 0.0));
     ToxicityOnnxAdapter plain = new ToxicityOnnxAdapter(
         "http://127.0.0.1:" + server.port(), API_KEY, MODEL,
-        new ToxicityOnnxConfig(500, null, ToxicityOnnxAdapter.DEFAULT_FLAG_FLOOR, (Runnable) null));
+        new ToxicityOnnxConfig(RESPONSE_TIMEOUT_MS, null, ToxicityOnnxAdapter.DEFAULT_FLAG_FLOOR, (Runnable) null));
 
     assertThat(plain.classifyMetered(REQUEST).result().score()).isEqualTo(0.9);
     assertThat(plain.config().orElseThrow().fingerprint()).contains("CATEGORY_MAX");
@@ -586,5 +589,34 @@ class ToxicityOnnxAdapterTest {
           assertThat(failure.getStatusCode().value()).isEqualTo(500);
           assertThat(failure.getSuppressed()).isEmpty();
         });
+  }
+
+  @Test
+  void neverMoreThanTheServiceLimitOfWindowsAreInFlightAtOnce() {
+    server.stubFor(post(urlEqualTo(ToxicityOnnxAdapter.ENDPOINT))
+        .willReturn(aResponse().withFixedDelay(150).withHeader("Content-Type", "application/json")
+            .withBody(scores(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0))));
+    AtomicInteger current = new AtomicInteger();
+    AtomicInteger peak = new AtomicInteger();
+    RestClient counting = ClassifierHttp
+        .clientWithApiKeyHeader("http://127.0.0.1:" + server.port(), "X-API-Key", API_KEY, 5000)
+        .mutate()
+        .requestInterceptor((request, body, execution) -> {
+          peak.accumulateAndGet(current.incrementAndGet(), Math::max);
+          try {
+            return execution.execute(request, body);
+          } finally {
+            current.decrementAndGet();
+          }
+        })
+        .build();
+    ToxicityOnnxAdapter capped =
+        new ToxicityOnnxAdapter(counting, MODEL, ToxicityOnnxAdapter.ScoreMode.CATEGORY_MAX, 0.10, null);
+
+    capped.classifyMetered(new ClassificationRequest(
+        "a".repeat(ToxicityOnnxAdapter.MAX_TEXT_CHARS), List.of(), "curso-42", "student"));
+
+    server.verify(7, postRequestedFor(urlEqualTo(ToxicityOnnxAdapter.ENDPOINT)));
+    assertThat(peak.get()).isBetween(2, ToxicityOnnxAdapter.MAX_CONCURRENT_REQUESTS);
   }
 }
