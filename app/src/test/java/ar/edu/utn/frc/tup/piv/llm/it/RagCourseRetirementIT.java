@@ -37,6 +37,7 @@ class RagCourseRetirementIT extends AbstractIntegrationIT {
   private final UUID otherCohort = UUID.randomUUID();
 
   private UUID version(UUID owner, String contentId, int number, boolean active) {
+    ownCourse(owner);
     RagDocument document =
         new RagDocument(
             new RagDocument.Identity(UUID.randomUUID(), owner, OffsetDateTime.now()),
@@ -47,6 +48,7 @@ class RagCourseRetirementIT extends AbstractIntegrationIT {
   }
 
   private UUID job(String contentId, int number, String state) {
+    ownCourse(cohort);
     RagIngestionJob job = jobs.enqueue(cohort, source(contentId, number)).orElseThrow();
     jdbc.update("update llm.rag_ingestion_jobs set state = ? where id = ?", state, job.id());
     return job.id();

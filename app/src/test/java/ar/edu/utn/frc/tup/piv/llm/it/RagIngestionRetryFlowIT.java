@@ -70,6 +70,7 @@ class RagIngestionRetryFlowIT extends AbstractIntegrationIT {
   void seedMaterial() {
     jdbc.update("delete from llm.rag_ingestion_jobs");
     cohortId = UUID.randomUUID();
+    ownCourse(cohortId);
     contentId = UUID.randomUUID().toString();
     when(urlExtraction.extractMainText(any())).thenThrow(transientTimeout());
   }
