@@ -123,7 +123,7 @@ class CoursePendingEvaluationCountIT extends AbstractIntegrationIT {
         .andExpect(status().isForbidden());
     mvc.perform(service(count(course), "practice-service", SCOPE))
         .andExpect(status().isUnauthorized());
-    mvc.perform(asTeacher(count(course), course)).andExpect(status().isUnauthorized());
+    mvc.perform(asTeacher(count(course), course)).andExpect(status().isForbidden());
   }
 
   /** T11: el conteo es solo de servicio a servicio. El docente ve sus pendientes en

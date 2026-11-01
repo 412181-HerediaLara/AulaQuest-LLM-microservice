@@ -56,7 +56,7 @@ class CourseCalibrationStatusReadIT extends AbstractIntegrationIT {
                 + "\",\"golden_set_version_id\":\"" + UUID.randomUUID() + "\"}"))
         .andExpect(status().isForbidden());
     mvc.perform(asCourses(get("/api/llm/courses/{c}/pending-evaluations", course)))
-        .andExpect(status().isUnauthorized());
+        .andExpect(status().isForbidden());
   }
 
   @Test
