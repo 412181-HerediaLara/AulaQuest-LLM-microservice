@@ -59,7 +59,7 @@ Cuando el alumno formula una pregunta al Tutor durante un desafío práctico o a
 ```
 
 - **Desafíos Prácticos (Tema 05, `practical-challenges`):**
-  Envía el campo opcional `course_section_id` (UUID) en el cuerpo del pedido `POST /api/llm/v1/tutor/interactions` dentro de `TutorInteractionInput`, y en `POST /api/llm/v1/tutor/conversations` dentro de `CreateConversationRequest`. Hasta que llegue, el operador no debe esperar filtrado por unidad.
+  Envía el campo opcional `course_section_id` (UUID) en el cuerpo del pedido `POST /api/llm/tutor/interactions` dentro de `TutorInteractionInput`, y en `POST /api/llm/tutor/conversations` dentro de `CreateConversationRequest`. Hasta que llegue, el operador no debe esperar filtrado por unidad.
   El intento lo crea el Motor (Tema 03), que recibe del roadmap el `nodeId`, no la sección. El `sectionId` del front es el de Roadmap; la sección de Cursos es su `courseSectionId`, que solo existe si la sección refleja una de Cursos. Por eso el dato baja Roadmap → Motor → Desafíos Prácticos al crear el intento.
 - **Cursos (`courses-service`):**
   Provee las secciones de la cohorte vía `/sections` con `id`, `parent_section_id`, `is_active`, `is_visible` y `order_index`.
@@ -144,3 +144,7 @@ Borradores de issues (**no abiertos**, revisados contra `develop` de los otros e
 
 Estado en producción (server 2, 2026-10-25, solo lectura): V189; 27 materiales activos en 9
 cohortes, 16 sin sección conocida y ninguno con unidad.
+
+## Selección de material
+
+El alumno puede consultar `GET /api/llm/tutor/materials` y enviar `document_ids` en cada interacción. La selección se limita al material activo permitido por la cohorte y la sección, y no se persiste. Si se omite, se usa el alcance habitual.
