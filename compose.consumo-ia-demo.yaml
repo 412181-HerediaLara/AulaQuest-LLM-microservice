@@ -50,7 +50,6 @@ services:
   llm-service:
     environment:
       LLM_COURSES_BASE_URL: http://courses-mock:1080
-      LLM_COURSES_SERVICE_TOKEN: local-gateway-m2m-token
     depends_on:
       courses-mock:
         condition: service_started

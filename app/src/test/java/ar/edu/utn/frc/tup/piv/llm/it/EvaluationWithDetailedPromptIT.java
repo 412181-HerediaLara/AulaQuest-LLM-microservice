@@ -51,6 +51,7 @@ class EvaluationWithDetailedPromptIT extends AbstractIntegrationIT {
   @Test
   void theApprovedPromptOfThePublishedVersionIsSentAndPersisted() throws Exception {
     UUID course = UUID.randomUUID();
+    ownCourse(course);
     UUID version = draftRubric(course);
     mvc.perform(asHumanTeacher(put("/api/llm/courses/" + course + "/rubrics/" + version + "/detailed-prompt"),
             course).content("{\"detailed_prompt\":\"" + APPROVED + "\"}"))
@@ -68,6 +69,7 @@ class EvaluationWithDetailedPromptIT extends AbstractIntegrationIT {
   @Test
   void aVersionWithoutApprovedPromptKeepsTheSystemPromptAsToday() {
     UUID course = UUID.randomUUID();
+    ownCourse(course);
     UUID version = draftRubric(course);
     jdbc.update("update llm.rubric_version_v2 set state = 'PUBLISHED', published_at = now() where id = ?", version);
 

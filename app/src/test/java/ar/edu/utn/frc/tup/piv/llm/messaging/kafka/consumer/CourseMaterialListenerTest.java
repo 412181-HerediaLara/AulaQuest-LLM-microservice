@@ -73,7 +73,7 @@ class CourseMaterialListenerTest {
     return new CourseMaterialListener(
         materialIngestion,
         new RagMaterialRetirementService(documents, ingestionJobs, versions),
-        new InboundEventGate(consumedEvents, ownership, new OrganizationScopeContext("on")),
+        new InboundEventGate(consumedEvents, ownership, new OrganizationScopeContext()),
         deadLetterPublisher,
         new ObjectMapper(),
         new RagSourceProperties(linkEnabled, videoEnabled, repositoryEnabled));

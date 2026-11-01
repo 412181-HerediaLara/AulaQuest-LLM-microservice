@@ -6,12 +6,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseAgentSettingsRepository;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-/** El interruptor del agente es un dato del curso: queda en la organización del dueño y, con
- * multi-org encendido, ninguna otra organización lo lee ni lo pisa. Contra Postgres real (V196). */
+/** El interruptor del agente es un dato del curso: queda en la organización del dueño y ninguna
+ * otra organización lo lee ni lo pisa. Contra Postgres real (V196). */
 class CourseAgentSettingsOrganizationIT extends AbstractIntegrationIT {
 
   @Autowired
@@ -19,11 +18,6 @@ class CourseAgentSettingsOrganizationIT extends AbstractIntegrationIT {
 
   @Autowired
   private OrganizationScopeContext organizationScope;
-
-  @AfterEach
-  void multiOrgOff() {
-    organizationScope.setMultiOrgMode("off");
-  }
 
   private UUID courseOwnedBy(UUID owner) {
     UUID course = UUID.randomUUID();
@@ -40,25 +34,22 @@ class CourseAgentSettingsOrganizationIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void withMultiOrgOffTheRowTakesTheRegisteredOwnerAndACourseWithoutOwnerStaysUnscoped() {
+  void theValidatedCourseOwnerScopesTheSavedRow() {
     UUID owner = UUID.randomUUID();
     UUID owned = courseOwnedBy(owner);
-    UUID unowned = UUID.randomUUID();
 
-    settings.save(owned, false, "docente");
-    settings.save(unowned, false, "docente");
+    try (var ignored = organizationScope.bindOrganization(owner)) {
+      settings.save(owned, false, "docente");
+      assertThat(settings.setting(owned)).get().extracting(s -> s.enabled()).isEqualTo(false);
+    }
 
     assertThat(organizationOf(owned)).isEqualTo(owner);
-    assertThat(organizationOf(unowned)).isNull();
-    assertThat(settings.setting(owned)).get().extracting(s -> s.enabled()).isEqualTo(false);
-    assertThat(settings.setting(unowned)).isPresent();
   }
 
   @Test
-  void withMultiOrgOnTheOwnerReadsAndChangesItsSwitch() {
+  void theOwnerReadsAndChangesItsSwitch() {
     UUID owner = UUID.randomUUID();
     UUID course = courseOwnedBy(owner);
-    organizationScope.setMultiOrgMode("on");
 
     try (var ignored = organizationScope.bindOrganization(owner)) {
       settings.save(course, false, "docente");
@@ -72,10 +63,9 @@ class CourseAgentSettingsOrganizationIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void withMultiOrgOnAnotherOrganizationNeitherReadsNorOverwritesTheSwitch() {
+  void anotherOrganizationNeitherReadsNorOverwritesTheSwitch() {
     UUID owner = UUID.randomUUID();
     UUID course = courseOwnedBy(owner);
-    organizationScope.setMultiOrgMode("on");
     try (var ignored = organizationScope.bindOrganization(owner)) {
       settings.save(course, true, "docente");
     }
@@ -95,13 +85,14 @@ class CourseAgentSettingsOrganizationIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void withMultiOrgOnTheSwitchNeedsAnOrganization() {
-    organizationScope.setMultiOrgMode("on");
+  void theSwitchNeedsAnOrganization() {
     UUID course = UUID.randomUUID();
 
-    assertThatThrownBy(() -> settings.save(course, false, "docente"))
-        .hasMessageContaining("Organization context is unavailable");
-    assertThatThrownBy(() -> settings.setting(course))
-        .hasMessageContaining("Organization context is unavailable");
+    try (var ignored = organizationScope.bindRequest(null, null)) {
+      assertThatThrownBy(() -> settings.save(course, false, "docente"))
+          .hasMessageContaining("Organization context is unavailable");
+      assertThatThrownBy(() -> settings.setting(course))
+          .hasMessageContaining("Organization context is unavailable");
+    }
   }
 }

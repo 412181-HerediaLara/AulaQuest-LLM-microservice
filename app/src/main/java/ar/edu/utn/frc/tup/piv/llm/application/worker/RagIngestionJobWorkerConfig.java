@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIndexer;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagQualityService;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseOrganizationQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlDocumentExtractionPort;
@@ -59,6 +60,7 @@ public class RagIngestionJobWorkerConfig {
   }
 
   /** @param courseContent descarga de transcripciones de Cursos (VIDEO)
+   * @param courseOwners dueños persistidos de cursos
    * @param objectDownload descarga el material por URL prefirmada (T17)
    * @param staging copia del material bajada al recibir el evento
    * @return descargas de material usadas por los extractores */
@@ -66,8 +68,9 @@ public class RagIngestionJobWorkerConfig {
   public RagIngestionJobWorker.Extractors.Downloads ragIngestionExtractorsDownloads(
       CourseContentPort courseContent,
       ObjectDownloadPort objectDownload,
-      MaterialStagingPort staging) {
-    return new RagIngestionJobWorker.Extractors.Downloads(courseContent, objectDownload, staging);
+      MaterialStagingPort staging,
+      CourseOrganizationQueryPort courseOwners) {
+    return new RagIngestionJobWorker.Extractors.Downloads(courseContent, objectDownload, staging, courseOwners);
   }
 
   /** @param documentExtraction extracción de documentos y texto (FILE)

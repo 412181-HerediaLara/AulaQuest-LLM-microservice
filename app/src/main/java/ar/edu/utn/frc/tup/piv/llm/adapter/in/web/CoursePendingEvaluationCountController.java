@@ -39,7 +39,8 @@ public class CoursePendingEvaluationCountController {
    * @return cantidad de intentos sin nota y fecha del más antiguo */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.evaluation.read",
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {"llm.evaluation.pending.read"})
   @GetMapping("/pending-evaluations/count")
   public PendingEvaluationCountResponse count(@PathVariable UUID courseId) {
     var caller = authorization.require();

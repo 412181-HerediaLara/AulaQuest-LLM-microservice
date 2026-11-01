@@ -43,7 +43,7 @@ local de permisos no acredita validación JWT ni sanitización de headers del Ga
   token de servicio, `llm-service` acepta como ADMIN delegado a un servicio de la lista
   `llm.gateway.admin-delegating-services` (hoy solo `backoffice-service`) cuando se cumplen **las tres
   condiciones juntas**: el `X-Service-Id` está en la lista, el request trae el scope del grupo y
-  `X-Delegated-User` es un UUID válido. Si falta alguna: `401` sin scope; `403` sin delegado, con
+  `X-Delegated-User` es un UUID válido. Si falta alguna: `401` sin identidad de servicio; `403` sin scope, sin delegado, con
   delegado inválido o con un servicio fuera de la lista.
 - La excepción **no** abre otros endpoints ADMIN (por ejemplo el benchmark de RAG). Credenciales,
   `evaluator-models`, `test-model`, `discover-models` y `deployments` no exigen ADMIN: piden servicio

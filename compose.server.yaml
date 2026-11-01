@@ -189,7 +189,6 @@ services:
       # por client_credentials a Users (LLM_USERS_BASE_URL + APP_CLIENT_ID/APP_CLIENT_SECRET). Un valor
       # cargado tiene prioridad, así que un marcador como "pendiente-..." hace fallar las consultas con 401.
       LLM_COURSES_BASE_URL: "${LLM_COURSES_BASE_URL:?Set LLM_COURSES_BASE_URL in .env}"
-      LLM_COURSES_SERVICE_TOKEN: ""
       # users-service vía Gateway: emisión del token M2M y directorio de destinatarios.
       LLM_USERS_BASE_URL: "${LLM_USERS_BASE_URL:?Set LLM_USERS_BASE_URL in .env}"
       LLM_CHALLENGES_BASE_URL: "${LLM_CHALLENGES_BASE_URL:?Set LLM_CHALLENGES_BASE_URL in .env}"

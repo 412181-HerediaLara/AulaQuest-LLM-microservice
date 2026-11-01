@@ -33,28 +33,47 @@ public class SecurityConfig {
   private static final URI ACCESS_DENIED_TYPE =
       URI.create("https://tpi.utn.frc/errors/access-denied");
 
-  /**
-   * @param http builder de seguridad HTTP de Spring Security
-   * @param identityFilter filtro que resuelve la identidad desde los headers
-   * @param courseGate filtro que ata cada curso a su organización
-   * @param objectMapper serializador JSON para los problemas de error
-   * @param publicPath prefijo de rutas públicas
-   * @return la cadena de filtros configurada
-   */
+  /** Gateway identity filter. */
+  private final GatewayIdentityFilter identityFilter;
+  /** Organization receiving rule. */
+  private final OrganizationReceivingFilter receivingFilter;
+  /** Course ownership filter. */
+  private final CourseOrganizationGateFilter courseGate;
+  /** Serializer used for security errors. */
+  private final ObjectMapper objectMapper;
+  /** Prefix for public routes. */
+  private final String publicPath;
+
+  /** @param identityFilterParam filtro que resuelve la identidad desde headers
+   * @param receivingFilterParam regla de recepción de organización
+   * @param courseGateParam filtro que ata cada curso a su organización
+   * @param objectMapperParam serializador JSON para los problemas de error
+   * @param publicPathParam prefijo de rutas públicas */
+  public SecurityConfig(
+      GatewayIdentityFilter identityFilterParam,
+      OrganizationReceivingFilter receivingFilterParam,
+      CourseOrganizationGateFilter courseGateParam,
+      ObjectMapper objectMapperParam,
+      @Value("${app.api.public-path}") String publicPathParam) {
+    this.identityFilter = identityFilterParam;
+    this.receivingFilter = receivingFilterParam;
+    this.courseGate = courseGateParam;
+    this.objectMapper = objectMapperParam;
+    this.publicPath = publicPathParam;
+  }
+
+  /** @param http builder de seguridad HTTP de Spring Security
+   * @return la cadena de filtros configurada */
   @Bean
-  SecurityFilterChain chain(
-      HttpSecurity http,
-      GatewayIdentityFilter identityFilter,
-      CourseOrganizationGateFilter courseGate,
-      ObjectMapper objectMapper,
-      @Value("${app.api.public-path}") String publicPath) {
+  SecurityFilterChain chain(HttpSecurity http) {
     try {
       return http.csrf(csrf -> csrf.disable())
         .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
         .httpBasic(b -> b.disable())
         .formLogin(f -> f.disable())
         .addFilterBefore(identityFilter, UsernamePasswordAuthenticationFilter.class)
-        .addFilterAfter(courseGate, GatewayIdentityFilter.class)
+        .addFilterAfter(receivingFilter, GatewayIdentityFilter.class)
+        .addFilterAfter(courseGate, OrganizationReceivingFilter.class)
         .authorizeHttpRequests(
             a ->
                 a.requestMatchers(publicPath, publicPath + "/**")

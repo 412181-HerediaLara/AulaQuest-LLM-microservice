@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository.DeferredAttempt;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository.DeferredEvaluationEntry;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -19,6 +21,7 @@ import java.util.concurrent.Future;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -37,8 +40,15 @@ class DeferredEvaluationClaimIT extends AbstractIntegrationIT {
   private static final Duration LEASE = Duration.ofMinutes(10);
 
   @Autowired DeferredEvaluationRepository deferred;
+  @Autowired OrganizationScopeContext organizationScope;
 
   private final List<UUID> created = new ArrayList<>();
+  private OrganizationScopeContext.Binding organizationBinding;
+
+  @BeforeEach
+  void bindTestOrganization() {
+    organizationBinding = organizationScope.bindOrganization(TestOrganization.ID);
+  }
 
   @AfterEach
   void cleanUp() {
@@ -47,6 +57,7 @@ class DeferredEvaluationClaimIT extends AbstractIntegrationIT {
       jdbc.update("delete from llm.deferred_evaluations where attempt_id = ?", attemptId);
     }
     created.clear();
+    organizationBinding.close();
   }
 
   private DeferredAttempt attempt(UUID attemptId, UUID incidentId) {

@@ -22,8 +22,9 @@ import org.springframework.web.client.RestClientResponseException;
 
 /**
  * Asks Cursos, with a service token, whether an organization owns a course
- * cohort. Cursos compares the {@code organization_id} query parameter against
- * the row it persists and answers the uniform 404 when it does not match, so
+ * cohort. The token is bound to the asserted organization, so Cursos compares
+ * the header the Gateway writes from the claim against the row it persists and
+ * answers the uniform 404 when it does not match, so
  * this client is the authoritative check before the service records an owner.
  */
 @Component
@@ -40,7 +41,7 @@ public class GatewayCourseOwnershipClient implements CourseOwnershipPort {
   /** Cliente HTTP hacia courses-service, vía el API Gateway. */
   private final RestClient client;
   /** Token Bearer M2M de lectura de cursos. */
-  private final CourseServiceBearerToken bearerToken;
+  private final OrganizationServiceToken bearerToken;
 
   /** @param builder builder de {@link RestClient}
    * @param gatewayBaseUrl URL base del Gateway para llamadas a Cursos
@@ -50,7 +51,7 @@ public class GatewayCourseOwnershipClient implements CourseOwnershipPort {
   public GatewayCourseOwnershipClient(
       RestClient.Builder builder,
       @Value("${llm.courses.base-url}") String gatewayBaseUrl,
-      CourseServiceBearerToken bearerTokenParam,
+      OrganizationServiceToken bearerTokenParam,
       @Value("${llm.courses.ownership-timeout-ms:" + DEFAULT_TIMEOUT_MS + "}") long timeoutMs) {
     this(builder, gatewayBaseUrl, bearerTokenParam,
         boundedWithoutRedirects(Duration.ofMillis(timeoutMs)));
@@ -63,14 +64,14 @@ public class GatewayCourseOwnershipClient implements CourseOwnershipPort {
   GatewayCourseOwnershipClient(
       RestClient.Builder builder,
       String gatewayBaseUrl,
-      CourseServiceBearerToken bearerTokenParam) {
+      OrganizationServiceToken bearerTokenParam) {
     this(builder, gatewayBaseUrl, bearerTokenParam, null);
   }
 
   private GatewayCourseOwnershipClient(
       RestClient.Builder builder,
       String gatewayBaseUrl,
-      CourseServiceBearerToken bearerTokenParam,
+      OrganizationServiceToken bearerTokenParam,
       ClientHttpRequestFactory requestFactory) {
     RestClient.Builder configured = builder.baseUrl(gatewayBaseUrl);
     if (requestFactory != null) {
@@ -93,7 +94,7 @@ public class GatewayCourseOwnershipClient implements CourseOwnershipPort {
               "/api/course/course-cohorts/{courseCohortId}?organization_id={organizationId}",
               courseCohortId,
               organizationId)
-          .headers(this::propagateCorrelation)
+          .headers(headers -> propagateCorrelation(headers, organizationId))
           .accept(MediaType.APPLICATION_JSON)
           .retrieve()
           .toBodilessEntity();
@@ -114,8 +115,8 @@ public class GatewayCourseOwnershipClient implements CourseOwnershipPort {
     }
   }
 
-  private void propagateCorrelation(MultiValueMap<String, String> headers) {
-    headers.set(HttpHeaders.AUTHORIZATION, "Bearer " + bearerToken.value());
+  private void propagateCorrelation(MultiValueMap<String, String> headers, UUID organizationId) {
+    headers.set(HttpHeaders.AUTHORIZATION, "Bearer " + bearerToken.forCourses(organizationId));
     String requestId = MDC.get(TraceContext.REQUEST_ID_MDC_KEY);
     headers.set(
         "X-Request-Id",

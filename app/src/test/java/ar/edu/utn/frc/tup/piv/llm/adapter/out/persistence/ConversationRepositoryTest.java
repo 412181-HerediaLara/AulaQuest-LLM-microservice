@@ -90,7 +90,7 @@ class ConversationRepositoryTest {
   @SuppressWarnings("unchecked")
   void findByIdScopesForeignConversationsInBothDirections() {
     JdbcTemplate jdbc = mock(JdbcTemplate.class);
-    OrganizationScopeContext scope = new OrganizationScopeContext("on");
+    OrganizationScopeContext scope = new OrganizationScopeContext();
     ConversationRepository repository = new ConversationRepository(jdbc, scope);
     UUID organizationA = UUID.randomUUID();
     UUID organizationB = UUID.randomUUID();

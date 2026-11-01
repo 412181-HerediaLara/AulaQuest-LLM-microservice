@@ -5,5 +5,3 @@ llm:
   courses:
     # Local Gateway simulator: external integration boundary, never an internal service fake.
     base-url: ${LLM_COURSES_BASE_URL:http://localhost:8080}
-    # Vacío habilita la emisión M2M por client_credentials contra Users a través del fake-gateway.
-    service-token: ${LLM_COURSES_SERVICE_TOKEN:}

@@ -241,8 +241,11 @@ class CalibrationDraftRepositoryIT extends AbstractIntegrationIT {
 
   private CalibrationDraft draft(UUID id, UUID challenge, TargetType target, Instant at) {
     createdDrafts.add(id);
+    // El curso del borrador pertenece a la organización de test: findById lee solo dentro de ella.
+    UUID course = UUID.randomUUID();
+    ownCourse(course);
     return new CalibrationDraft(
-        new DraftIdentity(id, new DraftScope(UUID.randomUUID(), challenge), target, TEACHER),
+        new DraftIdentity(id, new DraftScope(course, challenge), target, TEACHER),
         new DraftProgress(0, CalibrationDraftState.DRAFT, "{}"),
         new DraftTimestamps(at, at, null));
   }

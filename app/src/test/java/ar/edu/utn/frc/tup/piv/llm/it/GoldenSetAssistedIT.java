@@ -12,6 +12,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.TestPropertySource;
 
 /** Golden set asistido de punta a punta: la IA propone casos con notas
@@ -19,6 +20,7 @@ import org.springframework.test.context.TestPropertySource;
 @TestPropertySource(properties = {
     "llm.evaluation.detailed-prompt.enabled=true",
     "llm.evaluation.detailed-prompt.poll-delay-ms=3600000"})
+@Import(TestCourseOwnershipConfiguration.class)
 class GoldenSetAssistedIT extends AbstractIntegrationIT {
   private static final String ANCHORS = "\"anchors\":{\"low\":{\"behavior\":\"bajo\",\"reference_score\":20},"
       + "\"medium\":{\"behavior\":\"medio\",\"reference_score\":55},\"high\":{\"behavior\":\"alto\",\"reference_score\":90}}";

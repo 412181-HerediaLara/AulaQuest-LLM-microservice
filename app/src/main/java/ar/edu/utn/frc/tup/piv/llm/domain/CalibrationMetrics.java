@@ -10,25 +10,12 @@ import java.util.Map;
 public final class CalibrationMetrics {
   /** Divisor para convertir un peso porcentual (0-100) en factor (0-1). */
   private static final BigDecimal ONE_HUNDRED = BigDecimal.valueOf(100);
-  /** MAE máximo aceptado para que una calibración se considere aprobada. */
-  public static final BigDecimal MAX_MAE = BigDecimal.valueOf(5);
-  /** Error individual máximo, en cualquier dimensión y caso, para que la
-   * calibración apruebe. */
-  public static final int MAX_INDIVIDUAL_ERROR = 10;
   /** Escala decimal con la que se redondea el MAE final. */
   private static final int MAE_SCALE = 4;
   /** Score/peso máximo válido para una dimensión. */
   private static final int MAX_SCORE = 100;
 
   private CalibrationMetrics() { }
-
-  /** @param cases casos con score humano y del modelo
-   * @param weights peso de cada dimensión fija, deben sumar 100
-   * @return MAE final ponderado, error individual máximo y si aprueba
-   * @throws IllegalArgumentException si no hay casos */
-  public static Result assess(List<CaseScores> cases, Map<Dimension, Integer> weights) {
-    return assess(cases, weights, Thresholds.DEFAULT);
-  }
 
   /** @param cases casos con score humano y del modelo
    * @param weights peso de cada dimensión fija, deben sumar 100
@@ -125,19 +112,6 @@ public final class CalibrationMetrics {
     }
   }
 
-  /** Variante de {@link #assess} para rúbricas modulares (claves libres).
-   * @param humanScoresList scores humanos por caso, por clave de dimensión
-   * @param modelScoresList scores del modelo por caso, por dimensión
-   * @param weights peso de cada dimensión, por clave
-   * @return MAE final ponderado, error individual máximo y si aprueba
-   * @throws IllegalArgumentException si no hay casos */
-  public static Result assessDynamic(
-      List<Map<String, Integer>> humanScoresList,
-      List<Map<String, Integer>> modelScoresList,
-      Map<String, BigDecimal> weights) {
-    return assessDynamic(humanScoresList, modelScoresList, weights, Thresholds.DEFAULT);
-  }
-
   /** @param humanScoresList scores humanos por caso, por clave de dimensión
    * @param modelScoresList scores del modelo por caso, por dimensión
    * @param weights peso de cada dimensión, por clave
@@ -191,7 +165,11 @@ public final class CalibrationMetrics {
    * @param average MAE máximo
    * @param dimension mayor error individual permitido */
   public record Thresholds(BigDecimal average, int dimension) {
-    /** Los de siempre, que rigen si PAR-14 no está disponible. */
-    public static final Thresholds DEFAULT = new Thresholds(MAX_MAE, MAX_INDIVIDUAL_ERROR);
+    /** PAR-14 thresholds must come from organization or platform configuration. */
+    public Thresholds {
+      if (average == null || average.signum() < 0 || dimension < 0) {
+        throw new IllegalArgumentException("Threshold values must be non-negative");
+      }
+    }
   }
 }

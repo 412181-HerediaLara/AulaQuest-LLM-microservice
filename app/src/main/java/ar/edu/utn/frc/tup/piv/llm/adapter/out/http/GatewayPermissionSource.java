@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.p4.authz.PermissionSource;
 import ar.edu.utn.frc.tup.p4.authz.PermissionSourceRejectedException;
 import ar.edu.utn.frc.tup.p4.authz.ServiceTokenProvider;
 import ar.edu.utn.frc.tup.p4.authz.UsersUnavailableException;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -14,6 +15,11 @@ import org.springframework.web.client.RestClient;
 
 /** Reads effective person permissions from Users through the corporate Gateway. */
 public final class GatewayPermissionSource implements PermissionSource {
+
+  /** Users audience in the Gateway. */
+  private static final String USERS_AUDIENCE = "users-service";
+  /** Scope of the Users authorization API, an organization-less service route. */
+  private static final List<String> USERS_AUTHZ_SCOPES = List.of("users.authz.read");
 
   /** HTTP client that routes permission lookups through the Gateway. */
   private final RestClient client;
@@ -53,7 +59,8 @@ public final class GatewayPermissionSource implements PermissionSource {
               .get()
               .uri("/internal/authz/users/{user_id}/permissions", userId)
               .accept(MediaType.APPLICATION_JSON)
-              .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.token());
+              .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.token(
+                  USERS_AUDIENCE, USERS_AUTHZ_SCOPES, null, null));
       var identity = AuthzIdentity.current(headers);
       if (identity.traceparent() != null) {
         request.header(headers.getTraceparent(), identity.traceparent());

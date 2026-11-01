@@ -18,8 +18,8 @@ import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
-/** The delegated learner is checked against Users even with the mode off:
- * the starter decides it fail-closed, whatever {@code AUTHZ_MODE} says. */
+/** The delegated learner is checked against Users and denied when membership
+ * cannot be established. */
 class DelegatedLearnerPermissionTest {
   private final UUID learner = UUID.randomUUID();
   private final UUID organization = UUID.randomUUID();

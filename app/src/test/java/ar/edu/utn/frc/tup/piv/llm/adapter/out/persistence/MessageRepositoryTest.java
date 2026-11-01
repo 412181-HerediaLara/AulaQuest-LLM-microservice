@@ -66,7 +66,7 @@ class MessageRepositoryTest {
   @Test
   void saveDerivesOrganizationFromExistingConversationForServiceCaller() {
     JdbcTemplate jdbc = mock(JdbcTemplate.class);
-    OrganizationScopeContext scope = new OrganizationScopeContext("on");
+    OrganizationScopeContext scope = new OrganizationScopeContext();
     MessageRepository repository = new MessageRepository(jdbc, scope);
     UUID organizationId = UUID.randomUUID();
     UUID conversationId = UUID.randomUUID();
@@ -105,7 +105,7 @@ class MessageRepositoryTest {
   @Test
   void saveForUnknownServiceConversationReturnsNotFound() {
     JdbcTemplate jdbc = mock(JdbcTemplate.class);
-    OrganizationScopeContext scope = new OrganizationScopeContext("on");
+    OrganizationScopeContext scope = new OrganizationScopeContext();
     MessageRepository repository = new MessageRepository(jdbc, scope);
     UUID conversationId = UUID.randomUUID();
     Message message =

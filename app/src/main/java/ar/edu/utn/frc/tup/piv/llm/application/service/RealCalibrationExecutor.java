@@ -286,7 +286,7 @@ public class RealCalibrationExecutor {
       all.add(new CalibrationMetrics.CaseScores(item.humanScores(), model));
       runs.progress(runId, ++completed * PROGRESS_SCALE / total);
     }
-    var thresholds = limits.forRun();
+    var thresholds = thresholdsOf(execution);
     var metrics = CalibrationMetrics.assess(all, execution.scoring().weights(), thresholds);
     runs.recordInference(runId, json.writeValueAsString(settings.auditView()), fingerprint);
     publisher.completeAndPublish(runId, execution.courseId(), metrics,
@@ -364,7 +364,7 @@ public class RealCalibrationExecutor {
       allModel.add(dynamicScores);
       runs.progress(runId, ++completed * PROGRESS_SCALE / total);
     }
-    var thresholds = limits.forRun();
+    var thresholds = thresholdsOf(execution);
     var metrics = CalibrationMetrics.assessDynamic(
         allHuman, allModel, execution.scoring().dynamicWeights(), thresholds);
     runs.recordInference(runId, json.writeValueAsString(settings.auditView()), fingerprint);
@@ -438,6 +438,17 @@ public class RealCalibrationExecutor {
         total,
         ResponseShape.describe(json, raw));
     return new MalformedCaseResponseException(caseNumber, total, cause);
+  }
+
+  /** PAR-14 de una corrida: la de plataforma no tiene curso y lee el valor global;
+   * las demás lo leen de la organización dueña de su curso.
+   * @param execution corrida ya ejecutada
+   * @return los umbrales con los que se juzga la corrida
+   */
+  private CalibrationMetrics.Thresholds thresholdsOf(CalibrationRunExecution execution) {
+    return STAGE_PLATFORM.equals(execution.run().identity().stage())
+        ? limits.forPlatformRun()
+        : limits.forRun(execution.courseId());
   }
 
   /** T-658: una corrida institucional aprobada pasa a ser el modelo de

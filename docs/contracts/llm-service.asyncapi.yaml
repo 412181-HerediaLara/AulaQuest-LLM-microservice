@@ -506,7 +506,9 @@ components:
       type: object
       description: >
         Envelope de los eventos que llm-service consume (ATTEMPT_CLOSED y COURSE_MATERIAL_*). Son exactamente
-        estos seis campos en snake_case, todos obligatorios. No se aceptan aliases camelCase.
+        estos seis campos en snake_case, todos obligatorios. Los eventos procesados por EventCourseOwnership
+        exigen además `organization_id`; sin él se rechazan. COURSE_COHORT_AI_TOGGLED es una excepción:
+        sin organización todavía invalida la caché. No se aceptan aliases camelCase.
       required: [event_id, event_type, event_version, timestamp, producer, payload]
       additionalProperties: false
       properties:
@@ -521,6 +523,7 @@ components:
             Versión del contrato del payload. La plataforma acepta solo `1`. Un ATTEMPT_CLOSED que llega sin
             event_version o con otro valor se rechaza a `event_dead_letter`.
         timestamp: { type: string, format: date-time, description: "Momento en que ocurrió, ISO-8601 en UTC." }
+        organization_id: { type: string, format: uuid, description: "Organización del evento; obligatoria cuando interviene EventCourseOwnership." }
         producer:
           type: string
           description: >
@@ -595,6 +598,7 @@ components:
       allOf:
         - $ref: '#/components/schemas/EnvelopeEntrante'
         - type: object
+          required: [organization_id]
           properties:
             event_type: { const: COURSE_ARCHIVED }
             payload:
@@ -1286,6 +1290,7 @@ components:
       allOf:
         - $ref: '#/components/schemas/EnvelopeEntrante'
         - type: object
+          required: [organization_id]
           properties:
             event_type: { const: COURSE_MATERIAL_PUBLISHED }
             payload:
@@ -1445,6 +1450,7 @@ components:
       allOf:
         - $ref: '#/components/schemas/EnvelopeEntrante'
         - type: object
+          required: [organization_id]
           properties:
             event_type: { const: COURSE_MATERIAL_RETIRED }
             payload:

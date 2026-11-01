@@ -260,7 +260,7 @@ class EvaluatorTranscriptSecurityTest {
             outcomes,
             transactions,
             new RetryPolicy(10, Duration.ofMinutes(10)),
-            new OrganizationScopeContext("on"));
+            new OrganizationScopeContext());
 
     worker.retryDue();
 

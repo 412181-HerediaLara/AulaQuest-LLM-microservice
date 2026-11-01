@@ -251,11 +251,14 @@ class EventOutboxKafkaFlowIT extends AbstractIntegrationIT {
     UUID attemptId = UUID.randomUUID();
     UUID cohortId = UUID.randomUUID();
     UUID challengeId = UUID.randomUUID();
+    // El curso y el evento son de la organización de test: el consumidor confirma al dueño antes de escribir.
+    ownCourse(cohortId);
     seedPassedCalibration(challengeId);
     String attemptClosed =
         "{\"event_id\":\""
             + UUID.randomUUID()
             + "\",\"event_type\":\"ATTEMPT_CLOSED\",\"event_version\":1,"
+            + "\"organization_id\":\"" + ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID + "\","
             + "\"timestamp\":\"2026-09-20T15:00:00Z\",\"producer\":\"tema-05-practice-service\","
             + "\"payload\":{\"attempt_id\":\""
             + attemptId
