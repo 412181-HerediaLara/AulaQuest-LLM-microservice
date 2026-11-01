@@ -2,7 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
@@ -13,11 +13,7 @@ import org.springframework.stereotype.Component;
  * puede tumbar el resto. */
 @Component
 @Profile("!demo")
-@ConditionalOnExpression(
-    "${llm.moderation.classifiers.onnx-toxicity.enabled:false}"
-        + " and '${llm.moderation.classifiers.onnx-toxicity.api-key:}'.trim().length() > 0"
-        + " and !T(ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.ToxicityOnnxSettings)"
-        + ".isSafeUrl('${llm.moderation.classifiers.onnx-toxicity.base-url:}')")
+@Conditional(ToxicityOnnxConditions.UnsafeUrl.class)
 public class ToxicityOnnxUnsafeUrlWarning {
 
   /** Logger de la clase. */

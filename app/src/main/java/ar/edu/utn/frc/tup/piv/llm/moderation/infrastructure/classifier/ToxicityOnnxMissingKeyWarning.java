@@ -2,7 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
@@ -11,9 +11,7 @@ import org.springframework.stereotype.Component;
  * proveedores; este aviso deja el motivo en el log. */
 @Component
 @Profile("!demo")
-@ConditionalOnExpression(
-    "${llm.moderation.classifiers.onnx-toxicity.enabled:false}"
-        + " and '${llm.moderation.classifiers.onnx-toxicity.api-key:}'.trim().length() == 0")
+@Conditional(ToxicityOnnxConditions.MissingKey.class)
 public class ToxicityOnnxMissingKeyWarning {
 
   /** Logger de la clase. */

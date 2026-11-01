@@ -53,6 +53,30 @@ class ToxicityOnnxWiringTest {
   }
 
   @Test
+  void aKeyWithASingleQuoteDoesNotBreakTheStartup() {
+    runner
+        .withPropertyValues(
+            PREFIX + "enabled=true",
+            PREFIX + "api-key=ab'cd",
+            PREFIX + "base-url=https://tpi-llm-toxicity.example.azurecontainerapps.io")
+        .run(context -> {
+          assertThat(context).hasNotFailed();
+          assertThat(context).hasSingleBean(ToxicityOnnxAdapter.class);
+        });
+  }
+
+  @Test
+  void aUrlWithASingleQuoteDoesNotBreakTheStartup() {
+    runner
+        .withPropertyValues(
+            PREFIX + "enabled=true", PREFIX + "api-key=" + SECRET, PREFIX + "base-url=https://x.example/a'b")
+        .run(context -> {
+          assertThat(context).hasNotFailed();
+          assertThat(context).hasSingleBean(ToxicityOnnxAdapter.class);
+        });
+  }
+
+  @Test
   void withAMeterRegistryTheUnauthorizedCounterIsRegistered() {
     runner
         .withBean(MeterRegistry.class, SimpleMeterRegistry::new)

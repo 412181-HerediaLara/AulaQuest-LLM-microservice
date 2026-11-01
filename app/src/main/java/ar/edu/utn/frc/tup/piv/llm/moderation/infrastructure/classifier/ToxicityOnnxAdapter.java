@@ -24,7 +24,7 @@ import java.util.concurrent.Future;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -37,11 +37,7 @@ import org.springframework.web.client.RestClientResponseException;
  * resultado limpio. Sin key o con URL insegura no se registra. */
 @Component
 @Profile("!demo")
-@ConditionalOnExpression(
-    "${llm.moderation.classifiers.onnx-toxicity.enabled:false}"
-        + " and '${llm.moderation.classifiers.onnx-toxicity.api-key:}'.trim().length() > 0"
-        + " and T(ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.ToxicityOnnxSettings)"
-        + ".isSafeUrl('${llm.moderation.classifiers.onnx-toxicity.base-url:}')")
+@Conditional(ToxicityOnnxConditions.Registrable.class)
 public class ToxicityOnnxAdapter implements MeteredClassifier {
 
   /** Id del proveedor (claves de severidad, breaker y grabaciones). */
