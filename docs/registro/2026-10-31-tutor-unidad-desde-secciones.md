@@ -15,7 +15,7 @@ En la implementación inicial (2026-10-21, OpenAPI 4.27.0, V191), el Tutor inten
 
 ## Motivo
 
-Para evitar adelantar contenidos de unidades posteriores sin depender de la republicación de eventos por parte de Cursos, se adopta la lectura del árbol de secciones (`/sections`) que Cursos ya expone a través del API Gateway (`parent_section_id`, `order_index`, `is_active`, `is_visible`). `llm-service` infiere la unidad raíz navegando los ancestros activos, ordena las unidades por `order_index` ?nico y no nulo, y usa todo el curso ante ?ndices nulos o duplicados, e incluye todas las secciones de las unidades anteriores y de la unidad del desafío inclusive. Asimismo, se incorpora `course_section_id` a la creación de conversaciones (`POST /api/llm/v1/tutor/conversations`) para que el mensaje inicial de bienvenida respete el mismo alcance.
+Para evitar adelantar contenidos de unidades posteriores sin depender de la republicación de eventos por parte de Cursos, se adopta la lectura del árbol de secciones (`/sections`) que Cursos ya expone a través del API Gateway (`parent_section_id`, `order_index`, `is_active`, `is_visible`). `llm-service` infiere la unidad raíz navegando los ancestros activos, ordena las unidades por `order_index` único y no nulo, y usa todo el curso ante índices nulos o duplicados, e incluye todas las secciones de las unidades anteriores y de la unidad del desafío inclusive. Asimismo, se incorpora `course_section_id` a la creación de conversaciones (`POST /api/llm/tutor/conversations`) para que el mensaje inicial de bienvenida respete el mismo alcance.
 
 ---
 
