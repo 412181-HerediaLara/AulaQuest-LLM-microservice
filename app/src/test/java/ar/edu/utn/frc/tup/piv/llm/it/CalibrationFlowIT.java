@@ -32,8 +32,10 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
   /** PAR-14 de plataforma publicado como lo hace Backoffice (evento): sin valor la corrida falla. */
   @BeforeEach
   void seedPlatformPar14() {
-    par14.update(null, new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode()
-        .put("average", 3.5).put("dimension", 8), System.currentTimeMillis());
+    var limits = new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode()
+        .put("average", 3.5).put("dimension", 8);
+    par14.update(null, limits, System.currentTimeMillis());
+    par14.update(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID, limits, System.currentTimeMillis());
   }
 
   @org.springframework.beans.factory.annotation.Autowired
@@ -288,9 +290,9 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
                         + preview.path("preview_token").asText()
                         + "\",\"challenge_ids\":[]}"))
         .andExpect(status().isOk());
-    mvc.perform(asTeacher(get(base + "/active-calibration"), s.course()))
+    mvc.perform(asHumanTeacher(get(base + "/active-calibration"), s.course()))
         .andExpect(status().isOk());
-    mvc.perform(asTeacher(get(base + "/challenge-calibration-assignments"), s.course()))
+    mvc.perform(asHumanTeacher(get(base + "/challenge-calibration-assignments"), s.course()))
         .andExpect(status().isOk());
     mvc.perform(asTeacher(get(base + "/pending-evaluations"), s.course()))
         .andExpect(status().isOk());
