@@ -43,6 +43,10 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 public class ModerationCorpusAdminController {
 
+  /** Permission and service scope for this operation. */
+  private static final String CORPUS_MANAGE = "llm.moderation-corpus.manage";
+
+
   /** Authorization rule for these endpoints. */
   private static final String AUTHZ_PERMISSION_LLM_MODERATION_READ = "llm.moderation.read";
 
@@ -76,7 +80,7 @@ public class ModerationCorpusAdminController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_MODERATION_READ,
       legacyRoles = {ADMIN_ROLE},
-      serviceScopes = {"llm.moderation-corpus.manage"})
+      serviceScopes = {CORPUS_MANAGE})
   @GetMapping(BASE + "/cases")
   public ModerationCorpusPageResponse list(
       @RequestParam(required = false) String dataset,
@@ -106,7 +110,7 @@ public class ModerationCorpusAdminController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_MODERATION_READ,
       legacyRoles = {ADMIN_ROLE},
-      serviceScopes = {"llm.moderation-corpus.manage"})
+      serviceScopes = {CORPUS_MANAGE})
   @GetMapping(BASE + "/suggestions")
   public ModerationCorpusSuggestionsResponse suggestions(
       @RequestParam(required = false) String q) {
@@ -130,7 +134,7 @@ public class ModerationCorpusAdminController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_MODERATION_READ,
       legacyRoles = {ADMIN_ROLE},
-      serviceScopes = {"llm.moderation-corpus.manage"})
+      serviceScopes = {CORPUS_MANAGE})
   @GetMapping(BASE + "/export")
   public ResponseEntity<String> export(
       @RequestParam(required = false) String dataset) {
@@ -153,7 +157,7 @@ public class ModerationCorpusAdminController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_MODERATION_READ,
       legacyRoles = {ADMIN_ROLE},
-      serviceScopes = {"llm.moderation-corpus.manage"})
+      serviceScopes = {CORPUS_MANAGE})
   @GetMapping(BASE + "/categories")
   public ModerationCorpusCategoriesResponse categories() {
     authorization.requirePermittedManager();
@@ -166,7 +170,7 @@ public class ModerationCorpusAdminController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.moderation.write",
       legacyRoles = {ADMIN_ROLE},
-      serviceScopes = {"llm.moderation-corpus.manage"})
+      serviceScopes = {CORPUS_MANAGE})
   @PostMapping(BASE + "/cases")
   public ResponseEntity<ModerationCorpusWriteResponse> create(
       @Valid @RequestBody ModerationCorpusCaseRequest request) {
@@ -186,7 +190,7 @@ public class ModerationCorpusAdminController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.moderation.write",
       legacyRoles = {ADMIN_ROLE},
-      serviceScopes = {"llm.moderation-corpus.manage"})
+      serviceScopes = {CORPUS_MANAGE})
   @PatchMapping(BASE + "/cases/{caseId}")
   public ModerationCorpusWriteResponse update(@PathVariable UUID caseId,
       @Valid @RequestBody ModerationCorpusCasePatchRequest request) {
@@ -206,7 +210,7 @@ public class ModerationCorpusAdminController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.moderation.write",
       legacyRoles = {ADMIN_ROLE},
-      serviceScopes = {"llm.moderation-corpus.manage"})
+      serviceScopes = {CORPUS_MANAGE})
   @DeleteMapping(BASE + "/cases/{caseId}")
   public ModerationCorpusWriteResponse delete(@PathVariable UUID caseId,
       @Valid @RequestBody ModerationCorpusDeleteRequest request) {

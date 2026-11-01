@@ -46,6 +46,10 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/llm")
 public class CourseBudgetController {
 
+  /** Permission and service scope for this operation. */
+  private static final String BUDGET_READ = "llm.budget.read";
+
+
   /**
    * Authorization code of these routes.
    */
@@ -123,9 +127,9 @@ public class CourseBudgetController {
    * @param includeNonAi si cuenta el consumo cuando el curso no usa IA
    * @return total, asignado, disponible y consumido del curso */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = "llm.budget.read",
+      value = BUDGET_READ,
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
-      serviceScopes = {"llm.budget.read"})
+      serviceScopes = {BUDGET_READ})
   @GetMapping(BUDGET_PATH)
   public CourseBudgetResponse budget(
       @PathVariable(COURSE) String courseId,
@@ -142,9 +146,9 @@ public class CourseBudgetController {
    * @param includeNonAi si cuenta el consumo cuando el curso no usa IA
    * @return los alumnos con dinero asignado */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = "llm.budget.read",
+      value = BUDGET_READ,
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
-      serviceScopes = {"llm.budget.read"})
+      serviceScopes = {BUDGET_READ})
   @GetMapping(BUDGET_PATH + "/students")
   public StudentBudgetListResponse students(
       @PathVariable(COURSE) String courseId,

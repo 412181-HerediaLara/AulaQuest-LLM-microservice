@@ -54,6 +54,10 @@ import org.springframework.web.bind.annotation.RestController;
         + "/{generationRequestId}/draft")
 public class GenerationDraftController {
 
+  /** Permission and service scope for this operation. */
+  private static final String GENERATOR_MANAGE = "llm.generator.manage";
+
+
   /** Authorization rule for these endpoints. */
   private static final String AUTHZ_PERMISSION_LLM_GENERATION_WRITE = "llm.generation.write";
   /** Filtro de texto no confiable, usado para marcar fragmentos del material. */
@@ -117,7 +121,7 @@ public class GenerationDraftController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.generation.read",
       legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE},
-      serviceScopes = {"llm.generator.manage"})
+      serviceScopes = {GENERATOR_MANAGE})
   @GetMapping
   public DraftResponse get(
       @PathVariable UUID courseCohortId,
@@ -135,7 +139,7 @@ public class GenerationDraftController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_GENERATION_WRITE,
       legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE},
-      serviceScopes = {"llm.generator.manage"})
+      serviceScopes = {GENERATOR_MANAGE})
   @PatchMapping("/questions/{questionId}")
   public QuestionResponse edit(
       @PathVariable UUID courseCohortId,
@@ -156,7 +160,7 @@ public class GenerationDraftController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_GENERATION_WRITE,
       legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE},
-      serviceScopes = {"llm.generator.manage"})
+      serviceScopes = {GENERATOR_MANAGE})
   @PutMapping("/questions/{questionId}/review")
   public QuestionResponse review(
       @PathVariable UUID courseCohortId,
@@ -176,7 +180,7 @@ public class GenerationDraftController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_GENERATION_WRITE,
       legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE},
-      serviceScopes = {"llm.generator.manage"})
+      serviceScopes = {GENERATOR_MANAGE})
   @PostMapping("/questions/{questionId}/regeneration")
   public QuestionResponse regenerate(
       @PathVariable UUID courseCohortId,
@@ -195,7 +199,7 @@ public class GenerationDraftController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_GENERATION_WRITE,
       legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE},
-      serviceScopes = {"llm.generator.manage"})
+      serviceScopes = {GENERATOR_MANAGE})
   @PostMapping("/approval")
   public DraftResponse approve(
       @PathVariable UUID courseCohortId,
@@ -213,7 +217,7 @@ public class GenerationDraftController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_GENERATION_WRITE,
       legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE},
-      serviceScopes = {"llm.generator.manage"})
+      serviceScopes = {GENERATOR_MANAGE})
   @PostMapping("/versions")
   public ResponseEntity<DraftResponse> createVersion(
       @PathVariable UUID courseCohortId, @PathVariable UUID generationRequestId) {

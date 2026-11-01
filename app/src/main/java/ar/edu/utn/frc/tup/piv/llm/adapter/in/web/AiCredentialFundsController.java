@@ -31,6 +31,10 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/admin/consumption")
 public class AiCredentialFundsController {
+
+  /** Permission and service scope for this operation. */
+  private static final String CONSUMPTION_WRITE = "llm.consumption.write";
+
   /**
    * Header de idempotencia de las cargas.
    */
@@ -87,9 +91,9 @@ public class AiCredentialFundsController {
    * @param body saldo actual y motivo
    * @return el saldo de la key tras la corrección */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = "llm.consumption.write",
+      value = CONSUMPTION_WRITE,
       legacyRoles = {ADMIN_ROLE},
-      serviceScopes = {"llm.consumption.write"})
+      serviceScopes = {CONSUMPTION_WRITE})
   @PutMapping("/credentials/{credential_id}/funds")
   public CredentialFundsItem declare(
       @PathVariable("credential_id") UUID credentialId,
@@ -106,9 +110,9 @@ public class AiCredentialFundsController {
    * @param body monto recargado y motivo
    * @return el saldo de la key tras la recarga */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = "llm.consumption.write",
+      value = CONSUMPTION_WRITE,
       legacyRoles = {ADMIN_ROLE},
-      serviceScopes = {"llm.consumption.write"})
+      serviceScopes = {CONSUMPTION_WRITE})
   @PostMapping("/credentials/{credential_id}/funds/top-ups")
   @ResponseStatus(HttpStatus.CREATED)
   public CredentialFundsItem topUp(

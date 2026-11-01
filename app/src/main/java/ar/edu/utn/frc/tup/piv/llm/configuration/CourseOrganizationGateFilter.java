@@ -38,6 +38,10 @@ import org.springframework.web.filter.OncePerRequestFilter;
  */
 @Component
 public class CourseOrganizationGateFilter extends OncePerRequestFilter {
+  /** Principal types supplied by the gateway. */
+  private static final String USER_PRINCIPAL = "user";
+  /** Principal type for service calls. */
+  private static final String SERVICE_PRINCIPAL = "service";
 
   /** UUID fragment shared by the path and parameter patterns. */
   private static final String UUID_PATTERN =
@@ -245,11 +249,11 @@ public class CourseOrganizationGateFilter extends OncePerRequestFilter {
    */
   private static boolean hasGatewayPrincipal(HttpServletRequest request) {
     String principalType = request.getHeader(IdentityHeaders.PRINCIPAL_TYPE);
-    if ("user".equals(principalType)) {
+    if (USER_PRINCIPAL.equals(principalType)) {
       String userId = request.getHeader(IdentityHeaders.USER_ID);
       return userId != null && !userId.isBlank();
     }
-    if ("service".equals(principalType)) {
+    if (SERVICE_PRINCIPAL.equals(principalType)) {
       String serviceId = request.getHeader(IdentityHeaders.SERVICE_ID);
       return serviceId != null && !serviceId.isBlank();
     }
