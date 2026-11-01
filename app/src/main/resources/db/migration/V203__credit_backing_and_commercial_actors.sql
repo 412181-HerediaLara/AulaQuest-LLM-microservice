@@ -3,13 +3,14 @@ ALTER TABLE llm.student_ai_allocation
   DROP CONSTRAINT student_ai_allocation_source_check,
   DROP CONSTRAINT student_ai_allocation_actor,
   ADD CONSTRAINT student_ai_allocation_source_check CHECK
-    (source IN ('ADMIN_POOL','PROFESSOR_ASSIGNMENT','AUTO_INITIAL','ADMIN_TOP_UP','PROFESSOR_TOP_UP','MARKET_PURCHASE')),
+    (source IN ('ADMIN_POOL','PROFESSOR_ASSIGNMENT','AUTO_INITIAL','ADMIN_TOP_UP','PROFESSOR_TOP_UP','MARKET_PURCHASE')) NOT VALID,
   ADD CONSTRAINT student_ai_allocation_actor CHECK (
     (source='AUTO_INITIAL' AND created_by IS NULL AND actor_service='llm-service')
     OR (source='MARKET_PURCHASE' AND created_by IS NULL AND actor_service IS NOT NULL AND btrim(actor_service)<>'')
-    OR (source NOT IN ('AUTO_INITIAL','MARKET_PURCHASE') AND created_by IS NOT NULL AND actor_service IS NULL));
-CREATE UNIQUE INDEX credit_market_allocation_once ON llm.student_ai_allocation(idempotency_key,actor_service)
-  WHERE source='MARKET_PURCHASE';
+    OR (source NOT IN ('AUTO_INITIAL','MARKET_PURCHASE') AND created_by IS NOT NULL AND actor_service IS NULL)) NOT VALID;
+-- NOT VALID skips the full scan under ACCESS EXCLUSIVE: both predicates only widen V165, so every
+-- existing row already satisfies them. V205 builds the purchase index and V206 validates both
+-- constraints with a lock that does not block reads or writes.
 
 ALTER TABLE llm.credit_funding_sources ADD COLUMN restriction_reason VARCHAR(40)
   CHECK (restriction_reason IN ('BACKING_INVALID','CREDENTIAL_CHANGED','ECONOMIC_REVIEW'));
