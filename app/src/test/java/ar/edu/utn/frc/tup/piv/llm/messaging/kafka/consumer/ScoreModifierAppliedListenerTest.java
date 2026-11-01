@@ -40,7 +40,7 @@ class ScoreModifierAppliedListenerTest {
 
     verify(deadLetter)
         .deadLetter(
-            eq(KafkaTopics.EVALUATION_EVENTS),
+            eq(KafkaTopics.LLM_EVENTS),
             eq("key"),
             eq(ScoreModifierAppliedListener.EVENT_JSON_INVALID),
             eq("{ roto"));
@@ -56,7 +56,7 @@ class ScoreModifierAppliedListenerTest {
 
     verify(deadLetter)
         .deadLetter(
-            eq(KafkaTopics.EVALUATION_EVENTS),
+            eq(KafkaTopics.LLM_EVENTS),
             eq("key"),
             eq(ScoreModifierAppliedListener.EVENT_ID_INVALID),
             eq(envelope));

@@ -90,8 +90,9 @@ public class IncidentNotificationListener {
    * @param key clave del mensaje Kafka, que lleva el curso/cohorte del hecho
    * @param requestId cabecera {@code X-Request-Id} propagada, si viene
    * @param traceparent cabecera {@code traceparent} propagada, si viene */
-  @KafkaListener(topics = KafkaTopics.EVALUATION_EVENTS, groupId = CONSUMER_GROUP,
-      containerFactory = "f5NotificationKafkaListenerContainerFactory")
+  @KafkaListener(topics = KafkaTopics.LLM_EVENTS, groupId = CONSUMER_GROUP,
+      containerFactory = "f5NotificationKafkaListenerContainerFactory",
+      properties = "auto.offset.reset=latest")
   @Transactional
   public void onMessage(
       @Payload String rawValue,
@@ -233,7 +234,7 @@ public class IncidentNotificationListener {
    * @param key clave del mensaje Kafka, si viene informada
    * @param reason motivo ciego del descarte */
   private void deadLetter(String rawValue, String key, String reason) {
-    deadLetterPublisher.deadLetter(KafkaTopics.EVALUATION_EVENTS, key, reason, rawValue);
+    deadLetterPublisher.deadLetter(KafkaTopics.LLM_EVENTS, key, reason, rawValue);
   }
 
   /** @param node nodo con un UUID textual, puede faltar o venir nulo

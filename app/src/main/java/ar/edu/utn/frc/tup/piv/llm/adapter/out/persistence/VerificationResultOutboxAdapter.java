@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotificationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationResultPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.verification.VerificationResult;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventOutboxRepository;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -16,8 +17,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 public class VerificationResultOutboxAdapter implements VerificationResultPort {
 
-  /** Topic de dominio por defecto: hecho de evaluación/calibración. */
-  private static final String DEFAULT_TOPIC = "evaluation-events";
+  /** Topic de dominio por defecto: {@code llm.events}, donde publica llm-service
+   * (KAFKA_EVENT_STANDARD: {@code evaluation-events} migró a {@code llm.events}). */
+  private static final String DEFAULT_TOPIC = KafkaTopics.LLM_EVENTS;
 
   /** Acceso JDBC a la base propia de llm-service. */
   private final JdbcTemplate jdbc;

@@ -37,6 +37,19 @@ class VerificationResultOutboxAdapterTest {
   }
 
   @Test
+  void theVerificationResultGoesToLlmEventsByDefault() throws Exception {
+    // LLM-004: evaluation-events no existe en la plataforma (KAFKA_EVENT_STANDARD
+    // lo migra a llm.events) y nadie lo consume ahí.
+    org.springframework.beans.factory.annotation.Value value =
+        VerificationResultOutboxAdapter.class
+            .getConstructor(JdbcTemplate.class, String.class)
+            .getParameters()[1]
+            .getAnnotation(org.springframework.beans.factory.annotation.Value.class);
+
+    assertThat(value.value()).isEqualTo("${llm.verifications.topic:llm.events}");
+  }
+
+  @Test
   void firstPublishIsPersistedAndReturnsTrue() {
     VerificationResultOutboxAdapter adapter =
         new VerificationResultOutboxAdapter(stubbedJdbc(1), "evaluation-events");

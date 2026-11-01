@@ -62,7 +62,7 @@ class ScoreResolvedNotificationListenerTest {
 
     verify(deadLetter)
         .deadLetter(
-            eq(KafkaTopics.EVALUATION_EVENTS),
+            eq(KafkaTopics.LLM_EVENTS),
             eq("key"),
             eq(ScoreResolvedNotificationListener.EVENT_JSON_INVALID),
             eq("no json {"));
@@ -75,7 +75,7 @@ class ScoreResolvedNotificationListenerTest {
 
     verify(deadLetter)
         .deadLetter(
-            eq(KafkaTopics.EVALUATION_EVENTS),
+            eq(KafkaTopics.LLM_EVENTS),
             eq("key"),
             eq(ScoreResolvedNotificationListener.EVENT_ID_INVALID),
             eq(rawValue));
