@@ -95,7 +95,6 @@ services:
       # The base stack has no Courses mock. These defaults make configuration
       # explicit so Spring can start; deployments must override both values.
       LLM_COURSES_BASE_URL: ${LLM_COURSES_BASE_URL:-http://host.docker.internal:4300}
-      LLM_COURSES_SERVICE_TOKEN: ${LLM_COURSES_SERVICE_TOKEN:-local-gateway-m2m-token}
       # EP-08: keys de los clasificadores del moderador (ver .env.example). Sin pasarlas acá no llegan
       # al contenedor y todo candidato queda PENDING. La de omni cae a la key contextual si falta.
       LLM_MODERATION_OMNI_API_KEY: ${LLM_MODERATION_OMNI_API_KEY:-${LLM_MODERATION_CONTEXTUAL_API_KEY:-}}

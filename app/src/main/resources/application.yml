@@ -585,8 +585,6 @@ llm:
       timeout-ms: ${LLM_TUTOR_INTENT_CLASSIFIER_TIMEOUT_MS:1500}
   courses:
     base-url: ${LLM_COURSES_BASE_URL}
-    service-token: ${LLM_COURSES_SERVICE_TOKEN:}
-    token-uri: ${LLM_COURSES_TOKEN_URI:/api/users/public/auth/token}
     # Cursos no avisa cuando cambia ai_enabled: el nuevo modo se ve al vencer esta
     # caché; con la flag encendida, COURSE_COHORT_AI_TOGGLED borra la entrada y el
     # TTL queda como respaldo. Con una sola consulta en vuelo por cohorte, es una
