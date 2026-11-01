@@ -80,6 +80,10 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
   private final JdbcTemplate jdbc;
   /** Trusted tenant for reports; credential capacity remains platform-wide. */
   private final OrganizationScopeContext organizations;
+  /** Reports also count course-less usage, which has no organization. */
+  private static final String REPORT_FILTER =
+      " and (organization_id = ?::uuid or (organization_id is null and course_cohort_id is null))";
+
   /** Bound parameter, shared by report queries. */
   private static final String ORGANIZATION_FILTER =
       " and organization_id is not distinct from coalesce(?::uuid, organization_id)";
@@ -344,7 +348,7 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
   }
 
   private String scope(ConsumptionFilter filter) {
-    return (filter.includeNonAi() ? IN_RANGE : IN_RANGE + ONLY_AI) + ORGANIZATION_FILTER;
+    return (filter.includeNonAi() ? IN_RANGE : IN_RANGE + ONLY_AI) + REPORT_FILTER;
   }
 
   private Object[] range(ConsumptionFilter filter) {
