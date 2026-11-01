@@ -330,7 +330,7 @@ public class RagIngestionJobWorker {
        * @param objects object downloader
        * @param staged staging store */
       public Downloads(CourseContentPort content, ObjectDownloadPort objects, MaterialStagingPort staged) {
-        this(content, objects, staged, id -> java.util.Optional.empty());
+        this(content, objects, staged, id -> Optional.empty());
       }
     }
   }
