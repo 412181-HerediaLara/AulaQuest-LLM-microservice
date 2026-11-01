@@ -669,6 +669,145 @@ class DraftReviewServiceTest {
     assertThat(AiCallScope.current()).isEqualTo(AiCallAttribution.NONE);
   }
 
+  /** Un pedido que le pidió 5 opciones y 2 correctas a su pregunta 1. */
+  private void requestAsksForFiveOptionsAndTwoCorrect() {
+    when(store.regenerationContext(cohort, requestId))
+        .thenReturn(
+            java.util.Optional.of(
+                new GenerationDraftStore.RegenerationContext(
+                    null,
+                    null,
+                    List.of(
+                        new ar.edu.utn.frc.tup.piv.llm.domain.generator.TypeDistribution(
+                            ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionType.MULTIPLE_CHOICE,
+                            1,
+                            0,
+                            0,
+                            List.of(
+                                new ar.edu.utn.frc.tup.piv.llm.domain.generator.ChoiceConfig(
+                                    5, 2)))))));
+  }
+
+  @Test
+  void aQuestionAfterAFailedOneKeepsItsOwnShape() {
+    var type = ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionType.MULTIPLE_CHOICE;
+    var difficulty = reviewedQuestion(1, ReviewStatus.PENDING, source()).difficulty();
+    var failed =
+        new ReviewedQuestion(
+            UUID.randomUUID(), 1, type, difficulty, null, null, ReviewStatus.PENDING, false, 0,
+            List.of("fallo del modelo"), source());
+    var question =
+        new ReviewedQuestion(
+            UUID.randomUUID(), 2, type, difficulty, LONG_STATEMENT,
+            new QuestionAnswer.Choice(List.of("a", "b", "c", "d", "e"), List.of(0, 1)),
+            ReviewStatus.PENDING, false, 0, List.of(), source());
+    var draft = draft(failed, question);
+    lockReturns(draft);
+    when(store.updateQuestion(eq(cohort), eq(draft.id()), any())).thenReturn(true);
+    when(store.regenerationContext(cohort, requestId))
+        .thenReturn(
+            java.util.Optional.of(
+                new GenerationDraftStore.RegenerationContext(
+                    null,
+                    null,
+                    List.of(
+                        new ar.edu.utn.frc.tup.piv.llm.domain.generator.TypeDistribution(
+                            type,
+                            2,
+                            0,
+                            0,
+                            List.of(
+                                new ar.edu.utn.frc.tup.piv.llm.domain.generator.ChoiceConfig(4, 1),
+                                new ar.edu.utn.frc.tup.piv.llm.domain.generator.ChoiceConfig(
+                                    5, 2)))))));
+
+    var updated =
+        service.editQuestion(
+            cohort,
+            requestId,
+            question.id(),
+            new DraftReviewService.EditCommand(
+                LONG_STATEMENT,
+                List.of("v", "w", "x", "y", "z"),
+                null,
+                null,
+                null,
+                new DraftReviewService.StructuredEdit(
+                    null, null, null, null, null, null, List.of(2, 4))),
+            actor);
+
+    assertThat(updated.answer())
+        .isEqualTo(new QuestionAnswer.Choice(List.of("v", "w", "x", "y", "z"), List.of(2, 4)));
+  }
+
+  @Test
+  void anEditKeepsTheShapeItsRequestAskedFor() {
+    var question =
+        new ReviewedQuestion(
+            UUID.randomUUID(),
+            1,
+            ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionType.MULTIPLE_CHOICE,
+            reviewedQuestion(1, ReviewStatus.PENDING, source()).difficulty(),
+            LONG_STATEMENT,
+            new QuestionAnswer.Choice(List.of("a", "b", "c", "d", "e"), List.of(0, 1)),
+            ReviewStatus.PENDING,
+            false,
+            0,
+            List.of(),
+            source());
+    var draft = draft(question);
+    lockReturns(draft);
+    when(store.updateQuestion(eq(cohort), eq(draft.id()), any())).thenReturn(true);
+    requestAsksForFiveOptionsAndTwoCorrect();
+
+    var updated =
+        service.editQuestion(
+            cohort,
+            requestId,
+            question.id(),
+            new DraftReviewService.EditCommand(
+                LONG_STATEMENT,
+                List.of("v", "w", "x", "y", "z"),
+                null,
+                null,
+                null,
+                new DraftReviewService.StructuredEdit(
+                    null, null, null, null, null, null, List.of(2, 4))),
+            actor);
+
+    assertThat(updated.answer())
+        .isEqualTo(new QuestionAnswer.Choice(List.of("v", "w", "x", "y", "z"), List.of(2, 4)));
+    org.assertj.core.api.Assertions.assertThatThrownBy(
+            () ->
+                service.editQuestion(
+                    cohort,
+                    requestId,
+                    question.id(),
+                    new DraftReviewService.EditCommand(
+                        LONG_STATEMENT, List.of("a", "b", "c", "d"), 0, null, null),
+                    actor))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.generator.InvalidQuestionException.class);
+  }
+
+  @Test
+  void regeneratingAsksForTheShapeOfItsRequest() {
+    var question = reviewedQuestion(1, ReviewStatus.PENDING, source());
+    var draft = draft(question);
+    lockReturns(draft);
+    when(store.updateQuestion(eq(cohort), eq(draft.id()), any())).thenReturn(true);
+    requestAsksForFiveOptionsAndTwoCorrect();
+    withModel(prompt -> {
+      assertThat(prompt).contains("con 5 opciones distintas y exactamente 2 correctas");
+      return "{\"type\":\"MULTIPLE_CHOICE\",\"statement\":\"" + LONG_STATEMENT
+          + "\",\"options\":[\"a\",\"b\",\"c\",\"d\",\"e\"],\"correctOptionIndexes\":[1,3]}";
+    });
+
+    var updated = service.regenerateQuestion(cohort, requestId, question.id(), actor);
+
+    assertThat(updated.answer())
+        .isEqualTo(new QuestionAnswer.Choice(List.of("a", "b", "c", "d", "e"), List.of(1, 3)));
+  }
+
   @Test
   void regenerateReplacesTheQuestionAndConsumesOneAttempt() {
     var question = reviewedQuestion(1, ReviewStatus.PENDING, source());

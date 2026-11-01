@@ -66,7 +66,7 @@ decisión del dueño.
 
 ## Contratos
 
-- OpenAPI principal **4.40.0**, aditivo: el 409 del PUT legacy, `MARKET_PURCHASE` en
+- OpenAPI principal **4.43.0**, aditivo: el 409 del PUT legacy, `MARKET_PURCHASE` en
   `AiBudgetCredit.source` sin quitar orígenes y `$ref` a
   [`credit-economy.openapi.json`](../contracts/credit-economy.openapi.json). AsyncAPI sin cambios.
 - Contrato propio v2 (rutas apagadas, sin consumidores):
@@ -146,7 +146,7 @@ Ya no se deriva ninguna traza fija del id de la fila.
 
 | # | Observación | Resolución |
 |---|---|---|
-| 1 | Conflicto con develop y 4.39.0 duplicada | Mergeado `develop` (`794bedb8`); la 4.39.0 del tutor queda intacta y Créditos pasa a **4.40.0** con su entrada |
+| 1 | Conflicto con develop y 4.39.0 duplicada | Mergeado `develop` (hasta `2b6ddd71`); las 4.39.0–4.42.0 de otros equipos quedan intactas y Créditos pasa a **4.43.0** con su entrada |
 | 2 | Migraciones sin aprobación | Pendiente del dueño del servicio (ver abajo) |
 | 3 | V203 (hoy V204) bloquea `student_ai_allocation` | `CHECK` `NOT VALID` + `VALIDATE` en V207; índice en V206 sin `CONCURRENTLY`, por incompatibilidad con el lock de Flyway |
 | 4 | Costo en el camino de inferencia | Medido: sin sobrecosto en cohortes no incorporadas; costo de TRACKING/MANAGED cuantificado; regla de no incorporar sin medir; 5→3 consultas extra |

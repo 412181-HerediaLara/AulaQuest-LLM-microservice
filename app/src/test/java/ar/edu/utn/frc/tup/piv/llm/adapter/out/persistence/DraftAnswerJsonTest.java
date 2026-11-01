@@ -48,6 +48,23 @@ class DraftAnswerJsonTest {
                   BigDecimal.ONE, new QuestionAnswer.Choice(List.of("a", "b", "c", "d"), 2))));
 
   @Test
+  void writesAndReadsSeveralCorrectOptions() {
+    assertRoundTrip(
+        QuestionType.MULTIPLE_CHOICE,
+        new QuestionAnswer.Choice(List.of("a", "b", "c", "d", "e"), List.of(0, 3)));
+  }
+
+  @Test
+  void aSingleCorrectOptionKeepsTheStoredFormatOfAlways() throws Exception {
+    String stored = new DraftAnswerJson(new com.fasterxml.jackson.databind.ObjectMapper())
+        .write(new QuestionAnswer.Choice(List.of("a", "b"), 1));
+
+    org.assertj.core.api.Assertions.assertThat(stored)
+        .contains("\"correct_option_index\":1")
+        .doesNotContain("correct_option_indexes");
+  }
+
+  @Test
   void writesAndReadsNumericAndCloze() {
     assertRoundTrip(
         QuestionType.NUMERIC, new QuestionAnswer.Numeric(new BigDecimal("3.5"), new BigDecimal("0.1")));

@@ -25,6 +25,110 @@ class GenerationRequestValidatorTest {
   }
 
   @Test
+  void acceptsADistributionThatAddsUpToTheTotal() {
+    validator.validatePlan(
+        PlanRequest.ofDistribution(
+            3, java.util.List.of(new TypeDistribution(QuestionType.TRUE_FALSE, 1, 1, 1))));
+  }
+
+  @Test
+  void acceptsAShapeForEachMultipleChoiceQuestion() {
+    validator.validatePlan(
+        PlanRequest.ofDistribution(
+            2,
+            java.util.List.of(
+                new TypeDistribution(
+                    QuestionType.MULTIPLE_CHOICE,
+                    2,
+                    0,
+                    0,
+                    java.util.List.of(new ChoiceConfig(2, 1), new ChoiceConfig(6, 5))))));
+  }
+
+  @Test
+  void rejectsImpossibleOrMissingShapes() {
+    java.util.List.of(
+            new TypeDistribution(
+                QuestionType.MULTIPLE_CHOICE, 1, 0, 0, java.util.List.of(new ChoiceConfig(1, 1))),
+            new TypeDistribution(
+                QuestionType.MULTIPLE_CHOICE, 1, 0, 0, java.util.List.of(new ChoiceConfig(7, 1))),
+            new TypeDistribution(
+                QuestionType.MULTIPLE_CHOICE, 1, 0, 0, java.util.List.of(new ChoiceConfig(4, 4))),
+            new TypeDistribution(
+                QuestionType.MULTIPLE_CHOICE, 1, 0, 0, java.util.List.of(new ChoiceConfig(4, 0))),
+            new TypeDistribution(
+                QuestionType.MULTIPLE_CHOICE,
+                1,
+                0,
+                0,
+                java.util.List.of(new ChoiceConfig(4, 1), new ChoiceConfig(4, 1))),
+            new TypeDistribution(
+                QuestionType.TRUE_FALSE, 1, 0, 0, java.util.List.of(new ChoiceConfig(4, 1))))
+        .forEach(
+            row ->
+                assertInvalid(
+                    () ->
+                        validator.validatePlan(
+                            PlanRequest.ofDistribution(1, java.util.List.of(row))),
+                    "distribución"));
+  }
+
+  @Test
+  void rejectsADistributionThatDoesNotAddUp() {
+    assertInvalid(
+        () ->
+            validator.validatePlan(
+                PlanRequest.ofDistribution(
+                    4, java.util.List.of(new TypeDistribution(QuestionType.TRUE_FALSE, 1, 1, 1)))),
+        "distribución");
+  }
+
+  @Test
+  void rejectsCountsWhoseSumOverflowsIntoTheTotal() {
+    assertInvalid(
+        () ->
+            validator.validatePlan(
+                PlanRequest.ofDistribution(
+                    1,
+                    java.util.List.of(
+                        new TypeDistribution(
+                            QuestionType.TRUE_FALSE, Integer.MAX_VALUE, Integer.MAX_VALUE, 3)))),
+        "distribución");
+  }
+
+  @Test
+  void saysWhenTheProblemIsTheShapes() {
+    assertInvalid(
+        () ->
+            validator.validatePlan(
+                PlanRequest.ofDistribution(
+                    2,
+                    java.util.List.of(
+                        new TypeDistribution(
+                            QuestionType.MULTIPLE_CHOICE,
+                            2,
+                            0,
+                            0,
+                            java.util.List.of(new ChoiceConfig(4, 1)))))),
+        "formas");
+  }
+
+  @Test
+  void rejectsNegativeRepeatedOrMissingTypesInADistribution() {
+    java.util.List.of(
+            java.util.List.of(new TypeDistribution(QuestionType.TRUE_FALSE, 2, -1, 0)),
+            java.util.List.of(
+                new TypeDistribution(QuestionType.TRUE_FALSE, 1, 0, 0),
+                new TypeDistribution(QuestionType.TRUE_FALSE, 0, 0, 0)),
+            java.util.List.of(new TypeDistribution(null, 1, 0, 0)))
+        .forEach(
+            rows ->
+                assertInvalid(
+                    () -> validator.validatePlan(PlanRequest.ofDistribution(1, rows)),
+                    "distribución"));
+  }
+
+  @Test
   void acceptsDocumentsWithOptionalPageRangesAndFocus() {
     var scope =
         new MaterialScope(List.of(doc(null, null), doc(2, null), doc(null, 9), doc(3, 3)), "índices");

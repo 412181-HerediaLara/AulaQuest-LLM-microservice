@@ -13,7 +13,7 @@ class ModerationGatewayProvidersTest {
     assertThat(ModerationGatewayProviders.keyOf("omni-moderation")).isEqualTo("openai-moderation");
     assertThat(ModerationGatewayProviders.keyOf("  LLAMA-GUARD ")).isEqualTo("groq-moderation");
     assertThat(ModerationGatewayProviders.knownProviders())
-        .containsExactly("jev", "llama-guard", "omni-moderation");
+        .containsExactly("jev", "llama-guard", "omni-moderation", "onnx-toxicity");
   }
 
   @Test

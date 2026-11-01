@@ -10,12 +10,16 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.generator.GenerationJobsEn
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.GenerationRequestService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.ChoiceConfig;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.Difficulty;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DocumentRange;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftStatus;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationSpec;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionType;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.TypeDistribution;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
@@ -157,7 +161,12 @@ public class GenerationRequestController {
   @GetMapping
   public Page list(@PathVariable UUID courseCohortId) {
     CallerIdentity actor = authorize(courseCohortId);
-    return new Page(service.list(courseCohortId, actor).stream().map(Status::of).toList());
+    List<GenerationRequest> requests = service.list(courseCohortId, actor);
+    Map<UUID, DraftSummary> drafts = service.draftSummaries(courseCohortId, requests);
+    return new Page(
+        requests.stream()
+            .map(request -> Status.of(request, drafts.get(request.id())))
+            .toList());
   }
 
   private CallerIdentity authorize(UUID courseCohortId) {
@@ -178,13 +187,70 @@ public class GenerationRequestController {
           Map<Difficulty, Integer> difficultyPercent,
       List<DocumentItem> documents,
       @JsonProperty("focus_topic") String focusTopic,
-      String instructions) {
+      String instructions,
+      List<DistributionItem> distribution) {
 
     GenerationRequestService.Command toCommand() {
       List<DocumentRange> ranges =
           documents == null ? null : documents.stream().map(DocumentItem::toRange).toList();
       return new GenerationRequestService.Command(
-          kind, totalQuestions, typePercent, difficultyPercent, ranges, focusTopic, instructions);
+          kind,
+          totalQuestions,
+          typePercent,
+          difficultyPercent,
+          ranges,
+          focusTopic,
+          instructions,
+          distribution == null
+              ? List.of()
+              : distribution.stream().map(DistributionItem::toDomain).toList());
+    }
+  }
+
+  // Cantidades exactas de un tipo. Con esto, los porcentajes del pedido se ignoran.
+  public record DistributionItem(
+      QuestionType type,
+      int easy,
+      int medium,
+      int hard,
+      @JsonInclude(JsonInclude.Include.NON_EMPTY) List<ChoiceItem> choices) {
+
+    static DistributionItem of(TypeDistribution row) {
+      return new DistributionItem(
+          row.type(),
+          row.easy(),
+          row.medium(),
+          row.hard(),
+          row.choices().stream().map(ChoiceItem::of).toList());
+    }
+
+    // Un elemento nulo pasa sin tipo para que lo rechace el validador.
+    static TypeDistribution toDomain(DistributionItem item) {
+      return item == null
+          ? new TypeDistribution(null, 0, 0, 0)
+          : new TypeDistribution(
+              item.type,
+              item.easy,
+              item.medium,
+              item.hard,
+              item.choices == null
+                  ? List.of()
+                  : item.choices.stream().map(ChoiceItem::toDomain).toList());
+    }
+  }
+
+  // Forma de una pregunta de opción múltiple.
+  public record ChoiceItem(int options, int correct) {
+
+    static ChoiceItem of(ChoiceConfig choice) {
+      return new ChoiceItem(choice.options(), choice.correct());
+    }
+
+    // Un elemento nulo pasa sin opciones para que lo rechace el validador.
+    static ChoiceConfig toDomain(ChoiceItem item) {
+      return item == null
+          ? new ChoiceConfig(0, 0)
+          : new ChoiceConfig(item.options, item.correct);
     }
   }
 
@@ -220,9 +286,14 @@ public class GenerationRequestController {
       int attempts,
       @JsonProperty("failure_code") String failureCode,
       @JsonProperty("failure_detail") String failureDetail,
-      Parameters parameters) {
+      Parameters parameters,
+      @JsonInclude(JsonInclude.Include.NON_NULL) DraftBrief draft) {
 
     static Status of(GenerationRequest request) {
+      return of(request, null);
+    }
+
+    static Status of(GenerationRequest request, DraftSummary draft) {
       var state = request.state();
       var failure = state.failure();
       return new Status(
@@ -236,9 +307,24 @@ public class GenerationRequestController {
           state.attempts(),
           failure == null ? null : failure.code(),
           failure == null ? null : failure.detail(),
-          Parameters.of(request.spec()));
+          Parameters.of(request.spec()),
+          draft == null ? null : DraftBrief.of(draft));
     }
   }
+
+  // Última versión del borrador, solo en el listado: sin las preguntas.
+  public record DraftBrief(int version, DraftStatus status, Counts counts) {
+
+    static DraftBrief of(DraftSummary draft) {
+      return new DraftBrief(
+          draft.version(),
+          draft.status(),
+          new Counts(draft.pending(), draft.approved(), draft.discarded()));
+    }
+  }
+
+  // Conteos por estado de revisión.
+  public record Counts(int pending, int approved, int discarded) { }
 
   // Parámetros para reintentar el pedido igual, en el formato del alta.
   // Sin kind ni total_questions; lo opcional ausente no se envía.
@@ -248,7 +334,8 @@ public class GenerationRequestController {
       @JsonProperty("difficulty_percent") Map<String, Integer> difficultyPercent,
       List<DocumentItem> documents,
       @JsonProperty("focus_topic") String focusTopic,
-      String instructions) {
+      String instructions,
+      List<DistributionItem> distribution) {
 
     static Parameters of(GenerationSpec spec) {
       return new Parameters(
@@ -256,7 +343,10 @@ public class GenerationRequestController {
           snakeCaseKeys(spec.plan().difficultyPercent()),
           spec.scope().documents().stream().map(DocumentItem::of).toList(),
           spec.scope().focusTopic(),
-          spec.instructions());
+          spec.instructions(),
+          spec.plan().distribution().isEmpty()
+              ? null
+              : spec.plan().distribution().stream().map(DistributionItem::of).toList());
     }
 
     // Claves en minúscula y en el orden del enum, como las acepta el alta.

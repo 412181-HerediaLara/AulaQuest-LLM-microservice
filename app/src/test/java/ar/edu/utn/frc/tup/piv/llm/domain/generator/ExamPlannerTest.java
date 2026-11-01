@@ -9,6 +9,61 @@ import org.junit.jupiter.api.Test;
 
 class ExamPlannerTest {
 
+  private static final List<TypeDistribution> ROWS =
+      List.of(
+          new TypeDistribution(QuestionType.OPEN_ANSWER, 0, 0, 2),
+          new TypeDistribution(QuestionType.MULTIPLE_CHOICE, 2, 1, 0));
+
+  @Test
+  void aDistributionGivesTheExactAmountOfEachTypeAndDifficulty() {
+    ExamPlan plan =
+        new ExamPlanner(new GenerationRequestValidator(GeneratorLimits.defaults()))
+            .plan(PlanRequest.ofDistribution(5, ROWS));
+
+    assertThat(plan.slots())
+        .containsExactly(
+            new PlanSlot(QuestionType.MULTIPLE_CHOICE, Difficulty.EASY),
+            new PlanSlot(QuestionType.MULTIPLE_CHOICE, Difficulty.EASY),
+            new PlanSlot(QuestionType.MULTIPLE_CHOICE, Difficulty.MEDIUM),
+            new PlanSlot(QuestionType.OPEN_ANSWER, Difficulty.HARD),
+            new PlanSlot(QuestionType.OPEN_ANSWER, Difficulty.HARD));
+  }
+
+  @Test
+  void eachMultipleChoiceSlotCarriesItsOwnShape() {
+    var first = new ChoiceConfig(4, 1);
+    var second = new ChoiceConfig(5, 2);
+    ExamPlan plan =
+        new ExamPlanner(new GenerationRequestValidator(GeneratorLimits.defaults()))
+            .plan(
+                PlanRequest.ofDistribution(
+                    2,
+                    List.of(
+                        new TypeDistribution(
+                            QuestionType.MULTIPLE_CHOICE, 1, 0, 1, List.of(first, second)))));
+
+    assertThat(plan.slots())
+        .containsExactly(
+            new PlanSlot(QuestionType.MULTIPLE_CHOICE, Difficulty.EASY, first),
+            new PlanSlot(QuestionType.MULTIPLE_CHOICE, Difficulty.HARD, second));
+  }
+
+  @Test
+  void aDistributionDerivesPercentsThatAddUp() {
+    PlanRequest plan =
+        PlanRequest.ofDistribution(
+            3,
+            List.of(
+                new TypeDistribution(QuestionType.MULTIPLE_CHOICE, 1, 0, 0),
+                new TypeDistribution(QuestionType.TRUE_FALSE, 0, 1, 0),
+                new TypeDistribution(QuestionType.OPEN_ANSWER, 0, 0, 1)));
+
+    assertThat(plan.typePercent().values().stream().mapToInt(Integer::intValue).sum())
+        .isEqualTo(100);
+    assertThat(plan.difficultyPercent().values().stream().mapToInt(Integer::intValue).sum())
+        .isEqualTo(100);
+  }
+
   private final ExamPlanner planner =
       new ExamPlanner(new GenerationRequestValidator(GeneratorLimits.defaults()));
 
