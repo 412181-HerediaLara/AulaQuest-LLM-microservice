@@ -171,19 +171,22 @@ Ya no se deriva ninguna traza fija del id de la fila.
 
 ## Evidencia
 
-Gate integral sobre el árbol de la respuesta a la revisión (código de `d468194a1`, sincronizado con
-`develop` `794bedb8`), ejecutado de forma secuencial con el exit code de cada paso:
+Gate integral sobre el merge `af1c303ad` (migraciones V201–V207, sincronizado con `develop`
+`2b6ddd71`), ejecutado de forma secuencial con el exit code de cada paso:
 
 | Gate | Resultado |
 |---|---|
 | `git diff --check` | exit 0 |
 | `./mvnw clean compile` | exit 0 |
-| `./mvnw verify -Dintegration=true` | exit 0, BUILD SUCCESS, 52:44 min |
+| `./mvnw verify -Dintegration=true` | exit 0, BUILD SUCCESS, 41:09 min |
 | `./mvnw jacoco:report` | exit 0 |
 
-- Surefire `llm-service`: 9.663 tests, 0 fallos, 0 errores, 10 skips. Failsafe: 1.938 tests, 0 fallos,
+- Surefire `llm-service`: 9.792 tests, 0 fallos, 0 errores, 10 skips. Failsafe: 1.946 tests, 0 fallos,
   0 errores, 3 skips (2 de `RagQualityCalibrationIT` por el modelo ONNX local y el opt-in
   `CreditLedgerOverheadIT`). Providers, `lab-fake-gateway` y fixtures: todos en verde.
+- Antes de esta corrida pasó otro gate integral completo sobre el código de `d468194a1` con la V200
+  previa (9.663 + 1.938 tests, mismo resultado). `develop` tomó luego la V200: se renumeró y se
+  repitió el gate. Después del gate solo se editó este documento.
 - Incluye `CreditProvenanceIT` 65, `EconomicLedgerIT` 74, `CourseBudgetControllerIT` 41,
   `GatewayEconomicUpgradeIT` 12, `AllocationReplayIsolationIT` 6 y los tests de dominio nuevos
   (`CreditDrawdownTest` 5, `CreditFactDeltaTest` 10, `ProtectedAllocationTest` 7).
