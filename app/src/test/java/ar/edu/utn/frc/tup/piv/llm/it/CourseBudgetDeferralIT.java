@@ -48,6 +48,11 @@ class CourseBudgetDeferralIT extends AbstractIntegrationIT {
     jdbc.update("DELETE FROM llm.deferred_evaluation_failures");
     jdbc.update("DELETE FROM llm.deferred_evaluations");
     jdbc.update("DELETE FROM llm.evaluator_incidents");
+    jdbc.update(
+        "INSERT INTO llm.course_organizations (course_id, organization_id) VALUES (?, ?)"
+            + " ON CONFLICT (course_id) DO NOTHING",
+        course,
+        TestOrganization.ID);
     ReflectionTestUtils.setField(gate, "enabled", true);
   }
 
