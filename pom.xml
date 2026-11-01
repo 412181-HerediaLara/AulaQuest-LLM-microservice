@@ -74,6 +74,7 @@
     <module>provider-anthropic</module>
     <module>provider-gemini</module>
     <module>provider-onnx-local</module>
+    <module>provider-onnx-toxicity</module>
     <module>app</module>
     <module>labs/infra/platform-fixtures</module>
     <module>labs/infra/fake-gateway</module>

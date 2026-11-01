@@ -4,6 +4,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.GenerationRequestStore;
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.GenerationJobsEnabled;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.Difficulty;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DocumentRange;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftStatus;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationSpec;
@@ -11,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.MaterialScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.PlanRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionType;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.TypeDistribution;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -21,7 +24,9 @@ import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.Collection;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -40,11 +45,29 @@ import org.springframework.stereotype.Repository;
 @GenerationJobsEnabled
 public class JdbcGenerationRequestStore implements GenerationRequestStore {
 
+  /** La última versión del borrador de cada pedido, con sus conteos. */
+  private static final String DRAFT_SUMMARIES =
+      """
+      select d.generation_request_id, d.version, d.status,
+        count(*) filter (where q.review_status = 'PENDING') as pending,
+        count(*) filter (where q.review_status = 'APPROVED') as approved,
+        count(*) filter (where q.review_status = 'DISCARDED') as discarded
+      from llm.generation_drafts d
+      left join llm.generation_draft_questions q on q.draft_id = d.id
+      where d.course_cohort_id = ? and d.generation_request_id = any(?)
+        and d.version = (
+          select max(v.version) from llm.generation_drafts v
+          where v.course_cohort_id = d.course_cohort_id
+            and v.generation_request_id = d.generation_request_id)
+      group by d.generation_request_id, d.version, d.status
+      """;
+
   /** Columnas de {@code generation_requests} que lee {@link #mapRequest}. */
   private static final String COLUMNS =
       """
       id, course_cohort_id, requested_by, kind, status, total_questions, type_percent::text as type_percent,
-      difficulty_percent::text as difficulty_percent, documents::text as documents, focus_topic, instructions,
+      difficulty_percent::text as difficulty_percent,
+      distribution::text as distribution, documents::text as documents, focus_topic, instructions,
       seed, request_hash, attempts, failure_code, failure_detail, request_id, traceparent,
       created_at, started_at, finished_at""";
   /** Tabla de pedidos. */
@@ -70,6 +93,8 @@ public class JdbcGenerationRequestStore implements GenerationRequestStore {
   private static final TypeReference<Map<String, Integer>> TYPE_PERCENT = new TypeReference<>() { };
   /** Tipo del mapa de porcentajes por dificultad. */
   private static final TypeReference<Map<Difficulty, Integer>> DIFFICULTY_PERCENT = new TypeReference<>() { };
+  /** Tipo de la distribución guardada. */
+  private static final TypeReference<List<TypeDistribution>> DISTRIBUTION = new TypeReference<>() { };
   /** Tipo de la lista de documentos guardada. */
   private static final TypeReference<List<StoredRange>> DOCUMENTS = new TypeReference<>() { };
 
@@ -102,9 +127,9 @@ public class JdbcGenerationRequestStore implements GenerationRequestStore {
         jdbc.query(
             """
             insert into llm.generation_requests (course_cohort_id, requested_by, kind, total_questions,
-              type_percent, difficulty_percent, documents, focus_topic, instructions, seed,
+              type_percent, difficulty_percent, distribution, documents, focus_topic, instructions, seed,
               idempotency_key, request_hash, request_id, traceparent)
-            values (?, ?, ?, ?, cast(? as jsonb), cast(? as jsonb), cast(? as jsonb), ?, ?, ?, ?, ?, ?, ?)
+            values (?, ?, ?, ?, cast(? as jsonb), cast(? as jsonb), cast(? as jsonb), cast(? as jsonb), ?, ?, ?, ?, ?, ?, ?)
             on conflict on constraint generation_requests_idempotency_uk do nothing
             returning id
             """,
@@ -115,6 +140,7 @@ public class JdbcGenerationRequestStore implements GenerationRequestStore {
             spec.plan().total(),
             write(spec.plan().typePercent()),
             write(spec.plan().difficultyPercent()),
+            spec.plan().distribution().isEmpty() ? null : write(spec.plan().distribution()),
             write(spec.scope().documents().stream().map(StoredRange::of).toList()),
             spec.scope().focusTopic(),
             spec.instructions(),
@@ -186,6 +212,34 @@ public class JdbcGenerationRequestStore implements GenerationRequestStore {
 
   /** {@inheritDoc}. */
   @Override
+  public Map<UUID, DraftSummary> draftSummaries(
+      UUID courseCohortId, Collection<UUID> requestIds) {
+    if (requestIds.isEmpty()) {
+      return Map.of();
+    }
+    Map<UUID, DraftSummary> summaries = new HashMap<>();
+    jdbc.query(
+        connection -> {
+          var statement = connection.prepareStatement(DRAFT_SUMMARIES);
+          statement.setObject(1, courseCohortId);
+          statement.setArray(2, connection.createArrayOf("uuid", requestIds.toArray()));
+          return statement;
+        },
+        (RowCallbackHandler)
+            rs ->
+                summaries.put(
+                    rs.getObject("generation_request_id", UUID.class),
+                    new DraftSummary(
+                        rs.getInt("version"),
+                        DraftStatus.valueOf(rs.getString("status")),
+                        rs.getInt("pending"),
+                        rs.getInt("approved"),
+                        rs.getInt("discarded"))));
+    return summaries;
+  }
+
+  /** {@inheritDoc}. */
+  @Override
   public Optional<GenerationRequest> claimNext(Duration maxRunning) {
     return jdbc
         .query(
@@ -253,12 +307,17 @@ public class JdbcGenerationRequestStore implements GenerationRequestStore {
     return percents;
   }
 
+  private List<TypeDistribution> distributionOf(String json) {
+    return json == null ? List.of() : read(json, DISTRIBUTION);
+  }
+
   private GenerationRequest mapRequest(ResultSet rs) throws SQLException {
     var plan =
         new PlanRequest(
             rs.getInt("total_questions"),
             percentsByType(read(rs.getString("type_percent"), TYPE_PERCENT)),
-            read(rs.getString("difficulty_percent"), DIFFICULTY_PERCENT));
+            read(rs.getString("difficulty_percent"), DIFFICULTY_PERCENT),
+            distributionOf(rs.getString("distribution")));
     List<DocumentRange> documents =
         read(rs.getString("documents"), DOCUMENTS).stream().map(StoredRange::toRange).toList();
     var scope = new MaterialScope(documents, rs.getString("focus_topic"));

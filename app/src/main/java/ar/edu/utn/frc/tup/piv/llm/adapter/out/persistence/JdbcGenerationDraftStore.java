@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewDraft;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewedQuestion;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.SourceFragment;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.TypeDistribution;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -57,6 +58,9 @@ public class JdbcGenerationDraftStore implements GenerationDraftStore {
   private static final String SELECT = "select ";
   /** Cláusula from para la tabla de borradores. */
   private static final String FROM_DRAFTS = " from llm.generation_drafts ";
+  /** Referencia de tipo para deserializar la distribución de un pedido. */
+  private static final TypeReference<List<TypeDistribution>> DISTRIBUTION =
+      new TypeReference<>() { };
   /** Referencia de tipo para deserializar listas de strings. */
   private static final TypeReference<List<String>> STRING_LIST =
       new TypeReference<>() { };
@@ -307,15 +311,31 @@ public class JdbcGenerationDraftStore implements GenerationDraftStore {
   public Optional<RegenerationContext> regenerationContext(
       UUID courseCohortId, UUID generationRequestId) {
     String sql =
-        "select focus_topic, instructions from llm.generation_requests "
+        "select focus_topic, instructions, distribution::text as distribution "
+            + "from llm.generation_requests "
             + "where course_cohort_id = ? and id = ?";
     List<RegenerationContext> found =
         jdbc.query(
             sql,
-            (rs, row) -> new RegenerationContext(rs.getString("focus_topic"), rs.getString("instructions")),
+            (rs, row) ->
+                new RegenerationContext(
+                    rs.getString("focus_topic"),
+                    rs.getString("instructions"),
+                    distributionOf(rs.getString("distribution"))),
             courseCohortId,
             generationRequestId);
     return found.stream().findFirst();
+  }
+
+  private List<TypeDistribution> distributionOf(String json) {
+    if (json == null) {
+      return List.of();
+    }
+    try {
+      return mapper.readValue(json, DISTRIBUTION);
+    } catch (JsonProcessingException e) {
+      throw new IllegalStateException("Distribución del pedido ilegible", e);
+    }
   }
 
   private void insertQuestions(

@@ -148,6 +148,15 @@ class GenerationDraftControllerTest {
   }
 
   @Test
+  void aQuestionWithOneCorrectOptionKeepsItsAnswerOfAlways() throws Exception {
+    when(service.getDraft(eq(course), eq(requestId), any())).thenReturn(draft());
+
+    mvc.perform(asTeacher(get(base)))
+        .andExpect(jsonPath("$.questions[0].correct_option_index").exists())
+        .andExpect(jsonPath("$.questions[0].correct_option_indexes").doesNotExist());
+  }
+
+  @Test
   void getReturnsTheDraftWithItsCountsAndSourceInSnakeCase() throws Exception {
     when(service.getDraft(eq(course), eq(requestId), any())).thenReturn(draft());
 

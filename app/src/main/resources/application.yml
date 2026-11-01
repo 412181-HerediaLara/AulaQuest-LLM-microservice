@@ -320,6 +320,10 @@ llm:
         jev-moderation: 0.0006
         jev-moderation-batch: 0.0006
         jev-moderation-queue: 0.0006
+        # Servicio de toxicidad propio (ONNX): sin costo por llamada.
+        onnx-toxicity-moderation: 0.0
+        onnx-toxicity-moderation-batch: 0.0
+        onnx-toxicity-moderation-queue: 0.0
         fake: 0.0
         onnx-local: 0.0
   provider:
@@ -813,6 +817,21 @@ llm:
         api-key: ${LLM_MODERATION_LLAMA_GUARD_API_KEY:}
         model: ${LLM_MODERATION_LLAMA_GUARD_MODEL:openai/gpt-oss-safeguard-20b}
         timeout-ms: ${LLM_MODERATION_LLAMA_GUARD_HTTP_TIMEOUT_MS:5000}  # techo HTTP; ver omni
+      onnx-toxicity:
+        # Servicio propio de toxicidad (multilingual-toxicity-small, ONNX). Apagado por defecto: sin enabled y
+        # sin api-key no se registra y el ruteo sigue sin él. Autentica con la cabecera X-API-Key.
+        # Corre con min-replicas 1: el arranque en frío (~11 s) solo aparece tras un reinicio o un redespliegue. Ahí
+        # en vivo corta antes (routing.call-timeout-ms) y cae al siguiente proveedor; la cola de re-moderación sí la espera.
+        enabled: ${LLM_MODERATION_ONNX_TOXICITY_ENABLED:false}
+        base-url: ${LLM_MODERATION_ONNX_TOXICITY_URL:}
+        api-key: ${LLM_MODERATION_ONNX_TOXICITY_API_KEY:}
+        model: ${LLM_MODERATION_ONNX_TOXICITY_MODEL:multilingual-toxicity-small}
+        timeout-ms: ${LLM_MODERATION_ONNX_TOXICITY_HTTP_TIMEOUT_MS:5000}  # techo HTTP; ver omni
+        # CATEGORY_MAX: el mayor de amenaza, sexual, ataque a identidad, insulto y toxicidad severa.
+        # GLOBAL_TOXICITY: la probabilidad global "toxicity". Se elige al calibrar.
+        score-mode: ${LLM_MODERATION_ONNX_TOXICITY_SCORE_MODE:CATEGORY_MAX}
+        # Score mínimo para marcar; la severidad la decide el umbral de severity.providers (hoy: default).
+        flag-floor: ${LLM_MODERATION_ONNX_TOXICITY_FLAG_FLOOR:0.10}
     offensive:
       default-threshold: 0.70
     # Respaldo sin IA (docs/02-arquitectura-y-plataforma/20-moderacion-respaldo-sin-ia.md): solo actúa si ningún
@@ -839,6 +858,8 @@ llm:
         llama-guard:
           media: 0.50
           alta: 0.85
+        # onnx-toxicity: SIN CALIBRAR. Rige "default" (0.50 / 0.85) hasta correr SeverityThresholdCalibrator
+        # sobre calibration-set.jsonl; no copiar valores de otro proveedor, sus escalas no se comparan.
       # EP-08 (H03-03, H04-07): the safeguard answers a category, not a score, so its severity comes from
       # the category of our policy (prompts/moderation/safeguard-policy-v2.txt). Calibrated (H05-05): the
       # calibrator keeps this map; a category it flags is never lowered to BAJA. An unlisted category is MEDIA.
@@ -869,8 +890,12 @@ llm:
     # p95 1132 ms, y omni entre 0,3 y 2,9 s; con 300/700/800 ms casi todo quedaba PENDING.
     routing:
       mode: ${LLM_MODERATION_ROUTING_MODE:PRIORITY}
-      order: llama-guard, omni-moderation
+      # Solo rige sin asignación de Back Office (la asignación manda). Un proveedor registrado que no figura
+      # acá queda al final: el onnx-toxicity, si se enciende, entra como último respaldo hasta que se elija otro
+      # orden (LLM_MODERATION_ROUTING_ORDER o la asignación de Back Office).
+      order: ${LLM_MODERATION_ROUTING_ORDER:llama-guard, omni-moderation}
       call-timeout-ms:
+        onnx-toxicity: ${LLM_MODERATION_ONNX_TOXICITY_TIMEOUT_MS:1800}
         llama-guard: ${LLM_MODERATION_LLAMA_GUARD_TIMEOUT_MS:1800}
         jev: ${LLM_MODERATION_JEV_TIMEOUT_MS:1800}
     # EP-08: la cola de re-moderación (worker) no la espera chat: cada proveedor tiene hasta 5 s.
