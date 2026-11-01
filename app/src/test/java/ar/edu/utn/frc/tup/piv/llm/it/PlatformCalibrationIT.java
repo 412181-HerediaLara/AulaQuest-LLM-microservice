@@ -26,6 +26,16 @@ import org.springframework.test.context.TestPropertySource;
 // Los casos de promoción a EVALUATOR necesitan el interruptor, apagado por defecto.
 @TestPropertySource(properties = "llm.calibrations.promote-evaluator.enabled=true")
 class PlatformCalibrationIT extends AbstractIntegrationIT {
+  /** PAR-14 de plataforma publicado como lo hace Backoffice (evento): sin valor la corrida falla. */
+  @BeforeEach
+  void seedPlatformPar14() {
+    par14.update(null, new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode()
+        .put("average", 3.5).put("dimension", 8), System.currentTimeMillis());
+  }
+
+  @org.springframework.beans.factory.annotation.Autowired
+  private ar.edu.utn.frc.tup.piv.llm.application.parameter.Par14Thresholds par14;
+
   static final String PERFECT =
       "{\\\"AUTONOMY\\\":85,\\\"CLARITY\\\":90,\\\"PROGRESSION\\\":88,\\\"COMPLIANCE\\\":92,\\\"EFFICIENCY\\\":85}";
 

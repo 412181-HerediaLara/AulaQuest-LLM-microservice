@@ -29,6 +29,16 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 class CalibrationFlowIT extends AbstractIntegrationIT {
+  /** PAR-14 de plataforma publicado como lo hace Backoffice (evento): sin valor la corrida falla. */
+  @BeforeEach
+  void seedPlatformPar14() {
+    par14.update(null, new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode()
+        .put("average", 3.5).put("dimension", 8), System.currentTimeMillis());
+  }
+
+  @org.springframework.beans.factory.annotation.Autowired
+  private ar.edu.utn.frc.tup.piv.llm.application.parameter.Par14Thresholds par14;
+
   static final String PERFECT =
       "{\\\"AUTONOMY\\\":85,\\\"CLARITY\\\":90,\\\"PROGRESSION\\\":88,\\\"COMPLIANCE\\\":92,\\\"EFFICIENCY\\\":85}";
   static final String BAD =
@@ -196,6 +206,7 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
 
   private Setup publishedGoldenSetAndRubric() throws Exception {
     UUID c = UUID.randomUUID();
+    ownCourse(c);
     String gbase = "/api/llm/courses/" + c + "/golden-sets";
     String gid =
         body(mvc.perform(asHumanTeacher(post(gbase), c).content("{\"name\":\"B\"}"))
@@ -288,6 +299,7 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
   @Test
   void configurableCoursePackIsPublishedAndProducesDynamicCalibrationScores() throws Exception {
     UUID course = UUID.randomUUID();
+    ownCourse(course);
     String goldenBase = "/api/llm/courses/" + course + "/golden-sets";
     String goldenId = body(mvc.perform(asHumanTeacher(post(goldenBase), course)
             .content("{\"name\":\"Referencias\"}"))
@@ -351,6 +363,7 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
   @Test
   void deriveGoldenSetStampsPackKeysAndAllowsCompletingAndPublishing() throws Exception {
     UUID course = UUID.randomUUID();
+    ownCourse(course);
     String goldenBase = "/api/llm/courses/" + course + "/golden-sets";
     String goldenId = body(mvc.perform(asHumanTeacher(post(goldenBase), course)
             .content("{\"name\":\"Base\"}"))
@@ -439,6 +452,7 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
   @Test
   void aGoldenSetDerivedForAPackOfSomeInstitutionalKeysIsScoredOnThoseKeys() throws Exception {
     UUID course = UUID.randomUUID();
+    ownCourse(course);
     String goldenBase = "/api/llm/courses/" + course + "/golden-sets";
     String goldenId = body(mvc.perform(asHumanTeacher(post(goldenBase), course)
             .content("{\"name\":\"Base\"}"))
@@ -619,6 +633,7 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
   @Test
   void calibrationRequestsAreValidated() throws Exception {
     UUID c = UUID.randomUUID();
+    ownCourse(c);
     mvc.perform(asHumanTeacher(post("/api/llm/courses/" + c + "/calibrations"), c).content("{}"))
         .andExpect(status().isBadRequest());
     mvc.perform(asHumanTeacher(get("/api/llm/courses/" + c + "/calibrations/" + UUID.randomUUID()), c))
@@ -631,6 +646,7 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
   void incompleteGoldenSetIsRejected() throws Exception {
     provider(200, PERFECT);
     UUID c = UUID.randomUUID();
+    ownCourse(c);
     String gbase = "/api/llm/courses/" + c + "/golden-sets";
     String gid =
         body(mvc.perform(asHumanTeacher(post(gbase), c).content("{\"name\":\"B\"}"))
