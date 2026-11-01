@@ -119,6 +119,10 @@ class EconomicLedgerIT {
         + "(course_cohort_id,student_id,allocated_usd,source,idempotency_key,created_by,created_at)"
         + " values (?,?,1,'ADMIN_POOL',?,?,clock_timestamp())", course, student, UUID.randomUUID(), TEACHER);
     first.open(new AccountOpening(account, Instant.EPOCH, BigDecimal.ZERO, "synthetic-opening"));
+    UUID organization = UUID.randomUUID();
+    jdbc.update("insert into llm.course_organizations(course_id,organization_id) values (?,?)", course, organization);
+    jdbc.queryForObject("select llm.credit_import_cohort(?,?,?,'ledger-it','00-11111111111111111111111111111111-1111111111111111-01')",
+        Object.class, course, organization, "ledger-it-checkpoint");
   }
 
   @Test
@@ -128,6 +132,128 @@ class EconomicLedgerIT {
     assertEquals(1, outcomes.stream().filter("RESERVED"::equals).count());
     assertEquals(1, outcomes.stream().filter("INSUFFICIENT_BALANCE"::equals).count());
     assertEquals(1, countOperations());
+  }
+
+  private void managedProvenance() {
+    jdbc.update("update llm.credit_economy_cohorts set mode='MANAGED',transition_reference='approved-managed-test'"
+        + " where course_cohort_id=?", course);
+  }
+
+  private void provenanceMatchesCanonicalLedger() {
+    assertTrue(jdbc.queryForObject("select llm.credit_positions_match(?) and llm.credit_facts_match(?)",
+        Boolean.class, course, course));
+  }
+
+  @Test
+  void managedLastUnitUsesIndependentConnections() throws Exception {
+    managedProvenance();
+    lastUnitIsAtomicAcrossTwoInstances();
+    provenanceMatchesCanonicalLedger();
+  }
+
+  @Test
+  void managedProviderEnvelopeIsAtomic() throws Exception {
+    managedProvenance();
+    providerCostEnvelopeIsAtomicAcrossInstancesAndReplaysNeverDispatch();
+    provenanceMatchesCanonicalLedger();
+  }
+
+  @Test
+  void managedFailoverAttributesFailedAndWinningAttempts() throws Exception {
+    managedProvenance();
+    providerCostFailoverChargesFailedAndWinningAttemptsOnceAndReleasesOnlyUnusedEnvelope();
+    provenanceMatchesCanonicalLedger();
+  }
+
+  @Test
+  void managedNegativeAdjustmentRestoresOriginalFragments() {
+    managedProvenance();
+    providerCostRefinementAppliesDeltaAndKeepsSubCentPrecision();
+    provenanceMatchesCanonicalLedger();
+  }
+
+  @Test
+  void managedPositiveAdjustmentKeepsHistoryAndDebt() {
+    managedProvenance();
+    creditIncreasedEstimateIsASingleNegativeAdjustmentAndHistoricalOpeningStaysConsolidated();
+    provenanceMatchesCanonicalLedger();
+  }
+
+  @Test
+  void managedInitialGrantAndReplay() throws Exception {
+    managedProvenance();
+    initialGrantIsOncePerCohortAndExistingAssignmentsNeverReceiveAnotherGrant();
+    provenanceMatchesCanonicalLedger();
+  }
+
+  @Test
+  void managedIncrementalCreditsAndReplay() throws Exception {
+    managedProvenance();
+    topUpsAreIncrementsWithAtomicReplayAuditAndIsolatedNamespace();
+    provenanceMatchesCanonicalLedger();
+  }
+
+  @Test
+  void managedAuditFailureRollsBackAllFragments() {
+    managedProvenance();
+    failedAuditRollsBackInitialGrantAndTopUpWithoutInventingCredit();
+    provenanceMatchesCanonicalLedger();
+  }
+
+  @Test
+  void managedLostCommitAcknowledgementNeverRedispatches() {
+    managedProvenance();
+    lostCommitAcknowledgementCannotAuthorizeAnotherDispatch();
+    provenanceMatchesCanonicalLedger();
+  }
+
+  @Test
+  void managedConcurrentRecoveryKeepsExposedUncertainty() throws Exception {
+    managedProvenance();
+    restartedConcurrentRecoveryWorkersReleaseHeldOnlyAndNeverResendOrDoubleAudit();
+    provenanceMatchesCanonicalLedger();
+  }
+
+  @Test
+  void managedConcurrentConfirmationIsOneCharge() throws Exception {
+    managedProvenance();
+    concurrentConfirmationHasOneChargeAndFencesTheWrongTerminalOwner();
+    provenanceMatchesCanonicalLedger();
+  }
+
+  @Test
+  void managedConcurrentReleaseIsOneRestitution() throws Exception {
+    managedProvenance();
+    concurrentReleaseReturnsOnlyOneUnitAndPreservesItsOwner();
+    provenanceMatchesCanonicalLedger();
+  }
+
+  @Test
+  void managedRecoveryPreservesExposedFragments() throws Exception {
+    managedProvenance();
+    recoveryRacingAnExpiredExposedConfirmationRetainsFunds();
+    provenanceMatchesCanonicalLedger();
+  }
+
+  @Test
+  void managedRecoveryReleasesOnlyUnexposedFragments() throws Exception {
+    managedProvenance();
+    recoveryRacingAnExpiredHeldConfirmationReleasesOnlyTheUnexposedReservation();
+    provenanceMatchesCanonicalLedger();
+  }
+
+  @Test
+  void managedProviderRecoveryPreservesUncertainAttempts() throws Exception {
+    managedProvenance();
+    concurrentRecoveryClosesAnExpiredEnvelopeButNeverRefundsExposedUncertainty();
+    provenanceMatchesCanonicalLedger();
+  }
+
+  @Test
+  void managedCrashAfterAuthorizationAcceptsOnlyLateEvidence() {
+    managedProvenance();
+    crashAfterAuthorizationRetainsFundsAndAcceptsLatePhysicalEvidenceOnly();
+    provenanceMatchesCanonicalLedger();
   }
 
   @Test

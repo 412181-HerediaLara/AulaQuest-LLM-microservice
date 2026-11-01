@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure.Reason;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.credits.CreditLedgerJournal;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.UUID;
@@ -20,6 +21,7 @@ final class EconomicSql {
   void lock(UUID course) {
     RowCallbackHandler ignore = rs -> { };
     jdbc.query("select pg_advisory_xact_lock(hashtextextended(?, 0))", ignore, course.toString());
+    new CreditLedgerJournal(jdbc).prepare(course);
   }
 
   void lockPhysical(UUID operationId) {

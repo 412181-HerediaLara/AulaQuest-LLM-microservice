@@ -25,6 +25,20 @@ class BulkCreditTopUpsTest {
   private static final ObjectMapper STORE = new ObjectMapper();
 
   @Test
+  void restrictedCapacityPreservesAccountingAvailableAndLegacyReplay() throws Exception {
+    var pool = new CoursePoolSnapshot(BigDecimal.ONE, new BigDecimal("0.10"), new BigDecimal("0.80"),
+        new BigDecimal("0.10"), 1, Instant.EPOCH, new BigDecimal("0.02"));
+    var response = ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.budget.CreditCoursePoolResponse.from(UUID.randomUUID(), pool);
+    assertThat(response.distributableCredits()).isEqualTo("2000");
+    assertThat(pool.availableUsd()).isEqualByComparingTo("0.10");
+    var stored = SPRING_LIKE.valueToTree(pool);
+    ((com.fasterxml.jackson.databind.node.ObjectNode) stored).remove("distributableUsd");
+    var legacy = SPRING_LIKE.treeToValue(stored, CoursePoolSnapshot.class);
+    assertThat(legacy.distributableUsd()).isEqualByComparingTo("0.10");
+    assertThat(legacy.availableUsd()).isEqualByComparingTo("0.10");
+  }
+
+  @Test
   void replayKeepsSixteenDigitPoolAmountsExact() throws Exception {
     var course = UUID.randomUUID();
     var account = new EconomicAccount(EconomicAccount.Kind.STUDENT, course, UUID.randomUUID());

@@ -25,7 +25,7 @@ public record CreditCoursePoolResponse(@JsonProperty("course_cohort_id") UUID co
         amount(pool.allocatedUsd(), RoundingMode.DOWN),
         amount(pool.committedOutsideAllocationsUsd(), RoundingMode.DOWN),
         amount(pool.availableUsd(), RoundingMode.FLOOR),
-        CreditPresentationPolicy.maximumWriteCredits(pool.availableUsd()));
+        CreditPresentationPolicy.maximumWriteCredits(pool.distributableUsd()));
   }
 
   private static CreditResponses.StudentAmount amount(BigDecimal usd, RoundingMode mode) {

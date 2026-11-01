@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiConsumptionQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.AllocationRules;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.credits.EconomicContractUpgradeRequired;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.FundsAmount;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionParameterException;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.IdempotencyConflictException;
@@ -113,6 +114,10 @@ public class CourseBudgetService {
         () -> {
           budgets.lockCourse(courseCohortId);
           Optional<CourseBudgetEntry> current = budgets.latestBudget(courseCohortId);
+          boolean unchanged = current.isPresent() && current.get().totalUsd().compareTo(total) == 0;
+          if (!unchanged && budgets.requiresContributionCommand(courseCohortId)) {
+            throw new EconomicContractUpgradeRequired();
+          }
           BigDecimal allocated = sum(budgets.latestAllocations(courseCohortId).values());
           AllocationRules.requireTotalCoversAllocated(total, allocated.add(courseFloor(courseCohortId)));
           if (current.isPresent() && current.get().totalUsd().compareTo(total) == 0) {
@@ -217,6 +222,7 @@ public class CourseBudgetService {
     BigDecimal allocated = sum(current.values());
     Map<UUID, BigDecimal> consumed = queries.consumedByUser(course, true);
     var floors = logicalBalances == null ? Map.<UUID, BigDecimal>of() : logicalBalances.recordedStudents(course);
+    var sourceExcess = logicalBalances == null ? Map.<UUID, BigDecimal>of() : logicalBalances.attributionExcess(course);
     BigDecimal increase = BigDecimal.ZERO;
     BigDecimal absorbedExcess = BigDecimal.ZERO;
     for (UUID id : ids) {
@@ -226,8 +232,10 @@ public class CourseBudgetService {
       // solo el ledger fija el piso monetario.
       AllocationRules.requireNotBelowConsumed(amount, commitment);
       increase = increase.add(amount.subtract(before));
-      absorbedExcess = absorbedExcess.add(commitment.subtract(before).max(BigDecimal.ZERO)
-          .subtract(commitment.subtract(amount).max(BigDecimal.ZERO)));
+      BigDecimal absorbed = sourceExcess.containsKey(id)
+          ? amount.subtract(before).max(BigDecimal.ZERO).min(sourceExcess.get(id))
+          : commitment.subtract(before).max(BigDecimal.ZERO).subtract(commitment.subtract(amount).max(BigDecimal.ZERO));
+      absorbedExcess = absorbedExcess.add(absorbed);
     }
     // Cubrir deuda con asignación no reserva dos veces el exceso.
     AllocationRules.requireRoom(total, allocated.add(courseFloor(course)).subtract(absorbedExcess), increase);
@@ -237,7 +245,7 @@ public class CourseBudgetService {
             .map(
                 id ->
                     new NewAllocation(
-                        course, id, amount, note, command.idempotencyKey(), author))
+                        course, id, amount, note, command.idempotencyKey(), author, command.actor()))
             .toList());
     List<StudentBudgetView> views =
         ids.stream().map(id -> student(id, amount, consumed)).toList();

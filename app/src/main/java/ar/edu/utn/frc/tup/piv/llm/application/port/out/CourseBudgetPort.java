@@ -22,6 +22,13 @@ public interface CourseBudgetPort {
    * @return el total vigente, o vacio si nunca se fijo */
   Optional<CourseBudgetEntry> latestBudget(UUID courseCohortId);
 
+  /** Read under the cohort lock before changing the legacy absolute total.
+   * @param courseCohortId cohort
+   * @return whether independent funding requires the contribution command */
+  default boolean requiresContributionCommand(UUID courseCohortId) {
+    return false;
+  }
+
   /** @param courseCohortId curso-cohorte
    * @param version version nueva, una mas que la vigente
    * @param totalUsd nuevo total del curso

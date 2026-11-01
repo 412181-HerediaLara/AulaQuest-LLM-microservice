@@ -3,6 +3,9 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CourseBudgetEntry;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CoursePool;
 import ar.edu.utn.frc.tup.piv.llm.application.model.NewAllocation;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.credits.CreditAllocationJournal;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.credits.CreditLegacyBudgetJournal;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseBudgetPort;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
@@ -60,9 +63,22 @@ public class CourseBudgetRepository implements CourseBudgetPort {
 
   /** {@inheritDoc} */
   @Override
+  public boolean requiresContributionCommand(UUID courseCohortId) {
+    return Boolean.TRUE.equals(jdbc.queryForObject("""
+        select exists(select 1 from llm.credit_economy_cohorts c
+          join llm.credit_funding_sources s on s.course_cohort_id=c.course_cohort_id
+          where c.course_cohort_id=? and c.mode='MANAGED' and s.kind='TEACHER' and s.approval='APPROVED')
+        """, Boolean.class, courseCohortId));
+  }
+
+  /** {@inheritDoc} */
+  @Override
   public UUID appendBudget(
       UUID courseCohortId, int version, BigDecimal totalUsd, String reason, UUID createdBy) {
     UUID id = UUID.randomUUID();
+    var actor = new CallerIdentity("llm-service", createdBy, id.toString(),
+        "00-" + id.toString().replace("-", "") + "-0000000000000001-01");
+    new CreditLegacyBudgetJournal(jdbc).change(courseCohortId, totalUsd, id, reason, actor);
     jdbc.update(
         "insert into llm.course_ai_budget (id, course_cohort_id, version, total_usd, reason,"
             + " created_by, created_at) values (?, ?, ?, ?, ?, ?, clock_timestamp())",
@@ -101,10 +117,21 @@ public class CourseBudgetRepository implements CourseBudgetPort {
   @Override
   public void appendAllocations(String source, List<NewAllocation> allocations) {
     for (NewAllocation allocation : allocations) {
+      appendAllocation(source, allocation);
+    }
+  }
+
+  private void appendAllocation(String source, NewAllocation allocation) {
+      UUID id = UUID.randomUUID();
+      var actor = allocation.actor() == null ? new CallerIdentity("llm-service", allocation.createdBy(),
+          allocation.idempotencyKey().toString(),
+          "00-" + allocation.idempotencyKey().toString().replace("-", "") + "-0000000000000001-01") : allocation.actor();
+      new CreditAllocationJournal(jdbc).change(allocation.courseCohortId(), allocation.studentId(), allocation.allocatedUsd(), id, actor);
       jdbc.update(
-          "insert into llm.student_ai_allocation (course_cohort_id, student_id, allocated_usd,"
+          "insert into llm.student_ai_allocation (id, course_cohort_id, student_id, allocated_usd,"
               + " source, reason, idempotency_key, created_by, created_at)"
-              + " values (?, ?, ?, ?, ?, ?, ?, clock_timestamp())",
+              + " values (?, ?, ?, ?, ?, ?, ?, ?, clock_timestamp())",
+          id,
           allocation.courseCohortId(),
           allocation.studentId(),
           allocation.allocatedUsd(),
@@ -112,7 +139,6 @@ public class CourseBudgetRepository implements CourseBudgetPort {
           allocation.reason(),
           allocation.idempotencyKey(),
           allocation.createdBy());
-    }
   }
 
   /** {@inheritDoc} */

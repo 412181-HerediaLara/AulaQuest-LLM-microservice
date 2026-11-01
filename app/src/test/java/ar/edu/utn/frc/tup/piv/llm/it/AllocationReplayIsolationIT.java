@@ -134,7 +134,7 @@ class AllocationReplayIsolationIT {
     service.assign(command(course));
     makeHistorical();
     budgets.appendAllocations("PROFESSOR_ASSIGNMENT", List.of(
-        new NewAllocation(otherCourse, student, BigDecimal.ONE, "synthetic", key, author)));
+        new NewAllocation(otherCourse, student, BigDecimal.ONE, "synthetic", key, author, null)));
     assertThatThrownBy(() -> service.assign(command(course))).isInstanceOf(IdempotencyConflictException.class);
     assertThat(rows()).isEqualTo(2);
   }
