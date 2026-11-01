@@ -208,6 +208,7 @@ Headers: `Idempotency-Key: <uuid>`, `Content-Type: application/json`.
 | `kind` | sí | Tema 04 siempre manda `THEORY` |
 | `total_questions` | sí | 1 a 30 |
 | `type_percent` | sí | enteros por tipo, suman 100. Las claves van en snake_case; también se aceptan en mayúscula. La misma clave en las dos formas da 400 |
+| `distribution` | no | cantidades exactas: `[{ type, easy, medium, hard }]`, un tipo por fila, que suman `total_questions`. Con este campo no hacen falta los porcentajes y, si llegan, se ignoran. |
 | `difficulty_percent` | sí | enteros por dificultad, suman 100. Mismas reglas de claves que `type_percent` |
 | `documents` | sí | 1 a 5, sin repetir; `page_from` y `page_to` son opcionales y tienen que existir en el documento |
 | `focus_topic` | no | hasta 200 caracteres |

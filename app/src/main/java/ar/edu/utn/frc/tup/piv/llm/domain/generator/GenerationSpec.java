@@ -43,6 +43,19 @@ public record GenerationSpec(
     StringBuilder canonical = new StringBuilder(kind.name()).append('|').append(plan.total());
     appendPercents(canonical, new TreeMap<>(plan.typePercent()), legacyNames);
     appendPercents(canonical, new TreeMap<>(plan.difficultyPercent()), legacyNames);
+    // Solo con distribución: la huella de un pedido por porcentajes no cambia.
+    plan.distribution()
+        .forEach(
+            row ->
+                canonical
+                    .append("|distribution:")
+                    .append(row.type())
+                    .append(':')
+                    .append(row.easy())
+                    .append(':')
+                    .append(row.medium())
+                    .append(':')
+                    .append(row.hard()));
     for (DocumentRange range : scope.documents()) {
       canonical
           .append("|doc:")

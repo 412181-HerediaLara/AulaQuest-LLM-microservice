@@ -25,6 +25,38 @@ class GenerationRequestValidatorTest {
   }
 
   @Test
+  void acceptsADistributionThatAddsUpToTheTotal() {
+    validator.validatePlan(
+        PlanRequest.ofDistribution(
+            3, java.util.List.of(new TypeDistribution(QuestionType.TRUE_FALSE, 1, 1, 1))));
+  }
+
+  @Test
+  void rejectsADistributionThatDoesNotAddUp() {
+    assertInvalid(
+        () ->
+            validator.validatePlan(
+                PlanRequest.ofDistribution(
+                    4, java.util.List.of(new TypeDistribution(QuestionType.TRUE_FALSE, 1, 1, 1)))),
+        "distribución");
+  }
+
+  @Test
+  void rejectsNegativeRepeatedOrMissingTypesInADistribution() {
+    java.util.List.of(
+            java.util.List.of(new TypeDistribution(QuestionType.TRUE_FALSE, 2, -1, 0)),
+            java.util.List.of(
+                new TypeDistribution(QuestionType.TRUE_FALSE, 1, 0, 0),
+                new TypeDistribution(QuestionType.TRUE_FALSE, 0, 0, 0)),
+            java.util.List.of(new TypeDistribution(null, 1, 0, 0)))
+        .forEach(
+            rows ->
+                assertInvalid(
+                    () -> validator.validatePlan(PlanRequest.ofDistribution(1, rows)),
+                    "distribución"));
+  }
+
+  @Test
   void acceptsDocumentsWithOptionalPageRangesAndFocus() {
     var scope =
         new MaterialScope(List.of(doc(null, null), doc(2, null), doc(null, 9), doc(3, 3)), "índices");

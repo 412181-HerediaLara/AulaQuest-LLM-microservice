@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.generator;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,6 +29,9 @@ public final class ExamPlanner {
    */
   public ExamPlan plan(PlanRequest request) {
     validator.validatePlan(request);
+    if (!request.distribution().isEmpty()) {
+      return new ExamPlan(exactSlots(request.distribution()));
+    }
     Map<QuestionType, Integer> typeCounts =
         Apportionment.largestRemainder(
             request.total(), weights(request.typePercent(), QuestionType.values()));
@@ -43,6 +47,18 @@ public final class ExamPlanner {
       next += entry.getValue();
     }
     return new ExamPlan(slots);
+  }
+
+  // Cada tipo con las cantidades pedidas, sin pasar por el reparto proporcional.
+  private static List<PlanSlot> exactSlots(List<TypeDistribution> distribution) {
+    List<PlanSlot> slots = new ArrayList<>();
+    for (TypeDistribution row : distribution) {
+      for (Difficulty difficulty : Difficulty.values()) {
+        slots.addAll(
+            Collections.nCopies(row.count(difficulty), new PlanSlot(row.type(), difficulty)));
+      }
+    }
+    return slots;
   }
 
   // Un tipo ocupa un tramo contiguo de la secuencia de dificultades

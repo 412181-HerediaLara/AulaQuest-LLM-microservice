@@ -379,6 +379,56 @@ class GenerationRequestControllerTest {
   }
 
   @Test
+  void aRequestWithoutDistributionStillSendsNone() throws Exception {
+    var request = pending();
+    when(service.request(any(), any(), any(), any()))
+        .thenReturn(new GenerationRequestService.Accepted(request, true));
+
+    mvc.perform(asTeacher(post(base)).header("Idempotency-Key", KEY).content(BODY))
+        .andExpect(jsonPath("$.parameters.type_percent.multiple_choice").value(60))
+        .andExpect(jsonPath("$.parameters.distribution").doesNotExist());
+
+    var command =
+        org.mockito.ArgumentCaptor.forClass(GenerationRequestService.Command.class);
+    org.mockito.Mockito.verify(service).request(any(), command.capture(), any(), any());
+    org.assertj.core.api.Assertions.assertThat(command.getValue().distribution()).isEmpty();
+  }
+
+  @Test
+  void aDistributionReachesTheServiceWithoutPercents() throws Exception {
+    var request = pending();
+    when(service.request(any(), any(), any(), any()))
+        .thenReturn(new GenerationRequestService.Accepted(request, true));
+    String body =
+        """
+        {"kind":"THEORY","total_questions":3,
+         "distribution":[{"type":"MULTIPLE_CHOICE","easy":2,"medium":1,"hard":0}],
+         "documents":[{"document_id":"11111111-1111-1111-1111-111111111111"}]}""";
+
+    mvc.perform(asTeacher(post(base)).header("Idempotency-Key", KEY).content(body));
+
+    var command =
+        org.mockito.ArgumentCaptor.forClass(GenerationRequestService.Command.class);
+    org.mockito.Mockito.verify(service).request(any(), command.capture(), any(), any());
+    org.assertj.core.api.Assertions.assertThat(command.getValue().distribution())
+        .containsExactly(
+            new ar.edu.utn.frc.tup.piv.llm.domain.generator.TypeDistribution(
+                ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionType.MULTIPLE_CHOICE, 2, 1, 0));
+  }
+
+  @Test
+  void anUnknownTypeInADistributionIsRejected() throws Exception {
+    String body =
+        """
+        {"kind":"THEORY","total_questions":1,
+         "distribution":[{"type":"NOT_A_TYPE","easy":1,"medium":0,"hard":0}],
+         "documents":[{"document_id":"11111111-1111-1111-1111-111111111111"}]}""";
+
+    mvc.perform(asTeacher(post(base)).header("Idempotency-Key", KEY).content(body))
+        .andExpect(status().is4xxClientError());
+  }
+
+  @Test
   void theListReturnsTheTeachersRequests() throws Exception {
     var first = pending();
     var second = GenerationFixtures.request(GenerationStatus.READY, 1);

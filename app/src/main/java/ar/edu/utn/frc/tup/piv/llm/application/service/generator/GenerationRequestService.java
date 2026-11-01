@@ -18,6 +18,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.MaterialDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.MaterialScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.PlanRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionType;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.TypeDistribution;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -85,7 +86,23 @@ public class GenerationRequestService {
       Map<Difficulty, Integer> difficultyPercent,
       List<DocumentRange> documents,
       String focusTopic,
-      String instructions) { }
+      String instructions,
+      List<TypeDistribution> distribution) {
+
+    // Pedido por porcentajes, sin distribución: lo usan los tests del paquete.
+    Command(
+        GenerationKind kindParam,
+        Integer totalParam,
+        Map<QuestionType, Integer> typePercentParam,
+        Map<Difficulty, Integer> difficultyPercentParam,
+        List<DocumentRange> documentsParam,
+        String focusTopicParam,
+        String instructionsParam) {
+      this(
+          kindParam, totalParam, typePercentParam, difficultyPercentParam, documentsParam,
+          focusTopicParam, instructionsParam, List.of());
+    }
+  }
 
   /**
    * Resultado de pedir.
@@ -245,7 +262,10 @@ public class GenerationRequestService {
       return null;
     }
     PlanRequest plan =
-        new PlanRequest(command.totalQuestions(), command.typePercent(), command.difficultyPercent());
+        command.distribution() == null || command.distribution().isEmpty()
+            ? new PlanRequest(
+                command.totalQuestions(), command.typePercent(), command.difficultyPercent())
+            : PlanRequest.ofDistribution(command.totalQuestions(), command.distribution());
     collect(violations, () -> validator.validatePlan(plan));
     return plan;
   }

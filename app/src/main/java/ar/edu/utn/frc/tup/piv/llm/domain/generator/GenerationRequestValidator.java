@@ -70,11 +70,15 @@ public final class GenerationRequestValidator {
               VALIDATION_OUT_OF_RANGE,
               Map.of(PARAM_MIN, 1, PARAM_MAX, limits.maxQuestions())));
     }
-    checkPercents(request.typePercent(), "Los porcentajes por tipo", "typePercent",
-        violations, details);
-    checkPercents(
-        request.difficultyPercent(), "Los porcentajes por dificultad", "difficultyPercent",
-        violations, details);
+    if (request.distribution().isEmpty()) {
+      checkPercents(request.typePercent(), "Los porcentajes por tipo", "typePercent",
+          violations, details);
+      checkPercents(
+          request.difficultyPercent(), "Los porcentajes por dificultad", "difficultyPercent",
+          violations, details);
+    } else {
+      checkDistribution(request, violations, details);
+    }
     failIfAny(violations, details);
   }
 
@@ -161,6 +165,27 @@ public final class GenerationRequestValidator {
     } else if (from != null && to != null && from > to) {
       violations.add("El rango de páginas es inválido: empieza después de terminar");
       details.add(GenerationViolation.of(FIELD_DOCUMENTS, VALIDATION_INVALID_VALUE));
+    }
+  }
+
+  // Un tipo por fila, cantidades no negativas y la suma igual a la cantidad pedida.
+  private static void checkDistribution(
+      PlanRequest request, List<String> violations, List<GenerationViolation> details) {
+    List<TypeDistribution> rows = request.distribution();
+    boolean invalidRow =
+        rows.stream()
+            .anyMatch(
+                row -> row.type() == null || row.easy() < 0 || row.medium() < 0 || row.hard() < 0);
+    boolean repeated =
+        rows.stream().map(TypeDistribution::type).distinct().count() != rows.size();
+    int sum = rows.stream().mapToInt(TypeDistribution::total).sum();
+    if (invalidRow || repeated || sum != request.total()) {
+      violations.add(
+          "La distribución debe tener un tipo por fila, cantidades no negativas y sumar "
+              + request.total());
+      details.add(
+          new GenerationViolation(
+              "distribution", VALIDATION_INVALID_VALUE, Map.of("sum", request.total())));
     }
   }
 

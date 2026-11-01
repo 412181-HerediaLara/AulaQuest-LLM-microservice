@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionType;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.TypeDistribution;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -82,6 +84,68 @@ class GenerationRequestIT extends AbstractGenerationIT {
     assertThat(received.spec().instructions()).isEqualTo("Preguntas cortas");
     assertThat(received.trace().requestId()).isEqualTo("req-it-1");
     assertThat(received.trace().traceparent()).startsWith("00-0af765");
+  }
+
+  private static String distributionBody(int total, String rows) {
+    return """
+        {"kind":"THEORY","total_questions":%d,"distribution":[%s],
+         "documents":[{"document_id":"%s"}]}"""
+        .formatted(total, rows, SampleCourseMaterial.NOTES.id());
+  }
+
+  @Test
+  void aRequestWithADistributionKeepsItsExactAmountsFromTheRequestToTheWorker() throws Exception {
+    String body =
+        distributionBody(
+            3,
+            """
+            {"type":"MULTIPLE_CHOICE","easy":2,"medium":0,"hard":0},\
+            {"type":"OPEN_ANSWER","easy":0,"medium":0,"hard":1}""");
+
+    mvc.perform(create(body, UUID.randomUUID()))
+        .andExpect(status().isAccepted())
+        .andExpect(jsonPath("$.parameters.distribution[0].type").value("MULTIPLE_CHOICE"))
+        .andExpect(jsonPath("$.parameters.distribution[0].easy").value(2))
+        .andExpect(jsonPath("$.parameters.distribution[1].hard").value(1));
+
+    runner.runNext();
+
+    var plan = producer.produced().get(0).spec().plan();
+    assertThat(plan.distribution())
+        .containsExactly(
+            new TypeDistribution(QuestionType.MULTIPLE_CHOICE, 2, 0, 0),
+            new TypeDistribution(QuestionType.OPEN_ANSWER, 0, 0, 1));
+    assertThat(plan.typePercent().values().stream().mapToInt(Integer::intValue).sum())
+        .isEqualTo(100);
+  }
+
+  @Test
+  void aRequestByPercentsStoresNoDistributionAndKeepsItsAnswer() throws Exception {
+    mvc.perform(create(validBody(), UUID.randomUUID()))
+        .andExpect(status().isAccepted())
+        .andExpect(jsonPath("$.parameters.distribution").doesNotExist());
+
+    assertThat(
+            jdbc.queryForObject(
+                "select count(*) from llm.generation_requests where distribution is null",
+                Integer.class))
+        .isEqualTo(1);
+
+    runner.runNext();
+
+    assertThat(producer.produced().get(0).spec().plan().distribution()).isEmpty();
+  }
+
+  @Test
+  void aDistributionThatDoesNotAddUpAnswers400AndCreatesNothing() throws Exception {
+    String body =
+        distributionBody(5, "{\"type\":\"TRUE_FALSE\",\"easy\":1,\"medium\":1,\"hard\":1}");
+
+    mvc.perform(create(body, UUID.randomUUID())).andExpect(status().isBadRequest());
+
+    assertThat(
+            jdbc.queryForObject("select count(*) from llm.generation_requests", Integer.class))
+        .isZero();
   }
 
   @Test

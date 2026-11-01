@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.MaterialScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.PlanRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionType;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.TypeDistribution;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -44,7 +45,8 @@ public class JdbcGenerationRequestStore implements GenerationRequestStore {
   private static final String COLUMNS =
       """
       id, course_cohort_id, requested_by, kind, status, total_questions, type_percent::text as type_percent,
-      difficulty_percent::text as difficulty_percent, documents::text as documents, focus_topic, instructions,
+      difficulty_percent::text as difficulty_percent,
+      distribution::text as distribution, documents::text as documents, focus_topic, instructions,
       seed, request_hash, attempts, failure_code, failure_detail, request_id, traceparent,
       created_at, started_at, finished_at""";
   /** Tabla de pedidos. */
@@ -70,6 +72,8 @@ public class JdbcGenerationRequestStore implements GenerationRequestStore {
   private static final TypeReference<Map<String, Integer>> TYPE_PERCENT = new TypeReference<>() { };
   /** Tipo del mapa de porcentajes por dificultad. */
   private static final TypeReference<Map<Difficulty, Integer>> DIFFICULTY_PERCENT = new TypeReference<>() { };
+  /** Tipo de la distribución guardada. */
+  private static final TypeReference<List<TypeDistribution>> DISTRIBUTION = new TypeReference<>() { };
   /** Tipo de la lista de documentos guardada. */
   private static final TypeReference<List<StoredRange>> DOCUMENTS = new TypeReference<>() { };
 
@@ -102,9 +106,9 @@ public class JdbcGenerationRequestStore implements GenerationRequestStore {
         jdbc.query(
             """
             insert into llm.generation_requests (course_cohort_id, requested_by, kind, total_questions,
-              type_percent, difficulty_percent, documents, focus_topic, instructions, seed,
+              type_percent, difficulty_percent, distribution, documents, focus_topic, instructions, seed,
               idempotency_key, request_hash, request_id, traceparent)
-            values (?, ?, ?, ?, cast(? as jsonb), cast(? as jsonb), cast(? as jsonb), ?, ?, ?, ?, ?, ?, ?)
+            values (?, ?, ?, ?, cast(? as jsonb), cast(? as jsonb), cast(? as jsonb), cast(? as jsonb), ?, ?, ?, ?, ?, ?, ?)
             on conflict on constraint generation_requests_idempotency_uk do nothing
             returning id
             """,
@@ -115,6 +119,7 @@ public class JdbcGenerationRequestStore implements GenerationRequestStore {
             spec.plan().total(),
             write(spec.plan().typePercent()),
             write(spec.plan().difficultyPercent()),
+            spec.plan().distribution().isEmpty() ? null : write(spec.plan().distribution()),
             write(spec.scope().documents().stream().map(StoredRange::of).toList()),
             spec.scope().focusTopic(),
             spec.instructions(),
@@ -253,12 +258,17 @@ public class JdbcGenerationRequestStore implements GenerationRequestStore {
     return percents;
   }
 
+  private List<TypeDistribution> distributionOf(String json) {
+    return json == null ? List.of() : read(json, DISTRIBUTION);
+  }
+
   private GenerationRequest mapRequest(ResultSet rs) throws SQLException {
     var plan =
         new PlanRequest(
             rs.getInt("total_questions"),
             percentsByType(read(rs.getString("type_percent"), TYPE_PERCENT)),
-            read(rs.getString("difficulty_percent"), DIFFICULTY_PERCENT));
+            read(rs.getString("difficulty_percent"), DIFFICULTY_PERCENT),
+            distributionOf(rs.getString("distribution")));
     List<DocumentRange> documents =
         read(rs.getString("documents"), DOCUMENTS).stream().map(StoredRange::toRange).toList();
     var scope = new MaterialScope(documents, rs.getString("focus_topic"));

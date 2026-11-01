@@ -1,10 +1,16 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.38.0
+  version: 4.39.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.39.0 (aditivo)
+
+    `POST /v1/courses/{courseCohortId}/generation-requests` acepta `distribution`: cantidades exactas por
+    tipo y dificultad. Con ese campo, `type_percent` y `difficulty_percent` no hacen falta y se ignoran;
+    sin él, el pedido se comporta como antes. `parameters` la devuelve para repetir el pedido.
 
     ## Cambios de la 4.38.0
 
@@ -7947,8 +7953,12 @@ components:
         request_id: { type: string }
     CreateGenerationRequest:
       type: object
-      required: [kind, total_questions, type_percent, difficulty_percent, documents]
+      required: [kind, total_questions, documents]
       properties:
+        distribution:
+          type: array
+          description: Cantidades exactas por tipo y dificultad; su suma es `total_questions`. Con este campo no hacen falta los porcentajes, y si llegan se ignoran.
+          items: { $ref: '#/components/schemas/GenerationTypeDistribution' }
         kind: { type: string, enum: [THEORY, PRACTICAL], description: "El generador real de cada tipo llega con su historia; el simulado procesa ambos." }
         total_questions: { type: integer, minimum: 1, maximum: 30, description: "Tope configurable (llm.generator.max-questions)." }
         type_percent: { type: object, description: "Porcentaje entero por tipo de pregunta; suma 100. La clave se acepta en mayúscula (`MULTIPLE_CHOICE`) o en snake_case (`multiple_choice`, la que manda el front compartido); la misma clave en las dos formas se rechaza.", propertyNames: { enum: [MULTIPLE_CHOICE, TRUE_FALSE, SHORT_ANSWER, OPEN_ANSWER, MATCHING, ORDERING, MISSING_WORD, NUMERIC, CLOZE, multiple_choice, true_false, short_answer, open_answer, matching, ordering, missing_word, numeric, cloze] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
@@ -8112,6 +8122,14 @@ components:
         retry_after: { type: integer, minimum: 1, description: "Solo en 503: los mismos segundos que la cabecera Retry-After." }
         violations: { type: array, items: { type: string }, description: Solo en 400. }
         request_id: { type: string }
+    GenerationTypeDistribution:
+      type: object
+      required: [type]
+      properties:
+        type: { type: string, enum: [MULTIPLE_CHOICE, TRUE_FALSE, SHORT_ANSWER, OPEN_ANSWER, MATCHING, ORDERING, MISSING_WORD, NUMERIC, CLOZE] }
+        easy: { type: integer, minimum: 0, default: 0 }
+        medium: { type: integer, minimum: 0, default: 0 }
+        hard: { type: integer, minimum: 0, default: 0 }
     GenerationRequestParameters:
       type: object
       description: |
@@ -8121,6 +8139,10 @@ components:
         opcional ausente no se envía. Solo lo ve el docente que hizo el pedido (el resto recibe 404): las indicaciones libres
         nunca llegan a otro docente.
       properties:
+        distribution:
+          type: array
+          description: Las cantidades pedidas por tipo y dificultad. Solo si el pedido las trajo.
+          items: { $ref: '#/components/schemas/GenerationTypeDistribution' }
         type_percent: { type: object, description: "Porcentaje entero por tipo de pregunta pedido.", propertyNames: { enum: [multiple_choice, true_false, short_answer, open_answer, matching, ordering, missing_word, numeric, cloze] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
         difficulty_percent: { type: object, description: "Porcentaje entero por dificultad pedido.", propertyNames: { enum: [easy, medium, hard] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
         documents:

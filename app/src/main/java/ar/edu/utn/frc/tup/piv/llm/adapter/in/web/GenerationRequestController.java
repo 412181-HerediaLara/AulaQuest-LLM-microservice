@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationSpec;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionType;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.TypeDistribution;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
@@ -178,13 +179,38 @@ public class GenerationRequestController {
           Map<Difficulty, Integer> difficultyPercent,
       List<DocumentItem> documents,
       @JsonProperty("focus_topic") String focusTopic,
-      String instructions) {
+      String instructions,
+      List<DistributionItem> distribution) {
 
     GenerationRequestService.Command toCommand() {
       List<DocumentRange> ranges =
           documents == null ? null : documents.stream().map(DocumentItem::toRange).toList();
       return new GenerationRequestService.Command(
-          kind, totalQuestions, typePercent, difficultyPercent, ranges, focusTopic, instructions);
+          kind,
+          totalQuestions,
+          typePercent,
+          difficultyPercent,
+          ranges,
+          focusTopic,
+          instructions,
+          distribution == null
+              ? List.of()
+              : distribution.stream().map(DistributionItem::toDomain).toList());
+    }
+  }
+
+  // Cantidades exactas de un tipo. Con esto, los porcentajes del pedido se ignoran.
+  public record DistributionItem(QuestionType type, int easy, int medium, int hard) {
+
+    static DistributionItem of(TypeDistribution row) {
+      return new DistributionItem(row.type(), row.easy(), row.medium(), row.hard());
+    }
+
+    // Un elemento nulo pasa sin tipo para que lo rechace el validador.
+    static TypeDistribution toDomain(DistributionItem item) {
+      return item == null
+          ? new TypeDistribution(null, 0, 0, 0)
+          : new TypeDistribution(item.type, item.easy, item.medium, item.hard);
     }
   }
 
@@ -248,7 +274,8 @@ public class GenerationRequestController {
       @JsonProperty("difficulty_percent") Map<String, Integer> difficultyPercent,
       List<DocumentItem> documents,
       @JsonProperty("focus_topic") String focusTopic,
-      String instructions) {
+      String instructions,
+      List<DistributionItem> distribution) {
 
     static Parameters of(GenerationSpec spec) {
       return new Parameters(
@@ -256,7 +283,10 @@ public class GenerationRequestController {
           snakeCaseKeys(spec.plan().difficultyPercent()),
           spec.scope().documents().stream().map(DocumentItem::of).toList(),
           spec.scope().focusTopic(),
-          spec.instructions());
+          spec.instructions(),
+          spec.plan().distribution().isEmpty()
+              ? null
+              : spec.plan().distribution().stream().map(DistributionItem::of).toList());
     }
 
     // Claves en minúscula y en el orden del enum, como las acepta el alta.
