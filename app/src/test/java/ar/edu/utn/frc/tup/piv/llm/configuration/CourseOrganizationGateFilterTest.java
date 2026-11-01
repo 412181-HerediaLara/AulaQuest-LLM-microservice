@@ -15,6 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -24,6 +25,10 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
@@ -65,9 +70,76 @@ class CourseOrganizationGateFilterTest {
     verify(ownership, never()).verify(any(), any());
   }
 
+  @Test
+  void authenticatedWithoutHeadersBindsRegisteredOwner() throws Exception {
+    when(registry.find(COURSE)).thenReturn(Optional.of(UBA));
+    SecurityContextHolder.getContext().setAuthentication(
+        UsernamePasswordAuthenticationToken.authenticated("user", null, List.of()));
+    var request = bareCourseRequest();
+    RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+
+    var outcome = run(request);
+
+    assertThat(outcome.response.getStatus()).isEqualTo(200);
+    assertThat(outcome.passed).isTrue();
+    assertThat(scope.organizationId()).contains(UBA);
+    verify(ownership, never()).verify(any(), any());
+    verify(registry, never()).claim(any(), any());
+  }
+
+  @Test
+  void authenticatedWithoutHeadersRejectsUnknownCourse() throws Exception {
+    when(registry.find(COURSE)).thenReturn(Optional.empty());
+    SecurityContextHolder.getContext().setAuthentication(
+        UsernamePasswordAuthenticationToken.authenticated("user", null, List.of()));
+    var request = bareCourseRequest();
+    RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+
+    var outcome = run(request);
+
+    assertThat(outcome.response.getStatus()).isEqualTo(404);
+    assertThat(outcome.response.getContentAsString()).contains("not_found");
+    assertThat(outcome.passed).isFalse();
+    assertThat(scope.organizationId()).isEmpty();
+    verify(ownership, never()).verify(any(), any());
+    verify(registry, never()).claim(any(), any());
+  }
+
+  @Test
+  void anonymousAuthenticationDoesNotResolveCourse() throws Exception {
+    SecurityContextHolder.getContext().setAuthentication(new AnonymousAuthenticationToken(
+        "key", "anonymous", List.of(new SimpleGrantedAuthority("ROLE_ANONYMOUS"))));
+    assertNoIdentityPasses();
+  }
+
+  @Test
+  void absentAuthenticationDoesNotResolveCourse() throws Exception {
+    assertNoIdentityPasses();
+  }
+
+  private void assertNoIdentityPasses() throws Exception {
+    var request = bareCourseRequest();
+    RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+    var outcome = run(request);
+    assertThat(outcome.response.getStatus()).isEqualTo(200);
+    assertThat(outcome.passed).isTrue();
+    assertThat(scope.organizationId()).isEmpty();
+    verify(registry, never()).find(any());
+    verify(registry, never()).claim(any(), any());
+    verify(ownership, never()).verify(any(), any());
+  }
+
+  private MockHttpServletRequest bareCourseRequest() {
+    String path = "/api/llm/courses/" + COURSE + "/rubrics";
+    var request = new MockHttpServletRequest("GET", path);
+    request.setRequestURI(path);
+    return request;
+  }
+
   @AfterEach
   void clear() {
     RequestContextHolder.resetRequestAttributes();
+    SecurityContextHolder.clearContext();
   }
 
   @Test

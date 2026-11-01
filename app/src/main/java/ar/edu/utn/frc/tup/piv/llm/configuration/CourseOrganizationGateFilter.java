@@ -27,6 +27,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.lang.NonNull;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -109,7 +112,7 @@ public class CourseOrganizationGateFilter extends OncePerRequestFilter {
       @NonNull HttpServletResponse response,
       @NonNull FilterChain chain)
       throws ServletException, IOException {
-    if (!isPrivate(request) || !hasGatewayPrincipal(request)) {
+    if (!isPrivate(request) || !hasIdentity(request)) {
       chain.doFilter(request, response);
       return;
     }
@@ -240,24 +243,21 @@ public class CourseOrganizationGateFilter extends OncePerRequestFilter {
   }
 
   /**
-   * The identity filter must authenticate a user or service before course
-   * ownership is resolved; anonymous requests proceed to Spring Security's
-   * 401 handler without querying Courses.
+   * Resolve ownership for gateway headers or an authenticated security context.
+   * Anonymous requests proceed to Spring Security without querying Courses.
    *
    * @param request incoming HTTP request
-   * @return whether the request carries an authenticated user or service principal
+   * @return whether the request has a principal or authenticated identity
    */
-  private static boolean hasGatewayPrincipal(HttpServletRequest request) {
+  private static boolean hasIdentity(HttpServletRequest request) {
+    Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
     String principalType = request.getHeader(IdentityHeaders.PRINCIPAL_TYPE);
-    if (USER_PRINCIPAL.equals(principalType)) {
-      String userId = request.getHeader(IdentityHeaders.USER_ID);
-      return userId != null && !userId.isBlank();
-    }
-    if (SERVICE_PRINCIPAL.equals(principalType)) {
-      String serviceId = request.getHeader(IdentityHeaders.SERVICE_ID);
-      return serviceId != null && !serviceId.isBlank();
-    }
-    return false;
+    String userId = request.getHeader(IdentityHeaders.USER_ID);
+    String serviceId = request.getHeader(IdentityHeaders.SERVICE_ID);
+    return authentication != null && authentication.isAuthenticated()
+        && !(authentication instanceof AnonymousAuthenticationToken)
+        || USER_PRINCIPAL.equals(principalType) && userId != null && !userId.isBlank()
+        || SERVICE_PRINCIPAL.equals(principalType) && serviceId != null && !serviceId.isBlank();
   }
 
   private static boolean hasJsonBody(HttpServletRequest request) {
