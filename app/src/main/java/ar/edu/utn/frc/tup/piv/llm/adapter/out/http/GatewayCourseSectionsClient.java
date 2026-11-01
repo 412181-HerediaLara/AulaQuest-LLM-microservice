@@ -185,7 +185,7 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
       }
       for (SectionItem item : body.content()) {
         sections.add(new PublicSections.Section(item.id(), item.parentId(),
-            Boolean.TRUE.equals(item.visible()), !Boolean.FALSE.equals(item.active())));
+            Boolean.TRUE.equals(item.visible()), !Boolean.FALSE.equals(item.active()), item.orderIndex()));
       }
       boolean lastPage = body.totalPages() == null
           ? body.content().size() < PAGE_SIZE
@@ -264,10 +264,12 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
   /** @param id sección
    * @param parentId padre, si es subsección
    * @param visible visibilidad para alumnos
-   * @param active si no está dada de baja */
+   * @param active si no está dada de baja
+   * @param orderIndex posición u orden relativo */
   @JsonIgnoreProperties(ignoreUnknown = true)
   private record SectionItem(UUID id, @JsonProperty("parent_section_id") UUID parentId,
-      @JsonProperty("is_visible") Boolean visible, @JsonProperty("is_active") Boolean active) { }
+      @JsonProperty("is_visible") Boolean visible, @JsonProperty("is_active") Boolean active,
+      @JsonProperty("order_index") Integer orderIndex) { }
 
   /** @param sections restricciones por sección */
   @JsonIgnoreProperties(ignoreUnknown = true)
