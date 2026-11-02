@@ -31,12 +31,6 @@ public class InstitutionalCalibrationAdapter implements InstitutionalCalibration
 
   /** {@inheritDoc} */
   @Override
-  public void configureProfile(UUID goldenSetVersionId, UUID rubricVersionId, UUID actorId) {
-    runs.profile(goldenSetVersionId, rubricVersionId, actorId);
-  }
-
-  /** {@inheritDoc} */
-  @Override
   public StartedRun start(UUID goldenSetVersionId, UUID rubricVersionId, UUID key, UUID actorId) {
     var target = candidate();
     return started(runs.createPlatform(

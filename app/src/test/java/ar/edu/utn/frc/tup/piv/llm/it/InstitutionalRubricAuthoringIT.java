@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.AuthoringJobRunner;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.BundleFixtures;
 import ar.edu.utn.frc.tup.piv.llm.application.service.platform.PlatformAiProperties;
@@ -13,6 +14,7 @@ import ar.edu.utn.frc.tup.piv.llm.provider.fake.FakeProviderAdapter;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.math.BigDecimal;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,6 +38,7 @@ class InstitutionalRubricAuthoringIT extends AbstractIntegrationIT {
 
   @Autowired PlatformAiProperties platformAi;
   @Autowired AuthoringJobRunner runner;
+  @Autowired CalibrationRunRepository calibrationRuns;
 
   @BeforeEach
   void certifiedCandidate() {
@@ -102,8 +105,26 @@ class InstitutionalRubricAuthoringIT extends AbstractIntegrationIT {
         .andExpect(status().isCreated()));
   }
 
+  /** Publica una plantilla y deja su corrida aprobada, así pasa a ser el perfil vigente. */
+  private UUID publishAsProfile(String name) throws Exception {
+    var created = publish(name);
+    finish(created.path("calibration_run_id").asText(), true);
+    return UUID.fromString(created.path("rubric_version_id").asText());
+  }
+
   private static String unique(String base) {
     return base + " " + UUID.randomUUID();
+  }
+
+  /** Cierra la corrida como lo hace el worker: pasa de RUNNING a PASSED o FAILED. */
+  private void finish(String run, boolean pass) {
+    jdbc.update("update llm.calibration_runs set state = 'RUNNING' where id = ?::uuid", run);
+    calibrationRuns.finish(UUID.fromString(run), pass, BigDecimal.ZERO, 0);
+  }
+
+  private String profileRubric() throws Exception {
+    return body(mvc.perform(asHumanAdmin(get("/api/llm/admin/institutional-calibration/profile")))
+        .andExpect(status().isOk())).path("rubric_version_id").asText();
   }
 
   private int count(String sql, Object... args) {
@@ -112,7 +133,7 @@ class InstitutionalRubricAuthoringIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void theAdminPublishesAnInstitutionalTemplateAndItBecomesTheProfileWithAQueuedRun() throws Exception {
+  void theAdminPublishesAnInstitutionalTemplateWithAQueuedRunAndItBecomesTheProfileOnlyWhenTheRunPasses() throws Exception {
     String name = unique("Institucional");
     var created = body(confirm(UUID.randomUUID().toString(), manual(name, null, BundleFixtures.bundle(3)))
         .andExpect(status().isCreated()));
@@ -131,8 +152,33 @@ class InstitutionalRubricAuthoringIT extends AbstractIntegrationIT {
         UUID.class, golden)).isEqualTo(rubric);
     assertThat(jdbc.queryForObject("select golden_set_version_id from llm.calibration_runs where id = ?",
         UUID.class, run)).isEqualTo(golden);
-    assertThat(body(mvc.perform(asHumanAdmin(get("/api/llm/admin/institutional-calibration/profile")))
-        .andExpect(status().isOk())).path("rubric_version_id").asText()).isEqualTo(rubric.toString());
+    assertThat(count("select count(*) from llm.institutional_calibration_profiles where rubric_version_id = ?",
+        rubric)).isZero();
+
+    finish(run.toString(), true);
+
+    assertThat(profileRubric()).isEqualTo(rubric.toString());
+    assertThat(jdbc.queryForObject("select golden_set_version_id from llm.institutional_calibration_profiles",
+        UUID.class)).isEqualTo(golden);
+  }
+
+  @Test
+  void aFailedRunLeavesTheCurrentProfileAndAnOlderRunCannotOverwriteANewerOne() throws Exception {
+    var first = publish(unique("Vigente"));
+    finish(first.path("calibration_run_id").asText(), true);
+    String current = profileRubric();
+    assertThat(current).isEqualTo(first.path("rubric_version_id").asText());
+
+    var failing = publish(unique("Fallida"));
+    finish(failing.path("calibration_run_id").asText(), false);
+    assertThat(profileRubric()).isEqualTo(current);
+
+    var older = publish(unique("Vieja"));
+    var newer = publish(unique("Nueva"));
+    finish(older.path("calibration_run_id").asText(), true);
+    assertThat(profileRubric()).isEqualTo(current);
+    finish(newer.path("calibration_run_id").asText(), true);
+    assertThat(profileRubric()).isEqualTo(newer.path("rubric_version_id").asText());
   }
 
   @Test
@@ -203,6 +249,7 @@ class InstitutionalRubricAuthoringIT extends AbstractIntegrationIT {
     var second = body(confirm(UUID.randomUUID().toString(), manual(null, first, BundleFixtures.bundle(3)))
         .andExpect(status().isCreated()));
     UUID current = UUID.fromString(second.path("rubric_version_id").asText());
+    finish(second.path("calibration_run_id").asText(), true);
 
     var stale = body(mvc.perform(asHumanAdmin(post(TEMPLATES + "/" + first + "/golden-set-confirmations"))
         .header("Idempotency-Key", UUID.randomUUID().toString()).content(newCases(unique("Casos"), 3)))
@@ -378,7 +425,7 @@ class InstitutionalRubricAuthoringIT extends AbstractIntegrationIT {
 
   @Test
   void invalidNewCasesAre422AndCreateNothing() throws Exception {
-    UUID rubric = UUID.fromString(publish(unique("Casos inválidos")).path("rubric_version_id").asText());
+    UUID rubric = publishAsProfile(unique("Casos inválidos"));
     ObjectNode invalid = (ObjectNode) json.readTree(newCases(unique("Inválidos"), 3));
     ((ObjectNode) invalid.path("golden_cases").get(0).path("reference_scores")).remove("claridad");
     int before = count("select count(*) from llm.golden_set_families where scope = 'PLATFORM'");
@@ -393,9 +440,14 @@ class InstitutionalRubricAuthoringIT extends AbstractIntegrationIT {
 
   @Test
   void aCourseSeesTheOfferAndItsTeacherAcceptsOrRejectsTheCurrentTemplate() throws Exception {
-    UUID rubric = UUID.fromString(publish(unique("Oferta")).path("rubric_version_id").asText());
+    var created = publish(unique("Oferta"));
+    UUID rubric = UUID.fromString(created.path("rubric_version_id").asText());
     UUID course = UUID.randomUUID();
     String base = "/api/llm/courses/" + course + "/institutional-calibration";
+
+    var notYet = body(mvc.perform(asHumanTeacher(get(base + "/offer"), course)).andExpect(status().isOk()));
+    assertThat(notYet.path("rubric_version_id").asText()).isNotEqualTo(rubric.toString());
+    finish(created.path("calibration_run_id").asText(), true);
 
     var pending = body(mvc.perform(asHumanTeacher(get(base + "/offer"), course)).andExpect(status().isOk()));
     assertThat(pending.path("status").asText()).isEqualTo("PENDING");
@@ -416,7 +468,7 @@ class InstitutionalRubricAuthoringIT extends AbstractIntegrationIT {
 
   @Test
   void aDecisionNeedsAValidAnswerTheCurrentTemplateAndTheCoursesTeacher() throws Exception {
-    UUID rubric = UUID.fromString(publish(unique("Decisión")).path("rubric_version_id").asText());
+    UUID rubric = publishAsProfile(unique("Decisión"));
     UUID course = UUID.randomUUID();
     String base = "/api/llm/courses/" + course + "/institutional-calibration";
 

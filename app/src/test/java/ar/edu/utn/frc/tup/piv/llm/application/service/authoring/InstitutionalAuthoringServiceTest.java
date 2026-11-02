@@ -71,7 +71,7 @@ class InstitutionalAuthoringServiceTest {
   }
 
   @Test
-  void aNewTemplatePublishesEverythingConfiguresTheProfileAndStartsTheRun() {
+  void aNewTemplatePublishesEverythingAndStartsTheRunWithoutTouchingTheProfile() {
     stubCalibration();
     when(rubrics.createPublished(any(), eq(ACTOR.delegatedUserId())))
         .thenReturn(new InstitutionalRubricPort.Saved(RUBRIC, "Institucional", 1));
@@ -90,7 +90,6 @@ class InstitutionalAuthoringServiceTest {
     order.verify(goldenSets).createPreparedDraft("Institucional", RUBRIC, KEYS, ACTOR);
     order.verify(goldenSets, times(3)).addPreparedCase(eq(GOLDEN), eq(KEYS), any(), eq(ACTOR));
     order.verify(goldenSets).publish(GOLDEN, ACTOR);
-    order.verify(calibration).configureProfile(GOLDEN, RUBRIC, ACTOR.delegatedUserId());
     order.verify(calibration).start(GOLDEN, RUBRIC, KEY, ACTOR.delegatedUserId());
     verifyNoInteractions(locks);
   }
@@ -143,7 +142,7 @@ class InstitutionalAuthoringServiceTest {
     assertThatThrownBy(() -> service.confirmGoldenSet(casesRequest("MANUAL", 3), ACTOR))
         .isInstanceOfSatisfying(CodedException.class,
             e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_INSTITUTIONAL_OFFER_STALE));
-    verify(calibration, never()).configureProfile(any(), any(), any());
+    verify(calibration, never()).start(any(), any(), any(), any());
     verifyNoInteractions(goldenSets);
   }
 
@@ -238,7 +237,7 @@ class InstitutionalAuthoringServiceTest {
     assertThat(done.calibrationRunId()).isEqualTo(RUN);
     verify(goldenSets).createPreparedDraft("Casos", RUBRIC, KEYS, ACTOR);
     verify(goldenSets, times(3)).addPreparedCase(eq(GOLDEN), eq(KEYS), any(), eq(ACTOR));
-    verify(calibration).configureProfile(GOLDEN, RUBRIC, ACTOR.delegatedUserId());
+    verify(calibration).start(GOLDEN, RUBRIC, KEY, ACTOR.delegatedUserId());
   }
 
   @Test
