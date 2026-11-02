@@ -1175,7 +1175,7 @@ paths:
       operationId: getInstitutionalCalibrationOffer
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
-      responses: {'200': {description: Oferta, content: {application/json: {schema: {$ref: '#/components/schemas/InstitutionalCalibrationOffer'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Oferta, content: {application/json: {schema: {$ref: '#/components/schemas/InstitutionalCalibrationOffer'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/institutional-calibration/decision:
     put:
       summary: El docente acepta o rechaza la calibración institucional vigente
@@ -1184,7 +1184,7 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       requestBody: {required: true, content: {application/json: {schema: {type: object, required: [decision, rubric_version_id], properties: {decision: {type: string, enum: [ACCEPTED, REJECTED]}, rubric_version_id: {type: string, format: uuid}}}}}}
-      responses: {'200': {description: Oferta con la decisión, content: {application/json: {schema: {$ref: '#/components/schemas/InstitutionalCalibrationOffer'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Oferta con la decisión, content: {application/json: {schema: {$ref: '#/components/schemas/InstitutionalCalibrationOffer'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/rubric-authoring/prompt-previews:
     post:
       summary: Arma, sin IA, el user prompt de una rúbrica asistida para aceptar, editar o rechazar
