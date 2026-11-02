@@ -165,13 +165,12 @@ public final class CreditEconomyResponses {
    * @param remaining unused financing quota */
   public record PolicyQuota(String limit, String used, String remaining) { }
 
-  /** Public immutable movement, never a private command payload.
-   * @param id immutable posting identity
+  /** @param id immutable posting identity, never a private command payload
    * @param operation public operation kind
    * @param dimension accounting dimension
    * @param amount signed exact credits
    * @param occurredAt durable posting time
-   * @param domain functional AI domain that caused the posting; explicit null when it has none */
+   * @param domain AI domain that caused the posting, or explicit null */
   public record Movement(UUID id, String operation, String dimension, String amount, @JsonProperty("occurred_at") Instant occurredAt,
       @JsonInclude(JsonInclude.Include.ALWAYS) String domain) {
     /** @param value already privacy-filtered financial movement

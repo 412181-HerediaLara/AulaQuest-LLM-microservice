@@ -20,9 +20,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 /** Read-only repeatable snapshots; GET never enrolls or initializes accounts. */
 @Component
 public final class JdbcCreditEconomyQueries implements CreditEconomyQueryPort {
-  /** Functional AI domain persisted by the ledger fact a posting references, within the same cohort. Canonical
-   * attribution references the fact kind (FIXED, REQUEST, ATTEMPT); TRACKING references the ledger table that changed.
-   * Primary-key lookups only, so a posting never multiplies; openings, checkpoints and non-AI references stay null. */
+  /** AI domain of the ledger fact a posting references, in the same cohort.
+   * Canonical postings name the fact (FIXED, REQUEST, ATTEMPT); TRACKING ones
+   * name the ledger table. Primary-key lookups, so a posting never multiplies;
+   * openings, checkpoints and non-AI references stay null. */
   private static final String POSTING_DOMAIN = """
       case
         when p.reference_type in ('FIXED','gateway_economic_operations') then (select o.domain

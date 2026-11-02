@@ -46,7 +46,7 @@ intento físico. Las consultas del alumno no lo proyectaban:
 [creditos-estudiantes.md](../contracts/equipos/creditos-estudiantes.md) (aviso y semántica para frontend),
 [economia-creditos-por-partidas-historial.md](../02-arquitectura-y-plataforma/economia-creditos-por-partidas-historial.md)
 y [decisiones y pendientes](../00-gobierno-y-evolucion/02-decisiones-y-pendientes.md) (pendientes: granularidad
-del v2, sobre de reserva en la vista docente, historial ADMIN).
+del v2, diferencias con la vista docente, historial ADMIN).
 
 ## Evidencia de prueba
 

@@ -77,6 +77,6 @@ public interface CreditEconomyQueryPort {
    * @param dimension accounting dimension
    * @param amount signed exact credits
    * @param occurredAt durable timestamp
-   * @param domain functional AI domain of the referenced ledger fact; null when the posting has none */
+   * @param domain AI domain of the referenced ledger fact, or null */
   record Movement(UUID id, String operation, String dimension, String amount, Instant occurredAt, String domain) { }
 }

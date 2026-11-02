@@ -3,8 +3,8 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.credits;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CreditHistoryQuery.View;
 
 /** UNION de hechos económicos; reservas y auditoría no son asientos de consumo.
- * La última columna, domain, es el dominio funcional que persistió la operación de IA que originó la fila;
- * es nula cuando la fila no proviene de una operación de IA (asignaciones, apertura histórica consolidada). */
+ * La última columna, domain, es el dominio que persistió la operación de IA
+ * que originó la fila; es nula en asignaciones y en la apertura consolidada. */
 final class CreditHistorySql {
   /** Delatas calculados sobre toda la secuencia, antes de período o cursor. */
   private static final String MOVEMENTS = """

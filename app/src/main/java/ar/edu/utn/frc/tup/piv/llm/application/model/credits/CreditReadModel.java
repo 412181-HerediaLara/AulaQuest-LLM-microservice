@@ -174,7 +174,7 @@ public final class CreditReadModel {
    * @param kind dato canónico
    * @param posting dato canónico
    * @param evidence dato canónico
-   * @param domain dominio funcional persistido por la operación de IA; nulo si la fila no proviene de una */
+   * @param domain dominio de IA persistido; nulo si la fila no viene de IA */
   public record Movement(String id,
       Instant at,
       String kind,

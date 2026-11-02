@@ -735,9 +735,11 @@ Registro: [historial-creditos-dominio](../registro/2026-11-01-historial-creditos
   consumo, liberación, y una por partida si la financiaron varias fuentes). Agruparlas cambiaría el significado de
   `id` (hoy es el posting), así que no se tocó. Proponemos, si frontend lo necesita, un campo aditivo de
   agrupación (p. ej. `reference_id`) antes que cambiar la granularidad. Decide frontend con Fran.
-- *Sobre de reserva en la vista docente.* En RESERVATIONS el alumno ve `domain` en REQUEST_ENVELOPE (sale de la
-  solicitud); el historial docente, que resuelve el dominio por intento u operación, lo deja `null` en esa fila.
-  Alinearlo cambia la respuesta docente: queda para una decisión aparte.
+- *Diferencias con la vista docente.* El historial docente resuelve el dominio uniendo `ai_call_log` con
+  `economic_operation_id`; el del alumno lo lee de la fila que origina el movimiento. Por eso el alumno puede ver
+  `domain` donde el docente ve `null`, nunca al revés: en REQUEST_ENVELOPE (sale de la solicitud) y en `entry:` /
+  `retention:` cuando el intento no tiene `economic_operation_id` (la comparación con nulo descarta el join).
+  Alinearlo cambia la respuesta docente: queda para una decisión aparte (observado en la review de la PR #384).
 - *Historial ADMIN.* `AdminCreditMovement` no expone `domain`; ADMIN ya lo tiene por llamada en
   `/admin/consumption/calls`. Sumarlo sería otro cambio aditivo si se pide.
 
