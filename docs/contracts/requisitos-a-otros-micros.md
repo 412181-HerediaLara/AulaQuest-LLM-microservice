@@ -202,6 +202,12 @@ asumiendo que ya está acordado.
 
 ## D. Requisitos comerciales de la economía de Créditos (B8)
 
+> **Actualización 2026-11-02:** Mercado respondió con su propuesta v0.1 y G03 aceptó la dirección
+> funcional (paquetes fijos, compra directa, sin subastas en v1). El contrato técnico candidato,
+> todavía **no aprobado**, está en
+> [mercado-b8-creditos-ia-contrato-candidato.md](equipos/mercado-b8-creditos-ia-contrato-candidato.md);
+> su canal existe solo como código apagado. Lo que sigue es el relevamiento original.
+
 **Estado:** propuesta de Tema 07, **sin acuerdo de ningún equipo**. Las capacidades financieras
 internas de LLM existen y están probadas con fakes ([continuidad](../02-arquitectura-y-plataforma/economia-creditos-por-partidas.md),
 [ADR-031](../00-gobierno-y-evolucion/adr/ADR-031-economia-creditos-por-partidas.md)); no hay
