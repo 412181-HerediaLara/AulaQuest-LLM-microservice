@@ -39,6 +39,8 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
   private static final String FINISHED_AT = "finished_at";
   /** Columna `weight` de las dimensiones de rúbrica. */
   private static final String WEIGHT = "weight";
+  /** Columna `rubric_version_id` de las corridas y sus consultas. */
+  private static final String RUBRIC_VERSION_ID = "rubric_version_id";
   /** Valor de rúbrica modular con dimensiones custom del curso. */
   private static final String MODULAR_CUSTOM = "MODULAR_CUSTOM";
   /** Capacidad inicial del texto acumulado de la rúbrica (5 dimensiones típicas). */
@@ -284,8 +286,8 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
   }
 
   /** @param key clave de idempotencia
-   * @return la huella del pedido que creó la corrida institucional con esa clave; vacía si no hay
-   *     corrida o es anterior a la huella */
+   * @return la huella del pedido que creó la corrida institucional con
+   *     esa clave; vacía si no hay corrida o es anterior a la huella */
   public Optional<String> platformRequestHash(UUID key) {
     return jdbc.query("select request_hash from llm.calibration_runs where stage='PLATFORM'"
         + " and course_id is null and idempotency_key=? and request_hash is not null",
@@ -568,7 +570,7 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
             (rs, row) ->
                 new Profile(
                     rs.getObject("golden_set_version_id", UUID.class),
-                    rs.getObject("rubric_version_id", UUID.class),
+                    rs.getObject(RUBRIC_VERSION_ID, UUID.class),
                     rs.getTimestamp("configured_at").toInstant()))
         .stream()
         .findFirst();
@@ -578,7 +580,7 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
    * @return la plantilla del perfil, si existe. */
   public Optional<UUID> lockedProfileRubric() {
     return jdbc.query("select rubric_version_id from llm.institutional_calibration_profiles for share",
-        (rs, row) -> rs.getObject("rubric_version_id", UUID.class)).stream().findFirst();
+        (rs, row) -> rs.getObject(RUBRIC_VERSION_ID, UUID.class)).stream().findFirst();
   }
 
   /** Configura el perfil de calibración institucional, validando que ambas
@@ -913,9 +915,10 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
     return closed;
   }
 
-  /** Deja como perfil institucional la última corrida aprobada, salvo que haya otra más nueva en cola o
-   * en curso: esa decide cuando termine. Se reevalúa cada vez que una corrida cierra, así una aprobada que
-   * esperaba a otra más nueva se promueve si la más nueva falla o expira. */
+  /** Deja como perfil institucional la última corrida aprobada, salvo que
+   * haya otra más nueva en cola o en curso: esa decide cuando termine. Se
+   * reevalúa cada vez que una corrida cierra, así una aprobada que esperaba
+   * a otra más nueva se promueve si la más nueva falla o expira. */
   private void promoteLatestPassedInstitutionalRun() {
     jdbc.update(
         INSERT_INTO
@@ -938,7 +941,7 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
   public Optional<UUID> latestPlatformRunRubric() {
     return jdbc.query("select rubric_version_id from llm.calibration_runs where stage='PLATFORM'"
         + " and course_id is null order by created_at desc limit 1",
-        (rs, row) -> rs.getObject("rubric_version_id", UUID.class)).stream().findFirst();
+        (rs, row) -> rs.getObject(RUBRIC_VERSION_ID, UUID.class)).stream().findFirst();
   }
 
   /** Deja el veredicto de una corrida que terminó sin cumplir PAR-14.
@@ -1049,7 +1052,7 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
             rs.getObject("id", UUID.class), rs.getObject("course_id", UUID.class), rs.getString("stage")),
         new RunProgress(rs.getString("state"), rs.getInt("progress")),
         new RunTargets(
-            rs.getObject("rubric_version_id", UUID.class),
+            rs.getObject(RUBRIC_VERSION_ID, UUID.class),
             rs.getObject("golden_set_version_id", UUID.class),
             rs.getObject("model_deployment_id", UUID.class)),
         new RunMetrics(

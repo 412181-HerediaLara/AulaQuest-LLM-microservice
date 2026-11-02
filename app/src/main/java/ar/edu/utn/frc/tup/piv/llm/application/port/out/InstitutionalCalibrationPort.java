@@ -10,14 +10,14 @@ public interface InstitutionalCalibrationPort {
   Optional<StartedRun> findByKey(UUID key);
 
   /** @param key clave de idempotencia
-   * @return la huella del pedido que creó la corrida con esa clave; vacía si no hay corrida o es anterior
-   *     a la huella */
+   * @return la huella del pedido que creó la corrida con esa clave;
+   *     vacía si no hay corrida o es anterior a la huella */
   Optional<String> requestHash(UUID key);
 
   /** @param goldenSetVersionId golden set institucional publicado
    * @param rubricVersionId plantilla institucional publicada
    * @param key clave de idempotencia
-   * @param requestHash huella del pedido, para detectar la clave reutilizada con otro contenido
+   * @param requestHash huella del pedido (clave reusada con otro contenido)
    * @param actorId admin
    * @return la corrida encolada con el modelo candidato elegido */
   StartedRun start(UUID goldenSetVersionId, UUID rubricVersionId, UUID key, String requestHash, UUID actorId);
