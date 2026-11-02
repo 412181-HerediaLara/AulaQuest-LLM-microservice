@@ -72,7 +72,7 @@ public class AdminRubricAssistController {
   public ResponseEntity<JobResponse> requestPreflight(
       @RequestHeader(value = IDEMPOTENCY_KEY, required = false) UUID idempotencyKey,
       @RequestBody AssistRequest request) {
-    var actor = authorization.requirePermittedUser();
+    var actor = authorization.requireHumanAdminOrInstitutionalManager();
     var input = input(request);
     budget.requireRoom();
     var job = service.requestPreflight(new RubricAssistService.Request(PlatformAuthoringScope.ID, input,
@@ -98,7 +98,7 @@ public class AdminRubricAssistController {
   public ResponseEntity<JobResponse> requestProposal(
       @RequestHeader(value = IDEMPOTENCY_KEY, required = false) UUID idempotencyKey,
       @RequestBody AssistRequest request) {
-    var actor = authorization.requirePermittedUser();
+    var actor = authorization.requireHumanAdminOrInstitutionalManager();
     if (request.preflightId() == null) {
       throw CatalogCodes.unprocessable("Falta la validación previa", "preflight_id",
           CatalogCodes.VALIDATION_REQUIRED, Map.of());
@@ -124,11 +124,12 @@ public class AdminRubricAssistController {
       value = AdminRubricAuthoringController.TEMPLATE_WRITE, legacyRoles = {ADMIN_ROLE})
   @GetMapping("/lock")
   public LockResponse lock() {
-    return RubricAssistDtos.lock(service.lock(PlatformAuthoringScope.ID, authorization.requirePermittedUser()));
+    var actor = authorization.requireHumanAdminOrInstitutionalManager();
+    return RubricAssistDtos.lock(service.lock(PlatformAuthoringScope.ID, actor));
   }
 
   private JobResponse read(AuthoringJobKind kind, UUID id) {
-    var actor = authorization.requirePermittedUser();
+    var actor = authorization.requireHumanAdminOrInstitutionalManager();
     return service.find(PlatformAuthoringScope.ID, kind, id, actor).map(job -> JobResponse.from(job, mapper))
         .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND));
   }

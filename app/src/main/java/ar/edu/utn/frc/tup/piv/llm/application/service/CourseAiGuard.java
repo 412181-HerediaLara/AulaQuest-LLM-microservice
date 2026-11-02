@@ -39,8 +39,8 @@ public class CourseAiGuard {
   /** Telemetría; ausente solo en constructores de pruebas. */
   private final GuardDecisionMetrics metrics;
 
-  /** IA de la plataforma; sin ella, el alcance de plataforma no gasta. */
-  private PlatformAiProperties platformAi;
+  /** IA de la plataforma; {@code null} en pruebas, donde su alcance no gasta. */
+  private final PlatformAiProperties platformAi;
 
   /**
    * Constructor de compatibilidad: sin fuente de permiso de calibración,
@@ -76,24 +76,32 @@ public class CourseAiGuard {
     this(modesParam, calibrationPermissionsParam, inProcessEmbeddingsParam, null);
   }
 
-  /** @param modesParam modo de IA de Cursos
+  /** Sin IA de plataforma: el alcance de plataforma no gasta.
+   * @param modesParam modo de IA de Cursos
    * @param calibrationPermissionsParam permisos de calibración
    * @param inProcessEmbeddingsParam detector de embeddings locales
    * @param metricsParam métricas de decisiones */
-  @Autowired
   public CourseAiGuard(CourseAiModePort modesParam,
       CourseCalibrationPermissionPort calibrationPermissionsParam,
       InProcessEmbeddings inProcessEmbeddingsParam, @Nullable GuardDecisionMetrics metricsParam) {
+    this(modesParam, calibrationPermissionsParam, inProcessEmbeddingsParam, metricsParam, null);
+  }
+
+  /** @param modesParam modo de IA de Cursos
+   * @param calibrationPermissionsParam permisos de calibración
+   * @param inProcessEmbeddingsParam detector de embeddings locales
+   * @param metricsParam métricas de decisiones
+   * @param platformAiParam IA de la plataforma, que decide el modo de su alcance */
+  @Autowired
+  public CourseAiGuard(CourseAiModePort modesParam,
+      CourseCalibrationPermissionPort calibrationPermissionsParam,
+      InProcessEmbeddings inProcessEmbeddingsParam, @Nullable GuardDecisionMetrics metricsParam,
+      @Nullable PlatformAiProperties platformAiParam) {
     this.modes = modesParam;
     this.calibrationPermissions = calibrationPermissionsParam;
     this.inProcessEmbeddings = inProcessEmbeddingsParam;
     this.metrics = metricsParam;
-  }
-
-  /** @param value IA de la plataforma, que decide el modo de su alcance */
-  @Autowired(required = false)
-  public void setPlatformAi(PlatformAiProperties value) {
-    this.platformAi = value;
+    this.platformAi = platformAiParam;
   }
 
   private boolean platformEnabled() {

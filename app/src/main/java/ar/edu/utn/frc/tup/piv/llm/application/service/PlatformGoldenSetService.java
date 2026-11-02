@@ -104,8 +104,7 @@ public class PlatformGoldenSetService {
     return created;
   }
 
-  /** Borrador preparado para una plantilla de 1..N dimensiones: sus casos
-   * puntúan las claves de esa plantilla, no las cinco fijas.
+  /** Borrador cuyos casos puntúan las claves de una plantilla de 1..N dimensiones.
    * @param name nombre de la familia nueva
    * @param rubricVersionId plantilla institucional
    * @param dimensionKeys claves de la plantilla

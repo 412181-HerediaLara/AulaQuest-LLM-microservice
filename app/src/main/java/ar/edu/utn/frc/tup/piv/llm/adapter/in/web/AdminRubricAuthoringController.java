@@ -72,7 +72,7 @@ public class AdminRubricAuthoringController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = TEMPLATE_WRITE, legacyRoles = {ADMIN_ROLE})
   @PostMapping("/prompt-previews")
   public PromptPreviewResponse promptPreview(@RequestBody PromptPreviewRequest request) {
-    authorization.requirePermittedUser();
+    authorization.requireHumanAdminOrInstitutionalManager();
     var dimensions = RubricAuthoringDtos.drafts(request.dimensions());
     int cases = caseCount(request.caseCount());
     return new PromptPreviewResponse(UserPromptBuilder.build(dimensions, cases), UserPromptBuilder.TEMPLATE_VERSION,
@@ -84,7 +84,7 @@ public class AdminRubricAuthoringController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = TEMPLATE_WRITE, legacyRoles = {ADMIN_ROLE})
   @PostMapping("/external-templates")
   public ExternalTemplateResponse externalTemplate(@RequestBody ExternalTemplateRequest request) {
-    authorization.requirePermittedUser();
+    authorization.requireHumanAdminOrInstitutionalManager();
     var dimensions = RubricAuthoringDtos.drafts(request.dimensions());
     int cases = caseCount(request.caseCount());
     try {
@@ -101,7 +101,7 @@ public class AdminRubricAuthoringController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = TEMPLATE_WRITE, legacyRoles = {ADMIN_ROLE})
   @PostMapping("/external-validations")
   public ExternalValidationResponse externalValidation(@RequestBody ExternalValidationRequest request) {
-    authorization.requirePermittedUser();
+    authorization.requireHumanAdminOrInstitutionalManager();
     var result = external.validate(request.pastedText(), RubricAuthoringDtos.drafts(request.dimensions()));
     return new ExternalValidationResponse(result.valid(), result.errors().stream().map(ErrorItem::from).toList(),
         result.bundle());
@@ -119,7 +119,7 @@ public class AdminRubricAuthoringController {
       @RequestHeader(value = "X-Request-Id", required = false) String requestId,
       @RequestHeader(value = "traceparent", required = false) String traceparent,
       @RequestBody ConfirmationRequest request) {
-    CallerIdentity actor = authorization.requirePermittedUser();
+    CallerIdentity actor = authorization.requireHumanAdminOrInstitutionalManager();
     if (idempotencyKey == null) {
       throw CatalogCodes.unprocessable("Falta la clave de idempotencia", IDEMPOTENCY_KEY,
           CatalogCodes.VALIDATION_REQUIRED, Map.of());

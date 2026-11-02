@@ -6,7 +6,9 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.PlatformAiUsagePort;
 import java.util.Map;
 import org.springframework.stereotype.Service;
 
-/** Presupuesto de IA de la plataforma: tope mensual de pedidos del admin. */
+/** Presupuesto de IA de la plataforma: tope mensual de pedidos del admin.
+ * Es orientativo: cuenta y encola sin bloqueo, y pedidos simultáneos
+ * pueden pasarse. */
 @Service
 public class PlatformAiBudget {
   /** Estado HTTP del presupuesto agotado. */
@@ -22,11 +24,6 @@ public class PlatformAiBudget {
   public PlatformAiBudget(PlatformAiProperties propertiesParam, PlatformAiUsagePort usageParam) {
     this.properties = propertiesParam;
     this.usage = usageParam;
-  }
-
-  /** @return si la plataforma puede gastar IA */
-  public boolean enabled() {
-    return properties.isEnabled();
   }
 
   /** @throws CodedException 429 si el mes ya usó el tope */

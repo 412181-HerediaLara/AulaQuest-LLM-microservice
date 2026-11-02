@@ -25,8 +25,20 @@ confirmations}` y `/admin/rubric-templates/{versionId}/golden-set-confirmations`
 transacción, publica la plantilla, publica el golden set institucional preparado para sus claves, configura el
 perfil institucional y lanza la corrida con el modelo candidato. Misma `Idempotency-Key`, mismo resultado.
 
+## Riesgos conocidos
+
+- **El perfil se fija antes de que termine la corrida.** Al confirmar, el perfil institucional ya apunta al par
+  plantilla + golden set. Si la corrida falla o no aprueba, el perfil queda igual apuntando a un par sin calibrar y
+  los cursos ven esa oferta como vigente.
+- **Casos nuevos solo para la plantilla vigente.** `golden-set-confirmations` responde 409
+  `LLM_INSTITUTIONAL_OFFER_STALE` si la plantilla no es la del perfil vigente; así una versión vieja no reapunta el
+  perfil ni cambia la oferta de todos los cursos.
+- **Misma `Idempotency-Key`, otro pedido.** Repetir una clave con otro bundle (otras claves de dimensión) responde 409
+  `LLM_IDEMPOTENCY_KEY_REUSED`; la comparación es por claves de dimensión, no por nombre ni prompt.
+
 ## Pendiente
 
+- Fijar el perfil recién cuando la corrida aprueba (hoy se fija al confirmar, ver Riesgos conocidos).
 - Que `ACCEPTED` cambie con qué rúbrica/evaluador se corrige el curso (hoy solo se registra la decisión).
 - `LLM_RUBRIC_DUPLICATE_CONTENT` no se aplica todavía entre plantillas institucionales.
 - `./mvnw verify` no se corrió en esta rama (pedido de Lucas).

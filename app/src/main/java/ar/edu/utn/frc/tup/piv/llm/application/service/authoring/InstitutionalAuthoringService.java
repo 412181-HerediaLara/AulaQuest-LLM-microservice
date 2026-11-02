@@ -24,6 +24,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @DetailedPromptEnabled
 public class InstitutionalAuthoringService {
+  /** Número de la primera versión de una plantilla. */
+  private static final int FIRST_VERSION = 1;
   /** Largo máximo del nombre de un golden set. */
   private static final int MAX_GOLDEN_SET_NAME = 160;
   /** Mensaje de una clave usada para otra cosa. */
@@ -65,9 +67,7 @@ public class InstitutionalAuthoringService {
     keys.lockKey(PlatformAuthoringScope.ID, request.idempotencyKey());
     var previous = calibration.findByKey(request.idempotencyKey());
     if (previous.isPresent()) {
-      var run = previous.get();
-      return new RubricBundleConfirmationService.Confirmed(run.rubricVersionId(), run.goldenSetVersionId(), run.id(),
-          run.state());
+      return replay(previous.get(), RubricBundleConfirmationService.check(request).bundle().keys());
     }
     if (RubricAuthoringOrigin.AI_ASSISTED.name().equals(request.origin())) {
       locks.requireUnblocked(new AuthoringJob.Owner(PlatformAuthoringScope.ID, actor.delegatedUserId()));
@@ -82,10 +82,24 @@ public class InstitutionalAuthoringService {
     return new RubricBundleConfirmationService.Confirmed(saved.id(), run.goldenSetVersionId(), run.id(), run.state());
   }
 
-  /** Casos nuevos para una plantilla institucional publicada, a mano.
+  /** Repite lo creado con la misma clave, salvo que el pedido sea de otra plantilla.
+   * @param run corrida que dejó la clave
+   * @param requestedKeys claves de las dimensiones del pedido repetido
+   * @return lo creado la primera vez */
+  private RubricBundleConfirmationService.Confirmed replay(InstitutionalCalibrationPort.StartedRun run,
+      List<String> requestedKeys) {
+    if (!rubrics.publishedKeys(run.rubricVersionId()).filter(requestedKeys::equals).isPresent()) {
+      throw new CodedException(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED, KEY_REUSED);
+    }
+    return new RubricBundleConfirmationService.Confirmed(run.rubricVersionId(), run.goldenSetVersionId(), run.id(),
+        run.state());
+  }
+
+  /** Casos nuevos para la plantilla del perfil institucional vigente, a mano.
    * @param request plantilla, origen, nombre, casos y clave
    * @param actor admin, con su traza
-   * @return golden set publicado y corrida; casos inválidos no crean nada */
+   * @return golden set publicado y corrida; casos inválidos o una plantilla
+   *     que no es la vigente no crean nada */
   @Transactional
   public GoldenSetConfirmationService.Confirmed confirmGoldenSet(GoldenSetConfirmationService.Confirmation request,
       CallerIdentity actor) {
@@ -99,6 +113,12 @@ public class InstitutionalAuthoringService {
       return new GoldenSetConfirmationService.Confirmed(run.goldenSetVersionId(), run.id(), run.state());
     }
     String name = GoldenSetConfirmationService.checked(request);
+    UUID current = calibration.profileRubric().orElse(null);
+    if (!request.rubricVersionId().equals(current)) {
+      throw new CodedException(CatalogCodes.LLM_INSTITUTIONAL_OFFER_STALE,
+          "La plantilla no es la del perfil institucional vigente; recargá antes de confirmar",
+          current == null ? Map.of() : Map.<String, Object>of("rubric_version_id", current));
+    }
     List<String> dimensionKeys = rubrics.publishedKeys(request.rubricVersionId())
         .orElseThrow(() -> CatalogCodes.resourceConflict(CatalogCodes.LLM_VERSION_SOURCE_NOT_PUBLISHED,
             "Solo una plantilla institucional publicada puede recibir casos de prueba nuevos", "rubricTemplate"));
@@ -144,7 +164,7 @@ public class InstitutionalAuthoringService {
   }
 
   private static String goldenSetName(InstitutionalRubricPort.Saved saved) {
-    if (saved.version() == 1) {
+    if (saved.version() == FIRST_VERSION) {
       return saved.name();
     }
     String suffix = " · v" + saved.version();

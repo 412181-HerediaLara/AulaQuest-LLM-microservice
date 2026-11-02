@@ -75,7 +75,8 @@ public class InstitutionalOfferService {
     REJECTED
   }
 
-  /** @param rubricVersionId plantilla vigente, o {@code null}
+  /** Oferta vigente vista por un curso.
+   * @param rubricVersionId plantilla vigente, o {@code null}
    * @param status estado para el curso
    * @param decidedAt cuándo decidió, o {@code null} */
   public record Offer(UUID rubricVersionId, Status status, Instant decidedAt) { }

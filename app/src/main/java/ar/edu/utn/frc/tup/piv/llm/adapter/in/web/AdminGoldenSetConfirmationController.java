@@ -60,7 +60,7 @@ public class AdminGoldenSetConfirmationController {
       @RequestHeader(value = "X-Request-Id", required = false) String requestId,
       @RequestHeader(value = "traceparent", required = false) String traceparent,
       @RequestBody GoldenSetConfirmationRequest request) {
-    CallerIdentity actor = authorization.requirePermittedUser();
+    CallerIdentity actor = authorization.requireHumanAdminOrInstitutionalManager();
     if (idempotencyKey == null) {
       throw CatalogCodes.unprocessable("Falta la clave de idempotencia", IDEMPOTENCY_KEY,
           CatalogCodes.VALIDATION_REQUIRED, Map.of());

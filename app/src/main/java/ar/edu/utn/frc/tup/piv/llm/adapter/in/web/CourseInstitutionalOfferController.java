@@ -66,7 +66,8 @@ public class CourseInstitutionalOfferController {
    * @return la oferta con la decisión guardada */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.calibration.write",
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE,
+          DOCENTE_ROLE})
   @PutMapping("/decision")
   public OfferResponse decide(@PathVariable UUID courseId, @RequestBody DecisionRequest request) {
     CallerIdentity actor = authorization.requirePermittedUser();

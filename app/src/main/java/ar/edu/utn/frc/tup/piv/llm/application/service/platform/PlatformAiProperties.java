@@ -16,6 +16,11 @@ public class PlatformAiProperties {
   /** Pedidos con IA del admin por mes calendario. */
   private int monthlyJobLimit = DEFAULT_MONTHLY_JOB_LIMIT;
 
+  /** Valores por defecto: apagado y con el tope mensual por defecto. */
+  public PlatformAiProperties() {
+    this.enabled = false;
+  }
+
   /** @return si la plataforma puede gastar IA */
   public boolean isEnabled() {
     return enabled;
