@@ -1,0 +1,403 @@
+package ar.edu.utn.frc.tup.piv.llm.it;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.AuthoringJobRunner;
+import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.BundleFixtures;
+import ar.edu.utn.frc.tup.piv.llm.application.service.platform.PlatformAiProperties;
+import ar.edu.utn.frc.tup.piv.llm.provider.fake.FakeProviderAdapter;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.web.servlet.ResultActions;
+
+/** La plantilla institucional que arma el admin y la oferta que ven los cursos, contra Postgres real. */
+@TestPropertySource(properties = {
+    "llm.evaluation.detailed-prompt.enabled=true",
+    "llm.evaluation.detailed-prompt.poll-delay-ms=3600000"})
+class InstitutionalRubricAuthoringIT extends AbstractIntegrationIT {
+  private static final String ADMIN = "/api/llm/admin/rubric-authoring";
+  private static final String TEMPLATES = "/api/llm/admin/rubric-templates";
+  private static final String DIMS = """
+      [{"key":"autonomia","name":"Autonomía","weight":60,"description":"Razona y prueba antes de pedir ayuda"},
+       {"key":"claridad","name":"Claridad","weight":40,"description":"Explica su duda con claridad y contexto"}]""";
+  private static final String PROMPT = "Evaluá si el alumno razona antes de pedir código, si prueba ideas propias"
+      + " y si explica su duda con claridad.";
+
+  @Autowired PlatformAiProperties platformAi;
+  @Autowired AuthoringJobRunner runner;
+
+  @BeforeEach
+  void certifiedCandidate() {
+    var encrypted = crypto.encrypt("{}");
+    UUID credentialId = UUID.randomUUID();
+    jdbc.update("insert into llm.provider_credentials (id, provider_key, display_name, public_configuration,"
+            + " encrypted_secrets, secret_nonce, secret_mask, created_by_user_id, state)"
+            + " values (?, 'fake', ?, '{}'::jsonb, ?, ?, 'fake', ?, 'ACTIVE')",
+        credentialId, "institutional-" + credentialId, encrypted.value(), encrypted.nonce(), TEACHER);
+    jdbc.update("update llm.model_deployments set calibration_target=false where calibration_target");
+    jdbc.update("insert into llm.model_deployments (id, credential_id, provider_key, adapter_version, model_id,"
+            + " model_version, capabilities, evaluator_state, calibration_target) values (?, ?, 'fake', '1', ?,"
+            + " 'provider-managed', cast(? as jsonb), 'CANDIDATE', true)",
+        UUID.randomUUID(), credentialId, "institutional-model-" + credentialId,
+        "{\"kind\":\"chat\",\"context_window_tokens\":131072,\"tokenizer_id\":\"utf8-codepoint/4\","
+            + "\"snapshot_version\":\"deployment-capabilities/1\",\"signature\":\"sha256:" + "0".repeat(64)
+            + "\",\"observed_at\":\"2026-10-22T05:30:00Z\"}");
+  }
+
+  @AfterEach
+  void restoreDefaults() {
+    platformAi.setEnabled(false);
+    platformAi.setMonthlyJobLimit(50);
+  }
+
+  private static String manual(String name, UUID base, ObjectNode bundle) {
+    ObjectNode body = BundleFixtures.MAPPER.createObjectNode().put("origin", "MANUAL");
+    if (name != null) {
+      body.put("rubric_name", name);
+    }
+    if (base != null) {
+      body.put("base_rubric_version_id", base.toString());
+    }
+    body.set("bundle", bundle);
+    return body.toString();
+  }
+
+  private static String newCases(String name, int count) {
+    ObjectNode body = BundleFixtures.MAPPER.createObjectNode().put("origin", "MANUAL").put("name", name);
+    body.set("golden_cases", BundleFixtures.bundle(count).get("golden_cases"));
+    return body.toString();
+  }
+
+  /** Bundle de una sola dimensión: la plantilla institucional admite 1..N. */
+  private static ObjectNode singleDimension() {
+    ObjectNode bundle = BundleFixtures.bundle(3);
+    ArrayNode dimensions = BundleFixtures.MAPPER.createArrayNode();
+    dimensions.add(BundleFixtures.dimension("autonomia", "Autonomía", 100));
+    bundle.set("dimensions", dimensions);
+    bundle.path("golden_cases").forEach(c -> {
+      ((ObjectNode) c.path("reference_scores")).remove("claridad");
+      ((ObjectNode) c.path("score_justifications")).remove("claridad");
+    });
+    return bundle;
+  }
+
+  private ResultActions confirm(String key, String content) throws Exception {
+    var request = asHumanAdmin(post(ADMIN + "/confirmations")).content(content);
+    return mvc.perform(key == null ? request : request.header("Idempotency-Key", key));
+  }
+
+  private JsonNode publish(String name) throws Exception {
+    return body(confirm(UUID.randomUUID().toString(), manual(name, null, BundleFixtures.bundle(3)))
+        .andExpect(status().isCreated()));
+  }
+
+  private static String unique(String base) {
+    return base + " " + UUID.randomUUID();
+  }
+
+  private int count(String sql, Object... args) {
+    Integer total = jdbc.queryForObject(sql, Integer.class, args);
+    return total == null ? 0 : total;
+  }
+
+  @Test
+  void theAdminPublishesAnInstitutionalTemplateAndItBecomesTheProfileWithAQueuedRun() throws Exception {
+    String name = unique("Institucional");
+    var created = body(confirm(UUID.randomUUID().toString(), manual(name, null, BundleFixtures.bundle(3)))
+        .andExpect(status().isCreated()));
+
+    UUID rubric = UUID.fromString(created.path("rubric_version_id").asText());
+    UUID golden = UUID.fromString(created.path("golden_set_version_id").asText());
+    UUID run = UUID.fromString(created.path("calibration_run_id").asText());
+    assertThat(jdbc.queryForMap("select v.rubric_kind::text as kind, v.state::text as state, f.scope::text as scope,"
+        + " f.course_id from llm.rubric_version_v2 v join llm.rubric_families f on f.id = v.family_id"
+        + " where v.id = ?", rubric))
+        .containsEntry("kind", "MODULAR_CUSTOM").containsEntry("state", "PUBLISHED")
+        .containsEntry("scope", "PLATFORM").containsEntry("course_id", null);
+    assertThat(count("select count(*) from llm.rubric_custom_dimensions where rubric_version_id = ?", rubric))
+        .isEqualTo(2);
+    assertThat(jdbc.queryForObject("select prepared_for_rubric_version_id from llm.golden_set_versions where id = ?",
+        UUID.class, golden)).isEqualTo(rubric);
+    assertThat(jdbc.queryForObject("select golden_set_version_id from llm.calibration_runs where id = ?",
+        UUID.class, run)).isEqualTo(golden);
+    assertThat(body(mvc.perform(asHumanAdmin(get("/api/llm/admin/institutional-calibration/profile")))
+        .andExpect(status().isOk())).path("rubric_version_id").asText()).isEqualTo(rubric.toString());
+  }
+
+  @Test
+  void aTemplateCanHaveASingleDimension() throws Exception {
+    var created = body(confirm(UUID.randomUUID().toString(), manual(unique("Una sola"), null, singleDimension()))
+        .andExpect(status().isCreated()));
+
+    assertThat(count("select count(*) from llm.rubric_custom_dimensions where rubric_version_id = ?",
+        UUID.fromString(created.path("rubric_version_id").asText()))).isEqualTo(1);
+  }
+
+  @Test
+  void theSameKeyRepeatsTheResultOnlyForTheSameTemplate() throws Exception {
+    String key = UUID.randomUUID().toString();
+    String content = manual(unique("Repetible"), null, BundleFixtures.bundle(3));
+    var first = body(confirm(key, content).andExpect(status().isCreated()));
+
+    var again = body(confirm(key, content).andExpect(status().isCreated()));
+
+    assertThat(again.path("rubric_version_id").asText()).isEqualTo(first.path("rubric_version_id").asText());
+    assertThat(again.path("calibration_run_id").asText()).isEqualTo(first.path("calibration_run_id").asText());
+    var reused = body(confirm(key, manual(unique("Otra"), null, singleDimension()))
+        .andExpect(status().isConflict()));
+    assertThat(reused.path("code").asText()).isEqualTo("LLM_IDEMPOTENCY_KEY_REUSED");
+  }
+
+  @Test
+  void aRepeatedNameIs409_aMissingKeyIs422_andAnInvalidBundleIs422() throws Exception {
+    String name = unique("Nombre");
+    publish(name);
+
+    var taken = body(confirm(UUID.randomUUID().toString(), manual(name, null, BundleFixtures.bundle(3)))
+        .andExpect(status().isConflict()));
+    assertThat(taken.path("code").asText()).isEqualTo("LLM_RUBRIC_NAME_TAKEN");
+    confirm(null, manual(unique("Sin clave"), null, BundleFixtures.bundle(3)))
+        .andExpect(status().isUnprocessableEntity());
+    ObjectNode invalid = BundleFixtures.bundle(3);
+    ((ObjectNode) invalid.path("golden_cases").get(0).path("reference_scores")).remove("claridad");
+    var rejected = body(confirm(UUID.randomUUID().toString(), manual(unique("Inválida"), null, invalid))
+        .andExpect(status().isUnprocessableEntity()));
+    assertThat(rejected.path("code").asText()).isEqualTo("RUBRIC_BUNDLE_INVALID");
+  }
+
+  @Test
+  void aBaseVersionSavesTheNextVersionOfItsFamily() throws Exception {
+    String name = unique("Familia");
+    UUID base = UUID.fromString(publish(name).path("rubric_version_id").asText());
+
+    var next = body(confirm(UUID.randomUUID().toString(), manual(null, base, BundleFixtures.bundle(3)))
+        .andExpect(status().isCreated()));
+
+    UUID rubric = UUID.fromString(next.path("rubric_version_id").asText());
+    assertThat(jdbc.queryForMap("select v.version_no, v.based_on_version_id, f.name from llm.rubric_version_v2 v"
+        + " join llm.rubric_families f on f.id = v.family_id where v.id = ?", rubric))
+        .containsEntry("version_no", 2).containsEntry("based_on_version_id", base).containsEntry("name", name);
+    assertThat(jdbc.queryForObject("select f.name from llm.golden_set_versions v join llm.golden_set_families f"
+        + " on f.id = v.family_id where v.id = ?", String.class,
+        UUID.fromString(next.path("golden_set_version_id").asText()))).isEqualTo(name + " · v2");
+    confirm(UUID.randomUUID().toString(), manual("Otro nombre", base, BundleFixtures.bundle(3)))
+        .andExpect(status().isUnprocessableEntity());
+    confirm(UUID.randomUUID().toString(), manual(null, UUID.randomUUID(), BundleFixtures.bundle(3)))
+        .andExpect(status().isConflict());
+  }
+
+  @Test
+  void newCasesRecalibrateOnlyTheTemplateOfTheCurrentProfile() throws Exception {
+    UUID first = UUID.fromString(publish(unique("Vieja")).path("rubric_version_id").asText());
+    var second = body(confirm(UUID.randomUUID().toString(), manual(null, first, BundleFixtures.bundle(3)))
+        .andExpect(status().isCreated()));
+    UUID current = UUID.fromString(second.path("rubric_version_id").asText());
+
+    var stale = body(mvc.perform(asHumanAdmin(post(TEMPLATES + "/" + first + "/golden-set-confirmations"))
+        .header("Idempotency-Key", UUID.randomUUID().toString()).content(newCases(unique("Casos"), 3)))
+        .andExpect(status().isConflict()));
+    assertThat(stale.path("code").asText()).isEqualTo("LLM_INSTITUTIONAL_OFFER_STALE");
+    assertThat(body(mvc.perform(asHumanAdmin(get("/api/llm/admin/institutional-calibration/profile")))
+        .andExpect(status().isOk())).path("rubric_version_id").asText()).isEqualTo(current.toString());
+
+    String name = unique("Casos");
+    var created = body(mvc.perform(asHumanAdmin(post(TEMPLATES + "/" + current + "/golden-set-confirmations"))
+        .header("Idempotency-Key", UUID.randomUUID().toString()).content(newCases(name, 4)))
+        .andExpect(status().isCreated()));
+    UUID golden = UUID.fromString(created.path("golden_set_version_id").asText());
+    assertThat(count("select count(*) from llm.golden_set_cases where golden_set_version_id = ?", golden))
+        .isEqualTo(4);
+    assertThat(jdbc.queryForObject("select prepared_for_rubric_version_id from llm.golden_set_versions where id = ?",
+        UUID.class, golden)).isEqualTo(current);
+    mvc.perform(asHumanAdmin(post(TEMPLATES + "/" + current + "/golden-set-confirmations"))
+        .content(newCases(unique("Sin clave"), 3))).andExpect(status().isUnprocessableEntity());
+  }
+
+  @Test
+  void onlyAnAdminReachesTheInstitutionalRoutes() throws Exception {
+    UUID course = UUID.randomUUID();
+
+    mvc.perform(asHumanTeacher(post(ADMIN + "/confirmations"), course).header("Idempotency-Key",
+        UUID.randomUUID().toString()).content(manual(unique("Docente"), null, BundleFixtures.bundle(3))))
+        .andExpect(status().isForbidden());
+    mvc.perform(asHumanTeacher(post(ADMIN + "/prompt-previews"), course).content("{}"))
+        .andExpect(status().isForbidden());
+    mvc.perform(asHumanTeacher(get(ADMIN + "/lock"), course)).andExpect(status().isForbidden());
+  }
+
+  @Test
+  void theNonAiStepsWorkWithoutThePlatformAiFlag() throws Exception {
+    var preview = body(mvc.perform(asHumanAdmin(post(ADMIN + "/prompt-previews"))
+        .content("{\"dimensions\":" + DIMS + ",\"case_count\":3}")).andExpect(status().isOk()));
+    assertThat(preview.path("case_count").asInt()).isEqualTo(3);
+    assertThat(preview.path("user_prompt").asText()).isNotBlank();
+    var template = body(mvc.perform(asHumanAdmin(post(ADMIN + "/external-templates"))
+        .content("{\"dimensions\":" + DIMS + ",\"user_prompt\":\"" + PROMPT + "\",\"case_count\":3}"))
+        .andExpect(status().isOk()));
+    assertThat(template.path("instructions_text").asText()).isNotBlank();
+    var invalid = body(mvc.perform(asHumanAdmin(post(ADMIN + "/external-validations"))
+        .content("{\"dimensions\":" + DIMS + ",\"pasted_text\":\"no es json\"}")).andExpect(status().isOk()));
+    assertThat(invalid.path("valid").asBoolean()).isFalse();
+    assertThat(invalid.path("errors")).isNotEmpty();
+    mvc.perform(asHumanAdmin(post(ADMIN + "/prompt-previews"))
+        .content("{\"dimensions\":" + DIMS + ",\"case_count\":99}")).andExpect(status().isUnprocessableEntity());
+    mvc.perform(asHumanAdmin(post(ADMIN + "/external-templates"))
+        .content("{\"dimensions\":" + DIMS + ",\"user_prompt\":\"\",\"case_count\":3}"))
+        .andExpect(status().is4xxClientError());
+    assertThat(body(mvc.perform(asHumanAdmin(get(ADMIN + "/lock"))).andExpect(status().isOk())).path("blocked")
+        .asBoolean()).isFalse();
+  }
+
+  private void drain() {
+    while (runner.runNext()) {
+      // Corre lo encolado por este y otros tests del mismo contexto.
+    }
+  }
+
+  private String assistBody(boolean withPreflight) {
+    return assistBody(PROMPT, withPreflight ? UUID.randomUUID() : null);
+  }
+
+  private String assistBody(String prompt, UUID preflightId) {
+    ObjectNode node = json.createObjectNode().put("user_prompt", prompt);
+    try {
+      node.set("dimensions", json.readTree(DIMS));
+    } catch (Exception e) {
+      throw new IllegalStateException(e);
+    }
+    if (preflightId != null) {
+      node.put("preflight_id", preflightId.toString());
+    }
+    return node.toString();
+  }
+
+  @Test
+  void aiRequestsAreRefusedWhileThePlatformAiFlagIsOff() throws Exception {
+    mvc.perform(asHumanAdmin(post(ADMIN + "/preflights")).content(assistBody(false)))
+        .andExpect(status().isConflict());
+    mvc.perform(asHumanAdmin(post(ADMIN + "/proposals")).content(assistBody(true)))
+        .andExpect(status().isConflict());
+    mvc.perform(asHumanAdmin(post(ADMIN + "/proposals")).content(assistBody(false)))
+        .andExpect(status().isUnprocessableEntity());
+  }
+
+  @Test
+  void preflightProposalAndConfirmationGoEndToEnd_underThePlatformBudget() throws Exception {
+    platformAi.setEnabled(true);
+    seedFakeFunctionAssignment("generator", FakeProviderAdapter.EVALUATOR_AUTHORING_MODEL_ID);
+
+    var queued = body(mvc.perform(asHumanAdmin(post(ADMIN + "/preflights")).content(assistBody(false)))
+        .andExpect(status().isAccepted()));
+    String preflightId = queued.path("id").asText();
+    assertThat(queued.path("status").asText()).isEqualTo("QUEUED");
+    mvc.perform(asHumanAdmin(get(ADMIN + "/preflights/" + UUID.randomUUID()))).andExpect(status().isNotFound());
+    mvc.perform(asHumanAdmin(get(ADMIN + "/proposals/" + preflightId))).andExpect(status().isNotFound());
+    drain();
+    var preflight = body(mvc.perform(asHumanAdmin(get(ADMIN + "/preflights/" + preflightId)))
+        .andExpect(status().isOk()));
+    assertThat(preflight.path("status").asText()).isEqualTo("COMPLETED");
+    assertThat(preflight.path("result").path("sufficient").asBoolean()).isTrue();
+
+    mvc.perform(asHumanAdmin(post(ADMIN + "/proposals"))
+        .content(assistBody(PROMPT + " Otro pedido.", UUID.fromString(preflightId))))
+        .andExpect(status().isConflict());
+    var proposalQueued = body(mvc.perform(asHumanAdmin(post(ADMIN + "/proposals"))
+        .content(assistBody(PROMPT, UUID.fromString(preflightId)))).andExpect(status().isAccepted()));
+    drain();
+    var proposal = body(mvc.perform(asHumanAdmin(get(ADMIN + "/proposals/" + proposalQueued.path("id").asText())))
+        .andExpect(status().isOk()));
+    assertThat(proposal.path("status").asText()).isEqualTo("COMPLETED");
+    JsonNode bundle = proposal.path("result");
+    assertThat(bundle.path("provenance").path("origin").asText()).isEqualTo("AI_ASSISTED");
+
+    ObjectNode confirmation = json.createObjectNode();
+    confirmation.put("origin", "AI_ASSISTED").put("rubric_name", unique("Asistida")).put("user_prompt", PROMPT);
+    confirmation.set("bundle", bundle);
+    confirm(UUID.randomUUID().toString(), confirmation.toString()).andExpect(status().isCreated());
+
+    platformAi.setMonthlyJobLimit(count("select count(*) from llm.evaluator_authoring_jobs where course_cohort_id = ?"
+        + " and created_at >= date_trunc('month', now())", new UUID(0L, 0L)));
+    var exhausted = body(mvc.perform(asHumanAdmin(post(ADMIN + "/preflights")).content(assistBody(false)))
+        .andExpect(status().isTooManyRequests()));
+    assertThat(exhausted.path("code").asText()).isEqualTo("LLM_PLATFORM_BUDGET_EXCEEDED");
+  }
+
+  @Test
+  void anAssistRequestWithAnInvalidPromptOrCaseCountIs422() throws Exception {
+    platformAi.setEnabled(true);
+
+    mvc.perform(asHumanAdmin(post(ADMIN + "/preflights")).content(assistBody("corto", null)))
+        .andExpect(status().isUnprocessableEntity());
+    mvc.perform(asHumanAdmin(post(ADMIN + "/preflights")).content(
+        assistBody(PROMPT, null).replace("}", ",\"case_count\":99}"))).andExpect(status().isUnprocessableEntity());
+  }
+
+  @Test
+  void invalidNewCasesAre422AndCreateNothing() throws Exception {
+    UUID rubric = UUID.fromString(publish(unique("Casos inválidos")).path("rubric_version_id").asText());
+    ObjectNode invalid = (ObjectNode) json.readTree(newCases(unique("Inválidos"), 3));
+    ((ObjectNode) invalid.path("golden_cases").get(0).path("reference_scores")).remove("claridad");
+    int before = count("select count(*) from llm.golden_set_families where scope = 'PLATFORM'");
+
+    var rejected = body(mvc.perform(asHumanAdmin(post(TEMPLATES + "/" + rubric + "/golden-set-confirmations"))
+        .header("Idempotency-Key", UUID.randomUUID().toString()).content(invalid.toString()))
+        .andExpect(status().isUnprocessableEntity()));
+
+    assertThat(rejected.path("code").asText()).isEqualTo("RUBRIC_BUNDLE_INVALID");
+    assertThat(count("select count(*) from llm.golden_set_families where scope = 'PLATFORM'")).isEqualTo(before);
+  }
+
+  @Test
+  void aCourseSeesTheOfferAndItsTeacherAcceptsOrRejectsTheCurrentTemplate() throws Exception {
+    UUID rubric = UUID.fromString(publish(unique("Oferta")).path("rubric_version_id").asText());
+    UUID course = UUID.randomUUID();
+    String base = "/api/llm/courses/" + course + "/institutional-calibration";
+
+    var pending = body(mvc.perform(asHumanTeacher(get(base + "/offer"), course)).andExpect(status().isOk()));
+    assertThat(pending.path("status").asText()).isEqualTo("PENDING");
+    assertThat(pending.path("rubric_version_id").asText()).isEqualTo(rubric.toString());
+
+    var accepted = body(mvc.perform(asHumanTeacher(put(base + "/decision"), course)
+        .content("{\"decision\":\"ACCEPTED\",\"rubric_version_id\":\"" + rubric + "\"}"))
+        .andExpect(status().isOk()));
+    assertThat(accepted.path("status").asText()).isEqualTo("ACCEPTED");
+    assertThat(accepted.path("decided_at").asText()).isNotBlank();
+    var rejected = body(mvc.perform(asHumanTeacher(put(base + "/decision"), course)
+        .content("{\"decision\":\"REJECTED\",\"rubric_version_id\":\"" + rubric + "\"}"))
+        .andExpect(status().isOk()));
+    assertThat(rejected.path("status").asText()).isEqualTo("REJECTED");
+    assertThat(count("select count(*) from llm.course_institutional_adoption where course_id = ?", course))
+        .isEqualTo(1);
+  }
+
+  @Test
+  void aDecisionNeedsAValidAnswerTheCurrentTemplateAndTheCoursesTeacher() throws Exception {
+    UUID rubric = UUID.fromString(publish(unique("Decisión")).path("rubric_version_id").asText());
+    UUID course = UUID.randomUUID();
+    String base = "/api/llm/courses/" + course + "/institutional-calibration";
+
+    mvc.perform(asHumanTeacher(put(base + "/decision"), course)
+        .content("{\"decision\":\"TAL_VEZ\",\"rubric_version_id\":\"" + rubric + "\"}"))
+        .andExpect(status().isUnprocessableEntity());
+    mvc.perform(asHumanTeacher(put(base + "/decision"), course).content("{\"decision\":\"ACCEPTED\"}"))
+        .andExpect(status().isUnprocessableEntity());
+    var stale = body(mvc.perform(asHumanTeacher(put(base + "/decision"), course)
+        .content("{\"decision\":\"ACCEPTED\",\"rubric_version_id\":\"" + UUID.randomUUID() + "\"}"))
+        .andExpect(status().isConflict()));
+    assertThat(stale.path("code").asText()).isEqualTo("LLM_INSTITUTIONAL_OFFER_STALE");
+    mvc.perform(asHumanTeacher(get(base + "/offer"), UUID.randomUUID())).andExpect(status().isForbidden());
+    assertThat(count("select count(*) from llm.course_institutional_adoption where course_id = ?", course))
+        .isZero();
+  }
+}

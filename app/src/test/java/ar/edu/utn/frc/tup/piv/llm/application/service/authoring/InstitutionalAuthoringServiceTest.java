@@ -98,12 +98,46 @@ class InstitutionalAuthoringServiceTest {
   @Test
   void theSameKeyReturnsWhatItCreatedWithoutCreatingAgain() {
     when(calibration.findByKey(KEY)).thenReturn(Optional.of(new StartedRun(RUN, RUBRIC, GOLDEN, "RUNNING")));
+    when(rubrics.publishedKeys(RUBRIC)).thenReturn(Optional.of(KEYS));
 
     var done = service.confirmBundle(bundleRequest("MANUAL", "Institucional", null), ACTOR);
 
     assertThat(done.calibrationRunId()).isEqualTo(RUN);
     assertThat(done.state()).isEqualTo("RUNNING");
-    verifyNoInteractions(rubrics, goldenSets);
+    verify(rubrics, never()).createPublished(any(), any());
+    verifyNoInteractions(goldenSets);
+  }
+
+  @Test
+  void aKeyReusedForAnotherBundleIs409() {
+    when(calibration.findByKey(KEY)).thenReturn(Optional.of(new StartedRun(RUN, RUBRIC, GOLDEN, "RUNNING")));
+    when(rubrics.publishedKeys(RUBRIC)).thenReturn(Optional.of(List.of("otra")));
+    assertThatThrownBy(() -> service.confirmBundle(bundleRequest("MANUAL", "Institucional", null), ACTOR))
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED));
+
+    when(rubrics.publishedKeys(RUBRIC)).thenReturn(Optional.empty());
+    assertThatThrownBy(() -> service.confirmBundle(bundleRequest("MANUAL", "Institucional", null), ACTOR))
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED));
+    verify(rubrics, never()).createPublished(any(), any());
+    verifyNoInteractions(goldenSets);
+  }
+
+  @Test
+  void casesForATemplateThatIsNotTheCurrentProfileAre409AndCreateNothing() {
+    when(calibration.findByKey(KEY)).thenReturn(Optional.empty());
+    when(calibration.profileRubric()).thenReturn(Optional.of(UUID.randomUUID()));
+    assertThatThrownBy(() -> service.confirmGoldenSet(casesRequest("MANUAL", 3), ACTOR))
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_INSTITUTIONAL_OFFER_STALE));
+
+    when(calibration.profileRubric()).thenReturn(Optional.empty());
+    assertThatThrownBy(() -> service.confirmGoldenSet(casesRequest("MANUAL", 3), ACTOR))
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_INSTITUTIONAL_OFFER_STALE));
+    verify(calibration, never()).configureProfile(any(), any(), any());
+    verifyNoInteractions(goldenSets);
   }
 
   @Test
@@ -168,8 +202,9 @@ class InstitutionalAuthoringServiceTest {
   }
 
   @Test
-  void newCasesForAPublishedTemplateRecalibrateIt() {
+  void newCasesForTheCurrentTemplateRecalibrateIt() {
     stubCalibration();
+    when(calibration.profileRubric()).thenReturn(Optional.of(RUBRIC));
     when(rubrics.publishedKeys(RUBRIC)).thenReturn(Optional.of(KEYS));
 
     var done = service.confirmGoldenSet(casesRequest("MANUAL", 3), ACTOR);
@@ -184,6 +219,7 @@ class InstitutionalAuthoringServiceTest {
   @Test
   void newCasesNeedAPublishedTemplateValidCasesAndAManualOrigin() {
     when(calibration.findByKey(KEY)).thenReturn(Optional.empty());
+    when(calibration.profileRubric()).thenReturn(Optional.of(RUBRIC));
     when(rubrics.publishedKeys(RUBRIC)).thenReturn(Optional.empty());
     assertThatThrownBy(() -> service.confirmGoldenSet(casesRequest("MANUAL", 3), ACTOR))
         .isInstanceOfSatisfying(CodedException.class,
