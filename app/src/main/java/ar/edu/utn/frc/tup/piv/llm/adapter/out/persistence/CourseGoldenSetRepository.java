@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseGoldenSetDetailsPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseGoldenSetMaintenancePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GoldenSetCasesPort;
@@ -153,7 +154,7 @@ order by f.name, v.version_no desc
   public CourseGoldenSetVersion createDraft(UUID courseId, String name, UUID actorId) {
     UUID familyId = UUID.randomUUID();
     UUID versionId = UUID.randomUUID();
-    jdbc.update(
+    UniqueNameInsert.run(() -> jdbc.update(
         """
 insert into llm.golden_set_families (id, scope, course_id, name, next_version, created_by_user_id)
 values (?, 'COURSE', ?, ?, 2, ?)
@@ -161,7 +162,7 @@ values (?, 'COURSE', ?, ?, 2, ?)
         familyId,
         courseId,
         name,
-        actorId);
+        actorId), "golden_set_families_course_name_unique", CatalogCodes.LLM_GOLDEN_SET_NAME_TAKEN, name);
     jdbc.update(
         """
         insert into llm.golden_set_versions (id, family_id, version_no, state, created_by_user_id)

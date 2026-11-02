@@ -1,0 +1,2701 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "G03 Credit economy HTTP",
+    "description": "Contrato propio aditivo. Rollout llm.credits.http-enabled=false por defecto; exige authz ON, permisos efectivos y transición frontend acreditada. No concede permisos Identity ni define M2M. Cada ruta exige además el permiso general de presupuesto declarado en llm-service y el permiso efectivo específico indicado por x-required-effective-permission. Las lecturas financieras requieren llm.budget.read más su capacidad económica específica. No hay fallback por roles dentro de estas operaciones. Las respuestas monetarias son strings de Créditos CREDITS_V1 (100000 por USD); amount_usd en los comandos mantiene USD exactos con hasta cuatro decimales.",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/api/llm/v2/credits/courses/{course}/economy": {
+      "get": {
+        "security": [{"gatewayUser": []}],
+        "operationId": "credits_economy",
+        "description": "Requiere identidad humana y organización verificada, llm.budget.read y llm.budget.read efectivos y frescos. Deshabilitado por defecto.",
+        "x-required-effective-permission": "llm.budget.read",
+        "parameters": [
+          {
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "in": "path",
+            "name": "course",
+            "required": true
+          },
+          {
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "name": "X-Request-Id"
+          },
+          {
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "name": "traceparent"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Course"
+                }
+              }
+            },
+            "description": "Resultado durable o consulta consistente"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error interno correlacionado (ProblemDetail credit_internal_error), sin detalles de persistencia"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          }
+        },
+        "x-required-general-permission": "llm.budget.read"
+      }
+    },
+    "/api/llm/v2/credits/courses/{course}/funding/admin-contribution": {
+      "post": {
+        "security": [{"gatewayUser": []}],
+        "operationId": "credits_funding_admin_contribution",
+        "description": "Requiere identidad humana y organización verificada, llm.budget-admin.write y llm.funding-admin.write efectivos y frescos. Deshabilitado por defecto.",
+        "x-required-effective-permission": "llm.funding-admin.write",
+        "parameters": [
+          {
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "in": "path",
+            "name": "course",
+            "required": true
+          },
+          {
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true
+          },
+          {
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "name": "X-Request-Id"
+          },
+          {
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "name": "traceparent"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "Resultado durable o consulta consistente"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error interno correlacionado (ProblemDetail credit_internal_error), sin detalles de persistencia"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Amount"
+              }
+            }
+          }
+        },
+        "x-required-general-permission": "llm.budget-admin.write"
+      }
+    },
+    "/api/llm/v2/credits/courses/{course}/funding/backing": {
+      "post": {
+        "security": [{"gatewayUser": []}],
+        "operationId": "credits_funding_backing",
+        "description": "Requiere identidad humana y organización verificada, llm.budget-admin.write y llm.funding-backing.write efectivos y frescos. Deshabilitado por defecto.",
+        "x-required-effective-permission": "llm.funding-backing.write",
+        "parameters": [
+          {
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "in": "path",
+            "name": "course",
+            "required": true
+          },
+          {
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true
+          },
+          {
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "name": "X-Request-Id"
+          },
+          {
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "name": "traceparent"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "Resultado durable o consulta consistente"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error interno correlacionado (ProblemDetail credit_internal_error), sin detalles de persistencia"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Backing"
+              }
+            }
+          }
+        },
+        "x-required-general-permission": "llm.budget-admin.write"
+      }
+    },
+    "/api/llm/v2/credits/courses/{course}/funding/cancellations": {
+      "post": {
+        "security": [{"gatewayUser": []}],
+        "operationId": "credits_funding_cancellations",
+        "description": "Requiere identidad humana y organización verificada, llm.budget.write y llm.funding.request efectivos y frescos. Deshabilitado por defecto.",
+        "x-required-effective-permission": "llm.funding.request",
+        "parameters": [
+          {
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "in": "path",
+            "name": "course",
+            "required": true
+          },
+          {
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true
+          },
+          {
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "name": "X-Request-Id"
+          },
+          {
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "name": "traceparent"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "Resultado durable o consulta consistente"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error interno correlacionado (ProblemDetail credit_internal_error), sin detalles de persistencia"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Cancellation"
+              }
+            }
+          }
+        },
+        "x-required-general-permission": "llm.budget.write"
+      }
+    },
+    "/api/llm/v2/credits/courses/{course}/funding/decisions": {
+      "post": {
+        "security": [{"gatewayUser": []}],
+        "operationId": "credits_funding_decisions",
+        "description": "Requiere identidad humana y organización verificada, llm.budget-admin.write y llm.funding.approve efectivos y frescos. Deshabilitado por defecto.",
+        "x-required-effective-permission": "llm.funding.approve",
+        "parameters": [
+          {
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "in": "path",
+            "name": "course",
+            "required": true
+          },
+          {
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true
+          },
+          {
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "name": "X-Request-Id"
+          },
+          {
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "name": "traceparent"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "Resultado durable o consulta consistente"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error interno correlacionado (ProblemDetail credit_internal_error), sin detalles de persistencia"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Decision"
+              }
+            }
+          }
+        },
+        "x-required-general-permission": "llm.budget-admin.write"
+      }
+    },
+    "/api/llm/v2/credits/courses/{course}/funding/limits": {
+      "post": {
+        "security": [{"gatewayUser": []}],
+        "operationId": "credits_funding_limits",
+        "description": "Requiere identidad humana y organización verificada, llm.budget-admin.write y llm.funding-limits.write efectivos y frescos. Deshabilitado por defecto.",
+        "x-required-effective-permission": "llm.funding-limits.write",
+        "parameters": [
+          {
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "in": "path",
+            "name": "course",
+            "required": true
+          },
+          {
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true
+          },
+          {
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "name": "X-Request-Id"
+          },
+          {
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "name": "traceparent"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "Resultado durable o consulta consistente"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error interno correlacionado (ProblemDetail credit_internal_error), sin detalles de persistencia"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Limit"
+              }
+            }
+          }
+        },
+        "x-required-general-permission": "llm.budget-admin.write"
+      },
+      "get": {
+        "security": [{"gatewayUser": []}],
+        "operationId": "credits_funding_limits_read",
+        "description": "Requiere identidad humana y organización verificada, llm.budget.read y llm.funding-origin.read efectivos y frescos (lectura institucional, misma audiencia que fuentes). Deshabilitado por defecto.",
+        "x-required-effective-permission": "llm.funding-origin.read",
+        "parameters": [
+          {
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "in": "path",
+            "name": "course",
+            "required": true
+          },
+          {
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "name": "X-Request-Id"
+          },
+          {
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "name": "traceparent"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Policy"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Resultado durable o consulta consistente"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error interno correlacionado (ProblemDetail credit_internal_error), sin detalles de persistencia"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          }
+        },
+        "x-required-general-permission": "llm.budget.read"
+      }
+    },
+    "/api/llm/v2/credits/courses/{course}/funding/requests": {
+      "post": {
+        "security": [{"gatewayUser": []}],
+        "operationId": "credits_funding_requests",
+        "description": "Requiere identidad humana y organización verificada, llm.budget.write y llm.funding.request efectivos y frescos. Deshabilitado por defecto.",
+        "x-required-effective-permission": "llm.funding.request",
+        "parameters": [
+          {
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "in": "path",
+            "name": "course",
+            "required": true
+          },
+          {
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true
+          },
+          {
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "name": "X-Request-Id"
+          },
+          {
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "name": "traceparent"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "Resultado durable o consulta consistente"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error interno correlacionado (ProblemDetail credit_internal_error), sin detalles de persistencia"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Request"
+              }
+            }
+          }
+        },
+        "x-required-general-permission": "llm.budget.write"
+      }
+    },
+    "/api/llm/v2/credits/courses/{course}/funding/sources": {
+      "get": {
+        "security": [{"gatewayUser": []}],
+        "operationId": "credits_funding_sources",
+        "description": "Requiere identidad humana y organización verificada, llm.budget.read y llm.funding-origin.read efectivos y frescos. Deshabilitado por defecto.",
+        "x-required-effective-permission": "llm.funding-origin.read",
+        "parameters": [
+          {
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "in": "path",
+            "name": "course",
+            "required": true
+          },
+          {
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "name": "X-Request-Id"
+          },
+          {
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "name": "traceparent"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Source"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Resultado durable o consulta consistente"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error interno correlacionado (ProblemDetail credit_internal_error), sin detalles de persistencia"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          }
+        },
+        "x-required-general-permission": "llm.budget.read"
+      }
+    },
+    "/api/llm/v2/credits/courses/{course}/funding/substitutions": {
+      "post": {
+        "security": [{"gatewayUser": []}],
+        "operationId": "credits_funding_substitutions",
+        "description": "Requiere identidad humana y organización verificada, llm.budget-admin.write y llm.funding-backing.write efectivos y frescos. Deshabilitado por defecto.",
+        "x-required-effective-permission": "llm.funding-backing.write",
+        "parameters": [
+          {
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "in": "path",
+            "name": "course",
+            "required": true
+          },
+          {
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true
+          },
+          {
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "name": "X-Request-Id"
+          },
+          {
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "name": "traceparent"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "Resultado durable o consulta consistente"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error interno correlacionado (ProblemDetail credit_internal_error), sin detalles de persistencia"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Substitution"
+              }
+            }
+          }
+        },
+        "x-required-general-permission": "llm.budget-admin.write"
+      }
+    },
+    "/api/llm/v2/credits/courses/{course}/me": {
+      "get": {
+        "security": [{"gatewayUser": []}],
+        "operationId": "credits_me",
+        "description": "Requiere identidad humana y organización verificada, llm.my-budget.read y llm.my-budget.read efectivos y frescos. Deshabilitado por defecto.",
+        "x-required-effective-permission": "llm.my-budget.read",
+        "parameters": [
+          {
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "in": "path",
+            "name": "course",
+            "required": true
+          },
+          {
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "name": "X-Request-Id"
+          },
+          {
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "name": "traceparent"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Student"
+                }
+              }
+            },
+            "description": "Resultado durable o consulta consistente"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error interno correlacionado (ProblemDetail credit_internal_error), sin detalles de persistencia"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          }
+        },
+        "x-required-general-permission": "llm.my-budget.read"
+      }
+    },
+    "/api/llm/v2/credits/courses/{course}/me/history": {
+      "get": {
+        "security": [{"gatewayUser": []}],
+        "operationId": "credits_me_history",
+        "description": "Requiere identidad humana y organización verificada, llm.my-budget.read y llm.my-budget.read efectivos y frescos. Deshabilitado por defecto.",
+        "x-required-effective-permission": "llm.my-budget.read",
+        "parameters": [
+          {
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "in": "path",
+            "name": "course",
+            "required": true
+          },
+          {
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "name": "X-Request-Id"
+          },
+          {
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "name": "traceparent"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Movement"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Resultado durable o consulta consistente"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error interno correlacionado (ProblemDetail credit_internal_error), sin detalles de persistencia"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          }
+        },
+        "x-required-general-permission": "llm.my-budget.read"
+      }
+    },
+    "/api/llm/v2/credits/courses/{course}/students/{student}": {
+      "get": {
+        "security": [{"gatewayUser": []}],
+        "operationId": "credits_students_student",
+        "description": "Requiere identidad humana y organización verificada, llm.budget.read y llm.budget.read efectivos y frescos. Deshabilitado por defecto.",
+        "x-required-effective-permission": "llm.budget.read",
+        "parameters": [
+          {
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "in": "path",
+            "name": "course",
+            "required": true
+          },
+          {
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "in": "path",
+            "name": "student",
+            "required": true
+          },
+          {
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "name": "X-Request-Id"
+          },
+          {
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "name": "traceparent"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Student"
+                }
+              }
+            },
+            "description": "Resultado durable o consulta consistente"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error interno correlacionado (ProblemDetail credit_internal_error), sin detalles de persistencia"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          }
+        },
+        "x-required-general-permission": "llm.budget.read"
+      }
+    },
+    "/api/llm/v2/credits/courses/{course}/funding/economy": {
+      "get": {
+        "security": [{"gatewayUser": []}],
+        "operationId": "credits_funding_economy",
+        "description": "Requiere identidad humana y organización verificada, llm.budget.read y llm.funding-origin.read efectivos y frescos. Deshabilitado por defecto.",
+        "x-required-effective-permission": "llm.funding-origin.read",
+        "parameters": [
+          {
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "in": "path",
+            "name": "course",
+            "required": true
+          },
+          {
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "name": "X-Request-Id"
+          },
+          {
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "name": "traceparent"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Course"
+                }
+              }
+            },
+            "description": "Resultado durable o consulta consistente"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error interno correlacionado (ProblemDetail credit_internal_error), sin detalles de persistencia"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          }
+        },
+        "x-required-general-permission": "llm.budget.read"
+      }
+    },
+    "/api/llm/v2/credits/courses/{course}/funding/requests/me": {
+      "get": {
+        "security": [{"gatewayUser": []}],
+        "operationId": "credits_own_funding_requests",
+        "description": "Requiere identidad humana y organización verificada, llm.my-budget.read y llm.funding.request efectivos y frescos. Deshabilitado por defecto.",
+        "x-required-effective-permission": "llm.funding.request",
+        "parameters": [
+          {
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "in": "path",
+            "name": "course",
+            "required": true
+          },
+          {
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "name": "X-Request-Id"
+          },
+          {
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "name": "traceparent"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Source"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Resultado durable o consulta consistente"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error interno correlacionado (ProblemDetail credit_internal_error), sin detalles de persistencia"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          }
+        },
+        "x-required-general-permission": "llm.my-budget.read"
+      }
+    }
+  },
+  "components": {"securitySchemes": {"gatewayUser": {"type": "apiKey", "in": "header", "name": "X-User-Id", "description": "Identidad humana verificada por el API Gateway; no admite M2M."}},
+    "schemas": {
+      "Acquired": {
+        "additionalProperties": false,
+        "properties": {
+          "gross": {
+            "type": "string"
+          },
+          "prior_consumption": {
+            "type": "string"
+          },
+          "reserved": {
+            "type": "string"
+          },
+          "free": {
+            "type": "string"
+          },
+          "protected_total": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "gross",
+          "prior_consumption",
+          "reserved",
+          "free",
+          "protected_total"
+        ]
+      },
+      "Amount": {
+        "additionalProperties": false,
+        "properties": {
+          "amount_usd": {
+            "type": "string",
+            "pattern": "^[0-9]+(\\.[0-9]{1,4})?$",
+            "example": "1.0000"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "evidence": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "amount_usd",
+          "version",
+          "evidence"
+        ],
+        "example": {
+          "version": 1,
+          "amount_usd": "5.0000",
+          "evidence": "approved-institutional-contribution"
+        }
+      },
+      "Backing": {
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "FROZEN",
+              "REVIEW_REQUIRED"
+            ]
+          },
+          "credential": {
+            "format": "uuid",
+            "type": "string",
+            "nullable": true,
+            "description": "Solo se admite al reactivar ACTIVE; FROZEN o REVIEW_REQUIRED rechazan reemplazos de credencial."
+          },
+          "source_version": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "cohort_version": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "evidence": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "state",
+          "source_version",
+          "cohort_version",
+          "evidence"
+        ],
+        "example": {
+          "cohort_version": 2,
+          "source": "11111111-1111-4111-8111-111111111111",
+          "evidence": "verified-backing-loss",
+          "source_version": 2,
+          "state": "FROZEN"
+        }
+      },
+      "Balance": {
+        "additionalProperties": false,
+        "properties": {
+          "assigned": {
+            "type": "string"
+          },
+          "consumed": {
+            "type": "string"
+          },
+          "reserved": {
+            "type": "string"
+          },
+          "available": {
+            "type": "string"
+          },
+          "usable": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "assigned",
+          "consumed",
+          "reserved",
+          "available",
+          "usable"
+        ]
+      },
+      "Cancellation": {
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "evidence": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "evidence"
+        ],
+        "example": {
+          "evidence": "owner-cancellation",
+          "source": "11111111-1111-4111-8111-111111111111"
+        }
+      },
+      "Course": {
+        "additionalProperties": false,
+        "properties": {
+          "course_cohort_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "policy_version": {
+            "type": "string"
+          },
+          "finances": {
+            "$ref": "#/components/schemas/CourseFinances"
+          }
+        },
+        "type": "object",
+        "required": [
+          "course_cohort_id",
+          "mode",
+          "version",
+          "policy_version",
+          "finances"
+        ]
+      },
+      "CourseFinances": {
+        "additionalProperties": false,
+        "properties": {
+          "total": {
+            "type": "string"
+          },
+          "institutional": {
+            "type": "string"
+          },
+          "teacher": {
+            "type": "string"
+          },
+          "assigned": {
+            "type": "string"
+          },
+          "market": {
+            "type": "string"
+          },
+          "frozen": {
+            "type": "string"
+          },
+          "distributable": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total",
+          "institutional",
+          "teacher",
+          "assigned",
+          "market",
+          "frozen",
+          "distributable"
+        ]
+      },
+      "Decision": {
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "approve": {
+            "type": "boolean"
+          },
+          "source_version": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "cohort_version": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "evidence": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "approve",
+          "source_version",
+          "cohort_version",
+          "evidence"
+        ],
+        "example": {
+          "cohort_version": 1,
+          "source": "11111111-1111-4111-8111-111111111111",
+          "evidence": "authorized-economic-decision",
+          "source_version": 1,
+          "approve": true
+        }
+      },
+      "Limit": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "COHORT",
+              "BACKING_GROUP"
+            ]
+          },
+          "subject": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "amount_usd": {
+            "type": "string",
+            "pattern": "^[0-9]+(\\.[0-9]{1,4})?$",
+            "example": "1.0000"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "evidence": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "subject",
+          "amount_usd",
+          "version",
+          "evidence"
+        ],
+        "example": {
+          "kind": "COHORT",
+          "version": 0,
+          "subject": "11111111-1111-4111-8111-111111111111",
+          "amount_usd": "10.0000",
+          "evidence": "approved-cohort-limit"
+        }
+      },
+      "Movement": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "operation": {
+            "type": "string"
+          },
+          "dimension": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "string"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "operation",
+          "dimension",
+          "amount",
+          "occurred_at"
+        ]
+      },
+      "Reduction": {
+        "additionalProperties": false,
+        "properties": {
+          "minimum_absolute": {
+            "type": "string"
+          },
+          "maximum": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "minimum_absolute",
+          "maximum"
+        ]
+      },
+      "Request": {
+        "additionalProperties": false,
+        "properties": {
+          "credential": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "amount_usd": {
+            "type": "string",
+            "pattern": "^[0-9]+(\\.[0-9]{1,4})?$",
+            "example": "1.0000"
+          },
+          "evidence": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "credential",
+          "amount_usd",
+          "evidence"
+        ],
+        "example": {
+          "credential": "11111111-1111-4111-8111-111111111111",
+          "amount_usd": "1.0000",
+          "evidence": "teacher-contribution-request"
+        }
+      },
+      "Restrictions": {
+        "additionalProperties": false,
+        "properties": {
+          "frozen": {
+            "type": "string"
+          },
+          "purchased_frozen": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "frozen",
+          "purchased_frozen"
+        ]
+      },
+      "Result": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ]
+      },
+      "Source": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "responsible": {
+            "format": "uuid",
+            "type": "string",
+            "nullable": true
+          },
+          "requested": {
+            "type": "string"
+          },
+          "funded": {
+            "type": "string"
+          },
+          "approval": {
+            "type": "string"
+          },
+          "backing": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "requested",
+          "funded",
+          "approval",
+          "backing",
+          "version"
+        ]
+      },
+      "Student": {
+        "additionalProperties": false,
+        "properties": {
+          "course_cohort_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "student_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "policy_version": {
+            "type": "string"
+          },
+          "balance": {
+            "$ref": "#/components/schemas/Balance"
+          },
+          "acquired": {
+            "$ref": "#/components/schemas/Acquired"
+          },
+          "restrictions": {
+            "$ref": "#/components/schemas/Restrictions"
+          },
+          "reduction": {
+            "$ref": "#/components/schemas/Reduction"
+          }
+        },
+        "type": "object",
+        "required": [
+          "course_cohort_id",
+          "student_id",
+          "policy_version",
+          "balance",
+          "acquired",
+          "restrictions",
+          "reduction"
+        ]
+      },
+      "Substitution": {
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "amount_usd": {
+            "type": "string",
+            "pattern": "^[0-9]+(\\.[0-9]{1,4})?$",
+            "example": "1.0000"
+          },
+          "source_version": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "cohort_version": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "evidence": {
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "amount_usd",
+          "source_version",
+          "cohort_version",
+          "evidence"
+        ],
+        "example": {
+          "cohort_version": 2,
+          "source": "11111111-1111-4111-8111-111111111111",
+          "evidence": "approved-institutional-substitution",
+          "amount_usd": "1.0000",
+          "source_version": 3
+        }
+      },
+      "Problem": {
+        "properties": {
+          "traceparent": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Policy": {
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "kind",
+          "subject",
+          "limit",
+          "used",
+          "remaining",
+          "version"
+        ],
+        "properties": {
+          "limit": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "used": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "remaining": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Contributions": {
+        "type": "object",
+        "description": "Componente del DTO web aplanado mediante JsonUnwrapped; conserva los campos del contrato público.",
+        "properties": {
+          "total": {
+            "type": "string"
+          },
+          "institutional": {
+            "type": "string"
+          },
+          "teacher": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "total",
+          "institutional",
+          "teacher"
+        ]
+      },
+      "Commitments": {
+        "type": "object",
+        "description": "Componente del DTO web aplanado mediante JsonUnwrapped; conserva los campos del contrato público.",
+        "properties": {
+          "assigned": {
+            "type": "string"
+          },
+          "market": {
+            "type": "string"
+          },
+          "frozen": {
+            "type": "string"
+          },
+          "distributable": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "assigned",
+          "market",
+          "frozen",
+          "distributable"
+        ]
+      },
+      "StudentIdentity": {
+        "type": "object",
+        "description": "Componente del DTO web aplanado mediante JsonUnwrapped; conserva los campos del contrato público.",
+        "properties": {
+          "course_cohort_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "student_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "policy_version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "course_cohort_id",
+          "student_id",
+          "policy_version"
+        ]
+      },
+      "SourceIdentity": {
+        "type": "object",
+        "description": "Componente del DTO web aplanado mediante JsonUnwrapped; conserva los campos del contrato público.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "responsible": {
+            "format": "uuid",
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "responsible"
+        ]
+      },
+      "SourceAmounts": {
+        "type": "object",
+        "description": "Componente del DTO web aplanado mediante JsonUnwrapped; conserva los campos del contrato público.",
+        "properties": {
+          "requested": {
+            "type": "string"
+          },
+          "funded": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "requested",
+          "funded"
+        ]
+      },
+      "SourceState": {
+        "type": "object",
+        "description": "Componente del DTO web aplanado mediante JsonUnwrapped; conserva los campos del contrato público.",
+        "properties": {
+          "approval": {
+            "type": "string"
+          },
+          "backing": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "approval",
+          "backing",
+          "reason",
+          "version"
+        ]
+      },
+      "PolicyIdentity": {
+        "type": "object",
+        "description": "Componente del DTO web aplanado mediante JsonUnwrapped; conserva los campos del contrato público.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "subject"
+        ]
+      },
+      "PolicyQuota": {
+        "type": "object",
+        "description": "Componente del DTO web aplanado mediante JsonUnwrapped; conserva los campos del contrato público.",
+        "properties": {
+          "limit": {
+            "type": "string"
+          },
+          "used": {
+            "type": "string"
+          },
+          "remaining": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "limit",
+          "used",
+          "remaining"
+        ]
+      }
+    }
+  }
+}

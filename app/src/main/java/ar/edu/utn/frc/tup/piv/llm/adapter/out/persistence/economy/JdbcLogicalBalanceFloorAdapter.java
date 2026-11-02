@@ -31,7 +31,19 @@ public class JdbcLogicalBalanceFloorAdapter implements LogicalBalanceFloorPort {
     jdbc.query(FLOORS, rs -> {
       result.put(rs.getObject("student_id", UUID.class), rs.getBigDecimal("floor"));
     }, course, "STUDENT");
+    var commitments = new CreditCommitments(jdbc);
+    if (commitments.managed(course)) {
+      commitments.protectedFree(course).forEach((student, amount) -> result.merge(student, amount, BigDecimal::add));
+    }
     return Map.copyOf(result);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Map<UUID, BigDecimal> attributionExcess(UUID course) {
+    requireTransaction();
+    var commitments = new CreditCommitments(jdbc);
+    return commitments.managed(course) ? commitments.studentExcess(course) : Map.of();
   }
 
   /** {@inheritDoc} */
@@ -40,6 +52,10 @@ public class JdbcLogicalBalanceFloorAdapter implements LogicalBalanceFloorPort {
     requireTransaction();
     BigDecimal own = jdbc.query(FLOORS, (rs, row) -> rs.getBigDecimal("floor"), course, "COURSE")
         .stream().findFirst().orElse(BigDecimal.ZERO);
+    var commitments = new CreditCommitments(jdbc);
+    if (commitments.managed(course)) {
+      return own.add(commitments.excess(course)).add(commitments.market(course));
+    }
     BigDecimal excess = jdbc.queryForObject("""
         select coalesce(sum(greatest(u.committed_usd - coalesce(s.allocated_usd, 0), 0)), 0)
         from llm.gateway_economic_account_usage u left join lateral (

@@ -30,6 +30,26 @@ El ledger USD existente sigue siendo la única autoridad de asignaciones, reserv
 La [matriz económica y sus límites](../../02-arquitectura-y-plataforma/fronteras-economicas-creditos-y-api-keys.md)
 identifica controles institucionales separados y las garantías que no son universales.
 
+### Transición a la economía por partidas — OpenAPI 4.43.0 (2026-11-01)
+
+Cambios aditivos de [ADR-031](../../00-gobierno-y-evolucion/adr/ADR-031-economia-creditos-por-partidas.md),
+**sin habilitar** en ningún entorno. Lo que un consumidor actual debe tolerar desde ya:
+
+- `PUT /admin/courses/{course_cohort_id}/ai-budget` conserva el total absoluto. En una cohorte
+  MANAGED con aportes docentes aprobados, cambiar el total responde
+  `409 economic_contract_upgrade_required` (ProblemDetail correlacionado, sin escrituras). La
+  pantalla debe mostrarlo como "usar la gestión de contribuciones", nunca reintentar el PUT.
+- El historial `GET .../ai-budget/students/{student_id}/credits` (`AiBudgetCredit.source`) suma el
+  valor `MARKET_PURCHASE`. Un consumidor con enum cerrado debe aceptarlo (o mostrar un origen
+  genérico) **antes** de que se habiliten compras; los orígenes anteriores no cambian.
+- Las rutas nuevas `/api/llm/v2/credits/courses/{course}/**` ([contrato](../credit-economy.openapi.json))
+  están apagadas (`llm.credits.http-enabled` ausente) y exigen capacidades de Identity que todavía
+  no existen ([autorización](../credit-economy-authorization.md)). Mientras estén apagadas el
+  servicio no monta sus controladores: no construir pantallas productivas contra ellas todavía.
+- Antes de pasar una cohorte a MANAGED o aprobar aportes docentes, el frontend de administración
+  debe distinguir contribución ADMIN y total agregado, usar el comando nuevo y manejar el 409. Sin
+  esa evidencia de transición el backend rechaza la activación.
+
 ## Administración de Créditos — Asignaciones y recargas
 
 Estos contratos de escritura son aditivos a los USD. Solo ADMIN o PROFESSOR con permiso de escritura de Courses sobre la cohorte pueden usarlos; STUDENT no. El destinatario debe ser alumno activo. La identidad y el permiso no se infieren del body. Todos requieren `Idempotency-Key` UUID. La escritura y la auditoría usan los comandos transaccionales existentes, incluidos el límite de la bolsa, concurrencia y protección contra reintentos. Un mismo UUID usado en rutas USD y Créditos con igual alumno, importe canónico y motivo devuelve el resultado original; con datos diferentes responde `409 idempotency_conflict`.
