@@ -3,7 +3,9 @@ package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewDraft;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewedQuestion;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.TypeDistribution;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -124,6 +126,19 @@ public interface GenerationDraftStore {
    *
    * @param focusTopic tema de foco, o {@code null}
    * @param instructions indicaciones libres, o {@code null}
+   * @param distribution distribución del pedido; vacía si se pidió por porcentajes
    */
-  record RegenerationContext(String focusTopic, String instructions) { }
+  record RegenerationContext(
+      String focusTopic, String instructions, List<TypeDistribution> distribution) {
+
+    /**
+     * Contexto de un pedido por porcentajes.
+     *
+     * @param focusTopicParam tema de foco, o {@code null}
+     * @param instructionsParam indicaciones libres, o {@code null}
+     */
+    public RegenerationContext(String focusTopicParam, String instructionsParam) {
+      this(focusTopicParam, instructionsParam, List.of());
+    }
+  }
 }

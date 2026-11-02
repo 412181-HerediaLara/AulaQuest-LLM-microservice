@@ -11,10 +11,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
-import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -34,6 +31,8 @@ public final class QuestionJsonReader {
   private final GeneratorLimits.QuestionLimits limits;
   /** Lector de emparejar, ordenar y completar. */
   private final StructuredAnswerReader structured;
+  /** Lector de la opción múltiple. */
+  private final ChoiceAnswerReader choices;
   /** Lector de Cloze. */
   private final ClozeAnswerReader cloze;
 
@@ -47,7 +46,8 @@ public final class QuestionJsonReader {
     this.mapper = mapperParam;
     this.limits = limitsParam.question();
     this.structured = new StructuredAnswerReader(this.limits);
-    this.cloze = new ClozeAnswerReader(this.limits, this::readChoice, this::readSingleWord);
+    this.choices = new ChoiceAnswerReader(this.limits);
+    this.cloze = new ClozeAnswerReader(this.limits, this.choices::read, this::readSingleWord);
   }
 
   /** @return cantidad exacta de opciones que exige una pregunta de opción múltiple */
@@ -86,7 +86,7 @@ public final class QuestionJsonReader {
     checkLength(statement, "statement", limits.statement(), errors);
     QuestionAnswer answer =
         switch (slot.type()) {
-          case MULTIPLE_CHOICE -> readChoice(root, errors);
+          case MULTIPLE_CHOICE -> choices.read(root, errors, slot.choice());
           case TRUE_FALSE -> readTrueFalse(root, errors);
           case SHORT_ANSWER -> readSingleWord(root, errors);
           case OPEN_ANSWER -> readEssay(root, errors);
@@ -120,34 +120,6 @@ public final class QuestionJsonReader {
     }
   }
 
-  private QuestionAnswer readChoice(JsonNode root, List<String> errors) {
-    JsonNode optionsNode = root.path("options");
-    List<String> options = new ArrayList<>();
-    if (optionsNode.isArray()) {
-      optionsNode.forEach(option -> options.add(option.isTextual() ? option.asText().trim() : ""));
-    }
-    if (options.size() != limits.choiceOptions()) {
-      errors.add("options debe tener exactamente " + limits.choiceOptions() + " opciones");
-    }
-    Set<String> distinct = new HashSet<>();
-    boolean repeated = false;
-    GeneratorLimits.LengthRange optionLength =
-        new GeneratorLimits.LengthRange(1, limits.optionMaxChars());
-    for (String option : options) {
-      checkLength(option, "cada opción", optionLength, errors);
-      repeated |= !distinct.add(option.toLowerCase(Locale.ROOT));
-    }
-    if (repeated) {
-      errors.add("las opciones deben ser distintas entre sí");
-    }
-    JsonNode index = root.path("correctOptionIndex");
-    if (!index.canConvertToInt() || !index.isIntegralNumber()
-        || index.asInt() < 0 || index.asInt() >= options.size()) {
-      errors.add("correctOptionIndex debe indicar una sola opción existente");
-    }
-    return new QuestionAnswer.Choice(options, index.canConvertToInt() ? index.asInt(-1) : -1);
-  }
-
   private static QuestionAnswer readTrueFalse(JsonNode root, List<String> errors) {
     JsonNode answer = root.path("correctAnswer");
     if (!answer.isBoolean()) {
@@ -177,7 +149,7 @@ public final class QuestionJsonReader {
     return node.isTextual() ? node.asText() : "";
   }
 
-  private static void checkLength(
+  static void checkLength(
       String value, String field, GeneratorLimits.LengthRange range, List<String> errors) {
     int length = value.trim().length();
     if (length < range.min() || length > range.max()) {

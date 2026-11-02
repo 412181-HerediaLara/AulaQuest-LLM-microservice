@@ -4,8 +4,10 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.stream.Collectors;
 
 /**
  * Lo pedido; las indicaciones libres son dato, nunca instrucciones.
@@ -43,6 +45,20 @@ public record GenerationSpec(
     StringBuilder canonical = new StringBuilder(kind.name()).append('|').append(plan.total());
     appendPercents(canonical, new TreeMap<>(plan.typePercent()), legacyNames);
     appendPercents(canonical, new TreeMap<>(plan.difficultyPercent()), legacyNames);
+    // Solo con distribución: la huella de un pedido por porcentajes no cambia.
+    plan.distribution()
+        .forEach(
+            row ->
+                canonical
+                    .append("|distribution:")
+                    .append(row.type())
+                    .append(':')
+                    .append(row.easy())
+                    .append(':')
+                    .append(row.medium())
+                    .append(':')
+                    .append(row.hard())
+                    .append(canonicalChoices(row.choices())));
     for (DocumentRange range : scope.documents()) {
       canonical
           .append("|doc:")
@@ -58,6 +74,13 @@ public record GenerationSpec(
         .append("|instructions:")
         .append(instructions);
     return sha256(canonical.toString());
+  }
+
+  // Escritas a mano: la huella no puede depender de cómo se imprime el record.
+  private static String canonicalChoices(List<ChoiceConfig> choices) {
+    return choices.stream()
+        .map(choice -> ":" + choice.options() + "/" + choice.correct())
+        .collect(Collectors.joining());
   }
 
   private static void appendPercents(
