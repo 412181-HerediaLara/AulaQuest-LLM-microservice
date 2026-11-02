@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 9.21.0
+  version: 9.22.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -50,8 +50,13 @@ channels:
     x-topic-status: available
     description: >
       Tópico del dominio Evaluación LLM (Tema 07). Mezcla varios event_type con payloads distintos: cada consumidor
-      filtra por event_type y descarta el resto. llm-service consume solo ATTEMPT_CLOSED e ignora sin reservar los
-      demás (incluidos los propios). Message Key = id del agregado: `attempt_id` para ATTEMPT_CLOSED y SCORE_* (incluido
+      filtra por event_type y descarta el resto. llm-service consume ATTEMPT_CLOSED (grupo
+      tema-07-llm-service-group) y, con un grupo propio cada uno y `auto.offset.reset=latest`, sus avisos internos
+      de notificación: EVALUATOR_UNAVAILABLE/EVALUATOR_RECOVERED (llm-service-incident-notifications),
+      SCORE_DEFERRED_RETRY_EXHAUSTED (llm-service-retry-exhausted-notifications), SCORE_CALCULATED
+      (llm-service-score-resolved-notifications, apagado por defecto), SCORE_MODIFIER_APPLIED
+      (llm-service-score-modifier-applied, apagado por defecto) y SKILL_INCIDENT_OPENED
+      (llm-service-skill-incident-clones). Cada uno ignora sin reservar los demás event_type. Message Key = id del agregado: `attempt_id` para ATTEMPT_CLOSED y SCORE_* (incluido
       SCORE_DEFERRED_RETRY_EXHAUSTED), `incident_id` para EVALUATOR_UNAVAILABLE y EVALUATOR_RECOVERED,
       para MODERATION_DECISION_RESOLVED y MODERATION_DECISION_EXPIRED, el valor del
       campo `message_id` de su payload (la key es el valor, no el nombre del campo); `course_id` para
@@ -86,6 +91,7 @@ channels:
       jailbreakIncidentDetected: { $ref: '#/components/messages/JailbreakIncident' }
       moderationDecisionResolved: { $ref: '#/components/messages/ModerationDecisionResolved' }
       moderationDecisionExpired: { $ref: '#/components/messages/ModerationDecisionExpired' }
+      materialIndexed: { $ref: '#/components/messages/MaterialIndexed' }
       materialIndexingFailed: { $ref: '#/components/messages/MaterialIndexingFailed' }
       agentMentionResolved: { $ref: '#/components/messages/AgentMentionResolved' }
       authoringChangeSetReady: { $ref: '#/components/messages/AuthoringChangeSetReady' }
@@ -98,14 +104,16 @@ channels:
       Dominio Cursos (Tema 02). Consumido por llm-service. Key: course_cohort_id (ordena
       los eventos de una cohorte). De acá entran COURSE_MATERIAL_PUBLISHED y
       COURSE_MATERIAL_RETIRED: el descriptor de publicación usa payload snake_case y la URL
-      prefirmada autorizada para la ingesta asíncrona. También entra COURSE_ARCHIVED (payload
-      snake_case acordado, adenda de Tema 02 §6.1): archiva/cierra una cohorte y retira su material.
+      prefirmada autorizada para la ingesta asíncrona. También entra COURSE_COHORT_ARCHIVED, el evento
+      que publica Cursos al archivar una cohorte (payload CourseCohortArchived): retira su material.
+      COURSE_ARCHIVED (adenda de Tema 02 §6.1) se sigue aceptando como legado.
       En una cohorte sin IA el material no se indexa: se publica `chunk_count: 0` y no habrá otro
       resultado para esa versión aunque después se encienda la IA. Si la IA se enciende dentro de las
       24 h que dura la copia en staging, llm-service lo indexa por su cuenta; pasado ese plazo la URL
       prefirmada ya venció y hace falta publicar una versión nueva del material.
       COURSE_COHORT_AI_TOGGLED, propuesto a Tema 02, consumo detrás de flag, apagado por defecto.
     messages:
+      courseCohortArchived: { $ref: '#/components/messages/CourseCohortArchived' }
       courseArchived: { $ref: '#/components/messages/CourseArchived' }
       courseCohortAiToggled: { $ref: '#/components/messages/CourseCohortAiToggled' }
       materialPublished: { $ref: '#/components/messages/CourseMaterialPublished' }
@@ -155,11 +163,30 @@ operations:
     action: receive
     channel: { $ref: '#/channels/llm.events' }
     x-implementation-status: implemented
+  consumeCourseCohortArchived:
+    action: receive
+    channel: { $ref: '#/channels/courses.events' }
+    x-implementation-status: implemented
+    x-message-key: course_cohort_id
+    description: >
+      CourseMaterialListener (grupo tema-07-llm-service-group). Retira el material de la cohorte archivada igual
+      que COURSE_ARCHIVED; `actor_id`, si viene, es el actor de la auditoría.
   consumeCourseArchived:
     action: receive
     channel: { $ref: '#/channels/courses.events' }
     x-implementation-status: implemented
     x-message-key: course_cohort_id
+    description: Legado. Cursos publica COURSE_COHORT_ARCHIVED; este nombre se sigue aceptando.
+  consumeEvaluationNotifications:
+    action: receive
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: implemented
+    description: >
+      Cinco consumidores de avisos (IncidentNotificationListener, RetryExhaustedNotificationListener,
+      ScoreResolvedNotificationListener, ScoreModifierAppliedListener y SkillIncidentCloneListener), cada uno con
+      su grupo y `auto.offset.reset=latest`, leen llm.events y filtran por event_type (ver la descripción del
+      canal). Lo inválido va a la tabla event_dead_letter con el tópico llm.events. SCORE_MODIFIER_APPLIED y
+      SKILL_INCIDENT_OPENED todavía no tienen productor en la plataforma.
   consumeCourseCohortAiToggled:
     action: receive
     channel: { $ref: '#/channels/courses.events' }
@@ -329,6 +356,14 @@ operations:
     action: send
     channel: { $ref: '#/channels/llm.events' }
     x-implementation-status: implemented
+  publishMaterialIndexed:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: implemented
+    x-message-key: material_id
+    description: >
+      RagIngestionFailureReporter: al indexar un material del contrato de ingesta por referencia, y con
+      `chunk_count: 0` si la cohorte no tiene IA. Una vez por material y versión.
   publishMaterialIndexingFailed:
     action: send
     channel: { $ref: '#/channels/llm.events' }
@@ -361,6 +396,9 @@ components:
     AttemptClosed:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/AttemptClosedEvent' }
+    CourseCohortArchived:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/CourseCohortArchivedEvent' }
     CourseArchived:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/CourseArchivedEvent' }
@@ -442,6 +480,9 @@ components:
     CourseMaterialRetired:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/CourseMaterialRetiredEvent' }
+    MaterialIndexed:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/MaterialIndexedEvent' }
     MaterialIndexingFailed:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/MaterialIndexingFailedEvent' }
@@ -588,9 +629,30 @@ components:
                         description: >
                           Resultado conocido al fijar el snapshot. Una pregunta `unavailable` no lleva turno del
                           tutor y no se evalúa. Sin `outcome` (eventos v1) el turno cuenta como utilizable.
+    CourseCohortArchivedEvent:
+      description: >
+        IMPLEMENTADO (2026-11-01, LLM-002). Evento real de courses-service (CourseEventTypes.COURSE_COHORT_ARCHIVED,
+        payload CourseEventPayloads.CourseCohortArchived, producer `tema-02-cursos-matricula`). llm-service lee
+        `course_cohort_id` y `archived_at`, toma `actor_id` como actor de la auditoría si viene, y retira el material
+        de la cohorte igual que COURSE_ARCHIVED. No exige `final_state`: el tipo del evento ya dice que la cohorte
+        quedó archivada. Key `course_cohort_id`. Un payload sin cohorte o fecha válidas va a event_dead_letter.
+      allOf:
+        - $ref: '#/components/schemas/EnvelopeEntrante'
+        - type: object
+          properties:
+            event_type: { const: COURSE_COHORT_ARCHIVED }
+            payload:
+              type: object
+              required: [course_cohort_id, archived_at]
+              properties:
+                course_cohort_id: { type: string, format: uuid, description: "Cohorte archivada. También es la key del mensaje." }
+                course_base_id: { type: string, format: uuid, description: "Curso base de la cohorte (llm-service no lo usa)." }
+                actor_id: { type: string, format: uuid, description: "Usuario que archivó (opcional); actor de la auditoría." }
+                user_ids: { type: array, items: { type: string, format: uuid }, description: "Destinatarios de Notificaciones (llm-service no lo usa)." }
+                archived_at: { type: string, format: date-time, pattern: 'Z$' }
     CourseArchivedEvent:
       description: >
-        IMPLEMENTADO (2026-10-12). Evento de courses-service que retira el material de una cohorte
+        LEGADO. IMPLEMENTADO (2026-10-12). Evento de courses-service que retira el material de una cohorte
         archivada/cerrada: descarta los trabajos de ingesta abiertos de la cohorte (QUEUED, RUNNING y
         FAILED), retira cada versión no retirada con auditoría en `llm.rag_version_transitions` y
         conserva filas y chunks (sin DELETE). Key `course_cohort_id`. Payload acordado con Tema 02
@@ -1462,6 +1524,24 @@ components:
                 course_cohort_id: { type: string, format: uuid }
                 retired_by: { type: string, format: uuid }
                 retired_at: { type: string, format: date-time, pattern: 'Z$' }
+    MaterialIndexedEvent:
+      description: >
+        Emitido por llm-service (RagIngestionFailureReporter) cuando termina de indexar un material del contrato
+        de ingesta por referencia; Cursos lo consume (MaterialIndexingResultConsumer). Si la cohorte no tiene IA se
+        publica con `chunk_count: 0` y no habrá otro resultado para esa versión. Key `material_id`.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: MATERIAL_INDEXED }
+            payload:
+              type: object
+              required: [material_id, version, course_cohort_id, chunk_count]
+              properties:
+                material_id: { type: string, format: uuid }
+                version: { type: integer, minimum: 1, description: "Versión indexada (la decide el indexador)." }
+                course_cohort_id: { type: string, format: uuid }
+                chunk_count: { type: integer, minimum: 0 }
     MaterialIndexingFailedEvent:
       description: >
         Emitido por llm-service cuando la ingesta de un material falla de forma permanente
@@ -1505,6 +1585,12 @@ components:
 
 # Historial de versiones
 
+# - **v9.22.0 (2026-11-01):** auditoría de contratos (LLM-002, LLM-004, LLM-008). `courses.events` suma
+#   `COURSE_COHORT_ARCHIVED`, el nombre real que publica Cursos (`CourseCohortArchivedEvent`, operación
+#   `consumeCourseCohortArchived`); `COURSE_ARCHIVED` queda como legado. `llm.events` declara `MATERIAL_INDEXED`
+#   (`MaterialIndexedEvent`, `publishMaterialIndexed`), que ya se publicaba, y los cinco consumidores de avisos que
+#   pasan de `evaluation-events` (tópico inexistente) a `llm.events` con `auto.offset.reset=latest`
+#   (`consumeEvaluationNotifications`). Aditivo para quien publica o consume.
 # - **v9.21.0 (2026-10-31):** se documenta el consumo de `COURSE_COHORT_AI_TOGGLED` en `courses.events`
 #   (Key `course_cohort_id`), propuesto a Tema 02. llm-service borra la entrada de la cohorte en su caché
 #   en memoria y no lee `ai_enabled` del evento (Cursos sigue siendo la fuente de verdad). Consumo implementado
