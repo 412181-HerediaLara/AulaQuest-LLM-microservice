@@ -1,0 +1,57 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
+
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.InstitutionalCalibrationPort;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.stereotype.Component;
+
+/** Perfil y corridas institucionales sobre los repositorios existentes. */
+@Component
+public class InstitutionalCalibrationAdapter implements InstitutionalCalibrationPort {
+  /** Corridas y perfil. */
+  private final CalibrationRunRepository runs;
+  /** Modelo candidato elegido. */
+  private final ProviderCredentialRepository deployments;
+
+  /** @param runsParam corridas y perfil
+   * @param deploymentsParam modelos */
+  public InstitutionalCalibrationAdapter(CalibrationRunRepository runsParam,
+      ProviderCredentialRepository deploymentsParam) {
+    this.runs = runsParam;
+    this.deployments = deploymentsParam;
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Optional<StartedRun> findByKey(UUID key) {
+    return runs.findPlatformByKey(key).map(InstitutionalCalibrationAdapter::started);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public void configureProfile(UUID goldenSetVersionId, UUID rubricVersionId, UUID actorId) {
+    runs.profile(goldenSetVersionId, rubricVersionId, actorId);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public StartedRun start(UUID goldenSetVersionId, UUID rubricVersionId, UUID key, UUID actorId) {
+    var target = deployments.calibrationTarget().orElseThrow(() -> new CodedException(
+        CatalogCodes.LLM_CALIBRATION_TARGET_NOT_SELECTED, "Seleccione un modelo candidato para calibrar"));
+    return started(runs.createPlatform(
+        new CalibrationRunRepository.CalibrationTarget(rubricVersionId, goldenSetVersionId, target.id()),
+        key, actorId));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Optional<UUID> profileRubric() {
+    return runs.profile().map(CalibrationRunRepository.Profile::rubricVersionId);
+  }
+
+  private static StartedRun started(CalibrationRunRepository.Run run) {
+    return new StartedRun(run.id(), run.rubricVersionId(), run.goldenSetVersionId(), run.state());
+  }
+}

@@ -104,6 +104,41 @@ public class PlatformGoldenSetService {
     return created;
   }
 
+  /** Borrador preparado para una plantilla de 1..N dimensiones: sus casos
+   * puntúan las claves de esa plantilla, no las cinco fijas.
+   * @param name nombre de la familia nueva
+   * @param rubricVersionId plantilla institucional
+   * @param dimensionKeys claves de la plantilla
+   * @param actor admin que lo crea
+   * @return el borrador preparado */
+  @Transactional
+  public CourseGoldenSetVersion createPreparedDraft(String name, UUID rubricVersionId, List<String> dimensionKeys,
+      CallerIdentity actor) {
+    CourseGoldenSetVersion created = createDraft(name, actor);
+    if (!goldenSets.prepareDraft(created.id(), rubricVersionId, dimensionKeys)) {
+      throw notDraft("El Golden Set institucional ya no es un borrador");
+    }
+    return created;
+  }
+
+  /** @param versionId borrador preparado
+   * @param dimensionKeys claves de su plantilla
+   * @param input caso a agregar
+   * @param actor admin
+   * @return el caso agregado */
+  @Transactional
+  public GoldenSetCaseSummary addPreparedCase(UUID versionId, List<String> dimensionKeys, GoldenSetCaseInput input,
+      CallerIdentity actor) {
+    ReferenceScoreRules.validate(input.referenceScores(), dimensionKeys);
+    if (goldenSets.countCases(versionId) >= MAX_CASES) {
+      throw new GoldenSetSizeException("Un Golden Set admite como máximo cinco casos");
+    }
+    GoldenSetCaseSummary created = goldenSets.addDraftCase(versionId, sanitized(input, actor))
+        .orElseThrow(() -> notDraft("El caso sólo puede crearse en un Golden Set institucional borrador"));
+    record("golden_set.case_added", AUDIT_ENTITY_CASE, created.id(), actor, versionId);
+    return created;
+  }
+
   /** @param versionId versión institucional
    * @return su detalle con los casos
    * @throws ResourceNotFoundException si no existe */

@@ -1,0 +1,40 @@
+package ar.edu.utn.frc.tup.piv.llm.application.port.out;
+
+import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.DimensionCustomInput;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+/** Plantillas institucionales de 1..N dimensiones que arma el admin. */
+public interface InstitutionalRubricPort {
+  /** @param name nombre a revisar
+   * @return si ya hay una familia institucional activa con ese nombre */
+  boolean nameTaken(String name);
+
+  /** @param content nombre de la familia nueva, user prompt y dimensiones
+   * @param actorId admin que la crea
+   * @return la versión 1, ya publicada */
+  Saved createPublished(Content content, UUID actorId);
+
+  /** @param baseVersionId versión institucional publicada de la que se parte
+   * @param content user prompt y dimensiones; el nombre es el de la familia
+   * @param actorId admin que la crea
+   * @return la versión siguiente publicada; vacío si la base no lo es */
+  Optional<Saved> createNextPublished(UUID baseVersionId, Content content, UUID actorId);
+
+  /** @param versionId versión a buscar
+   * @return las claves de una plantilla institucional publicada */
+  Optional<List<String>> publishedKeys(UUID versionId);
+
+  /** Contenido de una versión.
+   * @param name nombre; se ignora en la versión siguiente
+   * @param userPrompt user prompt aceptado, o vacío
+   * @param dimensions dimensiones, en orden */
+  record Content(String name, String userPrompt, List<DimensionCustomInput> dimensions) { }
+
+  /** Plantilla guardada.
+   * @param id versión
+   * @param name nombre de la familia
+   * @param version número de versión */
+  record Saved(UUID id, String name, int version) { }
+}

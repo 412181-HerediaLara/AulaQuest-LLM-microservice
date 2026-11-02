@@ -259,6 +259,13 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
         group);
   }
 
+  /** @param key clave de idempotencia
+   * @return la corrida institucional creada con esa clave, si hay */
+  public Optional<Run> findPlatformByKey(UUID key) {
+    return jdbc.query(base() + " where r.stage='PLATFORM' and r.course_id is null and r.idempotency_key=?",
+        (rs, row) -> row(rs), key).stream().findFirst();
+  }
+
   /** Compatibilidad: sin key de idempotencia (callers previos).
    * @param target rúbrica, golden set y modelo candidato institucionales.
    * @param actor usuario que encola la corrida.
