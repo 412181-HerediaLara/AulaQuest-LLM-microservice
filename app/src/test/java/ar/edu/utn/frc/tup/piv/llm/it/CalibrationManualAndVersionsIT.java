@@ -285,13 +285,19 @@ class CalibrationManualAndVersionsIT extends AbstractIntegrationIT {
   @Test
   void aNameFreedByARenameIsAvailableForANewRubricAndStaysTakenWhileInUse() throws Exception {
     UUID course = UUID.randomUUID();
-    UUID base = published(course, "Original");
+    var first = body(confirm(course, manual("Original", null, BundleFixtures.bundle(3)))
+        .andExpect(status().isCreated()));
+    UUID base = UUID.fromString(first.path("rubric_version_id").asText());
+    UUID goldenSet = UUID.fromString(first.path("golden_set_version_id").asText());
     UUID family = jdbc.queryForObject("select family_id from llm.rubric_version_v2 where id = ?", UUID.class, base);
     jdbc.update("update llm.rubric_families set name = 'Renombrada' where id = ?", family);
+    jdbc.update("update llm.golden_set_families set name = 'Renombrada · golden' where id ="
+        + " (select family_id from llm.golden_set_versions where id = ?)", goldenSet);
 
     // La versión vieja todavía dice «Original»; la familia ya no. El nombre está libre.
+    // Mismas claves (los casos dorados las usan), pero otra conducta en un nivel: contenido distinto.
     ObjectNode otra = BundleFixtures.bundle(3);
-    otra.putArray("dimensions").add(BundleFixtures.dimension("otra", "Otra", 100));
+    ((ObjectNode) otra.get("dimensions").get(0).get("levels").get("low")).put("behavior", "Otra conducta");
     confirm(course, manual("Original", null, otra)).andExpect(status().isCreated());
 
     // El nombre vigente de la familia sigue tomado (se valida antes que el contenido).

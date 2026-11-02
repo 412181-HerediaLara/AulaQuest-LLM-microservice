@@ -70,7 +70,7 @@ public class CourseRubricPackService {
   }
 
   /**
-   * Indica si el curso ya tiene una rúbrica con ese nombre, según sus familias activas.
+   * Indica si el curso ya tiene una rúbrica activa con ese nombre.
    * @param courseId curso propietario
    * @param name nombre pedido
    * @return true si el nombre ya está tomado
