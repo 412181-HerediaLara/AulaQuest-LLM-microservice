@@ -92,6 +92,7 @@ CourseCreditController.summary	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PR
 CourseEvaluationStatusController.activeCalibration	llm.evaluation.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseEvaluationStatusController.assignments	llm.evaluation.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseEvaluationStatusController.pendingEvaluations	llm.evaluation.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+CourseGoldenSetConfirmationController.confirm	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseGoldenSetController.addCase	llm.golden-set.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseGoldenSetController.baseVersions	llm.golden-set.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseGoldenSetController.copyFromBase	llm.golden-set.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
@@ -335,3 +336,19 @@ VersionedSkillsController.updateMetadata	llm.skill.write	ADMIN,DOCENTE,GESTOR,PR
 VersionedSkillsController.usage	llm.skill.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 VersionedSkillsController.versions	llm.skill.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 VersionedSkillsController.visibility	llm.skill.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+
+CreditEconomyController.economy	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+CreditEconomyController.history	llm.my-budget.read	STUDENT
+CreditEconomyController.mine	llm.my-budget.read	STUDENT
+CreditEconomyController.sources	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+CreditEconomyController.student	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+CreditFundingController.backing	llm.budget-admin.write	ADMIN
+CreditFundingController.cancel	llm.budget.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+CreditFundingController.contribute	llm.budget-admin.write	ADMIN
+CreditFundingController.decide	llm.budget-admin.write	ADMIN
+CreditFundingController.limit	llm.budget-admin.write	ADMIN
+CreditFundingController.request	llm.budget.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+CreditFundingController.substitute	llm.budget-admin.write	ADMIN
+CreditEconomyController.fundingEconomy	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+CreditEconomyController.ownRequests	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+CreditEconomyController.limits	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER

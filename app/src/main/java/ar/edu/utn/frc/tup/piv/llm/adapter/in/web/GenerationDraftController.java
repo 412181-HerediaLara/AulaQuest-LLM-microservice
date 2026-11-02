@@ -270,7 +270,8 @@ public class GenerationDraftController {
       List<GapBody> gaps,
       @JsonProperty("expected_value") BigDecimal expectedValue,
       BigDecimal tolerance,
-      List<BlankBody> blanks) {
+      List<BlankBody> blanks,
+      @JsonProperty("correct_option_indexes") List<Integer> correctOptionIndexes) {
 
     DraftReviewService.EditCommand toCommand() {
       return new DraftReviewService.EditCommand(
@@ -285,7 +286,8 @@ public class GenerationDraftController {
               text,
               gaps == null ? null : gaps.stream().map(GapBody::toGap).toList(),
               new DraftReviewService.NumericEdit(expectedValue, tolerance),
-              blanks == null ? null : blanks.stream().map(BlankBody::toEdit).toList()));
+              blanks == null ? null : blanks.stream().map(BlankBody::toEdit).toList(),
+              correctOptionIndexes));
     }
   }
 
@@ -407,6 +409,9 @@ public class GenerationDraftController {
       String statement,
       List<String> options,
       @JsonProperty("correct_option_index") Integer correctOptionIndex,
+      @JsonInclude(JsonInclude.Include.NON_NULL)
+      @JsonProperty("correct_option_indexes")
+      List<Integer> correctOptionIndexes,
       @JsonProperty("correct_answer") Boolean correctAnswer,
       @JsonProperty("expected_answer") String expectedAnswer,
       List<PairBody> pairs,
@@ -427,11 +432,17 @@ public class GenerationDraftController {
     static QuestionResponse of(ReviewedQuestion question) {
       List<String> options = null;
       Integer correctOptionIndex = null;
+      List<Integer> correctOptionIndexes = null;
       Boolean correctAnswer = null;
       String expectedAnswer = null;
       if (question.answer() instanceof QuestionAnswer.Choice choice) {
         options = choice.options();
-        correctOptionIndex = choice.correctIndex();
+        // Con varias correctas no hay un índice único que informar.
+        if (choice.hasSeveralCorrect()) {
+          correctOptionIndexes = choice.correctIndexes();
+        } else {
+          correctOptionIndex = choice.correctIndex();
+        }
       } else if (question.answer() instanceof QuestionAnswer.TrueFalse trueFalse) {
         correctAnswer = trueFalse.correct();
       } else if (question.answer() instanceof QuestionAnswer.SingleWord word) {
@@ -448,6 +459,7 @@ public class GenerationDraftController {
           question.statement(),
           options,
           correctOptionIndex,
+          correctOptionIndexes,
           correctAnswer,
           expectedAnswer,
           structured.pairs(),

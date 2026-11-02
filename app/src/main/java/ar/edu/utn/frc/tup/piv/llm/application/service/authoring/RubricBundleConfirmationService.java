@@ -19,9 +19,9 @@ import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Confirma un bundle (modos A y C): crea y publica golden set y rúbrica,
- * aprueba el user prompt como prompt detallado y lanza la calibración, todo en
- * una transacción. Si algo falla no queda nada a medias. */
+/** Confirma un bundle (modos A, C y a mano): crea y publica golden set y
+ * rúbrica (nueva o versión siguiente), aprueba el user prompt si hay y lanza la
+ * calibración, todo en una transacción. Si algo falla no queda nada a medias. */
 @Service
 @DetailedPromptEnabled
 public class RubricBundleConfirmationService {
@@ -74,7 +74,7 @@ public class RubricBundleConfirmationService {
     var previous = confirmations.findByIdempotencyKey(request.courseId(), request.idempotencyKey());
     if (previous.isPresent()) {
       var run = previous.get();
-      if (!run.fromConfirmation()) {
+      if (!run.fromConfirmation() || run.goldenSetOnly()) {
         throw new CodedException(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED,
             "La clave ya se usó para otra corrida de calibración del curso");
       }
@@ -87,12 +87,16 @@ public class RubricBundleConfirmationService {
     aiGuard.requireCalibration(request.courseId(), AiCallDomain.PLATFORM);
     UUID courseId = request.courseId();
     RubricBundle bundle = checked.bundle();
-    var pack = packs.create(courseId, BundleResources.pack(checked.name(), bundle), actor);
-    var goldenSet = goldenSets.createPreparedDraft(courseId, checked.name(),
+    var saved = BundlePacks.save(packs, courseId,
+        new BundlePacks.Content(checked.name(), request.target().baseRubricVersionId(), bundle), actor);
+    var pack = saved.pack();
+    var goldenSet = goldenSets.createPreparedDraft(courseId, saved.goldenSetName(),
         new CourseGoldenSetService.PreparedFor(pack.id(), bundle.keys()), actor);
     BundleResources.cases(bundle).forEach(c -> goldenSets.addCase(courseId, goldenSet.id(), c, actor));
     goldenSets.publish(courseId, goldenSet.id(), actor);
-    prompts.approve(courseId, pack.id(), checked.prompt(), bundle, actor);
+    if (checked.prompt() != null) {
+      prompts.approve(courseId, pack.id(), checked.prompt(), bundle, actor);
+    }
     packs.publish(courseId, pack.id(), goldenSet.id(), actor);
     var draft = calibrations.create(courseId, null, BASELINE,
         new ResourceSelection(pack.id(), goldenSet.id(), null, List.of()), actor);
@@ -100,7 +104,8 @@ public class RubricBundleConfirmationService {
     return new Confirmed(pack.id(), goldenSet.id(), run.id(), run.state());
   }
 
-  /** @param aiGuard guarda de IA
+  /** Guardas que se revisan antes de confirmar.
+   * @param aiGuard guarda de IA
    * @param locks bloqueo de pedidos asistidos */
   @org.springframework.stereotype.Component
   @DetailedPromptEnabled
@@ -112,36 +117,60 @@ public class RubricBundleConfirmationService {
     String prompt;
     try {
       origin = RubricAuthoringOrigin.valueOf(request.origin() == null ? "" : request.origin());
-      name = request.rubricName() == null ? "" : request.rubricName().trim();
-      if (name.isEmpty() || name.length() > MAX_NAME) {
-        throw new IllegalArgumentException("rubric_name must have 1 to 160 characters");
-      }
-      prompt = UserPromptBuilder.accepted(request.userPrompt());
+      name = name(request.target());
+      prompt = prompt(origin, request.userPrompt());
     } catch (IllegalArgumentException invalid) {
       throw CatalogCodes.unprocessable(invalid);
     }
+    String generator = origin == RubricAuthoringOrigin.MANUAL ? null : UserPromptBuilder.TEMPLATE_VERSION;
     RubricBundle bundle = RubricBundleValidator.validate(request.bundle(),
-        new RubricBundle.Provenance(origin, UserPromptBuilder.TEMPLATE_VERSION, null));
+        new RubricBundle.Provenance(origin, generator, null));
     return new Checked(name, prompt, bundle);
   }
 
+  // Con base el nombre es optativo: queda el de la familia.
+  private static String name(Target target) {
+    String name = target == null || target.rubricName() == null ? "" : target.rubricName().trim();
+    if (name.isEmpty() && target != null && target.baseRubricVersionId() != null) {
+      return null;
+    }
+    if (name.isEmpty() || name.length() > MAX_NAME) {
+      throw new IllegalArgumentException("rubric_name must have 1 to 160 characters");
+    }
+    return name;
+  }
+
+  // A mano el user prompt es optativo; sin él no se aprueba prompt detallado.
+  private static String prompt(RubricAuthoringOrigin origin, String prompt) {
+    if (origin == RubricAuthoringOrigin.MANUAL && (prompt == null || prompt.isBlank())) {
+      return null;
+    }
+    return UserPromptBuilder.accepted(prompt);
+  }
+
   /** @param courseId curso, de la ruta
-   * @param origin AI_ASSISTED o EXTERNAL_AI
-   * @param rubricName nombre de la rúbrica y del golden set
-   * @param userPrompt user prompt aceptado
+   * @param origin AI_ASSISTED, EXTERNAL_AI o MANUAL
+   * @param target nombre y versión base
+   * @param userPrompt user prompt aceptado; optativo a mano
    * @param bundle bundle revisado, sin validar
    * @param idempotencyKey clave del pedido */
-  public record Confirmation(UUID courseId, String origin, String rubricName, String userPrompt, JsonNode bundle,
+  public record Confirmation(UUID courseId, String origin, Target target, String userPrompt, JsonNode bundle,
       UUID idempotencyKey) { }
 
-  /** @param rubricVersionId rúbrica publicada
+  /** Dónde se guarda la rúbrica: familia nueva o versión siguiente.
+   * @param rubricName nombre de la rúbrica nueva; optativo con base
+   * @param baseRubricVersionId versión publicada de la que sale la siguiente */
+  public record Target(String rubricName, UUID baseRubricVersionId) { }
+
+  /** Lo que dejó la confirmación.
+   * @param rubricVersionId rúbrica publicada
    * @param goldenSetVersionId golden set publicado
    * @param calibrationRunId corrida encolada
    * @param state estado de la corrida */
   public record Confirmed(UUID rubricVersionId, UUID goldenSetVersionId, UUID calibrationRunId, String state) { }
 
-  /** @param name nombre recortado
-   * @param prompt user prompt aceptado
+  /** @param name nombre recortado, o {@code null} con base
+   * @param prompt user prompt aceptado, o {@code null}
    * @param bundle bundle validado */
   private record Checked(String name, String prompt, RubricBundle bundle) { }
 }

@@ -17,10 +17,13 @@ final class EconomicAccounts {
   private final JdbcTemplate jdbc;
   /** Bloqueo compartido con asignaciones vigentes. */
   private final EconomicSql sql;
+  /** Compromisos por fuente de las cohortes gestionadas. */
+  private final CreditCommitments commitments;
 
   EconomicAccounts(JdbcTemplate jdbcParam, EconomicSql sqlParam) {
     this.jdbc = jdbcParam;
     this.sql = sqlParam;
+    this.commitments = new CreditCommitments(jdbcParam);
   }
 
   void open(AccountOpening opening) {
@@ -94,7 +97,7 @@ final class EconomicAccounts {
 
   private BigDecimal courseCeiling(EconomicAccount account) {
     var pool = coursePool(account.courseCohortId());
-    return pool.total().subtract(pool.allocated()).subtract(pool.studentExcess());
+    return pool.total().subtract(pool.allocated()).subtract(pool.studentExcess()).subtract(pool.marketCommitted());
   }
 
   /** Datos del mismo ledger, leídos bajo el lock de cohorte del llamador.
@@ -116,10 +119,24 @@ final class EconomicAccounts {
           order by created_at desc, id desc limit 1) s on true
         where u.course_cohort_id = ? and u.kind = 'STUDENT'
         """, BigDecimal.class, course);
-    return new CourseFunding(budget.version(), budget.total(), protectedAssignments, excess);
+    boolean managed = commitments.managed(course);
+    return new CourseFunding(budget.version(), budget.total(), protectedAssignments,
+        managed ? commitments.excess(course) : excess, managed ? commitments.market(course) : BigDecimal.ZERO);
   }
 
-  record CourseFunding(int version, BigDecimal total, BigDecimal allocated, BigDecimal studentExcess) { }
+  BigDecimal distributable(java.util.UUID course) {
+    var available = balance(new EconomicAccount(EconomicAccount.Kind.COURSE, course, null)).availableUsd();
+    return commitments.managed(course) ? available.min(commitments.distributable(course)) : available;
+  }
+
+  BigDecimal studentDebt(EconomicAccount account) {
+    return commitments.managed(account.courseCohortId())
+        ? commitments.studentExcess(account.courseCohortId()).getOrDefault(account.studentId(), BigDecimal.ZERO)
+        : balance(account).availableUsd().negate().max(BigDecimal.ZERO);
+  }
+
+  record CourseFunding(int version, BigDecimal total, BigDecimal allocated, BigDecimal studentExcess,
+      BigDecimal marketCommitted) { }
 
   private record CourseTotal(int version, BigDecimal total) { }
 }

@@ -25,6 +25,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.RubricDetailedPromptPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseGoldenSetService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseRubricPackService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.ApprovedDetailedPrompt;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidRubricBundleException;
@@ -62,8 +63,232 @@ class RubricBundleConfirmationServiceTest {
       new RubricBundleConfirmationService(packs, goldenSets,
           new BundlePromptApprover(prompts, Clock.fixed(NOW, ZoneOffset.UTC)), calibrations, lookup, new RubricBundleConfirmationService.Guards(guard, locks));
 
+  private static RubricBundleConfirmationService.Target target(String name) {
+    return new RubricBundleConfirmationService.Target(name, null);
+  }
+
+  private static RubricBundleConfirmationService.Confirmation manual(String name, UUID base, String prompt) {
+    return new RubricBundleConfirmationService.Confirmation(COURSE, "MANUAL",
+        new RubricBundleConfirmationService.Target(name, base), prompt, bundle(3), KEY);
+  }
+
+  private static CourseRubricPackService.PackVersion pack(UUID id, String name, String state, int version,
+      RubricDraftService.DimensionCustomInput... dims) {
+    return new CourseRubricPackService.PackVersion(id, UUID.randomUUID(), version, name, state, 1, List.of(dims));
+  }
+
+  /** Las dimensiones de {@code bundle(3)} tal como las guarda el pack. */
+  private static RubricDraftService.DimensionCustomInput[] savedDims(String claridadLow) {
+    return new RubricDraftService.DimensionCustomInput[] {saved("autonomia", "Autonomía", 60, "No lo logra"),
+        saved("claridad", "Claridad", 40, claridadLow)};
+  }
+
+  private static RubricDraftService.DimensionCustomInput saved(String key, String name, int weight, String low) {
+    return new RubricDraftService.DimensionCustomInput(key, name, "Qué evalúa " + key,
+        new RubricDraftService.Anchors(new RubricDraftService.Anchor(low, 20, "ej"),
+            new RubricDraftService.Anchor("A medias", 55, "ej"), new RubricDraftService.Anchor("Lo logra", 90, "ej")),
+        java.math.BigDecimal.valueOf(weight));
+  }
+
+  @Test
+  void aManualBundleNeedsNoPromptNoLockAndApprovesNothing() {
+    stubHappyPath();
+    when(goldenSets.createPreparedDraft(eq(COURSE), eq("A mano"), any(), eq(ACTOR)))
+        .thenReturn(new CourseGoldenSetVersion(GOLDEN, UUID.randomUUID(), 1, "DRAFT", null));
+
+    var done = service.confirm(manual(" A mano ", null, null), ACTOR);
+
+    assertThat(done.calibrationRunId()).isEqualTo(RUN);
+    verifyNoInteractions(locks, prompts);
+    var cases = ArgumentCaptor.forClass(GoldenSetCaseInput.class);
+    verify(goldenSets, times(3)).addCase(eq(COURSE), eq(GOLDEN), cases.capture(), eq(ACTOR));
+    assertThat(cases.getValue().metadata().get("origin").asText()).isEqualTo("MANUAL");
+    verify(packs).publish(COURSE, PACK, GOLDEN, ACTOR);
+  }
+
+  @Test
+  void aManualBundleWithAPromptApprovesItAsEdited() {
+    stubHappyPath();
+    when(goldenSets.createPreparedDraft(eq(COURSE), eq("A mano"), any(), eq(ACTOR)))
+        .thenReturn(new CourseGoldenSetVersion(GOLDEN, UUID.randomUUID(), 1, "DRAFT", null));
+
+    service.confirm(manual("A mano", null, "Evaluá con criterio estricto."), ACTOR);
+
+    var approved = ArgumentCaptor.forClass(ApprovedDetailedPrompt.class);
+    verify(prompts).approve(eq(COURSE), approved.capture());
+    assertThat(approved.getValue().origin()).isEqualTo(ApprovedDetailedPrompt.EDITED);
+    verifyNoInteractions(locks);
+  }
+
+  @Test
+  void aTakenNameIsRejectedBeforeCreatingAnything() {
+    when(lookup.findByIdempotencyKey(COURSE, KEY)).thenReturn(Optional.empty());
+    when(packs.nameTaken(COURSE, "A mano")).thenReturn(true);
+
+    assertThatThrownBy(() -> service.confirm(manual("A mano", null, null), ACTOR))
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_RUBRIC_NAME_TAKEN));
+    verify(packs, never()).create(any(), any(), any());
+    verifyNoInteractions(goldenSets, calibrations);
+  }
+
+  @Test
+  void aNameThatOnlyAnOldVersionKeptIsAvailableAgain() {
+    stubHappyPath();
+    when(goldenSets.createPreparedDraft(eq(COURSE), eq("A mano"), any(), eq(ACTOR)))
+        .thenReturn(new CourseGoldenSetVersion(GOLDEN, UUID.randomUUID(), 1, "DRAFT", null));
+    // La familia se renombró a «Otra»; la versión vieja todavía dice «A mano».
+    when(packs.nameTaken(COURSE, "A mano")).thenReturn(false);
+    when(packs.list(COURSE)).thenReturn(List.of(pack(UUID.randomUUID(), "A mano", "SUPERSEDED", 1,
+        savedDims("Distinto"))));
+
+    assertThat(service.confirm(manual("A mano", null, null), ACTOR).calibrationRunId()).isEqualTo(RUN);
+    verify(packs).create(eq(COURSE), any(), eq(ACTOR));
+  }
+
+  @Test
+  void withAiTheSameCriteriaUnderAnotherNameAreStillAccepted() {
+    stubHappyPath();
+    when(goldenSets.createPreparedDraft(eq(COURSE), eq("Nueva"), any(), eq(ACTOR)))
+        .thenReturn(new CourseGoldenSetVersion(GOLDEN, UUID.randomUUID(), 1, "DRAFT", null));
+    when(packs.list(COURSE)).thenReturn(List.of(pack(UUID.randomUUID(), "Otra", "PUBLISHED", 2,
+        savedDims("No lo logra"))));
+
+    var done = service.confirm(new RubricBundleConfirmationService.Confirmation(COURSE, "EXTERNAL_AI",
+        target("Nueva"), "p", bundle(3), KEY), ACTOR);
+
+    assertThat(done.calibrationRunId()).isEqualTo(RUN);
+  }
+
+  @Test
+  void byHandADuplicateSaysWhichRubricItIs() {
+    when(lookup.findByIdempotencyKey(COURSE, KEY)).thenReturn(Optional.empty());
+    UUID other = UUID.randomUUID();
+    when(packs.list(COURSE)).thenReturn(List.of(pack(other, "Otra", "PUBLISHED", 2, savedDims("No lo logra"))));
+
+    assertThatThrownBy(() -> service.confirm(manual("Nueva", null, null), ACTOR))
+        .isInstanceOfSatisfying(CodedException.class, e -> {
+          assertThat(e.code()).isEqualTo(CatalogCodes.LLM_RUBRIC_DUPLICATE_CONTENT);
+          assertThat(e.params()).containsEntry("rubric_version_id", other).containsEntry("name", "Otra")
+              .containsEntry("version", 2);
+        });
+    verify(packs, never()).create(any(), any(), any());
+  }
+
+  @Test
+  void byHandADimensionWithoutAnchorsIsNotADuplicate() {
+    stubHappyPath();
+    when(goldenSets.createPreparedDraft(eq(COURSE), eq("A mano"), any(), eq(ACTOR)))
+        .thenReturn(new CourseGoldenSetVersion(GOLDEN, UUID.randomUUID(), 1, "DRAFT", null));
+    var noAnchors = new RubricDraftService.DimensionCustomInput("autonomia", "Autonomía", "Qué evalúa autonomia", null,
+        java.math.BigDecimal.valueOf(60));
+    var noLow = new RubricDraftService.DimensionCustomInput("claridad", "Claridad", "Qué evalúa claridad",
+        new RubricDraftService.Anchors(null, null, null), java.math.BigDecimal.valueOf(40));
+    when(packs.list(COURSE)).thenReturn(List.of(pack(UUID.randomUUID(), "Otra", "PUBLISHED", 1, noAnchors, noLow)));
+
+    assertThat(service.confirm(manual("A mano", null, null), ACTOR).calibrationRunId()).isEqualTo(RUN);
+  }
+
+  @Test
+  void aKeyUsedByNewCasesOfAPackIsRejected() {
+    when(lookup.findByIdempotencyKey(COURSE, KEY)).thenReturn(Optional.of(
+        new RubricConfirmationLookupPort.ConfirmedRun(RUN, PACK, GOLDEN, "RUNNING", true, true)));
+
+    assertThatThrownBy(() -> service.confirm(manual("A mano", null, null), ACTOR))
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED));
+    verifyNoInteractions(packs, goldenSets, prompts, calibrations, guard);
+  }
+
+  @Test
+  void byHandDifferentLevelsOrADraftAreNotADuplicate() {
+    stubHappyPath();
+    when(goldenSets.createPreparedDraft(eq(COURSE), eq("A mano"), any(), eq(ACTOR)))
+        .thenReturn(new CourseGoldenSetVersion(GOLDEN, UUID.randomUUID(), 1, "DRAFT", null));
+    when(packs.list(COURSE)).thenReturn(List.of(pack(UUID.randomUUID(), "Otra", "PUBLISHED", 1, savedDims("Distinto")),
+        pack(UUID.randomUUID(), "Borrador", "DRAFT", 1, savedDims("No lo logra"))));
+
+    assertThat(service.confirm(manual("A mano", null, null), ACTOR).calibrationRunId()).isEqualTo(RUN);
+  }
+
+  @Test
+  void byHandTheSameCriteriaAndLevelsAreADuplicate() {
+    when(lookup.findByIdempotencyKey(COURSE, KEY)).thenReturn(Optional.empty());
+    when(packs.list(COURSE)).thenReturn(List.of(pack(UUID.randomUUID(), "Otra", "SUPERSEDED", 1,
+        savedDims("  no lo   LOGRA "))));
+
+    assertThatThrownBy(() -> service.confirm(manual("A mano", null, null), ACTOR))
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_RUBRIC_DUPLICATE_CONTENT));
+  }
+
+  @Test
+  void withABaseItSavesTheNextVersionOfThatFamilyEvenUnchanged() {
+    stubHappyPath();
+    UUID base = UUID.randomUUID();
+    UUID next = UUID.randomUUID();
+    when(packs.get(COURSE, base)).thenReturn(pack(base, "Rúbrica 1", "PUBLISHED", 1, savedDims("No lo logra")));
+    when(packs.nextVersion(COURSE, base, ACTOR)).thenReturn(pack(next, "Rúbrica 1", "DRAFT", 2));
+    when(packs.update(eq(COURSE), eq(next), eq(1L), any(), eq(ACTOR)))
+        .thenReturn(pack(next, "Rúbrica 1", "DRAFT", 2));
+    when(goldenSets.createPreparedDraft(eq(COURSE), eq("Rúbrica 1 · v2"), any(), eq(ACTOR)))
+        .thenReturn(new CourseGoldenSetVersion(GOLDEN, UUID.randomUUID(), 1, "DRAFT", null));
+
+    var done = service.confirm(manual(null, base, null), ACTOR);
+
+    assertThat(done.rubricVersionId()).isEqualTo(next);
+    var input = ArgumentCaptor.forClass(CourseRubricPackService.PackInput.class);
+    verify(packs).update(eq(COURSE), eq(next), eq(1L), input.capture(), eq(ACTOR));
+    assertThat(input.getValue().name()).isEqualTo("Rúbrica 1");
+    assertThat(input.getValue().dimensions()).hasSize(2);
+    verify(packs, never()).create(any(), any(), any());
+    verify(packs, never()).list(any());
+    verify(packs).publish(COURSE, next, GOLDEN, ACTOR);
+  }
+
+  @Test
+  void withABaseTheNameIsTheFamilysAndALongOneIsCutForTheGoldenSet() {
+    stubHappyPath();
+    UUID base = UUID.randomUUID();
+    UUID next = UUID.randomUUID();
+    String longName = "r".repeat(160);
+    when(packs.get(COURSE, base)).thenReturn(pack(base, longName, "PUBLISHED", 9));
+    when(packs.nextVersion(COURSE, base, ACTOR)).thenReturn(pack(next, longName, "DRAFT", 10));
+    when(packs.update(eq(COURSE), eq(next), eq(1L), any(), eq(ACTOR))).thenReturn(pack(next, longName, "DRAFT", 10));
+    when(goldenSets.createPreparedDraft(eq(COURSE), eq("r".repeat(154) + " · v10"), any(), eq(ACTOR)))
+        .thenReturn(new CourseGoldenSetVersion(GOLDEN, UUID.randomUUID(), 1, "DRAFT", null));
+
+    assertThat(service.confirm(new RubricBundleConfirmationService.Confirmation(COURSE, "EXTERNAL_AI",
+        new RubricBundleConfirmationService.Target(longName, base), "p", bundle(3), KEY), ACTOR).rubricVersionId())
+        .isEqualTo(next);
+
+    assertThatThrownBy(() -> service.confirm(manual("Otro nombre", base, null), ACTOR))
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.errors()).singleElement().satisfies(err -> assertThat(err)
+                .containsEntry("field", "rubric_name")));
+  }
+
+  @Test
+  void aBaseThatIsNotPublishedOrNotOfTheCourseStopsEverything() {
+    when(lookup.findByIdempotencyKey(COURSE, KEY)).thenReturn(Optional.empty());
+    UUID base = UUID.randomUUID();
+    when(packs.get(COURSE, base)).thenThrow(new ar.edu.utn.frc.tup.piv.llm.application.exception
+        .ResourceNotFoundException("no"));
+    assertThatThrownBy(() -> service.confirm(manual(null, base, null), ACTOR))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException.class);
+
+    UUID draft = UUID.randomUUID();
+    when(packs.get(COURSE, draft)).thenReturn(pack(draft, "R", "DRAFT", 1));
+    when(packs.nextVersion(COURSE, draft, ACTOR)).thenThrow(CatalogCodes.resourceConflict(
+        CatalogCodes.LLM_VERSION_SOURCE_NOT_PUBLISHED, "no", "rubricPack"));
+    assertThatThrownBy(() -> service.confirm(manual(null, draft, null), ACTOR))
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_VERSION_SOURCE_NOT_PUBLISHED));
+    verifyNoInteractions(goldenSets, calibrations);
+  }
+
   private RubricBundleConfirmationService.Confirmation request(String prompt) {
-    return new RubricBundleConfirmationService.Confirmation(COURSE, "AI_ASSISTED", "  Rúbrica 1 ", prompt,
+    return new RubricBundleConfirmationService.Confirmation(COURSE, "AI_ASSISTED", target("  Rúbrica 1 "), prompt,
         bundle(3), KEY);
   }
 
@@ -128,7 +353,7 @@ class RubricBundleConfirmationServiceTest {
   @Test
   void theSameKeyReturnsWhatWasAlreadyCreated() {
     when(lookup.findByIdempotencyKey(COURSE, KEY)).thenReturn(Optional.of(
-        new RubricConfirmationLookupPort.ConfirmedRun(RUN, PACK, GOLDEN, "RUNNING", true)));
+        new RubricConfirmationLookupPort.ConfirmedRun(RUN, PACK, GOLDEN, "RUNNING", true, false)));
 
     var done = service.confirm(request("x"), ACTOR);
 
@@ -144,7 +369,7 @@ class RubricBundleConfirmationServiceTest {
     var owner = new ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJob.Owner(COURSE, ACTOR.delegatedUserId());
     org.mockito.Mockito.doThrow(new AuthoringBlockedException(NOW, 60)).when(locks).requireUnblocked(owner);
     when(lookup.findByIdempotencyKey(COURSE, KEY)).thenReturn(Optional.of(
-        new RubricConfirmationLookupPort.ConfirmedRun(RUN, PACK, GOLDEN, "RUNNING", true)), Optional.empty());
+        new RubricConfirmationLookupPort.ConfirmedRun(RUN, PACK, GOLDEN, "RUNNING", true, false)), Optional.empty());
 
     assertThat(service.confirm(request("x"), ACTOR).calibrationRunId()).isEqualTo(RUN);
     assertThatThrownBy(() -> service.confirm(request("x"), ACTOR)).isInstanceOf(AuthoringBlockedException.class);
@@ -152,7 +377,7 @@ class RubricBundleConfirmationServiceTest {
   @Test
   void aKeyUsedByAnotherCalibrationRunIsRejected() {
     when(lookup.findByIdempotencyKey(COURSE, KEY)).thenReturn(Optional.of(
-        new RubricConfirmationLookupPort.ConfirmedRun(RUN, PACK, GOLDEN, "COMPLETED", false)));
+        new RubricConfirmationLookupPort.ConfirmedRun(RUN, PACK, GOLDEN, "COMPLETED", false, false)));
 
     assertThatThrownBy(() -> service.confirm(request("x"), ACTOR))
         .isInstanceOfSatisfying(CodedException.class,
@@ -164,16 +389,20 @@ class RubricBundleConfirmationServiceTest {
   void rejectsBadFieldsBeforeCreatingAnything() {
     when(lookup.findByIdempotencyKey(COURSE, KEY)).thenReturn(Optional.empty());
     for (var bad : List.of(
-        new RubricBundleConfirmationService.Confirmation(COURSE, "OTRO", "n", "p", bundle(3), KEY),
-        new RubricBundleConfirmationService.Confirmation(COURSE, null, "n", "p", bundle(3), KEY),
-        new RubricBundleConfirmationService.Confirmation(COURSE, "EXTERNAL_AI", " ", "p", bundle(3), KEY),
-        new RubricBundleConfirmationService.Confirmation(COURSE, "EXTERNAL_AI", null, "p", bundle(3), KEY),
-        new RubricBundleConfirmationService.Confirmation(COURSE, "EXTERNAL_AI", "x".repeat(161), "p", bundle(3), KEY),
-        new RubricBundleConfirmationService.Confirmation(COURSE, "EXTERNAL_AI", "n", " ", bundle(3), KEY))) {
+        new RubricBundleConfirmationService.Confirmation(COURSE, "OTRO", target("n"), "p", bundle(3), KEY),
+        new RubricBundleConfirmationService.Confirmation(COURSE, null, target("n"), "p", bundle(3), KEY),
+        new RubricBundleConfirmationService.Confirmation(COURSE, "EXTERNAL_AI", target(" "), "p", bundle(3), KEY),
+        new RubricBundleConfirmationService.Confirmation(COURSE, "EXTERNAL_AI", target(null), "p", bundle(3), KEY),
+        new RubricBundleConfirmationService.Confirmation(COURSE, "EXTERNAL_AI", target("x".repeat(161)), "p", bundle(3), KEY),
+        new RubricBundleConfirmationService.Confirmation(COURSE, "EXTERNAL_AI", target("n"), " ", bundle(3), KEY))) {
       assertThatThrownBy(() -> service.confirm(bad, ACTOR)).isInstanceOf(CodedException.class);
     }
     assertThatThrownBy(() -> service.confirm(new RubricBundleConfirmationService.Confirmation(COURSE,
-        "EXTERNAL_AI", "n", "p", bundle(2), KEY), ACTOR)).isInstanceOf(InvalidRubricBundleException.class);
+        "EXTERNAL_AI", target("n"), "p", bundle(2), KEY), ACTOR)).isInstanceOf(InvalidRubricBundleException.class);
+    assertThatThrownBy(() -> service.confirm(manual("n", null, "x".repeat(4001)), ACTOR))
+        .isInstanceOf(CodedException.class);
+    assertThatThrownBy(() -> service.confirm(new RubricBundleConfirmationService.Confirmation(COURSE,
+        "EXTERNAL_AI", null, "p", bundle(3), KEY), ACTOR)).isInstanceOf(CodedException.class);
     verifyNoInteractions(packs, goldenSets, prompts, calibrations, guard);
   }
 
