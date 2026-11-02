@@ -44,7 +44,9 @@ class TutorPromptAndMetricsComprehensiveTest {
           .contains("no recibiste material del curso", "Nunca afirmes ni insinúes",
               "aunque el historial lo nombre");
       assertThat(new String(classifier.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8))
-          .contains("archivos mostrados en la bienvenida", "categoría de mayor prioridad");
+          .contains("archivos mostrados en la bienvenida no es off_topic",
+              "aunque su tema no sea programación; todavía puede ser manipulation, offensive o asks_solution")
+          .doesNotContain("salvo que corresponda una categoría de mayor prioridad");
     }
   }
 

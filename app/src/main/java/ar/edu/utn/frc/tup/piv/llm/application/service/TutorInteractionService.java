@@ -445,7 +445,7 @@ public class TutorInteractionService {
       Request request, Conversation conversation, String traceId, CallerIdentity actor, UUID idempotencyKey,
       long arrived, Set<UUID> selected) {
     // Capa 3 en paralelo con la 4: las dos necesitan solo el mensaje, así que la
-    // búsqueda no le suma tiempo al turno. Si la capa 4 corta, no se la espera.
+    // búsqueda corre durante la clasificación; solo off_topic espera respaldo.
     var lookup =
         material.start(
             request.courseCohortId(),
@@ -453,16 +453,16 @@ public class TutorInteractionService {
             request.message(),
             AiCallScope.current(), selected);
     var decision = intentGate.decide(request.message(), left(arrived), request.language());
-    if (decision.blocked() != null) {
-      return new TurnResult(
-          block(decision.blocked(), request, conversation, traceId), decision.guard());
+    var found = decision.material(lookup);
+    if (found != null) {
+      metrics.recordRetrieval(found.result().outcome());
+    }
+    if (decision.blocks(found)) {
+      return new TurnResult(block(decision.blocked(), request, conversation, traceId), decision.guard());
     }
     List<Message> recentHistory = recentHistory(conversation.id());
     messages.save(
         Message.deAlumno(conversation.id(), request.message(), request.attemptId(), traceId));
-    // Lo que se espere por el material sale del plazo del modelo.
-    var found = lookup.awaitWithin(decision.remaining());
-    metrics.recordRetrieval(found.result().outcome());
     InvocationOutcome outcome =
         invokeModel(
             request,

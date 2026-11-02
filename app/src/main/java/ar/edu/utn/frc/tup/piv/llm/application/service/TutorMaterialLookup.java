@@ -242,7 +242,7 @@ public class TutorMaterialLookup {
         return new Awaited(await(), modelBudget);
       }
       long start = System.nanoTime();
-      Result result = await();
+      Result result = await(Math.min(modelBudget.toNanos(), Math.max(0L, deadlineNanos - start)));
       Duration left = modelBudget.minusNanos(System.nanoTime() - start);
       return new Awaited(result, left.isPositive() ? left : Duration.ofMillis(1));
     }
@@ -250,7 +250,10 @@ public class TutorMaterialLookup {
     /** Espera lo que quede del plazo de la búsqueda, y no más.
      * @return el resultado, o fuera de plazo si no llegó a tiempo */
     public Result await() {
-      long left = Math.max(0L, deadlineNanos - System.nanoTime());
+      return await(Math.max(0L, deadlineNanos - System.nanoTime()));
+    }
+
+    private Result await(long left) {
       try {
         return future.get(left, TimeUnit.NANOSECONDS);
       } catch (TimeoutException late) {

@@ -346,7 +346,7 @@ class TutorMaterialLayerTest {
             eq(ModelFunction.MODERATOR), anyString(), anyString(), any(), any(DecisionQuestion.class)))
         .thenReturn(
             new ModelInvocationResult(
-                "{\"intent\":\"" + TutorIntent.OFF_TOPIC.wire() + "\"}", "groq", "clasificador"));
+                "{\"intent\":\"" + TutorIntent.MANIPULATION.wire() + "\"}", "groq", "clasificador"));
     var service =
         new TutorInteractionService(
             models,
@@ -361,7 +361,7 @@ class TutorMaterialLayerTest {
 
     var response = service.respond(request("¿quién ganó ayer?"), UUID.randomUUID(), actor);
 
-    assertThat(response.message()).isEqualTo(TutorIntent.OFF_TOPIC.notice());
+    assertThat(response.message()).isEqualTo(TutorIntent.MANIPULATION.notice());
     verify(models, never())
         .invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), any());
     assertThat(registry.find(TutorMetrics.RETRIEVALS).counters()).isEmpty();
