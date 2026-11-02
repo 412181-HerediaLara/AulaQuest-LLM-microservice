@@ -28,8 +28,8 @@ public class TutorWelcome {
       " Este es el material disponible en el curso:",
       " Este es el material disponible para esta unidad y las anteriores:",
       " Esta unidad todavía no tiene material propio. Este es el material disponible de las unidades anteriores:",
-      " Este curso todavía no tiene material cargado, así que te voy a responder sin material de referencia.",
-      " Para esta unidad todavía no tengo material de referencia, así que te voy a responder sin él.",
+      new EmptyTexts(" Este curso todavía no tiene material cargado, así que te voy a responder sin material de referencia.",
+      " Para esta unidad todavía no tengo material de referencia, así que te voy a responder sin él."),
       "y %d más");
   /** Textos en inglés. */
   private static final Texts ENGLISH = new Texts(
@@ -37,8 +37,8 @@ public class TutorWelcome {
       " This is the material available in the course:",
       " This is the material available for this unit and earlier units:",
       " This unit has no material of its own yet. This is the material available from earlier units:",
-      " This course has no material uploaded yet, so I'll answer without reference material.",
-      " For this unit I don't have reference material yet, so I'll answer without it.",
+      new EmptyTexts(" This course has no material uploaded yet, so I'll answer without reference material.",
+      " For this unit I don't have reference material yet, so I'll answer without it."),
       "and %d more");
   /** Textos en portugués. */
   private static final Texts PORTUGUESE = new Texts(
@@ -46,8 +46,8 @@ public class TutorWelcome {
       " Este é o material disponível no curso:",
       " Este é o material disponível para esta unidade e as anteriores:",
       " Esta unidade ainda não tem material próprio. Este é o material disponível das unidades anteriores:",
-      " Este curso ainda não tem material carregado, então vou responder sem material de referência.",
-      " Para esta unidade ainda não tenho material de referência, então vou responder sem ele.",
+      new EmptyTexts(" Este curso ainda não tem material carregado, então vou responder sem material de referência.",
+      " Para esta unidade ainda não tenho material de referência, então vou responder sem ele."),
       "e mais %d");
 
   /** Material activo del RAG de la cohorte. */
@@ -58,15 +58,18 @@ public class TutorWelcome {
   private final TutorUnitScope unitScope;
 
   /** @param greeting saludo
-   * @param intro antes de la lista
-   * @param unitIntro material de la unidad y anteriores
-   * @param earlierIntro material de unidades anteriores
-   * @param noMaterial cuando el curso no tiene material
-   * @param noUnitMaterial cuando ningún material del curso entra en la unidad
-   * @param rest formato de los materiales que no se nombran */
+   * @param intro curso
+   * @param unitIntro unidad
+   * @param earlierIntro anteriores
+   * @param empty ausencia de material
+   * @param rest restantes */
   private record Texts(
       String greeting, String intro, String unitIntro, String earlierIntro,
-      String noMaterial, String noUnitMaterial, String rest) { }
+      EmptyTexts empty, String rest) { }
+
+  /** @param noMaterial curso vacío
+   * @param noUnitMaterial unidad vacía */
+  private record EmptyTexts(String noMaterial, String noUnitMaterial) { }
 
   /** @param documentsParam material activo del RAG de la cohorte */
   public TutorWelcome(RagActiveDocumentQueryPort documentsParam) {
@@ -105,42 +108,53 @@ public class TutorWelcome {
     Texts texts = texts(language);
     List<RagDocument> allDocs = documents.findActiveByCourse(courseCohortId);
     if (allDocs.isEmpty()) {
-      return new StringBuilder(texts.greeting()).append(texts.noMaterial()).toString();
+      return new StringBuilder(texts.greeting()).append(texts.empty().noMaterial()).toString();
     }
-    Optional<Set<UUID>> allowed = unitScope != null && courseSectionId != null
-        ? unitScope.documentsFor(courseCohortId, courseSectionId)
-        : Optional.empty();
-    Optional<Set<UUID>> own = allowed.isPresent()
-        ? unitScope.ownDocumentsFor(courseCohortId, courseSectionId) : Optional.empty();
-    Optional<Set<UUID>> general = own.isPresent()
-        ? unitScope.generalDocumentsFor(courseCohortId) : Optional.empty();
-    Optional<Set<UUID>> scope = allowed;
-    List<RagDocument> effectiveDocs = allowed.isPresent()
-        ? allDocs.stream().filter(d -> scope.get().contains(d.id())).toList()
+    Scope scope = resolveScope(courseCohortId, courseSectionId);
+    List<RagDocument> effectiveDocs = scope.allowed().isPresent()
+        ? allDocs.stream().filter(d -> scope.allowed().get().contains(d.id())).toList()
         : allDocs;
     List<String> names = extractNames(effectiveDocs);
     var text = new StringBuilder(texts.greeting());
     if (names.isEmpty()) {
-      return text.append(allowed.isPresent() ? texts.noUnitMaterial() : texts.noMaterial()).toString();
+      return text.append(scope.allowed().isPresent() ? texts.empty().noUnitMaterial() : texts.empty().noMaterial()).toString();
     }
-    boolean hasOwn = own.isPresent()
-        && allDocs.stream().anyMatch(doc -> own.get().contains(doc.id()));
-    boolean hasEarlier = own.isPresent() && general.isPresent()
-        && effectiveDocs.stream().anyMatch(doc -> !own.get().contains(doc.id())
-            && !general.get().contains(doc.id()));
-    if (hasOwn) {
-      text.append(texts.unitIntro());
-    } else if (hasEarlier) {
-      text.append(texts.earlierIntro());
-    } else {
-      text.append(texts.intro());
-    }
+    text.append(intro(texts, allDocs, effectiveDocs, scope));
     names.stream().limit(MAX_LISTED).forEach(name -> text.append("\n- ").append(name));
     int rest = names.size() - MAX_LISTED;
     if (rest > 0) {
       text.append("\n- ").append(String.format(Locale.ROOT, texts.rest(), rest));
     }
     return text.toString();
+  }
+
+  /** @param allowed documentos permitidos
+   * @param own documentos propios
+   * @param general documentos generales */
+  private record Scope(Optional<Set<UUID>> allowed, Optional<Set<UUID>> own,
+      Optional<Set<UUID>> general) { }
+
+  private Scope resolveScope(UUID courseCohortId, UUID courseSectionId) {
+    Optional<Set<UUID>> allowed = unitScope != null && courseSectionId != null
+        ? unitScope.documentsFor(courseCohortId, courseSectionId) : Optional.empty();
+    Optional<Set<UUID>> own = allowed.isPresent()
+        ? unitScope.ownDocumentsFor(courseCohortId, courseSectionId) : Optional.empty();
+    Optional<Set<UUID>> general = own.isPresent()
+        ? unitScope.generalDocumentsFor(courseCohortId) : Optional.empty();
+    return new Scope(allowed, own, general);
+  }
+
+  private static String intro(Texts texts, List<RagDocument> allDocs,
+      List<RagDocument> effectiveDocs, Scope scope) {
+    boolean hasOwn = scope.own().isPresent()
+        && allDocs.stream().anyMatch(doc -> scope.own().get().contains(doc.id()));
+    boolean hasEarlier = scope.own().isPresent() && scope.general().isPresent()
+        && effectiveDocs.stream().anyMatch(doc -> !scope.own().get().contains(doc.id())
+            && !scope.general().get().contains(doc.id()));
+    if (hasOwn) {
+      return texts.unitIntro();
+    }
+    return hasEarlier ? texts.earlierIntro() : texts.intro();
   }
 
   /** @param courseCohortId cohorte de la conversación
