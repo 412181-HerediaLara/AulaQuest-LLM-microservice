@@ -130,8 +130,18 @@ pool; lo comparable son las diferencias entre filas. La base usa el mismo Java n
   145 ms por comando): `credit_track_snapshot` recalcula la posición de todos los alumnos en cada
   escritura. MANAGED cuesta +200–260 ms por ciclo por la conciliación diferida.
 - **Regla:** no incorporar ninguna cohorte (ni TRACKING ni MANAGED) sin repetir esta medición con
-  su tamaño real y el pool de producción. Antes de incorporar cohortes grandes conviene acotar
+  su tamaño real, historia acumulada y el pool de producción, antes de la primera incorporación.
+  Antes de incorporar cohortes grandes conviene acotar
   `credit_track_snapshot` al alumno afectado, en una migración nueva con aprobación.
+
+La medición actual es un piso: la cohorte del IT comienza sin historia de llamadas y la base
+contiene datos de prueba. Los postings append-only crecen con cada llamada y las conciliaciones
+diferidas de V203 recalculan sobre esa historia. `credit_canonical_facts` agrega
+`gateway_economic_entries` con `GROUP BY attempt_id` sin filtro por curso. Antes de habilitar la
+primera cohorte se debe verificar con `EXPLAIN (ANALYZE, BUFFERS)` y volumen realista si el
+planificador recorre toda esa tabla en cada conciliación, y repetir el benchmark con historia
+acumulada. El escaneo global es una hipótesis pendiente de medición, no un resultado demostrado.
+Esta condición de habilitación no bloquea el merge del incremento deshabilitado.
 
 ## Trazabilidad
 
@@ -166,10 +176,14 @@ Ya no se deriva ninguna traza fija del id de la fila.
    `postgresql.transactional.lock=false` en todos los entornos.
 4. Antes del despliegue, confirmar en cada base persistente que `flyway_schema_history` no tiene
    versiones ≥ 201 y que nadie más tomó V201–V207.
-5. Incorporar cualquier cohorte, solo con la medición de rendimiento de su tamaño real.
+5. Incorporar cualquier cohorte, solo tras medir su tamaño real, historia acumulada y pool
+   productivo, incluido el análisis del plan de conciliación indicado arriba.
 6. La carga de consultas de permisos frescos a Users (con Tema 01) antes de habilitar rutas v2.
 
-## Evidencia
+## Evidencia (histórico)
+
+Esta sección registra gates anteriores. La evidencia vigente del código de `b4aaec49e` está en
+[Correcciones de revisión de PR #379](#correcciones-de-revisión-de-pr-379).
 
 Gate integral sobre el merge `af1c303ad` (migraciones V201–V207, sincronizado con `develop`
 `2b6ddd71`), ejecutado de forma secuencial con el exit code de cada paso:
@@ -186,7 +200,7 @@ Gate integral sobre el merge `af1c303ad` (migraciones V201–V207, sincronizado 
   `CreditLedgerOverheadIT`). Providers, `lab-fake-gateway` y fixtures: todos en verde.
 - Antes de esta corrida pasó otro gate integral completo sobre el código de `d468194a1` con la V200
   previa (9.663 + 1.938 tests, mismo resultado). `develop` tomó luego la V200: se renumeró y se
-  repitió el gate. Después del gate solo se editó este documento.
+  repitió el gate.
 - Incluye `CreditProvenanceIT` 65, `EconomicLedgerIT` 74, `CourseBudgetControllerIT` 41,
   `GatewayEconomicUpgradeIT` 12, `AllocationReplayIsolationIT` 6 y los tests de dominio nuevos
   (`CreditDrawdownTest` 5, `CreditFactDeltaTest` 10, `ProtectedAllocationTest` 7).
@@ -231,10 +245,12 @@ git diff --check
   Testcontainers. Si una base persistente ya la aplicó, requiere una migración posterior;
   no usar `repair` para ocultar cambios de checksum.
 
-Validación de estas correcciones (2026-11-01): `git diff --check`, `mvnw clean compile`,
+Validación vigente del código de `b4aaec49e` (2026-11-01): `git diff --check`, `mvnw clean compile`,
 `mvnw verify -Dintegration=true` y `mvnw jacoco:report`, todos exit 0. Gate final: BUILD SUCCESS,
 01:07 h; 9.793 unitarias de app (10 skips) y 1.947 integraciones (3 skips), sin fallos ni errores.
 Checkstyle 0 violaciones, PMD aprobado, JaCoCo 96,24 % de instrucciones y 95,96 % de líneas.
 Focalizadas: `CreditEconomyContractTest` y `CreditProvenanceIT` (66 escenarios), aprobadas.
 El primer gate pasó todas las pruebas pero falló PMD por orden de declaraciones del método nuevo;
 se corrigió en código, se verificó PMD y se repitió el gate integral sin cambiar reglas.
+El gate se ejecutó sobre el árbol final antes de crear ese commit; luego se añadió el resumen
+documental. Los ajustes editoriales posteriores no modifican Java, SQL, tests ni contratos.
