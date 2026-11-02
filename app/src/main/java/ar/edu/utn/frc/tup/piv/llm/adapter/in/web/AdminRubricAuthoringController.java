@@ -26,6 +26,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.PlatformAuthoringScope;
 import java.net.URI;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -53,18 +54,22 @@ public class AdminRubricAuthoringController {
   private final AuthoringLockService locks;
   /** Identidad del llamador. */
   private final GoldenSetAuthorization authorization;
+  /** Prefijo de las rutas privadas. */
+  private final String privatePath;
 
   /** @param externalParam modo C
    * @param confirmationParam confirmación institucional
    * @param locksParam bloqueo, límites y casos por defecto
-   * @param authorizationParam identidad del llamador */
+   * @param authorizationParam identidad del llamador
+   * @param privatePathParam prefijo de las rutas privadas */
   public AdminRubricAuthoringController(ExternalBundleService externalParam,
       InstitutionalAuthoringService confirmationParam, AuthoringLockService locksParam,
-      GoldenSetAuthorization authorizationParam) {
+      GoldenSetAuthorization authorizationParam, @Value("${app.api.private-path}") String privatePathParam) {
     this.external = externalParam;
     this.confirmation = confirmationParam;
     this.locks = locksParam;
     this.authorization = authorizationParam;
+    this.privatePath = privatePathParam;
   }
 
   /** @param request dimensiones y casos
@@ -130,7 +135,7 @@ public class AdminRubricAuthoringController {
       var done = confirmation.confirmBundle(new RubricBundleConfirmationService.Confirmation(
           PlatformAuthoringScope.ID, request.origin(), target, request.userPrompt(), request.bundle(),
           idempotencyKey), traced);
-      String run = runLink(done.calibrationRunId());
+      String run = runLink(privatePath, done.calibrationRunId());
       return ResponseEntity.created(URI.create(run)).body(new ConfirmationResponse(done.rubricVersionId(),
           done.goldenSetVersionId(), done.calibrationRunId(), done.state(), Map.of("calibration_run", run)));
     } catch (InvalidRubricBundleException invalid) {
@@ -138,10 +143,11 @@ public class AdminRubricAuthoringController {
     }
   }
 
-  /** @param runId corrida institucional
+  /** @param privatePath prefijo de las rutas privadas
+   * @param runId corrida institucional
    * @return su ruta de consulta */
-  static String runLink(UUID runId) {
-    return "/api/llm/admin/institutional-calibration/runs/" + runId;
+  static String runLink(String privatePath, UUID runId) {
+    return privatePath + "/admin/institutional-calibration/runs/" + runId;
   }
 
   private int caseCount(Integer requested) {

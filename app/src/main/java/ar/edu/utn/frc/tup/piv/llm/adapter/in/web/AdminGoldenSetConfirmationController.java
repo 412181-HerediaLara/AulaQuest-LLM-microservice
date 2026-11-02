@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.PlatformAuthoringScope;
 import java.net.URI;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -37,13 +38,17 @@ public class AdminGoldenSetConfirmationController {
   private final InstitutionalAuthoringService confirmation;
   /** Identidad del llamador. */
   private final GoldenSetAuthorization authorization;
+  /** Prefijo de las rutas privadas. */
+  private final String privatePath;
 
   /** @param confirmationParam confirmación institucional
-   * @param authorizationParam identidad del llamador */
+   * @param authorizationParam identidad del llamador
+   * @param privatePathParam prefijo de las rutas privadas */
   public AdminGoldenSetConfirmationController(InstitutionalAuthoringService confirmationParam,
-      GoldenSetAuthorization authorizationParam) {
+      GoldenSetAuthorization authorizationParam, @Value("${app.api.private-path}") String privatePathParam) {
     this.confirmation = confirmationParam;
     this.authorization = authorizationParam;
+    this.privatePath = privatePathParam;
   }
 
   /** @param versionId plantilla institucional publicada
@@ -69,7 +74,7 @@ public class AdminGoldenSetConfirmationController {
     try {
       var done = confirmation.confirmGoldenSet(new GoldenSetConfirmationService.Confirmation(PlatformAuthoringScope.ID,
           versionId, request.origin(), request.name(), request.goldenCases(), idempotencyKey), traced);
-      String run = AdminRubricAuthoringController.runLink(done.calibrationRunId());
+      String run = AdminRubricAuthoringController.runLink(privatePath, done.calibrationRunId());
       return ResponseEntity.created(URI.create(run)).body(new GoldenSetConfirmationResponse(
           done.goldenSetVersionId(), done.calibrationRunId(), done.state(), Map.of("calibration_run", run)));
     } catch (InvalidRubricBundleException invalid) {

@@ -32,6 +32,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.ArgumentCaptor;
 
 /** Lo que arma el admin: plantilla y golden set institucionales, perfil y corrida. */
 class InstitutionalAuthoringServiceTest {
@@ -207,6 +208,25 @@ class InstitutionalAuthoringServiceTest {
 
     verify(goldenSets).createPreparedDraft("Institucional · v2", RUBRIC, KEYS, ACTOR);
     verify(rubrics, never()).nameTaken(any());
+  }
+
+  @Test
+  void aLongFamilyNameStillFitsTheGoldenSetNameAndDiffersByVersion() {
+    stubCalibration();
+    String longName = "N".repeat(160);
+    when(rubrics.createNextPublished(eq(BASE), any(), any()))
+        .thenReturn(Optional.of(new InstitutionalRubricPort.Saved(RUBRIC, longName, 2)))
+        .thenReturn(Optional.of(new InstitutionalRubricPort.Saved(RUBRIC, longName, 3)));
+
+    service.confirmBundle(bundleRequest("EXTERNAL_AI", null, BASE), ACTOR);
+    service.confirmBundle(bundleRequest("EXTERNAL_AI", null, BASE), ACTOR);
+
+    var names = ArgumentCaptor.forClass(String.class);
+    verify(goldenSets, times(2)).createPreparedDraft(names.capture(), eq(RUBRIC), eq(KEYS),
+        eq(ACTOR));
+    assertThat(names.getAllValues()).allSatisfy(name -> assertThat(name).hasSize(160));
+    assertThat(names.getAllValues().get(0)).endsWith(" \u00b7 v2");
+    assertThat(names.getAllValues().get(1)).endsWith(" \u00b7 v3").isNotEqualTo(names.getAllValues().get(0));
   }
 
   @Test

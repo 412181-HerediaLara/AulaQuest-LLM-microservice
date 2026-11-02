@@ -485,4 +485,48 @@ class InstitutionalRubricAuthoringIT extends AbstractIntegrationIT {
     assertThat(count("select count(*) from llm.course_institutional_adoption where course_id = ?", course))
         .isZero();
   }
+
+  @Test
+  void aReadOnlyTeacherCannotRecordTheCourseDecision() throws Exception {
+    UUID rubric = publishAsProfile(unique("Solo lectura"));
+    UUID course = UUID.randomUUID();
+    String base = "/api/llm/courses/" + course + "/institutional-calibration";
+
+    var request = asHumanTeacher(put(base + "/decision"), course)
+        .content("{\"decision\":\"ACCEPTED\",\"rubric_version_id\":\"" + rubric + "\"}");
+    CURSOS_SOLO_LECTURA.add(course);
+    mvc.perform(request).andExpect(status().isForbidden());
+    assertThat(count("select count(*) from llm.course_institutional_adoption where course_id = ?", course))
+        .isZero();
+  }
+
+  @Test
+  void twoAdminsConfirmingTheSameNewNameAtOnceCreateOnlyOneTemplate() throws Exception {
+    String name = unique("Concurrente");
+    var start = new java.util.concurrent.CountDownLatch(1);
+    var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+    try {
+      java.util.List<java.util.concurrent.Future<JsonNode>> results = new java.util.ArrayList<>();
+      for (int i = 0; i < 2; i++) {
+        String key = UUID.randomUUID().toString();
+        results.add(pool.submit(() -> {
+          start.await();
+          var response = confirm(key, manual(name, null, BundleFixtures.bundle(3))).andReturn().getResponse();
+          return BundleFixtures.MAPPER.createObjectNode().put("status", response.getStatus())
+              .put("code", response.getContentAsString().contains("LLM_RUBRIC_NAME_TAKEN") ? "TAKEN" : "");
+        }));
+      }
+      start.countDown();
+      var first = results.get(0).get();
+      var second = results.get(1).get();
+      var statuses = java.util.List.of(first.path("status").asInt(), second.path("status").asInt());
+      assertThat(statuses).containsExactlyInAnyOrder(201, 409);
+      var rejected = first.path("status").asInt() == 409 ? first : second;
+      assertThat(rejected.path("code").asText()).isEqualTo("TAKEN");
+    } finally {
+      pool.shutdownNow();
+    }
+    assertThat(count("select count(*) from llm.rubric_families where name = ? and scope = 'PLATFORM'"
+        + " and course_id is null and deleted_at is null", name)).isEqualTo(1);
+  }
 }

@@ -349,6 +349,10 @@ public abstract class AbstractIntegrationIT {
    * matrícula solo en las cohortes que el test declaró, para que los casos de "otro curso" sigan
    * dando 403.
    */
+  /** Cohortes donde el docente de prueba solo puede leer (PROFESSOR_READ_ONLY, sin escritura). */
+  static final java.util.Set<java.util.UUID> CURSOS_SOLO_LECTURA =
+      IntegrationIdentityStubState.READ_ONLY_COURSES;
+
   /** Usuarios que el stub de users-service reporta como ADMIN. */
   static final java.util.Set<String> USUARIOS_ADMIN =
       IntegrationIdentityStubState.ADMIN_USERS;
@@ -394,10 +398,12 @@ public abstract class AbstractIntegrationIT {
             // Courses real responde 200 sin `role` a quien no pertenece a la cohorte. El rol
             // TEACHER es el que aceptan los controles compartidos; PROFESSOR se prueba aparte.
             boolean profesor = cohorte != null && CURSOS_CON_PROFESSOR.contains(java.util.UUID.fromString(cohorte));
-            String rol = !matriculado ? "null" : profesor ? "\"PROFESSOR\"" : "\"TEACHER\"";
+            boolean soloLectura = cohorte != null && CURSOS_SOLO_LECTURA.contains(java.util.UUID.fromString(cohorte));
+            String rol = !matriculado ? "null" : soloLectura ? "\"PROFESSOR_READ_ONLY\""
+                : profesor ? "\"PROFESSOR\"" : "\"TEACHER\"";
             byte[] cuerpo =
                 ("{\"course_cohort_id\":\"" + cohorte + "\",\"cohort_status\":\"ACTIVE\",\"role\":"
-                        + rol + ",\"can_read\":" + matriculado + ",\"can_write\":" + matriculado + "}")
+                        + rol + ",\"can_read\":" + matriculado + ",\"can_write\":" + (matriculado && !soloLectura) + "}")
                     .getBytes(java.nio.charset.StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, cuerpo.length);
