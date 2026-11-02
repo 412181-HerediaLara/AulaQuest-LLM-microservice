@@ -298,9 +298,11 @@ repetir el mismo `PUT` (idempotente) es la forma segura de resolverlo.
 |---|---|
 | **Implementado en LLM** (rama local, apagado) | Puertos, adaptadores, siete operaciones, autorización fail-closed, errores tipados, pruebas PostgreSQL. |
 | **Pendiente de decisión G03** | Paquete fijo: persistir el tamaño del paquete al vincular y exigir en la reserva que `credits_quantity` sea múltiplo de él. Requiere una migración Flyway nueva, todavía no aprobada; hasta entonces `POST /pools/link` no escribe nada. |
+| **Pendiente de decisión G03** | Respaldo retirado para siempre: un cupo con capacidad congelada queda `CLOSING` hasta que G03 la reactive o la sustituya (§7). No hay vía para cerrarlo sin una de las dos; G03 debe definir el procedimiento antes de habilitar. |
+| **Verificado solo en forma** | `GET /orders/{order_id}`: `EXPLAIN` sobre PostgreSQL 16 (Testcontainers, sin volumen) muestra Nested Loop con `credit_lots_fifo` (`course_cohort_id`, `student_id`) y `credit_postings_position` (`lot_id`), sin agregar el ledger completo. Falta `EXPLAIN (ANALYZE, BUFFERS)` con volumen realista antes de habilitar. |
 | **Contrato acordado** | Ninguno. Este documento es candidato. |
 | **E2E validado** | No. Los tests usan un Accounting falso **solo en tests**; no prueban pagos reales. |
-| **Habilitación productiva** | No. Requiere §9, aprobación de contrato, pruebas conjuntas y decisión explícita. |
+| **Habilitación productiva** | No. Requiere §9, aprobación de contrato, las dos decisiones G03 de esta tabla, el plan con volumen, pruebas conjuntas y decisión explícita. |
 
 ## 11. Versionado
 
