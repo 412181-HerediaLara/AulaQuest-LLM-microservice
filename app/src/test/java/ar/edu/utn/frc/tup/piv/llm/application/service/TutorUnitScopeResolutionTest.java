@@ -18,6 +18,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.List;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.MaterialSectionPort.DocumentSection;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -51,6 +52,37 @@ class TutorUnitScopeResolutionTest {
   @BeforeEach
   void setUp() {
     scope = new TutorUnitScope(courses, materials, true, Duration.ofSeconds(60), clock);
+  }
+
+  @Test
+  void resolvesOwnUnitSeparatelyFromEarlierUnits() {
+    UUID unit2 = UUID.randomUUID();
+    UUID child = UUID.randomUUID();
+    UUID doc2 = UUID.randomUUID();
+    UUID general = UUID.randomUUID();
+    when(courses.sections(COHORT)).thenReturn(List.of(
+        new PublicSections.Section(UNIT_1, null, true, true, 1),
+        new PublicSections.Section(unit2, null, true, true, 2),
+        new PublicSections.Section(child, unit2, true, true, 1)));
+    when(materials.unitScopeDocuments(COHORT, Set.of(UNIT_1, unit2, child)))
+        .thenReturn(Set.of(DOC_1, doc2, general));
+    when(materials.documentSections(COHORT)).thenReturn(List.of(
+        new DocumentSection(DOC_1, UNIT_1), new DocumentSection(doc2, child),
+        new DocumentSection(doc2, null), new DocumentSection(general, null)));
+    assertThat(scope.documentsFor(COHORT, child)).hasValue(Set.of(DOC_1, doc2, general));
+    assertThat(scope.classifyDocuments(COHORT, child)).hasValue(
+        new TutorUnitScope.Classification(Set.of(doc2), Set.of(DOC_1)));
+    assertThat(scope.classifyDocuments(COHORT, UUID.randomUUID())).isEmpty();
+  }
+
+  @Test
+  void classificationFailureDoesNotChangeResolvedScope() {
+    when(courses.sections(COHORT))
+        .thenReturn(List.of(new PublicSections.Section(UNIT_1, null, true, true, 1)));
+    when(materials.unitScopeDocuments(COHORT, Set.of(UNIT_1))).thenReturn(Set.of(DOC_1));
+    when(materials.documentSections(COHORT)).thenThrow(new IllegalStateException("falló consulta"));
+    assertThat(scope.documentsFor(COHORT, UNIT_1)).hasValue(Set.of(DOC_1));
+    assertThat(scope.classifyDocuments(COHORT, UNIT_1)).isEmpty();
   }
 
   @Test
