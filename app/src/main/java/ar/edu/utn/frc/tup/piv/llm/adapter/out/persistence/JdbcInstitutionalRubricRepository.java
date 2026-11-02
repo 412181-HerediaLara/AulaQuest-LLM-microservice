@@ -30,6 +30,7 @@ public class JdbcInstitutionalRubricRepository implements InstitutionalRubricPor
   /** {@inheritDoc} */
   @Override
   public boolean nameTaken(String name) {
+    jdbc.query("select pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> { }, "institutional-rubric:" + name);
     return Boolean.TRUE.equals(jdbc.queryForObject(
         "select exists(select 1 from llm.rubric_families f where" + PLATFORM_FAMILY + " and f.name = ?)",
         Boolean.class, name));
@@ -71,6 +72,14 @@ public class JdbcInstitutionalRubricRepository implements InstitutionalRubricPor
       return Optional.empty();
     }
     return Optional.of(rubrics.effectiveDimensions(versionId).stream().map(DimensionCustomInput::key).toList());
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Optional<String> publishedName(UUID versionId) {
+    return jdbc.queryForList("select f.name from llm.rubric_version_v2 v join llm.rubric_families f"
+        + " on f.id = v.family_id where v.id = ? and v.state = 'PUBLISHED' and" + PLATFORM_FAMILY,
+        String.class, versionId).stream().findFirst();
   }
 
   private Saved publish(UUID familyId, int version, Content content, Lineage lineage) {

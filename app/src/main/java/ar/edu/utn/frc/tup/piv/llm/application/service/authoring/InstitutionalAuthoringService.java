@@ -67,7 +67,8 @@ public class InstitutionalAuthoringService {
     keys.lockKey(PlatformAuthoringScope.ID, request.idempotencyKey());
     var previous = calibration.findByKey(request.idempotencyKey());
     if (previous.isPresent()) {
-      return replay(previous.get(), RubricBundleConfirmationService.check(request).bundle().keys());
+      var again = RubricBundleConfirmationService.check(request);
+      return replay(previous.get(), again.bundle().keys(), isNewFamily(request.target()) ? again.name() : null);
     }
     if (RubricAuthoringOrigin.AI_ASSISTED.name().equals(request.origin())) {
       locks.requireUnblocked(new AuthoringJob.Owner(PlatformAuthoringScope.ID, actor.delegatedUserId()));
@@ -86,10 +87,14 @@ public class InstitutionalAuthoringService {
   /** Repite lo creado con la misma clave, salvo que el pedido sea de otra plantilla.
    * @param run corrida que dejó la clave
    * @param requestedKeys claves de las dimensiones del pedido repetido
+   * @param requestedName nombre del pedido si crea una familia nueva; si no, null
    * @return lo creado la primera vez */
   private RubricBundleConfirmationService.Confirmed replay(InstitutionalCalibrationPort.StartedRun run,
-      List<String> requestedKeys) {
-    if (!rubrics.publishedKeys(run.rubricVersionId()).filter(requestedKeys::equals).isPresent()) {
+      List<String> requestedKeys, String requestedName) {
+    boolean sameKeys = rubrics.publishedKeys(run.rubricVersionId()).filter(requestedKeys::equals).isPresent();
+    boolean sameName = requestedName == null
+        || rubrics.publishedName(run.rubricVersionId()).filter(requestedName::equals).isPresent();
+    if (!sameKeys || !sameName) {
       throw new CodedException(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED, KEY_REUSED);
     }
     return new RubricBundleConfirmationService.Confirmed(run.rubricVersionId(), run.goldenSetVersionId(), run.id(),
@@ -133,6 +138,10 @@ public class InstitutionalAuthoringService {
         BundleResources.cases(cases, dimensionKeys, RubricAuthoringOrigin.MANUAL.name()), request.idempotencyKey(),
         actor);
     return new GoldenSetConfirmationService.Confirmed(run.goldenSetVersionId(), run.id(), run.state());
+  }
+
+  private static boolean isNewFamily(RubricBundleConfirmationService.Target target) {
+    return target == null || target.baseRubricVersionId() == null;
   }
 
   private InstitutionalRubricPort.Saved save(RubricBundleConfirmationService.Target target,

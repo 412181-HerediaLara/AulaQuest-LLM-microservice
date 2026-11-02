@@ -7,7 +7,9 @@ import java.util.UUID;
 
 /** Plantillas institucionales de 1..N dimensiones que arma el admin. */
 public interface InstitutionalRubricPort {
-  /** @param name nombre a revisar
+  /** Toma un candado por nombre hasta el fin de la transacción, así dos pedidos
+   * con el mismo nombre no crean la familia a la vez.
+   * @param name nombre a revisar
    * @return si ya hay una familia institucional activa con ese nombre */
   boolean nameTaken(String name);
 
@@ -25,6 +27,10 @@ public interface InstitutionalRubricPort {
   /** @param versionId versión a buscar
    * @return las claves de una plantilla institucional publicada */
   Optional<List<String>> publishedKeys(UUID versionId);
+
+  /** @param versionId versión a buscar
+   * @return el nombre de la familia de una plantilla institucional publicada */
+  Optional<String> publishedName(UUID versionId);
 
   /** Contenido de una versión.
    * @param name nombre; se ignora en la versión siguiente

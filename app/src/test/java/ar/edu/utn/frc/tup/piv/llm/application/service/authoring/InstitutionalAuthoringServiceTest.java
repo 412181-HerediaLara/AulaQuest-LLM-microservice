@@ -99,6 +99,7 @@ class InstitutionalAuthoringServiceTest {
   void theSameKeyReturnsWhatItCreatedWithoutCreatingAgain() {
     when(calibration.findByKey(KEY)).thenReturn(Optional.of(new StartedRun(RUN, RUBRIC, GOLDEN, "RUNNING")));
     when(rubrics.publishedKeys(RUBRIC)).thenReturn(Optional.of(KEYS));
+    when(rubrics.publishedName(RUBRIC)).thenReturn(Optional.of("Institucional"));
 
     var done = service.confirmBundle(bundleRequest("MANUAL", "Institucional", null), ACTOR);
 
@@ -117,6 +118,12 @@ class InstitutionalAuthoringServiceTest {
             e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED));
 
     when(rubrics.publishedKeys(RUBRIC)).thenReturn(Optional.empty());
+    assertThatThrownBy(() -> service.confirmBundle(bundleRequest("MANUAL", "Institucional", null), ACTOR))
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED));
+
+    when(rubrics.publishedKeys(RUBRIC)).thenReturn(Optional.of(KEYS));
+    when(rubrics.publishedName(RUBRIC)).thenReturn(Optional.of("Otro nombre"));
     assertThatThrownBy(() -> service.confirmBundle(bundleRequest("MANUAL", "Institucional", null), ACTOR))
         .isInstanceOfSatisfying(CodedException.class,
             e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED));
