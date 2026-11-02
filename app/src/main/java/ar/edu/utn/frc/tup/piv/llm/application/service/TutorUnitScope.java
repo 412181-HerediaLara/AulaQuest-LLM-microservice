@@ -133,6 +133,28 @@ public class TutorUnitScope {
     }
   }
 
+  /** @param courseCohortId cohorte consultada
+   * @param courseSectionId sección del desafío
+   * @return documentos de la unidad propia, o vacío si no se puede resolver */
+  public Optional<Set<UUID>> ownDocumentsFor(UUID courseCohortId, UUID courseSectionId) {
+    if (!enabled || courseCohortId == null || courseSectionId == null) {
+      return Optional.empty();
+    }
+    try {
+      return CourseUnits.sectionsOfUnit(cohortSections(courseCohortId), courseSectionId)
+          .map(sections -> {
+            Set<UUID> own = new java.util.HashSet<>(
+                materials.unitScopeDocuments(courseCohortId, sections));
+            own.removeAll(materials.unitScopeDocuments(courseCohortId, Set.of()));
+            return Set.copyOf(own);
+          });
+    } catch (RuntimeException failure) {
+      LOG.warn("No se pudo resolver la unidad propia de la cohorte {}: {}",
+          courseCohortId, failure.getClass().getSimpleName());
+      return Optional.empty();
+    }
+  }
+
   private List<PublicSections.Section> cohortSections(UUID courseCohortId) {
     Instant now = clock.instant();
     Cached cached = cache.get(courseCohortId);

@@ -208,7 +208,7 @@ class TutorMaterialLayerTest {
 
       assertThat(appender.list).singleElement().satisfies(event -> {
         assertThat(event.getLevel()).isEqualTo(Level.INFO);
-        assertThat(event.getFormattedMessage()).contains("fragmentos=", "documentos=")
+        assertThat(event.getFormattedMessage()).contains("seccion_presente=", "resultado=USED", "mejor_similitud=")
             .doesNotContain("¿cómo arranco?", MATERIAL);
       });
     } finally {

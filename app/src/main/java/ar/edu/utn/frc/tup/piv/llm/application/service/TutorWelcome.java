@@ -13,7 +13,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /** Primer mensaje del tutor al abrir una conversación: saluda y lista el material
- * del curso en el que se basa para responder. Es el material activo del RAG de la
+ * del curso disponible. Es el material activo del RAG de la
  * cohorte, acotado a la unidad del desafío y unidades anteriores cuando rige el
  * alcance por unidad (HU 11990). No usa el modelo: es una consulta, sin costo ni
  * plazo de IA. */
@@ -25,21 +25,27 @@ public class TutorWelcome {
   /** Textos en español. */
   private static final Texts SPANISH = new Texts(
       "¡Hola! Te voy a ayudar con este desafío.",
-      " Para responderte me baso en este material del curso:",
+      " Este es el material disponible en el curso:",
+      " Este es el material disponible para esta unidad y las anteriores:",
+      " Esta unidad todavía no tiene material propio. Este es el material disponible de las unidades anteriores:",
       " Este curso todavía no tiene material cargado, así que te voy a responder sin material de referencia.",
       " Para esta unidad todavía no tengo material de referencia, así que te voy a responder sin él.",
       "y %d más");
   /** Textos en inglés. */
   private static final Texts ENGLISH = new Texts(
       "Hi! I'm here to help you with this challenge.",
-      " To answer you, I rely on this course material:",
+      " This is the material available in the course:",
+      " This is the material available for this unit and earlier units:",
+      " This unit has no material of its own yet. This is the material available from earlier units:",
       " This course has no material uploaded yet, so I'll answer without reference material.",
       " For this unit I don't have reference material yet, so I'll answer without it.",
       "and %d more");
   /** Textos en portugués. */
   private static final Texts PORTUGUESE = new Texts(
       "Olá! Vou te ajudar com este desafio.",
-      " Para te responder, eu me baseio neste material do curso:",
+      " Este é o material disponível no curso:",
+      " Este é o material disponível para esta unidade e as anteriores:",
+      " Esta unidade ainda não tem material próprio. Este é o material disponível das unidades anteriores:",
       " Este curso ainda não tem material carregado, então vou responder sem material de referência.",
       " Para esta unidade ainda não tenho material de referência, então vou responder sem ele.",
       "e mais %d");
@@ -53,11 +59,14 @@ public class TutorWelcome {
 
   /** @param greeting saludo
    * @param intro antes de la lista
+   * @param unitIntro material de la unidad y anteriores
+   * @param earlierIntro material de unidades anteriores
    * @param noMaterial cuando el curso no tiene material
    * @param noUnitMaterial cuando ningún material del curso entra en la unidad
    * @param rest formato de los materiales que no se nombran */
   private record Texts(
-      String greeting, String intro, String noMaterial, String noUnitMaterial, String rest) { }
+      String greeting, String intro, String unitIntro, String earlierIntro,
+      String noMaterial, String noUnitMaterial, String rest) { }
 
   /** @param documentsParam material activo del RAG de la cohorte */
   public TutorWelcome(RagActiveDocumentQueryPort documentsParam) {
@@ -101,15 +110,24 @@ public class TutorWelcome {
     Optional<Set<UUID>> allowed = unitScope != null && courseSectionId != null
         ? unitScope.documentsFor(courseCohortId, courseSectionId)
         : Optional.empty();
+    Optional<Set<UUID>> own = allowed.isPresent()
+        ? unitScope.ownDocumentsFor(courseCohortId, courseSectionId) : Optional.empty();
+    if (allowed.isPresent() && own.isEmpty()) {
+      allowed = Optional.empty();
+    }
+    Optional<Set<UUID>> scope = allowed;
     List<RagDocument> effectiveDocs = allowed.isPresent()
-        ? allDocs.stream().filter(d -> allowed.get().contains(d.id())).toList()
+        ? allDocs.stream().filter(d -> scope.get().contains(d.id())).toList()
         : allDocs;
     List<String> names = extractNames(effectiveDocs);
     var text = new StringBuilder(texts.greeting());
     if (names.isEmpty()) {
       return text.append(allowed.isPresent() ? texts.noUnitMaterial() : texts.noMaterial()).toString();
     }
-    text.append(texts.intro());
+    boolean hasOwn = own.isPresent()
+        && allDocs.stream().anyMatch(doc -> own.get().contains(doc.id()));
+    text.append(allowed.isEmpty() ? texts.intro()
+        : hasOwn ? texts.unitIntro() : texts.earlierIntro());
     names.stream().limit(MAX_LISTED).forEach(name -> text.append("\n- ").append(name));
     int rest = names.size() - MAX_LISTED;
     if (rest > 0) {

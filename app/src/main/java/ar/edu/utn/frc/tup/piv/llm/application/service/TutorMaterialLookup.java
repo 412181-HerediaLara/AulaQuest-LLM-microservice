@@ -146,21 +146,14 @@ public class TutorMaterialLookup {
               .map(chunk -> clip(chunk.content().text()))
               .filter(text -> !text.isBlank())
               .toList();
-      if (!fragments.isEmpty()) {
-        LOG.info("Material del tutor [curso={}, fragmentos={}, documentos={}]", courseCohortId,
-            fragments.size(), context.fragments().stream().limit(MAX_FRAGMENTS)
-                .filter(chunk -> !clip(chunk.content().text()).isBlank())
-                .map(chunk -> chunk.documentId()).distinct().toList());
-        return new Result(Outcome.USED, fragments);
-      }
-      if (context.materialFound()) {
-        return Result.INSUFFICIENT;
-      }
-      // Sin el mensaje del alumno: el curso alcanza para revisar el id o el
-      // material.
-      LOG.info(
-          "Búsqueda de material del tutor sin fragmentos de la cohorte [curso={}]", courseCohortId);
-      return Result.NO_MATERIAL;
+      Result result = !fragments.isEmpty() ? new Result(Outcome.USED, fragments)
+          : context.materialFound() ? Result.INSUFFICIENT : Result.NO_MATERIAL;
+      var best = java.util.stream.Stream.concat(context.fragments().stream(), context.nearby().stream())
+          .mapToDouble(chunk -> chunk.similarityScore()).max();
+      LOG.info("Búsqueda de material del tutor [curso={}, seccion_presente={}, resultado={}, mejor_similitud={}]",
+          courseCohortId, courseSectionId != null, result.outcome(),
+          best.isPresent() ? Double.toString(best.getAsDouble()) : "no disponible");
+      return result;
     } catch (RuntimeException failure) {
       // Solo el tipo: el mensaje de un proveedor puede citar la consulta.
       LOG.warn(

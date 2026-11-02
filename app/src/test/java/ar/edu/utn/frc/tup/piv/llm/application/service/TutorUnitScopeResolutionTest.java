@@ -54,6 +54,25 @@ class TutorUnitScopeResolutionTest {
   }
 
   @Test
+  void resolvesOwnUnitSeparatelyFromEarlierUnits() {
+    UUID unit2 = UUID.randomUUID();
+    UUID child = UUID.randomUUID();
+    UUID doc2 = UUID.randomUUID();
+    UUID general = UUID.randomUUID();
+    when(courses.sections(COHORT)).thenReturn(List.of(
+        new PublicSections.Section(UNIT_1, null, true, true, 1),
+        new PublicSections.Section(unit2, null, true, true, 2),
+        new PublicSections.Section(child, unit2, true, true, 1)));
+    when(materials.unitScopeDocuments(COHORT, Set.of(UNIT_1, unit2, child)))
+        .thenReturn(Set.of(DOC_1, doc2, general));
+    when(materials.unitScopeDocuments(COHORT, Set.of(unit2, child))).thenReturn(Set.of(doc2, general));
+    when(materials.unitScopeDocuments(COHORT, Set.of())).thenReturn(Set.of(general));
+    assertThat(scope.documentsFor(COHORT, child)).hasValue(Set.of(DOC_1, doc2, general));
+    assertThat(scope.ownDocumentsFor(COHORT, child)).hasValue(Set.of(doc2));
+    assertThat(scope.ownDocumentsFor(COHORT, UUID.randomUUID())).isEmpty();
+  }
+
+  @Test
   void whenDisabledDoesNotCallCoursesAndReturnsEmpty() {
     TutorUnitScope disabled =
         new TutorUnitScope(courses, materials, false, Duration.ofSeconds(60), clock);
