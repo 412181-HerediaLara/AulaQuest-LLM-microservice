@@ -10,6 +10,10 @@ info:
 
     `StudentCreditMovement` (historial propio `GET /me/ai-consumption/history`, vistas MOVEMENTS y RESERVATIONS) suma `domain`: el dominio funcional de IA que originó el movimiento, tal como lo persistió la operación del ledger (`tutor`, `agent`, `evaluator`, `open_answer_grader`, …, o `unattributed` si el llamador no lo informó). Siempre viaja; es `null` en asignaciones, recargas y en la apertura histórica consolidada, que no provienen de una operación de IA. No se infiere de textos ni de modelos. El `Movement` de `GET /api/llm/v2/credits/courses/{course}/me/history` suma el mismo campo con la misma semántica (ver `credit-economy.openapi.json`).
 
+    ## Cambios de la 4.44.1 (solo descripción)
+
+    `welcome_message` lista el material disponible para esa conversación, pero no promete que cada respuesta lo use: el tutor solo se apoya en el material que la búsqueda recupera en cada turno. Sin cambios de esquema ni de comportamiento del contrato.
+
     ## Cambios de la 4.44.0
 
     `POST /courses/{courseId}/rubric-authoring/confirmations` acepta `origin: MANUAL` (sin validación previa, sin bloqueo y sin IA; `user_prompt` optativo) y `base_rubric_version_id` opcional para guardar la versión siguiente de una familia. Una rúbrica nueva con nombre repetido responde 409 `LLM_RUBRIC_NAME_TAKEN`; a mano, con criterios y niveles iguales a los de otra guardada, 409 `LLM_RUBRIC_DUPLICATE_CONTENT`; un nombre repetido de rúbrica o golden set que choca en la base responde 409 `LLM_RUBRIC_NAME_TAKEN` / `LLM_GOLDEN_SET_NAME_TAKEN`. Nueva `POST /courses/{courseId}/rubric-packs/{versionId}/golden-set-confirmations` (a mano): publica casos preparados para el pack y lanza la calibración.
@@ -2131,7 +2135,8 @@ paths:
       summary: Create a tutor conversation
       description: >
         Crea la conversación y su primer mensaje del tutor (`welcome_message`), que saluda y lista el material
-        activo del RAG del curso en el que se basa para responder. No usa el modelo. Desde la 4.32.0.
+        activo del RAG disponible para esa conversación. Cada respuesta solo se apoya en el material que recupera
+        la búsqueda de ese turno. No usa el modelo. Desde la 4.32.0.
       operationId: createTutorConversation
       security: [{gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/IdempotencyKey'}, {$ref: '#/components/parameters/AcceptLanguage'}]
@@ -7987,7 +7992,7 @@ components:
         challenge_id: {type: string, format: uuid}
         titulo: {type: string}
         created_at: {type: string, format: date-time}
-        welcome_message: {type: string, description: "Solo en la respuesta de POST /tutor/conversations (desde la 4.32.0): primer mensaje del tutor, con el material del curso en el que se basa. También queda como primer mensaje de la conversación."}
+        welcome_message: {type: string, description: "Solo en la respuesta de POST /tutor/conversations (desde la 4.32.0): primer mensaje del tutor, con el material disponible para esa conversación. También queda como primer mensaje de la conversación."}
     Message:
       type: object
       required: [id, conversation_id, rol, contenido]
