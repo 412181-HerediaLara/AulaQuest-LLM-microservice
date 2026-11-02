@@ -376,6 +376,10 @@ public enum LlmErrorCode {
   LLM_RUBRIC_NAME_TAKEN(HttpStatus.CONFLICT),
   /** Los criterios son iguales a los de otra rúbrica del curso. */
   LLM_RUBRIC_DUPLICATE_CONTENT(HttpStatus.CONFLICT),
+  /** Se agotó el presupuesto mensual de IA de la plataforma. */
+  LLM_PLATFORM_BUDGET_EXCEEDED(HttpStatus.TOO_MANY_REQUESTS),
+  /** La versión institucional sobre la que se decide ya no es la vigente. */
+  LLM_INSTITUTIONAL_OFFER_STALE(HttpStatus.CONFLICT),
   /** Ya hay un golden set del curso con ese nombre. */
   LLM_GOLDEN_SET_NAME_TAKEN(HttpStatus.CONFLICT),
   /** El recurso cambió mientras se publicaba. */

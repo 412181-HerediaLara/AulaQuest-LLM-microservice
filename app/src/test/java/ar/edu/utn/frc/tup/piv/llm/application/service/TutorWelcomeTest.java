@@ -27,7 +27,7 @@ class TutorWelcomeTest {
         document("MSI.pdf"), document(" MSI.pdf "), document("Unidad 2.pdf")));
 
     assertThat(welcome.message(course, "es")).isEqualTo(
-        "¡Hola! Te voy a ayudar con este desafío. Para responderte me baso en este material del curso:"
+        "¡Hola! Te voy a ayudar con este desafío. Este es el material disponible en el curso:"
             + "\n- MSI.pdf\n- Unidad 2.pdf");
   }
 
@@ -48,7 +48,7 @@ class TutorWelcomeTest {
     when(documents.findActiveByCourse(course)).thenReturn(List.of(document("MSI.pdf")));
 
     assertThat(welcome.message(course, "EN")).isEqualTo(
-        "Hi! I'm here to help you with this challenge. To answer you, I rely on this course material:"
+        "Hi! I'm here to help you with this challenge. This is the material available in the course:"
             + "\n- MSI.pdf");
   }
 
@@ -57,7 +57,7 @@ class TutorWelcomeTest {
     when(documents.findActiveByCourse(course)).thenReturn(List.of(document("MSI.pdf")));
 
     assertThat(welcome.message(course, "pt")).isEqualTo(
-        "Olá! Vou te ajudar com este desafio. Para te responder, eu me baseio neste material do curso:"
+        "Olá! Vou te ajudar com este desafio. Este é o material disponível no curso:"
             + "\n- MSI.pdf");
     assertThat(welcome.message(course, "PT")).startsWith("Olá!");
   }
@@ -100,6 +100,8 @@ class TutorWelcomeTest {
     RagDocument doc2 = document("Unidad2.pdf");
     when(documents.findActiveByCourse(course)).thenReturn(List.of(doc1, doc2));
     when(unitScope.documentsFor(course, section)).thenReturn(Optional.of(Set.of(doc1.id())));
+    when(unitScope.classifyDocuments(course, section)).thenReturn(Optional.of(
+        new TutorUnitScope.Classification(Set.of(doc1.id()), Set.of())));
 
     TutorWelcome scopedWelcome =
         new TutorWelcome(documents, Optional.empty(), Optional.of(unitScope));
@@ -133,6 +135,8 @@ class TutorWelcomeTest {
     RagDocument doc2 = document("Unidad2.pdf");
     when(documents.findActiveByCourse(course)).thenReturn(List.of(doc2));
     when(unitScope.documentsFor(course, section)).thenReturn(Optional.of(Set.of()));
+    when(unitScope.classifyDocuments(course, section)).thenReturn(Optional.of(
+        new TutorUnitScope.Classification(Set.of(), Set.of())));
 
     TutorWelcome scopedWelcome =
         new TutorWelcome(documents, Optional.empty(), Optional.of(unitScope));
@@ -143,6 +147,54 @@ class TutorWelcomeTest {
         .isEqualTo("Hi! I'm here to help you with this challenge. For this unit I don't have reference material yet, so I'll answer without it.");
     assertThat(scopedWelcome.message(course, section, "pt"))
         .isEqualTo("Olá! Vou te ajudar com este desafio. Para esta unidade ainda não tenho material de referência, então vou responder sem ele.");
+  }
+
+  @Test
+  void describesOwnEarlierAndWholeCourseMaterialInEachLanguage() {
+    TutorUnitScope scope = mock(TutorUnitScope.class);
+    UUID section = UUID.randomUUID();
+    RagDocument earlier = document("Earlier.pdf");
+    RagDocument own = document("Own.pdf");
+    when(documents.findActiveByCourse(course)).thenReturn(List.of(earlier, own, document("General.pdf")));
+    TutorWelcome scoped = new TutorWelcome(documents, Optional.empty(), Optional.of(scope));
+    when(scope.documentsFor(course, section)).thenReturn(Optional.of(Set.of(earlier.id(), own.id())));
+    when(scope.classifyDocuments(course, section)).thenReturn(Optional.of(
+        new TutorUnitScope.Classification(Set.of(own.id()), Set.of(earlier.id()))));
+    assertThat(scoped.message(course, section, "es")).contains("material disponible hasta esta unidad");
+    assertThat(scoped.message(course, section, "en")).contains("material available up to this unit");
+    assertThat(scoped.message(course, section, "pt")).contains("material disponível até esta unidade");
+    RagDocument general = document("General2.pdf");
+    when(documents.findActiveByCourse(course)).thenReturn(List.of(earlier, own, general));
+    when(scope.documentsFor(course, section)).thenReturn(Optional.of(Set.of(earlier.id(), general.id())));
+    when(scope.classifyDocuments(course, section)).thenReturn(Optional.of(
+        new TutorUnitScope.Classification(Set.of(), Set.of(earlier.id()))));
+    assertThat(scoped.message(course, section, "es")).contains("disponible hasta ahora", "General2.pdf").doesNotContain("Own.pdf");
+    assertThat(scoped.message(course, section, "en")).contains("no material of its own");
+    assertThat(scoped.message(course, section, "pt")).contains("não tem material próprio");
+    when(scope.classifyDocuments(course, section)).thenReturn(Optional.empty());
+    assertThat(scoped.message(course, section, "es")).contains("disponible en el curso", "Earlier.pdf").doesNotContain("Own.pdf");
+    assertThat(scoped.message(course, section, "en")).contains("available in the course");
+    assertThat(scoped.message(course, section, "pt")).contains("disponível no curso");
+  }
+
+  @Test
+  void generalOnlyUsesCourseIntroAndUnresolvedOwnDoesNotWidenScope() {
+    TutorUnitScope scope = mock(TutorUnitScope.class);
+    UUID section = UUID.randomUUID();
+    RagDocument general = document("General.pdf");
+    RagDocument outside = document("Outside.pdf");
+    when(documents.findActiveByCourse(course)).thenReturn(List.of(general, outside));
+    when(scope.documentsFor(course, section)).thenReturn(Optional.of(Set.of(general.id())));
+    when(scope.classifyDocuments(course, section)).thenReturn(Optional.of(
+        new TutorUnitScope.Classification(Set.of(), Set.of())));
+    TutorWelcome scoped = new TutorWelcome(documents, Optional.empty(), Optional.of(scope));
+
+    assertThat(scoped.message(course, section, "en"))
+        .contains("available in the course", "General.pdf")
+        .doesNotContain("earlier units", "Outside.pdf");
+    when(scope.classifyDocuments(course, section)).thenReturn(Optional.empty());
+    assertThat(scoped.message(course, section, "en"))
+        .contains("available in the course", "General.pdf").doesNotContain("Outside.pdf");
   }
 
   private RagDocument document(String name) {

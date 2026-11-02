@@ -8,6 +8,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -129,6 +130,44 @@ public class TutorUnitScope {
           "No se pudo resolver el alcance de documentos por unidad para la cohorte {}: {}",
           courseCohortId,
           failure.getClass().getSimpleName());
+      return Optional.empty();
+    }
+  }
+
+  /** Clasificación de documentos propios y anteriores dentro del alcance.
+   * @param own documentos de la unidad actual
+   * @param earlier documentos de unidades anteriores */
+  public record Classification(Set<UUID> own, Set<UUID> earlier) { }
+
+  /** Clasifica los documentos activos según las secciones de la unidad.
+   * @param courseCohortId cohorte consultada
+   * @param courseSectionId sección del desafío
+   * @return clasificación, o vacío si no se puede resolver */
+  public Optional<Classification> classifyDocuments(UUID courseCohortId, UUID courseSectionId) {
+    if (!enabled || courseCohortId == null || courseSectionId == null) {
+      return Optional.empty();
+    }
+    try {
+      List<PublicSections.Section> sections = cohortSections(courseCohortId);
+      Optional<Set<UUID>> ownSections = CourseUnits.sectionsOfUnit(sections, courseSectionId);
+      Optional<Set<UUID>> scopeSections = CourseUnits.sectionsUpToUnitOf(sections, courseSectionId);
+      if (ownSections.isEmpty() || scopeSections.isEmpty()) {
+        return Optional.empty();
+      }
+      Set<UUID> own = new HashSet<>();
+      Set<UUID> earlier = new HashSet<>();
+      for (var link : materials.documentSections(courseCohortId)) {
+        if (link.sectionId() != null && ownSections.get().contains(link.sectionId())) {
+          own.add(link.documentId());
+        } else if (link.sectionId() != null && scopeSections.get().contains(link.sectionId())) {
+          earlier.add(link.documentId());
+        }
+      }
+      earlier.removeAll(own);
+      return Optional.of(new Classification(Set.copyOf(own), Set.copyOf(earlier)));
+    } catch (RuntimeException failure) {
+      LOG.warn("No se pudo clasificar el material de la cohorte {}: {}",
+          courseCohortId, failure.getClass().getSimpleName());
       return Optional.empty();
     }
   }

@@ -1,10 +1,22 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.44.0
+  version: 4.46.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.46.0 (aditivo)
+
+    `StudentCreditMovement` (historial propio `GET /me/ai-consumption/history`, vistas MOVEMENTS y RESERVATIONS) suma `domain`: el dominio funcional de IA que originó el movimiento, tal como lo persistió la operación del ledger (`tutor`, `agent`, `evaluator`, `open_answer_grader`, …, o `unattributed` si el llamador no lo informó). Siempre viaja; es `null` en asignaciones, recargas y en la apertura histórica consolidada, que no provienen de una operación de IA. No se infiere de textos ni de modelos. El `Movement` de `GET /api/llm/v2/credits/courses/{course}/me/history` suma el mismo campo con la misma semántica (ver `credit-economy.openapi.json`).
+
+    ## Cambios de la 4.45.0 (aditivo)
+
+    Rúbrica institucional armada por el admin: `/admin/rubric-authoring/*` (vistas previas de prompt, plantillas y validaciones externas, preflights, propuestas, bloqueo y `confirmations`), `POST /admin/rubric-templates/{versionId}/golden-set-confirmations` y, para los cursos, `GET /courses/{courseId}/institutional-calibration/offer` y `PUT /courses/{courseId}/institutional-calibration/decision` (por ahora solo registra la decisión del curso). El perfil institucional pasa a la plantilla nueva recién cuando su corrida termina `PASSED`. En `confirmations` y `golden-set-confirmations`, una `Idempotency-Key` repetida con otro contenido responde 409 `LLM_IDEMPOTENCY_KEY_REUSED`.
+
+    ## Cambios de la 4.44.1 (solo descripción)
+
+    `welcome_message` lista el material disponible para esa conversación, pero no promete que cada respuesta lo use: el tutor solo se apoya en el material que la búsqueda recupera en cada turno. Sin cambios de esquema ni de comportamiento del contrato.
 
     ## Cambios de la 4.44.0
 
@@ -1057,6 +1069,134 @@ paths:
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: draftId, in: path, required: true, schema: {type: string, format: uuid}}]
       responses: {'200': {description: Estado del pedido, content: {application/json: {schema: {$ref: '#/components/schemas/EvaluationPromptDraft'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /admin/rubric-authoring/prompt-previews:
+    post:
+      x-scope: ADMIN (llm.rubric-template.write). Mismo esquema que la ruta del curso, sin courseId; pedidos con IA a cargo del presupuesto de plataforma (llm.platform-ai, 429 LLM_PLATFORM_BUDGET_EXCEEDED); la confirmación publica plantilla PLATFORM y golden set institucional, configura el perfil institucional y lanza la corrida.
+      summary: Arma, sin IA, el user prompt de una rúbrica asistida para aceptar, editar o rechazar
+      description: Detrás de `llm.evaluation.detailed-prompt.enabled`. Solo personas docentes del curso con escritura. No guarda nada.
+      operationId: previewRubricUserPromptInstitutional
+      security: [{gatewayUser: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricPromptPreviewInput'}}}}
+      responses: {'200': {description: User prompt sugerido, content: {application/json: {schema: {$ref: '#/components/schemas/RubricPromptPreview'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, }
+  /admin/rubric-authoring/external-templates:
+    post:
+      x-scope: ADMIN (llm.rubric-template.write). Mismo esquema que la ruta del curso, sin courseId; pedidos con IA a cargo del presupuesto de plataforma (llm.platform-ai, 429 LLM_PLATFORM_BUDGET_EXCEEDED); la confirmación publica plantilla PLATFORM y golden set institucional, configura el perfil institucional y lanza la corrida.
+      summary: Modo C - instrucciones y plantilla JSON reducida para que el docente use su propia IA
+      description: No gasta IA de la plataforma ni guarda nada. La plantilla no incluye ids, versiones, estados ni el system prompt.
+      operationId: getRubricExternalTemplateInstitutional
+      security: [{gatewayUser: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricExternalTemplateInput'}}}}
+      responses: {'200': {description: Instrucciones y plantilla, content: {application/json: {schema: {$ref: '#/components/schemas/RubricExternalTemplate'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, }
+  /admin/rubric-authoring/external-validations:
+    post:
+      x-scope: ADMIN (llm.rubric-template.write). Mismo esquema que la ruta del curso, sin courseId; pedidos con IA a cargo del presupuesto de plataforma (llm.platform-ai, 429 LLM_PLATFORM_BUDGET_EXCEEDED); la confirmación publica plantilla PLATFORM y golden set institucional, configura el perfil institucional y lanza la corrida.
+      summary: Modo C - valida sin guardar el JSON que devolvió la IA externa
+      description: Nombre, peso y descripción salen de `dimensions`; del texto pegado solo se toman claves, niveles y casos. Siempre 200; los errores van con su ruta.
+      operationId: validateRubricExternalBundleInstitutional
+      security: [{gatewayUser: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricExternalValidationInput'}}}}
+      responses: {'200': {description: Resultado de la validación, content: {application/json: {schema: {$ref: '#/components/schemas/RubricExternalValidation'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, }
+  /admin/rubric-authoring/preflights:
+    post:
+      x-scope: ADMIN (llm.rubric-template.write). Mismo esquema que la ruta del curso, sin courseId; pedidos con IA a cargo del presupuesto de plataforma (llm.platform-ai, 429 LLM_PLATFORM_BUDGET_EXCEEDED); la confirmación publica plantilla PLATFORM y golden set institucional, configura el perfil institucional y lanza la corrida.
+      summary: Modo A - encola la validación previa barata del user prompt (202 + consulta)
+      description: Chequeo local sin tokens (422) y una llamada corta al modelo. Tres insuficientes seguidas bloquean 10 minutos (429). Un pedido activo por persona y curso (409).
+      operationId: requestRubricPreflightInstitutional
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/OptionalIdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricAssistInput'}}}}
+      responses: {'202': {description: Pedido encolado, content: {application/json: {schema: {$ref: '#/components/schemas/RubricAssistJob'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/RubricAuthoringBlocked'}, }
+  /admin/rubric-authoring/preflights/{preflightId}:
+    get:
+      x-scope: ADMIN (llm.rubric-template.write). Mismo esquema que la ruta del curso, sin courseId; pedidos con IA a cargo del presupuesto de plataforma (llm.platform-ai, 429 LLM_PLATFORM_BUDGET_EXCEEDED); la confirmación publica plantilla PLATFORM y golden set institucional, configura el perfil institucional y lanza la corrida.
+      summary: Modo A - estado de una validación previa propia y, si terminó, qué falta
+      operationId: getRubricPreflightInstitutional
+      security: [{gatewayUser: []}]
+      parameters: [{name: preflightId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: Estado del pedido, content: {application/json: {schema: {$ref: '#/components/schemas/RubricAssistJob'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, }
+  /admin/rubric-authoring/proposals:
+    post:
+      x-scope: ADMIN (llm.rubric-template.write). Mismo esquema que la ruta del curso, sin courseId; pedidos con IA a cargo del presupuesto de plataforma (llm.platform-ai, 429 LLM_PLATFORM_BUDGET_EXCEEDED); la confirmación publica plantilla PLATFORM y golden set institucional, configura el perfil institucional y lanza la corrida.
+      summary: Modo A - encola la propuesta de niveles y golden set (202 + consulta)
+      description: Exige `preflight_id` de la última validación previa suficiente y vigente de la persona para el mismo user prompt y dimensiones (409 si no).
+      operationId: requestRubricProposalInstitutional
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/OptionalIdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricAssistInput'}}}}
+      responses: {'202': {description: Pedido encolado, content: {application/json: {schema: {$ref: '#/components/schemas/RubricAssistJob'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/RubricAuthoringBlocked'}, }
+  /admin/rubric-authoring/proposals/{proposalId}:
+    get:
+      x-scope: ADMIN (llm.rubric-template.write). Mismo esquema que la ruta del curso, sin courseId; pedidos con IA a cargo del presupuesto de plataforma (llm.platform-ai, 429 LLM_PLATFORM_BUDGET_EXCEEDED); la confirmación publica plantilla PLATFORM y golden set institucional, configura el perfil institucional y lanza la corrida.
+      summary: Modo A - estado de una propuesta propia y, si terminó, el bundle propuesto
+      operationId: getRubricProposalInstitutional
+      security: [{gatewayUser: []}]
+      parameters: [{name: proposalId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: Estado del pedido, content: {application/json: {schema: {$ref: '#/components/schemas/RubricAssistJob'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, }
+  /admin/rubric-authoring/lock:
+    get:
+      x-scope: ADMIN (llm.rubric-template.write). Mismo esquema que la ruta del curso, sin courseId; pedidos con IA a cargo del presupuesto de plataforma (llm.platform-ai, 429 LLM_PLATFORM_BUDGET_EXCEEDED); la confirmación publica plantilla PLATFORM y golden set institucional, configura el perfil institucional y lanza la corrida.
+      summary: Modo A - si la persona está bloqueada en el curso, hasta cuándo e intentos usados
+      operationId: getRubricAuthoringLockInstitutional
+      security: [{gatewayUser: []}]
+      responses: {'200': {description: Estado del bloqueo, content: {application/json: {schema: {$ref: '#/components/schemas/RubricAuthoringLock'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, }
+  /admin/rubric-authoring/confirmations:
+    post:
+      x-scope: ADMIN (llm.rubric-template.write). Mismo esquema que la ruta del curso, sin courseId; pedidos con IA a cargo del presupuesto de plataforma (llm.platform-ai, 429 LLM_PLATFORM_BUDGET_EXCEEDED); la confirmación publica plantilla PLATFORM y golden set institucional, configura el perfil institucional y lanza la corrida.
+      summary: Modos A, C y a mano - publica golden set y rúbrica, aprueba el user prompt y encola la calibración
+      description: >
+        Síncrona y en una sola transacción: si cualquier paso falla no queda nada creado. Revalida el bundle
+        desde cero (422 `RUBRIC_BUNDLE_INVALID` o `RUBRIC_BUNDLE_SCHEMA_UNSUPPORTED`, con un error por ruta en
+        `errors`). Exige además `llm.rubric.write` y `llm.golden-set.write`. Repetir la misma
+        `Idempotency-Key` devuelve lo ya creado, aun con pedidos simultáneos (se atienden de a uno); una clave ya
+        usada por otra corrida de calibración del curso responde 409 `LLM_IDEMPOTENCY_KEY_REUSED`. Con `origin`
+        AI_ASSISTED respeta el bloqueo del modo A (429); MANUAL no pasa por la validación previa ni por el bloqueo,
+        no usa IA de autoría y no exige `user_prompt` (sin él no se aprueba prompt detallado).
+        Sin `base_rubric_version_id` crea una rúbrica nueva (versión 1): 409 `LLM_RUBRIC_NAME_TAKEN` si el nombre
+        ya existe y, solo con `origin` MANUAL, 409 `LLM_RUBRIC_DUPLICATE_CONTENT` (con `family_id`, `rubric_version_id`,
+        `name` y `version` en `params`) si criterios y niveles son iguales a los de otra rúbrica guardada del curso.
+        Con `base_rubric_version_id` guarda la versión siguiente de esa familia, con su nombre actual, aunque no cambie
+        nada: 404 si la versión no es del curso y 409 `LLM_VERSION_SOURCE_NOT_PUBLISHED` si no está publicada; su
+        golden set se llama «rúbrica · vN». La versión siguiente no hereda el prompt detallado de la base: sin
+        `user_prompt` queda sin prompt aprobado. Un golden set con el mismo nombre responde 409 `LLM_GOLDEN_SET_NAME_TAKEN`.
+        La rúbrica 1..N calibrada no se usa en la evaluación de intentos reales mientras
+        `llm.evaluation.modular-rubrics.enabled` siga apagado.
+      operationId: confirmRubricBundleInstitutional
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricBundleConfirmationInput'}}}}
+      responses: {'201': {description: Recursos publicados y corrida encolada, content: {application/json: {schema: {$ref: '#/components/schemas/RubricBundleConfirmation'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/RubricAuthoringBlocked'}, }
+  /admin/rubric-templates/{versionId}/golden-set-confirmations:
+    post:
+      summary: Casos de prueba nuevos para una rúbrica publicada - publica el golden set y encola la calibración
+      description: >
+        Síncrona y en una sola transacción. Crea un golden set preparado para las claves del pack, carga los casos,
+        lo publica y lanza la calibración. Por ahora solo `origin` MANUAL (otro origen responde 422). Valida los
+        casos con las reglas del bundle (422 `RUBRIC_BUNDLE_INVALID`, un error por ruta en `errors`); 404 si el pack
+        no es del curso, 409 `LLM_VERSION_SOURCE_NOT_PUBLISHED` si no está publicado y 409
+        `LLM_GOLDEN_SET_NAME_TAKEN` si el nombre ya existe. Exige `llm.rubric.write` y `llm.golden-set.write`.
+        Repetir la misma `Idempotency-Key` para el mismo pack devuelve lo ya creado; usada por otra corrida, otro pack o
+        `rubric-authoring/confirmations`, 409 `LLM_IDEMPOTENCY_KEY_REUSED`. Sin clave o mal formada responde 422.
+      operationId: confirmGoldenSetForCourseRubricPackInstitutional
+      security: [{gatewayUser: []}]
+      parameters: [{name: versionId, in: path, required: true, schema: {type: string, format: uuid}}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenSetConfirmationInput'}}}}
+      responses: {'201': {description: Golden set publicado y corrida encolada, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenSetConfirmation'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/institutional-calibration/offer:
+    get:
+      summary: Calibración institucional vigente ofrecida al curso y su decisión
+      operationId: getInstitutionalCalibrationOffer
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: Oferta, content: {application/json: {schema: {$ref: '#/components/schemas/InstitutionalCalibrationOffer'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/institutional-calibration/decision:
+    put:
+      summary: El docente acepta o rechaza la calibración institucional vigente
+      description: 409 LLM_INSTITUTIONAL_OFFER_STALE si rubric_version_id no es la vigente; 422 si decision no es ACCEPTED o REJECTED.
+      operationId: decideInstitutionalCalibration
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [decision, rubric_version_id], properties: {decision: {type: string, enum: [ACCEPTED, REJECTED]}, rubric_version_id: {type: string, format: uuid}}}}}}
+      responses: {'200': {description: Oferta con la decisión, content: {application/json: {schema: {$ref: '#/components/schemas/InstitutionalCalibrationOffer'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/rubric-authoring/prompt-previews:
     post:
       summary: Arma, sin IA, el user prompt de una rúbrica asistida para aceptar, editar o rechazar
@@ -2127,7 +2267,8 @@ paths:
       summary: Create a tutor conversation
       description: >
         Crea la conversación y su primer mensaje del tutor (`welcome_message`), que saluda y lista el material
-        activo del RAG del curso en el que se basa para responder. No usa el modelo. Desde la 4.32.0.
+        activo del RAG disponible para esa conversación. Cada respuesta solo se apoya en el material que recupera
+        la búsqueda de ese turno. No usa el modelo. Desde la 4.32.0.
       operationId: createTutorConversation
       security: [{gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/IdempotencyKey'}, {$ref: '#/components/parameters/AcceptLanguage'}]
@@ -6510,7 +6651,7 @@ components:
     StudentCreditMovement:
       type: "object"
       additionalProperties: false
-      required: ["id","kind","occurred_at","direction","posted_delta","reservation","quality","late","related_attempt_id"]
+      required: ["id","kind","occurred_at","direction","posted_delta","reservation","quality","late","related_attempt_id","domain"]
       properties:
         id:
           type: "string"
@@ -6533,6 +6674,10 @@ components:
         related_attempt_id:
           type: ["string","null"]
           format: "uuid"
+        domain:
+          type: ["string","null"]
+          maxLength: 32
+          description: "Dominio funcional de IA persistido por la operación que originó el movimiento (lista cerrada del servicio, en snake_case: tutor, agent, personalized_challenge, evaluator, rag, moderation, generator, authoring, open_answer_grader, practical_grader, platform o unattributed si el llamador no lo informó). null cuando el movimiento no proviene de una operación de IA (asignación, recarga, apertura histórica consolidada). No es la dimensión, la fuente ni el kind."
     StudentCreditHistory:
       type: "object"
       additionalProperties: false
@@ -6905,6 +7050,8 @@ components:
         - LLM_VERSION_SOURCE_NOT_PUBLISHED
         - LLM_RUBRIC_NAME_TAKEN
         - LLM_RUBRIC_DUPLICATE_CONTENT
+        - LLM_PLATFORM_BUDGET_EXCEEDED
+        - LLM_INSTITUTIONAL_OFFER_STALE
         - LLM_GOLDEN_SET_NAME_TAKEN
         - LLM_RESOURCE_MODIFIED_DURING_PUBLISH
         - LLM_RESOURCE_IN_USE
@@ -7403,6 +7550,7 @@ components:
     Job: {type: object, required: [id, state], properties: {id: {type: string, format: uuid}, state: {type: string, enum: [QUEUED, RUNNING, COMPLETED, FAILED]}}}
     EvaluationPromptDraftInput: {type: object, required: [teacher_prompt, dimensions], properties: {teacher_prompt: {type: string, minLength: 1, maxLength: 4000}, dimensions: {type: array, minItems: 1, maxItems: 10, description: 'Pesos > 0 que suman 100; claves únicas', items: {$ref: '#/components/schemas/RubricDimensionInput'}}}}
     RubricAuthoringDimensionInput: {type: object, required: [key, name, weight, description], properties: {key: {type: string, pattern: '^[a-z0-9_]{1,40}$'}, name: {type: string, maxLength: 120}, weight: {type: number, exclusiveMinimum: 0, maximum: 100}, description: {type: string, maxLength: 1000}}}
+    InstitutionalCalibrationOffer: {type: object, required: [status], properties: {rubric_version_id: {type: string, format: uuid, nullable: true}, status: {type: string, enum: [NONE, PENDING, ACCEPTED, REJECTED]}, decided_at: {type: string, format: date-time, nullable: true}}}
     RubricPromptPreviewInput: {type: object, required: [dimensions], properties: {dimensions: {type: array, minItems: 1, maxItems: 10, description: 'Pesos que suman 100; claves únicas', items: {$ref: '#/components/schemas/RubricAuthoringDimensionInput'}}, case_count: {type: integer, minimum: 3, maximum: 5, description: 'Por defecto llm.evaluation.rubric-authoring.default-case-count (3)'}}}
     RubricPromptPreview: {type: object, required: [user_prompt, template_version, case_count], properties: {user_prompt: {type: string, maxLength: 4000}, template_version: {type: string}, case_count: {type: integer}}}
     RubricExternalTemplateInput: {type: object, required: [dimensions, user_prompt], properties: {dimensions: {type: array, minItems: 1, maxItems: 10, items: {$ref: '#/components/schemas/RubricAuthoringDimensionInput'}}, user_prompt: {type: string, minLength: 1, maxLength: 4000}, case_count: {type: integer, minimum: 3, maximum: 5}}}
@@ -7979,7 +8127,7 @@ components:
         challenge_id: {type: string, format: uuid}
         titulo: {type: string}
         created_at: {type: string, format: date-time}
-        welcome_message: {type: string, description: "Solo en la respuesta de POST /tutor/conversations (desde la 4.32.0): primer mensaje del tutor, con el material del curso en el que se basa. También queda como primer mensaje de la conversación."}
+        welcome_message: {type: string, description: "Solo en la respuesta de POST /tutor/conversations (desde la 4.32.0): primer mensaje del tutor, con el material disponible para esa conversación. También queda como primer mensaje de la conversación."}
     Message:
       type: object
       required: [id, conversation_id, rol, contenido]

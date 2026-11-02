@@ -37,7 +37,8 @@
       },
       "quality": "CURRENT_STATE",
       "late": false,
-      "related_attempt_id": "44444444-4444-4444-8444-444444444444"
+      "related_attempt_id": "44444444-4444-4444-8444-444444444444",
+      "domain": "tutor"
     }
   ],
   "coverage": {

@@ -99,7 +99,7 @@ public class GoldenSetConfirmationService {
     return new Confirmed(goldenSet.id(), run.id(), run.state());
   }
 
-  private static String checked(Confirmation request) {
+  static String checked(Confirmation request) {
     if (!RubricAuthoringOrigin.MANUAL.name().equals(request.origin())) {
       throw CatalogCodes.unprocessable("Por ahora los casos de prueba nuevos se cargan a mano", "origin",
           CatalogCodes.VALIDATION_INVALID_VALUE, Map.of("allowed", RubricAuthoringOrigin.MANUAL.name()));

@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.budget;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CreditEconomyQueryPort;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import java.time.Instant;
@@ -164,17 +165,18 @@ public final class CreditEconomyResponses {
    * @param remaining unused financing quota */
   public record PolicyQuota(String limit, String used, String remaining) { }
 
-  /** Public immutable movement, never a private command payload.
-   * @param id immutable posting identity
+  /** @param id immutable posting identity, never a private command payload
    * @param operation public operation kind
    * @param dimension accounting dimension
    * @param amount signed exact credits
-   * @param occurredAt durable posting time */
-  public record Movement(UUID id, String operation, String dimension, String amount, @JsonProperty("occurred_at") Instant occurredAt) {
+   * @param occurredAt durable posting time
+   * @param domain AI domain that caused the posting, or explicit null */
+  public record Movement(UUID id, String operation, String dimension, String amount, @JsonProperty("occurred_at") Instant occurredAt,
+      @JsonInclude(JsonInclude.Include.ALWAYS) String domain) {
     /** @param value already privacy-filtered financial movement
      * @return public movement */
     public static Movement from(CreditEconomyQueryPort.Movement value) {
-      return new Movement(value.id(), value.operation(), value.dimension(), value.amount(), value.occurredAt());
+      return new Movement(value.id(), value.operation(), value.dimension(), value.amount(), value.occurredAt(), value.domain());
     }
   }
 }

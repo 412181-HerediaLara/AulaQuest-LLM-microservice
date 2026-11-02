@@ -397,6 +397,7 @@ class CalibrationRunRepositoryCoverageTest {
             any(UUID.class),
             any(UUID.class),
             any(),
+            any(),
             any(UUID.class),
             any(UUID.class)))
         .thenReturn(1);
@@ -413,6 +414,47 @@ class CalibrationRunRepositoryCoverageTest {
   }
 
   @Test
+  void platformRequestHashReadsTheFingerprintOfTheRunCreatedWithThatKey() {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new CalibrationRunRepository(jdbc, json);
+    UUID key = UUID.randomUUID();
+    when(jdbc.query(contains("request_hash from llm.calibration_runs"), any(RowMapper.class), eq(key)))
+        .thenReturn(List.of("abc123"))
+        .thenReturn(List.of());
+
+    assertThat(repository.platformRequestHash(key)).contains("abc123");
+    assertThat(repository.platformRequestHash(key)).isEmpty();
+  }
+
+  @Test
+  void aRunThatFailsOrExpiresReevaluatesWhichPassedInstitutionalRunBecomesTheProfile() {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new CalibrationRunRepository(jdbc, json);
+    when(jdbc.update(contains("state='FAILED',failure_code=?"), any(), any(), any())).thenReturn(1, 0);
+
+    assertThat(repository.fail(UUID.randomUUID(), "CODE", "detalle")).isTrue();
+    verify(jdbc, times(1)).update(contains("insert into llm.institutional_calibration_profiles"));
+    assertThat(repository.fail(UUID.randomUUID(), "CODE", "detalle")).isFalse();
+    verify(jdbc, times(1)).update(contains("insert into llm.institutional_calibration_profiles"));
+
+    repository.expire(UUID.randomUUID(), "motivo");
+    verify(jdbc, times(2)).update(contains("insert into llm.institutional_calibration_profiles"));
+  }
+
+  @Test
+  void latestPlatformRunRubricReadsTheTemplateOfTheNewestInstitutionalRun() {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new CalibrationRunRepository(jdbc, json);
+    UUID rubric = UUID.randomUUID();
+    when(jdbc.query(contains("order by created_at desc limit 1"), any(RowMapper.class)))
+        .thenReturn(List.of(rubric))
+        .thenReturn(List.of());
+
+    assertThat(repository.latestPlatformRunRubric()).contains(rubric);
+    assertThat(repository.latestPlatformRunRubric()).isEmpty();
+  }
+
+  @Test
   void createPlatformThrowsWhenInstitutionalVersionsAreMissing() {
     var jdbc = mock(JdbcTemplate.class);
     var repository = new CalibrationRunRepository(jdbc, json);
@@ -423,6 +465,7 @@ class CalibrationRunRepositoryCoverageTest {
             any(UUID.class),
             any(UUID.class),
             any(UUID.class),
+            any(),
             any(),
             any(UUID.class),
             any(UUID.class)))
