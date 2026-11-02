@@ -13,6 +13,12 @@ public interface CourseRubricPackPort {
   List<PackVersion> list(UUID courseId);
 
   /** @param courseId course owner
+   * @param name requested family name
+   * @return true if an active course family already has that name
+   */
+  boolean nameTaken(UUID courseId, String name);
+
+  /** @param courseId course owner
    * @param versionId requested version
    * @return course pack if found
    */

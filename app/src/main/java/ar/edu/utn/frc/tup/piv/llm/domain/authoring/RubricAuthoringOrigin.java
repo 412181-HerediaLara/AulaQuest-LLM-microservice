@@ -5,5 +5,7 @@ public enum RubricAuthoringOrigin {
   /** Nuestra IA, después de la validación previa (modo A). */
   AI_ASSISTED,
   /** La IA externa del docente, pegada y validada (modo C). */
-  EXTERNAL_AI
+  EXTERNAL_AI,
+  /** El docente, a mano: sin validación previa, sin bloqueo y sin IA. */
+  MANUAL
 }

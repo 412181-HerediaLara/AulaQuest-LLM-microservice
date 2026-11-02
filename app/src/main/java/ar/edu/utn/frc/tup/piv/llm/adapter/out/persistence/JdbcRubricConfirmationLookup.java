@@ -12,6 +12,9 @@ import org.springframework.stereotype.Repository;
 public class JdbcRubricConfirmationLookup implements RubricConfirmationLookupPort {
   /** Origen que la confirmación deja en la línea de base del borrador. */
   private static final String CONFIRMATION_SOURCE = "rubric-authoring";
+  /** Marca de la confirmación que solo carga casos.
+   * Las corridas sin marca son de un bundle. */
+  private static final String GOLDEN_SET_OPERATION = "golden-set";
   /** Acceso JDBC. */
   private final JdbcTemplate jdbc;
 
@@ -32,14 +35,15 @@ public class JdbcRubricConfirmationLookup implements RubricConfirmationLookupPor
   public Optional<ConfirmedRun> findByIdempotencyKey(UUID courseId, UUID idempotencyKey) {
     return jdbc.query("""
         select r.id, r.rubric_version_id, r.golden_set_version_id, r.state::text as state,
-               coalesce(d.baseline ->> 'source' = ?, false) as from_confirmation
+               coalesce(d.baseline ->> 'source' = ?, false) as from_confirmation,
+               coalesce(d.baseline ->> 'operation' = ?, false) as golden_set_only
         from llm.calibration_runs r
         left join llm.calibration_drafts d on d.draft_id = r.calibration_draft_id
         where r.course_id = ? and r.idempotency_key = ?
         """,
         (rs, row) -> new ConfirmedRun(rs.getObject("id", UUID.class), rs.getObject("rubric_version_id", UUID.class),
             rs.getObject("golden_set_version_id", UUID.class), rs.getString("state"),
-            rs.getBoolean("from_confirmation")),
-        CONFIRMATION_SOURCE, courseId, idempotencyKey).stream().findFirst();
+            rs.getBoolean("from_confirmation"), rs.getBoolean("golden_set_only")),
+        CONFIRMATION_SOURCE, GOLDEN_SET_OPERATION, courseId, idempotencyKey).stream().findFirst();
   }
 }
