@@ -173,12 +173,14 @@ public final class CreditReadModel {
    * @param at dato canónico
    * @param kind dato canónico
    * @param posting dato canónico
-   * @param evidence dato canónico */
+   * @param evidence dato canónico
+   * @param domain dominio funcional persistido por la operación de IA; nulo si la fila no proviene de una */
   public record Movement(String id,
       Instant at,
       String kind,
       Posting posting,
-      MovementEvidence evidence) {
+      MovementEvidence evidence,
+      String domain) {
     /** @return posted de la proyección */
     public BigDecimal posted() {
       return posting.posted();

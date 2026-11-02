@@ -34,7 +34,15 @@ final class BundleResources {
   static List<GoldenSetCaseInput> cases(RubricBundle bundle) {
     String origin = bundle.provenance() == null || bundle.provenance().origin() == null ? null
         : bundle.provenance().origin().name();
-    return bundle.goldenCases().stream().map(c -> goldenCase(c, bundle.keys(), origin)).toList();
+    return cases(bundle.goldenCases(), bundle.keys(), origin);
+  }
+
+  /** @param cases casos validados contra las claves
+   * @param keys claves del pack, en orden
+   * @param origin quién escribió los casos
+   * @return los casos del golden set, en orden */
+  static List<GoldenSetCaseInput> cases(List<ProposedGoldenCase> cases, List<String> keys, String origin) {
+    return cases.stream().map(c -> goldenCase(c, keys, origin)).toList();
   }
 
   private static RubricDraftService.DimensionCustomInput dimension(RubricDimensionSpec spec) {

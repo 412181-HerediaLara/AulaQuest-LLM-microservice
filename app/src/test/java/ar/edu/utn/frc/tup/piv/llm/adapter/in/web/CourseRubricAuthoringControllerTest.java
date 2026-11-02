@@ -87,7 +87,7 @@ class CourseRubricAuthoringControllerTest {
     assertThatThrownBy(() -> controller.externalValidation(COURSE,
         new RubricAuthoringDtos.ExternalValidationRequest(DIMS, "{}"))).isInstanceOf(CodedException.class);
     assertThatThrownBy(() -> controller.confirm(COURSE, KEY, "r", null,
-        new RubricAuthoringDtos.ConfirmationRequest("AI_ASSISTED", "n", "p", bundle(3))))
+        new RubricAuthoringDtos.ConfirmationRequest("AI_ASSISTED", "n", "p", bundle(3), null)))
         .isInstanceOf(CodedException.class);
     verifyNoInteractions(confirmation, permissions);
   }
@@ -116,7 +116,7 @@ class CourseRubricAuthoringControllerTest {
         UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "QUEUED"));
 
     var response = controller.confirm(COURSE, KEY, "req-1", "00-abc-01",
-        new RubricAuthoringDtos.ConfirmationRequest("AI_ASSISTED", "n", "p", bundle(3)));
+        new RubricAuthoringDtos.ConfirmationRequest("AI_ASSISTED", "n", "p", bundle(3), null));
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
     assertThat(response.getBody().state()).isEqualTo("QUEUED");
@@ -134,10 +134,10 @@ class CourseRubricAuthoringControllerTest {
   @Test
   void confirmingNeedsAnIdempotencyKeyAndTheOtherWriteCodes() {
     assertUnprocessable(() -> controller.confirm(COURSE, null, "r", null,
-        new RubricAuthoringDtos.ConfirmationRequest("AI_ASSISTED", "n", "p", bundle(3))));
+        new RubricAuthoringDtos.ConfirmationRequest("AI_ASSISTED", "n", "p", bundle(3), null)));
     doThrow(new PermissionDeniedException()).when(permissions).requireRubricAndGoldenSetWrite();
     assertThatThrownBy(() -> controller.confirm(COURSE, KEY, "r", null,
-        new RubricAuthoringDtos.ConfirmationRequest("AI_ASSISTED", "n", "p", bundle(3))))
+        new RubricAuthoringDtos.ConfirmationRequest("AI_ASSISTED", "n", "p", bundle(3), null)))
         .isInstanceOf(PermissionDeniedException.class);
     verifyNoInteractions(confirmation);
   }
@@ -149,10 +149,10 @@ class CourseRubricAuthoringControllerTest {
             UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "QUEUED"));
 
     assertThatThrownBy(() -> controller.confirm(COURSE, KEY, "r", null,
-        new RubricAuthoringDtos.ConfirmationRequest("AI_ASSISTED", "n", "p", bundle(3))))
+        new RubricAuthoringDtos.ConfirmationRequest("AI_ASSISTED", "n", "p", bundle(3), null)))
         .isInstanceOf(AuthoringBlockedException.class);
     assertThat(controller.confirm(COURSE, KEY, "r", null,
-        new RubricAuthoringDtos.ConfirmationRequest("EXTERNAL_AI", "n", "p", bundle(3))).getStatusCode())
+        new RubricAuthoringDtos.ConfirmationRequest("EXTERNAL_AI", "n", "p", bundle(3), null)).getStatusCode())
         .isEqualTo(HttpStatus.CREATED);
   }
 
@@ -162,7 +162,7 @@ class CourseRubricAuthoringControllerTest {
         InvalidRubricBundleException.SCHEMA_UNSUPPORTED, List.of(new BundleViolation("schema_version", "X", "m"))));
 
     assertThatThrownBy(() -> controller.confirm(COURSE, KEY, "r", null,
-        new RubricAuthoringDtos.ConfirmationRequest("AI_ASSISTED", "n", "p", bundle(3))))
+        new RubricAuthoringDtos.ConfirmationRequest("AI_ASSISTED", "n", "p", bundle(3), null)))
         .isInstanceOfSatisfying(CodedException.class, e -> {
           assertThat(e.code()).isEqualTo("RUBRIC_BUNDLE_SCHEMA_UNSUPPORTED");
           assertThat(e.errors()).singleElement().satisfies(err -> assertThat(err).containsEntry("field",

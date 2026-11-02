@@ -385,11 +385,13 @@ public final class CreditResponses {
 
   /** @param identity campo contractual
    * @param posting campo contractual
-   * @param evidence campo contractual */
+   * @param evidence campo contractual
+   * @param domain dominio funcional de IA que originó el movimiento; null si no proviene de una operación de IA */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   public record StudentMovement(@JsonUnwrapped MovementIdentity identity,
       @JsonUnwrapped StudentPosting posting,
-      @JsonUnwrapped MovementEvidence evidence) {
+      @JsonUnwrapped MovementEvidence evidence,
+      @JsonProperty("domain") String domain) {
     /** @return id de la proyección */
     public String id() {
       return identity.id();

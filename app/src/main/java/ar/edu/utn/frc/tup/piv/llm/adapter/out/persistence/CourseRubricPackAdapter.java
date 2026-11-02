@@ -26,6 +26,11 @@ public final class CourseRubricPackAdapter implements CourseRubricPackPort {
   }
 
   @Override
+  public boolean nameTaken(UUID courseId, String name) {
+    return rubrics.courseFamilyNameTaken(courseId, name);
+  }
+
+  @Override
   public Optional<PackVersion> find(UUID courseId, UUID versionId) {
     return rubrics.findCoursePack(courseId, versionId).map(CourseRubricPackAdapter::toModel);
   }

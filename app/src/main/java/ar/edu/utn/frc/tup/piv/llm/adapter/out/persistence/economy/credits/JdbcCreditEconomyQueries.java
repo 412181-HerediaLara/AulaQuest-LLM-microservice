@@ -20,6 +20,26 @@ import org.springframework.transaction.support.TransactionTemplate;
 /** Read-only repeatable snapshots; GET never enrolls or initializes accounts. */
 @Component
 public final class JdbcCreditEconomyQueries implements CreditEconomyQueryPort {
+  /** Functional AI domain persisted by the ledger fact a posting references, within the same cohort. Canonical
+   * attribution references the fact kind (FIXED, REQUEST, ATTEMPT); TRACKING references the ledger table that changed.
+   * Primary-key lookups only, so a posting never multiplies; openings, checkpoints and non-AI references stay null. */
+  private static final String POSTING_DOMAIN = """
+      case
+        when p.reference_type in ('FIXED','gateway_economic_operations') then (select o.domain
+          from llm.gateway_economic_operations o join llm.gateway_economic_accounts a on a.id=o.account_id
+          where o.id=p.reference_id and a.course_cohort_id=p.course_cohort_id)
+        when p.reference_type in ('REQUEST','gateway_economic_requests') then (select r.domain
+          from llm.gateway_economic_requests r join llm.gateway_economic_accounts a on a.id=r.account_id
+          where r.id=p.reference_id and a.course_cohort_id=p.course_cohort_id)
+        when p.reference_type in ('ATTEMPT','gateway_economic_attempt_balances') then (select g.domain
+          from llm.gateway_economic_attempt_balances b join llm.gateway_economic_requests r on r.id=b.request_id
+          join llm.gateway_economic_accounts a on a.id=r.account_id join llm.ai_call_log g on g.id=b.attempt_id
+          where b.attempt_id=p.reference_id and a.course_cohort_id=p.course_cohort_id)
+        when p.reference_type='gateway_economic_entries' then (select g.domain
+          from llm.gateway_economic_entries e join llm.gateway_economic_accounts a on a.id=e.account_id
+          join llm.ai_call_log g on g.id=e.attempt_id
+          where e.id=p.reference_id and a.course_cohort_id=p.course_cohort_id)
+      end domain""";
   /** Own database. */
   private final JdbcTemplate jdbc;
   /** Consistent snapshot across projections. */
@@ -115,11 +135,13 @@ public final class JdbcCreditEconomyQueries implements CreditEconomyQueryPort {
 
   @Override
   public List<Movement> history(Scope scope, UUID student) {
-    return snapshot(scope, () -> jdbc.query("select p.id,c.operation,p.dimension,p.delta_usd,p.created_at from llm.credit_postings p"
+    return snapshot(scope, () -> jdbc.query("select p.id,c.operation,p.dimension,p.delta_usd,p.created_at," + POSTING_DOMAIN
+        + " from llm.credit_postings p"
         + " join llm.credit_commands c on c.id=p.command_id join llm.credit_lots l on l.id=p.lot_id"
         + " where p.course_cohort_id=? and (?::uuid is null or l.student_id=?) order by p.sequence desc limit 100",
         (rs, row) -> new Movement(rs.getObject("id", UUID.class), rs.getString("operation"), rs.getString("dimension"),
-            credits(rs.getBigDecimal("delta_usd")), rs.getTimestamp("created_at").toInstant()), scope.courseCohortId(), student, student));
+            credits(rs.getBigDecimal("delta_usd")), rs.getTimestamp("created_at").toInstant(), rs.getString("domain")),
+        scope.courseCohortId(), student, student));
   }
 
   @Override

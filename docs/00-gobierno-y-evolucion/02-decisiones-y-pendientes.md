@@ -720,6 +720,27 @@ Detalle en [ADR-031 local](adr/ADR-031-economia-creditos-por-partidas.md).
 **Qué tendría que pasar para revisarla:** que el Product Owner cambie el reparto de financiación o que
 Mercado/Accounting no puedan garantizar reserva previa al cobro y compensación de cobros sin entrega.
 
+### Dominio funcional en el historial de Créditos del alumno
+
+**Implementado en `feature/credits-history-domain` (2026-11-01), pendiente de confirmar con frontend:** a pedido
+de frontend, el historial propio v1 (`/me/ai-consumption/history`) y el v2 (`/v2/credits/courses/{course}/me/history`)
+suman `domain` nullable. Se proyecta el dominio que la operación de IA ya persistía en el ledger (V146/V165), sin
+migración ni inferencia: `unattributed` se expone tal cual (es un dato registrado) y `null` queda para
+movimientos sin operación de IA y la apertura consolidada. Mismo nombre y vocabulario que el historial docente.
+Registro: [historial-creditos-dominio](../registro/2026-11-01-historial-creditos-dominio.md).
+
+**Pendientes, con nuestra posición:**
+
+- *Granularidad del v2.* `/me/history` es un journal por posting: una operación genera varias filas (reserva,
+  consumo, liberación, y una por partida si la financiaron varias fuentes). Agruparlas cambiaría el significado de
+  `id` (hoy es el posting), así que no se tocó. Proponemos, si frontend lo necesita, un campo aditivo de
+  agrupación (p. ej. `reference_id`) antes que cambiar la granularidad. Decide frontend con Fran.
+- *Sobre de reserva en la vista docente.* En RESERVATIONS el alumno ve `domain` en REQUEST_ENVELOPE (sale de la
+  solicitud); el historial docente, que resuelve el dominio por intento u operación, lo deja `null` en esa fila.
+  Alinearlo cambia la respuesta docente: queda para una decisión aparte.
+- *Historial ADMIN.* `AdminCreditMovement` no expone `domain`; ADMIN ya lo tiene por llamada en
+  `/admin/consumption/calls`. Sumarlo sería otro cambio aditivo si se pide.
+
 
 ---
 

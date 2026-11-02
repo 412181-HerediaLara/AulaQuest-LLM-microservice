@@ -30,6 +30,20 @@ El ledger USD existente sigue siendo la única autoridad de asignaciones, reserv
 La [matriz económica y sus límites](../../02-arquitectura-y-plataforma/fronteras-economicas-creditos-y-api-keys.md)
 identifica controles institucionales separados y las garantías que no son universales.
 
+### Dominio funcional en el historial del alumno — OpenAPI 4.44.0 (2026-11-01)
+
+Cambio aditivo de respuesta, sin endpoints, parámetros ni permisos nuevos:
+
+- `GET /api/llm/me/ai-consumption/history` (vistas MOVEMENTS y RESERVATIONS): cada item suma
+  `domain` (string o `null`, siempre presente). Semántica en [Historial y reservas](#historial-y-reservas).
+- `GET /api/llm/v2/credits/courses/{course}/me/history` (contrato v2 0.2.0, todavía apagado): cada
+  `Movement` suma `domain` con el mismo vocabulario. Ese listado es un journal **por posting**: una
+  misma operación produce varias filas (reserva, consumo, liberación, y una por partida si se
+  financió con varias fuentes), todas con el mismo `domain`. No contar filas como "usos".
+- Movimientos anteriores al cambio: el dominio ya estaba persistido en el ledger desde V146/V165,
+  así que los consumos históricos con operación de IA lo muestran sin migración. Solo la apertura
+  consolidada (HISTORICAL_CONSUMPTION / OPENING) y los movimientos sin IA quedan en `null`.
+
 ### Transición a la economía por partidas — OpenAPI 4.43.0 (2026-11-01)
 
 Cambios aditivos de [ADR-031](../../00-gobierno-y-evolucion/adr/ADR-031-economia-creditos-por-partidas.md),
@@ -260,7 +274,21 @@ Una página contiene cuenta autorizada, view, as_of, policy, items, coverage y n
 | quality | Calidad realmente registrada; no aprobación de una tarifa |
 | late | Evidencia posterior al cierre registrado de solicitud |
 | related_attempt_id | Referencia propia nullable |
+| domain | Exclusivo STUDENT (y PROFESSOR, ver Historial docente); string nullable, siempre presente. Dominio funcional de IA que originó el movimiento (OpenAPI 4.44.0) |
 | origin | Exclusivo ADMIN: source, actor_id, related_operation_id, request_id, traceparent, cuando constan |
+
+`domain` responde "en qué se usó": es el dominio que la operación de IA dejó persistido en el
+ledger al reservar (`gateway_economic_operations.domain` para FIXED; para PROVIDER_COST, el del
+intento físico en `ai_call_log` o el de la solicitud en `gateway_economic_requests`). Valores de
+la lista cerrada del servicio, en snake_case: `tutor`, `agent`, `personalized_challenge`,
+`evaluator`, `rag`, `moderation`, `generator`, `authoring`, `open_answer_grader`,
+`practical_grader`, `platform`, o `unattributed` cuando el llamador no lo informó (es un dato
+persistido, no una inferencia). Mostrar un texto genérico ante un valor desconocido: la lista
+puede crecer. Es `null` en INITIAL_ALLOCATION, TOP_UP, ALLOCATION y en HISTORICAL_CONSUMPTION
+(apertura consolidada sin llamadas identificables). No se infiere de textos, modelos ni fechas, y
+no equivale a `kind`, `direction` ni a la fuente de financiación. Una liquidación tardía
+(ADJUSTMENT) conserva el dominio del intento original; FIXED sigue siendo una sola fila por
+operación aunque se haya financiado con varias partidas.
 
 Una entrada interna delta_usd positiva aumenta gasto: posted_delta es su negativo. Primer asiento por intento es CONSUMPTION; revisiones posteriores identificables son ADJUSTMENT/RECONCILIATION. Fechas ambiguas permanecen SETTLEMENT. Las asignaciones absolutas se transforman en deltas mediante la secuencia completa antes de filtrar fechas.
 
