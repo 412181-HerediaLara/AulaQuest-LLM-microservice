@@ -10,7 +10,8 @@ import java.util.HexFormat;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
 
-/** Huella de un pedido institucional que no depende del orden de las claves del JSON. */
+/** Huella de un pedido institucional, sin depender del orden de las
+ * claves del JSON. */
 final class InstitutionalRequestFingerprint {
   /** Separador de los datos que entran en la huella. */
   private static final char SEPARATOR = '\u001f';

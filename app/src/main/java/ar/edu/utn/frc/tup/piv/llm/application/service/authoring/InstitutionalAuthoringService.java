@@ -103,8 +103,8 @@ public class InstitutionalAuthoringService {
         run.state());
   }
 
-  /** Casos nuevos para la plantilla del perfil institucional vigente, o para la de la última corrida si
-   * todavía no se aprobó (por ejemplo, la primera corrida falló), a mano.
+  /** Casos nuevos, a mano, para la plantilla del perfil institucional
+   * vigente o, si aún no se aprobó (falló la primera), la de la última corrida.
    * @param request plantilla, origen, nombre, casos y clave
    * @param actor admin, con su traza
    * @return golden set publicado y corrida; casos inválidos o una plantilla
@@ -156,7 +156,8 @@ public class InstitutionalAuthoringService {
         request.bundle());
   }
 
-  /** Una clave reutilizada con otro contenido es 409; las corridas sin huella (anteriores) no se comparan.
+  /** Una clave reutilizada con otro contenido es 409; las corridas sin
+   * huella (anteriores) no se comparan.
    * @param key clave de idempotencia del pedido
    * @param hash huella del pedido actual */
   private void requireSameRequest(UUID key, String hash) {

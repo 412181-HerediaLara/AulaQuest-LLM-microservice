@@ -135,7 +135,8 @@ public class JdbcCreditQueryAdapter implements CreditQueryPort {
         new CreditReadModel.MovementEvidence(rs.getString("quality"),
         rs.getBoolean("late"), new Origin(rs.getObject("attempt_id", UUID.class), rs.getObject("operation_id", UUID.class),
         rs.getString("source"),
-            rs.getObject("actor_id", UUID.class), rs.getString("request_id"), rs.getString("traceparent"))));
+            rs.getObject("actor_id", UUID.class), rs.getString("request_id"), rs.getString("traceparent"))),
+        rs.getString("domain"));
   }
 
   private static MapSqlParameterSource account(Account account) {

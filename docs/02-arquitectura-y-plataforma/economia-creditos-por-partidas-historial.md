@@ -251,7 +251,7 @@ Prefijo: `/api/llm/v2/credits/courses/{course}`.
 | GET | `/funding/limits` | Límites, utilización, restante y versiones |
 | GET | `/students/{student}` | Posición y límites seguros de reducción para docente autorizado |
 | GET | `/me` | Saldo propio contable/utilizable, reservas, protección y congelación |
-| GET | `/me/history` | Últimos cien movimientos públicos propios |
+| GET | `/me/history` | Últimos cien movimientos públicos propios (un posting por fila), con `domain` desde la 0.2.0 |
 
 `CreditFundingService` conecta los comandos con los puertos transaccionales
 existentes. `CreditEconomyAuthorization` exige modo ON, persona real, coherencia

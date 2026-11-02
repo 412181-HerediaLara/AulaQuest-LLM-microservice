@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.45.0
+  version: 4.46.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.46.0 (aditivo)
+
+    `StudentCreditMovement` (historial propio `GET /me/ai-consumption/history`, vistas MOVEMENTS y RESERVATIONS) suma `domain`: el dominio funcional de IA que originó el movimiento, tal como lo persistió la operación del ledger (`tutor`, `agent`, `evaluator`, `open_answer_grader`, …, o `unattributed` si el llamador no lo informó). Siempre viaja; es `null` en asignaciones, recargas y en la apertura histórica consolidada, que no provienen de una operación de IA. No se infiere de textos ni de modelos. El `Movement` de `GET /api/llm/v2/credits/courses/{course}/me/history` suma el mismo campo con la misma semántica (ver `credit-economy.openapi.json`).
 
     ## Cambios de la 4.45.0 (aditivo)
 
@@ -6647,7 +6651,7 @@ components:
     StudentCreditMovement:
       type: "object"
       additionalProperties: false
-      required: ["id","kind","occurred_at","direction","posted_delta","reservation","quality","late","related_attempt_id"]
+      required: ["id","kind","occurred_at","direction","posted_delta","reservation","quality","late","related_attempt_id","domain"]
       properties:
         id:
           type: "string"
@@ -6670,6 +6674,10 @@ components:
         related_attempt_id:
           type: ["string","null"]
           format: "uuid"
+        domain:
+          type: ["string","null"]
+          maxLength: 32
+          description: "Dominio funcional de IA persistido por la operación que originó el movimiento (lista cerrada del servicio, en snake_case: tutor, agent, personalized_challenge, evaluator, rag, moderation, generator, authoring, open_answer_grader, practical_grader, platform o unattributed si el llamador no lo informó). null cuando el movimiento no proviene de una operación de IA (asignación, recarga, apertura histórica consolidada). No es la dimensión, la fuente ni el kind."
     StudentCreditHistory:
       type: "object"
       additionalProperties: false

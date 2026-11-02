@@ -60,7 +60,8 @@ class CreditResponseMapperTest {
   void reservesAreNotPostedMovementsAndAdministrativeOriginIsNotSerializedToStudent() throws Exception {
     var row = new CreditReadModel.Movement("request:test", Instant.now(), "REQUEST_ENVELOPE", new CreditReadModel.Posting(null,
         BigDecimal.ONE, BigDecimal.ZERO, Instant.now(), "CLOSED"), new CreditReadModel.MovementEvidence("CURRENT_STATE", false,
-        new CreditReadModel.Origin(UUID.randomUUID(), UUID.randomUUID(), "source", UUID.randomUUID(), "private-request", "trace")));
+        new CreditReadModel.Origin(UUID.randomUUID(), UUID.randomUUID(), "source", UUID.randomUUID(), "private-request", "trace")),
+        "evaluator");
     var page = new CreditReadModel.History(Instant.now(), List.of(row), null);
     var query = new CreditHistoryQuery(COURSE, STUDENT, CreditHistoryQuery.View.RESERVATIONS, null,
         new CreditHistoryQuery.Page(null, 20), new CreditHistoryQuery.References(null, null));
@@ -73,6 +74,25 @@ class CreditResponseMapperTest {
     assertThat(admin.items().getFirst().reservation().state()).isEqualTo("CLOSED");
     assertThat(new ObjectMapper().findAndRegisterModules().writeValueAsString(mine))
         .doesNotContain("usd", "private-request", "actor_id", "\"origin\":");
+  }
+
+  @Test
+  void studentMovementCarriesPersistedDomainAndExplicitNullWithoutInventingOne() throws Exception {
+    var origin = new CreditReadModel.Origin(null, UUID.randomUUID(), "FIXED_OPERATION", null, "private-request", "trace");
+    var consumption = new CreditReadModel.Movement("fixed:1", Instant.now(), "CONSUMPTION", new CreditReadModel.Posting(
+        new BigDecimal("-0.01"), null, null, null, null), new CreditReadModel.MovementEvidence("LEGACY_FIXED", false, origin), "tutor");
+    var allocation = new CreditReadModel.Movement("allocation:1", Instant.now(), "TOP_UP", new CreditReadModel.Posting(
+        BigDecimal.ONE, null, null, null, null), new CreditReadModel.MovementEvidence("RECORDED", false,
+        new CreditReadModel.Origin(null, null, "ADMIN_TOP_UP", UUID.randomUUID(), null, null)), null);
+    var query = new CreditHistoryQuery(COURSE, STUDENT, CreditHistoryQuery.View.MOVEMENTS, null,
+        new CreditHistoryQuery.Page(null, 20), new CreditHistoryQuery.References(null, null));
+    var page = new CreditReadModel.History(Instant.now(), List.of(consumption, allocation), null);
+    var mine = CreditResponseMapper.studentHistory(page, query);
+    assertThat(mine.items()).extracting(CreditResponses.StudentMovement::domain).containsExactly("tutor", null);
+    var json = new ObjectMapper().findAndRegisterModules().writeValueAsString(mine);
+    assertThat(json).contains("\"domain\":\"tutor\"", "\"domain\":null").doesNotContain("FIXED_OPERATION", "private-request");
+    assertThat(new ObjectMapper().findAndRegisterModules().writeValueAsString(CreditResponseMapper.administrativeHistory(page, query)))
+        .doesNotContain("\"domain\"");
   }
 
   @Test
