@@ -12,6 +12,11 @@ Las lecturas de Créditos para STUDENT, ADMIN y PROFESSOR son contratos anterior
 
 El [contrato canónico](creditos-estudiantes.md) y OpenAPI 4.28.0 son la referencia técnica. No modificar endpoints monetarios anteriores ni migrar cálculos al navegador.
 
+> **OpenAPI 4.43.0 (economía por partidas, no habilitada):** el PUT ADMIN de la bolsa puede
+> responder `409 economic_contract_upgrade_required` y el historial de asignaciones admite el
+> origen `MARKET_PURCHASE`. Ver
+> [transición a la economía por partidas](creditos-estudiantes.md#transición-a-la-economía-por-partidas--openapi-4430-2026-11-01).
+
 ## Administración de Créditos — Asignaciones y recargas
 
 Hay tres comandos nuevos de escritura, todos bajo `/api/llm`, para ADMIN o PROFESSOR con `can_write` confirmado por Courses. STUDENT y docentes lectores no pueden utilizarlos. El frontend debe enviar `Idempotency-Key: <UUID>` estable para un intento y reutilizarlo solo al reintentar **el mismo** comando. El body usa una cadena `credits` positiva y múltiplo de 10: la precisión de la escritura monetaria canónica no permite menos de 10 Créditos. No calcular USD en frontend ni redondear un monto rechazado.

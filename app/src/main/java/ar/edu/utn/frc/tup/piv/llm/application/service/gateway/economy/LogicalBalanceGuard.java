@@ -35,6 +35,12 @@ public final class LogicalBalanceGuard {
     return floors.students(course);
   }
 
+  /** @param course locked cohort
+   * @return real uncovered source obligations, distinct from protected rights */
+  public Map<UUID, BigDecimal> attributionExcess(UUID course) {
+    return floors.attributionExcess(course);
+  }
+
   /** @param course cohorte bloqueada
    * @return compromisos canónicos que el reparto no puede reasignar */
   public BigDecimal recordedCourse(UUID course) {
