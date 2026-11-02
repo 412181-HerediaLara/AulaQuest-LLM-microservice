@@ -8,6 +8,7 @@ import java.util.UUID;
 final class IntegrationIdentityStubState {
   static final Set<UUID> COURSES = ConcurrentHashMap.newKeySet();
   static final Set<UUID> PROFESSOR_COURSES = ConcurrentHashMap.newKeySet();
+  static final Set<UUID> READ_ONLY_COURSES = ConcurrentHashMap.newKeySet();
   static final Set<String> ADMIN_USERS = ConcurrentHashMap.newKeySet();
 
   private IntegrationIdentityStubState() {}
@@ -15,6 +16,7 @@ final class IntegrationIdentityStubState {
   static void reset() {
     COURSES.clear();
     PROFESSOR_COURSES.clear();
+    READ_ONLY_COURSES.clear();
     ADMIN_USERS.clear();
   }
 }
