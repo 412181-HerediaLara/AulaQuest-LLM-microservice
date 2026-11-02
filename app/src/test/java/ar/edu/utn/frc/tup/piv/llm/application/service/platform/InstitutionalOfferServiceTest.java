@@ -68,10 +68,12 @@ class InstitutionalOfferServiceTest {
 
   @Test
   void decidingOnTheCurrentTemplateSavesTheDecisionWithItsAuthor() {
-    when(calibration.profileRubric()).thenReturn(Optional.of(RUBRIC));
+    when(calibration.lockProfileRubric()).thenReturn(Optional.of(RUBRIC));
     when(adoptions.find(COURSE, RUBRIC)).thenReturn(Optional.empty());
 
+    when(calibration.profileRubric()).thenReturn(Optional.of(RUBRIC));
     var offer = service.decide(COURSE, RUBRIC, true, TEACHER);
+    verify(calibration).lockProfileRubric();
 
     var saved = ArgumentCaptor.forClass(Decision.class);
     verify(adoptions).save(eq(COURSE), saved.capture());
@@ -83,11 +85,11 @@ class InstitutionalOfferServiceTest {
 
   @Test
   void decidingOnATemplateThatIsNotTheCurrentOneIs409AndSavesNothing() {
-    when(calibration.profileRubric()).thenReturn(Optional.of(UUID.randomUUID()));
+    when(calibration.lockProfileRubric()).thenReturn(Optional.of(UUID.randomUUID()));
     assertThatThrownBy(() -> service.decide(COURSE, RUBRIC, true, TEACHER)).isInstanceOfSatisfying(CodedException.class,
         e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_INSTITUTIONAL_OFFER_STALE));
 
-    when(calibration.profileRubric()).thenReturn(Optional.empty());
+    when(calibration.lockProfileRubric()).thenReturn(Optional.empty());
     assertThatThrownBy(() -> service.decide(COURSE, RUBRIC, false, TEACHER)).isInstanceOfSatisfying(CodedException.class,
         e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_INSTITUTIONAL_OFFER_STALE));
     verify(adoptions, never()).save(any(), any());

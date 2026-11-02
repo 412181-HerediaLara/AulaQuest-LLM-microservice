@@ -52,7 +52,7 @@ public class InstitutionalOfferService {
    * @return la oferta con la decisión guardada */
   @Transactional
   public Offer decide(UUID courseId, UUID rubricVersionId, boolean accepted, CallerIdentity actor) {
-    UUID current = calibration.profileRubric().orElse(null);
+    UUID current = calibration.lockProfileRubric().orElse(null);
     if (current == null || !current.equals(rubricVersionId)) {
       throw new CodedException(CatalogCodes.LLM_INSTITUTIONAL_OFFER_STALE,
           "La calibración institucional cambió; recargá antes de decidir",

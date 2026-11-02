@@ -36,7 +36,18 @@ perfil institucional y lanza la corrida con el modelo candidato. Misma `Idempote
 - **Misma `Idempotency-Key`, otro pedido.** Repetir una clave con otro bundle (otras claves de dimensión) responde 409
   `LLM_IDEMPOTENCY_KEY_REUSED`; la comparación es por claves de dimensión, no por nombre ni prompt.
 
+- **Reintentos y presupuesto.** Repetir una `Idempotency-Key` de preflight o propuesta devuelve el trabajo ya
+  encolado y no consulta el tope mensual; solo una clave nueva se corta con 429.
+- **Decidir sobre la plantilla vigente.** `PUT .../decision` lee el perfil con `FOR SHARE`, así que no puede
+  reapuntarse mientras se guarda la decisión.
+- **Modelo candidato.** Se valida antes de escribir (409 `LLM_CALIBRATION_TARGET_NOT_SELECTED`); no se crea nada.
+- **`course_institutional_adoption.curso_cohorte_id`** repite `course_id` a propósito: es la clave de partición que
+  exige la plataforma en cada fila.
+
 ## Pendiente
+
+- Índice único parcial por nombre en las familias `PLATFORM` (requiere una migración nueva; falta aprobación).
+- Comparar también el nombre al repetir una clave de `confirmations`.
 
 - Fijar el perfil recién cuando la corrida aprueba (hoy se fija al confirmar, ver Riesgos conocidos).
 - Que `ACCEPTED` cambie con qué rúbrica/evaluador se corrige el curso (hoy solo se registra la decisión).

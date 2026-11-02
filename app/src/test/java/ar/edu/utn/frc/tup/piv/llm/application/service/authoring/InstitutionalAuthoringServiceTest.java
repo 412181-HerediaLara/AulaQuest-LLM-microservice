@@ -174,6 +174,24 @@ class InstitutionalAuthoringServiceTest {
   }
 
   @Test
+  void withoutACandidateModelNothingIsWritten() {
+    when(calibration.findByKey(KEY)).thenReturn(Optional.empty());
+    when(calibration.profileRubric()).thenReturn(Optional.of(RUBRIC));
+    when(rubrics.publishedKeys(RUBRIC)).thenReturn(Optional.of(KEYS));
+    doThrow(new CodedException(CatalogCodes.LLM_CALIBRATION_TARGET_NOT_SELECTED, "sin candidato"))
+        .when(calibration).requireCandidate();
+
+    assertThatThrownBy(() -> service.confirmBundle(bundleRequest("MANUAL", "Institucional", null), ACTOR))
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_CALIBRATION_TARGET_NOT_SELECTED));
+    assertThatThrownBy(() -> service.confirmGoldenSet(casesRequest("MANUAL", 3), ACTOR))
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_CALIBRATION_TARGET_NOT_SELECTED));
+    verify(rubrics, never()).createPublished(any(), any());
+    verifyNoInteractions(goldenSets);
+  }
+
+  @Test
   void theNextVersionKeepsTheFamilyNameAndNamesItsGoldenSet() {
     stubCalibration();
     when(rubrics.createNextPublished(eq(BASE), any(), any()))

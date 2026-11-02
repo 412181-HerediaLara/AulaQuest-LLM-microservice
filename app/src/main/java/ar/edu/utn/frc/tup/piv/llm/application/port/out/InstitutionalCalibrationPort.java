@@ -24,6 +24,12 @@ public interface InstitutionalCalibrationPort {
   /** @return la plantilla del perfil institucional vigente, si hay */
   Optional<UUID> profileRubric();
 
+  /** @return la plantilla vigente, con el perfil bloqueado hasta el commit */
+  Optional<UUID> lockProfileRubric();
+
+  /** Falla si no hay un modelo candidato elegido para calibrar. */
+  void requireCandidate();
+
   /** Corrida institucional.
    * @param id corrida
    * @param rubricVersionId plantilla

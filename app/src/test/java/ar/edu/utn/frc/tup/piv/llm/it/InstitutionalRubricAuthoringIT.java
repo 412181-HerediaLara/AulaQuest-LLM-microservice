@@ -334,6 +334,39 @@ class InstitutionalRubricAuthoringIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void repeatingAKeyDoesNotSpendBudgetWhileANewKeyIsCutOffAtTheLimit() throws Exception {
+    platformAi.setEnabled(true);
+    seedFakeFunctionAssignment("generator", FakeProviderAdapter.EVALUATOR_AUTHORING_MODEL_ID);
+    String key = UUID.randomUUID().toString();
+    var first = body(mvc.perform(asHumanAdmin(post(ADMIN + "/preflights")).header("Idempotency-Key", key)
+        .content(assistBody(false))).andExpect(status().isAccepted()));
+    platformAi.setMonthlyJobLimit(count("select count(*) from llm.evaluator_authoring_jobs where course_cohort_id = ?"
+        + " and created_at >= date_trunc('month', now())", new UUID(0L, 0L)));
+
+    var again = body(mvc.perform(asHumanAdmin(post(ADMIN + "/preflights")).header("Idempotency-Key", key)
+        .content(assistBody(false))).andExpect(status().isAccepted()));
+
+    assertThat(again.path("id").asText()).isEqualTo(first.path("id").asText());
+    mvc.perform(asHumanAdmin(post(ADMIN + "/preflights")).header("Idempotency-Key", UUID.randomUUID().toString())
+        .content(assistBody(false))).andExpect(status().isTooManyRequests());
+  }
+
+  @Test
+  void withoutACandidateModelTheConfirmationIs409AndCreatesNothing() throws Exception {
+    jdbc.update("update llm.model_deployments set calibration_target=false where calibration_target");
+    int before = count("select count(*) from llm.rubric_families where scope = 'PLATFORM'");
+    try {
+      var rejected = body(confirm(UUID.randomUUID().toString(), manual(unique("Sin candidato"), null,
+          BundleFixtures.bundle(3))).andExpect(status().is4xxClientError()));
+
+      assertThat(rejected.path("code").asText()).isEqualTo("LLM_CALIBRATION_TARGET_NOT_SELECTED");
+      assertThat(count("select count(*) from llm.rubric_families where scope = 'PLATFORM'")).isEqualTo(before);
+    } finally {
+      certifiedCandidate();
+    }
+  }
+
+  @Test
   void anAssistRequestWithAnInvalidPromptOrCaseCountIs422() throws Exception {
     platformAi.setEnabled(true);
 

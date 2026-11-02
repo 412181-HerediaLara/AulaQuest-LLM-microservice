@@ -554,6 +554,13 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
         .findFirst();
   }
 
+  /** Plantilla del perfil, con la fila bloqueada hasta el fin de la transacción.
+   * @return la plantilla del perfil, si existe. */
+  public Optional<UUID> lockedProfileRubric() {
+    return jdbc.query("select rubric_version_id from llm.institutional_calibration_profiles for share",
+        (rs, row) -> rs.getObject("rubric_version_id", UUID.class)).stream().findFirst();
+  }
+
   /** Configura el perfil de calibración institucional, validando que ambas
    * versiones sean institucionales y estén publicadas.
    * @param golden versión de golden set institucional a usar.

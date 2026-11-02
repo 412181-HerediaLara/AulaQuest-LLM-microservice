@@ -38,8 +38,7 @@ public class InstitutionalCalibrationAdapter implements InstitutionalCalibration
   /** {@inheritDoc} */
   @Override
   public StartedRun start(UUID goldenSetVersionId, UUID rubricVersionId, UUID key, UUID actorId) {
-    var target = deployments.calibrationTarget().orElseThrow(() -> new CodedException(
-        CatalogCodes.LLM_CALIBRATION_TARGET_NOT_SELECTED, "Seleccione un modelo candidato para calibrar"));
+    var target = candidate();
     return started(runs.createPlatform(
         new CalibrationRunRepository.CalibrationTarget(rubricVersionId, goldenSetVersionId, target.id()),
         key, actorId));
@@ -49,6 +48,23 @@ public class InstitutionalCalibrationAdapter implements InstitutionalCalibration
   @Override
   public Optional<UUID> profileRubric() {
     return runs.profile().map(CalibrationRunRepository.Profile::rubricVersionId);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Optional<UUID> lockProfileRubric() {
+    return runs.lockedProfileRubric();
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public void requireCandidate() {
+    candidate();
+  }
+
+  private ProviderCredentialRepository.Deployment candidate() {
+    return deployments.calibrationTarget().orElseThrow(() -> new CodedException(
+        CatalogCodes.LLM_CALIBRATION_TARGET_NOT_SELECTED, "Seleccione un modelo candidato para calibrar"));
   }
 
   private static StartedRun started(CalibrationRunRepository.Run run) {

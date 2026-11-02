@@ -73,6 +73,7 @@ public class InstitutionalAuthoringService {
       locks.requireUnblocked(new AuthoringJob.Owner(PlatformAuthoringScope.ID, actor.delegatedUserId()));
     }
     var checked = RubricBundleConfirmationService.check(request);
+    calibration.requireCandidate();
     var bundle = checked.bundle();
     var content = new InstitutionalRubricPort.Content(checked.name(), checked.prompt(),
         BundleResources.pack(checked.name(), bundle).dimensions());
@@ -127,6 +128,7 @@ public class InstitutionalAuthoringService {
     if (!reader.clean()) {
       throw new InvalidRubricBundleException(InvalidRubricBundleException.INVALID, reader.violations());
     }
+    calibration.requireCandidate();
     var run = calibrate(new Prepared(request.rubricVersionId(), dimensionKeys, name),
         BundleResources.cases(cases, dimensionKeys, RubricAuthoringOrigin.MANUAL.name()), request.idempotencyKey(),
         actor);

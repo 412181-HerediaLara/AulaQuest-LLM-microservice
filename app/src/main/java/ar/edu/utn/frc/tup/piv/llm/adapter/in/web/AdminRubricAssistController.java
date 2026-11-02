@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.RubricAssistDtos.
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.RubricAuthoringDtos;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.DetailedPromptEnabled;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.RubricAssistService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.UserPromptBuilder;
@@ -74,7 +75,7 @@ public class AdminRubricAssistController {
       @RequestBody AssistRequest request) {
     var actor = authorization.requireHumanAdminOrInstitutionalManager();
     var input = input(request);
-    budget.requireRoom();
+    requireRoomUnlessReplay(AuthoringJobKind.RUBRIC_PREFLIGHT, idempotencyKey, actor);
     var job = service.requestPreflight(new RubricAssistService.Request(PlatformAuthoringScope.ID, input,
         idempotencyKey), actor);
     return ResponseEntity.status(HttpStatus.ACCEPTED).body(JobResponse.from(job, mapper));
@@ -104,7 +105,7 @@ public class AdminRubricAssistController {
           CatalogCodes.VALIDATION_REQUIRED, Map.of());
     }
     var input = input(request);
-    budget.requireRoom();
+    requireRoomUnlessReplay(AuthoringJobKind.RUBRIC_BUNDLE_PROPOSAL, idempotencyKey, actor);
     var job = service.requestProposal(new RubricAssistService.Request(PlatformAuthoringScope.ID, input,
         idempotencyKey), request.preflightId(), actor);
     return ResponseEntity.status(HttpStatus.ACCEPTED).body(JobResponse.from(job, mapper));
@@ -126,6 +127,16 @@ public class AdminRubricAssistController {
   public LockResponse lock() {
     var actor = authorization.requireHumanAdminOrInstitutionalManager();
     return RubricAssistDtos.lock(service.lock(PlatformAuthoringScope.ID, actor));
+  }
+
+  /** Repetir una clave devuelve el trabajo ya encolado: no gasta presupuesto.
+   * @param kind validación previa o propuesta
+   * @param key clave del pedido, o {@code null}
+   * @param actor admin */
+  private void requireRoomUnlessReplay(AuthoringJobKind kind, UUID key, CallerIdentity actor) {
+    if (!service.isReplay(PlatformAuthoringScope.ID, kind, key, actor)) {
+      budget.requireRoom();
+    }
   }
 
   private JobResponse read(AuthoringJobKind kind, UUID id) {

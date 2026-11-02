@@ -49,14 +49,14 @@ public class AdminRubricAuthoringController {
   private final ExternalBundleService external;
   /** Confirmación institucional. */
   private final InstitutionalAuthoringService confirmation;
-  /** Casos por defecto. */
+  /** Bloqueo y límites del asistente, y casos por defecto. */
   private final AuthoringLockService locks;
   /** Identidad del llamador. */
   private final GoldenSetAuthorization authorization;
 
   /** @param externalParam modo C
    * @param confirmationParam confirmación institucional
-   * @param locksParam casos por defecto
+   * @param locksParam bloqueo, límites y casos por defecto
    * @param authorizationParam identidad del llamador */
   public AdminRubricAuthoringController(ExternalBundleService externalParam,
       InstitutionalAuthoringService confirmationParam, AuthoringLockService locksParam,
