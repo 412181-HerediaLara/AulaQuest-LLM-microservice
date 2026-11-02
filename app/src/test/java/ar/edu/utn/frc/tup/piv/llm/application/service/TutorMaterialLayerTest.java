@@ -44,6 +44,8 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -208,10 +210,39 @@ class TutorMaterialLayerTest {
 
       assertThat(appender.list).singleElement().satisfies(event -> {
         assertThat(event.getLevel()).isEqualTo(Level.INFO);
-        assertThat(event.getFormattedMessage()).contains("seccion_presente=", "resultado=USED", "mejor_similitud=")
+        assertThat(event.getFormattedMessage()).contains("seccion_presente=", "resultado=USED", "mejor_similitud=",
+            "documentos=", "fuera_de_plazo=false")
             .doesNotContain("¿cómo arranco?", MATERIAL);
       });
     } finally {
+      logger.detachAppender(appender);
+    }
+  }
+
+  @Test
+  void lateSearchLogsItsDeadlineStatusWithoutPrivateText() throws Exception {
+    CountDownLatch release = new CountDownLatch(1);
+    when(rag.contextFor(any(), anyString())).thenAnswer(call -> {
+      release.await();
+      return supported(MATERIAL);
+    });
+    Logger logger = (Logger) LoggerFactory.getLogger(TutorMaterialLookup.class);
+    ListAppender<ILoggingEvent> appender = new ListAppender<>();
+    appender.start();
+    logger.addAppender(appender);
+    try {
+      var pending = enabled(20).start(UUID.randomUUID(), "private question", null);
+      assertThat(pending.await().outcome()).isEqualTo(TutorMaterialLookup.Outcome.TIMEOUT);
+      release.countDown();
+      assertThat(pending.future().get(2, TimeUnit.SECONDS).outcome())
+          .isEqualTo(TutorMaterialLookup.Outcome.USED);
+      assertThat(appender.list).anySatisfy(event -> {
+        assertThat(event.getLevel()).isEqualTo(Level.INFO);
+        assertThat(event.getFormattedMessage()).contains("fuera_de_plazo=true", "documentos=")
+            .doesNotContain("private question", MATERIAL);
+      });
+    } finally {
+      release.countDown();
       logger.detachAppender(appender);
     }
   }

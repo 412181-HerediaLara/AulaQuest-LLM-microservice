@@ -15,6 +15,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -107,7 +108,7 @@ public class TutorMaterialLookup {
     long deadline = System.nanoTime() + timeout.toNanos();
     var work =
         AiCallScope.propagate(
-            () -> search(courseCohortId, courseSectionId, question, attribution, logContext, selected));
+            () -> search(courseCohortId, courseSectionId, question, attribution, logContext, selected, deadline));
     return new Pending(
         CompletableFuture.supplyAsync(
             work, executor),
@@ -127,7 +128,7 @@ public class TutorMaterialLookup {
       UUID courseSectionId,
       String question,
       AiCallAttribution attribution,
-      Map<String, String> logContext, Set<UUID> selected) {
+      Map<String, String> logContext, Set<UUID> selected, long deadline) {
     if (logContext != null) {
       MDC.setContextMap(logContext);
     }
@@ -148,11 +149,16 @@ public class TutorMaterialLookup {
               .toList();
       Result result = !fragments.isEmpty() ? new Result(Outcome.USED, fragments)
           : context.materialFound() ? Result.INSUFFICIENT : Result.NO_MATERIAL;
-      var best = java.util.stream.Stream.concat(context.fragments().stream(), context.nearby().stream())
-          .mapToDouble(chunk -> chunk.similarityScore()).max();
-      LOG.info("Búsqueda de material del tutor [curso={}, seccion_presente={}, resultado={}, mejor_similitud={}]",
+      var best = Stream.concat(context.fragments().stream(), context.nearby().stream())
+          .mapToDouble(chunk -> chunk.similarityScore()).filter(score -> !Double.isNaN(score)).max();
+      var documentIds = context.fragments().stream().limit(MAX_FRAGMENTS)
+          .filter(chunk -> !clip(chunk.content().text()).isBlank())
+          .map(chunk -> chunk.documentId()).distinct().toList();
+      LOG.info("Tutor material search [curso={}, seccion_presente={}, resultado={}, "
+              + "mejor_similitud={}, documentos={}, fuera_de_plazo={}]",
           courseCohortId, courseSectionId != null, result.outcome(),
-          best.isPresent() ? Double.toString(best.getAsDouble()) : "no disponible");
+          best.isPresent() ? Double.toString(best.getAsDouble()) : "no disponible",
+          documentIds, System.nanoTime() - deadline >= 0);
       return result;
     } catch (RuntimeException failure) {
       // Solo el tipo: el mensaje de un proveedor puede citar la consulta.

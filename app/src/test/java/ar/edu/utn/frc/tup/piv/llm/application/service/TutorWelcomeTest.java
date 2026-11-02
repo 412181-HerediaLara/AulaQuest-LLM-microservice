@@ -155,6 +155,7 @@ class TutorWelcomeTest {
     RagDocument own = document("Own.pdf");
     when(documents.findActiveByCourse(course)).thenReturn(List.of(earlier, own));
     TutorWelcome scoped = new TutorWelcome(documents, Optional.empty(), Optional.of(scope));
+    when(scope.generalDocumentsFor(course)).thenReturn(Optional.of(Set.of()));
     when(scope.documentsFor(course, section)).thenReturn(Optional.of(Set.of(earlier.id(), own.id())));
     when(scope.ownDocumentsFor(course, section)).thenReturn(Optional.of(Set.of(own.id())));
     assertThat(scoped.message(course, section, "es")).contains("esta unidad y las anteriores");
@@ -166,9 +167,29 @@ class TutorWelcomeTest {
     assertThat(scoped.message(course, section, "en")).contains("no material of its own");
     assertThat(scoped.message(course, section, "pt")).contains("não tem material próprio");
     when(scope.ownDocumentsFor(course, section)).thenReturn(Optional.empty());
-    assertThat(scoped.message(course, section, "es")).contains("disponible en el curso", "Own.pdf");
+    assertThat(scoped.message(course, section, "es")).contains("disponible en el curso", "Earlier.pdf").doesNotContain("Own.pdf");
     assertThat(scoped.message(course, section, "en")).contains("available in the course");
     assertThat(scoped.message(course, section, "pt")).contains("disponível no curso");
+  }
+
+  @Test
+  void generalOnlyUsesCourseIntroAndUnresolvedOwnDoesNotWidenScope() {
+    TutorUnitScope scope = mock(TutorUnitScope.class);
+    UUID section = UUID.randomUUID();
+    RagDocument general = document("General.pdf");
+    RagDocument outside = document("Outside.pdf");
+    when(documents.findActiveByCourse(course)).thenReturn(List.of(general, outside));
+    when(scope.documentsFor(course, section)).thenReturn(Optional.of(Set.of(general.id())));
+    when(scope.ownDocumentsFor(course, section)).thenReturn(Optional.of(Set.of()));
+    when(scope.generalDocumentsFor(course)).thenReturn(Optional.of(Set.of(general.id())));
+    TutorWelcome scoped = new TutorWelcome(documents, Optional.empty(), Optional.of(scope));
+
+    assertThat(scoped.message(course, section, "en"))
+        .contains("available in the course", "General.pdf")
+        .doesNotContain("earlier units", "Outside.pdf");
+    when(scope.ownDocumentsFor(course, section)).thenReturn(Optional.empty());
+    assertThat(scoped.message(course, section, "en"))
+        .contains("available in the course", "General.pdf").doesNotContain("Outside.pdf");
   }
 
   private RagDocument document(String name) {

@@ -112,9 +112,8 @@ public class TutorWelcome {
         : Optional.empty();
     Optional<Set<UUID>> own = allowed.isPresent()
         ? unitScope.ownDocumentsFor(courseCohortId, courseSectionId) : Optional.empty();
-    if (allowed.isPresent() && own.isEmpty()) {
-      allowed = Optional.empty();
-    }
+    Optional<Set<UUID>> general = own.isPresent()
+        ? unitScope.generalDocumentsFor(courseCohortId) : Optional.empty();
     Optional<Set<UUID>> scope = allowed;
     List<RagDocument> effectiveDocs = allowed.isPresent()
         ? allDocs.stream().filter(d -> scope.get().contains(d.id())).toList()
@@ -126,8 +125,16 @@ public class TutorWelcome {
     }
     boolean hasOwn = own.isPresent()
         && allDocs.stream().anyMatch(doc -> own.get().contains(doc.id()));
-    text.append(allowed.isEmpty() ? texts.intro()
-        : hasOwn ? texts.unitIntro() : texts.earlierIntro());
+    boolean hasEarlier = own.isPresent() && general.isPresent()
+        && effectiveDocs.stream().anyMatch(doc -> !own.get().contains(doc.id())
+            && !general.get().contains(doc.id()));
+    if (hasOwn) {
+      text.append(texts.unitIntro());
+    } else if (hasEarlier) {
+      text.append(texts.earlierIntro());
+    } else {
+      text.append(texts.intro());
+    }
     names.stream().limit(MAX_LISTED).forEach(name -> text.append("\n- ").append(name));
     int rest = names.size() - MAX_LISTED;
     if (rest > 0) {

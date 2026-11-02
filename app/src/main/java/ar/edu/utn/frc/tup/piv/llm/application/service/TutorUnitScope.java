@@ -8,6 +8,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -143,13 +144,25 @@ public class TutorUnitScope {
     try {
       return CourseUnits.sectionsOfUnit(cohortSections(courseCohortId), courseSectionId)
           .map(sections -> {
-            Set<UUID> own = new java.util.HashSet<>(
+            Set<UUID> own = new HashSet<>(
                 materials.unitScopeDocuments(courseCohortId, sections));
             own.removeAll(materials.unitScopeDocuments(courseCohortId, Set.of()));
             return Set.copyOf(own);
           });
     } catch (RuntimeException failure) {
       LOG.warn("No se pudo resolver la unidad propia de la cohorte {}: {}",
+          courseCohortId, failure.getClass().getSimpleName());
+      return Optional.empty();
+    }
+  }
+
+  /** @param courseCohortId cohorte consultada
+   * @return documentos generales, o vac?o si no se pueden consultar */
+  public Optional<Set<UUID>> generalDocumentsFor(UUID courseCohortId) {
+    try {
+      return Optional.of(materials.unitScopeDocuments(courseCohortId, Set.of()));
+    } catch (RuntimeException failure) {
+      LOG.warn("No se pudo resolver el material general de la cohorte {}: {}",
           courseCohortId, failure.getClass().getSimpleName());
       return Optional.empty();
     }
