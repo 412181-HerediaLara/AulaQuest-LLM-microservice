@@ -25,6 +25,9 @@ public interface InstitutionalCalibrationPort {
   /** @return la plantilla del perfil institucional vigente, si hay */
   Optional<UUID> profileRubric();
 
+  /** @return la plantilla de la última corrida institucional, aprobada o no, si hay */
+  Optional<UUID> latestRunRubric();
+
   /** @return la plantilla vigente, con el perfil bloqueado hasta el commit */
   Optional<UUID> lockProfileRubric();
 

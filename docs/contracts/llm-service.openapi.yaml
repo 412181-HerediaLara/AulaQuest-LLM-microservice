@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.44.1
+  version: 4.45.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.45.0 (aditivo)
+
+    Rúbrica institucional armada por el admin: `/admin/rubric-authoring/*` (vistas previas de prompt, plantillas y validaciones externas, preflights, propuestas, bloqueo y `confirmations`), `POST /admin/rubric-templates/{versionId}/golden-set-confirmations` y, para los cursos, `GET /courses/{courseId}/institutional-calibration/offer` y `PUT /courses/{courseId}/institutional-calibration/decision` (por ahora solo registra la decisión del curso). El perfil institucional pasa a la plantilla nueva recién cuando su corrida termina `PASSED`. En `confirmations` y `golden-set-confirmations`, una `Idempotency-Key` repetida con otro contenido responde 409 `LLM_IDEMPOTENCY_KEY_REUSED`.
 
     ## Cambios de la 4.44.1 (solo descripción)
 

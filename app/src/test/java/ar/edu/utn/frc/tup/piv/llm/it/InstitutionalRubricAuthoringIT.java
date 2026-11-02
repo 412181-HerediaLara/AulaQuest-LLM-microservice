@@ -182,6 +182,36 @@ class InstitutionalRubricAuthoringIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void anOlderPassedRunBecomesTheProfileWhenTheNewerOneFails() throws Exception {
+    var base = publish(unique("Base"));
+    finish(base.path("calibration_run_id").asText(), true);
+    var older = publish(unique("Aprobada"));
+    var newer = publish(unique("Fallida despues"));
+
+    finish(older.path("calibration_run_id").asText(), true);
+    assertThat(profileRubric()).isEqualTo(base.path("rubric_version_id").asText());
+    finish(newer.path("calibration_run_id").asText(), false);
+
+    assertThat(profileRubric()).isEqualTo(older.path("rubric_version_id").asText());
+  }
+
+  @Test
+  void aTemplateWhoseFirstRunFailedCanStillReceiveCases() throws Exception {
+    var base = publish(unique("Vigente"));
+    finish(base.path("calibration_run_id").asText(), true);
+    var failed = publish(unique("Primera corrida fallida"));
+    finish(failed.path("calibration_run_id").asText(), false);
+    assertThat(profileRubric()).isEqualTo(base.path("rubric_version_id").asText());
+
+    var created = body(mvc.perform(asHumanAdmin(post(TEMPLATES + "/" + failed.path("rubric_version_id").asText()
+        + "/golden-set-confirmations")).header("Idempotency-Key", UUID.randomUUID().toString())
+        .content(newCases(unique("Mas casos"), 3))).andExpect(status().isCreated()));
+
+    assertThat(created.path("calibration_run_id").asText()).isNotBlank();
+    assertThat(profileRubric()).isEqualTo(base.path("rubric_version_id").asText());
+  }
+
+  @Test
   void aTemplateCanHaveASingleDimension() throws Exception {
     var created = body(confirm(UUID.randomUUID().toString(), manual(unique("Una sola"), null, singleDimension()))
         .andExpect(status().isCreated()));

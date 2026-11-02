@@ -907,32 +907,38 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
         mae,
         max,
         id) == 1;
-    if (closed && pass) {
-      promoteToInstitutionalProfile(id);
+    if (closed) {
+      promoteLatestPassedInstitutionalRun();
     }
     return closed;
   }
 
-  /** Una corrida institucional que pasó fija su par como perfil vigente; una
-   * fallida, o una más vieja que otra ya encolada o aprobada, no lo cambia.
-   * Conserva el resto del perfil (p. ej. los días de expiración).
-   * @param runId corrida que acaba de pasar */
-  private void promoteToInstitutionalProfile(UUID runId) {
+  /** Deja como perfil institucional la última corrida aprobada, salvo que haya otra más nueva en cola o
+   * en curso: esa decide cuando termine. Se reevalúa cada vez que una corrida cierra, así una aprobada que
+   * esperaba a otra más nueva se promueve si la más nueva falla o expira. */
+  private void promoteLatestPassedInstitutionalRun() {
     jdbc.update(
         INSERT_INTO
             + " llm.institutional_calibration_profiles(id,golden_set_version_id,rubric_version_id,"
             + "configured_by_user_id) select true,r.golden_set_version_id,r.rubric_version_id,"
-            + "r.created_by_user_id from llm.calibration_runs r where r.id=? and r.stage='PLATFORM'"
-            + " and r.course_id is null and not exists(select 1 from llm.calibration_runs n where"
+            + "r.created_by_user_id from (select * from llm.calibration_runs where stage='PLATFORM'"
+            + " and course_id is null and state='PASSED' order by created_at desc limit 1) r"
+            + " where not exists(select 1 from llm.calibration_runs n where"
             + " n.stage='PLATFORM' and n.course_id is null and n.created_at>r.created_at and n.state"
-            + " in ('QUEUED','RUNNING','PASSED')) on conflict(id) do update set"
+            + " in ('QUEUED','RUNNING')) on conflict(id) do update set"
             + " golden_set_version_id=excluded.golden_set_version_id,"
             + "rubric_version_id=excluded.rubric_version_id,"
             + "configured_by_user_id=excluded.configured_by_user_id,configured_at=now() where"
             + " (llm.institutional_calibration_profiles.golden_set_version_id,"
             + "llm.institutional_calibration_profiles.rubric_version_id) is distinct from"
-            + " (excluded.golden_set_version_id,excluded.rubric_version_id)",
-        runId);
+            + " (excluded.golden_set_version_id,excluded.rubric_version_id)");
+  }
+
+  /** @return la plantilla de la última corrida institucional, aprobada o no, si hay */
+  public Optional<UUID> latestPlatformRunRubric() {
+    return jdbc.query("select rubric_version_id from llm.calibration_runs where stage='PLATFORM'"
+        + " and course_id is null order by created_at desc limit 1",
+        (rs, row) -> rs.getObject("rubric_version_id", UUID.class)).stream().findFirst();
   }
 
   /** Deja el veredicto de una corrida que terminó sin cumplir PAR-14.
@@ -956,13 +962,17 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
    * @return si la corrida seguía en ejecución y quedó fallida. */
   @Override
   public boolean fail(UUID id, String code, String detail) {
-    return jdbc.update(
+    boolean failed = jdbc.update(
         "update llm.calibration_runs set"
             + " state='FAILED',failure_code=?,failure_detail=?,finished_at=now() where id=? and"
             + " state='RUNNING'",
         code,
         detail,
         id) == 1;
+    if (failed) {
+      promoteLatestPassedInstitutionalRun();
+    }
+    return failed;
   }
 
   /** Marca una corrida como expirada.
@@ -974,6 +984,7 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
         "update llm.calibration_runs set state='EXPIRED', expiration_reason=? where id=?",
         reason,
         id);
+    promoteLatestPassedInstitutionalRun();
   }
 
   /** Recalcula el estado del grupo de estabilidad de una corrida: falla si

@@ -103,7 +103,8 @@ public class InstitutionalAuthoringService {
         run.state());
   }
 
-  /** Casos nuevos para la plantilla del perfil institucional vigente, a mano.
+  /** Casos nuevos para la plantilla del perfil institucional vigente, o para la de la última corrida si
+   * todavía no se aprobó (por ejemplo, la primera corrida falló), a mano.
    * @param request plantilla, origen, nombre, casos y clave
    * @param actor admin, con su traza
    * @return golden set publicado y corrida; casos inválidos o una plantilla
@@ -125,10 +126,13 @@ public class InstitutionalAuthoringService {
       return new GoldenSetConfirmationService.Confirmed(run.goldenSetVersionId(), run.id(), run.state());
     }
     UUID current = calibration.profileRubric().orElse(null);
-    if (!request.rubricVersionId().equals(current)) {
+    UUID latest = calibration.latestRunRubric().orElse(null);
+    if (!request.rubricVersionId().equals(current) && !request.rubricVersionId().equals(latest)) {
+      UUID shown = current == null ? latest : current;
       throw new CodedException(CatalogCodes.LLM_INSTITUTIONAL_OFFER_STALE,
-          "La plantilla no es la del perfil institucional vigente; recargá antes de confirmar",
-          current == null ? Map.of() : Map.<String, Object>of("rubric_version_id", current));
+          "La plantilla no es la del perfil institucional vigente ni la de la última corrida; recargá antes de"
+              + " confirmar",
+          shown == null ? Map.of() : Map.<String, Object>of("rubric_version_id", shown));
     }
     List<String> dimensionKeys = rubrics.publishedKeys(request.rubricVersionId())
         .orElseThrow(() -> CatalogCodes.resourceConflict(CatalogCodes.LLM_VERSION_SOURCE_NOT_PUBLISHED,

@@ -368,4 +368,27 @@ class InstitutionalAuthoringServiceTest {
         .isInstanceOfSatisfying(CodedException.class,
             e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED));
   }
+
+  @Test
+  void casesCanGoToTheTemplateOfTheLatestRunWhenItsFirstRunFailedAndNothingIsTheProfileYet() {
+    stubCalibration();
+    when(calibration.profileRubric()).thenReturn(Optional.empty());
+    when(calibration.latestRunRubric()).thenReturn(Optional.of(RUBRIC));
+    when(rubrics.publishedKeys(RUBRIC)).thenReturn(Optional.of(KEYS));
+
+    assertThat(service.confirmGoldenSet(casesRequest("MANUAL", 3), ACTOR).calibrationRunId()).isEqualTo(RUN);
+  }
+
+  @Test
+  void casesForATemplateThatIsNeitherTheProfileNorTheLatestRunAre409WithTheProfileAsHint() {
+    UUID profile = UUID.randomUUID();
+    when(calibration.findByKey(KEY)).thenReturn(Optional.empty());
+    when(calibration.profileRubric()).thenReturn(Optional.of(profile));
+    when(calibration.latestRunRubric()).thenReturn(Optional.of(UUID.randomUUID()));
+
+    assertThatThrownBy(() -> service.confirmGoldenSet(casesRequest("MANUAL", 3), ACTOR))
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_INSTITUTIONAL_OFFER_STALE));
+    verifyNoInteractions(goldenSets);
+  }
 }

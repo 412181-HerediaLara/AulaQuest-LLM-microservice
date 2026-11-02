@@ -53,6 +53,12 @@ public class InstitutionalCalibrationAdapter implements InstitutionalCalibration
 
   /** {@inheritDoc} */
   @Override
+  public Optional<UUID> latestRunRubric() {
+    return runs.latestPlatformRunRubric();
+  }
+
+  /** {@inheritDoc} */
+  @Override
   public Optional<UUID> lockProfileRubric() {
     return runs.lockedProfileRubric();
   }
