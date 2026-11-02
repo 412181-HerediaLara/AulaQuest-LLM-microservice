@@ -26,8 +26,8 @@ public class TutorWelcome {
   private static final Texts SPANISH = new Texts(
       "¡Hola! Te voy a ayudar con este desafío.",
       " Este es el material disponible en el curso:",
-      " Este es el material disponible para esta unidad y las anteriores:",
-      " Esta unidad todavía no tiene material propio. Este es el material disponible de las unidades anteriores:",
+      " Este es el material disponible hasta esta unidad:",
+      " Esta unidad todavía no tiene material propio. Este es el material disponible hasta ahora:",
       new EmptyTexts(" Este curso todavía no tiene material cargado, así que te voy a responder sin material de referencia.",
       " Para esta unidad todavía no tengo material de referencia, así que te voy a responder sin él."),
       "y %d más");
@@ -35,8 +35,8 @@ public class TutorWelcome {
   private static final Texts ENGLISH = new Texts(
       "Hi! I'm here to help you with this challenge.",
       " This is the material available in the course:",
-      " This is the material available for this unit and earlier units:",
-      " This unit has no material of its own yet. This is the material available from earlier units:",
+      " This is the material available up to this unit:",
+      " This unit has no material of its own yet. This is the material available so far:",
       new EmptyTexts(" This course has no material uploaded yet, so I'll answer without reference material.",
       " For this unit I don't have reference material yet, so I'll answer without it."),
       "and %d more");
@@ -44,8 +44,8 @@ public class TutorWelcome {
   private static final Texts PORTUGUESE = new Texts(
       "Olá! Vou te ajudar com este desafio.",
       " Este é o material disponível no curso:",
-      " Este é o material disponível para esta unidade e as anteriores:",
-      " Esta unidade ainda não tem material próprio. Este é o material disponível das unidades anteriores:",
+      " Este é o material disponível até esta unidade:",
+      " Esta unidade ainda não tem material próprio. Este é o material disponível até agora:",
       new EmptyTexts(" Este curso ainda não tem material carregado, então vou responder sem material de referência.",
       " Para esta unidade ainda não tenho material de referência, então vou responder sem ele."),
       "e mais %d");
@@ -119,7 +119,7 @@ public class TutorWelcome {
     if (names.isEmpty()) {
       return text.append(scope.allowed().isPresent() ? texts.empty().noUnitMaterial() : texts.empty().noMaterial()).toString();
     }
-    text.append(intro(texts, allDocs, effectiveDocs, scope));
+    text.append(intro(texts, effectiveDocs, scope));
     names.stream().limit(MAX_LISTED).forEach(name -> text.append("\n- ").append(name));
     int rest = names.size() - MAX_LISTED;
     if (rest > 0) {
@@ -129,28 +129,25 @@ public class TutorWelcome {
   }
 
   /** @param allowed documentos permitidos
-   * @param own documentos propios
-   * @param general documentos generales */
-  private record Scope(Optional<Set<UUID>> allowed, Optional<Set<UUID>> own,
-      Optional<Set<UUID>> general) { }
+   * @param classification clasificación de los documentos */
+  private record Scope(Optional<Set<UUID>> allowed,
+      Optional<TutorUnitScope.Classification> classification) { }
 
   private Scope resolveScope(UUID courseCohortId, UUID courseSectionId) {
     Optional<Set<UUID>> allowed = unitScope != null && courseSectionId != null
         ? unitScope.documentsFor(courseCohortId, courseSectionId) : Optional.empty();
-    Optional<Set<UUID>> own = allowed.isPresent()
-        ? unitScope.ownDocumentsFor(courseCohortId, courseSectionId) : Optional.empty();
-    Optional<Set<UUID>> general = own.isPresent()
-        ? unitScope.generalDocumentsFor(courseCohortId) : Optional.empty();
-    return new Scope(allowed, own, general);
+    Optional<TutorUnitScope.Classification> classification = allowed.isPresent()
+        ? unitScope.classifyDocuments(courseCohortId, courseSectionId) : Optional.empty();
+    return new Scope(allowed, classification);
   }
 
-  private static String intro(Texts texts, List<RagDocument> allDocs,
-      List<RagDocument> effectiveDocs, Scope scope) {
-    boolean hasOwn = scope.own().isPresent()
-        && allDocs.stream().anyMatch(doc -> scope.own().get().contains(doc.id()));
-    boolean hasEarlier = scope.own().isPresent() && scope.general().isPresent()
-        && effectiveDocs.stream().anyMatch(doc -> !scope.own().get().contains(doc.id())
-            && !scope.general().get().contains(doc.id()));
+  private static String intro(Texts texts, List<RagDocument> effectiveDocs, Scope scope) {
+    if (scope.classification().isEmpty()) {
+      return texts.intro();
+    }
+    var classification = scope.classification().get();
+    boolean hasOwn = effectiveDocs.stream().anyMatch(doc -> classification.own().contains(doc.id()));
+    boolean hasEarlier = effectiveDocs.stream().anyMatch(doc -> classification.earlier().contains(doc.id()));
     if (hasOwn) {
       return texts.unitIntro();
     }

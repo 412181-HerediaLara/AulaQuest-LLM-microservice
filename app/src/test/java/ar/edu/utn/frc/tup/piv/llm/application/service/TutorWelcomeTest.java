@@ -100,7 +100,8 @@ class TutorWelcomeTest {
     RagDocument doc2 = document("Unidad2.pdf");
     when(documents.findActiveByCourse(course)).thenReturn(List.of(doc1, doc2));
     when(unitScope.documentsFor(course, section)).thenReturn(Optional.of(Set.of(doc1.id())));
-    when(unitScope.ownDocumentsFor(course, section)).thenReturn(Optional.of(Set.of(doc1.id())));
+    when(unitScope.classifyDocuments(course, section)).thenReturn(Optional.of(
+        new TutorUnitScope.Classification(Set.of(doc1.id()), Set.of())));
 
     TutorWelcome scopedWelcome =
         new TutorWelcome(documents, Optional.empty(), Optional.of(unitScope));
@@ -134,7 +135,8 @@ class TutorWelcomeTest {
     RagDocument doc2 = document("Unidad2.pdf");
     when(documents.findActiveByCourse(course)).thenReturn(List.of(doc2));
     when(unitScope.documentsFor(course, section)).thenReturn(Optional.of(Set.of()));
-    when(unitScope.ownDocumentsFor(course, section)).thenReturn(Optional.of(Set.of()));
+    when(unitScope.classifyDocuments(course, section)).thenReturn(Optional.of(
+        new TutorUnitScope.Classification(Set.of(), Set.of())));
 
     TutorWelcome scopedWelcome =
         new TutorWelcome(documents, Optional.empty(), Optional.of(unitScope));
@@ -153,20 +155,23 @@ class TutorWelcomeTest {
     UUID section = UUID.randomUUID();
     RagDocument earlier = document("Earlier.pdf");
     RagDocument own = document("Own.pdf");
-    when(documents.findActiveByCourse(course)).thenReturn(List.of(earlier, own));
+    when(documents.findActiveByCourse(course)).thenReturn(List.of(earlier, own, document("General.pdf")));
     TutorWelcome scoped = new TutorWelcome(documents, Optional.empty(), Optional.of(scope));
-    when(scope.generalDocumentsFor(course)).thenReturn(Optional.of(Set.of()));
     when(scope.documentsFor(course, section)).thenReturn(Optional.of(Set.of(earlier.id(), own.id())));
-    when(scope.ownDocumentsFor(course, section)).thenReturn(Optional.of(Set.of(own.id())));
-    assertThat(scoped.message(course, section, "es")).contains("esta unidad y las anteriores");
-    assertThat(scoped.message(course, section, "en")).contains("this unit and earlier units");
-    assertThat(scoped.message(course, section, "pt")).contains("esta unidade e as anteriores");
-    when(scope.documentsFor(course, section)).thenReturn(Optional.of(Set.of(earlier.id())));
-    when(scope.ownDocumentsFor(course, section)).thenReturn(Optional.of(Set.of()));
-    assertThat(scoped.message(course, section, "es")).contains("no tiene material propio").doesNotContain("Own.pdf");
+    when(scope.classifyDocuments(course, section)).thenReturn(Optional.of(
+        new TutorUnitScope.Classification(Set.of(own.id()), Set.of(earlier.id()))));
+    assertThat(scoped.message(course, section, "es")).contains("material disponible hasta esta unidad");
+    assertThat(scoped.message(course, section, "en")).contains("material available up to this unit");
+    assertThat(scoped.message(course, section, "pt")).contains("material disponível até esta unidade");
+    RagDocument general = document("General2.pdf");
+    when(documents.findActiveByCourse(course)).thenReturn(List.of(earlier, own, general));
+    when(scope.documentsFor(course, section)).thenReturn(Optional.of(Set.of(earlier.id(), general.id())));
+    when(scope.classifyDocuments(course, section)).thenReturn(Optional.of(
+        new TutorUnitScope.Classification(Set.of(), Set.of(earlier.id()))));
+    assertThat(scoped.message(course, section, "es")).contains("disponible hasta ahora", "General2.pdf").doesNotContain("Own.pdf");
     assertThat(scoped.message(course, section, "en")).contains("no material of its own");
     assertThat(scoped.message(course, section, "pt")).contains("não tem material próprio");
-    when(scope.ownDocumentsFor(course, section)).thenReturn(Optional.empty());
+    when(scope.classifyDocuments(course, section)).thenReturn(Optional.empty());
     assertThat(scoped.message(course, section, "es")).contains("disponible en el curso", "Earlier.pdf").doesNotContain("Own.pdf");
     assertThat(scoped.message(course, section, "en")).contains("available in the course");
     assertThat(scoped.message(course, section, "pt")).contains("disponível no curso");
@@ -180,14 +185,14 @@ class TutorWelcomeTest {
     RagDocument outside = document("Outside.pdf");
     when(documents.findActiveByCourse(course)).thenReturn(List.of(general, outside));
     when(scope.documentsFor(course, section)).thenReturn(Optional.of(Set.of(general.id())));
-    when(scope.ownDocumentsFor(course, section)).thenReturn(Optional.of(Set.of()));
-    when(scope.generalDocumentsFor(course)).thenReturn(Optional.of(Set.of(general.id())));
+    when(scope.classifyDocuments(course, section)).thenReturn(Optional.of(
+        new TutorUnitScope.Classification(Set.of(), Set.of())));
     TutorWelcome scoped = new TutorWelcome(documents, Optional.empty(), Optional.of(scope));
 
     assertThat(scoped.message(course, section, "en"))
         .contains("available in the course", "General.pdf")
         .doesNotContain("earlier units", "Outside.pdf");
-    when(scope.ownDocumentsFor(course, section)).thenReturn(Optional.empty());
+    when(scope.classifyDocuments(course, section)).thenReturn(Optional.empty());
     assertThat(scoped.message(course, section, "en"))
         .contains("available in the course", "General.pdf").doesNotContain("Outside.pdf");
   }

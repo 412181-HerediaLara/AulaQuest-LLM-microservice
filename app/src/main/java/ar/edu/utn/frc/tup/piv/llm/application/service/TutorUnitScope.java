@@ -134,35 +134,39 @@ public class TutorUnitScope {
     }
   }
 
-  /** @param courseCohortId cohorte consultada
+  /** Clasificación de documentos propios y anteriores dentro del alcance.
+   * @param own documentos de la unidad actual
+   * @param earlier documentos de unidades anteriores */
+  public record Classification(Set<UUID> own, Set<UUID> earlier) { }
+
+  /** Clasifica los documentos activos según las secciones de la unidad.
+   * @param courseCohortId cohorte consultada
    * @param courseSectionId sección del desafío
-   * @return documentos de la unidad propia, o vacío si no se puede resolver */
-  public Optional<Set<UUID>> ownDocumentsFor(UUID courseCohortId, UUID courseSectionId) {
+   * @return clasificación, o vacío si no se puede resolver */
+  public Optional<Classification> classifyDocuments(UUID courseCohortId, UUID courseSectionId) {
     if (!enabled || courseCohortId == null || courseSectionId == null) {
       return Optional.empty();
     }
     try {
-      return CourseUnits.sectionsOfUnit(cohortSections(courseCohortId), courseSectionId)
-          .map(sections -> {
-            Set<UUID> own = new HashSet<>(
-                materials.unitScopeDocuments(courseCohortId, sections));
-            own.removeAll(materials.unitScopeDocuments(courseCohortId, Set.of()));
-            return Set.copyOf(own);
-          });
+      List<PublicSections.Section> sections = cohortSections(courseCohortId);
+      Optional<Set<UUID>> ownSections = CourseUnits.sectionsOfUnit(sections, courseSectionId);
+      Optional<Set<UUID>> scopeSections = CourseUnits.sectionsUpToUnitOf(sections, courseSectionId);
+      if (ownSections.isEmpty() || scopeSections.isEmpty()) {
+        return Optional.empty();
+      }
+      Set<UUID> own = new HashSet<>();
+      Set<UUID> earlier = new HashSet<>();
+      for (var link : materials.documentSections(courseCohortId)) {
+        if (link.sectionId() != null && ownSections.get().contains(link.sectionId())) {
+          own.add(link.documentId());
+        } else if (link.sectionId() != null && scopeSections.get().contains(link.sectionId())) {
+          earlier.add(link.documentId());
+        }
+      }
+      earlier.removeAll(own);
+      return Optional.of(new Classification(Set.copyOf(own), Set.copyOf(earlier)));
     } catch (RuntimeException failure) {
-      LOG.warn("No se pudo resolver la unidad propia de la cohorte {}: {}",
-          courseCohortId, failure.getClass().getSimpleName());
-      return Optional.empty();
-    }
-  }
-
-  /** @param courseCohortId cohorte consultada
-   * @return documentos generales, o vacío si no se pueden consultar */
-  public Optional<Set<UUID>> generalDocumentsFor(UUID courseCohortId) {
-    try {
-      return Optional.of(materials.unitScopeDocuments(courseCohortId, Set.of()));
-    } catch (RuntimeException failure) {
-      LOG.warn("No se pudo resolver el material general de la cohorte {}: {}",
+      LOG.warn("No se pudo clasificar el material de la cohorte {}: {}",
           courseCohortId, failure.getClass().getSimpleName());
       return Optional.empty();
     }
