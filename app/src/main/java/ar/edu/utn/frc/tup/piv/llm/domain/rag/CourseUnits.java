@@ -43,6 +43,21 @@ public final class CourseUnits {
     return unitOf(active, sectionId).map(unit -> upToUnit(active, unit));
   }
 
+  /** @param sections secciones de la cohorte
+   * @param sectionId sección del desafío
+   * @return secciones de la unidad propia, o vacío si no se puede resolver */
+  public static Optional<Set<UUID>> sectionsOfUnit(
+      List<PublicSections.Section> sections, UUID sectionId) {
+    if (sections == null || sectionId == null) {
+      return Optional.empty();
+    }
+    Map<UUID, PublicSections.Section> active = sections.stream()
+        .filter(PublicSections.Section::active)
+        .collect(Collectors.toMap(
+            PublicSections.Section::id, Function.identity(), (first, second) -> first));
+    return unitOf(active, sectionId).map(unit -> withDescendants(active, List.of(unit.id())));
+  }
+
   // Sube por los padres hasta la unidad; un id repetido es un ciclo.
   private static Optional<PublicSections.Section> unitOf(
       Map<UUID, PublicSections.Section> active, UUID sectionId) {

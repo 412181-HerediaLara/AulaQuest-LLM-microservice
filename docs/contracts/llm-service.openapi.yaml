@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.44.0
+  version: 4.44.1
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.44.1 (solo descripción)
+
+    `welcome_message` lista el material disponible para esa conversación, pero no promete que cada respuesta lo use: el tutor solo se apoya en el material que la búsqueda recupera en cada turno. Sin cambios de esquema ni de comportamiento del contrato.
 
     ## Cambios de la 4.44.0
 
@@ -2127,7 +2131,8 @@ paths:
       summary: Create a tutor conversation
       description: >
         Crea la conversación y su primer mensaje del tutor (`welcome_message`), que saluda y lista el material
-        activo del RAG del curso en el que se basa para responder. No usa el modelo. Desde la 4.32.0.
+        activo del RAG disponible para esa conversación. Cada respuesta solo se apoya en el material que recupera
+        la búsqueda de ese turno. No usa el modelo. Desde la 4.32.0.
       operationId: createTutorConversation
       security: [{gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/IdempotencyKey'}, {$ref: '#/components/parameters/AcceptLanguage'}]
@@ -7979,7 +7984,7 @@ components:
         challenge_id: {type: string, format: uuid}
         titulo: {type: string}
         created_at: {type: string, format: date-time}
-        welcome_message: {type: string, description: "Solo en la respuesta de POST /tutor/conversations (desde la 4.32.0): primer mensaje del tutor, con el material del curso en el que se basa. También queda como primer mensaje de la conversación."}
+        welcome_message: {type: string, description: "Solo en la respuesta de POST /tutor/conversations (desde la 4.32.0): primer mensaje del tutor, con el material disponible para esa conversación. También queda como primer mensaje de la conversación."}
     Message:
       type: object
       required: [id, conversation_id, rol, contenido]
