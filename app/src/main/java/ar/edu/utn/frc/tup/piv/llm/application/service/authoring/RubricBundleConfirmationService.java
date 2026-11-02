@@ -111,7 +111,7 @@ public class RubricBundleConfirmationService {
   @DetailedPromptEnabled
   public record Guards(CourseAiGuard aiGuard, AuthoringLockService locks) { }
 
-  private static Checked check(Confirmation request) {
+  static Checked check(Confirmation request) {
     RubricAuthoringOrigin origin;
     String name;
     String prompt;
@@ -172,5 +172,5 @@ public class RubricBundleConfirmationService {
   /** @param name nombre recortado, o {@code null} con base
    * @param prompt user prompt aceptado, o {@code null}
    * @param bundle bundle validado */
-  private record Checked(String name, String prompt, RubricBundle bundle) { }
+  record Checked(String name, String prompt, RubricBundle bundle) { }
 }
