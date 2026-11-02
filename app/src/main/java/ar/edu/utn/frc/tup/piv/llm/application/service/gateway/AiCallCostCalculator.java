@@ -49,7 +49,8 @@ public class AiCallCostCalculator {
   /** Proveedor y modelo ya avisados por no tener precio. */
   private final Set<String> unpriced = ConcurrentHashMap.newKeySet();
 
-  /** @param properties configuracion con los precios por proveedor
+  /** Sin chequeo de cómputo local: usa precios de tabla o de proveedor.
+   * @param properties configuracion con los precios por proveedor
    * @param pricesParam precios por modelo, opcional */
   public AiCallCostCalculator(
       GatewayProperties properties,

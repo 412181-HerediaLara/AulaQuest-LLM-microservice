@@ -1042,6 +1042,7 @@ class CourseMaterialListenerTest {
     when(materialIngestion.enqueue(any(), any())).thenReturn(Optional.empty());
     UUID cohort = UUID.randomUUID();
     UUID material = UUID.randomUUID();
+    UUID uploader = UUID.randomUUID();
     String commit = "9c1f2ab7e4d3c8b5a6f7e8d9c0b1a2f3e4d5c6b7";
     String payload =
         "{\"material_id\":\"" + material + "\",\"version\":1,"
@@ -1052,7 +1053,7 @@ class CourseMaterialListenerTest {
             + "\"ref\":\"main\",\"commit_sha\":\"" + commit + "\","
             + "\"path\":\"docs/02-arquitectura\",\"license\":\"CC-BY-4.0\"},"
             + "\"course_cohort_id\":\"" + cohort + "\","
-            + "\"ownership\":{\"uploaded_by\":\"" + UUID.randomUUID() + "\","
+            + "\"ownership\":{\"uploaded_by\":\"" + uploader + "\","
             + "\"owner_service\":\"courses-service\"},"
             + "\"published_at\":\"2026-10-16T18:46:30Z\"}";
 
@@ -1067,7 +1068,7 @@ class CourseMaterialListenerTest {
     assertThat(source.getValue().sourcePath()).isEqualTo("docs/02-arquitectura");
     assertThat(source.getValue().license()).isEqualTo("CC-BY-4.0");
     assertThat(source.getValue().fileName()).isEqualTo("Apuntes de Arquitectura");
-    assertThat(source.getValue().uploadedBy()).isNotNull();
+    assertThat(source.getValue().uploadedBy()).isEqualTo(uploader);
   }
 
   @Test

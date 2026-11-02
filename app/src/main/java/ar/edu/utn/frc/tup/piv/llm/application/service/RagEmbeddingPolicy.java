@@ -44,6 +44,8 @@ final class RagEmbeddingPolicy {
    * @param body trabajo que invoca al modelo
    * @return lo que devuelve el cuerpo */
   static <T> T withCourseScope(UUID courseCohortId, Supplier<T> body) {
+    // Hereda el usuario solo de un alcance RAG de la misma cohorte; el worker
+    // de ingesta lo abre sin usuario, así que el uploader no se imputa.
     var current = AiCallScope.current();
     UUID userId = current.domain() == AiCallDomain.RAG
         && Objects.equals(current.courseCohortId(), courseCohortId)

@@ -313,7 +313,7 @@ class RagIngestionJobWorkerTest {
   }
 
   @Test
-  void uploaderRemainsAuditableWithoutBeingChargedAsAStudent() {
+  void uploaderIsNotChargedAsTheCallUser() {
     UUID userId = UUID.randomUUID();
     RagIngestionJob.Source source =
         new RagIngestionJob.Source(
@@ -340,7 +340,6 @@ class RagIngestionJobWorkerTest {
     assertThat(seenScope.get().domain()).isEqualTo(AiCallDomain.RAG);
     assertThat(seenScope.get().courseCohortId()).isEqualTo(cohort);
     assertThat(seenScope.get().userId()).isNull();
-    assertThat(job.uploadedBy()).isEqualTo(userId);
   }
 
   @Test
