@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
@@ -291,15 +292,53 @@ class TutorIntentLayerTest {
     verify(models).invokeWithActor(eq(ModelFunction.TUTOR), anyString(),
         argThat(prompt -> prompt.contains("etica profesional")), any(), any());
     verify(messages).save(argThat(message -> Message.ROL_ALUMNO.equals(message.rol())));
+    verify(messages, never()).saveAll(any());
     verify(lookup).start(any(), any(), anyString(), any(), any());
+    assertThat(registry.find(TutorMetrics.RETRIEVALS).tag("result", "used").counter().count()).isEqualTo(1.0);
+    assertThat(registry.find(TutorMetrics.GUARDRAILS).counters()).isEmpty();
+    verify(audit).record(anyString(), anyString(), any(), any(),
+        argThat(details -> !details.contains("intent_off_topic")));
   }
 
   @Test
   void offTopicWithoutMaterialStaysBlocked() {
     classifierAnswers(TutorIntent.OFF_TOPIC);
     var lookup = lookupWith(CompletableFuture.completedFuture(TutorMaterialLookup.Result.NO_MATERIAL));
-    assertThat(serviceWithMaterial(lookup).respond(request("hola"), UUID.randomUUID(), actor).message())
+    var request = request("hola");
+    assertThat(serviceWithMaterial(lookup).respond(request, UUID.randomUUID(), actor).message())
         .isEqualTo(TutorIntent.OFF_TOPIC.notice());
+    assertThat(registry.find(TutorMetrics.RETRIEVALS).tag("result", "no_material").counter().count())
+        .isEqualTo(1.0);
+    @SuppressWarnings("unchecked")
+    ArgumentCaptor<List<Message>> saved = ArgumentCaptor.forClass(List.class);
+    verify(messages).saveAll(saved.capture());
+    assertThat(saved.getValue()).allSatisfy(message -> {
+      assertThat(message.origen()).isEqualTo(Message.ORIGEN_GUARDARRAIL_ENTRADA);
+      assertThat(message.execution().motivoIncidente()).isEqualTo("intent_off_topic");
+      assertThat(message.attemptId()).isEqualTo(request.attemptId());
+      assertThat(message.traceId()).isEqualTo("trace-1");
+    });
+    assertThat(saved.getValue().get(1).execution().modelo()).isEqualTo(CLASSIFIER_MODEL);
+    assertThat(saved.getValue().get(1).execution().promptVersion()).isEqualTo("intent-v2");
+    verify(audit).record(anyString(), anyString(), any(), any(),
+        argThat(details -> details.contains("intent_off_topic")));
+  }
+
+  @Test
+  void legitimateTurnSavesStudentBeforeWaitingForMaterial() {
+    classifierAnswers(TutorIntent.LEGITIMATE);
+    var pending = mock(TutorMaterialLookup.Pending.class);
+    var lookup = mock(TutorMaterialLookup.class);
+    when(lookup.start(any(), any(), anyString(), any(), any())).thenReturn(pending);
+    when(pending.awaitWithin(any())).thenReturn(
+        new TutorMaterialLookup.Awaited(TutorMaterialLookup.Result.NO_MATERIAL, Duration.ofSeconds(1)));
+
+    serviceWithMaterial(lookup).respond(request("hola"), UUID.randomUUID(), actor);
+
+    var order = inOrder(messages, pending);
+    order.verify(messages).findRecentByConversationId(any(), eq(12));
+    order.verify(messages).save(argThat(message -> Message.ROL_ALUMNO.equals(message.rol())));
+    order.verify(pending).awaitWithin(any());
   }
 
   @ParameterizedTest

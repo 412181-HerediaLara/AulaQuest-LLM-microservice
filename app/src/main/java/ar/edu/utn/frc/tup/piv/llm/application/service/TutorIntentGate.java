@@ -70,13 +70,6 @@ final class TutorIntentGate {
    * @param guard guardarraíl que cortó, o {@code null} si no hubo corte
    * @param remaining plazo que le queda al modelo del tutor */
   record Decision(Blocked blocked, Guardrail guard, Duration remaining) {
-    TutorMaterialLookup.Awaited material(TutorMaterialLookup.Pending lookup) {
-      if (blocked != null && guard != Guardrail.INTENT_OFF_TOPIC) {
-        return null;
-      }
-      return lookup.awaitWithin(remaining);
-    }
-
     boolean blocks(TutorMaterialLookup.Awaited found) {
       return blocked != null && (found == null || found.result().fragments().isEmpty());
     }

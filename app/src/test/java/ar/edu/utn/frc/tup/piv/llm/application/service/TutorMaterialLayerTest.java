@@ -41,10 +41,12 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.List;
 import java.time.Instant;
+import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -265,6 +267,21 @@ class TutorMaterialLayerTest {
     assertThat(budget.getValue())
         .isPositive()
         .isLessThanOrEqualTo(java.time.Duration.ofMillis(TIMEOUT_MS - 250));
+  }
+
+  @Test
+  void pendingSearchRespectsShorterModelBudgetAndLeavesMinimum() {
+    var future = new CompletableFuture<TutorMaterialLookup.Result>();
+    var pending = new TutorMaterialLookup.Pending(
+        future, System.nanoTime() + Duration.ofSeconds(10).toNanos(), UUID.randomUUID(), 10000);
+    long start = System.nanoTime();
+
+    var awaited = pending.awaitWithin(Duration.ofMillis(50));
+
+    assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(2));
+    assertThat(future).isNotDone();
+    assertThat(awaited.result().outcome()).isEqualTo(TutorMaterialLookup.Outcome.TIMEOUT);
+    assertThat(awaited.budget()).isEqualTo(Duration.ofMillis(1));
   }
 
   @Test
