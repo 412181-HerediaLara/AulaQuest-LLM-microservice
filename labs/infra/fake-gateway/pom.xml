@@ -4,7 +4,7 @@
   <parent>
     <groupId>ar.edu.utn.frc.tup.piv</groupId>
     <artifactId>llm-service-parent</artifactId>
-    <version>0.0.1-SNAPSHOT</version>
+    <version>1.2.0</version>
     <relativePath>../../../pom.xml</relativePath>
   </parent>
   <artifactId>lab-fake-gateway</artifactId>
