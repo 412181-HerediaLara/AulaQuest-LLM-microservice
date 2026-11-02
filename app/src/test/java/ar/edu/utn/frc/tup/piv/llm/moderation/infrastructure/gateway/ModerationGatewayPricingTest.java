@@ -22,7 +22,7 @@ class ModerationGatewayPricingTest {
         .withInitializer(new ConfigDataApplicationContextInitializer())
         .withUserConfiguration(Props.class)
         .run(context -> {
-          var calculator = new AiCallCostCalculator(context.getBean(GatewayProperties.class), null);
+          var calculator = new AiCallCostCalculator(context.getBean(GatewayProperties.class), null, null);
 
           BigDecimal groq = calculator.cost(ModerationGatewayProviders.GROQ_KEY, "openai/gpt-oss-safeguard-20b", 812, 96);
 

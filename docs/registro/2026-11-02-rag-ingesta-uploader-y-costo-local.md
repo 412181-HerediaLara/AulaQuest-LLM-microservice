@@ -2,10 +2,11 @@
 
 Fecha: 2026-11-02. Épica «EP-09 — RAG». PR #375 (`fix/rag-advertencias`, base `origin/develop`).
 Contratos: sin cambios (el evento `COURSE_MATERIAL_PUBLISHED` ya trae `ownership.uploaded_by`).
-Migración Flyway: `V210__rag_job_uploaded_by.sql` (aditiva, nullable, `IF NOT EXISTS`). Aprobada de forma
-explícita por quien lleva el PR (AGENTS §3.1). Nació como V199 y quedó en V210 porque `develop` fue
-tomando V199 (backfill por organización), V200 (distribución de pedidos de generación) y V201–V207
-(economía de Créditos), y el #383 se integra antes y reserva V208 y V209.
+Migración Flyway: `V210__rag_job_uploaded_by.sql` (aditiva, nullable, `IF NOT EXISTS`). Aprobación explícita
+de esquema solicitada y asentada en la revisión de la PR por el responsable técnico del tema (Lucas Quevedo Jaime,
+AGENTS §3.1). Nació como V199 y quedó en V210 porque `develop` fue tomando V199 (backfill por organización),
+V200 (distribución de pedidos de generación) y V201–V207 (economía de Créditos), y el #383 (V208 y V209,
+rúbrica institucional) se integró antes.
 
 ---
 
@@ -60,10 +61,15 @@ tomando V199 (backfill por organización), V200 (distribución de pedidos de gen
   staging, ya no queda observado como faltante.
 - **Dos definiciones de «local no facturable».** `ProviderCostQuotes.localModel` además exige proveedor
   `onnx-local` y credencial vinculada al despliegue; el calculador consulta solo al adaptador.
-- **Orden de integración.** El #383 (`feature/rubric-authoring-plataforma`, V208 y V209) debe integrarse
-  antes que este PR. Si este PR entrara primero, las bases que ya aplicaron V210 rechazarían V208 y V209
-  por fuera de orden (Flyway sin `outOfOrder`). Si el #383 suma otra migración antes de integrarse, esta
-  se renumera a la siguiente libre.
+- **Orden de integración resuelto.** El #383 (`feature/rubric-authoring-plataforma`, V208 y V209) y el
+  #384 (`feature/credits-history-domain`) ya se integraron en `develop`. Esta rama se actualizó con el merge
+  de `origin/develop`, resolviendo la secuencia Flyway en V210 en `GatewayEconomicUpgradeIT`.
+- **Constructor de AiCallCostCalculator.** El constructor de 2 parámetros sin `ProviderAvailabilityPort`
+  es de paquete para evitar instancias accidentales en producción sin chequeo local; el constructor público
+  vía Spring `@Autowired` inyecta obligatoriamente `ProviderAvailabilityPort`.
+- **Variables REPOSITORY en compose.server.yaml.** Se incluye el reenvío de las variables de entorno de
+  origen REPOSITORY (`LLM_RAG_SOURCES_REPOSITORY_*` y `LLM_RAG_REPOSITORY_TOKEN`, por defecto `false` y sin token)
+  en `compose.server.yaml` para alinear el despliegue con la configuración existente del servidor.
 
 ---
 
