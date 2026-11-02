@@ -8,6 +8,7 @@
   "paths": {
     "/api/llm/v2/credits/courses/{course}/economy": {
       "get": {
+        "security": [{"gatewayUser": []}],
         "operationId": "credits_economy",
         "description": "Requiere identidad humana y organización verificada, llm.budget.read y llm.budget.read efectivos y frescos. Deshabilitado por defecto.",
         "x-required-effective-permission": "llm.budget.read",
@@ -125,6 +126,7 @@
     },
     "/api/llm/v2/credits/courses/{course}/funding/admin-contribution": {
       "post": {
+        "security": [{"gatewayUser": []}],
         "operationId": "credits_funding_admin_contribution",
         "description": "Requiere identidad humana y organización verificada, llm.budget-admin.write y llm.funding-admin.write efectivos y frescos. Deshabilitado por defecto.",
         "x-required-effective-permission": "llm.funding-admin.write",
@@ -261,6 +263,7 @@
     },
     "/api/llm/v2/credits/courses/{course}/funding/backing": {
       "post": {
+        "security": [{"gatewayUser": []}],
         "operationId": "credits_funding_backing",
         "description": "Requiere identidad humana y organización verificada, llm.budget-admin.write y llm.funding-backing.write efectivos y frescos. Deshabilitado por defecto.",
         "x-required-effective-permission": "llm.funding-backing.write",
@@ -397,6 +400,7 @@
     },
     "/api/llm/v2/credits/courses/{course}/funding/cancellations": {
       "post": {
+        "security": [{"gatewayUser": []}],
         "operationId": "credits_funding_cancellations",
         "description": "Requiere identidad humana y organización verificada, llm.budget.write y llm.funding.request efectivos y frescos. Deshabilitado por defecto.",
         "x-required-effective-permission": "llm.funding.request",
@@ -533,6 +537,7 @@
     },
     "/api/llm/v2/credits/courses/{course}/funding/decisions": {
       "post": {
+        "security": [{"gatewayUser": []}],
         "operationId": "credits_funding_decisions",
         "description": "Requiere identidad humana y organización verificada, llm.budget-admin.write y llm.funding.approve efectivos y frescos. Deshabilitado por defecto.",
         "x-required-effective-permission": "llm.funding.approve",
@@ -669,6 +674,7 @@
     },
     "/api/llm/v2/credits/courses/{course}/funding/limits": {
       "post": {
+        "security": [{"gatewayUser": []}],
         "operationId": "credits_funding_limits",
         "description": "Requiere identidad humana y organización verificada, llm.budget-admin.write y llm.funding-limits.write efectivos y frescos. Deshabilitado por defecto.",
         "x-required-effective-permission": "llm.funding-limits.write",
@@ -803,6 +809,7 @@
         "x-required-general-permission": "llm.budget-admin.write"
       },
       "get": {
+        "security": [{"gatewayUser": []}],
         "operationId": "credits_funding_limits_read",
         "description": "Requiere identidad humana y organización verificada, llm.budget.read y llm.funding-origin.read efectivos y frescos (lectura institucional, misma audiencia que fuentes). Deshabilitado por defecto.",
         "x-required-effective-permission": "llm.funding-origin.read",
@@ -923,6 +930,7 @@
     },
     "/api/llm/v2/credits/courses/{course}/funding/requests": {
       "post": {
+        "security": [{"gatewayUser": []}],
         "operationId": "credits_funding_requests",
         "description": "Requiere identidad humana y organización verificada, llm.budget.write y llm.funding.request efectivos y frescos. Deshabilitado por defecto.",
         "x-required-effective-permission": "llm.funding.request",
@@ -1059,6 +1067,7 @@
     },
     "/api/llm/v2/credits/courses/{course}/funding/sources": {
       "get": {
+        "security": [{"gatewayUser": []}],
         "operationId": "credits_funding_sources",
         "description": "Requiere identidad humana y organización verificada, llm.budget.read y llm.funding-origin.read efectivos y frescos. Deshabilitado por defecto.",
         "x-required-effective-permission": "llm.funding-origin.read",
@@ -1179,6 +1188,7 @@
     },
     "/api/llm/v2/credits/courses/{course}/funding/substitutions": {
       "post": {
+        "security": [{"gatewayUser": []}],
         "operationId": "credits_funding_substitutions",
         "description": "Requiere identidad humana y organización verificada, llm.budget-admin.write y llm.funding-backing.write efectivos y frescos. Deshabilitado por defecto.",
         "x-required-effective-permission": "llm.funding-backing.write",
@@ -1315,6 +1325,7 @@
     },
     "/api/llm/v2/credits/courses/{course}/me": {
       "get": {
+        "security": [{"gatewayUser": []}],
         "operationId": "credits_me",
         "description": "Requiere identidad humana y organización verificada, llm.my-budget.read y llm.my-budget.read efectivos y frescos. Deshabilitado por defecto.",
         "x-required-effective-permission": "llm.my-budget.read",
@@ -1432,6 +1443,7 @@
     },
     "/api/llm/v2/credits/courses/{course}/me/history": {
       "get": {
+        "security": [{"gatewayUser": []}],
         "operationId": "credits_me_history",
         "description": "Requiere identidad humana y organización verificada, llm.my-budget.read y llm.my-budget.read efectivos y frescos. Deshabilitado por defecto.",
         "x-required-effective-permission": "llm.my-budget.read",
@@ -1552,6 +1564,7 @@
     },
     "/api/llm/v2/credits/courses/{course}/students/{student}": {
       "get": {
+        "security": [{"gatewayUser": []}],
         "operationId": "credits_students_student",
         "description": "Requiere identidad humana y organización verificada, llm.budget.read y llm.budget.read efectivos y frescos. Deshabilitado por defecto.",
         "x-required-effective-permission": "llm.budget.read",
@@ -1678,6 +1691,7 @@
     },
     "/api/llm/v2/credits/courses/{course}/funding/economy": {
       "get": {
+        "security": [{"gatewayUser": []}],
         "operationId": "credits_funding_economy",
         "description": "Requiere identidad humana y organización verificada, llm.budget.read y llm.funding-origin.read efectivos y frescos. Deshabilitado por defecto.",
         "x-required-effective-permission": "llm.funding-origin.read",
@@ -1795,6 +1809,7 @@
     },
     "/api/llm/v2/credits/courses/{course}/funding/requests/me": {
       "get": {
+        "security": [{"gatewayUser": []}],
         "operationId": "credits_own_funding_requests",
         "description": "Requiere identidad humana y organización verificada, llm.my-budget.read y llm.funding.request efectivos y frescos. Deshabilitado por defecto.",
         "x-required-effective-permission": "llm.funding.request",
@@ -1914,7 +1929,7 @@
       }
     }
   },
-  "components": {
+  "components": {"securitySchemes": {"gatewayUser": {"type": "apiKey", "in": "header", "name": "X-User-Id", "description": "Identidad humana verificada por el API Gateway; no admite M2M."}},
     "schemas": {
       "Acquired": {
         "additionalProperties": false,

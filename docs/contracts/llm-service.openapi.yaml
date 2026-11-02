@@ -681,33 +681,33 @@ servers:
 security:
   - serviceJwt: []
 paths:
-  /api/llm/v2/credits/courses/{course}/funding/requests/me:
+  /v2/credits/courses/{course}/funding/requests/me:
     $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1funding~1requests~1me'
-  /api/llm/v2/credits/courses/{course}/funding/economy:
+  /v2/credits/courses/{course}/funding/economy:
     $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1funding~1economy'
-  /api/llm/v2/credits/courses/{course}/economy:
+  /v2/credits/courses/{course}/economy:
     $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1economy'
-  /api/llm/v2/credits/courses/{course}/funding/admin-contribution:
+  /v2/credits/courses/{course}/funding/admin-contribution:
     $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1funding~1admin-contribution'
-  /api/llm/v2/credits/courses/{course}/funding/backing:
+  /v2/credits/courses/{course}/funding/backing:
     $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1funding~1backing'
-  /api/llm/v2/credits/courses/{course}/funding/cancellations:
+  /v2/credits/courses/{course}/funding/cancellations:
     $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1funding~1cancellations'
-  /api/llm/v2/credits/courses/{course}/funding/decisions:
+  /v2/credits/courses/{course}/funding/decisions:
     $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1funding~1decisions'
-  /api/llm/v2/credits/courses/{course}/funding/limits:
+  /v2/credits/courses/{course}/funding/limits:
     $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1funding~1limits'
-  /api/llm/v2/credits/courses/{course}/funding/requests:
+  /v2/credits/courses/{course}/funding/requests:
     $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1funding~1requests'
-  /api/llm/v2/credits/courses/{course}/funding/sources:
+  /v2/credits/courses/{course}/funding/sources:
     $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1funding~1sources'
-  /api/llm/v2/credits/courses/{course}/funding/substitutions:
+  /v2/credits/courses/{course}/funding/substitutions:
     $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1funding~1substitutions'
-  /api/llm/v2/credits/courses/{course}/me:
+  /v2/credits/courses/{course}/me:
     $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1me'
-  /api/llm/v2/credits/courses/{course}/me/history:
+  /v2/credits/courses/{course}/me/history:
     $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1me~1history'
-  /api/llm/v2/credits/courses/{course}/students/{student}:
+  /v2/credits/courses/{course}/students/{student}:
     $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1students~1{student}'
   /admin/rubric-templates:
     get:

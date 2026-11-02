@@ -36,6 +36,7 @@ public final class CreditAllocationJournal {
    * @param actor caller with its real correlation (AUTO_INITIAL: initiator) */
   public void change(UUID course, UUID student, BigDecimal total, UUID reference, CallerIdentity actor) {
     if (!managed(course)) {
+      CreditRecording.bindTracking(jdbc, actor);
       return;
     }
     var ledger = new CreditLedgerJournal(jdbc);

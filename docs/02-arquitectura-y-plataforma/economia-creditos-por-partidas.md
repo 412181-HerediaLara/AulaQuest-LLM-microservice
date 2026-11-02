@@ -121,9 +121,9 @@ La base deshabilita solo los triggers `credit_*`.
 
 Windows, Docker Desktop, PostgreSQL 16 en Testcontainers. El IT usa `DriverManagerDataSource`
 (una conexión física por sentencia), así que los absolutos están inflados frente a producción con
-pool; lo comparable son las diferencias entre filas. Ningún ciclo falló ni se acercó al timeout.
+pool; lo comparable son las diferencias entre filas. La base usa el mismo Java nuevo: no mide el costo total respecto de develop ni aísla las consultas Java adicionales. Ningún ciclo falló ni se acercó al timeout.
 
-- **Cohortes no incorporadas: sin sobrecosto medible** (la diferencia está dentro del ruido). En
+- **Cohortes no incorporadas: sin sobrecosto medible de los triggers** (la diferencia está dentro del ruido). En
   Java se redujeron de cinco a tres las consultas extra por comando (`begin`, `prepare` y `flush`
   combinan la lectura del flag con la de la cohorte o la cola).
 - **TRACKING crece con el tamaño de la cohorte** (+576 ms por ciclo con 1.000 alumnos, unos
@@ -149,7 +149,7 @@ Ya no se deriva ninguna traza fija del id de la fila.
 | 1 | Conflicto con develop y 4.39.0 duplicada | Mergeado `develop` (hasta `2b6ddd71`); las 4.39.0–4.42.0 de otros equipos quedan intactas y Créditos pasa a **4.43.0** con su entrada |
 | 2 | Migraciones sin aprobación | Pendiente del dueño del servicio (ver abajo) |
 | 3 | V203 (hoy V204) bloquea `student_ai_allocation` | `CHECK` `NOT VALID` + `VALIDATE` en V207; índice en V206 sin `CONCURRENTLY`, por incompatibilidad con el lock de Flyway |
-| 4 | Costo en el camino de inferencia | Medido: sin sobrecosto en cohortes no incorporadas; costo de TRACKING/MANAGED cuantificado; regla de no incorporar sin medir; 5→3 consultas extra |
+| 4 | Costo en el camino de inferencia | Medido: sin sobrecosto de triggers en cohortes no incorporadas; costo de TRACKING/MANAGED cuantificado; regla de no incorporar sin medir; 5→3 consultas extra |
 | 5 | Trazas fabricadas | Actor y correlación reales en el PUT legacy, en la financiación y en AUTO_INITIAL; raíz interna marcada solo sin request causal |
 | 6 | Mercado sin llamador | Se mantiene a conciencia (decisión del usuario), documentado como sin integración productiva |
 | 7 | Reglas dentro del adaptador | `CreditDrawdown` y `CreditFactDelta` en dominio con tests puros; test propio de `ProtectedAllocation` |
@@ -218,3 +218,23 @@ git diff --check
 ./mvnw jacoco:report
 ./mvnw -pl app -am test-compile failsafe:integration-test -Dit.test=CreditLedgerOverheadIT -Dllm.credit-overhead=true -Dfailsafe.failIfNoSpecifiedTests=false
 ```
+
+## Correcciones de revisión de PR #379
+
+- OpenAPI principal: rutas `/v2/credits/**` relativas al servidor `/api/llm`;
+  documento independiente con rutas completas y seguridad humana explícita por operación.
+- TRACKING: presupuesto y asignaciones pasan actor, request ID y traceparent al trigger
+  mediante contexto local a la transacción. La regresión comprueba ambos writers y ausencia
+  de contaminación de contexto entre transacciones.
+- Benchmark: las cifras aíslan triggers; no comparan el costo Java total con develop.
+- V202 se corrigió antes del despliegue, bajo el inventario documentado de uso exclusivo en
+  Testcontainers. Si una base persistente ya la aplicó, requiere una migración posterior;
+  no usar `repair` para ocultar cambios de checksum.
+
+Validación de estas correcciones (2026-11-01): `git diff --check`, `mvnw clean compile`,
+`mvnw verify -Dintegration=true` y `mvnw jacoco:report`, todos exit 0. Gate final: BUILD SUCCESS,
+01:07 h; 9.793 unitarias de app (10 skips) y 1.947 integraciones (3 skips), sin fallos ni errores.
+Checkstyle 0 violaciones, PMD aprobado, JaCoCo 96,24 % de instrucciones y 95,96 % de líneas.
+Focalizadas: `CreditEconomyContractTest` y `CreditProvenanceIT` (66 escenarios), aprobadas.
+El primer gate pasó todas las pruebas pero falló PMD por orden de declaraciones del método nuevo;
+se corrigió en código, se verificó PMD y se repitió el gate integral sin cambiar reglas.

@@ -24,6 +24,7 @@ public final class CreditLegacyBudgetJournal {
    * @param actor actual human */
   public void change(UUID course, BigDecimal total, UUID reference, String reason, CallerIdentity actor) {
     if (!new CreditAllocationJournal(jdbc).managed(course)) {
+      CreditRecording.bindTracking(jdbc, actor);
       return;
     }
     BigDecimal current = jdbc.queryForObject("select coalesce(sum(funding_usd),0) from llm.credit_lot_positions"

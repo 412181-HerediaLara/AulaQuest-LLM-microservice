@@ -103,9 +103,11 @@ BEGIN
       command_id := gen_random_uuid();
       inserted := NULL;
       INSERT INTO llm.credit_commands(id,course_cohort_id,organization_id,operation,caller_service,
-        idempotency_key,fingerprint,request_id,traceparent,result)
+        idempotency_key,fingerprint,request_id,traceparent,actor_user_id,result)
       VALUES(command_id,p_course,owner_id,'tracking.'||p_kind,'llm-service',command_id,command_id::text,
-        coalesce(p_request,command_id::text),coalesce(p_trace,'00-'||replace(command_id::text,'-','')||'-0000000000000001-01'),
+        coalesce(p_request,nullif(current_setting('llm.credit_request',true),''),command_id::text),
+        coalesce(p_trace,nullif(current_setting('llm.credit_trace',true),''),'00-'||replace(command_id::text,'-','')||'-0000000000000001-01'),
+        nullif(current_setting('llm.credit_actor',true),'')::uuid,
         jsonb_build_object('reference',p_reference,'dimension',dimension_name,'from_usd',previous_amount::text,
           'to_usd',target_amount::text,'actor_kind','INTERNAL_TRACKER'))
       ON CONFLICT DO NOTHING RETURNING id INTO inserted;

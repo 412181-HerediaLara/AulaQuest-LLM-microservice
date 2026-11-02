@@ -272,6 +272,31 @@ class CreditProvenanceIT {
   }
 
   @Test
+  void trackingWritersPreserveAuthenticatedCorrelation() {
+    enroll();
+    var identity = humanActor();
+    new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource())).executeWithoutResult(status -> {
+      new ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseBudgetRepository(jdbc)
+          .appendBudget(course, 2, new BigDecimal("2"), "correlated tracking", identity);
+    });
+    assertThat(jdbc.queryForMap("select actor_user_id,request_id,traceparent from llm.credit_commands"
+        + " where course_cohort_id=? and operation='tracking.course_ai_budget'", course))
+        .containsEntry("actor_user_id", actor).containsEntry("request_id", identity.requestId())
+        .containsEntry("traceparent", identity.traceparent());
+    // Transaction-local context must never leak into the next writer.
+    assertThat(jdbc.queryForObject("select nullif(current_setting('llm.credit_request',true),'')", String.class)).isNull();
+    new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource())).executeWithoutResult(status -> {
+      new ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseBudgetRepository(jdbc).appendAllocations(
+          "PROFESSOR_ASSIGNMENT", List.of(new ar.edu.utn.frc.tup.piv.llm.application.model.NewAllocation(
+              course, student, new BigDecimal("0.2"), "correlated allocation", UUID.randomUUID(), identity)));
+    });
+    assertThat(jdbc.queryForMap("select actor_user_id,request_id,traceparent from llm.credit_commands"
+        + " where course_cohort_id=? and operation='tracking.student_ai_allocation'", course))
+        .containsEntry("actor_user_id", actor).containsEntry("request_id", identity.requestId())
+        .containsEntry("traceparent", identity.traceparent());
+  }
+
+  @Test
   void unknownOrganizationAndChangedCheckpointEvidenceAreRejected() {
     assertThatThrownBy(() -> jdbc.queryForObject("select llm.credit_import_cohort(?,?,?,'request','trace')",
         Object.class, course, UUID.randomUUID(), "evidence")).isInstanceOf(RuntimeException.class);

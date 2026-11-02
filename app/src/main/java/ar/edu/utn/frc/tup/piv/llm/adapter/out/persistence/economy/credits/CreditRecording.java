@@ -25,6 +25,18 @@ final class CreditRecording {
   /** Lazily persisted immutable command. */
   private UUID command;
 
+  /** Passes causal context to tracking triggers within the writer transaction.
+   * @param jdbc joined database
+   * @param actor authenticated initiator */
+  static void bindTracking(JdbcTemplate jdbc, CallerIdentity actor) {
+    if (actor != null) {
+      jdbc.queryForObject("select set_config('llm.credit_request',?,true),"
+          + "set_config('llm.credit_trace',?,true),set_config('llm.credit_actor',?,true)",
+          (rs, row) -> rs.getString(1), actor.requestId(), actor.traceparent(),
+          actor.delegatedUserId() == null ? "" : actor.delegatedUserId().toString());
+    }
+  }
+
   CreditRecording(JdbcTemplate jdbcParam, UUID courseParam, UUID existingCommand) {
     this(jdbcParam, courseParam, "joined", null, null);
     command = existingCommand;

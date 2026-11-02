@@ -18,6 +18,20 @@ import org.yaml.snakeyaml.Yaml;
 
 class CreditEconomyContractTest {
   @Test
+  void canonicalUrlsAndHumanSecurityMatchTheControllers() throws Exception {
+    Path root = Path.of("..").toAbsolutePath().normalize();
+    var mapper = new ObjectMapper();
+    var main = mapper.valueToTree(new Yaml().load(Files.readString(root.resolve("docs/contracts/llm-service.openapi.yaml"))));
+    var own = mapper.readTree(root.resolve("docs/contracts/credit-economy.openapi.json").toFile());
+    assertThat(main.path("servers").get(0).path("url").asText()).isEqualTo("/api/llm");
+    own.path("paths").fields().forEachRemaining(path -> {
+      assertThat(main.path("paths").has(path.getKey().substring("/api/llm".length()))).isTrue();
+      path.getValue().forEach(operation -> assertThat(operation.path("security").get(0).has("gatewayUser")).isTrue());
+    });
+    assertThat(own.path("components").path("securitySchemes").has("gatewayUser")).isTrue();
+  }
+
+  @Test
   void publishedHistoryAcceptsPurchasedOriginWithoutRemovingLegacyOriginsOrInventingHumanActors() throws Exception {
     var root = Path.of("..").toAbsolutePath().normalize();
     var document = new Yaml().load(Files.readString(root.resolve("docs/contracts/llm-service.openapi.yaml")));
