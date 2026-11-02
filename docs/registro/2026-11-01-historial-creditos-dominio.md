@@ -1,7 +1,7 @@
 # Dominio funcional en el historial de Créditos del alumno (v1 y v2)
 
 Fecha: 2026-11-01. Épica G03 — Economía de Créditos (cierre interno, sin B8). Responsable: Agostina.
-Rama `feature/credits-history-domain`, base `b0e12804c` (merge de la PR #379), actualizada con `develop` en `1fbf03753` (PR #380).
+Rama `feature/credits-history-domain`, base `b0e12804c` (merge de la PR #379), actualizada con `develop` en `b1d7ef322` (PR #380 y #385).
 
 ## Decisión anterior
 
@@ -36,7 +36,7 @@ intento físico. Las consultas del alumno no lo proyectaban:
 
 ## Contratos y migraciones
 
-- OpenAPI principal **4.45.0** (la 4.44.0 es de la PR #380, calibración) (aditivo): `StudentCreditMovement.domain` (`string | null`, requerido en la
+- OpenAPI principal **4.45.0** (la 4.44.0 es de la PR #380 y la 4.44.1 de la #385) (aditivo): `StudentCreditMovement.domain` (`string | null`, requerido en la
   respuesta). Ejemplos `student-history.json` y `student-reservations.json` actualizados.
 - `credit-economy.openapi.json` **0.2.0** (aditivo, rutas aún apagadas): `Movement.domain` nullable.
 - Sin Flyway nuevo, sin cambios de AsyncAPI, permisos ni rutas.
