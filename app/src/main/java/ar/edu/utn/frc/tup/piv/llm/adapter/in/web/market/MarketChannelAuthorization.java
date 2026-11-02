@@ -57,9 +57,13 @@ public class MarketChannelAuthorization {
    * @param capability operation group
    * @param organization declared organization; must equal the signed one
    * @return verified technical caller
-   * @throws MarketChannelException if not approved or tenant differs */
+   * @throws MarketChannelException if not approved, absent or different */
   public Caller require(HttpServletRequest request, Capability capability, UUID organization) {
+    // Identity first: an unapproved caller learns nothing about the body.
     Caller caller = require(request, capability);
+    if (organization == null) {
+      throw new MarketChannelException(Code.INVALID_REQUEST);
+    }
     if (!caller.organization().equals(organization)) {
       throw new MarketChannelException(Code.CONTEXT_MISMATCH);
     }

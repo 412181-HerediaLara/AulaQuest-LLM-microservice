@@ -89,7 +89,9 @@ public final class JdbcMarketChannel implements MarketChannelPort {
         throw new IllegalStateException("Unknown financial cap in this scope");
       }
       var positions = new CreditLotPositions(jdbc);
-      var lots = positions.cap(request.pool(), false);
+      // Active lots only: frozen or in-review backing stays committed to the
+      // pool until G03 reactivates or replaces it.
+      var lots = positions.cap(request.pool(), true);
       BigDecimal releasable = positions.available(lots);
       BigDecimal held = jdbc.queryForObject("select coalesce(sum(allocated_usd),0) from llm.credit_lot_positions"
           + " where cap_id=?", BigDecimal.class, request.pool()).subtract(releasable);

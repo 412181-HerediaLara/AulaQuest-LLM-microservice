@@ -29,7 +29,7 @@ El precio en monedas **nunca** viaja a LLM ni modifica `CREDITS_V1` (USD 1 = 100
 | `offer_id` | string ≤ 200 | Referencia comercial de Mercado. **Formato pendiente** de Mercado. Debe coincidir con la referencia con la que G03 aprovisionó el cupo. |
 | `capacity_pool_id` | UUID opaco | Emitido por LLM (`credit_market_caps.id`). |
 | `reservation_id` | UUID opaco | Emitido por LLM (`credit_market_orders.id`). Opcional en los comandos posteriores: si se perdió, se recupera por `order_id`. |
-| `organization_id` | UUID | Debe ser igual a la organización del token técnico firmado (`X-Organization-Id` inyectado por el Gateway). |
+| `organization_id` | UUID | Obligatorio en todo cuerpo de comando (ausente → 400 `invalid_request`). Debe ser igual a la organización del token técnico firmado (`X-Organization-Id` inyectado por el Gateway); distinto → 403 `context_mismatch`. |
 | `cohort_id` | UUID | Es el `course_cohort_id` de LLM. **Mercado usa `course_id`; G03 no lo convierte.** Mercado debe confirmar que su `course_id` es exactamente esa cohorte (mismo UUID) o enviar la cohorte canónica. |
 | `student_id` | UUID | Usuario de Identity. Mercado verifica pertenencia del comprador a la cohorte; LLM no consulta matrícula (pendiente acordar si debe hacerlo). |
 | `credits_quantity` | entero > 0, múltiplo de 10 | Tamaño fijo del paquete. Múltiplo de 10 porque el núcleo guarda USD con 4 decimales. |
@@ -237,6 +237,7 @@ Una reserva `RESERVED` **no tiene garantía absoluta de entrega**. Garantías pr
 | Congelación de la fuente | **Entrega bloqueada** (`delivery_blocked`), reserva retenida, nada se libera | `frozenBackingBlocksDeliveryKeepsTheReservationAndReactivationDeliversIt` |
 | Reactivación aprobada | Se entrega con normalidad | ídem |
 | Sustitución institucional del respaldo | La reserva se traslada al nuevo respaldo y se entrega | `institutionalSubstitutionOfFrozenBackingMakesTheReservationDeliverable` |
+| Congelación y solicitud de cierre | El cierre no libera la capacidad congelada: queda `CLOSING` hasta reactivar o sustituir el respaldo | `closureKeepsFrozenFreeCapacityUntilItsBackingIsReactivated` |
 | Paso del tiempo | Nada: no existe TTL ni vencimiento | (sin vencimiento en el código) |
 | Congelación **después** de entregar | Derechos protegidos (`credits_remaining` intacto, `backing_restricted: true`); se normaliza al sustituir | `deliveredRightsStayProtectedWhenFrozenAndRecoverAfterSubstitution` |
 

@@ -148,6 +148,12 @@ class MarketCreditChannelControllerTest {
     denied(service(put(url)).content(body), "caller_not_authorized");
     authenticate("tpi-market", PURCHASE);
     denied(service(put(url)).content(reserveBody(UUID.randomUUID())), "context_mismatch");
+    mvc.perform(service(put(url)).content(body.replace("\"organization_id\":\"" + organization + "\",", "")))
+        .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("invalid_request"));
+    SecurityContextHolder.clearContext();
+    denied(service(put(url)).content(body.replace("\"organization_id\":\"" + organization + "\",", "")),
+        "caller_not_authorized");
+    authenticate("tpi-market", PURCHASE);
     mvc.perform(base(put(url)).content(body).header("X-Principal-Type", "service")
         .header("X-Organization-Id", organization.toString()).header("X-Request-Id", "r"))
         .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("invalid_request"));

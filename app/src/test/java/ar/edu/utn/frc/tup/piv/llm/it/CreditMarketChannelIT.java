@@ -423,6 +423,25 @@ class CreditMarketChannelIT {
   }
 
   @Test
+  void closureKeepsFrozenFreeCapacityUntilItsBackingIsReactivated() {
+    UUID source = teacherSource();
+    UUID pool = provision("0.05");
+    var service = service(jdbc, accounting);
+    backing().change(new FundingBackingPort.Change(context(), source, "FROZEN", null, 2, 2));
+    var frozen = service.close(caller(), course, pool);
+    assertThat(frozen.closure().releasedUsd()).isZero();
+    assertThat(frozen.state()).isEqualTo("CLOSING");
+    assertThat(frozen.amounts().frozenUsd()).isEqualByComparingTo("0.05");
+    assertThat(frozen.amounts().allocatedUsd()).isEqualByComparingTo("0.05");
+    UUID credential = jdbc.queryForObject("select credential_id from llm.credit_funding_sources where id=?", UUID.class, source);
+    backing().change(new FundingBackingPort.Change(context(), source, "ACTIVE", credential, 3, 2));
+    var effective = service.close(caller(), course, pool);
+    assertThat(effective.closure().releasedUsd()).isEqualByComparingTo("0.05");
+    assertThat(effective.state()).isEqualTo("CLOSED");
+    reconciles();
+  }
+
+  @Test
   void cancellationDuringClosureReleasesTheReturnedCapacityOnTheNextRequest() {
     UUID pool = provision("0.05");
     var service = service(jdbc, accounting);
