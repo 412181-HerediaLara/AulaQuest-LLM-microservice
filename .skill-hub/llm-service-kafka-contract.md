@@ -34,9 +34,11 @@ of `contratos-kafka` v8 remains to be confirmed with Tema 11; do not infer it fr
 | Topic | What travels | Key | Broker status |
 |---|---|---|---|
 | `llm.events` | `ATTEMPT_CLOSED` (practice-service → llm-service), `SCORE_CALCULATED`, `SCORE_DEFERRED`, `MESSAGE_UNBLOCKED` (llm-service → consumers) | aggregate id: `attemptId` for attempts and scores, `messageId` for `MESSAGE_UNBLOCKED` | **available**: created by the notifications team on the shared broker, together with `llm.events.DLT` |
-| `courses.events`, `administration.events` | `COURSE_ARCHIVED`, `MODEL_CHANGED` (proposed consumption) | producer-defined | available |
+| `courses.events` | `COURSE_MATERIAL_PUBLISHED`, `COURSE_MATERIAL_RETIRED`, `COURSE_COHORT_ARCHIVED` (courses-service → llm-service; `COURSE_ARCHIVED` still accepted as legacy) | `course_cohort_id` | available |
+| `llm.events` | `MATERIAL_INDEXED`, `MATERIAL_INDEXING_FAILED` (llm-service → courses-service) | `material_id` | available |
+| `administration.events` | `MODEL_CHANGED` (proposed consumption) | producer-defined | available |
 
-The flow works on the shared broker: on 2026-09-28 an `ATTEMPT_CLOSED` published on `llm.events` came back as `SCORE_CALCULATED` in about 2 s, with the same `X-Request-Id` and trace-id. `llm.events` mixes event types, so **every consumer filters by `eventType`** and discards the rest. llm-service does exactly that: it consumes only `ATTEMPT_CLOSED` and ignores its own events without reserving them. The official DLT is `llm.events.DLT`; llm-service does not publish there — its rejected input goes to its `event_dead_letter` table. A consumer with no domain topic of its own, such as practice-service, sends what it cannot process to `llm.events.DLT` and models `llm.events` as its AsyncAPI channel.
+The flow works on the shared broker: on 2026-09-28 an `ATTEMPT_CLOSED` published on `llm.events` came back as `SCORE_CALCULATED` in about 2 s, with the same `X-Request-Id` and trace-id. `llm.events` mixes event types, so **every consumer filters by `eventType`** and discards the rest. llm-service does exactly that: it consumes `ATTEMPT_CLOSED` and, with one group each and `auto.offset.reset=latest`, its own notification events (`EVALUATOR_UNAVAILABLE`, `EVALUATOR_RECOVERED`, `SCORE_DEFERRED_RETRY_EXHAUSTED`, `SCORE_CALCULATED`, `SCORE_MODIFIER_APPLIED`, `SKILL_INCIDENT_OPENED`), ignoring every other type without reserving it. The official DLT is `llm.events.DLT`; llm-service does not publish there — its rejected input goes to its `event_dead_letter` table. A consumer with no domain topic of its own, such as practice-service, sends what it cannot process to `llm.events.DLT` and models `llm.events` as its AsyncAPI channel.
 
 ## Breaking change from v7
 

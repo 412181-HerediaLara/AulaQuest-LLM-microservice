@@ -92,6 +92,29 @@ class CourseMaterialIngestionAsyncApiContractTest {
         .doesNotContain("eventId", "eventType", "eventVersion");
   }
 
+  @Test
+  void primaryAsyncApiDescribesWhatTheCodeConsumesAndPublishesToday() throws IOException {
+    // LLM-008: el contrato tiene que nombrar los eventos reales de Cursos y de llm.
+    Map<?, ?> document = readContract(PRIMARY_CONTRACT);
+    Map<?, ?> operations = map(document.get("operations"));
+
+    assertThat(operationStatus(operations, "consumeCourseCohortArchived")).isEqualTo("implemented");
+    assertThat(operationStatus(operations, "consumeCourseArchived")).isEqualTo("implemented");
+    assertThat(operationStatus(operations, "publishMaterialIndexed")).isEqualTo("implemented");
+    assertThat(operationStatus(operations, "publishMaterialIndexingFailed")).isEqualTo("implemented");
+    assertThat(operationStatus(operations, "consumeEvaluationNotifications")).isEqualTo("implemented");
+    assertThat(propertyNames(payloadProperties(document, "CourseCohortArchivedEvent")))
+        .containsExactlyInAnyOrder(
+            "course_cohort_id", "course_base_id", "actor_id", "user_ids", "archived_at")
+        .doesNotContain("final_state", "archived_by");
+    assertThat(propertyNames(payloadProperties(document, "MaterialIndexedEvent")))
+        .containsExactlyInAnyOrder("material_id", "version", "course_cohort_id", "chunk_count");
+    Map<?, ?> schemas = map(map(document.get("components")).get("schemas"));
+    assertThat(propertyNames(schemas))
+        .doesNotContain("CourseMaterialEvent", "CourseMaterialRemovedEvent",
+            "MaterialIngestionFailedEvent");
+  }
+
   private static Path findContract() {
     for (Path directory = Path.of("").toAbsolutePath(); directory != null; directory = directory.getParent()) {
       Path candidate =
