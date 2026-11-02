@@ -71,8 +71,10 @@ public class PlatformGoldenSetRepository implements PlatformGoldenSetPort {
    *     está en uso */
   @Override
   public Optional<CourseGoldenSetVersion> createDraft(String name, UUID actorId) {
-    // Sin índice único para PLATFORM (el de nombre es solo de COURSE): el lock de
-    // la transacción serializa las altas para que dos con el mismo nombre no pasen.
+    // Sin índice único para PLATFORM (el de nombre es solo de COURSE): el lock
+    // de
+    // la transacción serializa las altas para que dos con el mismo nombre no
+    // pasen.
     jdbc.queryForList("select pg_advisory_xact_lock(hashtext(?))", NAME_LOCK_KEY);
     Boolean taken = jdbc.queryForObject(
         "select exists(select 1 from llm.golden_set_families f where f.scope = 'PLATFORM'"
@@ -133,6 +135,17 @@ public class PlatformGoldenSetRepository implements PlatformGoldenSetPort {
                 rs.getObject(COL_BASED_ON, UUID.class)),
             versionId)
         .stream().findFirst();
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public boolean prepareDraft(UUID versionId, UUID rubricVersionId, List<String> dimensionKeys) {
+    return jdbc.update(
+        "update llm.golden_set_versions v set prepared_for_rubric_version_id = ?,"
+            + " prepared_dimension_keys = cast(? as text[]), prepared_at = now()"
+            + " from llm.golden_set_families f where f.id = v.family_id and v.id = ?"
+            + " and v.state = 'DRAFT' and" + PLATFORM_FAMILY,
+        rubricVersionId, dimensionKeys.toArray(new String[0]), versionId) == 1;
   }
 
   /** @param versionId borrador institucional

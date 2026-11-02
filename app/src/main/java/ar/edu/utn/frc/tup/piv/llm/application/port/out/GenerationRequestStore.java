@@ -1,9 +1,12 @@
 package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationSpec;
 import java.time.Duration;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -88,6 +91,15 @@ public interface GenerationRequestStore {
    * @return hasta 100 pedidos
    */
   List<GenerationRequest> list(UUID courseCohortId, UUID requestedBy);
+
+  /**
+   * Última versión del borrador de cada pedido, en una sola consulta.
+   *
+   * @param courseCohortId curso-cohorte
+   * @param requestIds pedidos
+   * @return el resumen por pedido; un pedido sin borrador no aparece
+   */
+  Map<UUID, DraftSummary> draftSummaries(UUID courseCohortId, Collection<UUID> requestIds);
 
   /**
    * Toma de forma atómica el pedido más viejo que toque procesar: uno pendiente

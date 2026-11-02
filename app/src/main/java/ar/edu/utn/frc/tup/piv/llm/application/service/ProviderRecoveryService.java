@@ -91,7 +91,8 @@ public class ProviderRecoveryService {
         return false;
       }
 
-      // 3. Conmutar bajo lock lógico: restaurar principal en function_model_config
+      // 3. Conmutar bajo lock lógico: restaurar principal en
+      // function_model_config
       CallerIdentity effectiveCaller = caller != null
           ? caller
           : new CallerIdentity("llm-service", null, null, null);

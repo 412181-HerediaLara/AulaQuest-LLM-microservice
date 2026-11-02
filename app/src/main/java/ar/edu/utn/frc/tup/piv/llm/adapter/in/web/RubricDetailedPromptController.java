@@ -1,5 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.GESTOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_READ_ONLY_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.DetailedPromptApprovalService;
@@ -23,6 +29,9 @@ import org.springframework.web.server.ResponseStatusException;
 @DetailedPromptEnabled
 @RequestMapping("${app.api.private-path}/courses/{courseId}/rubrics/{versionId}/detailed-prompt")
 public class RubricDetailedPromptController {
+  /** Scope de servicio que acepta el contrato de estas rutas. */
+  private static final String SERVICE_SCOPE = "llm.golden-set.manage";
+
   /** Mensaje de la versión ajena o inexistente. */
   private static final String NOT_FOUND = "La rúbrica no existe o no tiene prompt aprobado";
 
@@ -47,10 +56,14 @@ public class RubricDetailedPromptController {
    * @param versionId versión de rúbrica en borrador
    * @param request texto aprobado y borrador de origen
    * @return lo aprobado */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.rubric.write",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @PutMapping
   public DetailedPromptResponse approve(@PathVariable UUID courseId, @PathVariable UUID versionId,
       @RequestBody ApproveRequest request) {
-    var actor = authorization.requireHumanTeacherOrService();
+    var actor = authorization.requirePermittedUserOrService();
     courseAuthorization.requireCourseMutation(courseId, actor);
     return service.approve(new DetailedPromptApprovalService.Approval(courseId, versionId,
             request.detailedPrompt(), request.sourceDraftId()), actor)
@@ -61,9 +74,13 @@ public class RubricDetailedPromptController {
   /** @param courseId curso
    * @param versionId versión de rúbrica
    * @return el prompt aprobado */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.rubric.read",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping
   public DetailedPromptResponse get(@PathVariable UUID courseId, @PathVariable UUID versionId) {
-    var actor = authorization.requireHumanTeacherOrService();
+    var actor = authorization.requirePermittedUserOrService();
     courseAuthorization.requireCourseTeacher(courseId, actor);
     return service.find(courseId, versionId).map(DetailedPromptResponse::from)
         .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND));

@@ -1,12 +1,14 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.STUDENT_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.tutor.ConversationResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.tutor.MessageResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.TutorGatewayAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ConversationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ConversationService.ConversationIdentity;
-import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
@@ -32,6 +34,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/tutor/conversations")
 public class ConversationController {
+  /** Scope de servicio que acepta el contrato de estas rutas. */
+  private static final String SERVICE_SCOPE = "llm.tutor.interact";
+
   /** Mensaje de validación cuando falta el identificador de alumno. */
   private static final String LEARNER_ID_REQUIRED = "learnerId es obligatorio";
 
@@ -52,29 +57,38 @@ public class ConversationController {
     this.authorization = authorizationParam;
   }
 
-  /** Crea una nueva conversación para un alumno.
+  /** Crea una nueva conversación para un alumno, con la bienvenida del tutor.
    * @param body datos de la conversación
    * @param idempotencyKey clave de idempotencia
-   * @return 201 Created con la conversación */
+   * @param acceptLanguage idioma de la plataforma, para la bienvenida
+   * @return 201 Created con la conversación y su {@code welcome_message} */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.conversation.write",
+      legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @PostMapping
   public ResponseEntity<ConversationResponse> create(
       @RequestBody CreateRequest body,
-      @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
+      @RequestHeader("Idempotency-Key") UUID idempotencyKey,
+      @RequestHeader(value = "Accept-Language", required = false) String acceptLanguage) {
     var actor = authorization.requireLearner(body.learnerId());
     UUID effectiveLearnerId =
         actor.delegatedUserId() != null ? actor.delegatedUserId() : body.learnerId();
     if (effectiveLearnerId == null) {
       throw learnerIdRequired();
     }
-    Conversation conversation =
-        service.create(
+    var opened =
+        service.open(
             new ConversationService.CreateRequest(
                 new ConversationIdentity(
                     body.courseCohortId(), effectiveLearnerId, body.challengeId()),
                 body.titulo(),
                 idempotencyKey,
-                actor));
-    return ResponseEntity.status(HttpStatus.CREATED).body(ConversationResponse.from(conversation));
+                actor,
+                body.courseSectionId()),
+            TutorInteractionController.normalizeLanguage(acceptLanguage));
+    return ResponseEntity.status(HttpStatus.CREATED)
+        .body(ConversationResponse.from(opened.conversation()).withWelcome(opened.welcome()));
   }
 
   /** Lista conversaciones de un alumno con filtros opcionales.
@@ -82,6 +96,10 @@ public class ConversationController {
    * @param courseCohortId cohorte a filtrar
    * @param challengeId desafío a filtrar
    * @return conversaciones filtradas */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.conversation.read",
+      legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping
   public List<ConversationResponse> list(
       @RequestParam(name = LEARNER_ID_PARAM, required = false) UUID learnerId,
@@ -100,6 +118,10 @@ public class ConversationController {
    * @param id conversación a consultar
    * @param learnerId alumno solicitante
    * @return mensajes de la conversación */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.conversation.read",
+      legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping("/{id}/messages")
   public List<MessageResponse> messages(
       @PathVariable UUID id,
@@ -129,6 +151,10 @@ public class ConversationController {
    * @param learnerId alumno solicitante
    * @param idempotencyKey clave de idempotencia
    * @return 201 Created con el mensaje */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.conversation.write",
+      legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @PostMapping("/{id}/messages")
   public ResponseEntity<MessageResponse> appendMessage(
       @PathVariable UUID id,
@@ -156,12 +182,23 @@ public class ConversationController {
    * @param courseCohortId cohorte del curso
    * @param learnerId alumno propietario
    * @param challengeId desafío asociado
-   * @param titulo título de la conversación */
+   * @param titulo título de la conversación
+   * @param courseSectionId sección de Cursos del desafío, o {@code null} */
   public record CreateRequest(
       @JsonProperty("course_cohort_id") UUID courseCohortId,
       @JsonProperty(LEARNER_ID_PARAM) UUID learnerId,
       @JsonProperty("challenge_id") UUID challengeId,
-      String titulo) { }
+      String titulo,
+      @JsonProperty("course_section_id") UUID courseSectionId) {
+    /** Sin sección.
+     * @param cohortParam cohorte
+     * @param learnerParam alumno
+     * @param challengeParam desafío
+     * @param tituloParam título */
+    public CreateRequest(UUID cohortParam, UUID learnerParam, UUID challengeParam, String tituloParam) {
+      this(cohortParam, learnerParam, challengeParam, tituloParam, null);
+    }
+  }
 
   /** @param contenido texto del mensaje
    * @param learnerId alumno que envía el mensaje

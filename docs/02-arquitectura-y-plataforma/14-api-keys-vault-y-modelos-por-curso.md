@@ -1,5 +1,9 @@
 # 14 — API keys en el Vault y modelos por curso
 
+> Para la política económica vigente y la ampliación de usos personales de ADR-029, ver
+> [fronteras de Créditos y API keys](fronteras-economicas-creditos-y-api-keys.md).
+> Las secciones fechadas siguientes conservan el diseño y sus enmiendas históricas.
+
 > Lectura vigente del cierre Sprint 3: las secciones originales conservan el corte del diseño
 > del 14/10. #182/#205 ya integraron Vault, multikey, USER y configuración por curso; no se
 > reimplementan aquí. El estado comprobable y la separación costo/fondos/presupuesto/cargo

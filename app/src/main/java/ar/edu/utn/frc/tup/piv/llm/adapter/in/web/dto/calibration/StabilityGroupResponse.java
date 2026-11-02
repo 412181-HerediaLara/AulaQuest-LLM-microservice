@@ -6,7 +6,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
-// Grupo de estabilidad de calibración expuesto en el contrato HTTP, en snake_case.
+// Grupo de estabilidad de calibración expuesto en el contrato HTTP, en
+// snake_case.
 public record StabilityGroupResponse(
     UUID id,
     String state,

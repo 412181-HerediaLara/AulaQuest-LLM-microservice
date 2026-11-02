@@ -124,7 +124,7 @@ public final class GatewayQuestionModel implements QuestionModelPort {
             .orElseThrow(
                 () -> new IllegalStateException("El despliegue asignado a generator ya no existe"));
     try {
-      return run(deployment, null, systemPrompt, userPrompt);
+      return run(deployment, deployments.credentialOf(deployment.id()).orElse(null), systemPrompt, userPrompt);
     } catch (IllegalStateException e) {
       if (PROVIDER_FAILURE_MESSAGE.equals(e.getMessage())) {
         throw new QuestionModelFailureException(PROVIDER_FAILURE_MESSAGE, e);

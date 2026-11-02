@@ -65,6 +65,9 @@ class UserConsumptionControllerIT extends AbstractIntegrationIT {
   void seed() {
     when(roster.rolesOf(any(), any())).thenReturn(rosterOfEveryCohort());
     jdbc.update("delete from llm.ai_call_log");
+    // Las cohortes pertenecen a la organización de test antes de los inserts de consumo.
+    ownCourse(C1);
+    ownCourse(C2);
     // Las dos tablas son append-only (V91): el trigger rechaza DELETE, no TRUNCATE.
     jdbc.execute("truncate llm.gateway_economic_initializations, llm.student_ai_allocation, llm.course_ai_budget");
     jdbc.update(

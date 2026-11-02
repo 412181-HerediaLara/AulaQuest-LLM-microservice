@@ -12,6 +12,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.TestPropertySource;
 
 /** Golden set asistido de punta a punta: la IA propone casos con notas
@@ -19,6 +20,7 @@ import org.springframework.test.context.TestPropertySource;
 @TestPropertySource(properties = {
     "llm.evaluation.detailed-prompt.enabled=true",
     "llm.evaluation.detailed-prompt.poll-delay-ms=3600000"})
+@Import(TestCourseOwnershipConfiguration.class)
 class GoldenSetAssistedIT extends AbstractIntegrationIT {
   private static final String ANCHORS = "\"anchors\":{\"low\":{\"behavior\":\"bajo\",\"reference_score\":20},"
       + "\"medium\":{\"behavior\":\"medio\",\"reference_score\":55},\"high\":{\"behavior\":\"alto\",\"reference_score\":90}}";
@@ -52,7 +54,10 @@ class GoldenSetAssistedIT extends AbstractIntegrationIT {
     JsonNode high = proposal.path("items").get(2);
     assertThat(high.path("review_state").asText()).isEqualTo("DRAFT");
     assertThat(high.path("suggestion").path("target_level").asText()).isEqualTo("HIGH");
-    assertThat(high.path("suggestion").path("reference_scores").path("autonomia").asInt()).isEqualTo(90);
+    // La nota la pone el evaluador del curso (el fake puntúa entre 55 y 95), no el generador (HIGH = 90).
+    var scores = high.path("suggestion").path("reference_scores");
+    assertThat(scores.path("autonomia").asInt()).isBetween(55, 95);
+    assertThat(scores.path("claridad").asInt()).isBetween(55, 95);
 
     String goldenSets = "/api/llm/courses/" + course + "/golden-sets";
     String version = body(mvc.perform(asHumanTeacher(post(goldenSets), course).content("{\"name\":\"Asistido\"}"))

@@ -29,6 +29,18 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 class CalibrationFlowIT extends AbstractIntegrationIT {
+  /** PAR-14 de plataforma publicado como lo hace Backoffice (evento): sin valor la corrida falla. */
+  @BeforeEach
+  void seedPlatformPar14() {
+    var limits = new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode()
+        .put("average", 3.5).put("dimension", 8);
+    par14.update(null, limits, System.currentTimeMillis());
+    par14.update(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID, limits, System.currentTimeMillis());
+  }
+
+  @org.springframework.beans.factory.annotation.Autowired
+  private ar.edu.utn.frc.tup.piv.llm.application.parameter.Par14Thresholds par14;
+
   static final String PERFECT =
       "{\\\"AUTONOMY\\\":85,\\\"CLARITY\\\":90,\\\"PROGRESSION\\\":88,\\\"COMPLIANCE\\\":92,\\\"EFFICIENCY\\\":85}";
   static final String BAD =
@@ -196,6 +208,7 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
 
   private Setup publishedGoldenSetAndRubric() throws Exception {
     UUID c = UUID.randomUUID();
+    ownCourse(c);
     String gbase = "/api/llm/courses/" + c + "/golden-sets";
     String gid =
         body(mvc.perform(asHumanTeacher(post(gbase), c).content("{\"name\":\"B\"}"))
@@ -277,6 +290,9 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
                         + preview.path("preview_token").asText()
                         + "\",\"challenge_ids\":[]}"))
         .andExpect(status().isOk());
+    // Back Office lee las corridas como servicio con el alumno delegado, igual que el estado.
+    mvc.perform(asTeacher(get(base + "/calibrations"), s.course()))
+        .andExpect(status().isOk());
     mvc.perform(asTeacher(get(base + "/active-calibration"), s.course()))
         .andExpect(status().isOk());
     mvc.perform(asTeacher(get(base + "/challenge-calibration-assignments"), s.course()))
@@ -288,6 +304,7 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
   @Test
   void configurableCoursePackIsPublishedAndProducesDynamicCalibrationScores() throws Exception {
     UUID course = UUID.randomUUID();
+    ownCourse(course);
     String goldenBase = "/api/llm/courses/" + course + "/golden-sets";
     String goldenId = body(mvc.perform(asHumanTeacher(post(goldenBase), course)
             .content("{\"name\":\"Referencias\"}"))
@@ -351,6 +368,7 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
   @Test
   void deriveGoldenSetStampsPackKeysAndAllowsCompletingAndPublishing() throws Exception {
     UUID course = UUID.randomUUID();
+    ownCourse(course);
     String goldenBase = "/api/llm/courses/" + course + "/golden-sets";
     String goldenId = body(mvc.perform(asHumanTeacher(post(goldenBase), course)
             .content("{\"name\":\"Base\"}"))
@@ -395,6 +413,10 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
     var detail = body(mvc.perform(asHumanTeacher(get(goldenBase + "/" + derivedId), course))
         .andExpect(status().isOk()));
     assertThat(detail.path("cases")).hasSize(3);
+    assertThat(detail.path("prepared_for_rubric_version_id").asText()).isEqualTo(packVersionId);
+    assertThat(detail.path("prepared_dimension_keys").elements()).toIterable()
+        .extracting(com.fasterxml.jackson.databind.JsonNode::asText)
+        .containsExactlyInAnyOrder("foco", "rigor");
     for (var caseNode : detail.path("cases")) {
       String caseId = caseNode.path("id").asText();
       String completedCaseBody = "{\"transcript\":[{\"role\":\"STUDENT\",\"content\":\"Resuelvo el caso\"}],"
@@ -414,6 +436,72 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
             .content("{\"golden_set_version_id\":\"" + derivedId + "\"}"))
         .andExpect(status().isOk()));
     assertThat(published.path("state").asText()).isEqualTo("PUBLISHED");
+
+    // Una nueva versión del Golden Set derivado sigue puntuándose sobre las claves del pack.
+    String nextId = body(mvc.perform(
+            asHumanTeacher(post(goldenBase + "/" + derivedId + "/next-version"), course))
+        .andExpect(status().isCreated())).path("id").asText();
+    var next = body(mvc.perform(asHumanTeacher(get(goldenBase + "/" + nextId), course))
+        .andExpect(status().isOk()));
+    assertThat(next.path("prepared_for_rubric_version_id").asText()).isEqualTo(packVersionId);
+    assertThat(next.path("prepared_dimension_keys").elements()).toIterable()
+        .extracting(com.fasterxml.jackson.databind.JsonNode::asText)
+        .containsExactlyInAnyOrder("foco", "rigor");
+    String preparedAt = "select prepared_at::text from llm.golden_set_versions where id = ?::uuid";
+    assertThat(jdbc.queryForObject(preparedAt, String.class, nextId))
+        .as("la nueva versión conserva la fecha de la derivación")
+        .isNotNull()
+        .isEqualTo(jdbc.queryForObject(preparedAt, String.class, derivedId));
+  }
+
+  @Test
+  void aGoldenSetDerivedForAPackOfSomeInstitutionalKeysIsScoredOnThoseKeys() throws Exception {
+    UUID course = UUID.randomUUID();
+    ownCourse(course);
+    String goldenBase = "/api/llm/courses/" + course + "/golden-sets";
+    String goldenId = body(mvc.perform(asHumanTeacher(post(goldenBase), course)
+            .content("{\"name\":\"Base\"}"))
+        .andExpect(status().isCreated())).path("id").asText();
+    String institutionalCase = caseBody("{\"AUTONOMY\":80,\"CLARITY\":70,\"PROGRESSION\":60,"
+        + "\"COMPLIANCE\":90,\"EFFICIENCY\":50}");
+    for (int i = 0; i < 3; i++) {
+      mvc.perform(asHumanTeacher(post(goldenBase + "/" + goldenId + "/cases"), course)
+              .content(institutionalCase))
+          .andExpect(status().isCreated());
+    }
+    mvc.perform(asHumanTeacher(post(goldenBase + "/" + goldenId + "/publish"), course))
+        .andExpect(status().isOk());
+    String packBase = "/api/llm/courses/" + course + "/rubric-packs";
+    String packVersionId = body(mvc.perform(asHumanTeacher(post(packBase), course)
+            .content("{\"name\":\"Pack institucional parcial\",\"dimensions\":["
+                + packDimension("AUTONOMY", 60) + "," + packDimension("CLARITY", 40) + "]}"))
+        .andExpect(status().isCreated())).path("id").asText();
+    String derivedId = body(mvc.perform(
+            asHumanTeacher(post(packBase + "/" + packVersionId + "/derive-golden-set"), course)
+                .content("{\"golden_set_version_id\":\"" + goldenId + "\"}"))
+        .andExpect(status().isCreated())).path("id").asText();
+    String cases = goldenBase + "/" + derivedId + "/cases";
+
+    mvc.perform(asHumanTeacher(post(cases), course)
+            .content(caseBody("{\"AUTONOMY\":70,\"CLARITY\":80}")))
+        .andExpect(status().isCreated());
+    mvc.perform(asHumanTeacher(post(cases), course)
+            .content(caseBody("{\"AUTONOMY\":70}")))
+        .andExpect(status().isBadRequest());
+  }
+
+  private static String caseBody(String referenceScores) {
+    return "{\"transcript\":[{\"role\":\"STUDENT\",\"content\":\"Resuelvo el caso\"}],"
+        + "\"challenge_context\":{\"statement\":\"Resolver el problema\"},"
+        + "\"reference_scores\":" + referenceScores + "}";
+  }
+
+  private static String packDimension(String key, int weight) {
+    return "{\"key\":\"" + key + "\",\"label\":\"" + key + "\",\"criterion\":\"Criterio\","
+        + "\"anchors\":{\"low\":{\"behavior\":\"Bajo\",\"reference_score\":20,\"example\":\"Bajo\"},"
+        + "\"medium\":{\"behavior\":\"Medio\",\"reference_score\":60,\"example\":\"Medio\"},"
+        + "\"high\":{\"behavior\":\"Alto\",\"reference_score\":90,\"example\":\"Alto\"}},"
+        + "\"weight\":" + weight + "}";
   }
 
   @Test
@@ -550,6 +638,7 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
   @Test
   void calibrationRequestsAreValidated() throws Exception {
     UUID c = UUID.randomUUID();
+    ownCourse(c);
     mvc.perform(asHumanTeacher(post("/api/llm/courses/" + c + "/calibrations"), c).content("{}"))
         .andExpect(status().isBadRequest());
     mvc.perform(asHumanTeacher(get("/api/llm/courses/" + c + "/calibrations/" + UUID.randomUUID()), c))
@@ -562,6 +651,7 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
   void incompleteGoldenSetIsRejected() throws Exception {
     provider(200, PERFECT);
     UUID c = UUID.randomUUID();
+    ownCourse(c);
     String gbase = "/api/llm/courses/" + c + "/golden-sets";
     String gid =
         body(mvc.perform(asHumanTeacher(post(gbase), c).content("{\"name\":\"B\"}"))

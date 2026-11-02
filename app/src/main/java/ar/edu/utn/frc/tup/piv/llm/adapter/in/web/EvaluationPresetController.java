@@ -1,5 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.GESTOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_READ_ONLY_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.PublishPresetRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.preset.ClonedRubricResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.preset.PresetDetailResponse;
@@ -51,22 +57,28 @@ public class EvaluationPresetController {
    * @param page número de página (desde 0).
    * @param size tamaño de página.
    * @return plantillas públicas y privadas propias. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.rubric.read",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping
   public PresetPageResponse list(
       @RequestParam(required = false) String q,
       @RequestParam(name = "course_id", required = false) UUID courseId,
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "20") int size) {
-    return PresetPageResponse.from(service.findAvailable(authorization.requireHumanTeacher(), courseId, q, page, size));
+    return PresetPageResponse.from(service.findAvailable(authorization.requirePermittedUser(), courseId, q, page, size));
   }
 
   /** @param id plantilla buscada.
    * @param courseId curso opcional para leer un preset COURSE.
    * @return la plantilla completa si es visible para el llamador. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.rubric.read",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping("/{id}")
   public PresetDetailResponse get(
       @PathVariable UUID id, @RequestParam(name = "course_id", required = false) UUID courseId) {
-    return PresetDetailResponse.from(service.findById(id, courseId, authorization.requireHumanTeacher()));
+    return PresetDetailResponse.from(service.findById(id, courseId, authorization.requirePermittedUser()));
   }
 
   /** Una plantilla COURSE escribe en el curso destino: exige escritura, no solo
@@ -75,11 +87,14 @@ public class EvaluationPresetController {
    * @param request datos de la plantilla.
    * @param idempotencyKey clave de idempotencia.
    * @return 201 con la plantilla creada. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.rubric.write",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping
   public ResponseEntity<PresetDetailResponse> publish(
       @Valid @RequestBody PublishPresetRequest request,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
-    CallerIdentity actor = authorization.requireHumanTeacher();
+    CallerIdentity actor = authorization.requirePermittedUser();
     if (request.visibility() == PresetVisibility.COURSE && request.courseId() != null) {
       courseAuthorization.requireCourseMutation(request.courseId(), actor);
     }
@@ -103,12 +118,15 @@ public class EvaluationPresetController {
    * @param courseId curso destino; el llamador debe ser docente activo.
    * @param idempotencyKey clave de idempotencia.
    * @return 201 con el borrador de rúbrica creado en el curso. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.rubric.write",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/{id}/clone-to-course/{courseId}")
   public ResponseEntity<ClonedRubricResponse> cloneToCourse(
       @PathVariable UUID id,
       @PathVariable UUID courseId,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
-    CallerIdentity actor = authorization.requireHumanTeacher();
+    CallerIdentity actor = authorization.requirePermittedUser();
     courseAuthorization.requireCourseMutation(courseId, actor);
     ClonedRubricResponse created =
         ClonedRubricResponse.from(service.clonePresetToCourse(id, courseId, actor, idempotencyKey));

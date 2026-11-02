@@ -76,7 +76,7 @@ class ShadowRunControllerTest {
 
   @Test
   void createRequiresATeacherOfTheCourseAndAnswersAccepted() {
-    when(auth.requireHumanTeacher()).thenReturn(actor);
+    when(auth.requirePermittedUser()).thenReturn(actor);
     var candidate = UUID.randomUUID();
     var key = UUID.randomUUID();
     var queued = run(ShadowRun.State.QUEUED);
@@ -96,7 +96,7 @@ class ShadowRunControllerTest {
 
   @Test
   void readOnlyProfessorCannotCreateShadowRun() {
-    when(auth.requireHumanTeacher()).thenReturn(actor);
+    when(auth.requirePermittedUser()).thenReturn(actor);
     org.mockito.Mockito.doThrow(new org.springframework.web.server.ResponseStatusException(
             HttpStatus.FORBIDDEN, "El actor no tiene permisos de escritura en este curso"))
         .when(courses).requireCourseMutation(course, actor);
@@ -113,7 +113,7 @@ class ShadowRunControllerTest {
 
   @Test
   void listAndGetAlsoRequireATeacherOfTheCourse() {
-    when(auth.requireHumanTeacher()).thenReturn(actor);
+    when(auth.requirePermittedUser()).thenReturn(actor);
     var r = run(ShadowRun.State.COMPLETED);
     when(service.list(course)).thenReturn(List.of(r));
     when(service.get(course, r.id())).thenReturn(r);

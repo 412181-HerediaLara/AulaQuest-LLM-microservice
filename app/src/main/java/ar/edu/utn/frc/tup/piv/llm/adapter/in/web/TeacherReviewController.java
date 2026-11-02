@@ -1,5 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.GESTOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_READ_ONLY_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.evaluation.AppealPageResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.evaluation.CorrectionRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.evaluation.CorrectionResponse;
@@ -23,6 +29,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}")
 public class TeacherReviewController {
+  /** Scope de servicio que acepta el contrato de estas rutas. */
+  private static final String SERVICE_SCOPE = "llm.golden-set.manage";
+
   /** Listado de apelaciones. */
   private final EvaluationAppealService appeals;
 
@@ -56,6 +65,10 @@ public class TeacherReviewController {
    * @param page página, desde 0
    * @param size tamaño de página, de 1 a 100
    * @return la página de apelaciones */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.evaluation.read",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping("/appeals")
   public AppealPageResponse list(
       @PathVariable UUID courseId,
@@ -71,6 +84,10 @@ public class TeacherReviewController {
    * @param attemptId intento a revisar
    * @param request origen, resultado, nota y dimensiones nuevas y motivo
    * @return la corrección registrada */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.evaluation.write",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @PostMapping("/attempts/{attemptId}/evaluation/corrections")
   @ResponseStatus(HttpStatus.CREATED)
   public CorrectionResponse correct(

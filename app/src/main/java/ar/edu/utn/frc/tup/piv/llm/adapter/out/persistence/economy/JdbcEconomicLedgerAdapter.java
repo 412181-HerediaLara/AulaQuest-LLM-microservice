@@ -1,14 +1,17 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.credits.CreditLedgerJournal;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PhysicalAttemptPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCostLedgerPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.IndividualBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditLoggingPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import org.springframework.beans.factory.annotation.Autowired;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicAccount;
 import java.math.BigDecimal;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicClaim;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.LogicalOperation;
@@ -36,6 +39,10 @@ public final class JdbcEconomicLedgerAdapter
   private static final int TRANSACTION_TIMEOUT_SECONDS = 2;
   /** Transacciones propias; jamás se extienden alrededor de la red. */
   private final TransactionTemplate transactions;
+  /** Joined provenance for upgraded financial mutations. */
+  private final CreditLedgerJournal creditJournal;
+  /** Comando masivo con transacción y respuesta durable propias. */
+  private final BulkCreditTopUps bulkTopUps;
   /** Cortes históricos y fuente vigente de asignaciones. */
   private final EconomicAccounts accounts;
   /** Operaciones y fencing. */
@@ -60,15 +67,27 @@ public final class JdbcEconomicLedgerAdapter
   /** @param jdbc base propia del servicio
    * @param manager coordinador de transacciones */
   public JdbcEconomicLedgerAdapter(JdbcTemplate jdbc, PlatformTransactionManager manager) {
-    this(jdbc, manager, null);
+    this(jdbc, manager, null, null, null);
   }
 
   /** @param jdbc base propia
    * @param manager transacciones
    * @param audit auditoría obligatoria del crédito */
-  @Autowired
   public JdbcEconomicLedgerAdapter(JdbcTemplate jdbc, PlatformTransactionManager manager, AuditLoggingPort audit) {
+    this(jdbc, manager, audit, null, null);
+  }
+
+  /** Dependencias del comando masivo idempotente.
+   * @param jdbc base propia
+   * @param manager transacciones
+   * @param audit auditoría del ledger
+   * @param idempotencyParam respuesta durable
+   * @param mapperParam serialización durable */
+  @Autowired
+  public JdbcEconomicLedgerAdapter(JdbcTemplate jdbc, PlatformTransactionManager manager, AuditLoggingPort audit,
+      VerificationIdempotencyPort idempotencyParam, ObjectMapper mapperParam) {
     this.transactions = new TransactionTemplate(manager);
+    this.creditJournal = new CreditLedgerJournal(jdbc);
     this.transactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     this.transactions.setTimeout(TRANSACTION_TIMEOUT_SECONDS);
     this.sql = new EconomicSql(jdbc);
@@ -81,18 +100,34 @@ public final class JdbcEconomicLedgerAdapter
     this.settlement = new ProviderCostSettlement(jdbc, sql);
     this.costAttempts = new ProviderCostAttempts(jdbc, sql, costRequests, attempts, settlement);
     this.budgetCredits = new IndividualBudgetCredits(jdbc, sql, accounts, audit);
+    this.bulkTopUps = new BulkCreditTopUps(manager, idempotencyParam, mapperParam, accounts, sql, budgetCredits);
   }
 
   /** {@inheritDoc} */
   @Override
   public Initialization initialize(AccountOpening opening, BigDecimal initialUsd, CallerIdentity actor) {
-    return command(() -> budgetCredits.initialize(opening, initialUsd, actor));
+    return write(() -> budgetCredits.initialize(opening, initialUsd, actor));
   }
 
   /** {@inheritDoc} */
   @Override
   public Credit topUp(TopUp command) {
-    return command(() -> budgetCredits.topUp(command));
+    return write(() -> budgetCredits.topUp(command));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public BulkTopUpResult topUpBulk(BulkTopUp bulk) {
+    return bulkTopUps.topUp(bulk);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public CoursePoolSnapshot coursePool(UUID course) {
+    return command(() -> {
+      sql.lock(course);
+      return bulkTopUps.pool(course);
+    });
   }
 
   /** {@inheritDoc} */
@@ -120,19 +155,19 @@ public final class JdbcEconomicLedgerAdapter
   /** {@inheritDoc} */
   @Override
   public Admission begin(ProviderCostLedgerPort.Request request) {
-    return command(() -> costRequests.begin(request));
+    return write(() -> costRequests.begin(request));
   }
 
   /** {@inheritDoc} */
   @Override
   public boolean authorize(Claim claim, PhysicalAttemptPort.Request attempt, BigDecimal maximumUsd) {
-    return command(() -> costAttempts.authorize(claim, attempt, maximumUsd));
+    return write(() -> costAttempts.authorize(claim, attempt, maximumUsd));
   }
 
   /** {@inheritDoc} */
   @Override
   public void finish(Claim claim) {
-    command(() -> {
+    write(() -> {
       costAttempts.finish(claim);
       return null;
     });
@@ -156,25 +191,25 @@ public final class JdbcEconomicLedgerAdapter
   /** {@inheritDoc} */
   @Override
   public int recoverRequests(int limit) {
-    return command(() -> costAttempts.recover(limit));
+    return write(() -> costAttempts.recover(limit));
   }
 
   /** {@inheritDoc} */
   @Override
   public boolean prepare(PhysicalAttemptPort.Request request) {
-    return command(() -> physical.prepare(request));
+    return write(() -> physical.prepare(request));
   }
 
   /** {@inheritDoc} */
   @Override
   public int recoverPhysical(int limit) {
-    return command(() -> physical.recover(limit));
+    return write(() -> physical.recover(limit));
   }
 
   /** {@inheritDoc} */
   @Override
   public void reconcilePrice(PhysicalAttemptPort.PriceResolution resolution) {
-    command(() -> {
+    write(() -> {
       attempts.reconcilePrice(resolution);
       settlement.settle(resolution.attemptId());
       return null;
@@ -184,7 +219,7 @@ public final class JdbcEconomicLedgerAdapter
   /** {@inheritDoc} */
   @Override
   public void open(AccountOpening opening) {
-    command(() -> {
+    write(() -> {
       accounts.open(opening);
       return null;
     });
@@ -193,19 +228,19 @@ public final class JdbcEconomicLedgerAdapter
   /** {@inheritDoc} */
   @Override
   public Reservation reserve(LogicalOperation operation, Duration lease) {
-    return command(() -> operations.reserve(operation, lease));
+    return write(() -> operations.reserve(operation, lease));
   }
 
   /** {@inheritDoc} */
   @Override
   public boolean authorize(EconomicClaim claim, Attempt attempt) {
-    return command(() -> attempts.authorize(claim, attempt));
+    return write(() -> attempts.authorize(claim, attempt));
   }
 
   /** {@inheritDoc} */
   @Override
   public void record(UUID attemptId, PhysicalEvidence evidence) {
-    command(() -> {
+    write(() -> {
       attempts.record(attemptId, evidence);
       settlement.settle(attemptId);
       return null;
@@ -215,7 +250,7 @@ public final class JdbcEconomicLedgerAdapter
   /** {@inheritDoc} */
   @Override
   public void confirm(EconomicClaim claim, UUID winningAttempt) {
-    command(() -> {
+    write(() -> {
       attempts.confirm(claim, winningAttempt);
       return null;
     });
@@ -224,7 +259,7 @@ public final class JdbcEconomicLedgerAdapter
   /** {@inheritDoc} */
   @Override
   public void release(EconomicClaim claim) {
-    command(() -> {
+    write(() -> {
       operations.release(claim);
       return null;
     });
@@ -233,7 +268,7 @@ public final class JdbcEconomicLedgerAdapter
   /** {@inheritDoc} */
   @Override
   public int recover(int limit) {
-    return command(() -> recovery.recover(limit));
+    return write(() -> recovery.recover(limit));
   }
 
   /** {@inheritDoc} */
@@ -245,9 +280,18 @@ public final class JdbcEconomicLedgerAdapter
   /** {@inheritDoc} */
   @Override
   public void reconcile(UUID operationId, long generation, ReservationState resolution, String evidenceReference) {
-    command(() -> {
+    write(() -> {
       recovery.reconcile(operationId, generation, resolution, evidenceReference);
       return null;
+    });
+  }
+
+  private <T> T write(Supplier<T> action) {
+    return command(() -> {
+      creditJournal.begin();
+      T result = action.get();
+      creditJournal.flush();
+      return result;
     });
   }
 

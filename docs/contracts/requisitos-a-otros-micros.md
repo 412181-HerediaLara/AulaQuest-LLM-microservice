@@ -20,6 +20,9 @@ actualiza aquí y se referencia el contrato del dueño; no se crea un archivo pa
 | `courses-service` | Catálogo de cohortes y desafíos calibrables (sincronización completa e incremental). | HTTP desde Tema 07. | Propuesto: ver RQ-CS-03. |
 | `admin-service` | No aporta datos de dominio: consume la API de administración de Tema 07 con identidad delegada. | HTTP hacia Tema 07. | Propuesto en OpenAPI. |
 | `challenges-service` | Ninguno directo. Practice es el dueño del ciclo de práctica e intento. | No aplica. | Decisión vigente. |
+| `market-service` (T09) | Oferta de Créditos de IA, identidad de orden/comprador y evidencia de cobro, cierre y adjudicación. | Por acordar (ver D). | Sin contrato: propuesta de Tema 07. |
+| `accounting-service` (T08) | Evidencia consultable del hold confirmado y compensación de un cobro sin entrega. | Indirecto vía Mercado (ver D). | Sin contrato: falta operación de compensación. |
+| Gateway / Identity (T01) | Identidad técnica de Mercado hacia Tema 07 y alta de las capacidades `llm.funding-*`. | Catálogo de permisos y `needs`/`offers`. | Sin alta. |
 
 ## A. Requisitos a `practice-service`
 
@@ -197,6 +200,98 @@ está autorizado — ambos como Problem Details.
 JWT, paginación y semántica de `updatedSince`). No implementar un consumidor de este catálogo
 asumiendo que ya está acordado.
 
+## D. Requisitos comerciales de la economía de Créditos (B8)
+
+**Estado:** propuesta de Tema 07, **sin acuerdo de ningún equipo**. Las capacidades financieras
+internas de LLM existen y están probadas con fakes ([continuidad](../02-arquitectura-y-plataforma/economia-creditos-por-partidas.md),
+[ADR-031](../00-gobierno-y-evolucion/adr/ADR-031-economia-creditos-por-partidas.md)); no hay
+adaptador comercial, endpoint M2M, tópico ni scope implementado. Nada de esta sección autoriza a
+implementar un consumidor o productor.
+
+### Evidencia relevada (2026-11-01, `develop` de cada repositorio, solo lectura)
+
+| Repositorio | Lo que existe | Lo que falta para Créditos de IA |
+|---|---|---|
+| `tpi-market` (`a993486`) | Saga de compra `CREATED → HOLD_REQUESTED → HOLD_GRANTED → ITEM_PROVISION_REQUESTED → ITEM_PROVISIONED → CONFIRMED`; entrega por Inventario o por `ITEM_CONFIRMED`→`ITEM_CREDITED` de Accounting; subastas con `AuctionClosed` por outbox. `ItemType` = `SHIELD`, `BOOST_XP`, `BOOST_COINS`, `LIFE`. | Tipo de oferta cuya entrega haga `llm-service`; referencia estable oferta↔cupo; comando y respuesta de entrega con LLM; evidencia de cierre de oferta (los endpoints de estado de oferta se retiraron en #337). |
+| `tpi-accounting` (`90cfda8`) | Holds de monedas (`HOLD_CREATE/CONFIRM/RELEASE/EXPIRE/INCREASE`), `GET /holds/{holdId}` para conciliación (Mercado #114), `COINS_REVERSAL` solo para reversión de desafíos de Motor. | Revertir un hold **ya confirmado** de una compra cuya entrega en LLM falló. |
+| `tpi-api-gateway` (`434149d`) / `tpi-users` (`c5a9a66`) | Ruteo genérico `/api/llm/**`; catálogo con `llm.budget.read`, `llm.budget.write`, `llm.budget-admin.write`, `llm.my-budget.read`. | Identidad técnica `market-service`→`llm-service` y su scope; capacidades `llm.funding-admin.write`, `llm.funding.request`, `llm.funding.approve`, `llm.funding-limits.write`, `llm.funding-backing.write`, `llm.funding-origin.read`, `llm.market-capacity.write`. |
+
+No se encontraron issues ni PRs en esos repositorios que mencionen Créditos de IA o `llm-service`.
+
+### RQ-MK-01 — Oferta de Créditos de IA (`market-service`)
+
+Mercado publica una oferta (directa o subasta) cuyo ítem son Créditos de IA de **una** cohorte.
+Tema 07 necesita: `offer_id` estable e inmutable (es el `offerReference` del cupo LLM),
+`course_cohort_id`, `organization_id`, tipo `DIRECT_PURCHASE` o `AUCTION` y la cantidad de
+Créditos por unidad en múltiplos de 10 (`CREDITS_V1`). El precio en monedas y el stock comercial
+quedan en Mercado; LLM nunca los recibe ni los valida.
+
+El docente aparta el cupo en LLM **después** de que la oferta exista: hasta entonces LLM no expone
+ninguna API de cupos, porque un cupo sin oferta real comprometería financiación que solo se libera
+con evidencia comercial de cierre (`canReleaseClosedOffer`).
+
+### RQ-MK-02 — Orden y secuencia de entrega (`market-service` → `llm-service`)
+
+Secuencia propuesta sobre la saga existente, con LLM como proveedor de la entrega:
+
+```mermaid
+sequenceDiagram
+    participant M as market-service
+    participant A as accounting-service
+    participant L as llm-service
+    M->>A: HOLD_CREATE (monedas, reversible)
+    A-->>M: HOLD_CREATED
+    M->>L: reservar(order_id, offer_id, student_id, cohorte, créditos)
+    L-->>M: RESERVED | REJECTED(capacidad, comprador, términos)
+    alt RESERVED
+        M->>A: HOLD_CONFIRM (cobro)
+        A-->>M: HOLD_CONFIRMED
+        M->>L: entregar(order_id, evidencia = hold_id confirmado)
+        L-->>M: DELIVERED (idempotente por order_id)
+    else REJECTED o hold liberado/vencido/rechazado
+        M->>A: HOLD_RELEASE
+        M->>L: cancelar(order_id) si estaba RESERVED
+    end
+```
+
+Garantías que el contrato debe fijar (invariantes de §8.4 del plan y de ADR-031):
+
+- La reserva LLM ocurre **antes** del cobro irreversible; una deuda previa del alumno no es motivo
+  de rechazo, la falta de capacidad del cupo sí.
+- `order_id` es la identidad comercial única; una repetición con otros términos (comprador,
+  importe, cupo) es conflicto, no otra compra. La clave de transporte puede cambiar sin duplicar.
+- Una sola entrega por orden; una cancelación terminal no resucita con una confirmación tardía.
+- Ante respuesta perdida, ambos lados consultan el estado por `order_id` (LLM ya conserva
+  `RESERVED`, `RECONCILIATION_REQUIRED`, `DELIVERED`, `CANCELLED`); nunca se libera capacidad
+  mientras se desconoce si hubo cobro.
+- Canal: la plataforma prohíbe HTTP directo entre microservicios. Mercado y Accounting usan Kafka
+  con comando/respuesta; se propone el mismo patrón, con nombres de tópico, eventos y payload a
+  definir **por Mercado** como dueño de la saga.
+
+### RQ-MK-03 — Cierre de oferta y adjudicación de subasta (`market-service`)
+
+LLM libera el remanente de un cupo solo con evidencia de que la oferta cerró y de que no queda una
+adjudicación pendiente. Necesita un hecho consultable o publicado con `offer_id`, estado final y,
+en subastas, el único ganador (`AuctionClosed` ya existe para avisos; falta acordar que sea
+evidencia financiera y su payload). Un cupo `AUCTION` representa una sola recompensa.
+
+### RQ-AC-01 — Compensación de cobro sin entrega (`accounting-service`)
+
+Si el hold quedó confirmado y la entrega en LLM no puede completarse (cupo congelado, cerrado o
+rechazo terminal), hace falta una operación de Accounting que devuelva las monedas de esa compra
+con identidad idempotente ligada a `order_id`/`hold_id`. Hoy solo existe `COINS_REVERSAL` para
+desafíos. Sin esta operación, la orden queda en `RECONCILIATION_REQUIRED` en LLM y la conciliación
+es manual: B8 no puede declararse completo.
+
+### RQ-ID-01 — Identidad técnica y permisos (Gateway / Identity)
+
+- Alta de un scope ofrecido por `llm-service` para que `market-service` ejecute reservar/entregar/
+  cancelar/consultar (nombre a acordar; LLM lo agregaría a `offers` en `tpi-integration.yml` solo
+  tras el acuerdo). El principal debe ser de servicio, sin usuario delegado: `Order` rechaza
+  actores humanos.
+- Alta en el catálogo de las capacidades humanas de [`credit-economy-authorization.md`](credit-economy-authorization.md).
+  Sin esos grants el guard de las rutas v2 falla cerrado.
+
 ## C. Límites deliberados
 
 - `admin-service` no entrega ni recibe claves de proveedores LLM: solo invoca la API de Tema 07;
@@ -220,3 +315,11 @@ asumiendo que ya está acordado.
    pendientes de evaluación?
 9. Courses: ¿cuál es la ruta, los scopes JWT y la semántica de paginación/`updatedSince` para el
    catálogo de calibración (RQ-CS-03)?
+10. Mercado: ¿acepta un tipo de oferta cuya entrega haga `llm-service`, con `offer_id` inmutable
+    por cohorte y la secuencia reservar → cobrar → entregar (RQ-MK-01/02)?
+11. Mercado: ¿qué tópicos, eventos y payload define para ese comando/respuesta, y qué hecho
+    acredita el cierre de una oferta y la adjudicación única de una subasta (RQ-MK-03)?
+12. Accounting: ¿puede ofrecer la devolución idempotente de un hold confirmado por compra
+    (RQ-AC-01)? ¿Con qué identidad y quién la solicita (Mercado como dueño de la saga)?
+13. Gateway/Identity: ¿qué nombre de scope y audiencia rigen `market-service`→`llm-service`, y
+    cuándo se dan de alta las capacidades `llm.funding-*` y `llm.market-capacity.write` (RQ-ID-01)?

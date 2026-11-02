@@ -5,6 +5,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringFailure;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.SnapshotFile;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.AuthoringChangeSetStatusPayload;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -21,6 +24,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -67,6 +71,8 @@ public class JdbcAuthoringRequestStore implements AuthoringRequestStore {
   private final JdbcTemplate jdbc;
   /** JSON serializer and reader. */
   private final ObjectMapper mapper;
+  /** Outbox producer of the terminal-status events, enqueued in the same transaction. */
+  private final KafkaEventProducer events;
   /** Request row mapper. */
   private final RowMapper<AuthoringRequest> requests = (rs, n) -> mapRequest(rs);
   /** Stored request row mapper with its payload hash. */
@@ -82,10 +88,13 @@ public class JdbcAuthoringRequestStore implements AuthoringRequestStore {
   /**
    * @param jdbcParam JDBC access
    * @param mapperParam JSON serializer
+   * @param eventsParam outbox producer of the terminal-status events
    */
-  public JdbcAuthoringRequestStore(JdbcTemplate jdbcParam, ObjectMapper mapperParam) {
+  public JdbcAuthoringRequestStore(
+      JdbcTemplate jdbcParam, ObjectMapper mapperParam, KafkaEventProducer eventsParam) {
     this.jdbc = jdbcParam;
     this.mapper = mapperParam;
+    this.events = eventsParam;
   }
 
   /** {@inheritDoc}. */
@@ -184,18 +193,25 @@ public class JdbcAuthoringRequestStore implements AuthoringRequestStore {
 
   /** {@inheritDoc}. */
   @Override
+  @Transactional
   public int failExhausted(int maxAttempts) {
-    return jdbc.update(
-        """
-        update llm.authoring_requests
-        set status = 'FAILED', failure_code = ?, failure_detail_safe = ?, updated_at = now(),
-            finished_at = now(), claimed_at = null, lease_until = null, claim_token = null
-        where attempt_count >= ?
-          and (status = 'PENDING' or (status = 'GENERATING' and lease_until <= now()))
-        """,
-        ATTEMPTS_EXHAUSTED,
-        EXHAUSTED_DETAIL,
-        maxAttempts);
+    List<Terminal> failed =
+        jdbc.query(
+            """
+            update llm.authoring_requests
+            set status = 'FAILED', failure_code = ?, failure_detail_safe = ?, updated_at = now(),
+                finished_at = now(), claimed_at = null, lease_until = null, claim_token = null
+            where attempt_count >= ?
+              and (status = 'PENDING' or (status = 'GENERATING' and lease_until <= now()))
+            returning id, course_cohort_id, challenge_id
+            """,
+            (rs, n) -> terminal(rs),
+            ATTEMPTS_EXHAUSTED,
+            EXHAUSTED_DETAIL,
+            maxAttempts);
+    failed.forEach(
+        row -> announce(row, AuthoringChangeSetStatusPayload.FAILED, ATTEMPTS_EXHAUSTED, null));
+    return failed.size();
   }
 
   /** {@inheritDoc}. */
@@ -230,6 +246,7 @@ public class JdbcAuthoringRequestStore implements AuthoringRequestStore {
         ready.deploymentId(),
         ready.provider(),
         ready.modelId());
+    announce(id, AuthoringChangeSetStatusPayload.READY, null, ready.contentSha256());
     return true;
   }
 
@@ -255,21 +272,64 @@ public class JdbcAuthoringRequestStore implements AuthoringRequestStore {
 
   /** {@inheritDoc}. */
   @Override
+  @Transactional
   public boolean fail(UUID id, int attempt, String code, String detail) {
-    return jdbc.update(
-            """
-            update llm.authoring_requests
-            set status = 'FAILED', finished_at = now(), updated_at = now(), claimed_at = null,
-                lease_until = null, claim_token = null, failure_code = ?,
-                failure_detail_safe = ?
-            where id = ? and status = 'GENERATING' and attempt_count = ?
-              and lease_until > clock_timestamp()
-            """,
-            code,
-            detail,
-            id,
-            attempt)
-        == 1;
+    boolean failed =
+        jdbc.update(
+                """
+                update llm.authoring_requests
+                set status = 'FAILED', finished_at = now(), updated_at = now(), claimed_at = null,
+                    lease_until = null, claim_token = null, failure_code = ?,
+                    failure_detail_safe = ?
+                where id = ? and status = 'GENERATING' and attempt_count = ?
+                  and lease_until > clock_timestamp()
+                """,
+                code,
+                detail,
+                id,
+                attempt)
+            == 1;
+    if (failed) {
+      announce(id, AuthoringChangeSetStatusPayload.FAILED, code, null);
+    }
+    return failed;
+  }
+
+  /** Enqueues the terminal-status event in the caller's transaction.
+   * It never carries the ChangeSet: the consumer reads it over HTTP.
+   * @param id request that reached a terminal state
+   * @param status {@code READY} or {@code FAILED}
+   * @param failureCode safe failure code, or {@code null}
+   * @param changeSetSha256 hash of the stored ChangeSet, or {@code null} */
+  private void announce(UUID id, String status, String failureCode, String changeSetSha256) {
+    jdbc.query(
+        """
+        select id, course_cohort_id, challenge_id
+        from llm.authoring_requests
+        where id = ?
+        """,
+        (RowCallbackHandler) rs -> announce(terminal(rs), status, failureCode, changeSetSha256),
+        id);
+  }
+
+  /** Same as above for a row already read, so a batch needs no lookup per request.
+   * @param row identifiers of the request that reached a terminal state
+   * @param status {@code READY} or {@code FAILED}
+   * @param failureCode safe failure code, or {@code null}
+   * @param changeSetSha256 hash of the stored ChangeSet, or {@code null} */
+  private void announce(Terminal row, String status, String failureCode, String changeSetSha256) {
+    var payload =
+        new AuthoringChangeSetStatusPayload(
+            row.id(), row.cohort(), row.challengeId(), status, failureCode, changeSetSha256);
+    events.enqueueForCourse(
+        KafkaTopics.LLM_EVENTS, row.id().toString(), payload.eventType(), payload, row.cohort());
+  }
+
+  private static Terminal terminal(ResultSet rs) throws SQLException {
+    return new Terminal(
+        rs.getObject("id", UUID.class),
+        rs.getObject("course_cohort_id", UUID.class),
+        rs.getObject("challenge_id", UUID.class));
   }
 
   /** {@inheritDoc}. */
@@ -464,4 +524,10 @@ public class JdbcAuthoringRequestStore implements AuthoringRequestStore {
    * @param courseCohortId request cohort
    * @param status current status */
   private record Candidate(UUID id, UUID courseCohortId, String status) { }
+
+  /** Identifiers of a request that reached a terminal state, read once for its event.
+   * @param id request id
+   * @param cohort request cohort
+   * @param challengeId challenge the ChangeSet applies to */
+  private record Terminal(UUID id, UUID cohort, UUID challengeId) { }
 }

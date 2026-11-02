@@ -10,6 +10,8 @@ import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseOrganizationQueryPort;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.OrganizationScopeUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
@@ -131,6 +133,8 @@ public class RagIngestionJobWorker {
 
   /** Descarga binarios y transcripciones de Cursos por el Gateway (VIDEO). */
   private final CourseContentPort courseContent;
+  /** Resolves the persisted owner for legacy Courses downloads. */
+  private final CourseOrganizationQueryPort courseOwners;
 
   /** Material por referencia: copia del staging o URL prefirmada (T17). */
   private final MaterialFetcher materials;
@@ -181,6 +185,7 @@ public class RagIngestionJobWorker {
     this.ingestion = dependencies.ingestion();
     this.urlExtraction = dependencies.extractors().urlExtraction();
     this.courseContent = dependencies.extractors().downloads().courseContent();
+    this.courseOwners = dependencies.extractors().downloads().courseOwners();
     this.materials =
         new MaterialFetcher(
             dependencies.extractors().downloads().objectDownload(),
@@ -190,6 +195,7 @@ public class RagIngestionJobWorker {
         new FileMaterialExtractor(
             dependencies.extractors().documents(),
             this.courseContent,
+            this.courseOwners,
             this.materials,
             options.maxUploadBytes(),
             options.imageOcrBudget());
@@ -312,11 +318,21 @@ public class RagIngestionJobWorker {
     /** Descargas de material.
      * @param courseContent descarga de transcripciones de Cursos (VIDEO)
      * @param objectDownload descarga el material por URL prefirmada (FILE, T17)
-     * @param staging copia del material bajada al recibir el evento (FILE) */
+     * @param staging copia del material bajada al recibir el evento (FILE)
+     * @param courseOwners dueños persistidos de cursos */
     public record Downloads(
         CourseContentPort courseContent,
         ObjectDownloadPort objectDownload,
-        MaterialStagingPort staging) { }
+        MaterialStagingPort staging,
+        CourseOrganizationQueryPort courseOwners) {
+      /** Compatibility for callers without a course owner source.
+       * @param content Courses content client
+       * @param objects object downloader
+       * @param staged staging store */
+      public Downloads(CourseContentPort content, ObjectDownloadPort objects, MaterialStagingPort staged) {
+        this(content, objects, staged, id -> Optional.empty());
+      }
+    }
   }
 
   /** Colaboradores de extracción, indexado y reporte de fallos del worker.
@@ -399,7 +415,8 @@ public class RagIngestionJobWorker {
         job.sourceType(),
         job.requestId(),
         job.traceparent());
-    // La correlación del job entra al MDC: el evento de fallo sale por el outbox
+    // La correlación del job entra al MDC: el evento de fallo sale por el
+    // outbox
     // hereda su X-Request-Id y traceparent, y la cohorte particiona los logs.
     if (job.requestId() != null) {
       MDC.put(TraceContext.REQUEST_ID_MDC_KEY, job.requestId());
@@ -416,7 +433,8 @@ public class RagIngestionJobWorker {
             "Ingesta RAG: cohorte sin IA, se difiere el trabajo [jobId={}, cohorte={}]",
             job.id(),
             job.courseCohortId());
-        // La copia del staging se conserva: la URL prefirmada vence a los 30 min
+        // La copia del staging se conserva: la URL prefirmada vence a los 30
+        // min
         // y la reanudación la necesita (el staging la purga a las 24 h).
         requeued = failures.deferAndReport(job);
         return;
@@ -448,7 +466,8 @@ public class RagIngestionJobWorker {
       metrics.recordIngestionDuration(
           metricContext, Duration.ofNanos(System.nanoTime() - start), job.sourceType().name(), "success");
       if (!document.active()) {
-        // Shadow Indexing: la versión nueva quedó pendiente de activación manual.
+        // Shadow Indexing: la versión nueva quedó pendiente de activación
+        // manual.
         metrics.recordUnactivatedIndexAlert();
       }
     } catch (RuntimeException failure) {
@@ -495,7 +514,9 @@ public class RagIngestionJobWorker {
   private String extractVideo(RagIngestionJob job) {
     if (job.transcriptUrl() != null && !job.transcriptUrl().isBlank()) {
       return TranscriptTextNormalizer.normalize(
-          courseContent.downloadTranscript(job.transcriptUrl(), job.traceparent(), job.requestId()));
+          courseContent.downloadTranscript(courseOwners.find(job.courseCohortId())
+              .orElseThrow(OrganizationScopeUnavailableException::new),
+              job.transcriptUrl(), job.traceparent(), job.requestId()));
     }
     return videoTranscript.extractTranscript(job.url(), job.source().language());
   }
@@ -505,7 +526,8 @@ public class RagIngestionJobWorker {
    * @return {@code true} si el trabajo volvió a la cola para reintentarse */
   private boolean handleFailure(RagIngestionJob job, RuntimeException failure) {
     if (failure instanceof RagMaterialIndexer.MaterialRemovedException) {
-      // El listener ya dejó el trabajo en DEAD_LETTER al procesar la baja. No se
+      // El listener ya dejó el trabajo en DEAD_LETTER al procesar la baja. No
+      // se
       // reintenta ni se emite evento: un INDEXING_FAILED por un material
       // deliberadamente retirado sería ruido para Tema 02.
       LOG.info("Ingesta abortada, el material fue dado de baja [jobId={}]", job.id());

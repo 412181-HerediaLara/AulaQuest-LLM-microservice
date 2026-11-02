@@ -1,5 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.GESTOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_READ_ONLY_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.CalibrationMetricsResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.ChallengeCalibrationDraftRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.ChallengeCalibrationRequest;
@@ -24,7 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
 /** HTTP facade for course-partitioned hierarchical calibration workflows. */
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseCohorteId}")
-public final class HierarchicalCalibrationController {
+public class HierarchicalCalibrationController {
   /** Challenge draft use case. */
   private final ChallengeCalibrationService challenges;
   /** Hierarchy query use case. */
@@ -54,6 +60,9 @@ public final class HierarchicalCalibrationController {
    * @param courseCohorteId course partition
    * @param request creation input
    * @return created overlay */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.calibration.write",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/challenge-calibrations")
   public ResponseEntity<?> create(@PathVariable UUID courseCohorteId,
       @RequestBody ChallengeCalibrationRequest request) {
@@ -67,6 +76,9 @@ public final class HierarchicalCalibrationController {
    * @param challengeId challenge identifier
    * @param request draft input
    * @return updated overlay */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.calibration.write",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PutMapping("/challenge-calibrations/{challengeId}/draft")
   public ResponseEntity<?> draft(@PathVariable UUID courseCohorteId, @PathVariable UUID challengeId,
       @RequestBody ChallengeCalibrationDraftRequest request) {
@@ -90,6 +102,9 @@ public final class HierarchicalCalibrationController {
    * @param challengeId challenge identifier
    * @param request rebase input
    * @return rebased overlay */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.calibration.write",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/challenge-calibrations/{challengeId}/rebase")
   public ResponseEntity<?> rebase(@PathVariable UUID courseCohorteId, @PathVariable UUID challengeId,
       @RequestBody RebaseRequest request) {
@@ -102,6 +117,9 @@ public final class HierarchicalCalibrationController {
    * @param courseCohorteId course partition
    * @param challengeId challenge identifier
    * @return review state */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.calibrations.read",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping("/challenge-calibrations/{challengeId}/reviews")
   public ResponseEntity<?> review(@PathVariable UUID courseCohorteId, @PathVariable UUID challengeId) {
     authorize(courseCohorteId);
@@ -112,6 +130,9 @@ public final class HierarchicalCalibrationController {
    * @param courseCohorteId course partition
    * @param runId calibration run
    * @return metrics response */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.calibrations.read",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping("/calibrations/{runId}/metrics")
   public CalibrationMetricsResponse metrics(@PathVariable UUID courseCohorteId,
       @PathVariable UUID runId) {
@@ -144,13 +165,13 @@ public final class HierarchicalCalibrationController {
   }
 
   private CallerIdentity authorize(UUID courseId) {
-    CallerIdentity actor = identity.requireHumanTeacher();
+    CallerIdentity actor = identity.requirePermittedUser();
     courses.requireCourseTeacher(courseId, actor);
     return actor;
   }
 
   private CallerIdentity authorizeMutation(UUID courseId) {
-    CallerIdentity actor = identity.requireHumanTeacher();
+    CallerIdentity actor = identity.requirePermittedUser();
     courses.requireCourseMutation(courseId, actor);
     return actor;
   }

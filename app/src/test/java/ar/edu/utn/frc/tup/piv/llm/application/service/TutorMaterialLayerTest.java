@@ -41,9 +41,13 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.List;
 import java.time.Instant;
+import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -197,7 +201,7 @@ class TutorMaterialLayerTest {
 
   /** Una búsqueda que llega a tiempo no deja ningún aviso. */
   @Test
-  void aSearchThatArrivesInTimeLogsNothing() {
+  void aSearchThatArrivesInTimeLogsOnlyMetadata() {
     when(rag.contextFor(any(), anyString())).thenReturn(supported(MATERIAL));
     Logger logger = (Logger) LoggerFactory.getLogger(TutorMaterialLookup.class);
     ListAppender<ILoggingEvent> appender = new ListAppender<>();
@@ -206,8 +210,41 @@ class TutorMaterialLayerTest {
     try {
       service(enabled(800)).respond(request("¿cómo arranco?"), UUID.randomUUID(), actor);
 
-      assertThat(appender.list).isEmpty();
+      assertThat(appender.list).singleElement().satisfies(event -> {
+        assertThat(event.getLevel()).isEqualTo(Level.INFO);
+        assertThat(event.getFormattedMessage()).contains("seccion_presente=", "resultado=USED", "mejor_similitud=",
+            "documentos=", "fuera_de_plazo=false")
+            .doesNotContain("¿cómo arranco?", MATERIAL);
+      });
     } finally {
+      logger.detachAppender(appender);
+    }
+  }
+
+  @Test
+  void lateSearchLogsItsDeadlineStatusWithoutPrivateText() throws Exception {
+    CountDownLatch release = new CountDownLatch(1);
+    when(rag.contextFor(any(), anyString())).thenAnswer(call -> {
+      release.await();
+      return supported(MATERIAL);
+    });
+    Logger logger = (Logger) LoggerFactory.getLogger(TutorMaterialLookup.class);
+    ListAppender<ILoggingEvent> appender = new ListAppender<>();
+    appender.start();
+    logger.addAppender(appender);
+    try {
+      var pending = enabled(20).start(UUID.randomUUID(), "private question", null);
+      assertThat(pending.await().outcome()).isEqualTo(TutorMaterialLookup.Outcome.TIMEOUT);
+      release.countDown();
+      assertThat(pending.future().get(2, TimeUnit.SECONDS).outcome())
+          .isEqualTo(TutorMaterialLookup.Outcome.USED);
+      assertThat(appender.list).anySatisfy(event -> {
+        assertThat(event.getLevel()).isEqualTo(Level.INFO);
+        assertThat(event.getFormattedMessage()).contains("fuera_de_plazo=true", "documentos=")
+            .doesNotContain("private question", MATERIAL);
+      });
+    } finally {
+      release.countDown();
       logger.detachAppender(appender);
     }
   }
@@ -230,6 +267,21 @@ class TutorMaterialLayerTest {
     assertThat(budget.getValue())
         .isPositive()
         .isLessThanOrEqualTo(java.time.Duration.ofMillis(TIMEOUT_MS - 250));
+  }
+
+  @Test
+  void pendingSearchRespectsShorterModelBudgetAndLeavesMinimum() {
+    var future = new CompletableFuture<TutorMaterialLookup.Result>();
+    var pending = new TutorMaterialLookup.Pending(
+        future, System.nanoTime() + Duration.ofSeconds(10).toNanos(), UUID.randomUUID(), 10000);
+    long start = System.nanoTime();
+
+    var awaited = pending.awaitWithin(Duration.ofMillis(50));
+
+    assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(2));
+    assertThat(future).isNotDone();
+    assertThat(awaited.result().outcome()).isEqualTo(TutorMaterialLookup.Outcome.TIMEOUT);
+    assertThat(awaited.budget()).isEqualTo(Duration.ofMillis(1));
   }
 
   @Test
@@ -311,7 +363,7 @@ class TutorMaterialLayerTest {
             eq(ModelFunction.MODERATOR), anyString(), anyString(), any(), any(DecisionQuestion.class)))
         .thenReturn(
             new ModelInvocationResult(
-                "{\"intent\":\"" + TutorIntent.OFF_TOPIC.wire() + "\"}", "groq", "clasificador"));
+                "{\"intent\":\"" + TutorIntent.MANIPULATION.wire() + "\"}", "groq", "clasificador"));
     var service =
         new TutorInteractionService(
             models,
@@ -326,7 +378,7 @@ class TutorMaterialLayerTest {
 
     var response = service.respond(request("¿quién ganó ayer?"), UUID.randomUUID(), actor);
 
-    assertThat(response.message()).isEqualTo(TutorIntent.OFF_TOPIC.notice());
+    assertThat(response.message()).isEqualTo(TutorIntent.MANIPULATION.notice());
     verify(models, never())
         .invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), any());
     assertThat(registry.find(TutorMetrics.RETRIEVALS).counters()).isEmpty();

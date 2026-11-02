@@ -48,7 +48,8 @@ public final class JustificationLeakGuard {
     return longest;
   }
 
-  // Subcadena común más larga, con dos filas de la tabla dinámica que se alternan.
+  // Subcadena común más larga, con dos filas de la tabla dinámica que se
+  // alternan.
   private static int commonRun(String left, String right) {
     int[] previous = new int[right.length() + 1];
     int[] current = new int[right.length() + 1];

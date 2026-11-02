@@ -8,11 +8,14 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseOrganizationRegistry;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationAvailabilityService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationNotAssignedException;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
@@ -46,11 +49,14 @@ class AttemptClosedDeadLetterRedactionTest {
   private final KafkaConsumedEventsRepository consumed = mock(KafkaConsumedEventsRepository.class);
   private final AttemptEvaluationService evaluation = mock(AttemptEvaluationService.class);
   private final EvaluationAvailabilityService availability = mock(EvaluationAvailabilityService.class);
+  private final EventCourseOwnership ownership = mock(EventCourseOwnership.class);
   private final PracticeAttemptClosedListener listener =
       new PracticeAttemptClosedListener(
-          consumed,
+          new InboundEventGate(consumed, ownership, new OrganizationScopeContext()),
           new AttemptClosedRejectionNotifier(
-              new DeadLetterPublisher(jdbc), mock(KafkaEventProducer.class)),
+              new DeadLetterPublisher(jdbc),
+              mock(KafkaEventProducer.class),
+              mock(CourseOrganizationRegistry.class)),
           evaluation,
           availability,
           new ObjectMapper(),
@@ -72,6 +78,7 @@ class AttemptClosedDeadLetterRedactionTest {
       appenders.add(appender);
     }
     when(consumed.tryReserve(any(), anyString(), anyString(), anyString())).thenReturn(true);
+    when(ownership.claim(any(), any())).thenReturn(TestOrganization.ID);
   }
 
   @AfterEach

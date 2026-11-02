@@ -1,5 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.GESTOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_READ_ONLY_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.ActiveCalibrationResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.evaluation.ChallengeAssignmentResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.evaluation.PendingEvaluationResponse;
@@ -20,6 +26,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}")
 public class CourseEvaluationStatusController {
+  /** Scope de servicio que acepta el contrato de estas rutas. */
+  private static final String SERVICE_SCOPE = "llm.golden-set.manage";
+
   /** Consulta calibración activa, asignaciones y evaluaciones pendientes del
    * curso. */
   private final CourseEvaluationStatusService status;
@@ -62,6 +71,10 @@ public class CourseEvaluationStatusController {
   /** Consulta la calibración actualmente activa del curso.
    * @param courseId curso a consultar.
    * @return 200 con la calibración activa, o 404 si el curso no tiene */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.evaluation.read",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {"llm.calibration.read", SERVICE_SCOPE})
   @GetMapping("/active-calibration")
   public ResponseEntity<ActiveCalibrationResponse> activeCalibration(
       @PathVariable UUID courseId) {
@@ -76,6 +89,10 @@ public class CourseEvaluationStatusController {
   /** Lista las asignaciones de calibración por desafío del curso.
    * @param courseId curso a consultar.
    * @return página con las asignaciones del curso. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.evaluation.read",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {"llm.calibration.read", SERVICE_SCOPE})
   @GetMapping("/challenge-calibration-assignments")
   public AssignmentPage assignments(
       @PathVariable UUID courseId) {
@@ -87,6 +104,10 @@ public class CourseEvaluationStatusController {
   /** Lista las evaluaciones pendientes del curso.
    * @param courseId curso a consultar.
    * @return página con las evaluaciones pendientes. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.evaluation.read",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping("/pending-evaluations")
   public PendingEvaluationPage pendingEvaluations(
       @PathVariable UUID courseId) {
@@ -107,7 +128,7 @@ public class CourseEvaluationStatusController {
   }
 
   private void authorize(UUID courseId) {
-    var actor = identity.isHumanCaller() ? identity.requireHumanTeacher() : identity.require();
+    var actor = identity.isHumanCaller() ? identity.requirePermittedUser() : identity.require();
     courses.requireCourseTeacher(courseId, actor);
   }
 

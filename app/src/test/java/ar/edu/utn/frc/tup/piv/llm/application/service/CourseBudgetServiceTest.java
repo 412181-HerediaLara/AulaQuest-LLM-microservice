@@ -30,6 +30,8 @@ import java.util.UUID;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class CourseBudgetServiceTest {
 
@@ -45,6 +47,26 @@ class CourseBudgetServiceTest {
   private final CourseMembershipPort memberships = mock(CourseMembershipPort.class);
   private final AllocationBookkeeping bookkeeping = mock(AllocationBookkeeping.class);
   private CourseBudgetService service;
+
+  @Test
+  void legacyTotalCannotOverwriteIndependentFunding() {
+    when(budgets.requiresContributionCommand(COURSE)).thenReturn(true);
+    when(budgets.latestBudget(COURSE)).thenReturn(Optional.of(new CourseBudgetEntry(
+        UUID.randomUUID(), COURSE, 1, BigDecimal.TEN, TEACHER, null)));
+    assertThatThrownBy(() -> service.fixTotal(COURSE, "12", "approved-reason", ACTOR))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.credits.EconomicContractUpgradeRequired.class);
+    verify(budgets, never()).appendBudget(any(), org.mockito.ArgumentMatchers.anyInt(), any(), any(), any());
+    verify(bookkeeping, never()).audit(anyString(), anyString(), any(), any(), any());
+  }
+
+  @Test
+  void unchangedLegacyTotalDoesNotCreateAnotherVersionWithIndependentFunding() {
+    when(budgets.requiresContributionCommand(COURSE)).thenReturn(true);
+    when(budgets.latestBudget(COURSE)).thenReturn(Optional.of(new CourseBudgetEntry(
+        UUID.randomUUID(), COURSE, 1, BigDecimal.TEN, TEACHER, null)));
+    assertThat(service.fixTotal(COURSE, "10", "approved-reason", ACTOR).current().totalUsd()).isEqualByComparingTo("10");
+    verify(budgets, never()).appendBudget(any(), org.mockito.ArgumentMatchers.anyInt(), any(), any(), any());
+  }
 
   @BeforeEach
   @SuppressWarnings("unchecked")
@@ -62,6 +84,38 @@ class CourseBudgetServiceTest {
 
   private static AssignAllocation command(List<UUID> ids, String amount) {
     return new AssignAllocation(COURSE, ids, amount, null, KEY, ACTOR);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void physicalSpendWithoutStudentChargesNeverRaisesTheAllocationFloor(boolean protection) {
+    var floors = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.LogicalBalanceFloorPort.class);
+    service = new CourseBudgetService(budgets, queries, memberships, bookkeeping,
+        new ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.LogicalBalanceGuard(floors,
+            new ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayEconomicSettings(true, false, "", protection)));
+    when(floors.students(COURSE)).thenReturn(Map.of());
+    when(floors.course(COURSE)).thenReturn(BigDecimal.ZERO);
+    when(queries.consumedByUser(COURSE, true)).thenReturn(Map.of(STUDENT, new BigDecimal("5")));
+    when(budgets.latestAllocations(COURSE)).thenReturn(Map.of(STUDENT, BigDecimal.ONE));
+    when(budgets.latestBudget(COURSE)).thenReturn(Optional.of(new CourseBudgetEntry(
+        UUID.randomUUID(), COURSE, 1, BigDecimal.TEN, TEACHER, null)));
+
+    assertThat(service.assign(command(List.of(STUDENT), "0.10")).pool().allocatedUsd()).isEqualByComparingTo("0.10");
+  }
+
+  @Test
+  void recordedFinancialCommitmentsRemainTheFloorWithNewAdmissionsAndProtectionOff() {
+    var floors = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.LogicalBalanceFloorPort.class);
+    service = new CourseBudgetService(budgets, queries, memberships, bookkeeping,
+        new ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.LogicalBalanceGuard(floors,
+            new ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayEconomicSettings(false, false, "", false)));
+    when(floors.students(COURSE)).thenReturn(Map.of(STUDENT, new BigDecimal("0.80")));
+    when(budgets.latestBudget(COURSE)).thenReturn(Optional.of(new CourseBudgetEntry(
+        UUID.randomUUID(), COURSE, 1, BigDecimal.TEN, TEACHER, null)));
+
+    assertThatThrownBy(() -> service.assign(command(List.of(STUDENT), "0.79")))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.consumption.AmountBelowMinimumException.class);
+    verify(budgets, never()).appendAllocations(anyString(), any());
   }
 
   @Test

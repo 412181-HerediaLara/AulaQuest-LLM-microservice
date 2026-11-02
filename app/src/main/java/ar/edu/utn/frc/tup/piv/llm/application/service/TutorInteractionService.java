@@ -22,6 +22,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.InputGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.Notices;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.OutputAntiLeakGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
@@ -41,6 +42,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -51,8 +53,8 @@ import org.springframework.stereotype.Service;
 /** Implementa `POST /api/llm/tutor/interactions`: idempotencia →
  * guardarraíl de entrada (jailbreak sin llamar al modelo) → cuota →
  * clasificador de intención (aviso fijo si no es legítimo) → prompt con
- * histórico reciente → modelo → guardarraíl de salida si `riskLevel` es
- * alto/medio → persiste ambos mensajes → auditoría. */
+ * histórico reciente → modelo → guardarraíl de salida (oculta el código en
+ * todos los niveles de `riskLevel`) → persiste ambos mensajes → auditoría. */
 @Service
 public class TutorInteractionService {
   /** Logger para las fallas de modelo/proveedor degradadas a "unavailable"
@@ -72,6 +74,9 @@ public class TutorInteractionService {
   /** Aviso fijo en inglés cuando el curso no tiene IA habilitada. */
   public static final String AI_DISABLED_MESSAGE_EN =
       "The AI tutor is not enabled for this course.";
+  /** Aviso fijo en portugués cuando el curso no tiene IA habilitada. */
+  public static final String AI_DISABLED_MESSAGE_PT =
+      "O tutor com IA não está habilitado para este curso.";
 
   /** Aviso fijo en español cuando el servicio o modelo del tutor no está disponible. */
   public static final String UNAVAILABLE_MESSAGE_ES =
@@ -120,7 +125,7 @@ public class TutorInteractionService {
   private final OutputAntiLeakGuard outputGuard = new OutputAntiLeakGuard();
   /** Métricas de resultados y guardarraíles. */
   private final TutorMetrics metrics;
-  /** Timeout aplicado a la invocación del modelo tutor. */
+  /** Plazo de todo el turno, contado desde que llega el pedido. */
   private final Duration timeout;
   /** Prompts del tutor, con y sin material del curso. */
   private final TutorPrompts prompts = new TutorPrompts();
@@ -137,6 +142,8 @@ public class TutorInteractionService {
   private final TutorEconomicGate economy;
   /** Guarda de disponibilidad de IA por cohorte (#prob-curso-sin-ia-sin-llm). */
   private CourseAiGuard courseAiGuard;
+  /** Resolución de documentos seleccionados. */
+  private final TutorMaterials tutorMaterials;
 
   /** Persistencia de una conversación y sus turnos: siempre se leen/escriben
    * juntas.
@@ -208,12 +215,18 @@ public class TutorInteractionService {
     }
   }
 
+  /** Políticas del turno y resolución de documentos seleccionados.
+   * @param guards guardas del turno
+   * @param materials resolución de documentos */
+  @org.springframework.stereotype.Component
+  public record Policies(Guards guards, TutorMaterials materials) { }
+
   /** @param modelsParam modelo
    * @param bookkeeping idempotencia y auditoría
    * @param store repositorios
    * @param metricsParam métricas
    * @param timeoutMs timeout en ms
-   * @param guards cuota y clasificador de intención */
+   * @param policies políticas del turno y selección de materiales */
   @Autowired
   public TutorInteractionService(
       ModelInvocationService modelsParam,
@@ -221,7 +234,9 @@ public class TutorInteractionService {
       ConversationStore store,
       TutorMetrics metricsParam,
       @Value("${llm.tutor.invocation-timeout-ms:8000}") long timeoutMs,
-      Guards guards) {
+      Policies policies) {
+    Guards guards = policies.guards();
+    this.tutorMaterials = policies.materials();
     TutorQuotaPolicy quotaPolicyParam = guards.quota();
     economy = new TutorEconomicGate(guards, bookkeeping, modelsParam::hasPersonalKey);
     this.models = modelsParam;
@@ -239,6 +254,18 @@ public class TutorInteractionService {
         quotaPolicyParam != null
             ? quotaPolicyParam
             : new TutorQuotaPolicy(new QuotaRegistry(), DEFAULT_MAX_MESSAGES_PER_CHALLENGE, true);
+  }
+
+  /** @param modelsParam modelo (compatibilidad sin selección de material)
+   * @param bookkeeping idempotencia y auditoría
+   * @param store repositorios
+   * @param metricsParam métricas
+   * @param timeoutMs timeout en ms
+   * @param guards cuota y clasificador de intención */
+  public TutorInteractionService(
+      ModelInvocationService modelsParam, Bookkeeping bookkeeping, ConversationStore store,
+      TutorMetrics metricsParam, long timeoutMs, Guards guards) {
+    this(modelsParam, bookkeeping, store, metricsParam, timeoutMs, new Policies(guards, null));
   }
 
   /** Guarda de IA por curso; sin ella no se verifica el modo.
@@ -312,10 +339,11 @@ public class TutorInteractionService {
   }
 
   /** Resuelve el mensaje de curso sin IA según el idioma de la plataforma.
-   * @param language código de idioma ("es" o "en")
+   * @param language código de idioma ("es", "en" o "pt"); otro valor, español
    * @return mensaje de curso sin IA en el idioma correspondiente */
   public static String aiDisabledMessage(String language) {
-    return "en".equalsIgnoreCase(language) ? AI_DISABLED_MESSAGE_EN : AI_DISABLED_MESSAGE_ES;
+    return Notices.pick(language, AI_DISABLED_MESSAGE_ES, AI_DISABLED_MESSAGE_EN,
+        AI_DISABLED_MESSAGE_PT);
   }
 
   /** Responde una interacción de tutoría socrática (`POST
@@ -325,6 +353,9 @@ public class TutorInteractionService {
    * @param actor identidad del alumno que interactúa
    * @return la respuesta generada (o de bloqueo/no disponible), siempre 2xx */
   public Response respond(Request request, UUID idempotencyKey, CallerIdentity actor) {
+    // El plazo del turno cuenta desde acá, no desde que se llama al modelo:
+    // lo que espera el alumno incluye clasificador, material y modelo.
+    long arrived = System.nanoTime();
     // Lo que puede rechazar el pedido se valida antes de reservar la
     // Idempotency-Key: si fallara después, la clave quedaría reservada y
     // cada reintento daría 409. El estado del desafío no se valida acá:
@@ -342,7 +373,7 @@ public class TutorInteractionService {
 
     TurnResult turn =
         shortCircuit(request, existing, traceId)
-            .orElseGet(() -> modelTurn(request, existing, traceId, actor, idempotencyKey, interactionId));
+            .orElseGet(() -> modelTurn(request, existing, traceId, actor, idempotencyKey, interactionId, arrived));
     Response response = turn.response();
     Guardrail guard = turn.guard();
 
@@ -376,7 +407,17 @@ public class TutorInteractionService {
 
   // Turno normal: cuota, conversación y llamada al modelo con su alcance de IA.
   private TurnResult modelTurn(
-      Request request, Conversation existing, String traceId, CallerIdentity actor, UUID idempotencyKey, UUID interactionId) {
+      Request request, Conversation existing, String traceId, CallerIdentity actor, UUID idempotencyKey,
+      UUID interactionId, long arrived) {
+    Set<UUID> resolved;
+    try {
+      resolved = Optional.ofNullable(request.documentIds())
+          .map(ids -> tutorMaterials.resolve(request.courseCohortId(), request.courseSectionId(), ids))
+          .orElse(null);
+    } catch (RuntimeException ex) {
+      idempotency.release(OPERATION, actor, idempotencyKey);
+      throw ex;
+    }
     try {
       quotaPolicy.enforce(
           request.learnerId(),
@@ -395,32 +436,33 @@ public class TutorInteractionService {
     return AiCallScope.with(
         new AiCallAttribution(AiCallDomain.TUTOR, request.courseCohortId(), request.learnerId()),
         () -> economy.turn(new TutorEconomicGate.Input(actor, idempotencyKey, request.fingerprint(), interactionId),
-            timeout, () -> classifiedTurn(request, conversation, traceId, actor, idempotencyKey)));
+            left(arrived), () -> classifiedTurn(request, conversation, traceId, actor, idempotencyKey, arrived, resolved)));
   }
 
   // Capa 4: solo un mensaje legítimo (o uno que no se pudo clasificar) llega
   // al modelo, con el tiempo que dejó libre el clasificador.
   private TurnResult classifiedTurn(
-      Request request, Conversation conversation, String traceId, CallerIdentity actor, UUID idempotencyKey) {
+      Request request, Conversation conversation, String traceId, CallerIdentity actor, UUID idempotencyKey,
+      long arrived, Set<UUID> selected) {
     // Capa 3 en paralelo con la 4: las dos necesitan solo el mensaje, así que la
-    // búsqueda no le suma tiempo al turno. Si la capa 4 corta, no se la espera.
+    // búsqueda corre durante la clasificación; solo off_topic espera respaldo.
     var lookup =
         material.start(
             request.courseCohortId(),
             request.courseSectionId(),
             request.message(),
-            AiCallScope.current());
-    var decision = intentGate.decide(request.message(), timeout, request.language());
-    if (decision.blocked() != null) {
-      return new TurnResult(
-          block(decision.blocked(), request, conversation, traceId), decision.guard());
+            AiCallScope.current(), selected);
+    var decision = intentGate.decide(request.message(), left(arrived), request.language());
+    var found = decision.blocked() == null ? null : blockedMaterial(decision, lookup);
+    if (decision.blocks(found)) {
+      return new TurnResult(block(decision.blocked(), request, conversation, traceId), decision.guard());
     }
     List<Message> recentHistory = recentHistory(conversation.id());
     messages.save(
         Message.deAlumno(conversation.id(), request.message(), request.attemptId(), traceId));
-    // Lo que se espere por el material sale del plazo del modelo.
-    var found = lookup.awaitWithin(decision.remaining());
-    metrics.recordRetrieval(found.result().outcome());
+    if (found == null) {
+      found = awaitMaterial(lookup, decision.remaining());
+    }
     InvocationOutcome outcome =
         invokeModel(
             request,
@@ -429,6 +471,26 @@ public class TutorInteractionService {
             found.budget(),
             actor, idempotencyKey);
     return processTurn(outcome, request, conversation, traceId);
+  }
+
+  private TutorMaterialLookup.Awaited blockedMaterial(
+      TutorIntentGate.Decision decision, TutorMaterialLookup.Pending lookup) {
+    return decision.guard() == Guardrail.INTENT_OFF_TOPIC
+        ? awaitMaterial(lookup, decision.remaining()) : null;
+  }
+
+  private TutorMaterialLookup.Awaited awaitMaterial(
+      TutorMaterialLookup.Pending lookup, Duration budget) {
+    var found = lookup.awaitWithin(budget);
+    metrics.recordRetrieval(found.result().outcome());
+    return found;
+  }
+
+  /** @param arrived instante en que llegó el pedido, de {@link System#nanoTime()}
+   * @return lo que queda del plazo del turno; al menos un milisegundo */
+  private Duration left(long arrived) {
+    Duration left = timeout.minusNanos(System.nanoTime() - arrived);
+    return left.toMillis() >= 1 ? left : Duration.ofMillis(1);
   }
 
   /** @param history turnos recientes de la conversación
@@ -686,14 +748,22 @@ public class TutorInteractionService {
       // la Idempotency-Key reservada sin respuesta, y todo reintento con
       // la misma clave respondería "sigue en curso".
       // Solo el tipo: el mensaje de un proveedor puede traer el prompt, la respuesta
-      // o la solución de referencia del desafío.
+      // o la solución de referencia del desafío. Qué le pasó a cada modelo lo
+      // registra el AI Gateway en las líneas "AI Gateway function=TUTOR" previas.
+      var cause = TutorUnavailability.causeOf(exception);
+      // El aviso va en el idioma en que el tutor habría respondido (es, en o pt).
+      String replyLanguage =
+          TutorPromptTemplate.responseLanguage(request.message(), input.history(), request.language());
       LOG.warn(
-          "Tutor no disponible [attemptId={}, motivo={}]",
+          "Tutor no disponible [attemptId={}, causa={}, motivo={}, modelo_ms={}, plazo_modelo_ms={}]",
           request.attemptId(),
-          failureKind(exception));
+          cause,
+          failureKind(exception),
+          latenciaMs,
+          budget.toMillis());
       return new InvocationOutcome(
           new Response(
-              unavailableMessage(request.language()),
+              TutorUnavailability.studentMessage(cause, replyLanguage),
               "unavailable",
               conversation.id()),
           null,
@@ -743,11 +813,27 @@ public class TutorInteractionService {
   /** Solicitud de interacción del alumno con el tutor.
    * @param identity identificadores de la interacción
    * @param content mensaje y conversación asociada
-   * @param safety riesgo y solución esperada para evaluación interna */
+   * @param safety riesgo y solución esperada para evaluación interna
+   * @param documentIds selección opcional de documentos */
   public record Request(
       @JsonUnwrapped Identity identity,
       @JsonUnwrapped Content content,
-      @JsonUnwrapped Safety safety) {
+      @JsonUnwrapped Safety safety, List<UUID> documentIds) {
+
+    /** Conserva una copia inmutable de los documentos. */
+    public Request {
+      if (documentIds != null) {
+        documentIds = List.copyOf(documentIds);
+      }
+    }
+
+    /** Constructor de compatibilidad.
+     * @param identityParam identidad
+     * @param contentParam contenido
+     * @param safetyParam seguridad */
+    public Request(Identity identityParam, Content contentParam, Safety safetyParam) {
+      this(identityParam, contentParam, safetyParam, null);
+    }
 
     /** Identificadores de la interacción.
      * @param attemptId intento relacionado
@@ -867,10 +953,14 @@ public class TutorInteractionService {
                 + riskLevel()
                 + "|"
                 + conversacionId();
+        var full = new StringBuilder(canonical);
         if (courseSectionId() != null) {
-          canonical = canonical + "|" + courseSectionId();
+          full.append('|').append(courseSectionId());
         }
-        return HexFormat.of().formatHex(digest.digest(canonical.getBytes(StandardCharsets.UTF_8)));
+        if (documentIds != null) {
+          full.append('|').append(documentIds.stream().distinct().sorted().toList());
+        }
+        return HexFormat.of().formatHex(digest.digest(full.toString().getBytes(StandardCharsets.UTF_8)));
       } catch (NoSuchAlgorithmException exception) {
         throw new IllegalStateException(exception);
       }

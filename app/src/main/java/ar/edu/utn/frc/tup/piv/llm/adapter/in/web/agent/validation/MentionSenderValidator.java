@@ -60,7 +60,8 @@ public class MentionSenderValidator {
    * @return Optional con 204 No Content si se debe descartar */
   public Optional<ResponseEntity<Void>> validate(String senderRole) {
     if (!isAuthorized(senderRole)) {
-      // Drop silencioso: no se registra como error ni advertencia de fallo (CA2, CA5)
+      // Drop silencioso: no se registra como error ni advertencia de fallo
+      // (CA2, CA5)
       LOG.debug("Silent drop de mención por sender_role: '{}'",
           MentionAdmissionPolicy.normalizedRole(senderRole));
       return Optional.of(silentDropResponse());

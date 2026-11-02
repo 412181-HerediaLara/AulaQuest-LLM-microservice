@@ -1,10 +1,112 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.30.0
+  version: 4.46.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.46.0 (aditivo)
+
+    `StudentCreditMovement` (historial propio `GET /me/ai-consumption/history`, vistas MOVEMENTS y RESERVATIONS) suma `domain`: el dominio funcional de IA que originó el movimiento, tal como lo persistió la operación del ledger (`tutor`, `agent`, `evaluator`, `open_answer_grader`, …, o `unattributed` si el llamador no lo informó). Siempre viaja; es `null` en asignaciones, recargas y en la apertura histórica consolidada, que no provienen de una operación de IA. No se infiere de textos ni de modelos. El `Movement` de `GET /api/llm/v2/credits/courses/{course}/me/history` suma el mismo campo con la misma semántica (ver `credit-economy.openapi.json`).
+
+    ## Cambios de la 4.45.0 (aditivo)
+
+    Rúbrica institucional armada por el admin: `/admin/rubric-authoring/*` (vistas previas de prompt, plantillas y validaciones externas, preflights, propuestas, bloqueo y `confirmations`), `POST /admin/rubric-templates/{versionId}/golden-set-confirmations` y, para los cursos, `GET /courses/{courseId}/institutional-calibration/offer` y `PUT /courses/{courseId}/institutional-calibration/decision` (por ahora solo registra la decisión del curso). El perfil institucional pasa a la plantilla nueva recién cuando su corrida termina `PASSED`. En `confirmations` y `golden-set-confirmations`, una `Idempotency-Key` repetida con otro contenido responde 409 `LLM_IDEMPOTENCY_KEY_REUSED`.
+
+    ## Cambios de la 4.44.1 (solo descripción)
+
+    `welcome_message` lista el material disponible para esa conversación, pero no promete que cada respuesta lo use: el tutor solo se apoya en el material que la búsqueda recupera en cada turno. Sin cambios de esquema ni de comportamiento del contrato.
+
+    ## Cambios de la 4.44.0
+
+    `POST /courses/{courseId}/rubric-authoring/confirmations` acepta `origin: MANUAL` (sin validación previa, sin bloqueo y sin IA; `user_prompt` optativo) y `base_rubric_version_id` opcional para guardar la versión siguiente de una familia. Una rúbrica nueva con nombre repetido responde 409 `LLM_RUBRIC_NAME_TAKEN`; a mano, con criterios y niveles iguales a los de otra guardada, 409 `LLM_RUBRIC_DUPLICATE_CONTENT`; un nombre repetido de rúbrica o golden set que choca en la base responde 409 `LLM_RUBRIC_NAME_TAKEN` / `LLM_GOLDEN_SET_NAME_TAKEN`. Nueva `POST /courses/{courseId}/rubric-packs/{versionId}/golden-set-confirmations` (a mano): publica casos preparados para el pack y lanza la calibración.
+
+    **No aditivo:** `POST /courses/{courseId}/rubric-packs` y `POST /courses/{courseId}/golden-sets` con un nombre repetido pasan de 422 `CONFLICT` a 409 `LLM_RUBRIC_NAME_TAKEN` / `LLM_GOLDEN_SET_NAME_TAKEN`. El resto del cambio es aditivo.
+
+    ## Cambios de la 4.43.0 (aditivo)
+
+    Economía de Créditos por partidas (ADR-031), sin habilitar. `PUT /admin/courses/{course_cohort_id}/ai-budget` conserva el total absoluto; en una cohorte MANAGED con aportes docentes aprobados, cambiar el total responde 409 `economic_contract_upgrade_required` sin escribir. `AiBudgetCredit.source` suma `MARKET_PURCHASE` sin quitar los orígenes anteriores: un consumidor con enum cerrado debe aceptarlo antes de que se habiliten compras. Las rutas `/api/llm/v2/credits/courses/{course}/**` se definen en `credit-economy.openapi.json` y solo existen con `llm.credits.http-enabled=true` (ausente por defecto); exigen identidad humana y no aceptan scopes de servicio.
+
+    ## Cambios de la 4.42.0 (aditivo)
+
+    `GET /v1/courses/{courseCohortId}/generation-requests` suma `draft` en cada pedido que ya tiene
+    borrador: su última versión, su estado y sus preguntas contadas por estado de revisión. No se
+    envía en un pedido sin borrador ni en `GET .../generation-requests/{generationRequestId}`.
+
+    ## Cambios de la 4.41.0 (aditivo)
+
+    En `distribution`, una fila de `MULTIPLE_CHOICE` acepta `choices`: una forma `{ options, correct }` por
+    pregunta, de 2 a 6 opciones y con al menos una incorrecta. Una pregunta con varias correctas envía
+    `correct_option_indexes` y no `correct_option_index`; la edición acepta el mismo campo y lo rechaza si el pedido no definió la forma. Sin `choices`,
+    una pregunta sigue con la cantidad configurada de opciones y una sola correcta.
+
+    ## Cambios de la 4.40.0 (aditivo)
+
+    `POST /v1/courses/{courseCohortId}/generation-requests` acepta `distribution`: cantidades exactas por
+    tipo y dificultad. Con ese campo, `type_percent` y `difficulty_percent` no hacen falta y se ignoran;
+    sin él, el pedido se comporta como antes. `parameters` la devuelve para repetir el pedido.
+
+    ## Cambios de la 4.39.0 (aditivo)
+
+    `GET /tutor/materials` lista el material activo disponible en el alcance de la cohorte y sección. `POST /tutor/interactions` acepta `document_ids` para limitar la búsqueda a esos documentos; los identificadores fuera del alcance se ignoran y una selección sin documentos válidos responde 422. La selección no se persiste.
+
+    ## Cambios de la 4.38.0
+
+    En rutas privadas de organización, el Gateway escribe `X-Organization-Id` desde el claim firmado del token de servicio. La query opcional `organization_id` solo se compara con ese header y nunca aporta la identidad. Sin header válido para un servicio se responde 403 con tipo `https://tpi.utn.frc/errors/organization-required`; si la query difiere, 403 `https://tpi.utn.frc/errors/organization-mismatch`; si la query no es UUID válido, 400 `https://tpi.utn.frc/errors/organization-malformed`. Las respuestas son `application/problem+json`. Las rutas públicas y los diagnósticos `/internal` y `/whoami` están exceptuados.
+
+    Las rutas de presupuesto y consumo accesibles a Back Office aceptan `llm.golden-set.manage` o el scope específico de servicio: `llm.budget.read`, `llm.budget.write`, `llm.budget-admin.write`, `llm.consumption.read` o `llm.consumption.write`, según la operación. Las rutas personales conservan `llm.my-budget.read`. También se aplican los permisos y requisitos de identidad delegada de cada operación: la falta de identidad responde 401 y un servicio válido sin el scope requerido responde 403.
+
+    ## Cambios de la 4.37.0 (aditivo)
+
+    `POST /tutor/conversations` acepta el campo opcional `course_section_id` (uuid) en `CreateConversationRequest`: la sección de Cursos donde está el desafío (unidad o sub-unidad). Con él, la bienvenida (`welcome_message`) usa el material de esa unidad y de las anteriores, más el material sin unidad. Cada `POST /tutor/interactions` debe enviar su propio `course_section_id`; una interacción sin ese campo usa todo el curso. Si el curso tiene material pero ninguno entra en el alcance de la unidad, la bienvenida responde que no hay material de referencia para esa unidad todavía. Sin el campo, si la sección es desconocida o si Cursos falla, se usa todo el material del curso. Un valor que no es uuid responde 400 `application/problem+json`. La misma `Idempotency-Key` compara `course_section_id` solo si está presente, para compatibilidad con claves previas.
+    El filtro por unidad en el tutor y la bienvenida rige con `llm.rag.unit-scope.enabled=true` (apagado por defecto), leyendo el árbol de `/sections` de Cursos por el Gateway.
+
+    ## Cambios de la 4.36.0 (aditivo)
+
+    `POST /v1/courses/{courseCohortId}/open-answer-corrections` acepta `criteria`: la rúbrica del docente armada con 1 a 10 criterios con nombre, descripción y peso (los pesos suman 100), como las dimensiones de prácticos. El modelo puntúa cada criterio sin ver los pesos; LLM calcula `score` como el total ponderado (sin redondear) y decide `correct` con ese total redondeado a un decimal, mitad hacia arriba, contra un umbral de 0,6 (desde 0,55 es `RUBRIC_MET`). Con criterios, `grading_instructions` es una instrucción general para todos. La respuesta suma `criteria_scores` con el desglose, solo para el docente, y sale con `prompt_version` `open-answer-rubric-v2` y `corrector_version` `open-answer-ai-v3`. Un pedido sin `criteria` se corrige igual que antes.
+
+    ## Cambios de la 4.35.0 (aditivo)
+
+    `POST /tutor/conversations` responde también `welcome_message`: el primer mensaje del tutor, que saluda y lista el material del curso en el que se basa para responder (el material activo del RAG de la cohorte). Acepta `Accept-Language` (`es` por defecto, `en` o `pt`) para el idioma de ese texto. La bienvenida queda guardada como primer mensaje de la conversación, con `rol: tutor` y sin `origen`, así que también aparece en `GET /tutor/conversations/{conversationId}/messages`. Con la misma `Idempotency-Key` se devuelve la bienvenida original. El listado `GET /tutor/conversations` no incluye el campo. Para mostrarla antes de la primera pregunta, Tema 05 crea la conversación al abrir el tutor y envía su `id` como `conversacion_id` en `POST /tutor/interactions`; si no lo hace, todo sigue igual que antes.
+
+    En `POST /tutor/interactions` con `state: unavailable`, el `message` ahora dice la causa en lugar de un aviso único: el tutor tardó demasiado, se agotó el cupo, o el tutor tuvo un problema para responder (en el idioma en que el tutor responde: el del mensaje del alumno, `es`, `en` o `pt`, o el de `Accept-Language` si no alcanza para decidir; sin nombres de modelo ni proveedor). `state` y `source` no cambian: quien decida por `state` no tiene que cambiar nada. El plazo del tutor es de 6 s desde que llega el pedido; el API Gateway corta a los 25 s.
+
+    El tutor ya no entrega código en ningún `risk_level`. Antes, con `low` el código pasaba tal cual y con `medium` pasaban hasta 2 líneas. Ahora, con `low` y `medium` se oculta todo el código (bloques, líneas sueltas, instrucciones entre backticks) y el alumno recibe la explicación con el marcador de código oculto (`source.origin: model`, `incident_reason: codigo_oculto`). Si no queda explicación sin código, se reemplaza la respuesta entera (`source.origin: guardrail_output`). `high` y la solución esperada no cambian. El campo y sus valores siguen iguales.
+
+    ## Cambios de la 4.34.0 (aditivo)
+
+    `GET /courses/{courseId}/agent/availability` expone `{ "available": boolean }` para cualquier usuario autenticado del curso cuando el agente está habilitado y el curso tiene IA (`CourseAiGuard`), permitiendo que el chat y los foros ofrezcan `@agente` únicamente cuando responde. En modo `all` el agente respeta el interruptor docente (`PUT /courses/{courseId}/agent`) y se apaga efectivamente cuando el docente lo decide. Se declara el esquema `CourseAgentAvailability` y se documenta el comportamiento por defecto en la descripción de `GET /courses/{courseId}/agent`.
+
+    ## Cambios de la 4.33.0 (cambia un status de error; acordado con Tema 04)
+
+    Cuando Cursos no puede verificar la organización de una cohorte que
+    llm-service todavía no registró (error, timeout o conexión caída), la respuesta pasa a ser `503`
+    con `Retry-After: 30`, `error: dependency_unavailable`, `code: SERVICE_UNAVAILABLE` y
+    `params.dependency: courses` (la misma forma que los demás 503 por Cursos), en lugar del
+    `404` uniforme. Es una falla pasajera: quien llama reintenta y, con Cursos arriba, la cohorte se
+    registra. El `503` no registra nada en `llm.course_organizations`, llega antes de reservar la
+    `Idempotency-Key` y no dice nada de la cohorte. El `404` uniforme queda solo para "no es de esa
+    organización" (o falta la organización en una cohorte no registrada) y "operación apagada". Si un
+    pedido nombra varias cohortes y alguna es de otra organización, gana el `404`. Una cohorte ya
+    registrada no consulta a Cursos y no cambia.
+    Aplica a toda ruta privada con cohorte en el path, la query o el cuerpo JSON. Se declara la
+    respuesta reutilizable `CourseOwnershipUnavailable` y se suma como `503` a cada operación con
+    cohorte en el path (`/courses/{id}/…`, `/v1/courses/{id}/…` y `/admin/courses/{id}/…`) que no
+    declaraba un `503`. Las que ya declaraban uno por otra dependencia (Cursos, proveedor, base de
+    datos, consumo de IA) lo conservan: ahí el `503` también puede venir de la guarda, con la forma de
+    `CourseOwnershipUnavailable`, y se trata igual (pasajero, reintentar). `OpenAnswerProblem` suma
+    `code` y `retry_after`.
+
+    ## Cambios de la 4.32.0 (aditivo)
+
+    `POST /v1/courses/{courseCohortId}/open-answer-corrections` declara `organization_id` en la query, que
+    ya se aceptaba. Tema 04 puede enviarla desde el contenido persistido, nunca con un valor por defecto;
+    solo se compara con `X-Organization-Id` escrito por el Gateway desde el token firmado. Si la cohorte
+    no está registrada, llm-service confirma con Cursos que pertenece a esa organización antes de registrarla.
+    Una organización que no es la dueña responde el `404` uniforme, sin reservar la
+    `Idempotency-Key` ni llamar a la IA; se declara ese `404` en la operación. Sin cambios en el cuerpo
+    ni en la respuesta.
 
     ## Cambios de la 4.30.0 (aditivo)
 
@@ -597,6 +699,34 @@ servers:
 security:
   - serviceJwt: []
 paths:
+  /v2/credits/courses/{course}/funding/requests/me:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1funding~1requests~1me'
+  /v2/credits/courses/{course}/funding/economy:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1funding~1economy'
+  /v2/credits/courses/{course}/economy:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1economy'
+  /v2/credits/courses/{course}/funding/admin-contribution:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1funding~1admin-contribution'
+  /v2/credits/courses/{course}/funding/backing:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1funding~1backing'
+  /v2/credits/courses/{course}/funding/cancellations:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1funding~1cancellations'
+  /v2/credits/courses/{course}/funding/decisions:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1funding~1decisions'
+  /v2/credits/courses/{course}/funding/limits:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1funding~1limits'
+  /v2/credits/courses/{course}/funding/requests:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1funding~1requests'
+  /v2/credits/courses/{course}/funding/sources:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1funding~1sources'
+  /v2/credits/courses/{course}/funding/substitutions:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1funding~1substitutions'
+  /v2/credits/courses/{course}/me:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1me'
+  /v2/credits/courses/{course}/me/history:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1me~1history'
+  /v2/credits/courses/{course}/students/{student}:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1students~1{student}'
   /admin/rubric-templates:
     get:
       summary: List institutional rubric templates
@@ -649,35 +779,35 @@ paths:
       operationId: listRubrics
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/Page'}, {$ref: '#/components/parameters/Size'}]
-      responses: {'200': {$ref: '#/components/responses/RubricPage'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/RubricPage'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
     post:
       summary: Create Rubric Draft
       operationId: createRubricDraft
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {required: true, content: {application/json: {schema: {type: object, required: [template_version_id, name], properties: {template_version_id: {type: string, format: uuid}, name: {type: string, minLength: 1, maxLength: 160}}}}}}
-      responses: {'201': {$ref: '#/components/responses/RubricVersion'}, '422': {$ref: '#/components/responses/Problem'}}
+      responses: {'201': {$ref: '#/components/responses/RubricVersion'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/rubrics/{rubricVersionId}:
     get:
       summary: Get Rubric Version
       operationId: getRubricVersion
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/RubricVersionId'}]
-      responses: {'200': {$ref: '#/components/responses/RubricVersion'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/RubricVersion'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
     patch:
       summary: Update Rubric Draft
       operationId: updateRubricDraft
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/RubricVersionId'}, {$ref: '#/components/parameters/IfMatch'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {$ref: '#/components/requestBodies/RubricInput'}
-      responses: {'200': {$ref: '#/components/responses/RubricVersion'}, '409': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/RubricVersion'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/rubrics/{rubricVersionId}/publish:
     post:
       summary: Publish Rubric Version
       operationId: publishRubricVersion
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/RubricVersionId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
-      responses: {'200': {$ref: '#/components/responses/RubricVersion'}, '422': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/RubricVersion'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/rubrics/{rubricVersionId}/next-version:
     post:
       summary: Create Next Rubric Version
@@ -685,70 +815,70 @@ paths:
       description: 'With Idempotency-Key, a retry returns the draft created by the first request in its current state (revision, state and content as they are now), or creates a new one if that draft was deleted. A concurrent request with the same key waits for the first one and returns the same draft. The same key from another base version answers 422; 409 means the base version is not a published version of the course.'
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/RubricVersionId'}, {$ref: '#/components/parameters/OptionalIdempotencyKey'}]
-      responses: {'201': {$ref: '#/components/responses/RubricVersion'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+      responses: {'201': {$ref: '#/components/responses/RubricVersion'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/rubric-overlays:
     get:
       summary: List all per-challenge rubric overlays of the course
       operationId: listCourseRubricOverlays
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
-      responses: {'200': {$ref: '#/components/responses/CourseOverlayPage'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/CourseOverlayPage'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/challenges/{challengeId}/rubric-overlay:
     get:
       summary: List overlay versions of a challenge
       operationId: listChallengeRubricOverlayVersions
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/ChallengeId'}]
-      responses: {'200': {$ref: '#/components/responses/CourseOverlayPage'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/CourseOverlayPage'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
     post:
       summary: Create a challenge overlay draft anchored to a published course rubric
       operationId: createChallengeRubricOverlayDraft
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/ChallengeId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CreateOverlayDraftRequest'}}}}
-      responses: {'201': {$ref: '#/components/responses/OverlayVersion'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+      responses: {'201': {$ref: '#/components/responses/OverlayVersion'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/challenges/{challengeId}/rubric-overlay/{versionId}:
     get:
       summary: Get a challenge overlay version
       operationId: getChallengeRubricOverlayVersion
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/ChallengeId'}, {$ref: '#/components/parameters/OverlayVersionId'}]
-      responses: {'200': {$ref: '#/components/responses/OverlayVersion'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/OverlayVersion'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
     patch:
       summary: Update a challenge overlay draft (autosave custom dimensions)
       operationId: updateChallengeRubricOverlayDraft
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/ChallengeId'}, {$ref: '#/components/parameters/OverlayVersionId'}, {$ref: '#/components/parameters/IfMatch'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/OverlayInput'}}}}
-      responses: {'200': {$ref: '#/components/responses/OverlayVersion'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/OverlayVersion'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/challenges/{challengeId}/rubric-overlay/{versionId}/publish:
     post:
       summary: Publish a challenge overlay draft
       operationId: publishChallengeRubricOverlay
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/ChallengeId'}, {$ref: '#/components/parameters/OverlayVersionId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
-      responses: {'204': {description: Overlay published}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+      responses: {'204': {description: Overlay published}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/challenges/{challengeId}/rubric-overlay/{versionId}/next-version:
     post:
       summary: Clone a published overlay into a new editable draft
       operationId: createNextChallengeRubricOverlayVersion
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/ChallengeId'}, {$ref: '#/components/parameters/OverlayVersionId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
-      responses: {'201': {$ref: '#/components/responses/OverlayVersion'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'201': {$ref: '#/components/responses/OverlayVersion'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/challenges/{challengeId}/rubric-overlay/{versionId}/effective:
     get:
       summary: Get the effective evaluation profile of an overlay
       operationId: getChallengeRubricOverlayEffectiveProfile
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/ChallengeId'}, {$ref: '#/components/parameters/OverlayVersionId'}]
-      responses: {'200': {$ref: '#/components/responses/EffectiveProfile'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/EffectiveProfile'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/golden-sets/copy-from-base/{baseVersionId}:
     post:
       summary: Copy Published Platform Golden Set into Course
       operationId: copyGoldenSetBaseToCourse
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: baseVersionId, in: path, required: true, schema: {type: string, format: uuid}}, {$ref: '#/components/parameters/IdempotencyKey'}]
-      responses: {'201': {$ref: '#/components/responses/GoldenSetVersion'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+      responses: {'201': {$ref: '#/components/responses/GoldenSetVersion'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/golden-sets/base-versions:
     get:
       summary: List the published platform Golden Set versions a course can copy
@@ -759,20 +889,21 @@ paths:
       responses:
         '200': {description: Versiones base publicadas, content: {application/json: {schema: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/BaseGoldenSetVersion'}}}}}}}
         '403': {$ref: '#/components/responses/Problem'}
+        '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
   /courses/{courseId}/golden-sets:
     get:
       summary: List Golden Sets
       operationId: listGoldenSets
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/Page'}, {$ref: '#/components/parameters/Size'}]
-      responses: {'200': {$ref: '#/components/responses/CourseGoldenSetPage'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/CourseGoldenSetPage'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
     post:
       summary: Create Golden Set Draft
       operationId: createGoldenSetDraft
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {$ref: '#/components/requestBodies/GoldenSetInput'}
-      responses: {'201': {$ref: '#/components/responses/GoldenSetVersion'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'201': {$ref: '#/components/responses/GoldenSetVersion'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/golden-sets/details:batch:
     post:
       summary: Get Golden Set details in one batch
@@ -791,6 +922,7 @@ paths:
         '403': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
         '422': {$ref: '#/components/responses/Problem'}
+        '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
   /courses/{courseId}/golden-sets/{goldenSetVersionId}/cases:
     post:
       summary: Create Golden Set Case
@@ -798,14 +930,14 @@ paths:
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/GoldenSetVersionId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {$ref: '#/components/requestBodies/GoldenSetCaseInput'}
-      responses: {'201': {$ref: '#/components/responses/GoldenSetCaseSummary'}, '400': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+      responses: {'201': {$ref: '#/components/responses/GoldenSetCaseSummary'}, '400': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/golden-sets/{goldenSetVersionId}/publish:
     post:
       summary: Publish Golden Set Version
       operationId: publishGoldenSetVersion
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/GoldenSetVersionId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
-      responses: {'200': {$ref: '#/components/responses/GoldenSetVersion'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/GoldenSetVersion'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/golden-sets/{goldenSetVersionId}/next-version:
     post:
       summary: Create the next editable version of a Golden Set
@@ -813,7 +945,7 @@ paths:
       description: 'With Idempotency-Key, a retry returns the draft created by the first request in its current state (revision, state and content as they are now), or creates a new one if that draft was deleted. A concurrent request with the same key waits for the first one and returns the same draft. The same key from another base version answers 422; 409 means the base version is not a published version of the course.'
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/GoldenSetVersionId'}, {$ref: '#/components/parameters/OptionalIdempotencyKey'}]
-      responses: {'201': {$ref: '#/components/responses/GoldenSetVersion'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+      responses: {'201': {$ref: '#/components/responses/GoldenSetVersion'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/golden-sets/{goldenSetVersionId}/cases/{caseId}:
     patch:
       summary: Update a case in a draft Golden Set
@@ -821,34 +953,34 @@ paths:
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/GoldenSetVersionId'}, {name: caseId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {$ref: '#/components/requestBodies/GoldenSetCaseInput'}
-      responses: {'200': {$ref: '#/components/responses/GoldenSetCaseSummary'}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/GoldenSetCaseSummary'}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
     delete:
       summary: Remove a case from a draft Golden Set
       description: Solo en un borrador del curso; una versión publicada no se toca (se crea la versión siguiente). 409 si el caso no está en un borrador del curso.
       operationId: deleteGoldenSetCase
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/GoldenSetVersionId'}, {name: caseId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'204': {description: Caso quitado}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+      responses: {'204': {description: Caso quitado}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/golden-sets/{goldenSetVersionId}:
     get:
       summary: Get Golden Set Version Detail
       operationId: getGoldenSetVersion
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/GoldenSetVersionId'}]
-      responses: {'200': {$ref: '#/components/responses/GoldenSetVersion'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/GoldenSetVersion'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
     delete:
       summary: Logically delete an unused draft Golden Set family
       operationId: deleteUnusedGoldenSet
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/GoldenSetVersionId'}]
-      responses: {'204': {description: Golden Set logically deleted}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+      responses: {'204': {description: Golden Set logically deleted}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/golden-set-update-proposals:
     get:
       summary: List pending Golden Set base update proposals
       operationId: listGoldenSetUpdateProposals
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
-      responses: {'200': {description: Página, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenSetUpdateProposalPage'}}}}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Página, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenSetUpdateProposalPage'}}}}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/golden-set-imports:
     post:
       summary: Create Golden Set Import
@@ -856,14 +988,14 @@ paths:
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {$ref: '#/components/requestBodies/ImportInput'}
-      responses: {'201': {$ref: '#/components/responses/ImportBatch'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'201': {$ref: '#/components/responses/ImportBatch'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/golden-set-imports/{batchId}/validate:
     post:
       summary: Validate Golden Set Import
       operationId: validateGoldenSetImport
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/BatchId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
-      responses: {'200': {$ref: '#/components/responses/ImportBatch'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/ImportBatch'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/golden-set-imports/{batchId}/rows/{rowNumber}:
     patch:
       summary: Replace a staged Golden Set import row
@@ -871,28 +1003,28 @@ paths:
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/BatchId'}, {name: rowNumber, in: path, required: true, schema: {type: integer, minimum: 1}}]
       requestBody: {$ref: '#/components/requestBodies/GoldenSetCaseInput'}
-      responses: {'204': {description: Fila reemplazada}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+      responses: {'204': {description: Fila reemplazada}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/golden-set-imports/{batchId}/commit:
     post:
       summary: Commit Golden Set Import
       operationId: commitGoldenSetImport
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/BatchId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
-      responses: {'201': {$ref: '#/components/responses/ImportBatch'}, '409': {$ref: '#/components/responses/Problem'}}
+      responses: {'201': {$ref: '#/components/responses/ImportBatch'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/eligible-interactions:
     get:
       summary: List Eligible Interactions
       operationId: listEligibleInteractions
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
-      responses: {'200': {$ref: '#/components/responses/EligibleInteractionPage'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/EligibleInteractionPage'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/eligible-interactions/{interactionId}/anonymize-preview:
     post:
       summary: Preview Interaction Anonymization
       operationId: previewInteractionAnonymization
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/InteractionId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
-      responses: {'200': {$ref: '#/components/responses/GoldenSetCase'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/GoldenSetCase'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/synthetic-golden-set-cases:
     post:
       summary: Propose Synthetic Golden Set Cases (templates; with dimensions the assistant drafts cases and suggests their scores, async)
@@ -900,14 +1032,14 @@ paths:
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/OptionalIdempotencyKey'}]
       requestBody: {required: false, content: {application/json: {schema: {type: object, properties: {count: {type: integer, minimum: 1, maximum: 20, description: 'Asistido: 1..5, por defecto 5'}, teacher_prompt: {type: string, maxLength: 4000}, challenge_context: {type: object, required: [statement], properties: {external_challenge_id: {type: string, maxLength: 120}, statement: {type: string, maxLength: 4000}}}, dimensions: {type: array, minItems: 1, maxItems: 10, description: 'Si viene, la propuesta es asistida y requiere challenge_context', items: {$ref: '#/components/schemas/RubricDimensionInput'}}}}}}}
-      responses: {'202': {description: Propuesta, content: {application/json: {schema: {$ref: '#/components/schemas/SyntheticGoldenSetProposal'}}}}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+      responses: {'202': {description: Propuesta, content: {application/json: {schema: {$ref: '#/components/schemas/SyntheticGoldenSetProposal'}}}}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/synthetic-golden-set-cases/{proposalId}:
     get:
       summary: Get an assisted golden set proposal and, once completed, its cases with suggested scores
       operationId: getSyntheticGoldenSetProposal
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: proposalId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'200': {description: Propuesta, content: {application/json: {schema: {$ref: '#/components/schemas/SyntheticGoldenSetProposal'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Propuesta, content: {application/json: {schema: {$ref: '#/components/schemas/SyntheticGoldenSetProposal'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/rubrics/{versionId}/detailed-prompt:
     put:
       summary: Approve or edit the detailed prompt of a draft rubric version (origin decided by the server)
@@ -915,13 +1047,13 @@ paths:
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: versionId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {type: object, required: [detailed_prompt], properties: {detailed_prompt: {type: string, minLength: 1, maxLength: 12000}, source_draft_id: {type: string, format: uuid, description: 'Borrador del asistente del que parte; si el texto es idéntico el origen queda GENERATED'}}}}}}
-      responses: {'200': {description: Prompt aprobado, content: {application/json: {schema: {$ref: '#/components/schemas/RubricDetailedPrompt'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Prompt aprobado, content: {application/json: {schema: {$ref: '#/components/schemas/RubricDetailedPrompt'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
     get:
       summary: Get the approved detailed prompt of a rubric version
       operationId: getRubricDetailedPrompt
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: versionId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'200': {description: Prompt aprobado, content: {application/json: {schema: {$ref: '#/components/schemas/RubricDetailedPrompt'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Prompt aprobado, content: {application/json: {schema: {$ref: '#/components/schemas/RubricDetailedPrompt'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/evaluation-prompt-drafts:
     post:
       summary: Request a detailed prompt for the tutor evaluator (async; only proposes, never activates)
@@ -929,21 +1061,240 @@ paths:
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/OptionalIdempotencyKey'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/EvaluationPromptDraftInput'}}}}
-      responses: {'202': {description: Pedido encolado, content: {application/json: {schema: {$ref: '#/components/schemas/EvaluationPromptDraft'}}}}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/AiDisabled'}, '422': {$ref: '#/components/responses/Problem'}}
+      responses: {'202': {description: Pedido encolado, content: {application/json: {schema: {$ref: '#/components/schemas/EvaluationPromptDraft'}}}}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/AiDisabled'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/evaluation-prompt-drafts/{draftId}:
     get:
       summary: Get a detailed prompt request and, once completed, its result
       operationId: getEvaluationPromptDraft
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: draftId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'200': {description: Estado del pedido, content: {application/json: {schema: {$ref: '#/components/schemas/EvaluationPromptDraft'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Estado del pedido, content: {application/json: {schema: {$ref: '#/components/schemas/EvaluationPromptDraft'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /admin/rubric-authoring/prompt-previews:
+    post:
+      x-scope: ADMIN (llm.rubric-template.write). Mismo esquema que la ruta del curso, sin courseId; pedidos con IA a cargo del presupuesto de plataforma (llm.platform-ai, 429 LLM_PLATFORM_BUDGET_EXCEEDED); la confirmación publica plantilla PLATFORM y golden set institucional, configura el perfil institucional y lanza la corrida.
+      summary: Arma, sin IA, el user prompt de una rúbrica asistida para aceptar, editar o rechazar
+      description: Detrás de `llm.evaluation.detailed-prompt.enabled`. Solo personas docentes del curso con escritura. No guarda nada.
+      operationId: previewRubricUserPromptInstitutional
+      security: [{gatewayUser: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricPromptPreviewInput'}}}}
+      responses: {'200': {description: User prompt sugerido, content: {application/json: {schema: {$ref: '#/components/schemas/RubricPromptPreview'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, }
+  /admin/rubric-authoring/external-templates:
+    post:
+      x-scope: ADMIN (llm.rubric-template.write). Mismo esquema que la ruta del curso, sin courseId; pedidos con IA a cargo del presupuesto de plataforma (llm.platform-ai, 429 LLM_PLATFORM_BUDGET_EXCEEDED); la confirmación publica plantilla PLATFORM y golden set institucional, configura el perfil institucional y lanza la corrida.
+      summary: Modo C - instrucciones y plantilla JSON reducida para que el docente use su propia IA
+      description: No gasta IA de la plataforma ni guarda nada. La plantilla no incluye ids, versiones, estados ni el system prompt.
+      operationId: getRubricExternalTemplateInstitutional
+      security: [{gatewayUser: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricExternalTemplateInput'}}}}
+      responses: {'200': {description: Instrucciones y plantilla, content: {application/json: {schema: {$ref: '#/components/schemas/RubricExternalTemplate'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, }
+  /admin/rubric-authoring/external-validations:
+    post:
+      x-scope: ADMIN (llm.rubric-template.write). Mismo esquema que la ruta del curso, sin courseId; pedidos con IA a cargo del presupuesto de plataforma (llm.platform-ai, 429 LLM_PLATFORM_BUDGET_EXCEEDED); la confirmación publica plantilla PLATFORM y golden set institucional, configura el perfil institucional y lanza la corrida.
+      summary: Modo C - valida sin guardar el JSON que devolvió la IA externa
+      description: Nombre, peso y descripción salen de `dimensions`; del texto pegado solo se toman claves, niveles y casos. Siempre 200; los errores van con su ruta.
+      operationId: validateRubricExternalBundleInstitutional
+      security: [{gatewayUser: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricExternalValidationInput'}}}}
+      responses: {'200': {description: Resultado de la validación, content: {application/json: {schema: {$ref: '#/components/schemas/RubricExternalValidation'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, }
+  /admin/rubric-authoring/preflights:
+    post:
+      x-scope: ADMIN (llm.rubric-template.write). Mismo esquema que la ruta del curso, sin courseId; pedidos con IA a cargo del presupuesto de plataforma (llm.platform-ai, 429 LLM_PLATFORM_BUDGET_EXCEEDED); la confirmación publica plantilla PLATFORM y golden set institucional, configura el perfil institucional y lanza la corrida.
+      summary: Modo A - encola la validación previa barata del user prompt (202 + consulta)
+      description: Chequeo local sin tokens (422) y una llamada corta al modelo. Tres insuficientes seguidas bloquean 10 minutos (429). Un pedido activo por persona y curso (409).
+      operationId: requestRubricPreflightInstitutional
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/OptionalIdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricAssistInput'}}}}
+      responses: {'202': {description: Pedido encolado, content: {application/json: {schema: {$ref: '#/components/schemas/RubricAssistJob'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/RubricAuthoringBlocked'}, }
+  /admin/rubric-authoring/preflights/{preflightId}:
+    get:
+      x-scope: ADMIN (llm.rubric-template.write). Mismo esquema que la ruta del curso, sin courseId; pedidos con IA a cargo del presupuesto de plataforma (llm.platform-ai, 429 LLM_PLATFORM_BUDGET_EXCEEDED); la confirmación publica plantilla PLATFORM y golden set institucional, configura el perfil institucional y lanza la corrida.
+      summary: Modo A - estado de una validación previa propia y, si terminó, qué falta
+      operationId: getRubricPreflightInstitutional
+      security: [{gatewayUser: []}]
+      parameters: [{name: preflightId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: Estado del pedido, content: {application/json: {schema: {$ref: '#/components/schemas/RubricAssistJob'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, }
+  /admin/rubric-authoring/proposals:
+    post:
+      x-scope: ADMIN (llm.rubric-template.write). Mismo esquema que la ruta del curso, sin courseId; pedidos con IA a cargo del presupuesto de plataforma (llm.platform-ai, 429 LLM_PLATFORM_BUDGET_EXCEEDED); la confirmación publica plantilla PLATFORM y golden set institucional, configura el perfil institucional y lanza la corrida.
+      summary: Modo A - encola la propuesta de niveles y golden set (202 + consulta)
+      description: Exige `preflight_id` de la última validación previa suficiente y vigente de la persona para el mismo user prompt y dimensiones (409 si no).
+      operationId: requestRubricProposalInstitutional
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/OptionalIdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricAssistInput'}}}}
+      responses: {'202': {description: Pedido encolado, content: {application/json: {schema: {$ref: '#/components/schemas/RubricAssistJob'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/RubricAuthoringBlocked'}, }
+  /admin/rubric-authoring/proposals/{proposalId}:
+    get:
+      x-scope: ADMIN (llm.rubric-template.write). Mismo esquema que la ruta del curso, sin courseId; pedidos con IA a cargo del presupuesto de plataforma (llm.platform-ai, 429 LLM_PLATFORM_BUDGET_EXCEEDED); la confirmación publica plantilla PLATFORM y golden set institucional, configura el perfil institucional y lanza la corrida.
+      summary: Modo A - estado de una propuesta propia y, si terminó, el bundle propuesto
+      operationId: getRubricProposalInstitutional
+      security: [{gatewayUser: []}]
+      parameters: [{name: proposalId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: Estado del pedido, content: {application/json: {schema: {$ref: '#/components/schemas/RubricAssistJob'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, }
+  /admin/rubric-authoring/lock:
+    get:
+      x-scope: ADMIN (llm.rubric-template.write). Mismo esquema que la ruta del curso, sin courseId; pedidos con IA a cargo del presupuesto de plataforma (llm.platform-ai, 429 LLM_PLATFORM_BUDGET_EXCEEDED); la confirmación publica plantilla PLATFORM y golden set institucional, configura el perfil institucional y lanza la corrida.
+      summary: Modo A - si la persona está bloqueada en el curso, hasta cuándo e intentos usados
+      operationId: getRubricAuthoringLockInstitutional
+      security: [{gatewayUser: []}]
+      responses: {'200': {description: Estado del bloqueo, content: {application/json: {schema: {$ref: '#/components/schemas/RubricAuthoringLock'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, }
+  /admin/rubric-authoring/confirmations:
+    post:
+      x-scope: ADMIN (llm.rubric-template.write). Mismo esquema que la ruta del curso, sin courseId; pedidos con IA a cargo del presupuesto de plataforma (llm.platform-ai, 429 LLM_PLATFORM_BUDGET_EXCEEDED); la confirmación publica plantilla PLATFORM y golden set institucional, configura el perfil institucional y lanza la corrida.
+      summary: Modos A, C y a mano - publica golden set y rúbrica, aprueba el user prompt y encola la calibración
+      description: >
+        Síncrona y en una sola transacción: si cualquier paso falla no queda nada creado. Revalida el bundle
+        desde cero (422 `RUBRIC_BUNDLE_INVALID` o `RUBRIC_BUNDLE_SCHEMA_UNSUPPORTED`, con un error por ruta en
+        `errors`). Exige además `llm.rubric.write` y `llm.golden-set.write`. Repetir la misma
+        `Idempotency-Key` devuelve lo ya creado, aun con pedidos simultáneos (se atienden de a uno); una clave ya
+        usada por otra corrida de calibración del curso responde 409 `LLM_IDEMPOTENCY_KEY_REUSED`. Con `origin`
+        AI_ASSISTED respeta el bloqueo del modo A (429); MANUAL no pasa por la validación previa ni por el bloqueo,
+        no usa IA de autoría y no exige `user_prompt` (sin él no se aprueba prompt detallado).
+        Sin `base_rubric_version_id` crea una rúbrica nueva (versión 1): 409 `LLM_RUBRIC_NAME_TAKEN` si el nombre
+        ya existe y, solo con `origin` MANUAL, 409 `LLM_RUBRIC_DUPLICATE_CONTENT` (con `family_id`, `rubric_version_id`,
+        `name` y `version` en `params`) si criterios y niveles son iguales a los de otra rúbrica guardada del curso.
+        Con `base_rubric_version_id` guarda la versión siguiente de esa familia, con su nombre actual, aunque no cambie
+        nada: 404 si la versión no es del curso y 409 `LLM_VERSION_SOURCE_NOT_PUBLISHED` si no está publicada; su
+        golden set se llama «rúbrica · vN». La versión siguiente no hereda el prompt detallado de la base: sin
+        `user_prompt` queda sin prompt aprobado. Un golden set con el mismo nombre responde 409 `LLM_GOLDEN_SET_NAME_TAKEN`.
+        La rúbrica 1..N calibrada no se usa en la evaluación de intentos reales mientras
+        `llm.evaluation.modular-rubrics.enabled` siga apagado.
+      operationId: confirmRubricBundleInstitutional
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricBundleConfirmationInput'}}}}
+      responses: {'201': {description: Recursos publicados y corrida encolada, content: {application/json: {schema: {$ref: '#/components/schemas/RubricBundleConfirmation'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/RubricAuthoringBlocked'}, }
+  /admin/rubric-templates/{versionId}/golden-set-confirmations:
+    post:
+      summary: Casos de prueba nuevos para una rúbrica publicada - publica el golden set y encola la calibración
+      description: >
+        Síncrona y en una sola transacción. Crea un golden set preparado para las claves del pack, carga los casos,
+        lo publica y lanza la calibración. Por ahora solo `origin` MANUAL (otro origen responde 422). Valida los
+        casos con las reglas del bundle (422 `RUBRIC_BUNDLE_INVALID`, un error por ruta en `errors`); 404 si el pack
+        no es del curso, 409 `LLM_VERSION_SOURCE_NOT_PUBLISHED` si no está publicado y 409
+        `LLM_GOLDEN_SET_NAME_TAKEN` si el nombre ya existe. Exige `llm.rubric.write` y `llm.golden-set.write`.
+        Repetir la misma `Idempotency-Key` para el mismo pack devuelve lo ya creado; usada por otra corrida, otro pack o
+        `rubric-authoring/confirmations`, 409 `LLM_IDEMPOTENCY_KEY_REUSED`. Sin clave o mal formada responde 422.
+      operationId: confirmGoldenSetForCourseRubricPackInstitutional
+      security: [{gatewayUser: []}]
+      parameters: [{name: versionId, in: path, required: true, schema: {type: string, format: uuid}}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenSetConfirmationInput'}}}}
+      responses: {'201': {description: Golden set publicado y corrida encolada, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenSetConfirmation'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/institutional-calibration/offer:
+    get:
+      summary: Calibración institucional vigente ofrecida al curso y su decisión
+      operationId: getInstitutionalCalibrationOffer
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: Oferta, content: {application/json: {schema: {$ref: '#/components/schemas/InstitutionalCalibrationOffer'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/institutional-calibration/decision:
+    put:
+      summary: El docente acepta o rechaza la calibración institucional vigente
+      description: 409 LLM_INSTITUTIONAL_OFFER_STALE si rubric_version_id no es la vigente; 422 si decision no es ACCEPTED o REJECTED.
+      operationId: decideInstitutionalCalibration
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [decision, rubric_version_id], properties: {decision: {type: string, enum: [ACCEPTED, REJECTED]}, rubric_version_id: {type: string, format: uuid}}}}}}
+      responses: {'200': {description: Oferta con la decisión, content: {application/json: {schema: {$ref: '#/components/schemas/InstitutionalCalibrationOffer'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/rubric-authoring/prompt-previews:
+    post:
+      summary: Arma, sin IA, el user prompt de una rúbrica asistida para aceptar, editar o rechazar
+      description: Detrás de `llm.evaluation.detailed-prompt.enabled`. Solo personas docentes del curso con escritura. No guarda nada.
+      operationId: previewRubricUserPrompt
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricPromptPreviewInput'}}}}
+      responses: {'200': {description: User prompt sugerido, content: {application/json: {schema: {$ref: '#/components/schemas/RubricPromptPreview'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/rubric-authoring/external-templates:
+    post:
+      summary: Modo C - instrucciones y plantilla JSON reducida para que el docente use su propia IA
+      description: No gasta IA de la plataforma ni guarda nada. La plantilla no incluye ids, versiones, estados ni el system prompt.
+      operationId: getRubricExternalTemplate
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricExternalTemplateInput'}}}}
+      responses: {'200': {description: Instrucciones y plantilla, content: {application/json: {schema: {$ref: '#/components/schemas/RubricExternalTemplate'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/rubric-authoring/external-validations:
+    post:
+      summary: Modo C - valida sin guardar el JSON que devolvió la IA externa
+      description: Nombre, peso y descripción salen de `dimensions`; del texto pegado solo se toman claves, niveles y casos. Siempre 200; los errores van con su ruta.
+      operationId: validateRubricExternalBundle
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricExternalValidationInput'}}}}
+      responses: {'200': {description: Resultado de la validación, content: {application/json: {schema: {$ref: '#/components/schemas/RubricExternalValidation'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/rubric-authoring/preflights:
+    post:
+      summary: Modo A - encola la validación previa barata del user prompt (202 + consulta)
+      description: Chequeo local sin tokens (422) y una llamada corta al modelo. Tres insuficientes seguidas bloquean 10 minutos (429). Un pedido activo por persona y curso (409).
+      operationId: requestRubricPreflight
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/OptionalIdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricAssistInput'}}}}
+      responses: {'202': {description: Pedido encolado, content: {application/json: {schema: {$ref: '#/components/schemas/RubricAssistJob'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/RubricAuthoringBlocked'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/rubric-authoring/preflights/{preflightId}:
+    get:
+      summary: Modo A - estado de una validación previa propia y, si terminó, qué falta
+      operationId: getRubricPreflight
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: preflightId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: Estado del pedido, content: {application/json: {schema: {$ref: '#/components/schemas/RubricAssistJob'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/rubric-authoring/proposals:
+    post:
+      summary: Modo A - encola la propuesta de niveles y golden set (202 + consulta)
+      description: Exige `preflight_id` de la última validación previa suficiente y vigente de la persona para el mismo user prompt y dimensiones (409 si no).
+      operationId: requestRubricProposal
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/OptionalIdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricAssistInput'}}}}
+      responses: {'202': {description: Pedido encolado, content: {application/json: {schema: {$ref: '#/components/schemas/RubricAssistJob'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/RubricAuthoringBlocked'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/rubric-authoring/proposals/{proposalId}:
+    get:
+      summary: Modo A - estado de una propuesta propia y, si terminó, el bundle propuesto
+      operationId: getRubricProposal
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: proposalId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: Estado del pedido, content: {application/json: {schema: {$ref: '#/components/schemas/RubricAssistJob'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/rubric-authoring/lock:
+    get:
+      summary: Modo A - si la persona está bloqueada en el curso, hasta cuándo e intentos usados
+      operationId: getRubricAuthoringLock
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: Estado del bloqueo, content: {application/json: {schema: {$ref: '#/components/schemas/RubricAuthoringLock'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/rubric-authoring/confirmations:
+    post:
+      summary: Modos A, C y a mano - publica golden set y rúbrica, aprueba el user prompt y encola la calibración
+      description: >
+        Síncrona y en una sola transacción: si cualquier paso falla no queda nada creado. Revalida el bundle
+        desde cero (422 `RUBRIC_BUNDLE_INVALID` o `RUBRIC_BUNDLE_SCHEMA_UNSUPPORTED`, con un error por ruta en
+        `errors`). Exige además `llm.rubric.write` y `llm.golden-set.write`. Repetir la misma
+        `Idempotency-Key` devuelve lo ya creado, aun con pedidos simultáneos (se atienden de a uno); una clave ya
+        usada por otra corrida de calibración del curso responde 409 `LLM_IDEMPOTENCY_KEY_REUSED`. Con `origin`
+        AI_ASSISTED respeta el bloqueo del modo A (429); MANUAL no pasa por la validación previa ni por el bloqueo,
+        no usa IA de autoría y no exige `user_prompt` (sin él no se aprueba prompt detallado).
+        Sin `base_rubric_version_id` crea una rúbrica nueva (versión 1): 409 `LLM_RUBRIC_NAME_TAKEN` si el nombre
+        ya existe y, solo con `origin` MANUAL, 409 `LLM_RUBRIC_DUPLICATE_CONTENT` (con `family_id`, `rubric_version_id`,
+        `name` y `version` en `params`) si criterios y niveles son iguales a los de otra rúbrica guardada del curso.
+        Con `base_rubric_version_id` guarda la versión siguiente de esa familia, con su nombre actual, aunque no cambie
+        nada: 404 si la versión no es del curso y 409 `LLM_VERSION_SOURCE_NOT_PUBLISHED` si no está publicada; su
+        golden set se llama «rúbrica · vN». La versión siguiente no hereda el prompt detallado de la base: sin
+        `user_prompt` queda sin prompt aprobado. Un golden set con el mismo nombre responde 409 `LLM_GOLDEN_SET_NAME_TAKEN`.
+        La rúbrica 1..N calibrada no se usa en la evaluación de intentos reales mientras
+        `llm.evaluation.modular-rubrics.enabled` siga apagado.
+      operationId: confirmRubricBundle
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricBundleConfirmationInput'}}}}
+      responses: {'201': {description: Recursos publicados y corrida encolada, content: {application/json: {schema: {$ref: '#/components/schemas/RubricBundleConfirmation'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/RubricAuthoringBlocked'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/calibrations:
     get:
       summary: List Calibration Runs
       operationId: listCalibrationRuns
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
-      responses: {'200': {$ref: '#/components/responses/CalibrationPage'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/CalibrationPage'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
     post:
       summary: Create Calibration Run
       operationId: createCalibrationRun
@@ -957,21 +1308,21 @@ paths:
       operationId: getCalibrationRun
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/RunId'}]
-      responses: {'200': {$ref: '#/components/responses/CalibrationRun'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/CalibrationRun'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/calibrations/stability-groups:
     get:
       summary: List stability groups for a course
       operationId: listCalibrationStabilityGroups
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
-      responses: {'200': {description: Grupos de estabilidad, content: {application/json: {schema: {$ref: '#/components/schemas/StabilityPage'}}}}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Grupos de estabilidad, content: {application/json: {schema: {$ref: '#/components/schemas/StabilityPage'}}}}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/calibrations/{runId}/activate-preview:
     post:
       summary: Preview Calibration Activation
       operationId: previewCalibrationActivation
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/RunId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
-      responses: {'200': {$ref: '#/components/responses/ActivationPreview'}, '409': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/ActivationPreview'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/calibrations/{runId}/activate:
     post:
       summary: Activate Calibration
@@ -979,28 +1330,28 @@ paths:
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/RunId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {$ref: '#/components/requestBodies/ActivationInput'}
-      responses: {'200': {$ref: '#/components/responses/ActiveCalibration'}, '409': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/ActiveCalibration'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/active-calibration:
     get:
       summary: Get Active Calibration
       operationId: getActiveCalibration
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
-      responses: {'200': {$ref: '#/components/responses/ActiveCalibration'}, '404': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/ActiveCalibration'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/challenge-calibration-assignments:
     get:
       summary: List Challenge Calibration Assignments
       operationId: listChallengeCalibrationAssignments
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
-      responses: {'200': {$ref: '#/components/responses/AssignmentPage'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/AssignmentPage'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/pending-evaluations:
     get:
       summary: List pending evaluations
       operationId: listPendingEvaluations
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
-      responses: {'200': {$ref: '#/components/responses/PendingEvaluationPage'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/PendingEvaluationPage'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/pending-evaluations/count:
     get:
       summary: Cantidad de evaluaciones pendientes de un curso, para el bloqueo de cierre (US #4996)
@@ -1023,6 +1374,7 @@ paths:
         '200': { description: Conteo de pendientes del curso, content: { application/json: { schema: { $ref: '#/components/schemas/PendingEvaluationCount' } } } }
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem', description: X-Delegated-User presente pero inválido }
+        '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
   /me/providers:
     get:
       summary: 'Installed protocols and their fields, for step 1 of adding one of my keys (HU 10110). Teacher users only'
@@ -1104,7 +1456,7 @@ paths:
       responses: {'200': {description: Connection works, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTest'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /me/provider-credentials/{credentialId}/models:
     post:
-      summary: Register a model of one of my keys (up to 3 per key); the teacher or the admin is who enables models (decision of 16/10)
+      summary: Register a model of one of my keys (up to 3 per key); the teacher or the admin is who enables models (decision of 16/10); registering it again with the same kind returns the same one
       operationId: registerMyProviderModel
       security: [{gatewayUser: []}]
       parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
@@ -1125,7 +1477,7 @@ paths:
       operationId: applyCourseAiSetup
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/OptionalIdempotencyKey'}]
-      responses: {'401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+      responses: {'401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/personal-keys:
     get:
       summary: '"Tu key en este curso": the caller''s generator activation and the activations of the course'
@@ -1161,7 +1513,7 @@ paths:
   /courses/{courseId}/agent:
     get:
       summary: 'Whether the @agente answers the mentions of the course channel and the forums'
-      description: 'Active human teacher of the course. Without a saved setting the agent is off (per-course mode).'
+      description: 'Active human teacher of the course. Without a saved setting the agent is on in the default mode (all) and off in per-course mode.'
       operationId: getCourseAgent
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
@@ -1174,6 +1526,14 @@ paths:
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CourseAgentSettingInput'}}}}
       responses: {'200': {description: The setting as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/CourseAgentSetting'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/availability:
+    get:
+      summary: 'Whether the @agente can be mentioned in the course'
+      description: 'Any human person of the course (student or teacher). True when the teacher did not turn the agent off and the course has AI, so the chat and the forums offer @agente only then. It does not say who changed it nor when.'
+      operationId: getCourseAgentAvailability
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: Whether the agent answers, content: {application/json: {schema: {$ref: '#/components/schemas/CourseAgentAvailability'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /admin/consumption/credentials:
     get:
       tags: [AI consumption]
@@ -1209,25 +1569,25 @@ paths:
       operationId: listCourseModelDeployments
       security: [{gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
-      responses: {'200': {description: Despliegues disponibles, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelDeploymentPage'}}}}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Despliegues disponibles, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelDeploymentPage'}}}}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/providers:
     get:
       summary: 'Installed protocols and the fields each one asks for, for step 1 of adding a course key (ADR-027). Same body as /admin/providers; active teacher of the course or ADMIN'
       operationId: listCourseProviders
       parameters: [{$ref: '#/components/parameters/CourseId'}]
-      responses: {'200': {$ref: '#/components/responses/ApiPage'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/ApiPage'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/secret-store/status:
     get:
       summary: 'Vault status line of the course keys screen (ADR-027). Same body as /admin/secret-store/status; active teacher of the course or ADMIN'
       operationId: getCourseSecretStoreStatus
       parameters: [{$ref: '#/components/parameters/CourseId'}]
-      responses: {'200': {description: Store status, content: {application/json: {schema: {$ref: '#/components/schemas/SecretStoreStatus'}}}}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Store status, content: {application/json: {schema: {$ref: '#/components/schemas/SecretStoreStatus'}}}}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/provider-credentials:
     get:
       summary: 'Course keys as cards (ADR-027): only visible and usable inside this course. Active teacher of the course or ADMIN; since 4.7.0 only an ADMIN changes them'
       operationId: listCourseProviderCredentials
       parameters: [{$ref: '#/components/parameters/CourseId'}]
-      responses: {'200': {description: Course provider cards, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialPage'}}}}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Course provider cards, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialPage'}}}}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
     post:
       summary: Add a course key; it goes to the platform Vault under the course path
       description: 'Since 3.13.2 the key is tried with the provider before saving it, as in the rotation: 422 if the provider rejects it or the base URL points to an internal address, 503 provider_unavailable if the provider does not answer. Nothing is stored in either case.'
@@ -1268,7 +1628,7 @@ paths:
       operationId: correctCourseProviderFunds
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderFundsInput'}}}}
-      responses: {'200': {description: Balance of the key, content: {application/json: {schema: {$ref: '#/components/schemas/CredentialFundsItem'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Balance of the key, content: {application/json: {schema: {$ref: '#/components/schemas/CredentialFundsItem'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/provider-credentials/{credentialId}/funds/top-ups:
     post:
       summary: Add funds to a course key
@@ -1276,7 +1636,7 @@ paths:
       operationId: topUpCourseProviderFunds
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderFundsInput'}}}}
-      responses: {'201': {description: Balance of the key, content: {application/json: {schema: {$ref: '#/components/schemas/CredentialFundsItem'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+      responses: {'201': {description: Balance of the key, content: {application/json: {schema: {$ref: '#/components/schemas/CredentialFundsItem'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/provider-credentials/{credentialId}/connection-test:
     post:
       summary: Test a stored course key with its key from the Vault
@@ -1286,35 +1646,35 @@ paths:
       responses: {'200': {description: Connection works, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTest'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/provider-credentials/{credentialId}/models:
     post:
-      summary: Register a model of a course key (up to 3 per key)
+      summary: Register a model of a course key (up to 3 per key); registering it again with the same kind returns the same one
       operationId: registerCourseProviderModel
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderModelRegistration'}}}}
-      responses: {'400': {$ref: '#/components/responses/ModelNotRegistrable'}, '200': {description: Registered model, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialModel'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+      responses: {'400': {$ref: '#/components/responses/ModelNotRegistrable'}, '200': {description: Registered model, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialModel'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/model-deployments/{deploymentId}:
     delete:
       summary: Remove a model of a course key that no course function uses
       operationId: removeCourseProviderModel
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: deploymentId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'204': {description: Model removed}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+      responses: {'204': {description: Model removed}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/model-assignments:
     get:
       summary: 'Model of each function for the course (TUTOR, MODERATOR, EVALUATOR, EMBEDDING, PRACTICAL_GRADER, AUTHORING, OPEN_ANSWER_GRADER, GENERATOR, AGENT): source COURSE when customized, GLOBAL when inherited; AGENT also reports inherited_from=TUTOR when it has no row'
       operationId: listCourseModelAssignments
       parameters: [{$ref: '#/components/parameters/CourseId'}]
-      responses: {'200': {description: Every course function, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignmentPage'}}}}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Every course function, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignmentPage'}}}}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/model-assignments/{function}:
     put:
       summary: 'Customize a function for the course (ADMIN only since 4.7.0). Only global enabled models or the course keys models, never a personal key (422). TUTOR accepts up to 2 backups of distinct configured providers; EVALUATOR stays PENDING_CALIBRATION until the course calibration passes'
       operationId: assignCourseModel
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [tutor, moderator, evaluator, embedding, practical_grader, authoring, open_answer_grader, generator, agent]}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignmentInput'}}}}
-      responses: {'200': {description: The function as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignment'}}}}, '400': {description: 'Rule not met (other course model, wrong kind, repeated provider, too many backups)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {description: 'Rule not met, as the service answers it (validation_error): model of another course, wrong kind, repeated provider, too many backups, model not enabled or its provider not installed', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: The function as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignment'}}}}, '400': {description: 'Rule not met (other course model, wrong kind, repeated provider, too many backups)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {description: 'Rule not met, as the service answers it (validation_error): model of another course, wrong kind, repeated provider, too many backups, model not enabled or its provider not installed', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
     delete:
       summary: Go back to the global configuration for that function (ADMIN only since 4.7.0)
       operationId: resetCourseModel
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [tutor, moderator, evaluator, embedding, practical_grader, authoring, open_answer_grader, generator, agent]}}]
-      responses: {'200': {description: The function inheriting the global configuration, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignment'}}}}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: The function inheriting the global configuration, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignment'}}}}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /admin/course-model-overrides:
     get:
       summary: Which courses customize each function ("N cursos lo personalizan"); ADMIN only
@@ -1629,7 +1989,7 @@ paths:
       responses: {'200': {description: Connection works, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTest'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /admin/provider-credentials/{credentialId}/models:
     post:
-      summary: Register a model of the provider so a function can use it (up to 3 per provider); registering it again returns the same one
+      summary: Register a model of the provider so a function can use it (up to 3 per provider); registering it again with the same kind returns the same one
       operationId: registerProviderModel
       parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderModelRegistration'}}}}
@@ -1787,6 +2147,37 @@ paths:
       parameters: [{name: function, in: path, required: true, schema: {type: string}}, {$ref: '#/components/parameters/ModelAssignmentIdempotencyKey'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ModelCandidateChainInput'}}}}
       responses: {'200': {description: Applied candidate chain, content: {application/json: {schema: {$ref: '#/components/schemas/ModelCandidateChain'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /tutor/materials:
+    get:
+      summary: Lista el material disponible para el tutor
+      operationId: listTutorMaterials
+      security: [{gatewayService: []}]
+      parameters:
+        - {name: course_cohort_id, in: query, required: true, schema: {type: string, format: uuid}}
+        - {name: course_section_id, in: query, required: false, schema: {type: string, format: uuid}}
+        - {name: learner_id, in: query, required: false, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Material disponible
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name]
+                      properties:
+                        id: {type: string, format: uuid}
+                        name: {type: string}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}
   /tutor/interactions:
     post:
       summary: Invoke the protected tutor from practice-service
@@ -1813,7 +2204,7 @@ paths:
         '403': { description: X-Delegated-User presente pero inválido o distinto de learner_id, content: { application/problem+json: { schema: { type: object } } } }
         '404': { description: Conversación especificada en conversacion_id inexistente o ajena al alumno, content: { application/problem+json: { schema: { type: object } } } }
         '409': { description: Misma Idempotency-Key con la solicitud original todavía en curso, content: { application/problem+json: { schema: { type: object } } } }
-        '422': { description: Cuerpo inválido (campo obligatorio ausente, risk_level fuera de high/medium/low) o Idempotency-Key reusada con otro payload, content: { application/problem+json: { schema: { type: object } } } }
+        '422': { description: Cuerpo inválido (campo obligatorio ausente, risk_level fuera de high/medium/low, document_ids vacío, con null, más de 100 o sin identificadores válidos) o Idempotency-Key reusada con otro payload, content: { application/problem+json: { schema: { type: object } } } }
         '429': { description: 'Cuota diaria (con Retry-After), tope por desafío o presupuesto individual insuficiente (ai_balance_exhausted, sin Retry-After)', content: { application/problem+json: { schema: { type: object } } } }
         '503': { description: 'En ENFORCE, ai_pricing_unavailable o dependency_unavailable; sin despacho inseguro', content: {application/problem+json: {schema: {type: object}}}}
   /attempts/{attemptId}/evaluation:
@@ -1824,7 +2215,9 @@ paths:
         breve. Lo llama practice-service en nombre del alumno (X-Delegated-User), con el scope
         `llm.evaluation.read` (propuesto: lo habilita el equipo del API Gateway). Nunca devuelve la confianza
         del evaluador, el prompt, los criterios ni las anclas de la rúbrica. Un intento inexistente y uno de
-        otro alumno responden el mismo 404.
+        otro alumno responden el mismo 404. El alumno delegado tiene que tener `llm.my-evaluation.read` en la
+        organización de la nota: sin ese permiso, sin respuesta de Users o con la nota sin organización
+        responde 403.
       operationId: getAttemptEvaluation
       security: [{gatewayService: []}]
       parameters:
@@ -1832,6 +2225,7 @@ paths:
       responses:
         '200': { description: Nota del intento, content: { application/json: { schema: { $ref: '#/components/schemas/LearnerEvaluation' } } } }
         '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
   /attempts/{attemptId}/appeal:
     post:
@@ -1839,7 +2233,9 @@ paths:
       description: >
         Lo llama practice-service en nombre del alumno (X-Delegated-User), con el scope `llm.evaluation.appeal`
         (propuesto: lo habilita el equipo del API Gateway). Una apelación por evaluación y solo dentro del plazo
-        desde su publicación. Un intento inexistente y uno de otro alumno responden el mismo 404.
+        desde su publicación. Un intento inexistente y uno de otro alumno responden el mismo 404. El alumno
+        delegado tiene que tener `llm.evaluation.appeal` en la organización de la nota: sin ese permiso, sin
+        respuesta de Users o con la nota sin organización responde 403.
       operationId: appealAttemptEvaluation
       security: [{gatewayService: []}]
       parameters:
@@ -1869,12 +2265,16 @@ paths:
         '403': { $ref: '#/components/responses/Problem' }
     post:
       summary: Create a tutor conversation
+      description: >
+        Crea la conversación y su primer mensaje del tutor (`welcome_message`), que saluda y lista el material
+        activo del RAG disponible para esa conversación. Cada respuesta solo se apoya en el material que recupera
+        la búsqueda de ese turno. No usa el modelo. Desde la 4.32.0.
       operationId: createTutorConversation
       security: [{gatewayService: []}]
-      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}, {$ref: '#/components/parameters/AcceptLanguage'}]
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CreateConversationRequest' } } } }
       responses:
-        '201': { description: Conversación creada, content: { application/json: { schema: { $ref: '#/components/schemas/Conversation' } } } }
+        '201': { description: Conversación creada, con su welcome_message, content: { application/json: { schema: { $ref: '#/components/schemas/Conversation' } } } }
         '400': { $ref: '#/components/responses/Problem' }
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
@@ -1951,6 +2351,7 @@ paths:
       responses:
         '200': { description: "Corridas del curso, más recientes primero (máx. 100)", content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/ShadowRun' } } } } } } }
         '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
     post:
       tags: [Administration]
       summary: Pide un shadow del evaluador (E-31)
@@ -1973,6 +2374,7 @@ paths:
         '400': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '409': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
   /courses/{courseId}/shadow-runs/{shadowRunId}:
     get:
       tags: [Administration]
@@ -1986,6 +2388,7 @@ paths:
         '200': { description: Estado actual, content: { application/json: { schema: { $ref: '#/components/schemas/ShadowRun' } } } }
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
   /v1/courses/{courseCohortId}/generation-material/documents:
     get:
       tags: [Generation]
@@ -2078,6 +2481,7 @@ paths:
         '200': { description: Operación en su estado actual., content: { application/json: { schema: { $ref: '#/components/schemas/InferenceOperation' } } } }
         '401': { description: 'unauthorized.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
         '404': { description: 'not_found: no existe para este llamador y esta cohorte.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
+        '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
   /v1/courses/{course_cohort_id}/inferences/{inference_id}/cancellation:
     post:
       tags: [Inferencias]
@@ -2095,6 +2499,7 @@ paths:
         '401': { description: 'unauthorized.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
         '404': { description: 'not_found.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
         '409': { description: 'already_dispatched.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
+        '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
   /v1/courses/{courseCohortId}/open-answer-corrections:
     post:
       tags: [OpenAnswerCorrection]
@@ -2129,6 +2534,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/CourseCohortId'
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/OrganizationId'
       requestBody:
         required: true
         content:
@@ -2165,6 +2571,17 @@ paths:
               schema: { $ref: '#/components/schemas/OpenAnswerProblem' }
               example: { title: Bad Request, status: 400, detail: El pedido de corrección no es válido, error: validation_error, violations: [student_answer es obligatorio], request_id: req-1 }
         '401': { description: Sin identidad de servicio, servicio no confiable o sin el scope `llm.open-answer.grade`. }
+        '404':
+          description: >-
+            Operación apagada (`llm.open-answer.enabled=false`) o cohorte fuera de la organización.
+            La respuesta es la misma en todos los casos y no dice si la cohorte existe en otra
+            organización. No reserva la `Idempotency-Key` ni llama a la IA. Tema 04 no reintenta y deja la
+            respuesta sin sugerencia. Desde la 4.33.0 no cubre las fallas de Cursos: si no se pudo verificar
+            la cohorte, la respuesta es `503`.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/OpenAnswerProblem' }
+              example: { type: 'about:blank', title: Recurso no disponible, status: 404, detail: El recurso solicitado no está disponible, error: not_found, request_id: req-1 }
         '409':
           description: La misma clave mientras el primer pedido sigue en curso. Reintentar más tarde con la misma clave.
           content:
@@ -2177,6 +2594,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/OpenAnswerProblem' }
               example: { title: Unprocessable Entity, status: 422, detail: La clave de idempotencia ya se usó con otro pedido, error: idempotency_key_reused, request_id: req-1 }
+        '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
   /v1/courses/{courseCohortId}/open-answer-rubric-suggestions:
     post:
       tags: [OpenAnswerCorrection]
@@ -2305,6 +2723,7 @@ paths:
       responses:
         '200': { description: Pedidos del docente, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/GenerationRequest' } } } } } } }
         '403': { $ref: '#/components/responses/GenerationForbidden' }
+        '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
     post:
       tags: [Generation]
       summary: Pide la generación de una evaluación (EP-11 · H01)
@@ -2400,6 +2819,7 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/GenerationProblem' }
+        '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
   /v1/courses/{courseCohortId}/generation-requests/{generationRequestId}/draft:
     get:
       tags: [Generation]
@@ -2458,6 +2878,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/GenerationProblem' }
               example: { title: Conflict, status: 409, detail: El pedido de generación aún no está listo, error: request_not_ready, request_id: req-1 }
+        '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
   /v1/courses/{courseCohortId}/generation-requests/{generationRequestId}/draft/questions/{questionId}:
     patch:
       tags: [Generation]
@@ -2504,6 +2925,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/GenerationProblem' }
               example: { title: Conflict, status: 409, detail: La versión aprobada no puede modificarse, error: draft_not_editable, request_id: req-1 }
+        '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
   /v1/courses/{courseCohortId}/generation-requests/{generationRequestId}/draft/questions/{questionId}/review:
     put:
       tags: [Generation]
@@ -2546,6 +2968,7 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/GenerationProblem' }
+        '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
   /v1/courses/{courseCohortId}/generation-requests/{generationRequestId}/draft/questions/{questionId}/regeneration:
     post:
       tags: [Generation]
@@ -2628,6 +3051,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/GenerationProblem' }
               example: { title: Conflict, status: 409, detail: Quedan preguntas pendientes de revisión, error: pending_questions, pending_question_ids: [11111111-2222-3333-4444-555555555555], request_id: req-1 }
+        '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
   /v1/courses/{courseCohortId}/generation-requests/{generationRequestId}/draft/versions:
     post:
       tags: [Generation]
@@ -2658,6 +3082,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/GenerationProblem' }
               example: { title: Conflict, status: 409, detail: Ya existe una versión en revisión para este pedido, error: version_in_review_exists, request_id: req-1 }
+        '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
   /evaluator-skills:
     get:
       summary: List the evaluator skills catalog
@@ -2694,6 +3119,7 @@ paths:
         '200': { description: Skills del curso con su estado, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/EvaluatorSkillResponse' } } } } }
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
     put:
       summary: Configure the active evaluator skills of a course
       operationId: updateCourseEvaluatorSkills
@@ -2708,6 +3134,7 @@ paths:
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
   /rag/chat:
     post:
       summary: Ask the course material (RAG) with source citations or an explicit abstention
@@ -2919,6 +3346,7 @@ paths:
         '400': {$ref: '#/components/responses/Problem'}
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
+        '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
   /courses/{courseId}/attempts/{attemptId}/evaluation:
     get:
       operationId: getTeacherAttemptEvaluation
@@ -2936,6 +3364,7 @@ paths:
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
+        '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
   /courses/{courseId}/appeals:
     get:
       operationId: listCourseAppeals
@@ -2952,6 +3381,7 @@ paths:
         '400': {$ref: '#/components/responses/Problem'}
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
+        '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
   /courses/{courseId}/attempts/{attemptId}/evaluation/corrections:
     post:
       operationId: correctAttemptEvaluation
@@ -2973,6 +3403,7 @@ paths:
         '403': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
         '409': {description: El intento no tiene una apelación para resolver o ya fue resuelta, content: {application/problem+json: {schema: {type: object}}}}
+        '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
   /admin/rag/benchmark/runs:
     post:
       summary: Run the offline RAG benchmark over a course cohort
@@ -3241,6 +3672,11 @@ paths:
       description: |-
         Solo ADMIN. Cada total distinto agrega una versión; repetir el vigente no. El total no puede quedar por
         debajo de lo ya asignado a los alumnos (422 `invalid_amount` con `minimum_usd`). El motivo es obligatorio.
+        Conserva total absoluto en cohortes legacy. En MANAGED con aportes docentes aprobados, cambiar el
+        total devuelve 409 `economic_contract_upgrade_required`, sin modificar presupuesto ni aportes.
+        No se reinterpreta el importe como contribución ADMIN. Repetir el total vigente conserva las
+        validaciones financieras y no crea otra versión. La transición requiere el nuevo comando de
+        contribuciones y adaptación frontend antes de habilitar fuentes docentes; aún no hay activación pública.
       operationId: fixCourseAiBudget
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/BudgetCourseId'}]
@@ -3249,6 +3685,20 @@ paths:
         '200': {description: Bolsa vigente del curso, content: {application/json: {schema: {$ref: '#/components/schemas/CourseBudget'}}}}
         '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
         '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '409':
+          description: El contrato legacy no puede sobrescribir aportes independientes; no se aplica ningún cambio.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+              example:
+                title: Conflict
+                status: 409
+                detail: La cohorte contiene aportes independientes. Utilice la gestión de contribuciones.
+                code: economic_contract_upgrade_required
+                params: {}
+                errors: []
+                request_id: request-example
+                traceparent: 00-11111111111111111111111111111111-1111111111111111-01
         '422': {$ref: '#/components/responses/ConsumptionProblem'}
         '503': {$ref: '#/components/responses/ConsumptionProblem'}
   /courses/{course_cohort_id}/ai-budget:
@@ -3264,6 +3714,20 @@ paths:
       parameters: [{$ref: '#/components/parameters/BudgetCourseId'}, {$ref: '#/components/parameters/IncludeNonAi'}]
       responses:
         '200': {description: Bolsa del curso, content: {application/json: {schema: {$ref: '#/components/schemas/CourseBudget'}}}}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '422': {$ref: '#/components/responses/ConsumptionProblem'}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /courses/{course_cohort_id}/ai-budget/credits:
+    get:
+      tags: [AI consumption]
+      summary: Capacidad distribuible de la cohorte en Créditos CREDITS_V1
+      description: 'Misma autorización del GET monetario. Snapshot financiero autoritativo; available puede ser negativo. distributable_credits es la capacidad no negativa en múltiplos de diez admisibles para escritura.'
+      operationId: getCourseAiBudgetCredits
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/BudgetCourseId'}]
+      responses:
+        '200': {description: Bolsa financiera en Créditos, content: {application/json: {schema: {$ref: '#/components/schemas/CreditCoursePoolResult'}}}}
         '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
         '403': {$ref: '#/components/responses/ConsumptionProblem'}
         '422': {$ref: '#/components/responses/ConsumptionProblem'}
@@ -3870,6 +4334,23 @@ paths:
         '409': {$ref: '#/components/responses/ConsumptionProblem'}
         '422': {$ref: '#/components/responses/ConsumptionProblem'}
         '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /courses/{course_cohort_id}/ai-budget/students/bulk/top-ups/credits:
+    post:
+      tags: [AI consumption]
+      summary: Agregar el mismo incremento en Créditos a varios alumnos
+      description: 'ADMIN o docente con can_write. Todos los asientos y la respuesta idempotente confirman juntos. Se reciben hasta 500 UUID y los repetidos se cuentan una vez. Repetir la misma clave y body tras timeout devuelve el resultado original.'
+      operationId: topUpStudentsBulkCredits
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/BudgetCourseId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CreditBulkTopUpInput'}, example: {student_ids: ['7b1d6c1e-4d7a-4f4e-9a55-0c2f1d3b8a10', 'a41f7c33-92d0-4a6b-8c1e-3b5d7f9e2a64'], credits: '5000', reason: Ampliación autorizada}}}}
+      responses:
+        '200': {description: Asientos confirmados y bolsa resultante, también en replay, content: {application/json: {schema: {$ref: '#/components/schemas/CreditBulkTopUpResult'}}}}
+        '400': {description: Cabecera Idempotency-Key ausente}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '409': {$ref: '#/components/responses/ConsumptionProblem'}
+        '422': {$ref: '#/components/responses/ConsumptionProblem'}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
   /courses/{course_cohort_id}/ai-budget/students/{student_id}/credits:
     get:
       tags: [AI consumption]
@@ -4084,34 +4565,34 @@ paths:
       operationId: listCourseRubricPacks
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
-      responses: {'200': {$ref: '#/components/responses/RubricPackPage'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/RubricPackPage'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
     post:
       summary: Create a configurable course rubric pack draft
       operationId: createCourseRubricPack
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricPackInput'}}}}
-      responses: {'201': {$ref: '#/components/responses/RubricPack'}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'201': {$ref: '#/components/responses/RubricPack'}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/rubric-packs/{versionId}:
     get:
       summary: Get a configurable course rubric pack version
       operationId: getCourseRubricPack
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: versionId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'200': {$ref: '#/components/responses/RubricPack'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/RubricPack'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
     patch:
       summary: Update a configurable course rubric pack draft
       operationId: updateCourseRubricPack
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: versionId, in: path, required: true, schema: {type: string, format: uuid}}, {$ref: '#/components/parameters/IfMatch'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricPackInput'}}}}
-      responses: {'200': {$ref: '#/components/responses/RubricPack'}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/RubricPack'}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
     delete:
       summary: Logically retire an unused draft rubric pack
       operationId: retireCourseRubricPack
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: versionId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'204': {description: Pack retired}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+      responses: {'204': {description: Pack retired}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/rubric-packs/{versionId}/publish:
     post:
       summary: Publish a configurable course rubric pack version
@@ -4119,7 +4600,7 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: versionId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricPackPublishRequest'}}}}
-      responses: {'200': {$ref: '#/components/responses/RubricPack'}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/RubricPack'}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/rubric-packs/{versionId}/derive-golden-set:
     post:
       summary: Derive a Golden Set draft prepared for the pack's current dimension keys
@@ -4127,14 +4608,30 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: versionId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricPackDeriveGoldenSetRequest'}}}}
-      responses: {'201': {$ref: '#/components/responses/GoldenSetVersion'}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+      responses: {'201': {$ref: '#/components/responses/GoldenSetVersion'}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/rubric-packs/{versionId}/golden-set-confirmations:
+    post:
+      summary: Casos de prueba nuevos para una rúbrica publicada - publica el golden set y encola la calibración
+      description: >
+        Síncrona y en una sola transacción. Crea un golden set preparado para las claves del pack, carga los casos,
+        lo publica y lanza la calibración. Por ahora solo `origin` MANUAL (otro origen responde 422). Valida los
+        casos con las reglas del bundle (422 `RUBRIC_BUNDLE_INVALID`, un error por ruta en `errors`); 404 si el pack
+        no es del curso, 409 `LLM_VERSION_SOURCE_NOT_PUBLISHED` si no está publicado y 409
+        `LLM_GOLDEN_SET_NAME_TAKEN` si el nombre ya existe. Exige `llm.rubric.write` y `llm.golden-set.write`.
+        Repetir la misma `Idempotency-Key` para el mismo pack devuelve lo ya creado; usada por otra corrida, otro pack o
+        `rubric-authoring/confirmations`, 409 `LLM_IDEMPOTENCY_KEY_REUSED`. Sin clave o mal formada responde 422.
+      operationId: confirmGoldenSetForCourseRubricPack
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: versionId, in: path, required: true, schema: {type: string, format: uuid}}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenSetConfirmationInput'}}}}
+      responses: {'201': {description: Golden set publicado y corrida encolada, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenSetConfirmation'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/rubric-packs/{versionId}/next-version:
     post:
       summary: Create the next draft version of a configurable rubric pack
       operationId: createNextCourseRubricPackVersion
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: versionId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'201': {$ref: '#/components/responses/RubricPack'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+      responses: {'201': {$ref: '#/components/responses/RubricPack'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/challenges:
     get:
       summary: List Challenges Of The Course
@@ -4266,6 +4763,7 @@ paths:
         '403': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
         '500': {$ref: '#/components/responses/Problem'}
+        '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
   /courses/{courseCohorteId}/challenge-calibrations:
     post:
       summary: Create challenge calibration draft
@@ -4273,7 +4771,7 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{name: courseCohorteId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ChallengeCalibrationRequest'}}}}
-      responses: {'200': {$ref: '#/components/responses/ApiObject'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/ApiObject'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseCohorteId}/challenge-calibrations/{challengeId}/draft:
     put:
       summary: Update challenge calibration draft
@@ -4281,7 +4779,7 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{name: courseCohorteId, in: path, required: true, schema: {type: string, format: uuid}}, {name: challengeId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ChallengeCalibrationDraftRequest'}}}}
-      responses: {'200': {$ref: '#/components/responses/ApiObject'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/ApiObject'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseCohorteId}/challenge-calibrations/{challengeId}/rebase:
     post:
       summary: Rebase challenge calibration draft
@@ -4289,14 +4787,14 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{name: courseCohorteId, in: path, required: true, schema: {type: string, format: uuid}}, {name: challengeId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RebaseRequest'}}}}
-      responses: {'200': {$ref: '#/components/responses/ApiObject'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/ApiObject'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseCohorteId}/challenge-calibrations/{challengeId}/reviews:
     get:
       summary: Read challenge calibration reviews
       operationId: readChallengeCalibrationReviews
       security: [{gatewayUser: []}]
       parameters: [{name: courseCohorteId, in: path, required: true, schema: {type: string, format: uuid}}, {name: challengeId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'200': {$ref: '#/components/responses/ApiObject'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/ApiObject'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseCohorteId}/challenge-calibrations/{challengeId}/runs:
     post:
       summary: Calibrate a challenge with its own Golden Set (D-07 to D-09)
@@ -4316,6 +4814,7 @@ paths:
                   - {$ref: '#/components/schemas/Problem'}
                   - {$ref: '#/components/schemas/AiDisabledProblem'}
         '422': {$ref: '#/components/responses/Problem'}
+        '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
   /courses/{courseCohorteId}/challenge-calibrations/{challengeId}/activation:
     post:
       summary: Make a PASSED own calibration govern the challenge
@@ -4324,27 +4823,27 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{name: courseCohorteId, in: path, required: true, schema: {type: string, format: uuid}}, {name: challengeId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {type: object, required: [run_id], properties: {run_id: {type: string, format: uuid}}}}}}
-      responses: {'200': {description: Which calibration governs the challenge now, content: {application/json: {schema: {$ref: '#/components/schemas/ChallengeCalibrationGoverning'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Which calibration governs the challenge now, content: {application/json: {schema: {$ref: '#/components/schemas/ChallengeCalibrationGoverning'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
     delete:
       summary: The challenge goes back to inheriting the active course calibration
       operationId: inheritCourseCalibration
       security: [{gatewayUser: []}]
       parameters: [{name: courseCohorteId, in: path, required: true, schema: {type: string, format: uuid}}, {name: challengeId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'200': {description: Which calibration governs the challenge now, content: {application/json: {schema: {$ref: '#/components/schemas/ChallengeCalibrationGoverning'}}}}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Which calibration governs the challenge now, content: {application/json: {schema: {$ref: '#/components/schemas/ChallengeCalibrationGoverning'}}}}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseCohorteId}/challenge-calibrations/{challengeId}/governing:
     get:
       summary: Which calibration governs the challenge and whether it is its own or inherited
       operationId: readChallengeCalibrationGoverning
       security: [{gatewayUser: []}]
       parameters: [{name: courseCohorteId, in: path, required: true, schema: {type: string, format: uuid}}, {name: challengeId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'200': {description: Governing calibration, content: {application/json: {schema: {$ref: '#/components/schemas/ChallengeCalibrationGoverning'}}}}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Governing calibration, content: {application/json: {schema: {$ref: '#/components/schemas/ChallengeCalibrationGoverning'}}}}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseCohorteId}/calibrations/{runId}/metrics:
     get:
       summary: Read safe calibration metrics
       operationId: readCalibrationMetrics
       security: [{gatewayUser: []}]
       parameters: [{name: courseCohorteId, in: path, required: true, schema: {type: string, format: uuid}}, {name: runId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'200': {description: Safe calibration metrics, content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationMetricsResponse'}}}}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Safe calibration metrics, content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationMetricsResponse'}}}}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/deferred-evaluation-summary:
     get:
       tags: [Administration]
@@ -4363,6 +4862,7 @@ paths:
       responses:
         '200': {description: Resumen agregado actual, content: {application/json: {schema: {$ref: '#/components/schemas/DeferredEvaluationSummary'}}}}
         '401': {$ref: '#/components/responses/Problem'}
+        '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
   /courses/{courseId}/calibration-drafts:
     post:
       tags: [Calibration]
@@ -4575,6 +5075,7 @@ paths:
       responses:
         '409': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
+        '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
   /evaluator-skills/import:
     post:
       summary: Import a new versioned evaluator skill from Markdown front matter
@@ -4886,6 +5387,7 @@ paths:
         '400': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
         '409': {$ref: '#/components/responses/Problem'}
+        '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
   /courses/{courseId}/evaluator-skill-usage:
     get:
       summary: List skill usage for an authorized course
@@ -4933,6 +5435,7 @@ paths:
         '404': {$ref: '#/components/responses/Problem'}
         '409': {$ref: '#/components/responses/DraftRunProviderNotCertified'}
         '422': {$ref: '#/components/responses/Problem'}
+        '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
   /courses/{courseId}/calibrations/{runId}/cancellation:
     post:
       tags: [Calibration]
@@ -4949,6 +5452,7 @@ paths:
         '409': {description: Cancellation is unsupported, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetail'}}}}
         '403': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
+        '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
   /whoami:
     get:
       tags: [Diagnostics]
@@ -5192,6 +5696,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/AuthoringProblem' }
               example: { title: Unprocessable Entity, status: 422, detail: La clave de idempotencia ya se usó con otro pedido, error: idempotency_key_reused, request_id: req-1 }
+        '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
   /v1/courses/{courseCohortId}/practical-change-set-requests/{requestId}:
     get:
       tags: [Authoring]
@@ -5235,6 +5740,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/AuthoringProblem' }
               example: { title: Not Found, status: 404, detail: El pedido no existe, error: not_found, request_id: req-1 }
+        '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
   /v1/courses/{courseCohortId}/practical-change-set-requests/{requestId}/change-set:
     get:
       tags: [Authoring]
@@ -5322,6 +5828,7 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/AuthoringProblem' }
+        '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
 components:
   securitySchemes:
     serviceJwt: {type: http, scheme: bearer, bearerFormat: JWT}
@@ -5332,9 +5839,23 @@ components:
       name: Accept-Language
       in: header
       required: false
-      description: Cabecera HTTP estándar de preferencia de idioma del alumno o plataforma ('es' o 'en'). Opcional; por defecto 'es'.
+      description: Cabecera HTTP estándar de preferencia de idioma del alumno o plataforma ('es', 'en' o, desde la 4.32.0, 'pt'). Opcional; por defecto 'es'. Con 'pt', la bienvenida y los avisos de falla del tutor salen en portugués; los demás avisos fijos todavía lo tratan como español.
       schema: {type: string, default: es}
     IdempotencyKey: {name: Idempotency-Key, in: header, required: true, schema: {type: string, format: uuid}}
+    OrganizationId:
+      name: organization_id
+      in: query
+      required: false
+      description: >-
+        Comparación opcional con X-Organization-Id, escrito por el Gateway desde el token firmado.
+        No aporta la identidad de organización. Una query inválida responde 400 organization-malformed;
+        si difiere del header responde 403 organization-mismatch. Un servicio sin header válido recibe
+        403 organization-required. Una cohorte de otra organización responde el 404 uniforme.
+        Si Cursos no puede confirmar la dueña de una cohorte no registrada, la respuesta es 503
+        con Retry-After y se reintenta con el mismo valor.
+      schema:
+        type: string
+        format: uuid
     OptionalIdempotencyKey:
       name: Idempotency-Key
       in: header
@@ -5458,11 +5979,42 @@ components:
                 detail: El curso no tiene un modelo de evaluación asignado. Asigná un modelo antes de calibrar.
                 code: CALIBRATED_PROVIDER_UNAVAILABLE
                 request_id: req-1
+    CourseOwnershipUnavailable:
+      description: >-
+        Cursos no pudo verificar la organización de una cohorte que llm-service
+        todavía no registró (error, timeout o conexión caída). Es pasajero: reintentar después de los
+        segundos de `Retry-After`, con la misma `Idempotency-Key` si la operación la usa. No se registró
+        la cohorte, no se reservó la clave y no se llamó a la IA. El cuerpo no dice si la cohorte existe
+        ni de quién es. Una cohorte ya registrada no consulta a Cursos y nunca recibe este 503.
+      headers:
+        Retry-After:
+          description: Segundos sugeridos antes de reintentar.
+          schema: { type: integer, minimum: 1 }
+          example: 30
+      content:
+        application/problem+json:
+          schema:
+            type: object
+            properties:
+              type: { type: string }
+              title: { type: string }
+              status: { type: integer, enum: [503] }
+              detail: { type: string }
+              code: { type: string, enum: [SERVICE_UNAVAILABLE] }
+              params:
+                type: object
+                properties: { dependency: { type: string, enum: [courses] } }
+              error: { type: string, enum: [dependency_unavailable] }
+              retry_after: { type: integer, minimum: 1 }
+              request_id: { type: string }
+              traceparent: { type: string }
+          example: { type: 'about:blank', title: Servicio no disponible, status: 503, detail: No se pudo verificar la organización de la cohorte. Reintentá en unos segundos., code: SERVICE_UNAVAILABLE, params: { dependency: courses }, error: dependency_unavailable, retry_after: 30, request_id: req-1 }
     RateLimited:
       description: 'Too many connection tests in the last minute for this user (HU 10087). Retry-After says how many seconds to wait; the problem carries error=rate_limited and retry_after.'
       headers: {Retry-After: {schema: {type: integer, minimum: 1}}}
       content: {application/problem+json: {schema: {type: object}}}
     Problem: {description: 'RFC 9457 Problem Details con las extensiones comunes: `code` (identificador estable), `params` (datos variables, puede ser `{}`), `errors` (lista de errores de validacion, `[]` si no aplica) y `timestamp` (ISO-8601 UTC).'}
+    RubricAuthoringBlocked: {description: 'Problem `EVALUATION_AUTHORING_BLOCKED` con `retry_after` (segundos) y `blocked_until` (ISO-8601)', headers: {Retry-After: {schema: {type: integer}}}}
     ModelNotRegistrable:
       description: 'Invalid request, or a model the provider does not offer (fixed list of Groq, OpenRouter, Gemini and official OpenAI, which only offers omni-moderation-latest and registers no embeddings) or the server does not enable (llm.providers.discovery.allowed-models): code=VALIDATION_ERROR, error=validation_error, field=model_id. Nothing is saved.'
       content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}
@@ -6099,7 +6651,7 @@ components:
     StudentCreditMovement:
       type: "object"
       additionalProperties: false
-      required: ["id","kind","occurred_at","direction","posted_delta","reservation","quality","late","related_attempt_id"]
+      required: ["id","kind","occurred_at","direction","posted_delta","reservation","quality","late","related_attempt_id","domain"]
       properties:
         id:
           type: "string"
@@ -6122,6 +6674,10 @@ components:
         related_attempt_id:
           type: ["string","null"]
           format: "uuid"
+        domain:
+          type: ["string","null"]
+          maxLength: 32
+          description: "Dominio funcional de IA persistido por la operación que originó el movimiento (lista cerrada del servicio, en snake_case: tutor, agent, personalized_challenge, evaluator, rag, moderation, generator, authoring, open_answer_grader, practical_grader, platform o unattributed si el llamador no lo informó). null cuando el movimiento no proviene de una operación de IA (asignación, recarga, apertura histórica consolidada). No es la dimensión, la fuente ni el kind."
     StudentCreditHistory:
       type: "object"
       additionalProperties: false
@@ -6492,6 +7048,11 @@ components:
         - LLM_SHADOW_CANDIDATE_IS_ACTIVE
         - LLM_RESOURCE_NOT_DRAFT
         - LLM_VERSION_SOURCE_NOT_PUBLISHED
+        - LLM_RUBRIC_NAME_TAKEN
+        - LLM_RUBRIC_DUPLICATE_CONTENT
+        - LLM_PLATFORM_BUDGET_EXCEEDED
+        - LLM_INSTITUTIONAL_OFFER_STALE
+        - LLM_GOLDEN_SET_NAME_TAKEN
         - LLM_RESOURCE_MODIFIED_DURING_PUBLISH
         - LLM_RESOURCE_IN_USE
         - LLM_RUBRIC_DIMENSIONS_INVALID
@@ -6500,6 +7061,12 @@ components:
         - LLM_RUBRIC_TEMPLATE_NOT_FOUND
         - LLM_GOLDEN_SET_NOT_PUBLISHED
         - LLM_GOLDEN_SET_REFERENCES_INCOMPLETE
+        - RUBRIC_BUNDLE_INVALID
+        - RUBRIC_BUNDLE_SCHEMA_UNSUPPORTED
+        - EVALUATION_AUTHORING_BLOCKED
+        - AUTHORING_JOB_ACTIVE
+        - AUTHORING_PREFLIGHT_REQUIRED
+        - AUTHORING_CALIBRATION_UNAVAILABLE
         - LLM_BASELINE_RUBRIC_NOT_FOUND
         - LLM_BASELINE_RUBRIC_NOT_PUBLISHED
         - LLM_OVERLAY_NO_CUSTOM_DIMENSIONS
@@ -6903,7 +7470,7 @@ components:
     GoldenSetVersion:
       type: object
       required: [id, family_id, version, state, name]
-      properties: {id: {type: string, format: uuid}, family_id: {type: string, format: uuid}, version: {type: integer}, state: {type: string, enum: [DRAFT, PUBLISHED, SUPERSEDED]}, name: {type: string}, cases: {type: array, items: {$ref: '#/components/schemas/GoldenSetCase'}}, prepared_for_rubric_version_id: {type: string, format: uuid, nullable: true, description: 'Versión de pack de rúbrica que motivó esta derivación, si corresponde.'}, prepared_dimension_keys: {type: array, items: {type: string}, nullable: true, description: 'Foto congelada de las claves del pack al momento de derivar.'}}
+      properties: {id: {type: string, format: uuid}, family_id: {type: string, format: uuid}, version: {type: integer}, state: {type: string, enum: [DRAFT, PUBLISHED, SUPERSEDED]}, name: {type: string}, cases: {type: array, items: {$ref: '#/components/schemas/GoldenSetCase'}}, prepared_for_rubric_version_id: {type: string, format: uuid, nullable: true, description: 'Versión de pack de rúbrica para la que se derivó esta versión, si corresponde. Una nueva versión (next-version) de un Golden Set derivado la hereda junto con prepared_dimension_keys, así que identifica el linaje, no solo la derivación inicial.'}, prepared_dimension_keys: {type: array, items: {type: string}, nullable: true, description: 'Foto congelada de las claves del pack al momento de derivar; los casos se puntúan sobre ellas. Se hereda en next-version.'}}
     BaseGoldenSetVersion:
       type: object
       required: [id, family_id, name, version, case_count]
@@ -6915,7 +7482,7 @@ components:
     CourseGoldenSetVersion:
       type: object
       required: [id, family_id, name, version, state, cases]
-      properties: {id: {type: string, format: uuid}, family_id: {type: string, format: uuid}, name: {type: string}, version: {type: integer}, state: {type: string, enum: [DRAFT, PUBLISHED, SUPERSEDED]}, based_on_version_id: {type: string, format: uuid}, cases: {type: array, items: {$ref: '#/components/schemas/GoldenSetCaseSummary'}}, prepared_for_rubric_version_id: {type: string, format: uuid, nullable: true, description: 'Versión de pack de rúbrica que motivó esta derivación, si corresponde.'}, prepared_dimension_keys: {type: array, items: {type: string}, nullable: true, description: 'Foto congelada de las claves del pack al momento de derivar.'}, created_at: {type: string, format: date-time, nullable: true, description: 'Fecha de creación de la versión. Cada versión es inmutable, por lo que esta fecha es también su última modificación.'}, created_by_user_id: {type: string, format: uuid, nullable: true, description: 'Usuario que creó esta versión.'}}
+      properties: {id: {type: string, format: uuid}, family_id: {type: string, format: uuid}, name: {type: string}, version: {type: integer}, state: {type: string, enum: [DRAFT, PUBLISHED, SUPERSEDED]}, based_on_version_id: {type: string, format: uuid}, cases: {type: array, items: {$ref: '#/components/schemas/GoldenSetCaseSummary'}}, prepared_for_rubric_version_id: {type: string, format: uuid, nullable: true, description: 'Versión de pack de rúbrica para la que se derivó esta versión, si corresponde. Una nueva versión (next-version) de un Golden Set derivado la hereda junto con prepared_dimension_keys, así que identifica el linaje, no solo la derivación inicial.'}, prepared_dimension_keys: {type: array, items: {type: string}, nullable: true, description: 'Foto congelada de las claves del pack al momento de derivar; los casos se puntúan sobre ellas. Se hereda en next-version.'}, created_at: {type: string, format: date-time, nullable: true, description: 'Fecha de creación de la versión. Cada versión es inmutable, por lo que esta fecha es también su última modificación.'}, created_by_user_id: {type: string, format: uuid, nullable: true, description: 'Usuario que creó esta versión.'}}
     ImportBatch:
       type: object
       required: [id, golden_set_version_id, format, state, rows]
@@ -6982,6 +7549,26 @@ components:
       properties: {id: {type: string, format: uuid}, attempt_id: {type: string, format: uuid}, assignment_id: {type: string, format: uuid}, calibration_run_id: {type: string, format: uuid, description: 'Immutable calibration version applied to the attempt'}, state: {type: string, enum: [QUEUED, RUNNING, COMPLETED, FAILED]}, reason: {type: string, enum: [CALIBRATION_UNAVAILABLE]}, queued_at: {type: string, format: date-time}}
     Job: {type: object, required: [id, state], properties: {id: {type: string, format: uuid}, state: {type: string, enum: [QUEUED, RUNNING, COMPLETED, FAILED]}}}
     EvaluationPromptDraftInput: {type: object, required: [teacher_prompt, dimensions], properties: {teacher_prompt: {type: string, minLength: 1, maxLength: 4000}, dimensions: {type: array, minItems: 1, maxItems: 10, description: 'Pesos > 0 que suman 100; claves únicas', items: {$ref: '#/components/schemas/RubricDimensionInput'}}}}
+    RubricAuthoringDimensionInput: {type: object, required: [key, name, weight, description], properties: {key: {type: string, pattern: '^[a-z0-9_]{1,40}$'}, name: {type: string, maxLength: 120}, weight: {type: number, exclusiveMinimum: 0, maximum: 100}, description: {type: string, maxLength: 1000}}}
+    InstitutionalCalibrationOffer: {type: object, required: [status], properties: {rubric_version_id: {type: string, format: uuid, nullable: true}, status: {type: string, enum: [NONE, PENDING, ACCEPTED, REJECTED]}, decided_at: {type: string, format: date-time, nullable: true}}}
+    RubricPromptPreviewInput: {type: object, required: [dimensions], properties: {dimensions: {type: array, minItems: 1, maxItems: 10, description: 'Pesos que suman 100; claves únicas', items: {$ref: '#/components/schemas/RubricAuthoringDimensionInput'}}, case_count: {type: integer, minimum: 3, maximum: 5, description: 'Por defecto llm.evaluation.rubric-authoring.default-case-count (3)'}}}
+    RubricPromptPreview: {type: object, required: [user_prompt, template_version, case_count], properties: {user_prompt: {type: string, maxLength: 4000}, template_version: {type: string}, case_count: {type: integer}}}
+    RubricExternalTemplateInput: {type: object, required: [dimensions, user_prompt], properties: {dimensions: {type: array, minItems: 1, maxItems: 10, items: {$ref: '#/components/schemas/RubricAuthoringDimensionInput'}}, user_prompt: {type: string, minLength: 1, maxLength: 4000}, case_count: {type: integer, minimum: 3, maximum: 5}}}
+    RubricExternalTemplate: {type: object, required: [schema_version, instructions_text, json_template], properties: {schema_version: {type: integer, enum: [1]}, instructions_text: {type: string}, json_template: {$ref: '#/components/schemas/RubricBundle'}}}
+    RubricExternalValidationInput: {type: object, required: [dimensions, pasted_text], properties: {dimensions: {type: array, minItems: 1, maxItems: 10, items: {$ref: '#/components/schemas/RubricAuthoringDimensionInput'}}, pasted_text: {type: string, maxLength: 100000, description: 'Lo que devolvió la IA externa; puede venir envuelto en Markdown'}}}
+    RubricExternalValidation: {type: object, required: [valid, errors], properties: {valid: {type: boolean}, errors: {type: array, items: {$ref: '#/components/schemas/RubricBundleError'}}, bundle: {$ref: '#/components/schemas/RubricBundle'}}}
+    RubricBundleError: {type: object, required: [path, code, message], properties: {path: {type: string, example: 'golden_cases[2].reference_scores.claridad'}, code: {type: string, enum: [REQUIRED, INVALID_TYPE, TOO_LONG, OUT_OF_RANGE, UNKNOWN_FIELD, INVALID_VALUE, KEYS_MISMATCH, ROLES_MISSING, LEVELS_NOT_ORDERED, NOT_JSON, DIMENSIONS_INVALID, WEIGHTS_INVALID]}, message: {type: string}}}
+    RubricBundle: {type: object, required: [schema_version, dimensions, golden_cases], description: 'Sin ids internos, revisiones, estados ni checksums', properties: {schema_version: {type: integer, enum: [1]}, dimensions: {type: array, minItems: 1, maxItems: 10, items: {$ref: '#/components/schemas/RubricBundleDimension'}}, golden_cases: {type: array, minItems: 3, maxItems: 5, items: {$ref: '#/components/schemas/RubricBundleCase'}}, provenance: {type: object, properties: {origin: {type: string, enum: [AI_ASSISTED, EXTERNAL_AI, MANUAL]}, generator_version: {type: string}, model: {type: string, description: Solo informativo}}}}}
+    RubricBundleDimension: {type: object, required: [key, name, weight, description, levels], properties: {key: {type: string, pattern: '^[a-z0-9_]{1,40}$'}, name: {type: string, maxLength: 120}, weight: {type: number}, description: {type: string, maxLength: 1000}, levels: {type: object, required: [low, medium, high], description: 'low < medium < high en reference_score', properties: {low: {$ref: '#/components/schemas/RubricBundleLevel'}, medium: {$ref: '#/components/schemas/RubricBundleLevel'}, high: {$ref: '#/components/schemas/RubricBundleLevel'}}}}}
+    RubricBundleLevel: {type: object, required: [behavior, example, reference_score], properties: {behavior: {type: string, maxLength: 1000}, example: {type: string, maxLength: 1000}, reference_score: {type: integer, minimum: 0, maximum: 100}}}
+    RubricBundleCase: {type: object, required: [transcript, reference_scores, score_justifications], properties: {level_hint: {type: string, enum: [LOW, MEDIUM, HIGH]}, transcript: {type: array, minItems: 2, maxItems: 12, items: {type: object, required: [role, content], properties: {role: {type: string, enum: [STUDENT, TUTOR]}, content: {type: string, maxLength: 2000}}}}, reference_scores: {type: object, description: 'Exactamente las claves de las dimensiones', additionalProperties: {type: integer, minimum: 0, maximum: 100}}, score_justifications: {type: object, additionalProperties: {type: string, maxLength: 2000}}}}
+    RubricAssistInput: {type: object, required: [user_prompt, dimensions], properties: {user_prompt: {type: string, minLength: 1, maxLength: 4000}, dimensions: {type: array, minItems: 1, maxItems: 10, items: {$ref: '#/components/schemas/RubricAuthoringDimensionInput'}}, case_count: {type: integer, minimum: 3, maximum: 5}, preflight_id: {type: string, format: uuid, description: 'Obligatorio en la propuesta'}}}
+    RubricAssistJob: {type: object, required: [id, status, attempts], description: 'result solo con COMPLETED: en la validación previa {sufficient, missing[{dimension_key, reason}]}; en la propuesta, un RubricBundle', properties: {id: {type: string, format: uuid}, status: {type: string, enum: [QUEUED, RUNNING, COMPLETED, FAILED]}, attempts: {type: integer}, failure_code: {type: string, enum: [AI_DISABLED, BUDGET_EXHAUSTED, INVALID_MODEL_OUTPUT, AUTHORING_FAILED]}, result: {type: object, additionalProperties: true}}}
+    RubricAuthoringLock: {type: object, required: [blocked, attempts_used], properties: {blocked: {type: boolean}, blocked_until: {type: string, format: date-time}, attempts_used: {type: integer}}}
+    RubricBundleConfirmationInput: {type: object, required: [origin, bundle], description: 'rubric_name es obligatorio sin base_rubric_version_id; user_prompt es obligatorio salvo con origin MANUAL', properties: {origin: {type: string, enum: [AI_ASSISTED, EXTERNAL_AI, MANUAL]}, rubric_name: {type: string, minLength: 1, maxLength: 160, description: 'Con base_rubric_version_id es optativo y, si viene, debe ser el de la familia'}, user_prompt: {type: string, minLength: 1, maxLength: 4000, description: 'Queda como prompt detallado: GENERATED si es el de la plantilla, EDITED si no'}, bundle: {$ref: '#/components/schemas/RubricBundle'}, base_rubric_version_id: {type: string, format: uuid, description: 'Versión publicada del curso; la rúbrica se guarda como su versión siguiente'}}}
+    GoldenSetConfirmationInput: {type: object, required: [origin, name, golden_cases], properties: {origin: {type: string, enum: [MANUAL]}, name: {type: string, minLength: 1, maxLength: 160}, golden_cases: {type: array, minItems: 3, maxItems: 5, items: {$ref: '#/components/schemas/RubricBundleCase'}}}}
+    GoldenSetConfirmation: {type: object, required: [golden_set_version_id, calibration_run_id, state, links], properties: {golden_set_version_id: {type: string, format: uuid}, calibration_run_id: {type: string, format: uuid}, state: {type: string}, links: {type: object, properties: {calibration_run: {type: string}}}}}
+    RubricBundleConfirmation: {type: object, required: [rubric_version_id, golden_set_version_id, calibration_run_id, state, links], properties: {rubric_version_id: {type: string, format: uuid}, golden_set_version_id: {type: string, format: uuid}, calibration_run_id: {type: string, format: uuid}, state: {type: string}, links: {type: object, properties: {calibration_run: {type: string}}}}}
     RubricDimensionInput: {type: object, required: [key, name, weight, description, anchors], properties: {key: {type: string, pattern: '^[a-z0-9_]{1,40}$'}, name: {type: string, maxLength: 120}, weight: {type: number, exclusiveMinimum: 0, maximum: 100}, description: {type: string, maxLength: 1000}, anchors: {type: object, required: [low, medium, high], properties: {low: {$ref: '#/components/schemas/RubricAnchorInput'}, medium: {$ref: '#/components/schemas/RubricAnchorInput'}, high: {$ref: '#/components/schemas/RubricAnchorInput'}}}}}
     RubricAnchorInput: {type: object, required: [behavior, reference_score], properties: {behavior: {type: string, maxLength: 1000}, reference_score: {type: integer, minimum: 0, maximum: 100}, example: {type: string, maxLength: 1000}}}
     EvaluationPromptDraft: {type: object, required: [id, state], description: 'Job del asistente; result solo con state COMPLETED y error solo con FAILED', properties: {id: {type: string, format: uuid}, state: {type: string, enum: [QUEUED, RUNNING, COMPLETED, FAILED]}, result: {type: object, required: [detailed_prompt, warnings, generator_version], properties: {detailed_prompt: {type: string, maxLength: 12000}, warnings: {type: array, maxItems: 20, items: {type: object, required: [type, message], properties: {type: {type: string, enum: [AMBIGUITY, ASSUMPTION, WEIGHT_INCONSISTENCY, OTHER]}, message: {type: string, maxLength: 500}}}}, generator_version: {type: string}, model_id: {type: string}}}, error: {type: string, enum: [AI_DISABLED, BUDGET_EXHAUSTED, INVALID_MODEL_OUTPUT, AUTHORING_FAILED]}}}
@@ -7313,7 +7900,7 @@ components:
       required: [model_id]
       properties:
         model_id: {type: string, minLength: 1}
-        kind: {type: string, enum: [chat, embedding, moderation, decision], description: 'Optional; inferred from the name when absent (contains "embed": embedding; a moderation classifier: moderation; typesafe/jev-*: decision). moderation for a model that is not a classifier, decision for a model that is not Jev, or chat/moderation for Jev answers 400 validation_error'}
+        kind: {type: string, enum: [chat, embedding, moderation, decision], description: 'Optional; inferred from the name when absent (contains "embed": embedding; a moderation classifier: moderation; typesafe/jev-*: decision), except on an embedding-only provider (onnx-local), where every model is embedding. If the model is already registered with another kind, it answers 400 validation_error instead of returning it. moderation for a model that is not a classifier, decision for a model that is not Jev, or chat/moderation for Jev answers 400 validation_error'}
     ProviderProblem:
       type: object
       description: 'RFC 7807 of the providers screen (ADR-027). The text in detail is for the user.'
@@ -7480,7 +8067,8 @@ components:
         risk_level: {type: string, enum: [high, medium, low]}
         conversacion_id: {type: string, format: uuid, description: Opcional. Agrupa turnos de una misma conversación; si se omite el servicio crea una y la devuelve en la respuesta.}
         expected_solution: {type: string, writeOnly: true, description: Opcional. Only practice-service may send this field over M2M. Se usa solo en memoria para el guardarraíl anti-fuga; nunca se persiste, audita ni devuelve.}
-        course_section_id: {type: string, format: uuid, description: "Opcional (desde la 4.27.0). Sección de Cursos donde está el desafío (unidad o sub-unidad). Con ella, el tutor usa el material de esa unidad y de las anteriores, más el material sin unidad; sin ella, o si la sección es desconocida, todo el material del curso. Un valor que no es uuid responde 400."}
+        course_section_id: {type: string, format: uuid, description: "Opcional (desde la 4.27.0). Sección de Cursos donde está el desafío (unidad o sub-unidad). Con ella, el tutor usa el material de esa unidad y de las anteriores, más el material sin unidad; sin ella, o si la sección es desconocida o si Cursos falla, todo el material del curso. Un valor que no es uuid responde 400."}
+        document_ids: {type: [array, 'null'], minItems: 1, maxItems: 100, items: {type: string, format: uuid}, description: 'Selección opcional de hasta 100 documentos; ausente usa todo el alcance y los identificadores fuera del alcance se ignoran. Lista vacía, con null, de más de 100 o sin identificadores válidos responde 422. Se ignora si el curso tiene la IA apagada o si el guardarraíl de entrada bloquea el mensaje, porque esos turnos no buscan material.'}
     TutorInteractionResponse:
       type: object
       required: [message, state, conversacion_id]
@@ -7498,6 +8086,7 @@ components:
         learner_id: {type: string, format: uuid, description: Opcional; si se omite, usa la identidad delegada.}
         challenge_id: {type: string, format: uuid}
         titulo: {type: string, minLength: 1}
+        course_section_id: {type: string, format: uuid, description: "Opcional (desde la 4.37.0). Sección de Cursos donde está el desafío (unidad o sub-unidad). Con ella, welcome_message usa el material de esa unidad y de las anteriores, más el material sin unidad. Cada POST /tutor/interactions debe enviar su propio course_section_id; una interacción sin ese campo usa todo el curso; sin ella, o si la sección es desconocida o si Cursos falla, todo el material del curso. Un valor que no es uuid responde 400."}
     AppendMessageRequest:
       type: object
       required: [contenido]
@@ -7538,6 +8127,7 @@ components:
         challenge_id: {type: string, format: uuid}
         titulo: {type: string}
         created_at: {type: string, format: date-time}
+        welcome_message: {type: string, description: "Solo en la respuesta de POST /tutor/conversations (desde la 4.32.0): primer mensaje del tutor, con el material disponible para esa conversación. También queda como primer mensaje de la conversación."}
     Message:
       type: object
       required: [id, conversation_id, rol, contenido]
@@ -7549,7 +8139,7 @@ components:
         timestamp: {type: string, format: date-time}
         attempt_id: {type: string, format: uuid, description: Identificador del intento del alumno}
         trace_id: {type: string, maxLength: 100, description: Identificador de traza o correlación}
-        origen: {type: string, enum: [model, guardrail_input, guardrail_output, unavailable, rules], description: Origen de la respuesta}
+        origen: {type: string, enum: [model, guardrail_input, guardrail_output, unavailable, rules], description: "Origen de la respuesta. Ausente en la bienvenida del tutor (desde la 4.32.0), que no sale del modelo, de un guardarraíl ni de las reglas."}
         modelo: {type: string, description: Identificador del modelo que generó la respuesta}
         prompt_version: {type: string, description: Versión de la plantilla de prompt}
         latencia_ms: {type: integer, format: int64, description: Tiempo de respuesta del modelo en milisegundos}
@@ -7646,8 +8236,12 @@ components:
         request_id: { type: string }
     CreateGenerationRequest:
       type: object
-      required: [kind, total_questions, type_percent, difficulty_percent, documents]
+      required: [kind, total_questions, documents]
       properties:
+        distribution:
+          type: array
+          description: Cantidades exactas por tipo y dificultad; su suma es `total_questions`. Con este campo no hacen falta los porcentajes, y si llegan se ignoran.
+          items: { $ref: '#/components/schemas/GenerationTypeDistribution' }
         kind: { type: string, enum: [THEORY, PRACTICAL], description: "El generador real de cada tipo llega con su historia; el simulado procesa ambos." }
         total_questions: { type: integer, minimum: 1, maximum: 30, description: "Tope configurable (llm.generator.max-questions)." }
         type_percent: { type: object, description: "Porcentaje entero por tipo de pregunta; suma 100. La clave se acepta en mayúscula (`MULTIPLE_CHOICE`) o en snake_case (`multiple_choice`, la que manda el front compartido); la misma clave en las dos formas se rechaza.", propertyNames: { enum: [MULTIPLE_CHOICE, TRUE_FALSE, SHORT_ANSWER, OPEN_ANSWER, MATCHING, ORDERING, MISSING_WORD, NUMERIC, CLOZE, multiple_choice, true_false, short_answer, open_answer, matching, ordering, missing_word, numeric, cloze] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
@@ -7682,6 +8276,20 @@ components:
         failure_code: { type: string, enum: [GENERATION_FAILED, INSUFFICIENT_MATERIAL, INVALID_REQUEST, ATTEMPTS_EXHAUSTED, AI_DISABLED, PERSONAL_KEY_FAILED], description: 'Motivo del último fallo; un pedido que espera un reintento lo conserva. PERSONAL_KEY_FAILED (4.7.0): falló la key personal que el docente activó para el generador; no se reintenta ni cae a la key del sistema.' }
         failure_detail: { type: string, description: Explicación sin datos internos. }
         parameters: { $ref: '#/components/schemas/GenerationRequestParameters' }
+        draft:
+          type: object
+          description: Última versión del borrador, sin sus preguntas. Solo en el listado y en un pedido que ya tiene borrador.
+          required: [version, status, counts]
+          properties:
+            version: { type: integer, minimum: 1 }
+            status: { type: string, enum: [IN_REVIEW, APPROVED] }
+            counts:
+              type: object
+              required: [pending, approved, discarded]
+              properties:
+                pending: { type: integer, minimum: 0 }
+                approved: { type: integer, minimum: 0 }
+                discarded: { type: integer, minimum: 0 }
     OpenAnswerCorrectionRequest:
       type: object
       description: Pedido de corrección de una pregunta abierta. No trae datos del alumno, solo su respuesta.
@@ -7694,6 +8302,21 @@ components:
         tolerance: { $ref: '#/components/schemas/OpenAnswerTolerance' }
         grading_instructions: { type: string, maxLength: 4000, description: "Rúbrica o instrucción del docente (criterion.grading_instructions del ítem), de la versión de la pregunta que vio el alumno. Solo la usa el camino con IA. Sin ella se usa la rúbrica predefinida por defecto (`general-criteria` de GET /v1/open-answer-rubrics). Es criterio del docente, nunca llega al alumno." }
         rubric_ref: { $ref: '#/components/schemas/OpenAnswerRubricRef' }
+        criteria:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items: { $ref: '#/components/schemas/OpenAnswerGradingCriterion' }
+          description: "4.36.0. Criterios de la rúbrica (criterion.criteria del ítem), de la versión de la pregunta que vio el alumno. Los pesos suman exactamente 100 y las claves no se repiten. Los nombres, descripciones y grading_instructions juntos no pasan de 4000 caracteres (code points). Solo los usa el camino con IA; con criterios, grading_instructions es una instrucción general. Un criterio inválido es 400 con una violación por ruta."
+    OpenAnswerGradingCriterion:
+      type: object
+      description: Criterio de la rúbrica del docente, como una dimensión de prácticos. Es criterio del docente, nunca llega al alumno.
+      required: [key, name, description, weight]
+      properties:
+        key: { type: string, pattern: '^[\p{Ll}\p{Nd}_]{1,40}$', description: Identificador del criterio dentro de la pregunta; vuelve en criteria_scores. }
+        name: { type: string, minLength: 1, maxLength: 100, description: Nombre visible. }
+        description: { type: string, minLength: 1, maxLength: 1000, description: Qué evalúa el criterio. }
+        weight: { type: number, exclusiveMinimum: 0, maximum: 100, description: Peso del criterio; acepta decimales. }
     OpenAnswerRubricRef:
       type: object
       description: Rúbrica predefinida de la que salió grading_instructions (id y version de GET /v1/open-answer-rubrics). Solo informativa, no se valida contra el catálogo; el texto viaja siempre en grading_instructions, y un rubric_ref sin grading_instructions es 400.
@@ -7769,6 +8392,20 @@ components:
         justification: { type: string, maxLength: 2000, description: "Por qué la rúbrica se cumple o no. Solo con ai_outcome APPLIED. Solo para el docente: nunca llega al alumno ni a los logs, y se muestra como texto." }
         prompt_version: { type: string, description: Versión del prompt base de LLM que produjo el resultado. Solo con ai_outcome APPLIED. }
         model: { type: string, description: Modelo que produjo el resultado. Solo con ai_outcome APPLIED. }
+        criteria_scores:
+          type: array
+          items: { $ref: '#/components/schemas/OpenAnswerCriterionScore' }
+          description: "4.36.0. Desglose por criterio, en el orden del pedido. Solo con ai_outcome APPLIED y un pedido con criteria. score ya es el total ponderado: Tema 04 no recalcula nada con esta lista. Solo para el docente."
+    OpenAnswerCriterionScore:
+      type: object
+      description: Puntaje que el modelo le dio a un criterio. No es una nota.
+      required: [key, name, weight, score, justification]
+      properties:
+        key: { type: string }
+        name: { type: string }
+        weight: { type: number }
+        score: { type: number, minimum: 0, maximum: 1 }
+        justification: { type: string, maxLength: 1000, description: Por qué. Solo para el docente; se muestra como texto. }
     OpenAnswerProblem:
       type: object
       description: RFC 7807 con las propiedades que agrega llm-service.
@@ -7777,9 +8414,29 @@ components:
         title: { type: string }
         status: { type: integer }
         detail: { type: string }
-        error: { type: string, description: "Código corto: validation_error, request_in_progress, idempotency_key_reused, ai_disabled o budget_exceeded." }
+        code: { type: string, description: "Código del catálogo de LLM, cuando la respuesta lo trae (por ejemplo SERVICE_UNAVAILABLE en el 503)." }
+        error: { type: string, description: "Código corto: validation_error, not_found, request_in_progress, idempotency_key_reused, ai_disabled, budget_exceeded o dependency_unavailable." }
+        retry_after: { type: integer, minimum: 1, description: "Solo en 503: los mismos segundos que la cabecera Retry-After." }
         violations: { type: array, items: { type: string }, description: Solo en 400. }
         request_id: { type: string }
+    GenerationTypeDistribution:
+      type: object
+      description: Cada cantidad va de 0 al tope de preguntas de un pedido.
+      required: [type]
+      properties:
+        type: { type: string, enum: [MULTIPLE_CHOICE, TRUE_FALSE, SHORT_ANSWER, OPEN_ANSWER, MATCHING, ORDERING, MISSING_WORD, NUMERIC, CLOZE] }
+        easy: { type: integer, minimum: 0, default: 0 }
+        medium: { type: integer, minimum: 0, default: 0 }
+        hard: { type: integer, minimum: 0, default: 0 }
+        choices:
+          type: array
+          description: Solo en MULTIPLE_CHOICE. Una forma por pregunta del tipo, en orden de dificultad.
+          items:
+            type: object
+            required: [options, correct]
+            properties:
+              options: { type: integer, minimum: 2, maximum: 6 }
+              correct: { type: integer, minimum: 1, description: Menor que `options`. }
     GenerationRequestParameters:
       type: object
       description: |
@@ -7789,6 +8446,10 @@ components:
         opcional ausente no se envía. Solo lo ve el docente que hizo el pedido (el resto recibe 404): las indicaciones libres
         nunca llegan a otro docente.
       properties:
+        distribution:
+          type: array
+          description: Las cantidades pedidas por tipo y dificultad. Solo si el pedido las trajo.
+          items: { $ref: '#/components/schemas/GenerationTypeDistribution' }
         type_percent: { type: object, description: "Porcentaje entero por tipo de pregunta pedido.", propertyNames: { enum: [multiple_choice, true_false, short_answer, open_answer, matching, ordering, missing_word, numeric, cloze] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
         difficulty_percent: { type: object, description: "Porcentaje entero por dificultad pedido.", propertyNames: { enum: [easy, medium, hard] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
         documents:
@@ -7857,6 +8518,7 @@ components:
           type: array
           items: { type: string }
           description: "Opciones posibles para MULTIPLE_CHOICE."
+        correct_option_indexes: { type: array, items: { type: integer, minimum: 0 }, description: "Correctas de una MULTIPLE_CHOICE con varias. Con una sola se usa `correct_option_index`. Solo aparece si el pedido definió `choices`." }
         correct_option_index: { type: integer, minimum: 0, description: "Índice (0-based) de la opción correcta para MULTIPLE_CHOICE." }
         correct_answer: { type: boolean, description: "Respuesta esperada para TRUE_FALSE." }
         expected_answer: { type: string, description: "Respuesta esperada para SHORT_ANSWER o guía esperada para OPEN_ANSWER." }
@@ -7940,6 +8602,7 @@ components:
           type: array
           items: { type: string }
           description: "Opciones para MULTIPLE_CHOICE."
+        correct_option_indexes: { type: array, items: { type: integer, minimum: 0 }, description: "Correctas de una MULTIPLE_CHOICE con varias. Con una sola se usa `correct_option_index`. Solo aparece si el pedido definió `choices`." }
         correct_option_index: { type: integer, minimum: 0, description: "Índice de la opción correcta para MULTIPLE_CHOICE." }
         correct_answer: { type: boolean, description: "Respuesta esperada para TRUE_FALSE." }
         expected_answer: { type: string, description: "Respuesta esperada para SHORT_ANSWER o guía para OPEN_ANSWER." }
@@ -8311,6 +8974,11 @@ components:
       required: [enabled]
       properties:
         enabled: {type: boolean}
+    CourseAgentAvailability:
+      type: object
+      required: [available]
+      properties:
+        available: {type: boolean, description: 'Whether the agent answers the mentions of the course'}
     CourseAgentSetting:
       type: object
       required: [enabled, effective]
@@ -8587,7 +9255,10 @@ components:
       required: [id, source, delta_usd, allocated_usd, actor_id, actor_service, reason, created_at]
       properties:
         id: {type: string, format: uuid}
-        source: {type: string, enum: [ADMIN_POOL, PROFESSOR_ASSIGNMENT, AUTO_INITIAL, ADMIN_TOP_UP, PROFESSOR_TOP_UP]}
+        source:
+          type: string
+          enum: [ADMIN_POOL, PROFESSOR_ASSIGNMENT, AUTO_INITIAL, ADMIN_TOP_UP, PROFESSOR_TOP_UP, MARKET_PURCHASE]
+          description: 'MARKET_PURCHASE identifica adquisición comercial interna; requiere adaptar consumidores estrictos antes de habilitar compras. No cambia los orígenes históricos ni acredita integración externa.'
         delta_usd: {$ref: '#/components/schemas/FinancialUsd'}
         allocated_usd: {$ref: '#/components/schemas/FinancialUsd'}
         actor_id: {type: [string, 'null'], format: uuid}
@@ -8653,6 +9324,39 @@ components:
         allocated: {$ref: '#/components/schemas/CreditAmount'}
         reason: {type: string}
         created_at: {type: string, format: date-time}
+    CreditCoursePoolResult:
+      type: object
+      required: [course_cohort_id, unit, policy_version, version, configured, as_of, total, allocated, committed_outside_allocations, available, distributable_credits]
+      properties:
+        course_cohort_id: {type: string, format: uuid}
+        unit: {type: string, const: CREDITS}
+        policy_version: {type: string, const: CREDITS_V1}
+        version: {type: integer, minimum: 0}
+        configured: {type: boolean}
+        as_of: {type: string, format: date-time}
+        total: {$ref: '#/components/schemas/CreditAmount'}
+        allocated: {$ref: '#/components/schemas/CreditAmount'}
+        committed_outside_allocations: {$ref: '#/components/schemas/CreditAmount'}
+        available: {$ref: '#/components/schemas/CreditAmount'}
+        distributable_credits: {type: string, pattern: '^[0-9]+$', example: '90000'}
+    CreditBulkTopUpInput:
+      type: object
+      required: [student_ids, credits, reason]
+      properties:
+        student_ids: {type: array, minItems: 1, maxItems: 500, items: {type: string, format: uuid}}
+        credits: {type: string, pattern: '^[1-9][0-9]*0$', maxLength: 13, example: '5000'}
+        reason: {type: string, minLength: 1, maxLength: 500}
+    CreditBulkTopUpResult:
+      type: object
+      required: [operation_id, course_cohort_id, unit, policy_version, total_delta, items, course_pool]
+      properties:
+        operation_id: {type: string, format: uuid}
+        course_cohort_id: {type: string, format: uuid}
+        unit: {type: string, const: CREDITS}
+        policy_version: {type: string, const: CREDITS_V1}
+        total_delta: {$ref: '#/components/schemas/CreditAmount'}
+        items: {type: array, items: {$ref: '#/components/schemas/CreditTopUpResult'}}
+        course_pool: {$ref: '#/components/schemas/CreditCoursePoolResult'}
     MyBudget:
       type: object
       required: [course_cohort_id, allocated_usd, consumed_usd, remaining_usd, enforcement]

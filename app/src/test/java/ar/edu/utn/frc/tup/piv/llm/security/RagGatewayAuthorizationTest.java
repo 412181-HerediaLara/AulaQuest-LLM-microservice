@@ -176,7 +176,7 @@ class RagGatewayAuthorizationTest {
     UUID teacher = UUID.randomUUID();
     authenticateHuman(teacher, "PROFESSOR");
 
-    var actor = authorization.requireMaterialManager();
+    var actor = authorization.requirePermittedMaterialManager();
 
     assertThat(actor.user()).isTrue();
     assertThat(actor.delegatedUserId()).isEqualTo(teacher);
@@ -193,30 +193,28 @@ class RagGatewayAuthorizationTest {
     UUID workbenchUser = UUID.randomUUID();
     authenticateAsWorkbench(workbenchUser);
 
-    var actor = authorization.requireMaterialManager();
+    var actor = authorization.requirePermittedMaterialManager();
 
     assertThat(actor.delegatedUserId()).isEqualTo(workbenchUser);
     assertThat(actor.user()).isFalse();
   }
 
   @Test
-  void aStudentWithHisOwnSessionCannotManageMaterial() {
-    authenticateHuman(UUID.randomUUID(), "STUDENT");
+  void aStudentSessionPassesTheIdentityGateBecauseTheRoutePermissionDecidesTheRole() {
+    UUID student = UUID.randomUUID();
+    authenticateHuman(student, "STUDENT");
 
-    assertThatThrownBy(authorization::requireMaterialManager)
-        .isInstanceOfSatisfying(CodedException.class, ex ->
-            assertThat(LlmErrorCode.statusOf(ex))
-                .isEqualTo(org.springframework.http.HttpStatus.FORBIDDEN));
+    assertThat(authorization.requirePermittedMaterialManager().delegatedUserId()).isEqualTo(student);
   }
 
   @Test
   void aServiceStillNeedsItsScopeToManageMaterial() {
     UUID delegated = UUID.randomUUID();
     authenticate(TRUSTED_SERVICE, REQUIRED_SCOPE, delegated.toString());
-    assertThat(authorization.requireMaterialManager().serviceId()).isEqualTo(TRUSTED_SERVICE);
+    assertThat(authorization.requirePermittedMaterialManager().serviceId()).isEqualTo(TRUSTED_SERVICE);
 
     authenticate(TRUSTED_SERVICE, "llm.tutor.interact", delegated.toString());
-    assertThatThrownBy(authorization::requireMaterialManager)
+    assertThatThrownBy(authorization::requirePermittedMaterialManager)
         .isInstanceOfSatisfying(CodedException.class, ex ->
             assertThat(LlmErrorCode.statusOf(ex))
                 .isEqualTo(org.springframework.http.HttpStatus.UNAUTHORIZED));

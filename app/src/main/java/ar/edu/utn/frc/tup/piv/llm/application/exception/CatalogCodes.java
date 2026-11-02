@@ -170,6 +170,16 @@ public final class CatalogCodes {
   public static final String LLM_RESOURCE_NOT_DRAFT = "LLM_RESOURCE_NOT_DRAFT";
   /** Solo una versión publicada puede originar una nueva versión. */
   public static final String LLM_VERSION_SOURCE_NOT_PUBLISHED = "LLM_VERSION_SOURCE_NOT_PUBLISHED";
+  /** Ya hay una rúbrica activa del curso con ese nombre. */
+  public static final String LLM_RUBRIC_NAME_TAKEN = "LLM_RUBRIC_NAME_TAKEN";
+  /** Los criterios son iguales a los de otra rúbrica del curso. */
+  public static final String LLM_RUBRIC_DUPLICATE_CONTENT = "LLM_RUBRIC_DUPLICATE_CONTENT";
+  /** Se agotó el presupuesto mensual de IA de la plataforma. */
+  public static final String LLM_PLATFORM_BUDGET_EXCEEDED = "LLM_PLATFORM_BUDGET_EXCEEDED";
+  /** La versión institucional sobre la que se decide ya no es la vigente. */
+  public static final String LLM_INSTITUTIONAL_OFFER_STALE = "LLM_INSTITUTIONAL_OFFER_STALE";
+  /** Ya hay un golden set del curso con ese nombre. */
+  public static final String LLM_GOLDEN_SET_NAME_TAKEN = "LLM_GOLDEN_SET_NAME_TAKEN";
   /** El recurso cambió mientras se publicaba. */
   public static final String LLM_RESOURCE_MODIFIED_DURING_PUBLISH =
       "LLM_RESOURCE_MODIFIED_DURING_PUBLISH";
@@ -188,6 +198,18 @@ public final class CatalogCodes {
   /** El golden set no tiene referencias humanas completas. */
   public static final String LLM_GOLDEN_SET_REFERENCES_INCOMPLETE =
       "LLM_GOLDEN_SET_REFERENCES_INCOMPLETE";
+  /** El bundle de rúbrica asistida no cumple las reglas. */
+  public static final String RUBRIC_BUNDLE_INVALID = "RUBRIC_BUNDLE_INVALID";
+  /** El bundle de rúbrica usa una versión de esquema no admitida. */
+  public static final String RUBRIC_BUNDLE_SCHEMA_UNSUPPORTED = "RUBRIC_BUNDLE_SCHEMA_UNSUPPORTED";
+  /** Validaciones previas insuficientes seguidas: el asistente queda bloqueado. */
+  public static final String EVALUATION_AUTHORING_BLOCKED = "EVALUATION_AUTHORING_BLOCKED";
+  /** Ya hay un trabajo del asistente en curso para el usuario y el curso. */
+  public static final String AUTHORING_JOB_ACTIVE = "AUTHORING_JOB_ACTIVE";
+  /** La propuesta exige una validación previa suficiente y vigente. */
+  public static final String AUTHORING_PREFLIGHT_REQUIRED = "AUTHORING_PREFLIGHT_REQUIRED";
+  /** No hay modelo o capacidades para calibrar lo que se confirma. */
+  public static final String AUTHORING_CALIBRATION_UNAVAILABLE = "AUTHORING_CALIBRATION_UNAVAILABLE";
   /** La rúbrica base del curso no existe. */
   public static final String LLM_BASELINE_RUBRIC_NOT_FOUND = "LLM_BASELINE_RUBRIC_NOT_FOUND";
   /** La rúbrica base del curso no está publicada. */

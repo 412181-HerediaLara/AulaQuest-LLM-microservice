@@ -305,6 +305,7 @@ class DeferredEvaluationScopeNotifierIT extends AbstractIntegrationIT {
    * @param cohortId cohorte que abrió el incidente y ya está en {@code deferred_evaluations}
    * @return el id del incidente abierto */
   private UUID seedOpenIncidentWithAffectedCohort(UUID cohortId) {
+    ownCourse(cohortId);
     UUID incidentId = UUID.randomUUID();
     openedIncidents.add(incidentId);
     jdbc.update(
@@ -314,8 +315,10 @@ class DeferredEvaluationScopeNotifierIT extends AbstractIntegrationIT {
     UUID attemptId = newDeferredAttempt();
     jdbc.update(
         "insert into llm.deferred_evaluations"
-            + " (attempt_id, course_cohort_id, learner_id, transcript, state, incident_id, last_reason)"
-            + " values (?, ?, ?, '[]'::jsonb, 'DEFERRED', ?, 'MODEL_UNAVAILABLE')",
+            + " (attempt_id, course_cohort_id, learner_id, transcript, state, incident_id, last_reason,"
+            + " organization_id)"
+            + " values (?, ?, ?, '[]'::jsonb, 'DEFERRED', ?, 'MODEL_UNAVAILABLE',"
+            + " 'a0000000-0000-4000-8000-000000000001'::uuid)",
         attemptId,
         cohortId,
         UUID.randomUUID(),
@@ -335,6 +338,7 @@ class DeferredEvaluationScopeNotifierIT extends AbstractIntegrationIT {
    * @param cohortId cohorte del intento
    * @return el resultado de la evaluación */
   private EvaluationOutcome evaluateInTransaction(UUID attemptId, UUID cohortId) {
+    ownCourse(cohortId);
     ClosedAttempt attempt =
         new ClosedAttempt(
             attemptId, cohortId, UUID.randomUUID(), UUID.randomUUID(),

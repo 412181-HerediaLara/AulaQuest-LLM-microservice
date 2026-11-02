@@ -6,7 +6,8 @@ import java.util.List;
 import java.util.UUID;
 
 // Resultado de un caso evaluado en una corrida de benchmark RAG (snake_case;
-// `//` por el límite de Javadoc de Checkstyle/PMD para records con muchos campos).
+// `//` por el límite de Javadoc de Checkstyle/PMD para records con muchos
+// campos).
 public record RagCaseResultResponse(
     @JsonProperty("case_id") UUID caseId,
     @JsonProperty("query_text") String queryText,

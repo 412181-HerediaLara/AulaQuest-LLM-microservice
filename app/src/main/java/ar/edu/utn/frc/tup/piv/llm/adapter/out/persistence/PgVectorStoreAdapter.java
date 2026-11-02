@@ -32,6 +32,13 @@ public class PgVectorStoreAdapter implements VectorStorePort {
           + " join llm.model_deployments dep on dep.id = f.model_deployment_id"
           + " where f.function = 'embedding' and f.enabled))";
 
+  /** Factor multiplicador para el pool de candidatos más cercanos antes de
+   * deduplicar. */
+  private static final int CANDIDATE_POOL_FACTOR = 2;
+
+  /** Margen aditivo mínimo para el pool de candidatos más cercanos. */
+  private static final int CANDIDATE_POOL_MARGIN = 10;
+
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
 
@@ -145,7 +152,7 @@ public class PgVectorStoreAdapter implements VectorStorePort {
   @Override
   public List<DocumentChunk> searchTopK(
       UUID courseCohortId, List<UUID> documentIds, float[] queryVector, int topK) {
-    return search(courseCohortId, documentIds, queryVector, topK, false, null);
+    return search(courseCohortId, documentIds, queryVector, topK, false);
   }
 
   /** Excluye los marcados (#3960) en la consulta, antes del LIMIT.
@@ -157,25 +164,7 @@ public class PgVectorStoreAdapter implements VectorStorePort {
   @Override
   public List<DocumentChunk> searchTopKExcludingSuspects(
       UUID courseCohortId, List<UUID> documentIds, float[] queryVector, int topK) {
-    return search(courseCohortId, documentIds, queryVector, topK, true, null);
-  }
-
-  /** {@inheritDoc} */
-  @Override
-  public List<DocumentChunk> searchTopKUpToUnit(
-      UUID courseCohortId,
-      List<UUID> documentIds,
-      float[] queryVector,
-      int topK,
-      boolean excludeInstructionSuspect,
-      int maxUnitOrder) {
-    return search(
-        courseCohortId,
-        documentIds,
-        queryVector,
-        topK,
-        excludeInstructionSuspect,
-        maxUnitOrder);
+    return search(courseCohortId, documentIds, queryVector, topK, true);
   }
 
   private List<DocumentChunk> search(
@@ -183,8 +172,7 @@ public class PgVectorStoreAdapter implements VectorStorePort {
       List<UUID> documentIds,
       float[] queryVector,
       int topK,
-      boolean excludeInstructionSuspect,
-      Integer maxUnitOrder) {
+      boolean excludeInstructionSuspect) {
     if (courseCohortId == null
         || documentIds == null
         || documentIds.isEmpty()
@@ -198,15 +186,13 @@ public class PgVectorStoreAdapter implements VectorStorePort {
     // El operador <=> queda en el esquema `llm` (la extensión se crea allí),
     // fuera del search_path por defecto.
     // El CTE MATERIALIZED acota primero el universo autorizado (cohorte,
-    // documentos pedidos, activos, modelo de embeddings y sospechosos) y
-    // recién después ordena por distancia. Con maxUnitOrder acota además
-    // por unidad (HU 11990), con una subconsulta sin correlación: los
-    // documentos de unidades posteriores se calculan una vez, no por fragmento.
-    // Sin MATERIALIZED, el planner puede reescribir
-    // la consulta y volver a resolver el ORDER BY/LIMIT con el índice HNSW,
-    // post-filtrando vecinos globales: con poco material en la cohorte, el top-K
-    // podía quedar vacío o incompleto aunque existieran fragmentos válidos. La
-    // búsqueda exacta sobre el conjunto ya filtrado garantiza el recall.
+    // documentos pedidos, activos, modelo de embeddings y sospechosos).
+    // nearest recupera primero los N candidatos más cercanos con el LIMIT
+    // indexado, evitando calcular distancias y md5 sobre todo el corpus.
+    // deduped aplica DISTINCT ON solo sobre esos N candidatos cercanos.
+    // El orden final queda estrictamente por similitud; el desempate por
+    // estructura/prosa se delega al dominio (RagReranker / SupportPolicy).
+    int candidatePool = Math.max(topK * CANDIDATE_POOL_FACTOR, topK + CANDIDATE_POOL_MARGIN);
     String sql =
         "with scoped as materialized (select c.id, d.course_cohort_id, c.document_id,"
             + " c.document_name, c.page_number, c.chunk_index, c.content, c.section_title,"
@@ -216,31 +202,28 @@ public class PgVectorStoreAdapter implements VectorStorePort {
             + inSql
             + ") and c.embedding is not null "
             + (excludeInstructionSuspect ? "and c.instruction_suspect = false " : "")
-            + (maxUnitOrder != null
-                ? "and c.document_id not in (select m.document_id from llm.rag_material_documents m"
-                    + " left join llm.rag_material_sections s on s.course_cohort_id = m.course_cohort_id"
-                    + " and s.content_id = m.content_id"
-                    + " where m.course_cohort_id = ? and m.active"
-                    + " group by m.document_id"
-                    + " having bool_and(s.unit_order is not null) and min(s.unit_order) > ?) "
-                : "")
             + "and (" + ACTIVE_EMBEDDING_MODEL + " is null or c.embedding_model = "
             + ACTIVE_EMBEDDING_MODEL + ")) "
+            + ", nearest as (select id, course_cohort_id, document_id, document_name, page_number,"
+            + " chunk_index, content, section_title, page_type, image_ref, source_path,"
+            + " source_revision, (1 - (embedding OPERATOR(llm.<=>) ?)) as similarity from scoped"
+            + " order by embedding OPERATOR(llm.<=>) ? limit ?) "
+            + ", deduped as (select distinct on (document_id, page_number, md5(content))"
+            + " id, course_cohort_id, document_id, document_name, page_number, chunk_index,"
+            + " content, section_title, page_type, image_ref, source_path, source_revision,"
+            + " similarity from nearest"
+            + " order by document_id, page_number, md5(content), similarity desc, chunk_index asc, id asc) "
             + "select id, course_cohort_id, document_id, document_name, page_number,"
             + " chunk_index, content, section_title, page_type, image_ref, source_path,"
-            + " source_revision, (1 -"
-            + " (embedding OPERATOR(llm.<=>) ?)) as similarity from scoped"
-            + " order by embedding OPERATOR(llm.<=>) ? limit ?";
+            + " source_revision, similarity from deduped"
+            + " order by similarity desc, chunk_index asc, id asc limit ?";
 
     List<Object> params = new ArrayList<>();
     params.add(courseCohortId);
     params.addAll(documentIds);
-    if (maxUnitOrder != null) {
-      params.add(courseCohortId);
-      params.add(maxUnitOrder);
-    }
     params.add(pgQueryVector);
     params.add(pgQueryVector);
+    params.add(candidatePool);
     params.add(topK);
 
     List<DocumentChunk> results = jdbc.query(

@@ -49,19 +49,37 @@ public final class ClassifierHttp {
    * @param timeoutMs timeout de lectura, en ms
    * @return cliente HTTP configurado */
   static RestClient client(String baseUrl, String apiKey, int timeoutMs) {
-    SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-    factory.setConnectTimeout(Math.min(MAX_CONNECT_TIMEOUT_MS, timeoutMs));
-    factory.setReadTimeout(timeoutMs);
-
-    RestClient.Builder builder =
-        RestClient.builder()
-            .baseUrl(baseUrl)
-            .requestFactory(factory)
-            .defaultHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE);
+    RestClient.Builder builder = baseBuilder(baseUrl, timeoutMs);
     if (apiKey != null && !apiKey.isBlank()) {
       builder.defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer " + apiKey);
     }
     return builder.build();
+  }
+
+  /** Para un proveedor propio que autentica con una cabecera y no con Bearer.
+   * @param baseUrl URL base del proveedor
+   * @param headerName cabecera de la API key (p. ej. {@code X-API-Key})
+   * @param apiKey API key (vacía: sin la cabecera)
+   * @param timeoutMs timeout de lectura, en ms
+   * @return cliente HTTP configurado */
+  static RestClient clientWithApiKeyHeader(
+      String baseUrl, String headerName, String apiKey, int timeoutMs) {
+    RestClient.Builder builder = baseBuilder(baseUrl, timeoutMs);
+    if (apiKey != null && !apiKey.isBlank()) {
+      builder.defaultHeader(headerName, apiKey);
+    }
+    return builder.build();
+  }
+
+  private static RestClient.Builder baseBuilder(String baseUrl, int timeoutMs) {
+    SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+    factory.setConnectTimeout(Math.min(MAX_CONNECT_TIMEOUT_MS, timeoutMs));
+    factory.setReadTimeout(timeoutMs);
+
+    return RestClient.builder()
+        .baseUrl(baseUrl)
+        .requestFactory(factory)
+        .defaultHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE);
   }
 
   /** Ejecuta la llamada y, si falla, loguea sin datos sensibles y relanza.

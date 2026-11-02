@@ -7,6 +7,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -14,6 +15,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -93,6 +95,12 @@ public class TutorMaterialLookup {
       UUID courseSectionId,
       String question,
       AiCallAttribution attribution) {
+    return start(courseCohortId, courseSectionId, question, attribution, null);
+  }
+
+  // La selección ya fue resuelta en el hilo del pedido.
+  final Pending start(UUID courseCohortId, UUID courseSectionId, String question,
+      AiCallAttribution attribution, Set<UUID> selected) {
     if (!enabled || courseCohortId == null) {
       return NOTHING;
     }
@@ -100,7 +108,7 @@ public class TutorMaterialLookup {
     long deadline = System.nanoTime() + timeout.toNanos();
     var work =
         AiCallScope.propagate(
-            () -> search(courseCohortId, courseSectionId, question, attribution, logContext));
+            () -> search(courseCohortId, courseSectionId, question, attribution, logContext, selected, deadline));
     return new Pending(
         CompletableFuture.supplyAsync(
             work, executor),
@@ -120,7 +128,7 @@ public class TutorMaterialLookup {
       UUID courseSectionId,
       String question,
       AiCallAttribution attribution,
-      Map<String, String> logContext) {
+      Map<String, String> logContext, Set<UUID> selected, long deadline) {
     if (logContext != null) {
       MDC.setContextMap(logContext);
     }
@@ -129,7 +137,8 @@ public class TutorMaterialLookup {
           AiCallScope.with(
               attribution,
               () ->
-                  courseSectionId == null
+                  selected != null ? rag.contextFor(courseCohortId, question, selected)
+                      : courseSectionId == null
                       ? rag.contextFor(courseCohortId, question)
                       : rag.contextFor(courseCohortId, courseSectionId, question));
       List<String> fragments =
@@ -138,16 +147,19 @@ public class TutorMaterialLookup {
               .map(chunk -> clip(chunk.content().text()))
               .filter(text -> !text.isBlank())
               .toList();
-      if (!fragments.isEmpty()) {
-        return new Result(Outcome.USED, fragments);
-      }
-      if (context.materialFound()) {
-        return Result.INSUFFICIENT;
-      }
-      // Sin el mensaje del alumno: el curso alcanza para revisar el id o el material.
-      LOG.info(
-          "Búsqueda de material del tutor sin fragmentos de la cohorte [curso={}]", courseCohortId);
-      return Result.NO_MATERIAL;
+      Result result = !fragments.isEmpty() ? new Result(Outcome.USED, fragments)
+          : context.materialFound() ? Result.INSUFFICIENT : Result.NO_MATERIAL;
+      var best = Stream.concat(context.fragments().stream(), context.nearby().stream())
+          .mapToDouble(chunk -> chunk.similarityScore()).filter(score -> !Double.isNaN(score)).max();
+      var documentIds = context.fragments().stream().limit(MAX_FRAGMENTS)
+          .filter(chunk -> !clip(chunk.content().text()).isBlank())
+          .map(chunk -> chunk.documentId()).distinct().toList();
+      LOG.info("Búsqueda de material del tutor [curso={}, seccion_presente={}, resultado={}, "
+              + "mejor_similitud={}, documentos={}, fuera_de_plazo={}]",
+          courseCohortId, courseSectionId != null, result.outcome(),
+          best.isPresent() ? Double.toString(best.getAsDouble()) : "no disponible",
+          documentIds, System.nanoTime() - deadline >= 0);
+      return result;
     } catch (RuntimeException failure) {
       // Solo el tipo: el mensaje de un proveedor puede citar la consulta.
       LOG.warn(
@@ -225,11 +237,12 @@ public class TutorMaterialLookup {
      * @return el resultado y el plazo que le queda al modelo, nunca en cero */
     public Awaited awaitWithin(Duration modelBudget) {
       if (future.isDone()) {
-        // Nada que esperar (capa apagada o búsqueda ya terminada): el plazo no cambia.
+        // Nada que esperar (capa apagada o búsqueda ya terminada): el plazo no
+        // cambia.
         return new Awaited(await(), modelBudget);
       }
       long start = System.nanoTime();
-      Result result = await();
+      Result result = await(Math.min(modelBudget.toNanos(), Math.max(0L, deadlineNanos - start)));
       Duration left = modelBudget.minusNanos(System.nanoTime() - start);
       return new Awaited(result, left.isPositive() ? left : Duration.ofMillis(1));
     }
@@ -237,11 +250,15 @@ public class TutorMaterialLookup {
     /** Espera lo que quede del plazo de la búsqueda, y no más.
      * @return el resultado, o fuera de plazo si no llegó a tiempo */
     public Result await() {
-      long left = Math.max(0L, deadlineNanos - System.nanoTime());
+      return await(Math.max(0L, deadlineNanos - System.nanoTime()));
+    }
+
+    private Result await(long left) {
       try {
         return future.get(left, TimeUnit.NANOSECONDS);
       } catch (TimeoutException late) {
-        // Sin el mensaje del alumno: solo lo que hace falta para ajustar el plazo.
+        // Sin el mensaje del alumno: solo lo que hace falta para ajustar el
+        // plazo.
         LOG.warn(
             "Búsqueda de material del tutor fuera de plazo [curso={}, plazo_ms={}]",
             courseCohortId,

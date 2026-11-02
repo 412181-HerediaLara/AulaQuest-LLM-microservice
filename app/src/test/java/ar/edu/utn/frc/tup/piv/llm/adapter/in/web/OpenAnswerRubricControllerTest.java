@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.OpenAnswerGatewayAutho
 import ar.edu.utn.frc.tup.piv.llm.application.service.openanswer.OpenAnswerProperties;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayIdentityFilter;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.PredefinedRubrics;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -69,14 +70,6 @@ class OpenAnswerRubricControllerTest {
   }
 
   @Test
-  void aStudentIsForbiddenWithAProblemDetail() throws Exception {
-    mvc.perform(asUser(get(PATH), "STUDENT"))
-        .andExpect(status().isForbidden())
-        .andExpect(jsonPath("$.status").value(403))
-        .andExpect(jsonPath("$.rubrics").doesNotExist());
-  }
-
-  @Test
   void withoutIdentityItIsUnauthorized() throws Exception {
     mvc.perform(get(PATH).header("X-Request-Id", "req-1"))
         .andExpect(status().isUnauthorized())
@@ -100,6 +93,7 @@ class OpenAnswerRubricControllerTest {
         .header("X-Principal-Type", "user")
         .header("X-User-Id", UUID.randomUUID().toString())
         .header("X-User-Roles", role)
+        .header("X-Organization-Id", TestOrganization.ID.toString())
         .header("X-Request-Id", "req-1")
         .accept(MediaType.APPLICATION_JSON);
   }

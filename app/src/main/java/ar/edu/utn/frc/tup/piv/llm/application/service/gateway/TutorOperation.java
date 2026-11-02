@@ -9,6 +9,9 @@ import java.util.function.LongSupplier;
 public final class TutorOperation implements OperationDeadline {
   /** Conversión de nanos a milisegundos. */
   private static final long NANOS_PER_MILLI = 1_000_000L;
+  /** Lo mínimo que tiene que quedarle al intento en curso para guardar la reserva:
+   * un modelo rápido tarda ~1 s, y partir menos tiempo hace cortar a los dos. */
+  private static final long MIN_ATTEMPT_NANOS = 1200 * NANOS_PER_MILLI;
   /** Fuente monotónica de tiempo. */
   private final LongSupplier ticker;
   /** Inicio de la operación. */
@@ -19,6 +22,12 @@ public final class TutorOperation implements OperationDeadline {
   private final int maxCandidates;
   /** Intentos despachables. */
   private final int maxAttempts;
+  /** Tiempo que un intento deja libre cuando todavía queda otro candidato. */
+  private final long reserveNanos;
+  /** Si después del candidato en curso queda otro que puede responder. */
+  private boolean anotherCandidate;
+  /** Si el tope del último intento lo puso la reserva y no el plazo. */
+  private boolean cutByReserve;
   /** Candidatos ya examinados. */
   private int examinedCount;
   /** Intentos ya despachados. */
@@ -31,6 +40,19 @@ public final class TutorOperation implements OperationDeadline {
    * @param attemptLimit callbacks Gateway que se pueden despachar
    * @param tickerParam reloj monotónico inyectable */
   public TutorOperation(Duration total, int candidateLimit, int attemptLimit, LongSupplier tickerParam) {
+    this(total, candidateLimit, attemptLimit, Duration.ZERO, tickerParam);
+  }
+
+  /** @param total plazo de la operación completa
+   * @param candidateLimit candidatos que se pueden examinar
+   * @param attemptLimit callbacks Gateway que se pueden despachar
+   * @param reserve tiempo que se le guarda al candidato siguiente
+   * @param tickerParam reloj monotónico inyectable */
+  public TutorOperation(
+      Duration total, int candidateLimit, int attemptLimit, Duration reserve, LongSupplier tickerParam) {
+    if (reserve == null || reserve.isNegative()) {
+      throw new IllegalArgumentException("La reserva de TUTOR no puede ser negativa");
+    }
     if (total == null || total.isNegative() || total.isZero()
         || total.toMillis() < 1 || candidateLimit < 1 || attemptLimit < 1) {
       throw new IllegalArgumentException("Los límites de TUTOR deben ser positivos y representables");
@@ -40,6 +62,7 @@ public final class TutorOperation implements OperationDeadline {
     totalNanos = total.toNanos();
     maxCandidates = candidateLimit;
     maxAttempts = attemptLimit;
+    reserveNanos = reserve.toNanos();
   }
 
   /** @return milisegundos completos todavía disponibles, nunca negativos */
@@ -58,6 +81,14 @@ public final class TutorOperation implements OperationDeadline {
     return true;
   }
 
+  /** Avisa si al candidato que va a intentar le sigue otro: en ese caso su
+   * intento deja libre la reserva, para que un modelo lento no se lleve el
+   * plazo entero y el siguiente todavía llegue a responder.
+   * @param another si queda otro candidato después del actual */
+  public synchronized void followedByAnother(boolean another) {
+    anotherCandidate = another;
+  }
+
   /** Reserva un intento únicamente si aún cabe en la operación.
    * @param perAttemptTimeout tope del intento concreto
    * @return timeout efectivo, o cero si no se debe iniciar */
@@ -67,7 +98,25 @@ public final class TutorOperation implements OperationDeadline {
       return Duration.ZERO;
     }
     attemptCount++;
-    return left.compareTo(perAttemptTimeout) < 0 ? left : perAttemptTimeout;
+    Duration usable = left;
+    // Sin margen para los dos, el intento en curso usa lo que queda.
+    if (anotherCandidate && left.toNanos() - reserveNanos >= MIN_ATTEMPT_NANOS) {
+      usable = left.minusNanos(reserveNanos);
+    }
+    cutByReserve = usable.compareTo(left) < 0 && usable.compareTo(perAttemptTimeout) < 0;
+    return usable.compareTo(perAttemptTimeout) < 0 ? usable : perAttemptTimeout;
+  }
+
+  /** Un timeout así lo provocó el reparto del plazo, no el proveedor: no
+   * cuenta como falla para su breaker.
+   * @return si el tope del último intento lo puso la reserva del siguiente */
+  public synchronized boolean attemptCutByReserve() {
+    return cutByReserve;
+  }
+
+  /** @return candidatos que todavía se pueden examinar */
+  public synchronized int candidatesLeft() {
+    return maxCandidates - examinedCount;
   }
 
   /** @return cantidad de candidatos examinados */

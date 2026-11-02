@@ -330,6 +330,17 @@ class GatewayOpenAnswerJudgeTest {
     assertThat(evaluation.justification()).hasSize(RubricEvaluation.JUSTIFICATION_MAX_CHARS);
   }
 
+  // El recorte cuenta code points, como el dominio: no parte un emoji a la mitad.
+  @Test
+  void aTooLongJustificationIsCutWithoutSplittingAnEmoji() {
+    var judge = replying("{\"correct\": true, \"score\": 0.8, \"justification\": \""
+        + "😀".repeat(RubricEvaluation.JUSTIFICATION_MAX_CHARS + 1) + "\"}");
+
+    var evaluation = judge.evaluate(null, null, List.of("r"), "a", DEADLINE);
+
+    assertThat(evaluation.justification()).isEqualTo("😀".repeat(RubricEvaluation.JUSTIFICATION_MAX_CHARS));
+  }
+
   @Test
   void malformedAnswersMeanTheAiIsUnavailable() {
     for (String bad :
@@ -551,5 +562,28 @@ class GatewayOpenAnswerJudgeTest {
         .isInstanceOf(AiCorrectionUnavailableException.class)
         .hasMessageContaining("ModelTimeoutException");
     assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(5));
+  }
+
+  @Test
+  void theSystemModelCallCarriesTheKeyOfItsDeployment() {
+    UUID credential = UUID.randomUUID();
+    var configs = mock(FunctionModelConfigRepository.class);
+    when(configs.find(eq(ModelFunction.EVALUATOR), any())).thenReturn(enabled());
+    var deployments = mock(ModelDeploymentRepository.class);
+    when(deployments.byId(any())).thenReturn(Optional.of(DEPLOYMENT));
+    when(deployments.credentialOf(DEPLOYMENT_ID)).thenReturn(Optional.of(credential));
+    var targets = new ArrayList<GatewayExecutor.Target>();
+    var executor = mock(GatewayExecutor.class);
+    when(executor.run(any(), any())).thenAnswer(call -> {
+      targets.add(call.<GatewayExecutor.Spec<?>>getArgument(0).target());
+      throw new IllegalStateException("cortado");
+    });
+    var judge = new GatewayOpenAnswerJudge(configs, deployments, port(invocation -> null), executor,
+        new ObjectMapper(), Duration.ofSeconds(2));
+
+    assertThatThrownBy(() -> judge.evaluate("q", null, List.of(), "a", DEADLINE))
+        .isInstanceOf(RuntimeException.class);
+    assertThat(targets).singleElement()
+        .extracting(GatewayExecutor.Target::credentialId).isEqualTo(credential);
   }
 }

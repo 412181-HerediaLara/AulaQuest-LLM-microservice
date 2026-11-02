@@ -33,6 +33,18 @@ public final class GatewayTargetRevision {
     personalKeys = personalKeysParam.orElse(null);
   }
 
+  /** Sin el control de key personal: solo para leer el estado de su breaker.
+   * @param target destino de una llamada
+   * @return el destino con la revisión que le suma la llamada real */
+  public GatewayExecutor.Target withRevision(GatewayExecutor.Target target) {
+    if (credentials == null || target.credentialId() == null || target.revision() != null) {
+      return target;
+    }
+    String revision = credentials.get(target.credentialId()).map(CredentialRevision::of).orElse(null);
+    return new GatewayExecutor.Target(target.function(), target.provider(), target.model(),
+        target.credentialId(), revision);
+  }
+
   /** @param <T> resultado
    * @param spec destino de esta ejecución
    * @return snapshot de revisión para el breaker

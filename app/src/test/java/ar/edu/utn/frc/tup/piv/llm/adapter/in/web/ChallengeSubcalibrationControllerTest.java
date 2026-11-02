@@ -31,7 +31,7 @@ class ChallengeSubcalibrationControllerTest {
 
   @Test
   void theOwnRunNeedsATeacherWhoCanEditTheCourseAndReturns202() {
-    when(identity.requireHumanTeacher()).thenReturn(TEACHER);
+    when(identity.requirePermittedUser()).thenReturn(TEACHER);
     when(service.start(any())).thenReturn(new CalibrationRunView(new CalibrationRunView.Identity(RUN, COURSE, "COURSE"),
         new CalibrationRunView.Progress("QUEUED", 0), new CalibrationRunView.Targets(null, null, null),
         new CalibrationRunView.Metrics(null, null),
@@ -46,7 +46,7 @@ class ChallengeSubcalibrationControllerTest {
 
   @Test
   void activatingAndInheritingAnswerWhichCalibrationGoverns() {
-    when(identity.requireHumanTeacher()).thenReturn(TEACHER);
+    when(identity.requirePermittedUser()).thenReturn(TEACHER);
     when(service.governing(COURSE, CHALLENGE)).thenReturn(
         new ChallengeSubcalibrationService.Governing(ChallengeSubcalibrationService.Source.CHALLENGE, RUN));
 

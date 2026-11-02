@@ -3,6 +3,9 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CourseBudgetEntry;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CoursePool;
 import ar.edu.utn.frc.tup.piv.llm.application.model.NewAllocation;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.credits.CreditAllocationJournal;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.credits.CreditLegacyBudgetJournal;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseBudgetPort;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
@@ -11,6 +14,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -30,10 +34,16 @@ public class CourseBudgetRepository implements CourseBudgetPort {
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
+  /** Procedencia del total legacy, en la misma transacción. */
+  private final CreditLegacyBudgetJournal budgetJournal;
+  /** Procedencia de cada asignación, en la misma transacción. */
+  private final CreditAllocationJournal allocationJournal;
 
   /** @param jdbcParam acceso JDBC */
   public CourseBudgetRepository(JdbcTemplate jdbcParam) {
     this.jdbc = jdbcParam;
+    this.budgetJournal = new CreditLegacyBudgetJournal(jdbcParam);
+    this.allocationJournal = new CreditAllocationJournal(jdbcParam);
   }
 
   /** {@inheritDoc} */
@@ -60,9 +70,24 @@ public class CourseBudgetRepository implements CourseBudgetPort {
 
   /** {@inheritDoc} */
   @Override
+  public boolean requiresContributionCommand(UUID courseCohortId) {
+    return Boolean.TRUE.equals(jdbc.queryForObject("""
+        select exists(select 1 from llm.credit_economy_cohorts c
+          join llm.credit_funding_sources s on s.course_cohort_id=c.course_cohort_id
+          where c.course_cohort_id=? and c.mode='MANAGED' and s.kind='TEACHER' and s.approval='APPROVED')
+        """, Boolean.class, courseCohortId));
+  }
+
+  /** {@inheritDoc} */
+  @Override
   public UUID appendBudget(
-      UUID courseCohortId, int version, BigDecimal totalUsd, String reason, UUID createdBy) {
+      UUID courseCohortId, int version, BigDecimal totalUsd, String reason, CallerIdentity actor) {
     UUID id = UUID.randomUUID();
+    UUID createdBy = Objects.requireNonNull(actor.delegatedUserId(), "createdBy");
+    // credit_commands: registra el servicio, el humano va en actor_user_id
+    // y la correlación es la del pedido real, nunca derivada de la fila.
+    budgetJournal.change(courseCohortId, totalUsd, id, reason,
+        new CallerIdentity("llm-service", createdBy, actor.requestId(), actor.traceparent()));
     jdbc.update(
         "insert into llm.course_ai_budget (id, course_cohort_id, version, total_usd, reason,"
             + " created_by, created_at) values (?, ?, ?, ?, ?, ?, clock_timestamp())",
@@ -101,10 +126,19 @@ public class CourseBudgetRepository implements CourseBudgetPort {
   @Override
   public void appendAllocations(String source, List<NewAllocation> allocations) {
     for (NewAllocation allocation : allocations) {
+      appendAllocation(source, allocation);
+    }
+  }
+
+  private void appendAllocation(String source, NewAllocation allocation) {
+      UUID id = UUID.randomUUID();
+      allocationJournal.change(allocation.courseCohortId(), allocation.studentId(), allocation.allocatedUsd(), id,
+          allocation.actor());
       jdbc.update(
-          "insert into llm.student_ai_allocation (course_cohort_id, student_id, allocated_usd,"
+          "insert into llm.student_ai_allocation (id, course_cohort_id, student_id, allocated_usd,"
               + " source, reason, idempotency_key, created_by, created_at)"
-              + " values (?, ?, ?, ?, ?, ?, ?, clock_timestamp())",
+              + " values (?, ?, ?, ?, ?, ?, ?, ?, clock_timestamp())",
+          id,
           allocation.courseCohortId(),
           allocation.studentId(),
           allocation.allocatedUsd(),
@@ -112,7 +146,6 @@ public class CourseBudgetRepository implements CourseBudgetPort {
           allocation.reason(),
           allocation.idempotencyKey(),
           allocation.createdBy());
-    }
   }
 
   /** {@inheritDoc} */

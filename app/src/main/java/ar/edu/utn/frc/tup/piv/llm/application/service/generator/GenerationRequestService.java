@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaExceededExcepti
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DailyQuota;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.Difficulty;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DocumentRange;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationRequestValidator;
@@ -18,6 +19,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.MaterialDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.MaterialScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.PlanRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionType;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.TypeDistribution;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -85,7 +87,23 @@ public class GenerationRequestService {
       Map<Difficulty, Integer> difficultyPercent,
       List<DocumentRange> documents,
       String focusTopic,
-      String instructions) { }
+      String instructions,
+      List<TypeDistribution> distribution) {
+
+    // Pedido por porcentajes, sin distribución: lo usan los tests del paquete.
+    Command(
+        GenerationKind kindParam,
+        Integer totalParam,
+        Map<QuestionType, Integer> typePercentParam,
+        Map<Difficulty, Integer> difficultyPercentParam,
+        List<DocumentRange> documentsParam,
+        String focusTopicParam,
+        String instructionsParam) {
+      this(
+          kindParam, totalParam, typePercentParam, difficultyPercentParam, documentsParam,
+          focusTopicParam, instructionsParam, List.of());
+    }
+  }
 
   /**
    * Resultado de pedir.
@@ -163,7 +181,8 @@ public class GenerationRequestService {
     metrics.recordRejection(reason);
   }
 
-  // El motivo es untrusted_text solo si alguna violación es de texto no permitido.
+  // El motivo es untrusted_text solo si alguna violación es de texto no
+  // permitido.
   private static String reasonOf(InvalidGenerationRequestException exception) {
     List<String> violations = exception.violations();
     boolean untrusted =
@@ -196,6 +215,19 @@ public class GenerationRequestService {
   @Transactional(readOnly = true)
   public List<GenerationRequest> list(UUID courseCohortId, CallerIdentity actor) {
     return store.list(courseCohortId, actor.delegatedUserId());
+  }
+
+  /**
+   * Última versión del borrador de los pedidos dados.
+   *
+   * @param courseCohortId curso-cohorte
+   * @param requests pedidos ya autorizados, como los que devuelve {@link #list}
+   * @return el resumen por pedido; un pedido sin borrador no aparece
+   */
+  public Map<UUID, DraftSummary> draftSummaries(
+      UUID courseCohortId, List<GenerationRequest> requests) {
+    return store.draftSummaries(
+        courseCohortId, requests.stream().map(GenerationRequest::id).toList());
   }
 
   // Un pedido rechazado no crea fila, así que no consume cupo.
@@ -244,12 +276,16 @@ public class GenerationRequestService {
       return null;
     }
     PlanRequest plan =
-        new PlanRequest(command.totalQuestions(), command.typePercent(), command.difficultyPercent());
+        command.distribution() == null || command.distribution().isEmpty()
+            ? new PlanRequest(
+                command.totalQuestions(), command.typePercent(), command.difficultyPercent())
+            : PlanRequest.ofDistribution(command.totalQuestions(), command.distribution());
     collect(violations, () -> validator.validatePlan(plan));
     return plan;
   }
 
-  // Los documentos deben ser de la cohorte, estar activos y tener el rango pedido.
+  // Los documentos deben ser de la cohorte, estar activos y tener el rango
+  // pedido.
   private void checkMaterial(UUID courseCohortId, MaterialScope scope) {
     List<UUID> requested = scope.documents().stream().map(DocumentRange::documentId).toList();
     Map<UUID, MaterialDocument> active =

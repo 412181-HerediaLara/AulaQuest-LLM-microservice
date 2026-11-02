@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.ChoiceConfig;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DocumentRange;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftNotEditableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftNotReadyException;
@@ -19,6 +20,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftVersionInReviewException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ExamPlan;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.ExamPlanner;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GeneratedQuestion;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.InvalidGenerationRequestException;
@@ -37,6 +39,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewAction;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewDraft;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewedQuestion;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.TypeDistribution;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
@@ -144,22 +147,29 @@ public class DraftReviewService {
     }
   }
 
-  /** @param pairs pares de emparejar
-   * @param orderedItems elementos de ordenar, en el orden correcto
-   * @param text texto de completar o de Cloze, con un marcador por hueco
-   * @param gaps huecos de completar
-   * @param numeric valor y margen de la numérica
-   * @param blanks huecos de Cloze */
+  // Campos de los tipos estructurados y las correctas de una múltiple.
   public record StructuredEdit(
       List<QuestionAnswer.Pair> pairs,
       List<String> orderedItems,
       String text,
       List<QuestionAnswer.Gap> gaps,
       NumericEdit numeric,
-      List<BlankEdit> blanks) {
+      List<BlankEdit> blanks,
+      List<Integer> correctOptionIndexes) {
 
     /** Sin campos estructurados. */
     public static final StructuredEdit NONE = new StructuredEdit(null, null, null, null);
+
+    // Sin varias correctas; lo usan los tests del paquete y el valor vacío.
+    StructuredEdit(
+        List<QuestionAnswer.Pair> pairsParam,
+        List<String> orderedItemsParam,
+        String textParam,
+        List<QuestionAnswer.Gap> gapsParam,
+        NumericEdit numericParam,
+        List<BlankEdit> blanksParam) {
+      this(pairsParam, orderedItemsParam, textParam, gapsParam, numericParam, blanksParam, null);
+    }
 
     /** Edición de emparejar, ordenar y completar, sin numérica ni Cloze.
      * @param pairsParam pares de emparejar
@@ -201,7 +211,8 @@ public class DraftReviewService {
       String expectedAnswer,
       NumericEdit numeric) {
 
-    // El hueco con las claves que pide el prompt; el lector valida según el tipo.
+    // El hueco con las claves que pide el prompt; el lector valida según el
+    // tipo.
     Map<String, Object> model() {
       Map<String, Object> model = new LinkedHashMap<>();
       model.put("type", type);
@@ -253,7 +264,9 @@ public class DraftReviewService {
           ReviewDraft draft = lockLatest(courseCohortId, generationRequestId);
           draft.ensureEditable();
           ReviewedQuestion current = requireQuestion(draft, questionId);
-          GeneratedQuestion generated = readEdition(current, command);
+          GeneratedQuestion generated =
+              readEdition(
+                  current, command, distributionOf(courseCohortId, generationRequestId, current));
           ReviewDraft updated =
               draft.editQuestion(
                   questionId, new QuestionEdit(generated.statement(), generated.answer()));
@@ -311,7 +324,8 @@ public class DraftReviewService {
 
   // Una regeneración fallida consume un intento y deja la pregunta como estaba;
   // un fallo del proveedor o del cupo no consume nada. El modelo se llama sin
-  // transacción ni lock: se valida y se lee la pregunta en una transacción corta,
+  // transacción ni lock: se valida y se lee la pregunta en una transacción
+  // corta,
   // y se vuelve a bloquear para persistir, verificando que nadie la cambió.
   /** @param courseCohortId curso-cohorte
    * @param generationRequestId pedido de generación
@@ -350,7 +364,7 @@ public class DraftReviewService {
                   () ->
                       regenerator()
                           .regenerate(
-                              assignmentOf(current),
+                              assignmentOf(current, snapshot.context()),
                               regenerationRequest(courseCohortId, current, snapshot.context())));
           return transactions.execute(
               status ->
@@ -520,10 +534,22 @@ public class DraftReviewService {
     return question;
   }
 
-  private GeneratedQuestion readEdition(ReviewedQuestion current, EditCommand command) {
+  // Solo la opción múltiple depende de la forma pedida.
+  private List<TypeDistribution> distributionOf(
+      UUID courseCohortId, UUID generationRequestId, ReviewedQuestion question) {
+    if (question.type() != QuestionType.MULTIPLE_CHOICE) {
+      return List.of();
+    }
+    return drafts
+        .regenerationContext(courseCohortId, generationRequestId)
+        .map(GenerationDraftStore.RegenerationContext::distribution)
+        .orElse(List.of());
+  }
+
+  private GeneratedQuestion readEdition(
+      ReviewedQuestion current, EditCommand command, List<TypeDistribution> distribution) {
     String json = editionJson(current.type(), command);
-    return reader.readEdition(
-        json, new PlanSlot(current.type(), current.difficulty()), current.source());
+    return reader.readEdition(json, slotOf(current, distribution), current.source());
   }
 
   private String editionJson(QuestionType type, EditCommand command) {
@@ -534,6 +560,7 @@ public class DraftReviewService {
       case MULTIPLE_CHOICE -> {
         model.put("options", command.options());
         model.put("correctOptionIndex", command.correctOptionIndex());
+        model.put("correctOptionIndexes", structured(command).correctOptionIndexes());
       }
       case TRUE_FALSE -> model.put("correctAnswer", command.correctAnswer());
       case SHORT_ANSWER -> model.put("correctAnswer", command.expectedAnswer());
@@ -598,9 +625,20 @@ public class DraftReviewService {
     return value == null ? "" : value;
   }
 
-  private static QuestionAssignment assignmentOf(ReviewedQuestion question) {
-    return new QuestionAssignment(
-        new PlanSlot(question.type(), question.difficulty()), question.source());
+  private static QuestionAssignment assignmentOf(
+      ReviewedQuestion question, GenerationDraftStore.RegenerationContext context) {
+    return new QuestionAssignment(slotOf(question, context.distribution()), question.source());
+  }
+
+  // Una pregunta conserva la forma que le pidió su pedido, si le pidió alguna.
+  private static PlanSlot slotOf(ReviewedQuestion question, List<TypeDistribution> distribution) {
+    List<PlanSlot> slots = ExamPlanner.exactSlots(distribution);
+    int index = question.position() - 1;
+    ChoiceConfig choice =
+        index >= 0 && index < slots.size() && slots.get(index).type() == question.type()
+            ? slots.get(index).choice()
+            : null;
+    return new PlanSlot(question.type(), question.difficulty(), choice);
   }
 
   // Regenera sobre el mismo fragmento, con el tema y las indicaciones que el
@@ -609,7 +647,7 @@ public class DraftReviewService {
       UUID courseCohortId,
       ReviewedQuestion question,
       GenerationDraftStore.RegenerationContext context) {
-    PlanSlot slot = new PlanSlot(question.type(), question.difficulty());
+    PlanSlot slot = slotOf(question, context.distribution());
     MaterialScope scope =
         new MaterialScope(
             List.of(new DocumentRange(question.source().documentId(), null, null)),

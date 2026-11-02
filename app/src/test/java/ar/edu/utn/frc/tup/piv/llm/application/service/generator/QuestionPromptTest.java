@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.generator;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.GeneratorFixtures;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.ChoiceConfig;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.Difficulty;
@@ -43,6 +45,22 @@ class QuestionPromptTest {
         .doesNotContain("<tema>")
         .doesNotContain("<indicaciones>")
         .doesNotContain("rechazada");
+  }
+
+  @Test
+  void aRequestedShapeAsksForItsOptionsAndCorrectOnes() {
+    String prompt =
+        QuestionPrompt.user(
+            new QuestionAssignment(
+                new PlanSlot(
+                    QuestionType.MULTIPLE_CHOICE, Difficulty.EASY, new ChoiceConfig(5, 2)),
+                GeneratorFixtures.fragment(java.util.UUID.randomUUID(), "doc.pdf", 1, 0)),
+            null,
+            null,
+            java.util.List.of(),
+            4);
+
+    assertThat(prompt).contains("con 5 opciones distintas y exactamente 2 correctas");
   }
 
   @Test

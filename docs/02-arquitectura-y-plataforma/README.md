@@ -50,6 +50,9 @@ servicios o dependencias.
 19. [Moderación: orden de los proveedores](19-moderacion-orden-de-proveedores.md): orden propuesto
    (determinístico, triage opcional con JEV, IA principal paga, respaldo gratis, cola), costos y panel de
    proveedores. Propuesta con decisiones abiertas.
+21. [Moderación: servicio de toxicidad ONNX](21-moderacion-servicio-toxicidad-onnx.md): el clasificador que
+   vive en su propio repositorio y en Azure Container Apps; contrato, despliegue, cómo se enciende por entorno
+   o desde Back Office, errores y rotación de la key.
 
 15. [AI Gateway interno y economía durable](15-ai-gateway-y-economia-durable.md): entrada para
     entender ejecución, perfiles, once diagramas, ledger, intentos físicos e integraciones/ownership.

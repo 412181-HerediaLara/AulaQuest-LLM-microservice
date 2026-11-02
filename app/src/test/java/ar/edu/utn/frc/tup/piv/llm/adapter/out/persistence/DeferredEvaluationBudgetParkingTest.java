@@ -9,6 +9,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository.DeferredAttempt;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import ar.edu.utn.frc.tup.piv.llm.support.FixedOrganizationScope;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.UUID;
@@ -25,7 +28,7 @@ class DeferredEvaluationBudgetParkingTest {
   private final ObjectMapper mapper = new ObjectMapper();
   private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
   private final DeferredEvaluationRepository repository =
-      new DeferredEvaluationRepository(jdbc, mapper);
+      new DeferredEvaluationRepository(jdbc, mapper, new FixedOrganizationScope());
 
   private void currentPolicyAllowsFiveRetries() {
     when(jdbc.queryForObject(anyString(), any(org.springframework.jdbc.core.RowMapper.class)))
@@ -47,19 +50,23 @@ class DeferredEvaluationBudgetParkingTest {
 
     currentPolicyAllowsFiveRetries();
 
+    // El upsert real escribe una fila; con 0 el repositorio corta (fila de otra organización).
+    when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
     repository.park(attempt, REASON);
 
     var sql = ArgumentCaptor.forClass(String.class);
     var args = ArgumentCaptor.forClass(Object[].class);
     verify(jdbc).update(sql.capture(), args.capture());
     assertThat(sql.getValue())
-        .contains("'DEFERRED', ?, null, null, ?)")
+        .contains("'DEFERRED', ?, null, null, ?, ?)")
         .contains("next_retry_at = null")
         .contains("next_attempt_at = null")
         .contains("lease_until = null")
         .contains("when deferred_evaluations.state = 'RUNNING'")
         .contains("greatest(deferred_evaluations.retry_count - 1, 0)");
-    assertThat(args.getValue()).contains(attempt.attemptId(), REASON).endsWith(5);
+    assertThat(args.getValue())
+        .contains(attempt.attemptId(), REASON, TestOrganization.ID)
+        .endsWith(TestOrganization.ID);
   }
 
   @Test

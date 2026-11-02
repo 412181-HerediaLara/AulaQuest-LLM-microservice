@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.C
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationOutcome;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationExecution;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import java.util.Map;
 import java.util.UUID;
 import java.util.List;
@@ -29,6 +30,7 @@ class EvaluationExecutionIT extends AbstractIntegrationIT {
   @Autowired private DeferredEvaluationPort deferred;
   @Autowired private KafkaEventProducer events;
   @Autowired private PlatformTransactionManager manager;
+  @Autowired private ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext organizationScope;
   private final List<UUID> attempts = new ArrayList<>();
 
   @AfterEach
@@ -99,7 +101,8 @@ class EvaluationExecutionIT extends AbstractIntegrationIT {
     var entered = new CountDownLatch(1);
     var finish = new CountDownLatch(1);
     try (var pool = Executors.newSingleThreadExecutor()) {
-      var first = pool.submit(() -> execution.initial(attempt, () -> {
+      // El hilo del worker no hereda la organización del hilo del test: la fija como lo haría su listener.
+      var first = pool.submit(() -> { try (var ignored = organizationScope.bindOrganization(TestOrganization.ID)) { return execution.initial(attempt, () -> {
         assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
         entered.countDown();
         try {
@@ -110,7 +113,7 @@ class EvaluationExecutionIT extends AbstractIntegrationIT {
         }
         complete(attempt);
         return EvaluationOutcome.NOT_EVALUATED;
-      }, () -> { throw new AssertionError("unexpected deferral"); }));
+      }, () -> { throw new AssertionError("unexpected deferral"); }); } });
       try {
         assertThat(entered.await(10, TimeUnit.SECONDS)).isTrue();
         assertThat(execution.initial(attempt, () -> { throw new AssertionError("duplicate inference"); }, () -> { }))
@@ -149,6 +152,8 @@ class EvaluationExecutionIT extends AbstractIntegrationIT {
     attempts.add(id);
     var transcript = json.createArrayNode();
     transcript.addObject().put("role", "student").put("content", "consulta");
-    return new ClosedAttempt(id, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), transcript);
+    UUID course = UUID.randomUUID();
+    ownCourse(course);
+    return new ClosedAttempt(id, course, UUID.randomUUID(), UUID.randomUUID(), transcript);
   }
 }

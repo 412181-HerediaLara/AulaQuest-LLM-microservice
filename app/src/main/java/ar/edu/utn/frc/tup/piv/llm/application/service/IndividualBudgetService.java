@@ -13,6 +13,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionAmountExc
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ReasonText;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionParameterException;
 import java.util.List;
+import java.util.LinkedHashSet;
+import java.util.ArrayList;
 import java.math.BigDecimal;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -20,6 +22,8 @@ import org.springframework.stereotype.Service;
 /** Administración financiera aditiva, separada de los DTO informativos. */
 @Service
 public final class IndividualBudgetService {
+  /** Máximo de entradas explícitas admitidas por el contrato masivo. */
+  public static final int MAX_BULK_RECIPIENTS = 500;
   /** Ledger canónico del crédito y lectura. */
   private final IndividualBudgetPort budgets;
   /** Inscripción confiable, consultada fuera de la transacción financiera. */
@@ -46,6 +50,25 @@ public final class IndividualBudgetService {
    * @return proyección consistente, sin crédito automático */
   public IndividualBudgetPort.Snapshot balance(UUID course, UUID student) {
     return budgets.snapshot(new EconomicAccount(EconomicAccount.Kind.STUDENT, course, student));
+  }
+
+  /** Snapshot de la bolsa bajo el mismo lock que las recargas.
+   * @param course cohorte
+   * @return bolsa consistente */
+  public IndividualBudgetPort.CoursePoolSnapshot coursePool(UUID course) {
+    return budgets.coursePool(course);
+  }
+
+  /** Auditoría obligatoria de la nueva lectura de bolsa.
+   * @param course cohorte
+   * @param actor identidad autenticada */
+  public void auditPoolRead(UUID course, CallerIdentity actor) {
+    try {
+      audit.record("consumption.course-budget.queried", "course-ai-budget", course, actor,
+          "{\"course_cohort_id\":\"" + course + "\",\"unit\":\"CREDITS\"}");
+    } catch (RuntimeException unavailable) {
+      throw new EconomicFailure(EconomicFailure.Reason.PERSISTENCE_UNAVAILABLE, unavailable);
+    }
   }
 
   /** @param course cohorte
@@ -87,6 +110,29 @@ public final class IndividualBudgetService {
     students.require(course, student, actor);
     var account = new EconomicAccount(EconomicAccount.Kind.STUDENT, course, student);
     return budgets.topUp(new IndividualBudgetPort.TopUp(account, amount, reason, input.key(), actor, admin));
+  }
+
+  /** @param course cohorte autorizada
+   * @param studentIds destinatarios
+   * @param input importe y motivo
+   * @param actor identidad
+   * @param admin autoridad comprobada
+   * @return resultado confirmado */
+  public IndividualBudgetPort.BulkTopUpResult topUpBulk(UUID course, List<UUID> studentIds, TopUpInput input,
+      CallerIdentity actor, boolean admin) {
+    if (studentIds == null || studentIds.isEmpty() || studentIds.size() > MAX_BULK_RECIPIENTS
+        || studentIds.contains(null)) {
+      throw new InvalidConsumptionParameterException("student_ids", "student_ids debe contener entre 1 y 500 UUID", null);
+    }
+    var amount = FundsAmount.parse(input.amountUsd());
+    if (amount.signum() <= 0) {
+      throw new InvalidConsumptionAmountException("credits debe ser positivo", null);
+    }
+    String reason = ReasonText.required(input.reason());
+    var unique = new ArrayList<>(new LinkedHashSet<>(studentIds));
+    unique.sort(UUID::compareTo);
+    students.requireAll(course, unique, actor);
+    return budgets.topUpBulk(new IndividualBudgetPort.BulkTopUp(course, unique, amount, reason, input.key(), actor, admin));
   }
 
   /** @param course cohorte autorizada

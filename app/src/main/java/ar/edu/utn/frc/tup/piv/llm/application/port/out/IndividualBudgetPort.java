@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicAccount;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 /** Crédito sobre las asignaciones existentes, auditado en la transacción canónica. */
@@ -20,6 +21,50 @@ public interface IndividualBudgetPort {
    * @param command destino, importe y autorización comprobada
    * @return crédito original en replay */
   Credit topUp(TopUp command);
+
+  /** Incrementa todas las asignaciones dentro de una única transacción.
+   * @param command lote validado
+   * @return resultado durable */
+  BulkTopUpResult topUpBulk(BulkTopUp command);
+
+  // Comando de lote validado contra Courses.
+  record BulkTopUp(UUID course, List<UUID> students, BigDecimal amountUsd, String reason,
+      UUID key, CallerIdentity actor, boolean admin) { }
+
+  /** @param operationId clave estable de operación
+   * @param course cohorte
+   * @param items asientos persistidos
+   * @param pool bolsa resultante al confirmar */
+  record BulkTopUpResult(UUID operationId, UUID course, List<Credit> items, CoursePoolSnapshot pool) { }
+
+  /** Snapshot autoritativo de la capacidad distribuible de una cohorte.
+   * @param course cohorte
+   * @return bolsa consistente */
+  CoursePoolSnapshot coursePool(UUID course);
+
+  // Presupuesto, asignaciones y compromisos en un snapshot consistente.
+  // availableUsd conserva el saldo contable; distributableUsd limita el reparto.
+  // La versión cero identifica un presupuesto sin configurar.
+  record CoursePoolSnapshot(BigDecimal totalUsd, BigDecimal allocatedUsd,
+      BigDecimal committedOutsideAllocationsUsd, BigDecimal availableUsd, int version, Instant asOf,
+      BigDecimal distributableUsd) {
+    /** Compatibilidad con replays anteriores a las restricciones por fuente. */
+    public CoursePoolSnapshot {
+      distributableUsd = distributableUsd == null ? availableUsd : distributableUsd;
+      Objects.requireNonNull(distributableUsd, "distributableUsd");
+    }
+
+    /** @param totalParam presupuesto
+     * @param allocatedParam asignaciones
+     * @param committedParam compromisos externos a asignaciones
+     * @param availableParam capacidad contable
+     * @param versionParam versión
+     * @param asOfParam instante consistente */
+    public CoursePoolSnapshot(BigDecimal totalParam, BigDecimal allocatedParam,
+        BigDecimal committedParam, BigDecimal availableParam, int versionParam, Instant asOfParam) {
+      this(totalParam, allocatedParam, committedParam, availableParam, versionParam, asOfParam, availableParam);
+    }
+  }
 
   /** Lectura sin efectos laterales.
    * @param accountId cuenta

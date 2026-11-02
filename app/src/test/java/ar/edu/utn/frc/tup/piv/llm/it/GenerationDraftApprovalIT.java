@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.web.servlet.MvcResult;
 
 /**
@@ -34,6 +35,7 @@ import org.springframework.test.web.servlet.MvcResult;
  * autorización de T6. Los borradores se siembran con el almacén real; el productor simulado del IT
  * no crea contenido.
  */
+@Import(TestCourseOwnershipConfiguration.class)
 class GenerationDraftApprovalIT extends AbstractGenerationIT {
 
   @Autowired private GenerationDraftStore draftStore;
@@ -203,13 +205,15 @@ class GenerationDraftApprovalIT extends AbstractGenerationIT {
             .andExpect(status().isNotFound())
             .andReturn();
 
-    // El `instance` es la ruta pedida y difiere por definición; el resto del cuerpo debe ser igual.
+    // El `instance` es la ruta pedida y difiere por definición; el timestamp puede diferir si cruza el segundo.
     var foreignBody = (com.fasterxml.jackson.databind.node.ObjectNode)
         json.readTree(foreign.getResponse().getContentAsString());
     var missingBody = (com.fasterxml.jackson.databind.node.ObjectNode)
         json.readTree(missing.getResponse().getContentAsString());
     foreignBody.remove("instance");
     missingBody.remove("instance");
+    foreignBody.remove("timestamp");
+    missingBody.remove("timestamp");
     assertThat(foreignBody).isEqualTo(missingBody);
   }
 

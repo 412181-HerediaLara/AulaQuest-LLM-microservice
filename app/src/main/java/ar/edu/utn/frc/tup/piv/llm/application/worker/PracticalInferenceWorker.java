@@ -82,7 +82,8 @@ public class PracticalInferenceWorker {
     }
   }
 
-  // Una operación que falla no corta el ciclo: queda con su turno y se reintenta.
+  // Una operación que falla no corta el ciclo: queda con su turno y se
+  // reintenta.
   // La correlación guardada con la operación se propaga al proveedor.
   private void each(Iterable<InferenceKey> keys, Consumer<InferenceKey> step) {
     for (InferenceKey key : keys) {

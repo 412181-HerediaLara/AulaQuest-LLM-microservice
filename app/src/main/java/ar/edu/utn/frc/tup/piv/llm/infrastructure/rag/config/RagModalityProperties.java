@@ -20,7 +20,8 @@ public record RagModalityProperties(String mode, Boolean fallbackEnabled) {
     if (mode == null || mode.isBlank()) {
       mode = DEFAULT_MODE;
     }
-    // Falla temprano ante un valor inválido en vez de arrancar con otra modalidad.
+    // Falla temprano ante un valor inválido en vez de arrancar con otra
+    // modalidad.
     RagModality.from(mode);
   }
 

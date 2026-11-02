@@ -135,7 +135,8 @@ public class GatewayExecutor {
    * @param total límite temporal ya configurado por el llamador
    * @return contexto reutilizable por todos los candidatos */
   public TutorOperation startTutorOperation(Duration total) {
-    return new TutorOperation(total, tutorLimits.getMaxCandidates(), tutorLimits.getMaxAttempts(), ticker);
+    return new TutorOperation(total, tutorLimits.getMaxCandidates(), tutorLimits.getMaxAttempts(),
+        Duration.ofMillis(tutorLimits.getFallbackReserveMs()), ticker);
   }
 
   /** Sin reintentos, breaker ni presupuesto efectivo: comportamiento previo a
@@ -351,8 +352,17 @@ public class GatewayExecutor {
   /** Observación segura del fallo original y su intención, sin causa técnica.
    * @param facts señal y metadata comprobadas
    * @param decision decisión conceptual para el futuro selector
-   * @param attempts intentos Gateway consumidos, no requests internos del SDK */
-  public record FailureObservation(GatewayFailureSignal facts, Decision decision, int attempts) { }
+   * @param attempts intentos Gateway consumidos, no requests internos del SDK
+   * @param beforeDispatch fallo comprobado durante preparación, antes del adapter */
+  public record FailureObservation(GatewayFailureSignal facts, Decision decision, int attempts, boolean beforeDispatch) {
+    /** Compatibilidad de observadores sin evidencia de preparación.
+     * @param factsParam señal comprobada
+     * @param decisionParam política de failover
+     * @param attemptsParam intentos consumidos */
+    public FailureObservation(GatewayFailureSignal factsParam, Decision decisionParam, int attemptsParam) {
+      this(factsParam, decisionParam, attemptsParam, false);
+    }
+  }
 
   /** Perfil nuevo de TUTOR: un solo candidato e intento, sin routing ni retries.
    * @param <T> tipo del resultado
@@ -491,7 +501,8 @@ public class GatewayExecutor {
       spec.validator().accept(result);
     } catch (RuntimeException invalid) {
       GatewayPhysicalAccounting.finish(session, PhysicalEvidence.Outcome.INVALID);
-      // El proveedor respondió: no es una falla de disponibilidad, no se reintenta.
+      // El proveedor respondió: no es una falla de disponibilidad, no se
+      // reintenta.
       onCallFinished(ctx);
       recordOutcome(ctx, spec.model(), elapsed(ctx.started()), Outcome.INVALID_RESPONSE, in, out, attempt);
       throw invalid;

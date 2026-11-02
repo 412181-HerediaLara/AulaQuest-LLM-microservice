@@ -25,7 +25,7 @@ class CalibrationVerificationAuthorizationTest {
 
   private final CourseMembershipPort memberships = mock(CourseMembershipPort.class);
   private final CalibrationVerificationAuthorization authorization =
-      new CalibrationVerificationAuthorization(new CourseAuthorization(memberships));
+      new CalibrationVerificationAuthorization(TestCourseAuthorization.of(memberships));
   private final UUID user = UUID.randomUUID();
 
   @AfterEach
@@ -56,10 +56,10 @@ class CalibrationVerificationAuthorizationTest {
   }
 
   @Test
-  void requireHumanRejectsNoIdentityWith401AndInsufficientRoleWith403() {
+  void requireHumanRejectsNoIdentityWith401AndDoesNotReadTheRole() {
     assertStatus(authorization::requireHuman, HttpStatus.UNAUTHORIZED);
     authenticateUser("STUDENT");
-    assertStatus(authorization::requireHuman, HttpStatus.FORBIDDEN);
+    assertThat(authorization.requireHuman().delegatedUserId()).isEqualTo(user);
   }
 
   @Test
@@ -93,10 +93,12 @@ class CalibrationVerificationAuthorizationTest {
   }
 
   @Test
-  void requireCourseTeacherRejectsMissingIdentityInvalidRoleAndNonTeacherMembership() {
+  void requireCourseTeacherRejectsMissingIdentityAndNonTeacherMembership() {
     UUID course = UUID.randomUUID();
     assertStatus(() -> authorization.requireCourseTeacher(course), HttpStatus.UNAUTHORIZED);
     authenticateUser("STUDENT");
+    when(memberships.membership(any(), any(), any()))
+        .thenReturn(new CourseMembershipPort.Membership("STUDENT", "ACTIVE"));
     assertStatus(() -> authorization.requireCourseTeacher(course), HttpStatus.FORBIDDEN);
     authenticateUser("PROFESSOR");
     when(memberships.membership(any(), any(), any()))

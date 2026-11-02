@@ -9,7 +9,7 @@
   </parent>
   <groupId>ar.edu.utn.frc.tup.piv</groupId>
   <artifactId>llm-service-parent</artifactId>
-  <version>1.1.0</version>
+  <version>1.2.0</version>
   <name>llm-service parent</name>
   <packaging>pom</packaging>
   <properties>
@@ -26,6 +26,22 @@
     <maven-pmd-plugin.version>3.26.0</maven-pmd-plugin.version>
     <jacoco-maven-plugin.version>0.8.12</jacoco-maven-plugin.version>
   </properties>
+  <repositories>
+    <!-- Platform libraries (Identity's authz-starter-boot3) vendored as a file-based Maven
+         repository; verify them with `cd .mvn/tpi-libs && sha256sum -c SHA256SUMS`. -->
+    <repository>
+      <id>tpi-libs</id>
+      <url>file://${maven.multiModuleProjectDirectory}/.mvn/tpi-libs</url>
+      <releases>
+        <enabled>true</enabled>
+        <checksumPolicy>fail</checksumPolicy>
+      </releases>
+      <snapshots>
+        <enabled>false</enabled>
+      </snapshots>
+    </repository>
+  </repositories>
+
   <dependencyManagement>
     <dependencies>
       <dependency>
@@ -58,6 +74,7 @@
     <module>provider-anthropic</module>
     <module>provider-gemini</module>
     <module>provider-onnx-local</module>
+    <module>provider-onnx-toxicity</module>
     <module>app</module>
     <module>labs/infra/platform-fixtures</module>
     <module>labs/infra/fake-gateway</module>

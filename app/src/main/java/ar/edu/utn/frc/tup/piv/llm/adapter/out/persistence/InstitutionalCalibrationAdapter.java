@@ -1,0 +1,80 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
+
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.InstitutionalCalibrationPort;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.stereotype.Component;
+
+/** Perfil y corridas institucionales sobre los repositorios existentes. */
+@Component
+public class InstitutionalCalibrationAdapter implements InstitutionalCalibrationPort {
+  /** Corridas y perfil. */
+  private final CalibrationRunRepository runs;
+  /** Modelo candidato elegido. */
+  private final ProviderCredentialRepository deployments;
+
+  /** @param runsParam corridas y perfil
+   * @param deploymentsParam modelos */
+  public InstitutionalCalibrationAdapter(CalibrationRunRepository runsParam,
+      ProviderCredentialRepository deploymentsParam) {
+    this.runs = runsParam;
+    this.deployments = deploymentsParam;
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Optional<StartedRun> findByKey(UUID key) {
+    return runs.findPlatformByKey(key).map(InstitutionalCalibrationAdapter::started);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Optional<String> requestHash(UUID key) {
+    return runs.platformRequestHash(key);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public StartedRun start(UUID goldenSetVersionId, UUID rubricVersionId, UUID key, String requestHash,
+      UUID actorId) {
+    var target = candidate();
+    return started(runs.createPlatform(
+        new CalibrationRunRepository.CalibrationTarget(rubricVersionId, goldenSetVersionId, target.id()),
+        key, requestHash, actorId));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Optional<UUID> profileRubric() {
+    return runs.profile().map(CalibrationRunRepository.Profile::rubricVersionId);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Optional<UUID> latestRunRubric() {
+    return runs.latestPlatformRunRubric();
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Optional<UUID> lockProfileRubric() {
+    return runs.lockedProfileRubric();
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public void requireCandidate() {
+    candidate();
+  }
+
+  private ProviderCredentialRepository.Deployment candidate() {
+    return deployments.calibrationTarget().orElseThrow(() -> new CodedException(
+        CatalogCodes.LLM_CALIBRATION_TARGET_NOT_SELECTED, "Seleccione un modelo candidato para calibrar"));
+  }
+
+  private static StartedRun started(CalibrationRunRepository.Run run) {
+    return new StartedRun(run.id(), run.rubricVersionId(), run.goldenSetVersionId(), run.state());
+  }
+}

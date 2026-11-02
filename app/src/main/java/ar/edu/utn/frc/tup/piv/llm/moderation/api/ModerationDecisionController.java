@@ -55,7 +55,8 @@ public class ModerationDecisionController {
     authorization.requireScope();
 
     if (request.clientSeverity() != null) {
-      // La severidad la asigna solo el clasificador (CA7); no se loguea el valor para no
+      // La severidad la asigna solo el clasificador (CA7); no se loguea el
+      // valor para no
       // reflejar input del cliente.
       LOG.warn(
           "Severidad enviada por el cliente descartada para idempotency_key='{}'",

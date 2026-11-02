@@ -17,9 +17,12 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionEventSer
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.MentionSource;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.AgentMentionResolvedPayload;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventEnvelope;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -42,6 +45,8 @@ class AgentMentionListenerTest {
   private DeadLetterPublisher deadLetters;
   private KafkaEventProducer events;
   private AgentMentionListener listener;
+  private final EventCourseOwnership ownership = mock(EventCourseOwnership.class);
+  private final OrganizationScopeContext scope = new OrganizationScopeContext();
 
   @BeforeEach
   void setUp() {
@@ -51,8 +56,11 @@ class AgentMentionListenerTest {
     events = mock(KafkaEventProducer.class);
     var manager = mock(PlatformTransactionManager.class);
     when(manager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
-    listener = new AgentMentionListener(mentions, consumedEvents, deadLetters, events, new ObjectMapper(), manager);
+    listener = new AgentMentionListener(mentions,
+        new InboundEventGate(consumedEvents, ownership, scope),
+        deadLetters, events, new ObjectMapper(), manager);
     when(consumedEvents.tryReserve(any(), any(), any(), any())).thenReturn(true);
+    when(ownership.claim(any(), any())).thenReturn(TestOrganization.ID);
   }
 
   private static Map<String, Object> headers() {
@@ -96,8 +104,8 @@ class AgentMentionListenerTest {
     assertThat(actor.getValue().delegatedUserId()).isEqualTo(SENDER);
 
     ArgumentCaptor<AgentMentionResolvedPayload> sent = ArgumentCaptor.forClass(AgentMentionResolvedPayload.class);
-    verify(events).enqueue(eq(KafkaTopics.LLM_EVENTS), eq(REQUEST.toString()), eq(AgentMentionListener.RESOLVED),
-        sent.capture());
+    verify(events).enqueueForCourse(eq(KafkaTopics.LLM_EVENTS), eq(REQUEST.toString()), eq(AgentMentionListener.RESOLVED),
+        sent.capture(), any());
     AgentMentionResolvedPayload resolved = sent.getValue();
     assertThat(resolved.source()).isEqualTo("CHAT");
     assertThat(resolved.status()).isEqualTo("ANSWERED");
@@ -111,6 +119,35 @@ class AgentMentionListenerTest {
   }
 
   @Test
+  void aMentionIsResolvedInsideTheOrganizationOfTheEvent() {
+    when(mentions.resolve(any(), any())).thenAnswer(invocation -> {
+      assertThat(scope.requireOrganizationId()).isEqualTo(TestOrganization.ID);
+      return new AgentMentionEventService.Resolution(
+          AgentMentionEventService.Status.DISCARDED, null, null, null);
+    });
+
+    listener.onMessage(envelope(AgentMentionListener.CHAT_MENTIONED,
+            AgentMentionListener.CHAT_PRODUCER, payload("COURSE_CHANNEL")),
+        REQUEST.toString(), KafkaTopics.CHAT_EVENTS, headers());
+
+    verify(mentions).resolve(any(), any());
+    assertThat(scope.organizationId()).isEmpty();
+  }
+
+  @Test
+  void aMentionWithoutOrganizationIsRefusedSoItIsRetriedAndDeadLettered() {
+    org.mockito.Mockito.doThrow(new EventCourseOwnership.MissingOrganizationException("none"))
+        .when(ownership).claim(any(), eq(COURSE));
+
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> listener.onMessage(
+            envelope(AgentMentionListener.CHAT_MENTIONED, AgentMentionListener.CHAT_PRODUCER,
+                payload("COURSE_CHANNEL")), REQUEST.toString(), KafkaTopics.CHAT_EVENTS, headers()))
+        .isInstanceOf(EventCourseOwnership.MissingOrganizationException.class);
+
+    verify(mentions, never()).resolve(any(), any());
+  }
+
+  @Test
   void aForumMentionComesFromCommunityAndAnswersWithTheCommunitySource() {
     when(mentions.resolve(any(), any()))
         .thenReturn(new AgentMentionEventService.Resolution(AgentMentionEventService.Status.DISCARDED, null, null, null));
@@ -119,7 +156,7 @@ class AgentMentionListenerTest {
         payload("FORUM_ANSWER")), REQUEST.toString(), KafkaTopics.COMMUNITY_EVENTS, headers());
 
     ArgumentCaptor<AgentMentionResolvedPayload> sent = ArgumentCaptor.forClass(AgentMentionResolvedPayload.class);
-    verify(events).enqueue(anyString(), anyString(), anyString(), sent.capture());
+    verify(events).enqueueForCourse(anyString(), anyString(), anyString(), sent.capture(), any());
     assertThat(sent.getValue().source()).isEqualTo("COMMUNITY");
     assertThat(sent.getValue().status()).isEqualTo("DISCARDED");
     assertThat(sent.getValue().citations()).isEmpty();
@@ -176,7 +213,7 @@ class AgentMentionListenerTest {
     listener.onMessage(envelope(AgentMentionListener.CHAT_MENTIONED, AgentMentionListener.CHAT_PRODUCER,
         payload("COURSE_CHANNEL")), "k", KafkaTopics.CHAT_EVENTS, headers());
 
-    verify(events, never()).enqueue(anyString(), anyString(), anyString(), any());
+    verify(events, never()).enqueueForCourse(anyString(), anyString(), anyString(), any(), any());
   }
 
   @Test
@@ -189,7 +226,7 @@ class AgentMentionListenerTest {
         payload("COURSE_CHANNEL")), REQUEST.toString(), KafkaTopics.CHAT_EVENTS, headers());
 
     ArgumentCaptor<AgentMentionResolvedPayload> sent = ArgumentCaptor.forClass(AgentMentionResolvedPayload.class);
-    verify(events).enqueue(anyString(), anyString(), anyString(), sent.capture());
+    verify(events).enqueueForCourse(anyString(), anyString(), anyString(), sent.capture(), any());
     assertThat(sent.getValue().replyText()).hasSize(AgentMentionListener.REPLY_TEXT_MAX_CHARS);
   }
 
@@ -197,12 +234,51 @@ class AgentMentionListenerTest {
   void aFailedEnqueuePropagatesSoTheTransactionRollsBack() {
     when(mentions.resolve(any(), any()))
         .thenReturn(new AgentMentionEventService.Resolution(AgentMentionEventService.Status.ANSWERED, "ok", null, null));
-    when(events.enqueue(anyString(), anyString(), anyString(), any()))
+    when(events.enqueueForCourse(anyString(), anyString(), anyString(), any(), any()))
         .thenThrow(new IllegalStateException("outbox caído"));
 
     assertThatThrownBy(() -> listener.onMessage(envelope(AgentMentionListener.CHAT_MENTIONED,
         AgentMentionListener.CHAT_PRODUCER, payload("COURSE_CHANNEL")), REQUEST.toString(),
         KafkaTopics.CHAT_EVENTS, headers()))
         .isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  void contradictoryOrganizationIsDeadLetteredBeforeReservingOrResolving() {
+    String raw = withOrganization(envelope(AgentMentionListener.CHAT_MENTIONED, AgentMentionListener.CHAT_PRODUCER,
+        payload("COURSE_CHANNEL")), TestOrganization.ID);
+
+    listener.onMessage(raw, REQUEST.toString(), KafkaTopics.CHAT_EVENTS,
+        headersWithOrganization(UUID.randomUUID()));
+
+    verify(deadLetters).send(eq(KafkaTopics.CHAT_EVENTS), eq(REQUEST.toString()), eq(raw),
+        contains("organization_id"));
+    verify(consumedEvents, never()).tryReserve(any(), any(), any(), any());
+    verify(ownership, never()).claim(any(), any());
+    verifyNoInteractions(mentions, events);
+  }
+
+  @Test
+  void organizationOnlyInTheHeaderIsStillProcessed() {
+    when(mentions.resolve(any(), any())).thenReturn(new AgentMentionEventService.Resolution(
+        AgentMentionEventService.Status.ANSWERED, "ok", List.of(), null));
+
+    listener.onMessage(envelope(AgentMentionListener.CHAT_MENTIONED, AgentMentionListener.CHAT_PRODUCER,
+        payload("COURSE_CHANNEL")), REQUEST.toString(), KafkaTopics.CHAT_EVENTS,
+        headersWithOrganization(UUID.randomUUID()));
+
+    verify(mentions).resolve(any(), any());
+    verify(deadLetters, never()).send(anyString(), anyString(), anyString(), anyString());
+  }
+
+  private static Map<String, Object> headersWithOrganization(UUID organization) {
+    var received = new java.util.HashMap<>(headers());
+    received.put(EventEnvelope.ORGANIZATION_FIELD, organization.toString().getBytes(StandardCharsets.UTF_8));
+    return received;
+  }
+
+  private static String withOrganization(String envelope, UUID organization) {
+    return envelope.replace("\"payload\":",
+        "\"" + EventEnvelope.ORGANIZATION_FIELD + "\":\"" + organization + "\",\"payload\":");
   }
 }

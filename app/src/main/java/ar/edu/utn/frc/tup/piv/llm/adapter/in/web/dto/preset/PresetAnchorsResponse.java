@@ -2,7 +2,8 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.preset;
 
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService;
 
-// DTO de frontera HTTP para RubricDraftService.Anchors; componentes en snake_case.
+// DTO de frontera HTTP para RubricDraftService.Anchors; componentes en
+// snake_case.
 public record PresetAnchorsResponse(
     PresetAnchorResponse low,
     PresetAnchorResponse medium,

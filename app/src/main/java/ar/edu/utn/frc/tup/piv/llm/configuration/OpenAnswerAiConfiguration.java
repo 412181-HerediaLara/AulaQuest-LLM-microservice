@@ -11,6 +11,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.openanswer.OpenAnswerAiProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.service.openanswer.OpenAnswerCorrectionEnabled;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.math.BigDecimal;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -25,9 +27,15 @@ public class OpenAnswerAiConfiguration {
   /** Lector JSON que administra Spring, para la evaluación con la rúbrica. */
   private final ObjectMapper mapper;
 
-  /** @param mapperParam lector JSON que administra Spring */
-  public OpenAnswerAiConfiguration(ObjectMapper mapperParam) {
+  /** Umbral del total redondeado con criterios (registro 2026-10-31). */
+  private final BigDecimal criteriaThreshold;
+
+  /** @param mapperParam lector JSON que administra Spring
+   * @param thresholdParam umbral del total redondeado con criterios */
+  public OpenAnswerAiConfiguration(ObjectMapper mapperParam,
+      @Value("${llm.open-answer.ai.criteria.correct-threshold:0.6}") BigDecimal thresholdParam) {
     this.mapper = mapperParam;
+    this.criteriaThreshold = thresholdParam;
   }
 
   // Evaluación con la rúbrica del docente con el modelo de open_answer_grader
@@ -45,8 +53,8 @@ public class OpenAnswerAiConfiguration {
       ModelInvocationPort adapter,
       GatewayExecutor executor,
       OpenAnswerAiProperties properties) {
-    return new GatewayOpenAnswerJudge(
-        configs, deployments, adapter, executor, mapper, properties.timeout());
+    return new GatewayOpenAnswerJudge(configs, deployments, adapter, executor, mapper,
+        new GatewayOpenAnswerJudge.Calls(properties.timeout(), criteriaThreshold));
   }
 
   // Asistente de rúbricas (L5) con el modelo y la cuota de generator, como

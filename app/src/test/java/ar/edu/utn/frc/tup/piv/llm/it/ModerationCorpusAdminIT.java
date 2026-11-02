@@ -69,7 +69,7 @@ class ModerationCorpusAdminIT extends AbstractIntegrationIT {
     mvc.perform(withScope(get(BASE + "/cases"), "llm.moderation-corpus.manage", "TEACHER"))
         .andExpect(status().isForbidden());
     mvc.perform(withScope(get(BASE + "/cases"), "llm.golden-set.manage", "ADMIN"))
-        .andExpect(status().isUnauthorized());
+        .andExpect(status().isForbidden());
     mvc.perform(get(BASE + "/cases")).andExpect(status().is4xxClientError());
   }
 

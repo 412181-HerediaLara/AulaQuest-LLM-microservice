@@ -155,7 +155,7 @@ class ProviderCredentialControllerCoverageTest {
 
     h.controller().providers();
 
-    verify(h.auth()).requireHumanAdmin();
+    verify(h.auth()).requirePermittedAccount();
     verify(h.auth(), never()).require();
   }
 

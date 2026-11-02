@@ -31,6 +31,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationCredentialPort
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationEvaluatorSkillsPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunExecutionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationResultEventPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseOrganizationQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
@@ -57,6 +58,21 @@ class RealCalibrationExecutorTest {
   private final CalibrationResultEventPort events = mock(CalibrationResultEventPort.class);
   /** Promoción a EVALUATOR que comparten los ejecutores de cada test. */
   private final CalibratedEvaluatorPromotion promotion = mock(CalibratedEvaluatorPromotion.class);
+  private static final UUID ORG = UUID.fromString("aaaaaaaa-0000-4000-8000-00000000000a");
+
+  private Par14Thresholds configuredThresholds() {
+    var owners = mock(CourseOrganizationQueryPort.class);
+    when(owners.find(any(UUID.class))).thenReturn(Optional.of(ORG));
+    var limits = new Par14Thresholds(null, owners);
+    try {
+      var value = json.readTree("{\"average\":5,\"dimension\":10}");
+      limits.update(null, value, 1L);
+      limits.update(ORG, value, 1L);
+    } catch (Exception invalidFixture) {
+      throw new IllegalStateException(invalidFixture);
+    }
+    return limits;
+  }
 
   private Map<Dimension, Integer> uniformWeights() {
     var weights = new EnumMap<Dimension, Integer>(Dimension.class);
@@ -147,7 +163,7 @@ class RealCalibrationExecutorTest {
     CalibrationRunExecutionPort port = runPort(runs);
     return new RealCalibrationExecutor(port, credentialPort(usage), gateway,
         new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(2048),
-            mock(CalibrationEvaluatorSkillsPort.class), budgetFor(UUID.randomUUID()), new Par14Thresholds()),
+            mock(CalibrationEvaluatorSkillsPort.class), budgetFor(UUID.randomUUID()), configuredThresholds()),
         new CalibrationResultPublisher(port, events, new CorrelationFactory()), promotion, guard);
   }
 
@@ -175,7 +191,7 @@ class RealCalibrationExecutorTest {
       GatewayBudgetPort budget) {
     CalibrationRunExecutionPort port = runPort(runs);
     return new RealCalibrationExecutor(port, credentialPort(usage), gateway,
-        new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(2048), skills, budget, new Par14Thresholds()),
+        new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(2048), skills, budget, configuredThresholds()),
         new CalibrationResultPublisher(port, events, new CorrelationFactory()), promotion);
   }
 

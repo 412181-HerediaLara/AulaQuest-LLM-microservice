@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseServiceTokenProvider;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -41,6 +40,8 @@ import org.springframework.web.client.RestClient;
 class GatewayCoursesRosterClientHttpTest {
 
   private static final UUID COHORT = UUID.randomUUID();
+  private static final UUID ORGANIZATION =
+      UUID.fromString("a0000000-0000-4000-8000-000000000001");
   private static final String TRACEPARENT = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
   private static final CallerIdentity CALLER =
       new CallerIdentity("backoffice-service", UUID.randomUUID(), "req-1", TRACEPARENT);
@@ -76,7 +77,7 @@ class GatewayCoursesRosterClientHttpTest {
           exchange.close();
         });
     server.start();
-    client = clientWith("service-token", null);
+    client = clientWith("service-token");
   }
 
   @AfterEach
@@ -84,20 +85,13 @@ class GatewayCoursesRosterClientHttpTest {
     server.stop(0);
   }
 
-  private GatewayCoursesRosterClient clientWith(String token, FixedTokens provider) {
+  private GatewayCoursesRosterClient clientWith(String token) {
     return new GatewayCoursesRosterClient(
         RestClient.builder(),
         "http://127.0.0.1:" + server.getAddress().getPort(),
-        new CourseServiceBearerToken(token, provider));
-  }
-
-  /** Emisor fijo, para el caso sin token estático. */
-  private static final class FixedTokens
-      implements CourseServiceTokenProvider {
-    @Override
-    public String getAccessToken() {
-      return "issued-token";
-    }
+        new OrganizationServiceToken((audience, scopes, onBehalfOf, organizationId) -> token),
+        30, 5000, java.time.Clock.systemUTC(),
+        CourseCallOrganization.fixed(ORGANIZATION));
   }
 
   private static String participant(UUID user, String role) {
@@ -113,6 +107,26 @@ class GatewayCoursesRosterClientHttpTest {
   }
 
   @Test
+  void missingOwnerAndRegistryFailureDoNotCallCourses() {
+    GatewayCoursesRosterClient missing = new GatewayCoursesRosterClient(
+        RestClient.builder(), "http://127.0.0.1:" + server.getAddress().getPort(),
+        new OrganizationServiceToken((audience, scopes, behalf, org) -> "token"),
+        30, 5000, Clock.systemUTC(), CourseCallOrganization.NONE);
+    assertThatThrownBy(() -> missing.rolesOf(COHORT, CALLER))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext
+            .OrganizationScopeUnavailableException.class);
+    GatewayCoursesRosterClient failed = new GatewayCoursesRosterClient(
+        RestClient.builder(), "http://127.0.0.1:" + server.getAddress().getPort(),
+        new OrganizationServiceToken((audience, scopes, behalf, org) -> "token"),
+        30, 5000, Clock.systemUTC(),
+        new CourseCallOrganization(id -> { throw new IllegalStateException(); }));
+    assertThatThrownBy(() -> failed.rolesOf(COHORT, CALLER))
+        .isInstanceOfSatisfying(CodedException.class,
+            ex -> assertThat(LlmErrorCode.statusOf(ex)).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
+    assertThat(requests).isEmpty();
+  }
+
+  @Test
   void readsTheRolesWithTheServiceTokenAndTraceAndNothingPersonal() {
     UUID student = UUID.randomUUID();
     UUID teacher = UUID.randomUUID();
@@ -123,10 +137,30 @@ class GatewayCoursesRosterClientHttpTest {
 
     assertThat(roles).containsOnly(Map.entry(student, "STUDENT"), Map.entry(teacher, "PROFESSOR_READ_ONLY"));
     assertThat(requests)
-        .containsExactly("/api/course/course-cohorts/" + COHORT + "/participants?page=0&size=100");
+        .containsExactly("/api/course/course-cohorts/" + COHORT
+            + "/participants?page=0&size=100&organization_id=" + ORGANIZATION);
     assertThat(authorization.get()).isEqualTo("Bearer service-token");
     assertThat(requestId.get()).isEqualTo("req-1");
     assertThat(traceparent.get()).isEqualTo(TRACEPARENT);
+  }
+
+  @Test
+  void statesTheOrganizationOfTheCourseOnEveryPageRequest() {
+    UUID organization = UUID.randomUUID();
+    GatewayCoursesRosterClient stating = new GatewayCoursesRosterClient(
+        RestClient.builder(),
+        "http://127.0.0.1:" + server.getAddress().getPort(),
+        new OrganizationServiceToken((audience, scopes, onBehalfOf, organizationId) -> "service-token"),
+        30,
+        5000,
+        Clock.systemUTC(),
+        CourseCallOrganization.fixed(organization));
+    pages = p -> page(1, participant(UUID.randomUUID(), "STUDENT"));
+
+    stating.rolesOf(COHORT, CALLER);
+
+    assertThat(requests).containsExactly("/api/course/course-cohorts/" + COHORT
+        + "/participants?page=0&size=100&organization_id=" + organization);
   }
 
   @Test
@@ -192,19 +226,10 @@ class GatewayCoursesRosterClientHttpTest {
   }
 
   @Test
-  void aBlankStaticTokenWithoutIssuerSendsNoUsableToken() {
+  void theIssuedTokenIsUsedAndARequestIdIsGenerated() {
     pages = p -> page(1);
 
-    clientWith(" ", null).rolesOf(COHORT, CALLER);
-
-    assertThat(authorization.get()).startsWith("Bearer").doesNotContain("issued-token");
-  }
-
-  @Test
-  void withoutAStaticTokenTheIssuedOneIsUsedAndARequestIdIsGenerated() {
-    pages = p -> page(1);
-
-    clientWith("", new FixedTokens()).rolesOf(COHORT, null);
+    clientWith("issued-token").rolesOf(COHORT, null);
 
     assertThat(authorization.get()).isEqualTo("Bearer issued-token");
     assertThat(requestId.get()).isNotBlank();
@@ -260,10 +285,10 @@ class GatewayCoursesRosterClientHttpTest {
     GatewayCoursesRosterClient bounded = new GatewayCoursesRosterClient(
         RestClient.builder(),
         "http://127.0.0.1:" + server.getAddress().getPort(),
-        new CourseServiceBearerToken("service-token", null),
+        new OrganizationServiceToken((audience, scopes, onBehalfOf, organizationId) -> "service-token"),
         30,
         200,
-        Clock.systemUTC());
+        Clock.systemUTC(), CourseCallOrganization.fixed(ORGANIZATION));
     Instant started = Instant.now();
 
     assertThatThrownBy(() -> bounded.rolesOf(COHORT, CALLER))
@@ -287,9 +312,10 @@ class GatewayCoursesRosterClientHttpTest {
     return new GatewayCoursesRosterClient(
         RestClient.builder(),
         "http://127.0.0.1:" + server.getAddress().getPort(),
-        new CourseServiceBearerToken("service-token", null),
-        30,
-        clock);
+        new OrganizationServiceToken((audience, scopes, onBehalfOf, organizationId) -> "service-token"),
+        30, 5000,
+        clock,
+        CourseCallOrganization.fixed(ORGANIZATION));
   }
 
   @Test

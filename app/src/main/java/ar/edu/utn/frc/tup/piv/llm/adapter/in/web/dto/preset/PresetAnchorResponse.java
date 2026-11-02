@@ -3,7 +3,8 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.preset;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
-// DTO de frontera HTTP para RubricDraftService.Anchor; componentes en snake_case.
+// DTO de frontera HTTP para RubricDraftService.Anchor; componentes en
+// snake_case.
 public record PresetAnchorResponse(
     String behavior,
     @JsonProperty("reference_score") Integer referenceScore,

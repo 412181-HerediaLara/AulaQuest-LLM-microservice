@@ -1,5 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.GESTOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_READ_ONLY_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository;
@@ -26,24 +32,48 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Consulta y edición de las skills de evaluador habilitadas por curso. */
+/**
+ * Consulta y edición de las skills de evaluador habilitadas por curso.
+ */
 @RestController
 @RequestMapping("${app.api.private-path}")
 public class EvaluatorSkillsController {
+  /** Scope de servicio que acepta el contrato de estas rutas. */
+  private static final String SERVICE_SCOPE = "llm.golden-set.manage";
 
-  /** Catálogo de skills del evaluador y su activación por curso. */
+
+  /**
+   * Authorization rule for these endpoints.
+   */
+  private static final String AUTHZ_PERMISSION_LLM_SKILL_READ = "llm.skill.read";
+  /**
+   * Authorization rule for these endpoints.
+   */
+  private static final String AUTHZ_PERMISSION_LLM_SKILL_WRITE = "llm.skill.write";
+
+  /**
+   * Catálogo de skills del evaluador y su activación por curso.
+   */
   private final EvaluatorSkillRepository repository;
 
-  /** Cambia las skills activas y expira la calibración del curso si cambian. */
+  /**
+   * Cambia las skills activas y expira la calibración del curso si cambian.
+   */
   private final EvaluatorSkillsService skillsService;
 
-  /** Resuelve la identidad del llamador a partir de las cabeceras. */
+  /**
+   * Resuelve la identidad del llamador a partir de las cabeceras.
+   */
   private final GoldenSetAuthorization authorization;
 
-  /** Verifica el rol docente de llamadores máquina. */
+  /**
+   * Verifica el rol docente de llamadores máquina.
+   */
   private final CourseAuthorization courseAuthorization;
 
-  /** Política compartida para las operaciones del docente humano. */
+  /**
+   * Política compartida para las operaciones del docente humano.
+   */
   private final CalibrationResourceAuthorization resourceAuthorization;
 
   /** Constructor único con política de membresía compartida.
@@ -67,6 +97,10 @@ public class EvaluatorSkillsController {
 
   /** Lista el catálogo completo de skills disponibles para el evaluador.
    * @return el catálogo de skills, con si están habilitadas por defecto. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_SKILL_READ,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping("/evaluator-skills")
   public List<EvaluatorSkillResponse> listCatalog() {
     if (authorization.isHumanCaller()) {
@@ -85,10 +119,14 @@ public class EvaluatorSkillsController {
    * con filtro opcional por etiqueta.
    * @param tag etiqueta de filtro; {@code null} lista todo lo visible.
    * @return el catálogo de skills visibles. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_SKILL_READ,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping(value = "/evaluator-skills", params = "tag")
   public List<EvaluatorSkillResponse> listCatalog(
       @RequestParam(name = "tag", required = false) String tag) {
-    CallerIdentity actor = authorization.requireHumanTeacher();
+    CallerIdentity actor = authorization.requirePermittedUser();
     UUID userId = actor.delegatedUserId();
     var skills = repository.listCatalog(userId, tag);
     if (skills.isEmpty() && tag == null) {
@@ -102,9 +140,13 @@ public class EvaluatorSkillsController {
   /** Obtiene el contenido completo de una skill bajo demanda (D-44).
    * @param skillKey clave de la skill.
    * @return el contenido e instrucciones de sistema. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_SKILL_READ,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping("/evaluator-skills/{skillKey}/content")
   public SkillContentResponse getSkillContent(@PathVariable String skillKey) {
-    CallerIdentity actor = authorization.requireHumanTeacher();
+    CallerIdentity actor = authorization.requirePermittedUser();
     EvaluatorSkill skill = repository.findByKey(skillKey)
         .orElseThrow(
             () -> LlmErrorCode.NOT_FOUND.exception("Skill no encontrada", Map.of("skillKey", skillKey)));
@@ -128,12 +170,16 @@ public class EvaluatorSkillsController {
    * @param skillKey clave de la skill a clonar.
    * @param request datos de la nueva skill clonada.
    * @return la skill creada. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_SKILL_WRITE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @PostMapping("/evaluator-skills/{skillKey}/clones")
   @ResponseStatus(HttpStatus.CREATED)
   public EvaluatorSkillResponse cloneSkill(
       @PathVariable String skillKey,
       @RequestBody CloneSkillRequest request) {
-    CallerIdentity actor = authorization.requireHumanTeacher();
+    CallerIdentity actor = authorization.requirePermittedUser();
     if (request == null || request.newSkillKey() == null || request.newSkillKey().isBlank()) {
       throw new CodedException(
           LlmErrorCode.VALIDATION_ERROR.code(),
@@ -154,9 +200,13 @@ public class EvaluatorSkillsController {
 
   /** Lista las skills marcadas como favoritas por el usuario (D-06, D-135).
    * @return lista de favoritos. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_SKILL_READ,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping("/evaluator-skills/favorites")
   public List<SkillFavoriteResponse> listFavorites() {
-    CallerIdentity actor = authorization.requireHumanTeacher();
+    CallerIdentity actor = authorization.requirePermittedUser();
     return repository.findFavorites(actor.delegatedUserId()).stream()
         .map(view -> new SkillFavoriteResponse(view.userId(), view.skillKey(), view.version(),
             view.name(), view.description(), view.currentSkillVersion(), view.isVersionMatching(),
@@ -167,10 +217,14 @@ public class EvaluatorSkillsController {
   /** Marca una skill como favorita para el usuario actual fijada a la versión
    * vigente (D-06).
    * @param skillKey clave de la skill. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_SKILL_WRITE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @PutMapping("/evaluator-skills/{skillKey}/favorite")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void addFavorite(@PathVariable String skillKey) {
-    CallerIdentity actor = authorization.requireHumanTeacher();
+    CallerIdentity actor = authorization.requirePermittedUser();
     EvaluatorSkill skill = repository.findByKey(skillKey)
         .orElseThrow(
             () -> LlmErrorCode.NOT_FOUND.exception("Skill no encontrada", Map.of("skillKey", skillKey)));
@@ -179,24 +233,39 @@ public class EvaluatorSkillsController {
 
   /** Quita una skill de los favoritos del usuario actual.
    * @param skillKey clave de la skill. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_SKILL_WRITE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @DeleteMapping("/evaluator-skills/{skillKey}/favorite")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void removeFavorite(@PathVariable String skillKey) {
-    CallerIdentity actor = authorization.requireHumanTeacher();
+    CallerIdentity actor = authorization.requirePermittedUser();
     repository.removeFavorite(actor.delegatedUserId(), skillKey);
   }
 
-  /** Lista las etiquetas disponibles en el catálogo para el usuario (D-125, D-126).
-   * @return lista de etiquetas. */
+  /**
+   * Lista las etiquetas disponibles en el catálogo para el usuario (D-125,
+   * D-126).
+   * @return lista de etiquetas.
+   */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_SKILL_READ,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping("/evaluator-skills/tags")
   public List<String> listTags() {
-    CallerIdentity actor = authorization.requireHumanTeacher();
+    CallerIdentity actor = authorization.requirePermittedUser();
     return repository.listAvailableTags(actor.delegatedUserId());
   }
 
   /** Lista las skills del evaluador con su estado de activación en el curso.
    * @param courseId curso a consultar.
    * @return skills del curso, con si están activas. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_SKILL_READ,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping("/courses/{courseId}/evaluator-skills")
   public List<EvaluatorSkillResponse> listCourseSkills(
       @PathVariable UUID courseId) {
@@ -217,6 +286,10 @@ public class EvaluatorSkillsController {
    * @param request claves de las skills que deben quedar activas.
    * @return el estado actualizado de las skills del curso.
    * @throws UnknownSkillKeyException si alguna clave de skill no existe */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_SKILL_WRITE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @PutMapping("/courses/{courseId}/evaluator-skills")
   public List<EvaluatorSkillResponse> updateCourseSkills(
       @PathVariable UUID courseId,
@@ -318,13 +391,13 @@ public class EvaluatorSkillsController {
   }
 
   private CallerIdentity authorizeHuman(UUID courseId) {
-    CallerIdentity actor = authorization.requireHumanTeacher();
+    CallerIdentity actor = authorization.requirePermittedUser();
     resourceAuthorization.requireCourseTeacher(courseId, actor);
     return actor;
   }
 
   private CallerIdentity authorizeHumanMutation(UUID courseId) {
-    CallerIdentity actor = authorization.requireHumanTeacher();
+    CallerIdentity actor = authorization.requirePermittedUser();
     resourceAuthorization.requireCourseMutation(courseId, actor);
     return actor;
   }
@@ -370,7 +443,9 @@ public class EvaluatorSkillsController {
     }
   }
 
-  /** @param activeSkillKeys claves de las skills que deben quedar activas */
+  /**
+   * @param activeSkillKeys claves de las skills que deben quedar activas
+   */
   public record UpdateCourseSkillsRequest(
       @JsonProperty("active_skill_keys") List<String> activeSkillKeys) { }
 
@@ -410,7 +485,9 @@ public class EvaluatorSkillsController {
   public static class UnknownSkillKeyException extends RuntimeException {
     private static final long serialVersionUID = 1L;
 
-    /** @param message detalle del error, expuesto en la respuesta 422. */
+    /**
+     * @param message detalle del error, expuesto en la respuesta 422.
+     */
     public UnknownSkillKeyException(String message) {
       super(message);
     }

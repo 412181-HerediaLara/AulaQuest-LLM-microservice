@@ -1,5 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.GESTOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_READ_ONLY_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRegistry;
@@ -17,6 +23,9 @@ import org.springframework.web.bind.annotation.RestController;
 /** Consulta de despliegues de modelo habilitados por curso y de adapters admin. */
 @RestController
 public class ModelDeploymentController {
+  /** Scope de servicio que acepta el contrato de estas rutas. */
+  private static final String SERVICE_SCOPE = "llm.golden-set.manage";
+
   /** Consulta los modelos habilitados para calibración/evaluación. */
   private final ModelDeploymentService service;
 
@@ -47,6 +56,10 @@ public class ModelDeploymentController {
   /** Lista los modelos habilitados disponibles para el curso.
    * @param courseId curso a consultar.
    * @return página con los modelos habilitados. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.provider-credential.read",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping("${app.api.private-path}/courses/{courseId}/model-deployments")
   public CourseModelDeploymentPage listForCourse(
       @PathVariable UUID courseId) {
@@ -58,10 +71,14 @@ public class ModelDeploymentController {
   /** Lista los adaptadores de proveedor instalados, con los modelos habilitados
    * de cada uno.
    * @return página con los adaptadores y sus modelos. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.provider.read",
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping("${app.api.private-path}/admin/model-adapters")
   public ModelAdapterPage listAdapters() {
     if (authorization.isHumanCaller()) {
-      authorization.requireHumanAdmin();
+      authorization.requirePermittedAccount();
     } else {
       authorization.require();
     }

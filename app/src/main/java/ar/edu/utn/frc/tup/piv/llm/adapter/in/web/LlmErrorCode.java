@@ -372,6 +372,16 @@ public enum LlmErrorCode {
   LLM_RESOURCE_NOT_DRAFT(HttpStatus.CONFLICT),
   /** Solo una versión publicada puede originar una nueva versión. */
   LLM_VERSION_SOURCE_NOT_PUBLISHED(HttpStatus.CONFLICT),
+  /** Ya hay una rúbrica activa del curso con ese nombre. */
+  LLM_RUBRIC_NAME_TAKEN(HttpStatus.CONFLICT),
+  /** Los criterios son iguales a los de otra rúbrica del curso. */
+  LLM_RUBRIC_DUPLICATE_CONTENT(HttpStatus.CONFLICT),
+  /** Se agotó el presupuesto mensual de IA de la plataforma. */
+  LLM_PLATFORM_BUDGET_EXCEEDED(HttpStatus.TOO_MANY_REQUESTS),
+  /** La versión institucional sobre la que se decide ya no es la vigente. */
+  LLM_INSTITUTIONAL_OFFER_STALE(HttpStatus.CONFLICT),
+  /** Ya hay un golden set del curso con ese nombre. */
+  LLM_GOLDEN_SET_NAME_TAKEN(HttpStatus.CONFLICT),
   /** El recurso cambió mientras se publicaba. */
   LLM_RESOURCE_MODIFIED_DURING_PUBLISH(HttpStatus.CONFLICT),
   /** El recurso tiene usos vinculados y no se puede retirar. */
@@ -388,6 +398,18 @@ public enum LlmErrorCode {
   LLM_GOLDEN_SET_NOT_PUBLISHED(HttpStatus.UNPROCESSABLE_ENTITY),
   /** El golden set no tiene referencias humanas completas. */
   LLM_GOLDEN_SET_REFERENCES_INCOMPLETE(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** El bundle de rúbrica asistida no cumple las reglas. */
+  RUBRIC_BUNDLE_INVALID(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** El bundle de rúbrica usa una versión de esquema no admitida. */
+  RUBRIC_BUNDLE_SCHEMA_UNSUPPORTED(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** Validaciones previas insuficientes seguidas: el asistente queda bloqueado. */
+  EVALUATION_AUTHORING_BLOCKED(HttpStatus.TOO_MANY_REQUESTS),
+  /** Ya hay un trabajo del asistente en curso para el usuario y el curso. */
+  AUTHORING_JOB_ACTIVE(HttpStatus.CONFLICT),
+  /** La propuesta exige una validación previa suficiente y vigente. */
+  AUTHORING_PREFLIGHT_REQUIRED(HttpStatus.CONFLICT),
+  /** No hay modelo o capacidades para calibrar lo que se confirma. */
+  AUTHORING_CALIBRATION_UNAVAILABLE(HttpStatus.CONFLICT),
   /** La rúbrica base del curso no existe. */
   LLM_BASELINE_RUBRIC_NOT_FOUND(HttpStatus.UNPROCESSABLE_ENTITY),
   /** La rúbrica base del curso no está publicada. */

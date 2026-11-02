@@ -2,14 +2,18 @@ package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
 
 import ar.edu.utn.frc.tup.piv.llm.application.requiredresource.ApplyRequiredResourceEventUseCase;
 import ar.edu.utn.frc.tup.piv.llm.application.requiredresource.ApplyRequiredResourceEventUseCase.ApplyOutcome;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.requiredresource.RequiredResource;
 import ar.edu.utn.frc.tup.piv.llm.domain.requiredresource.RequiredResourceEventData;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventEnvelope;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.messaging.handler.annotation.Header;
+import org.springframework.messaging.handler.annotation.Headers;
 import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,17 +42,24 @@ public class RequiredResourceEventConsumer {
   private final DeadLetterPublisher deadLetter;
   /** Parses event envelopes. */
   private final ObjectMapper mapper;
+  /** Registers the organization that owns the event's course. */
+  private final EventCourseOwnership ownership;
+  /** Scope installed while the event is applied. */
+  private final OrganizationScopeContext organizationScope;
 
-  /** Creates the consumer, refusing to subscribe without a configured topic.
-   * @param applyParam event use case
+  /** @param applyParam event use case
    * @param deadLetterParam dead-letter writer
    * @param mapperParam JSON mapper
-   * @param propertiesParam required-resource kafka binding */
+   * @param propertiesParam required-resource kafka binding
+   * @param ownershipParam course owner check
+   * @param organizationScopeParam event scope to install */
   public RequiredResourceEventConsumer(
       ApplyRequiredResourceEventUseCase applyParam,
       DeadLetterPublisher deadLetterParam,
       ObjectMapper mapperParam,
-      RequiredResourceKafkaConfiguration.Properties propertiesParam) {
+      RequiredResourceKafkaConfiguration.Properties propertiesParam,
+      EventCourseOwnership ownershipParam,
+      OrganizationScopeContext organizationScopeParam) {
     if (propertiesParam.topic() == null || propertiesParam.topic().isBlank()) {
       throw new IllegalStateException(
           "llm.kafka.required-resources.topic es obligatorio cuando llm.kafka.enabled=true;"
@@ -58,14 +69,18 @@ public class RequiredResourceEventConsumer {
     this.apply = applyParam;
     this.deadLetter = deadLetterParam;
     this.mapper = mapperParam;
+    this.ownership = ownershipParam;
+    this.organizationScope = organizationScopeParam;
   }
 
-  /** Validates and applies one event, dead-lettering malformed or conflicting
-   * input without looping.
+  // Single entry point: the transport headers are always checked for an
+  // organization_id that contradicts the envelope before any effect.
+  /** Validates and applies one event, dead-lettering invalid input without looping.
    * @param rawValue envelope JSON
    * @param key partition key
    * @param requestId request identifier
-   * @param traceparent trace context */
+   * @param traceparent trace context
+   * @param headers transport headers */
   @KafkaListener(
       topics = "${llm.kafka.required-resources.topic}",
       groupId = "${llm.kafka.required-resources.consumer-group:llm-required-resources}")
@@ -74,18 +89,31 @@ public class RequiredResourceEventConsumer {
       @Payload String rawValue,
       @Header(value = "kafka_receivedMessageKey", required = false) String key,
       @Header(value = "X-Request-Id", required = false) String requestId,
-      @Header(value = "traceparent", required = false) String traceparent) {
+      @Header(value = "traceparent", required = false) String traceparent,
+      @Headers Map<String, Object> headers) {
     Parsed parsed;
+    UUID organizationId;
     try {
       JsonNode envelope = mapper.readTree(rawValue);
+      String organizationRejection =
+          EnvelopeValidation.organizationRejection(envelope, headers.get(EventEnvelope.ORGANIZATION_FIELD));
+      if (organizationRejection != null) {
+        deadLetter.send(topic, key, rawValue, organizationRejection);
+        return;
+      }
       parsed = parse(envelope, requestId, traceparent);
-    } catch (Exception invalid) {
+      organizationId = ownership.claim(envelope, parsed.event().courseCohortId());
+    } catch (EventCourseOwnership.MissingOrganizationException
+        | com.fasterxml.jackson.core.JsonProcessingException
+        | IllegalArgumentException invalid) {
       deadLetter.send(topic, key, rawValue, reasonOf(invalid));
       return;
     }
-    ApplyOutcome outcome = apply.execute(parsed.event(), parsed.eventType(), requestId, traceparent);
-    if (outcome == ApplyOutcome.VERSION_CONFLICT) {
-      deadLetter.send(topic, key, rawValue, VERSION_CONFLICT);
+    try (var ignored = organizationScope.bindOrganization(organizationId)) {
+      ApplyOutcome outcome = apply.execute(parsed.event(), parsed.eventType(), requestId, traceparent);
+      if (outcome == ApplyOutcome.VERSION_CONFLICT) {
+        deadLetter.send(topic, key, rawValue, VERSION_CONFLICT);
+      }
     }
   }
 

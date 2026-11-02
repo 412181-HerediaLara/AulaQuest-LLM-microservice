@@ -7,10 +7,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.MaterialSectionRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionEventService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer.AgentMentionListener;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer.DeadLetterPublisher;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer.EventCourseOwnership;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer.InboundEventGate;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer.KafkaConsumedEventsRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.nio.charset.StandardCharsets;
@@ -29,9 +32,12 @@ import org.springframework.transaction.support.TransactionTemplate;
  * real: el switch por curso, el filtro de material por sección y el camino por
  * eventos hasta {@code AGENT_MENTION_RESOLVED} en el outbox. */
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
-@TestPropertySource(properties = "llm.agent.enablement-mode=per-course")
+// Prueba la abstención sin material, que es el comportamiento con el modo conversacional apagado.
+@TestPropertySource(properties = {
+    "llm.agent.enablement-mode=per-course", "llm.agent.conversational.enabled=false"})
 class AgentChatForumIT extends AbstractIntegrationIT {
   private static final String TRACEPARENT = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+  private static final UUID IT_ORGANIZATION = UUID.nameUUIDFromBytes("it-org".getBytes());
 
   @Autowired private MaterialSectionRepository sections;
   @Autowired private AgentMentionEventService mentions;
@@ -39,10 +45,11 @@ class AgentChatForumIT extends AbstractIntegrationIT {
   @Autowired private DeadLetterPublisher deadLetters;
   @Autowired private KafkaEventProducer events;
   @Autowired private TransactionTemplate transactions;
+  @Autowired private OrganizationScopeContext organizationScope;
 
   @Test
   void theTeacherTurnsTheAgentOnInTheirCourseAndOthersCannot() throws Exception {
-    UUID course = UUID.randomUUID();
+    UUID course = owned(UUID.randomUUID());
     UUID teacher = UUID.randomUUID();
     CURSOS_DEL_DOCENTE.add(course);
     CURSOS_CON_PROFESSOR.add(course);
@@ -56,12 +63,14 @@ class AgentChatForumIT extends AbstractIntegrationIT {
 
     call(teacher, "PROFESSOR", put(agent).content("{}"), 400);
     call(teacher, "STUDENT", get(agent), 403);
-    call(UUID.randomUUID(), "PROFESSOR", get("/api/llm/courses/" + UUID.randomUUID() + "/agent"), 403);
+    // Un curso de la organización al que el usuario no pertenece: 403 (un curso desconocido responde 404).
+    UUID otherCourse = owned(UUID.randomUUID());
+    call(UUID.randomUUID(), "PROFESSOR", get("/api/llm/courses/" + otherCourse + "/agent"), 403);
   }
 
   @Test
   void onlyDocumentsOfOpenSectionsOrWithoutSectionCanBeCitedInPublic() {
-    UUID course = UUID.randomUUID();
+    UUID course = owned(UUID.randomUUID());
     UUID open = UUID.randomUUID();
     UUID closed = UUID.randomUUID();
     UUID inOpen = document(course, "m-open");
@@ -86,11 +95,16 @@ class AgentChatForumIT extends AbstractIntegrationIT {
   @Test
   void aChatMentionInACourseWithTheAgentOffIsClosedAsDiscardedAndAnEnabledOneWithoutMaterialAbstains()
       throws Exception {
-    UUID course = UUID.randomUUID();
+    UUID course = owned(UUID.randomUUID());
     UUID teacher = UUID.randomUUID();
     CURSOS_DEL_DOCENTE.add(course);
     CURSOS_CON_PROFESSOR.add(course);
-    var listener = new AgentMentionListener(mentions, consumedEvents, deadLetters, events, json,
+    var ownership = org.mockito.Mockito.mock(EventCourseOwnership.class);
+    org.mockito.Mockito.when(ownership.claim(org.mockito.ArgumentMatchers.any(),
+        org.mockito.ArgumentMatchers.any())).thenReturn(IT_ORGANIZATION);
+    var listener = new AgentMentionListener(mentions,
+        new InboundEventGate(consumedEvents, ownership, organizationScope),
+        deadLetters, events, json,
         transactions.getTransactionManager());
 
     UUID off = UUID.randomUUID();
@@ -110,6 +124,13 @@ class AgentChatForumIT extends AbstractIntegrationIT {
     assertThat(jdbc.queryForObject("select source || ':' || context_type || ':' || trigger_message_id"
         + " from llm.agent_mentions where message_id = ?", String.class, on.toString()))
         .isEqualTo("community_event:FORUM_POST:msg-1");
+  }
+
+  /** Registers the course owner, as the platform does before any course event. */
+  private UUID owned(UUID course) {
+    jdbc.update("insert into llm.course_organizations (course_id, organization_id) values (?, ?)"
+        + " on conflict do nothing", course, IT_ORGANIZATION);
+    return course;
   }
 
   private void deliver(AgentMentionListener listener, UUID request, UUID course, String contextType, String topic,
@@ -146,7 +167,8 @@ class AgentChatForumIT extends AbstractIntegrationIT {
 
   private JsonNode call(UUID user, String role, MockHttpServletRequestBuilder request, int status) throws Exception {
     var response = mvc.perform(request.header("X-Principal-Type", "user").header("X-User-Id", user)
-        .header("X-User-Roles", role).contentType(MediaType.APPLICATION_JSON)).andReturn().getResponse();
+        .header("X-User-Roles", role).header(IdentityHeaders.ORGANIZATION_ID, IT_ORGANIZATION)
+        .contentType(MediaType.APPLICATION_JSON)).andReturn().getResponse();
     assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(status);
     String content = response.getContentAsString();
     return content.isBlank() ? json.createObjectNode() : json.readTree(content);

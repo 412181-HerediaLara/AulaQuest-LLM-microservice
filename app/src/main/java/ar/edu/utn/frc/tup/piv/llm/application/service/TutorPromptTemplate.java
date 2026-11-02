@@ -2,8 +2,11 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.UntrustedText;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
+import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ResponseLanguage;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -86,6 +89,7 @@ public class TutorPromptTemplate {
     if (userPromptTemplate.isBlank()) {
       return pregunta;
     }
+    String directive = responseDirective(responseLanguage(studentMessage, history, language));
     String idiomaDesc =
         "en".equalsIgnoreCase(language) ? "en (inglés / English)" : "es (español / Spanish)";
     return render(
@@ -99,6 +103,8 @@ public class TutorPromptTemplate {
             pregunta,
             "idioma",
             idiomaDesc,
+            "idioma_respuesta",
+            directive,
             "material",
             UntrustedText.courseMaterial(material)));
   }
@@ -110,6 +116,37 @@ public class TutorPromptTemplate {
     return "en".equalsIgnoreCase(language)
         ? "The practical challenge the student is working on in this attempt"
         : "El desafío práctico que el alumno está resolviendo en este intento";
+  }
+
+  /** @param studentMessage mensaje del alumno
+   * @param history turnos recientes, del más viejo al más nuevo
+   * @param language código de idioma de la plataforma ("es", "en" o "pt")
+   * @return idioma de la respuesta según {@link ResponseLanguage} */
+  static String responseLanguage(
+      String studentMessage, List<Message> history, String language) {
+    List<String> previous =
+        history.stream()
+            .filter(m -> Message.ROL_ALUMNO.equals(m.rol()))
+            .map(Message::contenido)
+            .collect(Collectors.toCollection(ArrayList::new));
+    Collections.reverse(previous);
+    return ResponseLanguage.resolve(studentMessage, previous, language);
+  }
+
+  /** Orden de idioma escrita en el idioma de destino: el modelo la cumple
+   * mejor así que con un "respondé en el idioma del alumno" en español.
+   * @param responseLanguage idioma resuelto por {@link ResponseLanguage}
+   * @return la orden que cierra el prompt de usuario */
+  static String responseDirective(String responseLanguage) {
+    return switch (responseLanguage) {
+      case ResponseLanguage.ENGLISH ->
+          "en (English). Write your entire answer in English, even though these"
+              + " instructions are written in Spanish.";
+      case ResponseLanguage.PORTUGUESE ->
+          "pt (português). Escreva toda a resposta em português, mesmo que estas"
+              + " instruções e o idioma da plataforma estejam em outro idioma.";
+      default -> "es (español). Escribí toda la respuesta en español.";
+    };
   }
 
   private static String render(String template, Map<String, String> values) {

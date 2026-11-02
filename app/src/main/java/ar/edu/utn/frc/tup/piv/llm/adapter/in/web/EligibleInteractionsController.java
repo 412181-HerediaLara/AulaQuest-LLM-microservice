@@ -1,5 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.GESTOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_READ_ONLY_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.evaluation.EligibleInteractionResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
@@ -19,6 +25,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}/eligible-interactions")
 public class EligibleInteractionsController {
+  /** Scope de servicio que acepta el contrato de estas rutas. */
+  private static final String SERVICE_SCOPE = "llm.golden-set.manage";
+
   /** Localiza interacciones elegibles para golden set y genera su vista previa
    * anonimizada. */
   private final EligibleInteractionsService service;
@@ -45,6 +54,10 @@ public class EligibleInteractionsController {
    * set.
    * @param courseId curso a consultar.
    * @return página con las interacciones elegibles. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.golden-set.read",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping
   public EligibleInteractionPage list(
       @PathVariable UUID courseId) {
@@ -62,6 +75,10 @@ public class EligibleInteractionsController {
    * @return la vista previa anonimizada.
    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
    *     404 si no existe o no es elegible */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.golden-set.read",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @PostMapping("/{interactionId}/anonymize-preview")
   public ResponseEntity<JsonNode> preview(
       @PathVariable UUID courseId,
@@ -79,7 +96,7 @@ public class EligibleInteractionsController {
   }
 
   private ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity authorize() {
-    return authorization.requireHumanTeacherOrService();
+    return authorization.requirePermittedUserOrService();
   }
 
   /** @param items interacciones elegibles del curso. */

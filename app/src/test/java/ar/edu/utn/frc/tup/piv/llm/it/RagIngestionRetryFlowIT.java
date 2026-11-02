@@ -70,6 +70,7 @@ class RagIngestionRetryFlowIT extends AbstractIntegrationIT {
   void seedMaterial() {
     jdbc.update("delete from llm.rag_ingestion_jobs");
     cohortId = UUID.randomUUID();
+    ownCourse(cohortId);
     contentId = UUID.randomUUID().toString();
     when(urlExtraction.extractMainText(any())).thenThrow(transientTimeout());
   }
@@ -313,7 +314,7 @@ class RagIngestionRetryFlowIT extends AbstractIntegrationIT {
         .extractMainText(any());
     doThrow(new IllegalStateException("outbox caído"))
         .when(eventProducer)
-        .enqueueResult(any(), any(), any(), any());
+        .enqueueResultForCourse(any(), any(), any(), any(), any());
 
     assertThatThrownBy(this::tick).isInstanceOf(IllegalStateException.class);
 

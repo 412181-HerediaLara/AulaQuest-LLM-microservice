@@ -47,6 +47,6 @@ public final class CourseMembershipFixtures {
   private static CourseAuthorization withMembership(CourseMembershipPort.Membership membership) {
     CourseMembershipPort memberships = mock(CourseMembershipPort.class);
     when(memberships.membership(any(), any(), any())).thenReturn(membership);
-    return new CourseAuthorization(memberships);
+    return TestCourseAuthorization.of(memberships);
   }
 }

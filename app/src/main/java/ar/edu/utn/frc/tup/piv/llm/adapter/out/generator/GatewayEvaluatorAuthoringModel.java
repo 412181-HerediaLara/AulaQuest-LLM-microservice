@@ -54,6 +54,17 @@ public class GatewayEvaluatorAuthoringModel implements EvaluatorAuthoringModelPo
    * @throws IllegalStateException si el generador no tiene modelo usable */
   @Override
   public ModelInvocationResult ask(String systemPrompt, String userPrompt) {
+    return call(systemPrompt, userPrompt, null);
+  }
+
+  /** {@inheritDoc}
+   * @throws IllegalStateException si el generador no tiene modelo usable */
+  @Override
+  public ModelInvocationResult ask(String systemPrompt, String userPrompt, int maxOutputTokens) {
+    return call(systemPrompt, userPrompt, maxOutputTokens);
+  }
+
+  private ModelInvocationResult call(String systemPrompt, String userPrompt, Integer maxOutputTokens) {
     var scope = AiCallScope.current();
     var config = configs.find(ModelFunction.GENERATOR, scope.courseCohortId())
         .filter(c -> c.enabled())
@@ -61,11 +72,13 @@ public class GatewayEvaluatorAuthoringModel implements EvaluatorAuthoringModelPo
     var deployment = deployments.byId(config.modelDeploymentId())
         .orElseThrow(() -> new IllegalStateException("El despliegue asignado a generator ya no existe"));
     var invocation = new ResolvedModelInvocation(new ModelInvocationRequest(
-        ModelFunction.GENERATOR, systemPrompt, userPrompt, TIMEOUT, deployment.modelId()), deployment);
+        ModelFunction.GENERATOR, systemPrompt, userPrompt, TIMEOUT, deployment.modelId()), deployment, null,
+        maxOutputTokens);
     int estimatedIn = GatewayUsageLog.estimateTokens(systemPrompt) + GatewayUsageLog.estimateTokens(userPrompt);
     var spec = new GatewayExecutor.Spec<>(
         new GatewayExecutor.Target(ModelFunction.GENERATOR,
-            deployment.provider() == null ? "" : deployment.provider().toLowerCase(Locale.ROOT), deployment.modelId()),
+            deployment.provider() == null ? "" : deployment.provider().toLowerCase(Locale.ROOT), deployment.modelId(),
+            deployments.credentialOf(deployment.id()).orElse(null)),
         new GatewayExecutor.Execution<>(estimatedIn, TIMEOUT, new GatewayExecutor.Callbacks<>(
             () -> adapter.invoke(invocation),
             result -> new int[] {

@@ -31,6 +31,8 @@ final class DraftAnswerJson {
   static final String CORRECT_OPTION_INDEX = "correct_option_index";
   /** Clave de la forma vieja del índice correcto. */
   private static final String CORRECT_OPTION_INDEX_LEGACY = "correctIndex";
+  /** Correctas de una pregunta con varias; con una sola, el índice. */
+  private static final String CORRECT_OPTION_INDEXES = "correct_option_indexes";
   /** Pares de emparejar en el JSON de la respuesta. */
   private static final String PAIRS = "pairs";
   /** Elemento izquierdo de un par. */
@@ -65,7 +67,9 @@ final class DraftAnswerJson {
     try {
       if (answer instanceof QuestionAnswer.Choice c) {
         return mapper.writeValueAsString(
-            Map.of(OPTIONS, c.options(), CORRECT_OPTION_INDEX, c.correctIndex()));
+            c.hasSeveralCorrect()
+                ? Map.of(OPTIONS, c.options(), CORRECT_OPTION_INDEXES, c.correctIndexes())
+                : Map.of(OPTIONS, c.options(), CORRECT_OPTION_INDEX, c.correctIndex()));
       }
       if (answer instanceof QuestionAnswer.TrueFalse tf) {
         return mapper.writeValueAsString(Map.of(CORRECT_ANSWER, tf.correct()));
@@ -113,6 +117,11 @@ final class DraftAnswerJson {
           List<String> options = new ArrayList<>();
           if (node.has(OPTIONS)) {
             node.get(OPTIONS).forEach(opt -> options.add(opt.asText()));
+          }
+          if (node.has(CORRECT_OPTION_INDEXES)) {
+            List<Integer> correct = new ArrayList<>();
+            node.get(CORRECT_OPTION_INDEXES).forEach(index -> correct.add(index.asInt()));
+            yield new QuestionAnswer.Choice(options, correct);
           }
           int correctIndex =
               node.has(CORRECT_OPTION_INDEX)
@@ -162,7 +171,8 @@ final class DraftAnswerJson {
     }
   }
 
-  // Los tipos nuevos no tienen formas viejas: un campo que falta es un dato roto.
+  // Los tipos nuevos no tienen formas viejas: un campo que falta es un dato
+  // roto.
   // Detecta ausencia o tipo incorrecto; lo vacío lo frena la escritura.
   static JsonNode requiredArray(JsonNode node, String field) {
     JsonNode value = node.path(field);

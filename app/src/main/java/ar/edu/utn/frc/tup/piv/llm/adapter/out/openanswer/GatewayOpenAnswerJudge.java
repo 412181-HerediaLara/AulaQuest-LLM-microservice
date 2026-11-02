@@ -21,18 +21,21 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.UntrustedText;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.AiCorrectionUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingCriteria;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.PredefinedRubrics;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.RubricEvaluation;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.BiFunction;
 import java.util.function.Function;
-import java.util.regex.Pattern;
+import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Autowired;
 
 // Plazo: espera a lo sumo lo que queda del camino con IA; el Gateway acota cada
@@ -53,20 +56,11 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
    * predefinida por defecto del catálogo. */
   static final String DEFAULT_RUBRIC = PredefinedRubrics.defaultRubric().gradingInstructions();
 
-  /** Largo máximo de cada texto enviado al modelo. */
-  private static final int MAX_TEXT_CHARS = 4000;
-
   /** Largo que se le pide a la justificación; se acepta hasta el máximo del dominio. */
   private static final int JUSTIFICATION_ASKED_CHARS = 400;
 
-  /** Etiqueta del enunciado. */
-  private static final String STATEMENT_TAG = UntrustedText.STATEMENT_TAG;
-
   /** Etiqueta de la rúbrica del docente. */
   private static final String RUBRIC_TAG = UntrustedText.RUBRIC_TAG;
-
-  /** Etiqueta de cada referencia. */
-  private static final String REFERENCE_TAG = "referencia";
 
   /** Campo del veredicto. */
   private static final String CORRECT_FIELD = "correct";
@@ -76,10 +70,6 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
 
   /** Campo de la justificación. */
   private static final String JUSTIFICATION_FIELD = "justification";
-
-  /** Neutraliza la etiqueta de referencia; las demás las cubre {@link UntrustedText}. */
-  private static final Pattern REFERENCE_TAGS = Pattern.compile(
-      "<(\\s*/?\\s*" + REFERENCE_TAG + "\\b)", Pattern.CASE_INSENSITIVE);
 
   /** Capa base: las reglas, las defensas y el formato que nadie más puede cambiar. */
   static final String SYSTEM_PROMPT =
@@ -113,6 +103,9 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
   /** Espera máxima por llamada. */
   private final Duration timeout;
 
+  /** Umbral del total redondeado con criterios (registro 2026-10-31). */
+  private final BigDecimal criteriaThreshold;
+
   /** Key personal que un docente activó para el corrector de abiertas del curso. */
   private PersonalOpenAnswerAttempt personalKeys = PersonalOpenAnswerAttempt.NONE;
 
@@ -129,12 +122,30 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
       GatewayExecutor executorParam,
       ObjectMapper mapperParam,
       Duration timeoutParam) {
+    this(configsParam, deploymentsParam, adapterParam, executorParam, mapperParam,
+        new Calls(timeoutParam, GradingCriteria.DEFAULT_CORRECT_THRESHOLD));
+  }
+
+  /** @param configsParam modelo asignado por función
+   * @param deploymentsParam despliegues de modelo
+   * @param adapterParam puerto runtime del proveedor
+   * @param executorParam decorador del AI Gateway
+   * @param mapperParam lector del JSON de la evaluación
+   * @param callsParam espera por llamada y umbral de los criterios */
+  public GatewayOpenAnswerJudge(
+      FunctionModelConfigRepository configsParam,
+      ModelDeploymentRepository deploymentsParam,
+      ModelInvocationPort adapterParam,
+      GatewayExecutor executorParam,
+      ObjectMapper mapperParam,
+      Calls callsParam) {
     this.configs = configsParam;
     this.deployments = deploymentsParam;
     this.adapter = adapterParam;
     this.executor = executorParam;
     this.mapper = mapperParam;
-    this.timeout = timeoutParam;
+    this.timeout = callsParam.timeout();
+    this.criteriaThreshold = callsParam.criteriaThreshold();
   }
 
   /** @param personalKeysParam activaciones de la key personal por curso */
@@ -147,43 +158,71 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
   @Override
   public RubricEvaluation evaluate(String statement, String gradingInstructions,
       List<String> references, String studentAnswer, OperationDeadline deadline) {
-    try {
-      return ask(userPrompt(statement, gradingInstructions, references, studentAnswer), deadline);
-    } catch (RuntimeException failure) {
-      throw new AiCorrectionUnavailableException(
-          "Evaluación con rúbrica no disponible (" + failure.getClass().getSimpleName() + ")", failure);
-    }
+    return unavailableOnFailure(() -> ask(textAsk(statement, gradingInstructions, references, studentAnswer),
+        deadline));
   }
 
   /** {@inheritDoc} */
   @Override
   public Optional<RubricEvaluation> evaluateWithPersonalKey(String statement, String gradingInstructions,
       List<String> references, String studentAnswer, OperationDeadline deadline) {
+    return unavailableOnFailure(() -> personalEvaluation(
+        textAsk(statement, gradingInstructions, references, studentAnswer), deadline));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public RubricEvaluation evaluateCriteria(String statement, CriteriaRubric rubric, List<String> references,
+      String studentAnswer, OperationDeadline deadline) {
+    return unavailableOnFailure(() -> ask(
+        CriteriaJudgePrompt.ask(mapper, criteriaThreshold, statement, rubric, references, studentAnswer),
+        deadline));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Optional<RubricEvaluation> evaluateCriteriaWithPersonalKey(String statement, CriteriaRubric rubric,
+      List<String> references, String studentAnswer, OperationDeadline deadline) {
+    return unavailableOnFailure(() -> personalEvaluation(
+        CriteriaJudgePrompt.ask(mapper, criteriaThreshold, statement, rubric, references, studentAnswer),
+        deadline));
+  }
+
+  // Cualquier falla del camino con IA sale como no disponible, sin su detalle.
+  private static <T> T unavailableOnFailure(Supplier<T> evaluation) {
     try {
-      return personalEvaluation(userPrompt(statement, gradingInstructions, references, studentAnswer), deadline);
+      return evaluation.get();
     } catch (RuntimeException failure) {
       throw new AiCorrectionUnavailableException(
           "Evaluación con rúbrica no disponible (" + failure.getClass().getSimpleName() + ")", failure);
     }
   }
 
+  private Ask textAsk(String statement, String gradingInstructions, List<String> references,
+      String studentAnswer) {
+    String rubric = gradingInstructions == null || gradingInstructions.isBlank()
+        ? DEFAULT_RUBRIC : gradingInstructions;
+    return new Ask(SYSTEM_PROMPT, JudgePromptText.textUserPrompt(statement, rubric, references, studentAnswer),
+        this::parse);
+  }
+
   // Decisión del 2026-10-24: la key que un docente activó para el corrector se
   // prueba primero; si la llamada no generó, sigue el modelo del sistema.
   // (Un timeout no se reintenta: el Gateway pudo haber generado y cobrado.)
-  private Optional<RubricEvaluation> personalEvaluation(String userPrompt, OperationDeadline deadline) {
+  private Optional<RubricEvaluation> personalEvaluation(Ask question, OperationDeadline deadline) {
     // Sin modelo propio el corrector usa el del evaluador: su key sirve solo si
     // es el mismo modelo calibrado (D2), que el Gateway revalida.
     boolean ownGraderModel = configs.find(ModelFunction.OPEN_ANSWER_GRADER,
         AiCallScope.current().courseCohortId()).isPresent();
     return personalKeys.attempt(ownGraderModel,
         candidate -> run(ModelFunction.OPEN_ANSWER_GRADER, candidate.deployment(), candidate.credentialId(),
-            userPrompt, deadline),
-        candidate -> run(ModelFunction.EVALUATOR, candidate.deployment(), candidate.credentialId(), userPrompt,
+            question, deadline),
+        candidate -> run(ModelFunction.EVALUATOR, candidate.deployment(), candidate.credentialId(), question,
             deadline));
   }
 
-  private RubricEvaluation ask(String userPrompt, OperationDeadline deadline) {
-    var personal = personalEvaluation(userPrompt, deadline);
+  private RubricEvaluation ask(Ask question, OperationDeadline deadline) {
+    var personal = personalEvaluation(question, deadline);
     if (personal.isPresent()) {
       return personal.get();
     }
@@ -193,25 +232,30 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
     }
     var deployment = deployments.byId(config.modelDeploymentId()).orElseThrow(
         () -> new IllegalStateException("El despliegue asignado al corrector ya no existe"));
-    return run(ModelFunction.OPEN_ANSWER_GRADER, deployment, null, userPrompt, deadline);
+    return run(ModelFunction.OPEN_ANSWER_GRADER, deployment,
+        deployments.credentialOf(deployment.id()).orElse(null), question, deadline);
   }
 
-  // Con la key de un docente (credentialId) no se gasta de la bolsa del curso.
+  // credentialId es la key con la que sale la llamada (la del docente o la del
+  // modelo asignado).
   private RubricEvaluation run(ModelFunction function, ModelDeploymentSummary deployment, UUID credentialId,
-      String userPrompt, OperationDeadline deadline) {
+      Ask question, OperationDeadline deadline) {
     String modelId = deployment.modelId();
-    // La función del pedido solo fija el tope de tokens de salida: el del evaluador.
+    String systemPrompt = question.systemPrompt();
+    String userPrompt = question.userPrompt();
+    // La función del pedido solo fija el tope de tokens de salida: el del
+    // evaluador.
     var invocation = new ResolvedModelInvocation(
         new ModelInvocationRequest(
-            ModelFunction.EVALUATOR, SYSTEM_PROMPT, userPrompt, timeout, modelId),
+            ModelFunction.EVALUATOR, systemPrompt, userPrompt, timeout, modelId),
         deployment);
     // Con plazo, el proveedor recibe solo el tiempo del intento y sin
     // reintentos propios, como en el tutor: un intento cortado no queda vivo.
     Function<Duration, ModelInvocationResult> timedCall = effective -> adapter.invoke(
         new ResolvedModelInvocation(new ModelInvocationRequest(ModelFunction.EVALUATOR,
-            SYSTEM_PROMPT, userPrompt, effective, modelId, false), deployment));
+            systemPrompt, userPrompt, effective, modelId, false), deployment));
     int estimatedIn =
-        GatewayUsageLog.estimateTokens(SYSTEM_PROMPT) + GatewayUsageLog.estimateTokens(userPrompt);
+        GatewayUsageLog.estimateTokens(systemPrompt) + GatewayUsageLog.estimateTokens(userPrompt);
     var spec = new GatewayExecutor.Spec<>(
         new GatewayExecutor.Target(
             function,
@@ -229,7 +273,7 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
                       ? result.outputTokens()
                       : GatewayUsageLog.estimateTokens(result.text())
                 },
-                result -> parse(result.text(), modelId)),
+                result -> question.parser().apply(result.text(), modelId)),
             timedCall),
         new GatewayExecutor.FailurePolicy(
             "La evaluación con rúbrica superó el tiempo disponible (tope por intento: "
@@ -238,7 +282,7 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
             ModelTimeoutException::new,
             true),
         AiCallScope.current());
-    return parse(executor.run(spec, deadline).text(), modelId);
+    return question.parser().apply(executor.run(spec, deadline).text(), modelId);
   }
 
   /** D6 del registro 2026-10-23 y ADR-027: el modelo propio del corrector
@@ -281,40 +325,30 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
 
   // Una justificación larga no invalida una evaluación ya pagada: se acorta
   // al máximo del dominio, porque un UNAVAILABLE haría pagar cada reintento.
+  // Se cuenta en code points, como el dominio: no parte un emoji a la mitad.
   private static String capped(String justification) {
-    return justification.length() <= RubricEvaluation.JUSTIFICATION_MAX_CHARS
+    int max = RubricEvaluation.JUSTIFICATION_MAX_CHARS;
+    return justification.codePointCount(0, justification.length()) <= max
         ? justification
-        : justification.substring(0, RubricEvaluation.JUSTIFICATION_MAX_CHARS).strip();
+        : justification.substring(0, justification.offsetByCodePoints(0, max)).strip();
   }
 
-  static String userPrompt(String statement, String gradingInstructions, List<String> references,
-      String studentAnswer) {
-    StringBuilder prompt = new StringBuilder();
-    if (statement != null && !statement.isBlank()) {
-      prompt.append(tagged(STATEMENT_TAG, statement)).append('\n');
+  // Espera por llamada y umbral de los criterios, juntos para no pasar el
+  // tope de parámetros del constructor.
+  /** @param timeout espera máxima por llamada
+   * @param criteriaThreshold umbral del total redondeado con criterios */
+  public record Calls(Duration timeout, BigDecimal criteriaThreshold) {
+
+    /** Exige un umbral de más de 0 hasta 1. */
+    public Calls {
+      GradingCriteria.requireThreshold(criteriaThreshold);
     }
-    String rubric = gradingInstructions == null || gradingInstructions.isBlank()
-        ? DEFAULT_RUBRIC : gradingInstructions;
-    prompt.append(tagged(RUBRIC_TAG, rubric)).append('\n');
-    for (String reference : references) {
-      prompt.append(tagged(REFERENCE_TAG, reference)).append('\n');
-    }
-    return prompt.append(UntrustedText.studentMessage(safe(studentAnswer))).toString();
   }
 
-  private static String tagged(String tag, String text) {
-    return "<" + tag + ">" + safe(text) + "</" + tag + ">";
-  }
-
-  // Ningún texto puede abrir ni cerrar las etiquetas propias del prompt.
-  private static String safe(String text) {
-    return REFERENCE_TAGS.matcher(UntrustedText.neutralize(limited(text))).replaceAll("‹$1");
-  }
-
-  private static String limited(String text) {
-    if (text == null) {
-      return "";
-    }
-    return text.length() <= MAX_TEXT_CHARS ? text : text.substring(0, MAX_TEXT_CHARS);
-  }
+  // Un pedido al modelo: las dos capas del prompt y cómo leer la salida.
+  /** @param systemPrompt capa base
+   * @param userPrompt rúbrica, material y respuesta
+   * @param parser lee la salida cruda con el id del modelo */
+  record Ask(String systemPrompt, String userPrompt,
+      BiFunction<String, String, RubricEvaluation> parser) { }
 }

@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionActivationPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentActivationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -50,10 +51,14 @@ public class RagDocumentRepository
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
+  /** Optional job scope; HTTP authorization also verifies the owning course. */
+  private final OrganizationScopeContext organizations;
 
-  /** @param jdbcParam plantilla JDBC del datasource propio del servicio. */
-  public RagDocumentRepository(JdbcTemplate jdbcParam) {
+  /** @param jdbcParam database access
+   * @param organizationsParam trusted request or job context */
+  public RagDocumentRepository(JdbcTemplate jdbcParam, OrganizationScopeContext organizationsParam) {
     this.jdbc = jdbcParam;
+    this.organizations = organizationsParam;
   }
 
   /** Persiste un documento RAG junto con los bytes de su PDF.
@@ -86,9 +91,10 @@ public class RagDocumentRepository
   public Optional<RagDocument> findById(UUID id) {
     return jdbc
         .query(
-            SELECT + COLUMNS + " from llm.rag_documents where id = ?",
+            SELECT + COLUMNS + " from llm.rag_documents where id = ?"
+                + " and organization_id is not distinct from coalesce(?::uuid, organization_id)",
             (rs, rowNum) -> mapRow(rs),
-            id)
+            id, organizations.optionalOrganizationFilter().orElse(null))
         .stream()
         .findFirst();
   }
@@ -129,9 +135,10 @@ public class RagDocumentRepository
   @Override
   public byte[] getPdfBytes(UUID id) {
     return jdbc.query(
-        "select pdf_bytes from llm.rag_documents where id = ?",
+        "select pdf_bytes from llm.rag_documents where id = ?"
+            + " and organization_id is not distinct from coalesce(?::uuid, organization_id)",
         rs -> rs.next() ? rs.getBytes("pdf_bytes") : null,
-        id);
+        id, organizations.optionalOrganizationFilter().orElse(null));
   }
 
   /** Retiro lógico: deja de usarse en búsquedas (el llamador filtra por
@@ -346,9 +353,12 @@ public class RagDocumentRepository
           active);
       return;
     }
-    // La metadata es del material, no del archivo: un mismo documento compartido
-    // por dos unidades conserva la unidad de cada enlace. Si el valor entrante es
-    // nulo, no se borra el que ya estaba (la unidad es opcional en el contrato).
+    // La metadata es del material, no del archivo: un mismo documento
+    // compartido
+    // por dos unidades conserva la unidad de cada enlace. Si el valor entrante
+    // es
+    // nulo, no se borra el que ya estaba (la unidad es opcional en el
+    // contrato).
     jdbc.update(
         "insert into llm.rag_material_documents (course_cohort_id, content_id, document_id,"
             + " active, file_name, unit, topic) values (?, ?, ?, ?, ?, ?, ?) on conflict"
@@ -425,7 +435,8 @@ public class RagDocumentRepository
    * @param contentId identidad del material */
   @Override
   public void removeLinksForContent(UUID courseCohortId, String contentId) {
-    // Un documento compartido con otro material activo sigue sirviéndose: se libera
+    // Un documento compartido con otro material activo sigue sirviéndose: se
+    // libera
     // del material que se retira para que éste no lo siga viendo como propio.
     jdbc.update(
         "update llm.rag_documents d set content_id = null where d.course_cohort_id = ?"
@@ -478,7 +489,8 @@ public class RagDocumentRepository
             + " and d.content_hash is not null and d.retired_at is null and (d.content_id = ?"
             + " or exists (select 1 from llm.rag_material_documents l where l.document_id = d.id"
             + " and l.course_cohort_id = d.course_cohort_id and l.content_id = ?))"
-            // Orden estable: dos retiros concurrentes toman los candados en el mismo orden.
+            // Orden estable: dos retiros concurrentes toman los candados en el
+            // mismo orden.
             + " order by d.content_hash",
         String.class,
         courseCohortId,

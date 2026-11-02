@@ -23,7 +23,6 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecision;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionEnum;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -76,15 +75,9 @@ public class AgentMentionService {
   public static final String MODERATION_HELD_MESSAGE =
       "La respuesta del asistente quedó retenida para revisión de moderación.";
 
-  /** Recuperación de contexto RAG aislada por cohorte. */
-  private final RagQueryService ragQueryService;
-  /** Contexto con la SupportPolicy compartida con tutor y chat RAG (#4044);
-   * {@code null} solo en los constructores de prueba, que usan el umbral
-   * propio de {@link RagQueryService}. */
-  private final TutorRagContextPort ragContext;
-  /** Documentos citables en público (secciones abiertas); {@code null} busca
-   * en todo el material de la cohorte, como antes. */
-  private final PublicMaterialService publicMaterial;
+  /** Recuperación RAG por cohorte, con la SupportPolicy compartida (#4044) y
+   * el filtro de material público cuando corresponde. */
+  private final Retrieval retrieval;
   /** Invocación al modelo, pasando siempre por el AI Gateway (M1). */
   private final ModelInvocationService modelInvocationService;
   /** Resolución de la función del agente; por defecto hereda del Tutor. */
@@ -112,8 +105,12 @@ public class AgentMentionService {
   /** Una sola ejecución por {@code message_id} (#6686); {@code null} si no
    * hay registro. */
   private final MentionExecution execution;
+  /** Sin respaldo, charla u orienta con aviso en vez de abstenerse; apagado en
+   * los fixtures que no lo inyectan. */
+  private boolean conversational;
 
   /** Recuperación del material: RAG por cohorte y contexto con la SupportPolicy.
+   * Sin {@code ragContext} (solo fixtures) usa el umbral de RagQueryService.
    * @param ragQueryService recuperación aislada por cohorte
    * @param ragContext contexto con la SupportPolicy compartida (#4044)
    * @param publicMaterial documentos citables en público, o {@code null} */
@@ -124,6 +121,44 @@ public class AgentMentionService {
     public Retrieval(RagQueryService ragQueryServiceParam, TutorRagContextPort ragContextParam) {
       this(ragQueryServiceParam, ragContextParam, null);
     }
+
+    /** Fragmentos que respaldan la respuesta según la SupportPolicy compartida
+     * con tutor y chat RAG; sin respaldo, los cercanos que no alcanzaron.
+     * @param request mención con la cohorte y la pregunta
+     * @return evidencia de mayor a menor puntaje, o vacía con los cercanos */
+    Retrieved retrieve(Request request) {
+      UUID cohortUuid = request.cohortUuid();
+      if (ragContext == null) {
+        if (publicMaterial != null) {
+          // Sin TutorRagContextPort no se puede aplicar el filtro de material
+          // público: se abstiene antes que buscar en todo el material del curso.
+          LOG.warn("Sin contexto RAG compartido no se puede filtrar el material público; se abstiene.");
+          return Retrieved.NOTHING;
+        }
+        return new Retrieved(
+            ragQueryService.queryCohortContext(cohortUuid, request.text(), RAG_TOP_K), List.of());
+      }
+      TutorRagContextPort.RagContext context = publicMaterial == null
+          ? ragContext.contextFor(cohortUuid, request.text())
+          : ragContext.contextFor(cohortUuid, request.text(), publicMaterial.documentsFor(cohortUuid));
+      return switch (context.support()) {
+        case SupportAssessment.Supported supported -> new Retrieved(supported.evidence(), List.of());
+        case SupportAssessment.InsufficientSupport insufficient -> {
+          LOG.info(
+              "Respaldo insuficiente para la mención: {} de {} fragmentos requeridos.",
+              insufficient.supportingChunks(),
+              insufficient.requiredChunks());
+          yield new Retrieved(List.of(), context.nearby());
+        }
+      };
+    }
+  }
+
+  /** @param evidence fragmentos que respaldan la respuesta; vacía sin respaldo
+   * @param nearby lo recuperado que no alcanzó el respaldo, de mayor a menor */
+  record Retrieved(List<DocumentChunk> evidence, List<DocumentChunk> nearby) {
+    /** Sin respaldo ni fragmentos cercanos. */
+    static final Retrieved NOTHING = new Retrieved(List.of(), List.of());
   }
 
   /** Guardarraíles previos a invocar el modelo: auto-mención y validación de la
@@ -182,7 +217,7 @@ public class AgentMentionService {
     }
   }
 
-  /** @param retrieval RAG por cohorte y contexto con la SupportPolicy
+  /** @param retrievalParam RAG por cohorte y contexto con la SupportPolicy
    * @param modelInvocationServiceParam invocación al modelo vía AI Gateway
    * @param moderationDecisionUseCaseParam moderación previa síncrona
    * @param usageTracking cuotas, auditoría, métricas y registro
@@ -190,15 +225,13 @@ public class AgentMentionService {
    * @param modelTimeoutMs timeout de invocación al modelo, en milisegundos */
   @Autowired
   public AgentMentionService(
-      Retrieval retrieval,
+      Retrieval retrievalParam,
       ModelInvocationService modelInvocationServiceParam,
       ModerationDecisionUseCase moderationDecisionUseCaseParam,
       UsageTracking usageTracking,
       Guardrails guardrails,
       @Value("${llm.tutor.invocation-timeout-ms:8000}") long modelTimeoutMs) {
-    this.ragQueryService = retrieval.ragQueryService();
-    this.ragContext = retrieval.ragContext();
-    this.publicMaterial = retrieval.publicMaterial();
+    this.retrieval = retrievalParam;
     this.modelInvocationService = modelInvocationServiceParam;
     this.moderationDecisionUseCase = moderationDecisionUseCaseParam;
     this.quotaRegistry = usageTracking.quotaRegistry();
@@ -218,6 +251,15 @@ public class AgentMentionService {
     if (selectionParam != null) {
       this.agentModelSelection = selectionParam;
     }
+  }
+
+  /** Modo conversacional: sin respaldo en el material, el agente charla,
+   * rechaza con amabilidad lo ajeno al curso u orienta con un aviso de que no
+   * sale del material, en vez de la abstención fija.
+   * @param enabled {@code llm.agent.conversational.enabled} */
+  @Autowired
+  public void setConversational(@Value("${llm.agent.conversational.enabled:true}") boolean enabled) {
+    this.conversational = enabled;
   }
 
   /** @param ragQueryServiceParam recuperación de contexto RAG aislada
@@ -331,32 +373,73 @@ public class AgentMentionService {
     consumeQuota(request, actor, false);
 
     // 3. Recuperación RAG aislada estrictamente por cohorte (CA1, T2)
-    List<DocumentChunk> chunks = supportingChunks(request);
+    Retrieved retrieved = retrieval.retrieve(request);
+    List<DocumentChunk> chunks = retrieved.evidence();
 
-    // 4. Abstención explícita si no hay respaldo suficiente (CA2, Escenario 2, T3)
+    // 4. Con el modo conversacional el agente charla como un ayudante de
+    //    cátedra, con o sin respaldo; sin él, abstención explícita si no hay
+    //    respaldo suficiente (CA2, T3)
+    if (conversational) {
+      return converse(request, actor, chunks, retrieved.nearby());
+    }
     if (chunks.isEmpty()) {
-      LOG.info(
-          "Abstención explícita (BLOCKED_NO_SOURCE) para consulta en cohorte '{}': 0 tokens LLM"
-              + " consumidos.",
-          request.cohortId());
-      finish(AgentMentionMetrics.Outcome.ABSTAINED, request, actor, null, List.of());
-      return Optional.of(new Response(ABSTENTION_MESSAGE, List.of(), STATUS_BLOCKED_NO_SOURCE));
+      return abstain(request, actor);
     }
     consumeQuota(request, actor, true);
 
-    // 5. Extracción de citas (documento, página, extracto)
-    List<Citation> citations = new ArrayList<>();
-    for (DocumentChunk chunk : chunks) {
-      String docName =
-          chunk.documentName() != null ? chunk.documentName() : "Documento de la cátedra";
-      citations.add(new Citation(chunk.documentId(), docName, chunk.pageNumber(), chunk.chunkIndex(),
-          chunk.contentText()));
-    }
+    // 5. Extracción de citas (documento, página, extracto). Se agrupa por
+    //    página: una sola cita por (documento, página), con el fragmento de
+    //    mayor similitud y un extracto de prosa en lugar de la tabla cruda.
+    List<Citation> citations = AgentCitationBuilder.build(chunks, request.text(), metrics);
 
     // 6. Generación con LLM fundamentada en las fuentes, para un lugar público
-    String systemPrompt = AgentPromptBuilder.SYSTEM_PROMPT;
+    // 7. Sanitización de auto-mención (LLM-S18-H02 · CA3 / T2) y largo de la
+    // respuesta: se acota antes de moderar, que es lo que se publica.
     String userPrompt =
         AgentPromptBuilder.userPrompt(citations, request.context().background(), request.text());
+    String sanitizedReply = AgentAnswerLength.shorten(
+        generate(request, actor, AgentPromptBuilder.SYSTEM_PROMPT, userPrompt),
+        AgentMentionLimits.ANSWER_MAX_CHARS);
+
+    // 8. Interceptor síncrono de moderación previa (CA3, Escenario 3, T4)
+    return moderated(request, actor, sanitizedReply, citations);
+  }
+
+  /** Abstención explícita (BLOCKED_NO_SOURCE), sin invocar al modelo.
+   * @param request mención sin respaldo
+   * @param actor identidad del actor, o {@code null}
+   * @return el mensaje fijo de abstención */
+  private Optional<Response> abstain(Request request, CallerIdentity actor) {
+    LOG.info(
+        "Abstención explícita (BLOCKED_NO_SOURCE) para consulta en cohorte '{}': 0 tokens LLM"
+            + " consumidos.",
+        request.cohortId());
+    finish(AgentMentionMetrics.Outcome.ABSTAINED, request, actor, null, List.of());
+    return Optional.of(new Response(ABSTENTION_MESSAGE, List.of(), STATUS_BLOCKED_NO_SOURCE));
+  }
+
+  // Modo conversacional (AgentConversation): material, tema del curso con
+  // aviso, charla o rechazo amable. Gasta cuota y pasa por la moderación.
+  /** @param request mención
+   * @param actor identidad del actor, o {@code null}
+   * @param evidence fragmentos que respaldan la mención (vacía sin respaldo)
+   * @param nearby fragmentos cercanos que no alcanzaron el respaldo
+   * @return la respuesta moderada, o la abstención si el modelo no dijo nada */
+  private Optional<Response> converse(Request request, CallerIdentity actor,
+      List<DocumentChunk> evidence, List<DocumentChunk> nearby) {
+    consumeQuota(request, actor, true);
+    Optional<AgentConversation.Reply> reply = AgentConversation.reply(
+        (system, user) -> generate(request, actor, system, user), request, evidence, nearby, metrics);
+    if (reply.isEmpty()) {
+      return abstain(request, actor);
+    }
+    LOG.info("Mención respondida como {} en la cohorte '{}'.", reply.get().kind(), request.cohortId());
+    return moderated(request, actor, reply.get().text(), reply.get().citations());
+  }
+
+  // Invoca al modelo y saca las auto-menciones al @agente de lo que devuelve.
+  private String generate(
+      Request request, CallerIdentity actor, String systemPrompt, String userPrompt) {
     ModelFunction modelFunction = agentModelSelection.functionFor(request.cohortUuid());
     var modelResult =
         AiCallScope.with(
@@ -365,17 +448,18 @@ public class AgentMentionService {
             () ->
                 modelInvocationService.invokeWithActor(
                     modelFunction, systemPrompt, userPrompt, modelTimeout, actor));
-    String generatedReply = modelResult != null ? modelResult.text() : "";
+    String reply = modelResult != null ? modelResult.text() : "";
+    return selfMentionSanitizer != null ? selfMentionSanitizer.sanitizeText(reply) : reply;
+  }
 
-    // 7. Sanitización de auto-mención (LLM-S18-H02 · CA3 / T2) y largo de la
-    // respuesta: se acota antes de moderar, que es lo que se publica.
-    String sanitizedReply = AgentAnswerLength.shorten(
-        selfMentionSanitizer != null
-            ? selfMentionSanitizer.sanitizeText(generatedReply)
-            : generatedReply,
-        AgentMentionLimits.ANSWER_MAX_CHARS);
-
-    // 8. Interceptor síncrono de moderación previa (CA3, Escenario 3, T4)
+  /** Moderación previa síncrona: solo un ALLOW se publica (#4045).
+   * @param request mención
+   * @param actor identidad del actor, o {@code null}
+   * @param sanitizedReply respuesta ya acotada, que es lo que se publica
+   * @param citations fuentes de la respuesta
+   * @return la respuesta, o el mensaje de bloqueo o de retención */
+  private Optional<Response> moderated(
+      Request request, CallerIdentity actor, String sanitizedReply, List<Citation> citations) {
     ModerationDecisionCommand modCommand =
         new ModerationDecisionCommand(
             "agent-" + request.messageId(),
@@ -497,40 +581,11 @@ public class AgentMentionService {
         replyText,
         citations.stream()
             .map(c -> new AgentMentionLogPort.Citation(
-                c.documentId(), c.documentName(), c.pageNumber(), c.chunkIndex(), c.excerpt()))
+                c.documentId(), c.documentName(), c.pageNumber(), c.chunkIndex(), c.excerpt(),
+                c.pageType(), c.similarity()))
             .toList(),
         actor != null ? actor.requestId() : null,
         actor != null ? actor.traceparent() : null);
-  }
-
-  /** Fragmentos que respaldan la respuesta según la SupportPolicy compartida
-   * con tutor y chat RAG; vacía si corresponde abstenerse.
-   * @param request mención con la cohorte y la pregunta
-   * @return evidencia de mayor a menor puntaje, o vacía */
-  private List<DocumentChunk> supportingChunks(Request request) {
-    UUID cohortUuid = request.cohortUuid();
-    if (ragContext == null) {
-      if (publicMaterial != null) {
-        // Sin TutorRagContextPort no se puede aplicar el filtro de material
-        // público: se abstiene antes que buscar en todo el material del curso.
-        LOG.warn("Sin contexto RAG compartido no se puede filtrar el material público; se abstiene.");
-        return List.of();
-      }
-      return ragQueryService.queryCohortContext(cohortUuid, request.text(), RAG_TOP_K);
-    }
-    TutorRagContextPort.RagContext context = publicMaterial == null
-        ? ragContext.contextFor(cohortUuid, request.text())
-        : ragContext.contextFor(cohortUuid, request.text(), publicMaterial.documentsFor(cohortUuid));
-    return switch (context.support()) {
-      case SupportAssessment.Supported supported -> supported.evidence();
-      case SupportAssessment.InsufficientSupport insufficient -> {
-        LOG.info(
-            "Respaldo insuficiente para la mención: {} de {} fragmentos requeridos.",
-            insufficient.supportingChunks(),
-            insufficient.requiredChunks());
-        yield List.of();
-      }
-    };
   }
 
   private void recordAuditIfAvailable(
@@ -603,12 +658,44 @@ public class AgentMentionService {
   }
 
   public record Citation(
-      UUID documentId, String documentName, int pageNumber, Integer chunkIndex, String excerpt) {
+      UUID documentId,
+      String documentName,
+      int pageNumber,
+      Integer chunkIndex,
+      String excerpt,
+      String pageType,
+      Double similarity) {
+
+    /** Compatibilidad con citas persistidas antes de enriquecer el registro.
+     * @param documentIdParam documento citado
+     * @param documentNameParam nombre del documento
+     * @param pageNumberParam página del documento
+     * @param chunkIndexParam índice del fragmento en la página
+     * @param excerptParam extracto citado */
+    public Citation(
+        UUID documentIdParam,
+        String documentNameParam,
+        int pageNumberParam,
+        Integer chunkIndexParam,
+        String excerptParam) {
+      this(documentIdParam, documentNameParam, pageNumberParam, chunkIndexParam, excerptParam,
+          null, null);
+    }
+
     /** @param documentNameParam documento citado
      * @param page página
      * @param excerptParam extracto */
     public Citation(String documentNameParam, int page, String excerptParam) {
-      this(null, documentNameParam, page, null, excerptParam);
+      this(null, documentNameParam, page, null, excerptParam, null, null);
+    }
+
+    /** @param chunk fragmento recuperado
+     * @return su cita, con un nombre genérico si el documento no tiene */
+    static Citation of(DocumentChunk chunk) {
+      String docName =
+          chunk.documentName() != null ? chunk.documentName() : "Documento de la cátedra";
+      return new Citation(chunk.documentId(), docName, chunk.pageNumber(), chunk.chunkIndex(),
+          chunk.contentText());
     }
   }
 }

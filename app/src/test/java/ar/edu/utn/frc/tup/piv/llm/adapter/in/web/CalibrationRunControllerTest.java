@@ -35,7 +35,7 @@ class CalibrationRunControllerTest {
     UUID courseId = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
     CallerIdentity actor = new CallerIdentity("workbench", UUID.randomUUID(), null, null);
-    when(auth.requireHumanTeacherOrService()).thenReturn(actor);
+    when(auth.requirePermittedUserOrService()).thenReturn(actor);
 
     UUID runId = UUID.randomUUID();
     when(service.list(courseId))
@@ -64,7 +64,7 @@ class CalibrationRunControllerTest {
     UUID key = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
     CallerIdentity actor = new CallerIdentity("workbench", UUID.randomUUID(), null, null);
-    when(auth.requireHumanTeacherOrService()).thenReturn(actor);
+    when(auth.requirePermittedUserOrService()).thenReturn(actor);
     when(deployments.calibrationTarget())
         .thenReturn(
             java.util.Optional.of(
@@ -95,7 +95,7 @@ class CalibrationRunControllerTest {
 
     UUID courseId = UUID.randomUUID();
     CallerIdentity actor = new CallerIdentity("workbench", UUID.randomUUID(), null, null);
-    when(auth.requireHumanTeacherOrService()).thenReturn(actor);
+    when(auth.requirePermittedUserOrService()).thenReturn(actor);
     org.mockito.Mockito.doThrow(LlmErrorCode.FORBIDDEN.exception("El actor no tiene permisos de escritura en este curso"))
         .when(courses).requireCourseMutation(courseId, actor);
 
@@ -116,7 +116,7 @@ class CalibrationRunControllerTest {
         service, auth, CourseMembershipFixtures.writerTeacher(), deployments);
     UUID courseId = UUID.randomUUID();
     UUID runId = UUID.randomUUID();
-    when(auth.requireHumanTeacher()).thenReturn(new CallerIdentity("workbench", UUID.randomUUID(), null, null));
+    when(auth.requirePermittedUser()).thenReturn(new CallerIdentity("workbench", UUID.randomUUID(), null, null));
 
     CourseMembershipFixtures.assertWriteForbidden(
         () -> readOnly.cancel(courseId, runId, "req-1", "trace-1"));
@@ -142,7 +142,7 @@ class CalibrationRunControllerTest {
     UUID courseId = UUID.randomUUID();
     UUID courseModel = UUID.randomUUID();
     CallerIdentity actor = new CallerIdentity("workbench", UUID.randomUUID(), null, null);
-    when(auth.requireHumanTeacherOrService()).thenReturn(actor);
+    when(auth.requirePermittedUserOrService()).thenReturn(actor);
     when(evaluators.courseEvaluator(courseId)).thenReturn(java.util.Optional.of(courseModel));
     when(service.enqueue(any(CalibrationRunService.EnqueueRequest.class)))
         .thenReturn(new CalibrationRunView(UUID.randomUUID(), "QUEUED", 0));
@@ -168,7 +168,7 @@ class CalibrationRunControllerTest {
     var controller =
         new CalibrationRunController(service, auth, courses, deployments, null, evaluators);
     UUID courseId = UUID.randomUUID();
-    when(auth.requireHumanTeacherOrService())
+    when(auth.requirePermittedUserOrService())
         .thenReturn(new CallerIdentity("workbench", UUID.randomUUID(), null, null));
     when(evaluators.courseEvaluator(courseId)).thenReturn(java.util.Optional.empty());
     when(deployments.calibrationTarget()).thenReturn(java.util.Optional.empty());

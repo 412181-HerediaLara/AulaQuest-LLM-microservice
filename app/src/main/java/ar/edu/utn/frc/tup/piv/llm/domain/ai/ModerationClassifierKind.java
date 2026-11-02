@@ -15,7 +15,9 @@ public enum ModerationClassifierKind {
   /** omni-moderation de OpenAI: el respaldo. */
   OPENAI_MODERATION("omni-moderation", "omni-moderation"),
   /** Jev de TypeSafe vía OpenRouter ({@code typesafe/jev-*}): decisión tipada. */
-  JEV("jev", null);
+  JEV("jev", null),
+  /** Servicio de toxicidad propio (ONNX {@code multilingual-toxicity-small}). */
+  ONNX_TOXICITY("onnx-toxicity", "multilingual-toxicity");
 
   /** Id de proveedor de moderación. */
   private final String provider;

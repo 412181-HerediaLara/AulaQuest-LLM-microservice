@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.openanswer;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.AnswerOrigin;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CoverageTolerance;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingCriteria;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.InvalidCorrectionRequestException;
 import java.util.ArrayList;
 import java.util.List;
@@ -22,7 +23,8 @@ final class CorrectionCommandValidator {
 
   /** Largo máximo de la respuesta modelo. */
   static final int REFERENCE_MAX_CHARS = 2000;
-  /** Largo máximo de la rúbrica o instrucción del docente. */
+  /** Largo máximo de la rúbrica o instrucción del docente, en code points,
+   * como Tema 04 (registro 2026-10-31, R2). */
   static final int GRADING_INSTRUCTIONS_MAX_CHARS = 4000;
   /** Largo máximo del id de una rúbrica predefinida. */
   static final int RUBRIC_ID_MAX_CHARS = 100;
@@ -43,10 +45,15 @@ final class CorrectionCommandValidator {
       violations.add("reference_answer supera los " + REFERENCE_MAX_CHARS + " caracteres");
     }
     if (command.gradingInstructions() != null
-        && command.gradingInstructions().length() > GRADING_INSTRUCTIONS_MAX_CHARS) {
+        && command.gradingInstructions().codePointCount(0, command.gradingInstructions().length())
+            > GRADING_INSTRUCTIONS_MAX_CHARS) {
       violations.add("grading_instructions supera los " + GRADING_INSTRUCTIONS_MAX_CHARS + " caracteres");
     }
     rubricRef(command.rubricRef(), command.gradingInstructions(), violations);
+    // Registro 2026-10-31: criterios opcionales, con las mismas reglas que Tema 04.
+    if (command.criteria() != null) {
+      violations.addAll(GradingCriteria.problems(command.criteria(), command.gradingInstructions()));
+    }
     Optional<AnswerOrigin> origin = origin(command.origin(), violations);
     CoverageTolerance tolerance = tolerance(command.tolerance(), defaults, violations);
     if (!violations.isEmpty()) {
@@ -58,7 +65,8 @@ final class CorrectionCommandValidator {
         command.referenceAnswer(),
         origin,
         tolerance,
-        blankToNull(command.gradingInstructions()));
+        blankToNull(command.gradingInstructions()),
+        command.criteria() == null ? null : new GradingCriteria(command.criteria()));
   }
 
   // Solo informativa, pero si viene tiene que poder identificar la rúbrica y
@@ -129,17 +137,19 @@ final class CorrectionCommandValidator {
   }
 
   // Pedido ya validado, listo para corregir.
-  /** @param questionStatement enunciado
-   * @param studentAnswer respuesta del alumno
-   * @param referenceAnswer respuesta modelo, posiblemente null
-   * @param origin pregunta generada de origen, si la hay
-   * @param tolerance umbrales a aplicar
-   * @param gradingInstructions rúbrica del docente, o null para la predefinida */
+  // `//` y no Javadoc: PMD CommentSize topa el Javadoc en 6 líneas.
+  // - questionStatement, studentAnswer: enunciado y respuesta del alumno.
+  // - referenceAnswer: respuesta modelo, posiblemente null.
+  // - origin: pregunta generada de origen, si la hay; tolerance: umbrales.
+  // - gradingInstructions: rúbrica del docente (con criterios, instrucción
+  //   general), o null para la predefinida.
+  // - criteria: criterios con peso, o null si la rúbrica es un solo texto.
   record ValidCorrection(
       String questionStatement,
       String studentAnswer,
       String referenceAnswer,
       Optional<AnswerOrigin> origin,
       CoverageTolerance tolerance,
-      String gradingInstructions) { }
+      String gradingInstructions,
+      GradingCriteria criteria) { }
 }

@@ -1,5 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.GESTOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_READ_ONLY_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.evaluation.TeacherAttemptEvaluationResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.evaluation.TeacherEvaluationPageResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.evaluation.TeacherEvaluationQuery;
@@ -19,6 +25,12 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}")
 public class TeacherEvaluationController {
+  /** Historical scope accepted for Back Office service calls. */
+  private static final String BACK_OFFICE_SCOPE = "llm.golden-set.manage";
+
+  /** Permission and service scope for read operations. */
+  private static final String EVALUATION_READ = "llm.evaluation.read";
+
   /** Consulta de evaluaciones del curso. */
   private final TeacherEvaluationQueryService evaluations;
 
@@ -44,6 +56,10 @@ public class TeacherEvaluationController {
    * @param courseId curso a consultar
    * @param query filtros (estado y rango de puntaje) y página
    * @return la página de evaluaciones */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = EVALUATION_READ,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {EVALUATION_READ, BACK_OFFICE_SCOPE})
   @GetMapping("/evaluations")
   public TeacherEvaluationPageResponse list(
       @PathVariable UUID courseId, @ModelAttribute TeacherEvaluationQuery query) {
@@ -59,6 +75,10 @@ public class TeacherEvaluationController {
    * @param page página de la transcripción, desde 0
    * @param size tamaño de página de la transcripción, de 1 a 100
    * @return el detalle del intento */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = EVALUATION_READ,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {EVALUATION_READ, BACK_OFFICE_SCOPE})
   @GetMapping("/attempts/{attemptId}/evaluation")
   public TeacherAttemptEvaluationResponse detail(
       @PathVariable UUID courseId,

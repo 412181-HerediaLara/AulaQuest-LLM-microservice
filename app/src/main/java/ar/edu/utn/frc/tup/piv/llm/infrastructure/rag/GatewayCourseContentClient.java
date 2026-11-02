@@ -1,10 +1,12 @@
 package ar.edu.utn.frc.tup.piv.llm.infrastructure.rag;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.http.OrganizationServiceToken;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.OutboundUrlGuard;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
+import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -33,7 +35,7 @@ public class GatewayCourseContentClient implements CourseContentPort {
   private final RestClient client;
 
   /** Token de servicio M2M usado para autenticarse ante el Gateway. */
-  private final String serviceToken;
+  private final OrganizationServiceToken serviceToken;
 
   /** Tope de bytes aceptado para el binario descargado. */
   private final long maxBytes;
@@ -45,30 +47,33 @@ public class GatewayCourseContentClient implements CourseContentPort {
   public GatewayCourseContentClient(
       RestClient.Builder builder,
       @Value("${llm.courses.base-url}") String gatewayBaseUrl,
-      @Value("${llm.courses.service-token}") String serviceTokenParam,
+      OrganizationServiceToken serviceTokenParam,
       @Value("${llm.rag.max-upload-bytes:26214400}") long maxBytesParam) {
     this.client = builder.baseUrl(gatewayBaseUrl).requestFactory(withoutRedirects()).build();
     this.serviceToken = serviceTokenParam;
     this.maxBytes = maxBytesParam;
   }
 
-  /** @param path ruta de descarga del binario
+  /** @param organizationId organización dueña
+   * @param path ruta de descarga del binario
    * @param traceparent contexto de traza a propagar, o {@code null}
    * @param requestId identificador de correlación a propagar
    * @return los bytes del documento
    * @throws CourseContentException si la descarga falla o supera el tope */
   @Override
-  public byte[] downloadDocument(String path, String traceparent, String requestId) {
+  public byte[] downloadDocument(UUID organizationId, String path, String traceparent, String requestId) {
     requireInternalPath(path);
+    String token = serviceToken.forCourses(organizationId);
     byte[] body;
     try {
-      // ponytail: bufferiza antes de medir; pasar a lectura acotada por stream si Cursos
+      // ponytail: bufferiza antes de medir; pasar a lectura acotada por stream
+      // si Cursos
       // llegara a responder cuerpos de tamaño no confiable.
       body =
           client
               .get()
               .uri(path)
-              .headers(headers -> propagate(headers, traceparent, requestId))
+              .headers(headers -> propagate(headers, token, traceparent, requestId))
               .accept(MediaType.APPLICATION_OCTET_STREAM, MediaType.ALL)
               .retrieve()
               .body(byte[].class);
@@ -87,21 +92,23 @@ public class GatewayCourseContentClient implements CourseContentPort {
     return body;
   }
 
-  /** @param path ruta de transcripción del video
+  /** @param organizationId organización dueña
+   * @param path ruta de transcripción del video
    * @param traceparent contexto de traza a propagar, o {@code null}
    * @param requestId identificador de correlación a propagar
    * @return el texto de la transcripción
    * @throws CourseContentException si la descarga falla o supera el tope */
   @Override
-  public String downloadTranscript(String path, String traceparent, String requestId) {
+  public String downloadTranscript(UUID organizationId, String path, String traceparent, String requestId) {
     requireInternalPath(path);
+    String token = serviceToken.forCourses(organizationId);
     byte[] body;
     try {
       body =
           client
               .get()
               .uri(path)
-              .headers(headers -> propagate(headers, traceparent, requestId))
+              .headers(headers -> propagate(headers, token, traceparent, requestId))
               .accept(MediaType.TEXT_PLAIN, MediaType.APPLICATION_JSON, MediaType.ALL)
               .retrieve()
               .body(byte[].class);
@@ -147,8 +154,8 @@ public class GatewayCourseContentClient implements CourseContentPort {
     return new JdkClientHttpRequestFactory(noRedirects);
   }
 
-  private void propagate(MultiValueMap<String, String> headers, String traceparent, String requestId) {
-    headers.set(HttpHeaders.AUTHORIZATION, "Bearer " + serviceToken);
+  private void propagate(MultiValueMap<String, String> headers, String token, String traceparent, String requestId) {
+    headers.set(HttpHeaders.AUTHORIZATION, "Bearer " + token);
     if (requestId != null && !requestId.isBlank()) {
       headers.set("X-Request-Id", requestId);
     }

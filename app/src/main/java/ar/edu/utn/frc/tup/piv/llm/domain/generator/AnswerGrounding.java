@@ -74,7 +74,8 @@ public final class AnswerGrounding {
     return Pattern.compile(EDGE_BEFORE + Pattern.quote(key) + EDGE_AFTER).matcher(text).find();
   }
 
-  // Compara por valor: 2.5 queda respaldado por "2,5" y por "2.50"; 8, por "8,0".
+  // Compara por valor: 2.5 queda respaldado por "2,5" y por "2.50"; 8, por
+  // "8,0".
   private static boolean appearsAsNumber(String text, BigDecimal value) {
     String plain = value.stripTrailingZeros().toPlainString();
     int point = plain.indexOf('.');

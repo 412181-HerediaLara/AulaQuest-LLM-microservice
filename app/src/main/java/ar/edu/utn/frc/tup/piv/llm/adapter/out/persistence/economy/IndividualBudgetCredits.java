@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.credits.CreditAllocationJournal;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditLoggingPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort.AccountOpening;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.IndividualBudgetPort.Credit;
@@ -81,6 +82,11 @@ final class IndividualBudgetCredits {
       return initialization(account.id());
     }
     UUID allocationId = UUID.randomUUID();
+    // audit_events exige un usuario real: identifica al iniciador autenticado,
+    // no a un aprobador. AUTO_INITIAL y actor_service expresan el origen. El journal
+    // de procedencia recibe la misma traza real del pedido que disparó la asignación.
+    var system = new CallerIdentity("llm-service", initiator.delegatedUserId(), initiator.requestId(), initiator.traceparent());
+    new CreditAllocationJournal(jdbc).change(account.courseCohortId(), account.studentId(), originalAmount, allocationId, system);
     jdbc.update("""
         insert into llm.student_ai_allocation
           (id, course_cohort_id, student_id, allocated_usd, source, idempotency_key, actor_service,
@@ -88,25 +94,13 @@ final class IndividualBudgetCredits {
         values (?, ?, ?, ?, 'AUTO_INITIAL', ?, 'llm-service', ?, 'Configuración inicial prospectiva', clock_timestamp())
         """, allocationId, account.courseCohortId(), account.studentId(), originalAmount, account.id(), originalAmount);
     ready(account.id(), originalAmount, allocationId);
-    // audit_events exige un usuario real: identifica al iniciador autenticado,
-    // no a un aprobador. AUTO_INITIAL y actor_service expresan el origen.
-    var system = new CallerIdentity("llm-service", initiator.delegatedUserId(), initiator.requestId(), initiator.traceparent());
     audit.record("AI_BUDGET_INITIALIZED", "student-ai-allocation", allocationId, system,
         "{\"account_id\":\"" + account.id() + "\",\"amount_usd\":\"" + originalAmount.toPlainString() + "\"}");
     return initialization(account.id());
   }
 
   Credit topUp(TopUp command) {
-    requireAudit();
-    Objects.requireNonNull(command.actor(), "actor");
-    Objects.requireNonNull(command.actor().delegatedUserId(), "actor user");
-    Objects.requireNonNull(command.actor().serviceId(), "authenticated caller");
-    Objects.requireNonNull(command.key(), "key");
-    BigDecimal amount = FundsAmount.parse(command.amountUsd().toPlainString());
-    ReasonText.required(command.reason());
-    if (amount.signum() <= 0) {
-      throw new IllegalArgumentException("La recarga requiere importe positivo y motivo");
-    }
+    BigDecimal amount = validated(command);
     sql.lock(command.course());
     var replay = jdbc.query("select *, credit_delta_usd as delta from llm.student_ai_allocation"
         + " where created_by = ? and request_caller = ? and idempotency_key = ?"
@@ -123,13 +117,41 @@ final class IndividualBudgetCredits {
     var account = new EconomicAccount(EconomicAccount.Kind.STUDENT, command.course(), command.student());
     var rows = latest(command.course(), command.student());
     BigDecimal before = rows.isEmpty() ? BigDecimal.ZERO : rows.getFirst().totalUsd();
-    BigDecimal total = FundsAmount.parse(before.add(amount).toPlainString());
-    BigDecimal studentDebt = accounts.balance(account).availableUsd().negate().max(BigDecimal.ZERO);
+    BigDecimal studentDebt = accounts.studentDebt(account);
     BigDecimal projected = courseAvailable(account).add(studentDebt.min(amount)).subtract(amount);
     if (projected.signum() < 0) {
       throw new BudgetExceededException(courseAvailable(account).max(BigDecimal.ZERO));
     }
+    return append(command, amount, before);
+  }
+
+  // Asiento de un lote: el llamador ya tiene el lock de la cohorte, su replay
+  // durable y la capacidad agregada comprobada, así que no se repiten por
+  // alumno.
+  Credit topUpWithinCheckedBatch(TopUp command) {
+    BigDecimal amount = validated(command);
+    var rows = latest(command.course(), command.student());
+    return append(command, amount, rows.isEmpty() ? BigDecimal.ZERO : rows.getFirst().totalUsd());
+  }
+
+  private BigDecimal validated(TopUp command) {
+    requireAudit();
+    Objects.requireNonNull(command.actor(), "actor");
+    Objects.requireNonNull(command.actor().delegatedUserId(), "actor user");
+    Objects.requireNonNull(command.actor().serviceId(), "authenticated caller");
+    Objects.requireNonNull(command.key(), "key");
+    BigDecimal amount = FundsAmount.parse(command.amountUsd().toPlainString());
+    ReasonText.required(command.reason());
+    if (amount.signum() <= 0) {
+      throw new IllegalArgumentException("La recarga requiere importe positivo y motivo");
+    }
+    return amount;
+  }
+
+  private Credit append(TopUp command, BigDecimal amount, BigDecimal before) {
+    BigDecimal total = FundsAmount.parse(before.add(amount).toPlainString());
     UUID id = UUID.randomUUID();
+    new CreditAllocationJournal(jdbc).change(command.course(), command.student(), total, id, command.actor());
     jdbc.update("""
         insert into llm.student_ai_allocation
           (id, course_cohort_id, student_id, allocated_usd, source, reason, idempotency_key,
@@ -179,7 +201,7 @@ final class IndividualBudgetCredits {
   }
 
   private BigDecimal courseAvailable(EconomicAccount student) {
-    return accounts.balance(new EconomicAccount(EconomicAccount.Kind.COURSE, student.courseCohortId(), null)).availableUsd();
+    return accounts.distributable(student.courseCohortId());
   }
 
   private void ready(UUID account, BigDecimal amount, UUID allocation) {

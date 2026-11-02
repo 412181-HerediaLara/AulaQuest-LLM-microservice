@@ -17,4 +17,14 @@ public interface EvaluatorAuthoringModelPort {
    * @return respuesta cruda del modelo, sin validar
    */
   ModelInvocationResult ask(String systemPrompt, String userPrompt);
+
+  /**
+   * Hace una llamada con tope propio de tokens de salida (respuestas cortas).
+   *
+   * @param systemPrompt instrucciones fijas del asistente
+   * @param userPrompt datos del docente, delimitados como dato
+   * @param maxOutputTokens tope de tokens de salida, positivo
+   * @return respuesta cruda del modelo, sin validar
+   */
+  ModelInvocationResult ask(String systemPrompt, String userPrompt, int maxOutputTokens);
 }

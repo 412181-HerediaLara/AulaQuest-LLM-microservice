@@ -14,3 +14,7 @@ labs/infra/**/*.sh text eol=lf
 
 # El fixture contiene una tabla xref PDF con espacios de relleno significativos.
 app/src/test/resources/rag/fixtures/*.pdf binary
+
+# Vendored Maven repository (authz-starter): published byte for byte. Its .sha1 files cover LF
+# bytes and checksumPolicy=fail rejects a CRLF checkout (core.autocrlf=true, * text=auto).
+.mvn/tpi-libs/** -text

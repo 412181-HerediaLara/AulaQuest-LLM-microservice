@@ -1,5 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.GESTOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_READ_ONLY_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.EvaluationPromptDraftRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.EvaluationPromptDraftResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
@@ -30,6 +36,9 @@ import org.springframework.web.server.ResponseStatusException;
 @DetailedPromptEnabled
 @RequestMapping("${app.api.private-path}/courses/{courseId}/evaluation-prompt-drafts")
 public class EvaluationPromptDraftController {
+  /** Scope de servicio que acepta el contrato de estas rutas. */
+  private static final String SERVICE_SCOPE = "llm.golden-set.manage";
+
   /** Encola y lee los trabajos del asistente. */
   private final EvaluatorAuthoringService service;
   /** Identidad del llamador. */
@@ -56,12 +65,16 @@ public class EvaluationPromptDraftController {
    * @param idempotencyKey clave para no duplicar el pedido, opcional
    * @param request prompt del docente y rúbrica 1..N
    * @return 202 con el id del pedido */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.calibration.write",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @PostMapping
   public ResponseEntity<EvaluationPromptDraftResponse> request(
       @PathVariable UUID courseId,
       @RequestHeader(value = "Idempotency-Key", required = false) UUID idempotencyKey,
       @RequestBody EvaluationPromptDraftRequest request) {
-    var actor = authorization.requireHumanTeacherOrService();
+    var actor = authorization.requirePermittedUserOrService();
     courseAuthorization.requireCourseMutation(courseId, actor);
     var job = service.submit(new EvaluatorAuthoringService.Submission(
         courseId, AuthoringJobKind.PROMPT_DRAFT, input(request), idempotencyKey), actor);
@@ -81,9 +94,13 @@ public class EvaluationPromptDraftController {
   /** @param courseId curso
    * @param draftId pedido
    * @return estado y, si terminó, el prompt propuesto */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.calibrations.read",
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
   @GetMapping("/{draftId}")
   public EvaluationPromptDraftResponse get(@PathVariable UUID courseId, @PathVariable UUID draftId) {
-    var actor = authorization.requireHumanTeacherOrService();
+    var actor = authorization.requirePermittedUserOrService();
     courseAuthorization.requireCourseMutation(courseId, actor);
     return service.find(courseId, AuthoringJobKind.PROMPT_DRAFT, draftId)
         .map(job -> EvaluationPromptDraftResponse.from(job, mapper))

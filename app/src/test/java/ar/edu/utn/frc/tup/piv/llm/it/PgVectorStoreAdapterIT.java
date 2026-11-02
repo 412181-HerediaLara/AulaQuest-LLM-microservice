@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
+import com.pgvector.PGvector;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -462,143 +463,75 @@ class PgVectorStoreAdapterIT extends AbstractIntegrationIT {
     }
   }
 
-  private void linkMaterial(
-      UUID courseCohortId,
-      String contentId,
-      UUID documentId,
-      boolean active,
-      Integer unitOrder) {
-    jdbc.update(
-        "insert into llm.rag_material_documents (course_cohort_id, content_id, document_id, active)"
-            + " values (?, ?, ?, ?)",
-        courseCohortId,
-        contentId,
-        documentId,
-        active);
-    if (unitOrder != null) {
-      jdbc.update(
-          "insert into llm.rag_material_sections (course_cohort_id, content_id, course_section_id,"
-              + " unit_section_id, unit_order) values (?, ?, ?, ?, ?)",
-          courseCohortId,
-          contentId,
-          UUID.randomUUID(),
-          UUID.randomUUID(),
-          unitOrder);
+  @Test
+  void searchTopKReturnsDistinctContentForTheSameDocumentAndPage() {
+    UUID documentId = setupDocument();
+    DocumentChunk first =
+        DocumentChunk.nuevo(COURSE_COHORT_ID, documentId, "test.pdf", 7, 0, "contenido repetido");
+    DocumentChunk duplicate =
+        DocumentChunk.nuevo(COURSE_COHORT_ID, documentId, "test.pdf", 7, 1, "contenido repetido");
+    DocumentChunk other =
+        DocumentChunk.nuevo(COURSE_COHORT_ID, documentId, "test.pdf", 7, 2, "otro contenido distinto");
+    float[] query = axisVector(4);
+    vectorStore.indexChunks(documentId, List.of(first, duplicate, other),
+        List.of(embedding(query), embedding(query), embedding(query)));
+
+    var results =
+        vectorStore.searchTopK(COURSE_COHORT_ID, List.of(documentId), query, 10);
+
+    assertThat(results).hasSize(2);
+    assertThat(results).extracting(DocumentChunk::contentText)
+        .containsExactlyInAnyOrder("contenido repetido", "otro contenido distinto");
+  }
+
+  @Test
+  void searchTopKWithVolumeExecutesNearestPoolLimitBeforeDeduplication() {
+    UUID cohortId = UUID.randomUUID();
+    UUID docId = setupDocument(cohortId, true);
+    List<DocumentChunk> chunks = new ArrayList<>();
+    List<EmbeddingResult> embeddings = new ArrayList<>();
+    for (int i = 0; i < 60; i++) {
+      chunks.add(
+          DocumentChunk.nuevo(
+              cohortId, docId, "vol.pdf", (i / 5) + 1, i, "fragmento de volumen " + i));
+      embeddings.add(embedding(axisVector(i % 10)));
     }
-  }
+    vectorStore.indexChunks(docId, chunks, embeddings);
 
-  @Test
-  void searchTopKUpToUnitExcludesCloserChunksFromLaterUnitsAndKeepsCurrentUnitAndUnlinked() {
-    UUID cohortId = UUID.randomUUID();
+    var results = vectorStore.searchTopK(cohortId, List.of(docId), axisVector(0), 4);
+    assertThat(results).hasSize(4);
+    assertThat(results.get(0).similarityScore()).isGreaterThan(0.0);
 
-    // Documento de unidad 3: vector axisVector(0) idéntico a la consulta (distancia 0, similitud 1.0, más cercano)
-    UUID docOrder3 = setupDocument(cohortId, true);
-    DocumentChunk chunk3 =
-        DocumentChunk.nuevo(cohortId, docOrder3, "u3.pdf", 1, 0, "contenido unidad 3");
-    vectorStore.indexChunks(docOrder3, List.of(chunk3), List.of(embedding(axisVector(0))));
-    linkMaterial(cohortId, "mat-u3", docOrder3, true, 3);
+    String explainQuery =
+        "explain analyze with scoped as materialized (select c.id, d.course_cohort_id, c.document_id,"
+            + " c.document_name, c.page_number, c.chunk_index, c.content, c.section_title,"
+            + " c.page_type, c.image_ref, c.source_path, c.source_revision, c.embedding"
+            + " from llm.rag_chunks c join llm.rag_documents d on d.id = c.document_id and d.active = true"
+            + " and d.course_cohort_id = ? where c.document_id in (?) and c.embedding is not null)"
+            + ", nearest as (select id, course_cohort_id, document_id, document_name, page_number,"
+            + " chunk_index, content, section_title, page_type, image_ref, source_path,"
+            + " source_revision, (1 - (embedding OPERATOR(llm.<=>) ?::llm.vector)) as similarity"
+            + " from scoped order by embedding OPERATOR(llm.<=>) ?::llm.vector limit 18)"
+            + ", deduped as (select distinct on (document_id, page_number, md5(content))"
+            + " id, course_cohort_id, document_id, document_name, page_number, chunk_index,"
+            + " content, section_title, page_type, image_ref, source_path, source_revision,"
+            + " similarity from nearest"
+            + " order by document_id, page_number, md5(content), similarity desc, chunk_index asc, id asc)"
+            + " select id, course_cohort_id, document_id, document_name, page_number,"
+            + " chunk_index, content, section_title, page_type, image_ref, source_path,"
+            + " source_revision, similarity from deduped"
+            + " order by similarity desc, chunk_index asc, id asc limit 4";
 
-    // Documento de unidad 1: vector axisVector(1) (distancia 1.0, similitud 0.0)
-    UUID docOrder1 = setupDocument(cohortId, true);
-    DocumentChunk chunk1 =
-        DocumentChunk.nuevo(cohortId, docOrder1, "u1.pdf", 1, 0, "contenido unidad 1");
-    vectorStore.indexChunks(docOrder1, List.of(chunk1), List.of(embedding(axisVector(1))));
-    linkMaterial(cohortId, "mat-u1", docOrder1, true, 1);
-
-    // Documento sin vínculos de material (siempre visible): vector axisVector(2)
-    UUID docNoLink = setupDocument(cohortId, true);
-    DocumentChunk chunkNoLink =
-        DocumentChunk.nuevo(cohortId, docNoLink, "sin-vinculo.pdf", 1, 0, "contenido sin vinculo");
-    vectorStore.indexChunks(docNoLink, List.of(chunkNoLink), List.of(embedding(axisVector(2))));
-
-    List<UUID> docs = List.of(docOrder3, docOrder1, docNoLink);
-
-    // Con tope de unidad 1: el chunk de docOrder3 (el más cercano) no aparece; aparecen el de unidad 1 y el sin vínculos
-    List<DocumentChunk> results =
-        vectorStore.searchTopKUpToUnit(cohortId, docs, axisVector(0), 10, false, 1);
-
-    assertThat(results).extracting(DocumentChunk::documentId).doesNotContain(docOrder3);
-    assertThat(results)
-        .extracting(DocumentChunk::documentId)
-        .containsExactlyInAnyOrder(docOrder1, docNoLink);
-    assertThat(results)
-        .extracting(DocumentChunk::contentText)
-        .containsExactlyInAnyOrder("contenido unidad 1", "contenido sin vinculo");
-
-    // searchTopK sin tope devuelve lo mismo que antes del cambio (incluye el de orden 3, que es el más cercano)
-    List<DocumentChunk> resultsWithoutLimit =
-        vectorStore.searchTopK(cohortId, docs, axisVector(0), 10);
-    assertThat(resultsWithoutLimit).extracting(DocumentChunk::documentId).contains(docOrder3);
-    assertThat(resultsWithoutLimit.get(0).documentId()).isEqualTo(docOrder3);
-    assertThat(resultsWithoutLimit)
-        .extracting(DocumentChunk::documentId)
-        .containsExactly(docOrder3, docOrder1, docNoLink);
-  }
-
-  @Test
-  void searchTopKUpToUnitIncludesSharedDocumentWithActiveLinksInCurrentAndLaterUnits() {
-    UUID cohortId = UUID.randomUUID();
-    UUID sharedDoc = setupDocument(cohortId, true);
-    DocumentChunk chunk =
-        DocumentChunk.nuevo(cohortId, sharedDoc, "shared.pdf", 1, 0, "compartido u1 y u3");
-    vectorStore.indexChunks(sharedDoc, List.of(chunk), List.of(embedding(axisVector(0))));
-    linkMaterial(cohortId, "mat-shared-1", sharedDoc, true, 1);
-    linkMaterial(cohortId, "mat-shared-3", sharedDoc, true, 3);
-
-    var results =
-        vectorStore.searchTopKUpToUnit(cohortId, List.of(sharedDoc), axisVector(0), 5, false, 1);
-
-    assertThat(results).extracting(DocumentChunk::documentId).containsExactly(sharedDoc);
-  }
-
-  @Test
-  void searchTopKUpToUnitIncludesSharedDocumentWithUnorderedAndLaterUnitLinks() {
-    UUID cohortId = UUID.randomUUID();
-    UUID sharedDoc = setupDocument(cohortId, true);
-    DocumentChunk chunk =
-        DocumentChunk.nuevo(cohortId, sharedDoc, "shared-null.pdf", 1, 0, "compartido null y u3");
-    vectorStore.indexChunks(sharedDoc, List.of(chunk), List.of(embedding(axisVector(0))));
-    linkMaterial(cohortId, "mat-shared-null", sharedDoc, true, null);
-    linkMaterial(cohortId, "mat-shared-3", sharedDoc, true, 3);
-
-    var results =
-        vectorStore.searchTopKUpToUnit(cohortId, List.of(sharedDoc), axisVector(0), 5, false, 1);
-
-    assertThat(results).extracting(DocumentChunk::documentId).containsExactly(sharedDoc);
-  }
-
-  @Test
-  void searchTopKUpToUnitExcludesDocumentWhenActiveLinkIsLaterUnitEvenIfInactiveLinkIsInCurrentUnit() {
-    UUID cohortId = UUID.randomUUID();
-    UUID doc = setupDocument(cohortId, true);
-    DocumentChunk chunk =
-        DocumentChunk.nuevo(cohortId, doc, "replaced.pdf", 1, 0, "reemplazado de u1 a u3");
-    vectorStore.indexChunks(doc, List.of(chunk), List.of(embedding(axisVector(0))));
-    linkMaterial(cohortId, "mat-active-3", doc, true, 3);
-    linkMaterial(cohortId, "mat-inactive-1", doc, false, 1);
-
-    var results =
-        vectorStore.searchTopKUpToUnit(cohortId, List.of(doc), axisVector(0), 5, false, 1);
-
-    assertThat(results).isEmpty();
-  }
-
-  @Test
-  void searchTopKUpToUnitStillExcludesInstructionSuspects() {
-    UUID cohortId = UUID.randomUUID();
-    UUID doc = setupDocument(cohortId, true);
-    DocumentChunk suspectChunk =
-        DocumentChunk.nuevo(cohortId, doc, "suspect.pdf", 1, 0, "sospechoso en u1");
-    vectorStore.indexChunks(
-        doc, List.of(suspectChunk), List.of(embedding(axisVector(0))), Set.of(suspectChunk.id()));
-    linkMaterial(cohortId, "mat-suspect-1", doc, true, 1);
-
-    var excludedResults =
-        vectorStore.searchTopKUpToUnit(cohortId, List.of(doc), axisVector(0), 5, true, 1);
-    assertThat(excludedResults).isEmpty();
-
-    var includedResults =
-        vectorStore.searchTopKUpToUnit(cohortId, List.of(doc), axisVector(0), 5, false, 1);
-    assertThat(includedResults).extracting(DocumentChunk::documentId).containsExactly(doc);
+    PGvector pgVector = new PGvector(axisVector(0));
+    List<String> planLines =
+        jdbc.queryForList(
+            explainQuery,
+            String.class,
+            cohortId,
+            docId,
+            pgVector.getValue(),
+            pgVector.getValue());
+    String plan = String.join("\n", planLines);
+    assertThat(plan).containsIgnoringCase("Limit");
   }
 }

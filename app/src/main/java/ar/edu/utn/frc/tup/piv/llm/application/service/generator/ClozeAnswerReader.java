@@ -102,7 +102,8 @@ final class ClozeAnswerReader {
             yield new QuestionAnswer.SingleWord("");
           }
         };
-    // El modelo no propone puntaje: si manda points se ignora y el hueco vale 1.
+    // El modelo no propone puntaje: si manda points se ignora y el hueco vale
+    // 1.
     BigDecimal points =
         teacherPoints ? readPoints(blank.path("points"), blankErrors) : BigDecimal.ONE;
     blankErrors.forEach(error -> errors.add("hueco " + number + ": " + error));

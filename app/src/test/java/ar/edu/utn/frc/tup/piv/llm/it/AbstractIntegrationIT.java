@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -11,9 +12,12 @@ import org.testcontainers.utility.DockerImageName;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 
+import ar.edu.utn.frc.tup.p4.authz.PermissionSnapshot;
+import ar.edu.utn.frc.tup.p4.authz.PermissionSource;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.support.GatewayHeaders;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
@@ -64,6 +68,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
     })
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
+@Import(TestCourseOwnershipConfiguration.class)
 public abstract class AbstractIntegrationIT {
 
   protected static final java.util.UUID TEACHER =
@@ -81,6 +86,38 @@ public abstract class AbstractIntegrationIT {
   @org.springframework.beans.factory.annotation.Autowired
   protected ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.EncryptedSecretService crypto;
 
+  @org.springframework.beans.factory.annotation.Autowired
+  private ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext organizationScope;
+
+  private ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.Binding organizationBinding;
+
+  /**
+   * Los ITs invocan casos de uso desde el hilo del test, donde en producción ya actuó el filtro o
+   * el listener que fija la organización. Solo afecta a este hilo: un worker en otro hilo sigue
+   * teniendo que fijar la suya, y {@link TestCourseOwnershipConfiguration} la oculta a los requests.
+   */
+  @BeforeEach
+  void bindDefaultOrganization() {
+    organizationBinding = organizationScope.bindOrganization(TestOrganization.ID);
+  }
+
+  @org.junit.jupiter.api.AfterEach
+  void releaseDefaultOrganization() {
+    organizationBinding.close();
+  }
+
+  /**
+   * Registra el curso como propio de la organización de test, como hace el evento de Cursos.
+   * @param courseId curso que el test usa
+   */
+  protected void ownCourse(java.util.UUID courseId) {
+    jdbc.update(
+        "insert into llm.course_organizations (course_id, organization_id) values (?, ?)"
+            + " on conflict (course_id) do nothing",
+        courseId,
+        TestOrganization.ID);
+  }
+
   @MockitoBean
   protected CourseAiModePort modes;
 
@@ -91,6 +128,29 @@ public abstract class AbstractIntegrationIT {
   @BeforeEach
   void defaultCourseAiMode() {
     lenient().when(modes.modeOf(any())).thenReturn(CourseAiMode.AI_ENABLED);
+  }
+
+  /** Users, que no está levantado: con {@code AUTHZ_MODE=off} solo lo consulta el
+   * permiso del alumno delegado ({@code requireDelegatedActor}, que falla cerrado). */
+  @MockitoBean
+  protected PermissionSource permissions;
+
+  /**
+   * Por defecto Users responde el pack de alumno en la organización de test; la prueba
+   * que quiera otra respuesta reprograma {@link #permissions}.
+   */
+  @BeforeEach
+  void defaultLearnerPermissions() {
+    lenient().when(permissions.load(any())).thenAnswer(call -> {
+      java.util.UUID userId = call.getArgument(0);
+      java.util.Set<String> granted = TEACHER.equals(userId)
+          ? java.util.Set.of(
+              "llm.generation.read", "llm.generation.write",
+              "llm.golden-set.read", "llm.golden-set.write")
+          : java.util.Set.of("llm.my-evaluation.read", "llm.evaluation.appeal");
+      return new PermissionSnapshot(
+          userId, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID, 1L, granted);
+    });
   }
 
   protected static final java.util.UUID FAKE_CREDENTIAL =
@@ -190,6 +250,7 @@ public abstract class AbstractIntegrationIT {
     return request
         .header("X-Principal-Type", "service")
         .header("X-Service-Id", "backoffice-service")
+        .header("X-Organization-Id", TestOrganization.ID.toString())
         .header(
             "X-Service-Scopes",
             "llm.golden-set.manage llm.rubric-template.manage llm.tutor.interact llm.rag.query"
@@ -212,6 +273,7 @@ public abstract class AbstractIntegrationIT {
     resetIdentityStubs();
     CURSOS_DEL_DOCENTE.add(courseId);
     return GatewayHeaders.humanAs(TEACHER, "PROFESSOR").apply(request)
+        .header("X-Organization-Id", TestOrganization.ID.toString())
         .header("X-Teacher-Course-Ids", courseId.toString())
         .contentType(org.springframework.http.MediaType.APPLICATION_JSON);
   }
@@ -222,6 +284,7 @@ public abstract class AbstractIntegrationIT {
           org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request) {
     resetIdentityStubs();
     return GatewayHeaders.humanAs(TEACHER, "TEACHER").apply(request)
+        .header("X-Organization-Id", TestOrganization.ID.toString())
         .contentType(org.springframework.http.MediaType.APPLICATION_JSON);
   }
 
@@ -231,6 +294,7 @@ public abstract class AbstractIntegrationIT {
     resetIdentityStubs();
     USUARIOS_ADMIN.add(TEACHER.toString());
     return GatewayHeaders.humanAs(TEACHER, "ADMIN").apply(request)
+        .header("X-Organization-Id", TestOrganization.ID.toString())
         .contentType(org.springframework.http.MediaType.APPLICATION_JSON);
   }
 
@@ -241,6 +305,7 @@ public abstract class AbstractIntegrationIT {
     return request
         .header("X-Principal-Type", "service")
         .header("X-Service-Id", "backoffice-service")
+        .header("X-Organization-Id", TestOrganization.ID.toString())
         .header("X-Service-Scopes", "llm.institutional-calibration.manage llm.model-assignment.manage")
         .header("X-Delegated-User", TEACHER.toString())
         .header("X-Actor-Id", TEACHER.toString())
@@ -284,9 +349,17 @@ public abstract class AbstractIntegrationIT {
    * matrícula solo en las cohortes que el test declaró, para que los casos de "otro curso" sigan
    * dando 403.
    */
+  /** Cohortes donde el docente de prueba solo puede leer (PROFESSOR_READ_ONLY, sin escritura). */
+  static final java.util.Set<java.util.UUID> CURSOS_SOLO_LECTURA =
+      IntegrationIdentityStubState.READ_ONLY_COURSES;
+
   /** Usuarios que el stub de users-service reporta como ADMIN. */
   static final java.util.Set<String> USUARIOS_ADMIN =
       IntegrationIdentityStubState.ADMIN_USERS;
+
+  /** Token M2M de los stubs: el starter de autorización decodifica el JWT y exige su {@code exp}. */
+  private static final String SERVICE_TOKEN =
+      "eyJhbGciOiJub25lIn0.eyJleHAiOjQxMDI0NDQ4MDB9.it";
 
   static final com.sun.net.httpserver.HttpServer COURSES_STUB;
 
@@ -325,10 +398,12 @@ public abstract class AbstractIntegrationIT {
             // Courses real responde 200 sin `role` a quien no pertenece a la cohorte. El rol
             // TEACHER es el que aceptan los controles compartidos; PROFESSOR se prueba aparte.
             boolean profesor = cohorte != null && CURSOS_CON_PROFESSOR.contains(java.util.UUID.fromString(cohorte));
-            String rol = !matriculado ? "null" : profesor ? "\"PROFESSOR\"" : "\"TEACHER\"";
+            boolean soloLectura = cohorte != null && CURSOS_SOLO_LECTURA.contains(java.util.UUID.fromString(cohorte));
+            String rol = !matriculado ? "null" : soloLectura ? "\"PROFESSOR_READ_ONLY\""
+                : profesor ? "\"PROFESSOR\"" : "\"TEACHER\"";
             byte[] cuerpo =
                 ("{\"course_cohort_id\":\"" + cohorte + "\",\"cohort_status\":\"ACTIVE\",\"role\":"
-                        + rol + ",\"can_read\":" + matriculado + ",\"can_write\":" + matriculado + "}")
+                        + rol + ",\"can_read\":" + matriculado + ",\"can_write\":" + (matriculado && !soloLectura) + "}")
                     .getBytes(java.nio.charset.StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, cuerpo.length);
@@ -344,7 +419,7 @@ public abstract class AbstractIntegrationIT {
             String path = exchange.getRequestURI().getPath();
             byte[] cuerpo;
             if (path.endsWith("/public/auth/token")) {
-              cuerpo = ("{\"access_token\":\"it-m2m-token\",\"token_type\":\"Bearer\","
+              cuerpo = ("{\"access_token\":\"" + SERVICE_TOKEN + "\",\"token_type\":\"Bearer\","
                   + "\"expires_in\":3600}").getBytes(java.nio.charset.StandardCharsets.UTF_8);
             } else {
               String[] partes = path.split("/");
@@ -373,5 +448,9 @@ public abstract class AbstractIntegrationIT {
         "llm.courses.base-url", () -> "http://localhost:" + COURSES_STUB.getAddress().getPort());
     registry.add(
         "llm.users.base-url", () -> "http://localhost:" + COURSES_STUB.getAddress().getPort());
+    registry.add(
+        "authz.service-token.url",
+        () -> "http://localhost:" + COURSES_STUB.getAddress().getPort()
+            + "/api/users/public/auth/token");
   }
 }

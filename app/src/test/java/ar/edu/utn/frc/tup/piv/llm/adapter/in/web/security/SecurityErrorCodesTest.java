@@ -43,7 +43,7 @@ class SecurityErrorCodesTest {
 
   @Test
   void withoutIdentityTheCodeIsUnauthenticated() {
-    assertThat(thrown(() -> HumanPrincipalSupport.requireUserWithRole("ADMIN")).code())
+    assertThat(thrown(() -> HumanPrincipalSupport.requireUser()).code())
         .isEqualTo("UNAUTHENTICATED");
   }
 
@@ -51,17 +51,8 @@ class SecurityErrorCodesTest {
   void aServiceWithoutDelegatedUserHasAnInvalidDelegatedIdentity() {
     authenticate("admin-service", null, "llm.golden-set.manage");
 
-    assertThat(thrown(() -> HumanPrincipalSupport.requireUserWithRole("ADMIN")).code())
+    assertThat(thrown(() -> HumanPrincipalSupport.requireUser()).code())
         .isEqualTo("LLM_DELEGATED_IDENTITY_INVALID");
-  }
-
-  @Test
-  void aUserWithoutTheRoleIsForbidden() {
-    UUID user = UUID.randomUUID();
-    authenticate(user.toString(), user.toString(), "ROLE_STUDENT");
-
-    assertThat(thrown(() -> HumanPrincipalSupport.requireUserWithRole("ADMIN")).code())
-        .isEqualTo("FORBIDDEN");
   }
 
   @Test
@@ -69,7 +60,7 @@ class SecurityErrorCodesTest {
     var memberships = mock(CourseMembershipPort.class);
     when(memberships.membership(any(), any(), any()))
         .thenReturn(new CourseMembershipPort.Membership("STUDENT", "ACTIVE", true, false));
-    var authorization = new CourseAuthorization(memberships);
+    var authorization = TestCourseAuthorization.of(memberships);
     UUID courseId = UUID.randomUUID();
     var actor = new CallerIdentity("x", UUID.randomUUID(), null, null);
 

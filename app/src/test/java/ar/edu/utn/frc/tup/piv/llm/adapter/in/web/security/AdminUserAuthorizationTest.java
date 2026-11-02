@@ -98,71 +98,36 @@ class AdminUserAuthorizationTest {
   }
 
   @Test
-  void anAdminUserPassesWithoutTheServiceRule() {
-    UUID userId = user("ADMIN");
-
-    var identity =
-        GatewayUserSupport.requireAdminUserOr(
-            () -> {
-              throw new AssertionError("la regla de servicio no aplica a un usuario");
-            });
-
-    assertThat(identity.delegatedUserId()).isEqualTo(userId);
-  }
-
-  @Test
-  void theAdminRoleAlsoCountsWhenItOnlyArrivesAsAnAuthority() {
-    UUID userId = UUID.randomUUID();
-    var auth =
-        new UsernamePasswordAuthenticationToken(
-            userId.toString(), null, List.of(new SimpleGrantedAuthority("ROLE_ADMIN")));
-    SecurityContextHolder.getContext().setAuthentication(auth);
-
-    assertThat(GatewayUserSupport.requireAdminUserOr(() -> null).delegatedUserId()).isEqualTo(userId);
-  }
-
-  @Test
-  void aUserWithoutAdminIsA403() {
-    user("STUDENT", "PROFESSOR");
-
-    assertStatus(() -> GatewayUserSupport.requireAdminUserOr(() -> null), HttpStatus.FORBIDDEN);
-  }
-
-  @Test
-  void aServiceKeepsItsPreviousRule() {
-    delegatingService();
-    var expected = new CallerIdentity(SERVICE, UUID.randomUUID(), "req-s", "tp-s");
-
-    assertThat(GatewayUserSupport.requireAdminUserOr(() -> expected)).isSameAs(expected);
-  }
-
-  @Test
-  void modelAdminAcceptsAnAdminUserAndTheDelegatingServiceAndRejectsTheRest() {
+  void modelAdminKeepsTheServiceRule() {
     var authorization = new GoldenSetAuthorization(SERVICE, SCOPE);
 
-    UUID admin = user("ADMIN");
-    assertThat(authorization.requireModelAdmin().delegatedUserId()).isEqualTo(admin);
-
     UUID delegated = delegatingService();
-    assertThat(authorization.requireModelAdmin().delegatedUserId()).isEqualTo(delegated);
-
-    user("PROFESSOR");
-    assertStatus(authorization::requireModelAdmin, HttpStatus.FORBIDDEN);
+    assertThat(authorization.requirePermittedModelAdmin().delegatedUserId()).isEqualTo(delegated);
 
     var other =
         new UsernamePasswordAuthenticationToken("otro-servicio", null, List.of(new SimpleGrantedAuthority(SCOPE)));
     other.setDetails(GatewayCallerDetails.empty());
     SecurityContextHolder.getContext().setAuthentication(other);
-    assertStatus(authorization::requireModelAdmin, HttpStatus.UNAUTHORIZED);
+    assertStatus(authorization::requirePermittedModelAdmin, HttpStatus.UNAUTHORIZED);
 
     SecurityContextHolder.clearContext();
-    assertStatus(authorization::requireModelAdmin, HttpStatus.UNAUTHORIZED);
+    assertStatus(authorization::requirePermittedModelAdmin, HttpStatus.UNAUTHORIZED);
+  }
+
+  @Test
+  void theAdminRoleAloneDoesNotSkipTheCourseMembership() {
+    CourseMembershipPort memberships = mock(CourseMembershipPort.class);
+    var courses = TestCourseAuthorization.of(memberships, true, () -> false);
+    UUID admin = user("ADMIN");
+    when(memberships.membership(eq(COURSE), eq(admin), any())).thenReturn(new Membership(null, null));
+
+    assertStatus(() -> courses.requireCourseManager(COURSE, () -> null), HttpStatus.FORBIDDEN);
   }
 
   @Test
   void anAdminUserManagesAnyCourseWithoutAskingCourses() {
     CourseMembershipPort memberships = mock(CourseMembershipPort.class);
-    var courses = new CourseAuthorization(memberships, true);
+    var courses = TestCourseAuthorization.of(memberships, true, () -> true);
     UUID admin = user("ADMIN");
 
     assertThat(courses.requireCourseManager(COURSE, () -> null).delegatedUserId()).isEqualTo(admin);
@@ -172,7 +137,7 @@ class AdminUserAuthorizationTest {
   @Test
   void anAdminUserCalibratesAnyCourseWithoutAskingCourses() {
     CourseMembershipPort memberships = mock(CourseMembershipPort.class);
-    var courses = new CourseAuthorization(memberships, true);
+    var courses = TestCourseAuthorization.of(memberships, true, () -> true);
     user("ADMIN");
     CallerIdentity admin = GatewayUserSupport.gatewayUser().orElseThrow();
 
@@ -184,7 +149,7 @@ class AdminUserAuthorizationTest {
 
   @Test
   void anAdminUserStillNeedsACourse() {
-    var courses = new CourseAuthorization(mock(CourseMembershipPort.class), true);
+    var courses = TestCourseAuthorization.of(mock(CourseMembershipPort.class), true, () -> true);
     user("ADMIN");
     CallerIdentity admin = GatewayUserSupport.gatewayUser().orElseThrow();
 
@@ -195,7 +160,7 @@ class AdminUserAuthorizationTest {
   @Test
   void onlyTheAdminOfTheRequestSkipsTheCourseMembership() {
     CourseMembershipPort memberships = mock(CourseMembershipPort.class);
-    var courses = new CourseAuthorization(memberships, true);
+    var courses = TestCourseAuthorization.of(memberships, true, () -> true);
     user("ADMIN");
     var otherUser = CallerIdentity.ofUser(UUID.randomUUID(), "req-o", "tp-o");
     var delegatingService = new CallerIdentity(SERVICE, UUID.randomUUID(), "req-s", "tp-s");
@@ -209,7 +174,7 @@ class AdminUserAuthorizationTest {
   @Test
   void aTeacherUserWithoutAdminIsStillCheckedAgainstCourses() {
     CourseMembershipPort memberships = mock(CourseMembershipPort.class);
-    var courses = new CourseAuthorization(memberships, true);
+    var courses = TestCourseAuthorization.of(memberships, true);
     UUID teacher = user("PROFESSOR");
     CallerIdentity actor = GatewayUserSupport.gatewayUser().orElseThrow();
     when(memberships.membership(eq(COURSE), eq(teacher), any()))
@@ -225,7 +190,7 @@ class AdminUserAuthorizationTest {
   @Test
   void withoutASessionAUserIdentityIsCheckedAgainstCourses() {
     CourseMembershipPort memberships = mock(CourseMembershipPort.class);
-    var courses = new CourseAuthorization(memberships, true);
+    var courses = TestCourseAuthorization.of(memberships, true);
     var actor = CallerIdentity.ofUser(UUID.randomUUID(), "req-w", "tp-w");
     when(memberships.membership(eq(COURSE), any(), any())).thenReturn(new Membership(null, null));
 
@@ -238,7 +203,7 @@ class AdminUserAuthorizationTest {
   @Test
   void anActiveTeacherOfTheCourseManagesIt() {
     CourseMembershipPort memberships = mock(CourseMembershipPort.class);
-    var courses = new CourseAuthorization(memberships, true);
+    var courses = TestCourseAuthorization.of(memberships, true);
     UUID teacher = user("PROFESSOR");
     when(memberships.membership(eq(COURSE), eq(teacher), any())).thenReturn(new Membership("TEACHER", "ACTIVE"));
 
@@ -248,7 +213,7 @@ class AdminUserAuthorizationTest {
   @Test
   void aTeacherOfAnotherCourseIsA403() {
     CourseMembershipPort memberships = mock(CourseMembershipPort.class);
-    var courses = new CourseAuthorization(memberships, true);
+    var courses = TestCourseAuthorization.of(memberships, true);
     UUID teacher = user("PROFESSOR");
     when(memberships.membership(eq(COURSE), eq(teacher), any())).thenReturn(new Membership(null, null));
 
@@ -258,7 +223,7 @@ class AdminUserAuthorizationTest {
   @Test
   void aServiceStillNeedsADelegatedTeacherOfTheCourse() {
     CourseMembershipPort memberships = mock(CourseMembershipPort.class);
-    var courses = new CourseAuthorization(memberships, true);
+    var courses = TestCourseAuthorization.of(memberships, true);
     UUID delegated = delegatingService();
     var serviceIdentity = new CallerIdentity(SERVICE, delegated, "req-s", "tp-s");
     when(memberships.membership(COURSE, delegated, serviceIdentity))
@@ -273,7 +238,7 @@ class AdminUserAuthorizationTest {
   @Test
   void theRealTeacherRolesOfCoursesSeeTheCourseAi() {
     CourseMembershipPort memberships = mock(CourseMembershipPort.class);
-    var courses = new CourseAuthorization(memberships, true);
+    var courses = TestCourseAuthorization.of(memberships, true);
     UUID teacher = user("PROFESSOR");
 
     for (String role : List.of("PROFESSOR", "GESTOR", "PROFESSOR_READ_ONLY")) {
@@ -294,7 +259,7 @@ class AdminUserAuthorizationTest {
   @Test
   void onlyATeacherWithWritePermissionChangesTheCourseAi() {
     CourseMembershipPort memberships = mock(CourseMembershipPort.class);
-    var courses = new CourseAuthorization(memberships, true);
+    var courses = TestCourseAuthorization.of(memberships, true);
     UUID teacher = user("PROFESSOR");
 
     for (String role : List.of("PROFESSOR", "GESTOR")) {
@@ -318,7 +283,7 @@ class AdminUserAuthorizationTest {
   @Test
   void anAdminUserChangesAnyCourseAiWithoutAskingCourses() {
     CourseMembershipPort memberships = mock(CourseMembershipPort.class);
-    var courses = new CourseAuthorization(memberships, true);
+    var courses = TestCourseAuthorization.of(memberships, true, () -> true);
     UUID admin = user("ADMIN");
 
     assertThat(courses.requireCourseEditor(COURSE, () -> null).delegatedUserId()).isEqualTo(admin);
@@ -328,7 +293,7 @@ class AdminUserAuthorizationTest {
   @Test
   void aServiceChangesTheCourseAiOnlyForADelegatedTeacherWithWritePermission() {
     CourseMembershipPort memberships = mock(CourseMembershipPort.class);
-    var courses = new CourseAuthorization(memberships, true);
+    var courses = TestCourseAuthorization.of(memberships, true);
     UUID delegated = delegatingService();
     var serviceIdentity = new CallerIdentity(SERVICE, delegated, "req-s", "tp-s");
     when(memberships.membership(COURSE, delegated, serviceIdentity))
@@ -341,25 +306,34 @@ class AdminUserAuthorizationTest {
     CourseMembershipFixtures.assertWriteForbidden(() -> courses.requireCourseEditor(COURSE, () -> serviceIdentity));
   }
 
-  // Decisión del 2026-10-21: los modelos y las keys del sistema de un curso los cambia solo un ADMIN.
+  // Decisión del 2026-10-21: los modelos y las keys del sistema de un curso los cambia solo un ADMIN;
+  // la ruta lo pide con llm.course-ai.write y esta guarda exige además administrar la organización.
   @Test
-  void onlyAnAdminUserChangesThePlatformAiOfACourse() {
+  void aUserIsAuthorizedForThePlatformAiOfACourseByTheRouteCodeAlone() {
     CourseMembershipPort memberships = mock(CourseMembershipPort.class);
-    var courses = new CourseAuthorization(memberships, true);
-    UUID teacher = user("PROFESSOR");
-    when(memberships.membership(eq(COURSE), eq(teacher), any()))
-        .thenReturn(new Membership("PROFESSOR", "ACTIVE", true, true));
+    var courses = TestCourseAuthorization.of(memberships, true, () -> true);
+    UUID admin = user("ADMIN");
+
+    assertThat(courses.requireCourseAiAdmin(COURSE, () -> null).delegatedUserId()).isEqualTo(admin);
+    org.mockito.Mockito.verifyNoInteractions(memberships);
+  }
+
+  // El código de la ruta vale para toda la organización: un docente que lo tenga
+  // sin administrar la organización no cambia la IA de la plataforma de un curso.
+  @Test
+  void aUserWhoDoesNotAdministerTheOrganizationIsA403ForThePlatformAiOfACourse() {
+    CourseMembershipPort memberships = mock(CourseMembershipPort.class);
+    var courses = TestCourseAuthorization.of(memberships, true, () -> false);
+    user("PROFESSOR");
 
     assertStatus(() -> courses.requireCourseAiAdmin(COURSE, () -> null), HttpStatus.FORBIDDEN);
-
-    UUID admin = user("ADMIN");
-    assertThat(courses.requireCourseAiAdmin(COURSE, () -> null).delegatedUserId()).isEqualTo(admin);
+    org.mockito.Mockito.verifyNoInteractions(memberships);
   }
 
   @Test
   void aServiceKeepsItsDelegatedTeacherRuleForThePlatformAiOfACourse() {
     CourseMembershipPort memberships = mock(CourseMembershipPort.class);
-    var courses = new CourseAuthorization(memberships, true);
+    var courses = TestCourseAuthorization.of(memberships, true);
     UUID delegated = delegatingService();
     var serviceIdentity = new CallerIdentity(SERVICE, delegated, "req-s", "tp-s");
     when(memberships.membership(COURSE, delegated, serviceIdentity))

@@ -1,0 +1,10 @@
+Quiero evaluar las conversaciones de mis alumnos con el tutor de IA según estas dimensiones:
+{{DIMENSIONES}}
+Para cada dimensión, bajala a tres niveles (bajo, medio y alto). En cada nivel describí qué conducta
+se observa en la conversación, dá un ejemplo breve y poné una nota de 0 a 100, con bajo < medio < alto.
+Cuando una conversación quede entre dos niveles, decidí por la conducta que más se repite y ubicá la
+nota entre las de esos dos niveles.
+
+Armá {{CASOS}} casos de prueba coherentes con esos niveles: conversaciones breves entre un alumno y el
+tutor, con datos inventados, donde se vean los niveles bajo, medio y alto, y la nota de cada dimensión
+con una justificación corta.

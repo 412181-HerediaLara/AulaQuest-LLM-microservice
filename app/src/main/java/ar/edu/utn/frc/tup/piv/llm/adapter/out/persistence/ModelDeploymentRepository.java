@@ -6,6 +6,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.EnabledModelDeploymentPor
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -13,6 +15,9 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ModelDeploymentRepository
     implements ModelDeploymentPort, EnabledModelDeploymentPort {
+  /** Avisos de atribución que no se pudo resolver. */
+  private static final Logger LOG = LoggerFactory.getLogger(ModelDeploymentRepository.class);
+
   /** Key de cada modelo ya consultado; no cambia nunca. */
   private final java.util.Map<UUID, UUID> credentials = new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -81,7 +86,9 @@ public class ModelDeploymentRepository
       return found;
     } catch (RuntimeException unavailable) {
       // Es atribución (fusible y costo por key): si falla, la llamada sigue con
-      // lo del proveedor.
+      // lo del proveedor, pero queda aviso de que saldrá sin key registrada.
+      LOG.warn("No se pudo resolver la key del despliegue {} ({}); la llamada sale sin atribución",
+          deploymentId, unavailable.getClass().getSimpleName());
       return Optional.empty();
     }
   }
@@ -95,7 +102,8 @@ public class ModelDeploymentRepository
             + " c.owner_user_id is not null and c.owner_user_id = ? mine"
             + " from llm.model_deployments d join llm.provider_credentials c on c.id = d.credential_id"
             + " where d.state = 'ENABLED' and c.state = 'ACTIVE' and d.candidate_archived_at is null"
-            // Decisión del 2026-10-21: las funciones del curso no usan keys personales.
+            // Decisión del 2026-10-21: las funciones del curso no usan keys
+            // personales.
             + " and (c.scope = 'GLOBAL' or c.course_cohort_id = ?)"
             + " order by c.provider_key, c.display_name, d.model_id",
         (rs, rowNum) -> new CourseModelOption(

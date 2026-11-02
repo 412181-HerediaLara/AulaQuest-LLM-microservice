@@ -295,4 +295,53 @@ class AgentMentionServiceTest {
     return new AgentMentionService.Request(
         UUID.randomUUID().toString(), COHORT_ID, THREAD_ID, "student", STUDENT_ID, text);
   }
+
+  @Test
+  @DisplayName("SDD 09 — reproduce el caso 27/10: 8 citas bajan a una por página y sin tablas crudas")
+  void theRealCaseOfEightCitationsIsGroupedByPageAndCleaned() {
+    UUID doc = UUID.randomUUID();
+    String table = "| 0 | 0 | 0 |\n| --- | --- | --- |\n| 0 | 0 | 0 |";
+    List<DocumentChunk> chunks =
+        List.of(
+            DocumentChunk.nuevo(UUID.randomUUID(), doc, "Manual", 4, 0, table)
+                .conSimilitud(0.93).conClasificacion("TABLE", null),
+            DocumentChunk.nuevo(UUID.randomUUID(), doc, "Manual", 4, 1,
+                    "La evaluación formativa permite ajustar la enseñanza durante el proceso y no solo al final.")
+                .conSimilitud(0.94),
+            DocumentChunk.nuevo(UUID.randomUUID(), doc, "Manual", 4, 2, table)
+                .conSimilitud(0.90).conClasificacion("TABLE", null),
+            DocumentChunk.nuevo(UUID.randomUUID(), doc, "Manual", 5, 3, table)
+                .conSimilitud(0.89).conClasificacion("TABLE", null),
+            DocumentChunk.nuevo(UUID.randomUUID(), doc, "Manual", 8, 4, table)
+                .conSimilitud(0.88).conClasificacion("TABLE", null),
+            DocumentChunk.nuevo(UUID.randomUUID(), doc, "Manual", 8, 5,
+                    "El diagrama muestra el recorrido de una inscripción entre sus componentes principales.")
+                .conSimilitud(0.89).conClasificacion("DIAGRAM", null),
+            DocumentChunk.nuevo(UUID.randomUUID(), doc, "Manual", 9, 6, table)
+                .conSimilitud(0.86).conClasificacion("TABLE", null),
+            DocumentChunk.nuevo(UUID.randomUUID(), doc, "Manual", 12, 7,
+                    "La conclusión del capítulo resume los conceptos centrales del material estudiado.")
+                .conSimilitud(0.85));
+    when(ragQueryService.queryCohortContext(any(UUID.class), anyString(), anyInt()))
+        .thenReturn(chunks);
+    when(modelInvocationService.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(),
+            any(), nullable(CallerIdentity.class)))
+        .thenReturn(new ModelInvocationResult("Respuesta con fuentes.", "tok", "model-v1"));
+
+    var result = service.processMention(request("¿qué es la evaluación formativa?"), ACTOR);
+
+    assertThat(result).isPresent();
+    var citations = result.get().citations();
+    assertThat(citations).hasSize(5);
+    assertThat(citations).extracting(AgentMentionService.Citation::pageNumber)
+        .containsExactly(4, 5, 8, 9, 12);
+    assertThat(citations).allSatisfy(citation -> {
+      assertThat(citation.excerpt()).doesNotStartWith("[Fuente:");
+      assertThat(citation.excerpt()).doesNotStartWith("|");
+      assertThat(citation.excerpt()).doesNotContain("|");
+      assertThat(citation.excerpt().length()).isLessThanOrEqualTo(300);
+    });
+    assertThat(citations.get(0).excerpt()).contains("evaluación formativa");
+    assertThat(citations.get(2).excerpt()).contains("diagrama");
+  }
 }

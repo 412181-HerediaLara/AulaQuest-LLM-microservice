@@ -94,12 +94,13 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   //   y GET /me/ai-consumption/credentials.
   // - 4 rutas del retiro de gobierno de calibración (2026-10-25): GET /admin/audit-events,
   //   GET y PUT /admin/calibration-verification-policy y PUT /admin/calibration-limits.
-  // 328: inventario de controladores de producción. El descubrimiento filtra
+  // + 2 rutas de administración de Créditos: bolsa distribuible y recarga incremental masiva.
+  // 333: inventario de controladores de producción. El descubrimiento filtra
   // los @RestController de src/test (target/test-classes), que se colaban según
   // qué contexto cacheado reutilizara la corrida y movían el conteo. Con el
   // filtro, el número es estable y la tolerancia ±3 sigue detectando un alta de
   // endpoints sin revisar.
-  private static final int INVENTARIO_ESPERADO = 328;
+  private static final int INVENTARIO_ESPERADO = 337;
   private static final int TOLERANCIA_INVENTARIO = 3;
   /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
   private static final Set<String> CREDITOS = Set.of(
@@ -112,7 +113,9 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
       "GET /api/llm/courses/{course_cohort_id}/ai-consumption/credits",
       "GET /api/llm/courses/{course_cohort_id}/ai-consumption/credits/students",
       "GET /api/llm/courses/{course_cohort_id}/ai-consumption/credits/students/{student_id}",
-      "GET /api/llm/courses/{course_cohort_id}/ai-consumption/credits/history");
+      "GET /api/llm/courses/{course_cohort_id}/ai-consumption/credits/history",
+      "GET /api/llm/courses/{course_cohort_id}/ai-budget/credits",
+      "POST /api/llm/courses/{course_cohort_id}/ai-budget/students/bulk/top-ups/credits");
   private static final String PAQUETE_SERVICIO = "ar.edu.utn.frc.tup.piv.llm";
   private static final Pattern VARIABLE_DE_RUTA = Pattern.compile("\\{[^}]+}");
   private static final String VALOR_UUID = "00000000-0000-4000-8000-0000000000ab";
@@ -220,7 +223,7 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
         .as("Las rutas públicas declaradas deben existir en el servicio (exención no vencida)")
         .containsAll(PUBLICAS.keySet());
     assertThat(operaciones.stream().map(Operacion::clave))
-        .as("Las diez lecturas de Créditos deben formar parte del inventario protegido")
+        .as("Las rutas de Créditos deben formar parte del inventario protegido")
         .containsAll(CREDITOS);
   }
 

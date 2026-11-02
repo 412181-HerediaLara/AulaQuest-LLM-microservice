@@ -20,7 +20,10 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 /** IT de D-132 contra PostgreSQL real (V58): la subcorrida durable se registra,
  * conserva el snapshot inmutable de la evaluación previa, reencola el intento sin
@@ -41,6 +44,7 @@ class SkillIncidentReprocessingIT extends AbstractIntegrationIT {
   @AfterEach
   void cleanUp() {
     SecurityContextHolder.clearContext();
+    RequestContextHolder.resetRequestAttributes();
     for (UUID attempt : attempts) {
       jdbc.update(
           "delete from llm.skill_incident_reprocessing_runs where target_attempt_id = ?", attempt);
@@ -128,6 +132,15 @@ class SkillIncidentReprocessingIT extends AbstractIntegrationIT {
         admin.toString(), null, List.of(new SimpleGrantedAuthority("ROLE_ADMIN")));
     auth.setDetails(new GatewayCallerDetails(admin.toString(), "req-http", "trace-http", java.util.Set.of("ADMIN")));
     SecurityContextHolder.getContext().setAuthentication(auth);
+    // The controller is proxied by the authz starter: the legacy role it reads
+    // comes from the gateway headers of the current request.
+    var request = new MockHttpServletRequest();
+    request.addHeader("X-User-Id", admin.toString());
+    request.addHeader("X-Principal-Type", "user");
+    request.addHeader("X-User-Roles", "ADMIN");
+    request.addHeader("X-Request-Id", "req-http");
+    request.addHeader("X-Organization-Id", UUID.randomUUID().toString());
+    RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
     var result = controller.reprocess(
         incident,
         "it-reprocess-" + UUID.randomUUID(),
@@ -307,8 +320,9 @@ class SkillIncidentReprocessingIT extends AbstractIntegrationIT {
     jdbc.update(
         "insert into llm.deferred_evaluations"
             + " (attempt_id, course_cohort_id, learner_id, transcript, state,"
-            + " evaluation_profile_snapshot_id, last_reason, retry_count)"
-            + " values (?, ?, ?, null, 'RETRY_EXHAUSTED', ?, 'MODEL_UNAVAILABLE', 5)",
+            + " evaluation_profile_snapshot_id, last_reason, retry_count, organization_id)"
+            + " values (?, ?, ?, null, 'RETRY_EXHAUSTED', ?, 'MODEL_UNAVAILABLE', 5,"
+            + " 'a0000000-0000-4000-8000-000000000001'::uuid)",
         attempt,
         course,
         UUID.randomUUID(),
@@ -322,9 +336,9 @@ class SkillIncidentReprocessingIT extends AbstractIntegrationIT {
     jdbc.update(
         "insert into llm.deferred_evaluations"
             + " (attempt_id, course_cohort_id, learner_id, transcript, state,"
-            + " evaluation_profile_snapshot_id, last_reason, retry_count)"
+            + " evaluation_profile_snapshot_id, last_reason, retry_count, organization_id)"
             + " values (?, ?, ?, '[\"origin transcript\"]'::jsonb, 'DEFERRED', ?,"
-            + " 'MODEL_UNAVAILABLE', 2)",
+            + " 'MODEL_UNAVAILABLE', 2, 'a0000000-0000-4000-8000-000000000001'::uuid)",
         attempt,
         course,
         UUID.randomUUID(),

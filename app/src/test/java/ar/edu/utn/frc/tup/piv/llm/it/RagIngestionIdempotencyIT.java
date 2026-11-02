@@ -4,10 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIndexer;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -16,6 +18,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -32,9 +35,16 @@ class RagIngestionIdempotencyIT extends AbstractIntegrationIT {
 
   @Autowired RagMaterialIndexer indexer;
   @Autowired RagIngestionJobRepository jobQueue;
+  @Autowired OrganizationScopeContext organizations;
 
   private final UUID cohort = UUID.randomUUID();
   private final String materialId = UUID.randomUUID().toString();
+
+  /** Sin dueño registrado el encolado se descarta: el curso del test pertenece a la organización de test. */
+  @BeforeEach
+  void ownTheCohort() {
+    ownCourse(cohort);
+  }
 
   /** Encola un trabajo del material. El anterior del mismo material pasa a FAILED para que el encolado no lo
    * descarte como duplicado: así se simula una reentrega o un huérfano
@@ -120,7 +130,10 @@ class RagIngestionIdempotencyIT extends AbstractIntegrationIT {
             pool.submit(
                 () -> {
                   start.await(5, TimeUnit.SECONDS);
-                  return indexer.ingestText(job, List.of(new ExtractedPage(1, v2))).document();
+                  // Cada hilo de worker fija su organización, como el worker real.
+                  try (var ignored = organizations.bindOrganization(TestOrganization.ID)) {
+                    return indexer.ingestText(job, List.of(new ExtractedPage(1, v2))).document();
+                  }
                 }));
       }
       start.countDown();
