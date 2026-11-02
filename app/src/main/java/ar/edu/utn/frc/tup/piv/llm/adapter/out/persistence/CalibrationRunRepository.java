@@ -280,6 +280,25 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
    * @return la corrida creada o la ya existente con esa clave.
    * @throws CodedException si no son institucionales publicados (409) */
   public Run createPlatform(CalibrationTarget target, UUID key, UUID actor) {
+    return createPlatform(target, key, null, actor);
+  }
+
+  /** @param key clave de idempotencia
+   * @return la huella del pedido que creó la corrida institucional con esa clave; vacía si no hay
+   *     corrida o es anterior a la huella */
+  public Optional<String> platformRequestHash(UUID key) {
+    return jdbc.query("select request_hash from llm.calibration_runs where stage='PLATFORM'"
+        + " and course_id is null and idempotency_key=? and request_hash is not null",
+        (rs, row) -> rs.getString(1), key).stream().findFirst();
+  }
+
+  /** @param target rúbrica, golden set y modelo candidato institucionales.
+   * @param key clave de idempotencia, o {@code null}.
+   * @param requestHash huella del pedido, o {@code null}.
+   * @param actor usuario que encola la corrida.
+   * @return la corrida creada o la ya existente con esa clave.
+   * @throws CodedException si no son institucionales publicados (409) */
+  public Run createPlatform(CalibrationTarget target, UUID key, String requestHash, UUID actor) {
     if (key != null) {
       var existing =
           jdbc
@@ -299,8 +318,8 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
         jdbc.update(
             INSERT_INTO
                 + " llm.calibration_runs(id,rubric_version_id,golden_set_version_id,model_deployment_id,"
-                + "reason,created_by_user_id,idempotency_key,stage) select"
-                + " ?,?,?,?,'MANUAL',?,?,'PLATFORM' where exists(select 1 from"
+                + "reason,created_by_user_id,idempotency_key,request_hash,stage) select"
+                + " ?,?,?,?,'MANUAL',?,?,?,'PLATFORM' where exists(select 1 from"
                 + " llm.rubric_version_v2 v join llm.rubric_families f on f.id=v.family_id where"
                 + " v.id=? and v.state='PUBLISHED' and f.scope='PLATFORM') and exists(select 1 from"
                 + " llm.golden_set_versions v join llm.golden_set_families f on f.id=v.family_id"
@@ -311,6 +330,7 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
             target.deployment(),
             actor,
             key,
+            requestHash,
             target.rubric(),
             target.golden());
     if (n == 0) {

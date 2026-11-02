@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
@@ -67,7 +68,7 @@ class InstitutionalAuthoringServiceTest {
     when(calibration.findByKey(KEY)).thenReturn(Optional.empty());
     when(goldenSets.createPreparedDraft(any(), eq(RUBRIC), eq(KEYS), any()))
         .thenReturn(new CourseGoldenSetVersion(GOLDEN, UUID.randomUUID(), 1, "DRAFT", null));
-    when(calibration.start(GOLDEN, RUBRIC, KEY, ACTOR.delegatedUserId()))
+    when(calibration.start(eq(GOLDEN), eq(RUBRIC), eq(KEY), anyString(), eq(ACTOR.delegatedUserId())))
         .thenReturn(new StartedRun(RUN, RUBRIC, GOLDEN, "QUEUED"));
   }
 
@@ -91,7 +92,7 @@ class InstitutionalAuthoringServiceTest {
     order.verify(goldenSets).createPreparedDraft("Institucional", RUBRIC, KEYS, ACTOR);
     order.verify(goldenSets, times(3)).addPreparedCase(eq(GOLDEN), eq(KEYS), any(), eq(ACTOR));
     order.verify(goldenSets).publish(GOLDEN, ACTOR);
-    order.verify(calibration).start(GOLDEN, RUBRIC, KEY, ACTOR.delegatedUserId());
+    order.verify(calibration).start(eq(GOLDEN), eq(RUBRIC), eq(KEY), anyString(), eq(ACTOR.delegatedUserId()));
     verifyNoInteractions(locks);
   }
 
@@ -143,7 +144,7 @@ class InstitutionalAuthoringServiceTest {
     assertThatThrownBy(() -> service.confirmGoldenSet(casesRequest("MANUAL", 3), ACTOR))
         .isInstanceOfSatisfying(CodedException.class,
             e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_INSTITUTIONAL_OFFER_STALE));
-    verify(calibration, never()).start(any(), any(), any(), any());
+    verify(calibration, never()).start(any(), any(), any(), any(), any());
     verifyNoInteractions(goldenSets);
   }
 
@@ -257,7 +258,7 @@ class InstitutionalAuthoringServiceTest {
     assertThat(done.calibrationRunId()).isEqualTo(RUN);
     verify(goldenSets).createPreparedDraft("Casos", RUBRIC, KEYS, ACTOR);
     verify(goldenSets, times(3)).addPreparedCase(eq(GOLDEN), eq(KEYS), any(), eq(ACTOR));
-    verify(calibration).start(GOLDEN, RUBRIC, KEY, ACTOR.delegatedUserId());
+    verify(calibration).start(eq(GOLDEN), eq(RUBRIC), eq(KEY), anyString(), eq(ACTOR.delegatedUserId()));
   }
 
   @Test
@@ -287,5 +288,84 @@ class InstitutionalAuthoringServiceTest {
     when(calibration.findByKey(KEY)).thenReturn(Optional.of(new StartedRun(RUN, RUBRIC, GOLDEN, "QUEUED")));
     assertThat(service.confirmGoldenSet(casesRequest("MANUAL", 3), ACTOR).calibrationRunId()).isEqualTo(RUN);
     verifyNoInteractions(rubrics, goldenSets);
+  }
+
+  /** Huella que guardó la primera corrida con ese pedido. */
+  private String storedHashOfTheFirstBundle() {
+    stubCalibration();
+    when(rubrics.createPublished(any(), any()))
+        .thenReturn(new InstitutionalRubricPort.Saved(RUBRIC, "Institucional", 1));
+    service.confirmBundle(bundleRequest("MANUAL", "Institucional", null), ACTOR);
+    var hash = ArgumentCaptor.forClass(String.class);
+    verify(calibration).start(eq(GOLDEN), eq(RUBRIC), eq(KEY), hash.capture(), eq(ACTOR.delegatedUserId()));
+    return hash.getValue();
+  }
+
+  private void replayOf(String storedHash) {
+    when(calibration.findByKey(KEY)).thenReturn(Optional.of(new StartedRun(RUN, RUBRIC, GOLDEN, "RUNNING")));
+    when(calibration.requestHash(KEY)).thenReturn(Optional.ofNullable(storedHash));
+    when(rubrics.publishedKeys(RUBRIC)).thenReturn(Optional.of(KEYS));
+    when(rubrics.publishedName(RUBRIC)).thenReturn(Optional.of("Institucional"));
+  }
+
+  @Test
+  void theSameKeyWithTheSameBundleReplaysEvenIfTheJsonKeysComeInAnotherOrder() {
+    String stored = storedHashOfTheFirstBundle();
+    replayOf(stored);
+    var reordered = bundleRequest("MANUAL", "Institucional", null);
+    assertThat(service.confirmBundle(reordered, ACTOR).calibrationRunId()).isEqualTo(RUN);
+
+    var shuffled = (com.fasterxml.jackson.databind.node.ObjectNode) bundle(3).deepCopy();
+    var fields = new java.util.ArrayList<String>();
+    shuffled.fieldNames().forEachRemaining(fields::add);
+    var inverted = BundleFixtures.MAPPER.createObjectNode();
+    java.util.Collections.reverse(fields);
+    fields.forEach(name -> inverted.set(name, shuffled.get(name)));
+    var again = new RubricBundleConfirmationService.Confirmation(PlatformAuthoringScope.ID, "MANUAL",
+        new RubricBundleConfirmationService.Target("Institucional", null),
+        "Evaluá la autonomía con criterio estricto.", inverted, KEY);
+    assertThat(service.confirmBundle(again, ACTOR).calibrationRunId()).isEqualTo(RUN);
+  }
+
+  @Test
+  void theSameKeyWithAnotherPromptOrOtherCasesIs409() {
+    String stored = storedHashOfTheFirstBundle();
+    replayOf(stored);
+    var otherPrompt = new RubricBundleConfirmationService.Confirmation(PlatformAuthoringScope.ID, "MANUAL",
+        new RubricBundleConfirmationService.Target("Institucional", null),
+        "Evaluá la claridad con criterio laxo.", bundle(3), KEY);
+    assertThatThrownBy(() -> service.confirmBundle(otherPrompt, ACTOR))
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED));
+    var otherCases = new RubricBundleConfirmationService.Confirmation(PlatformAuthoringScope.ID, "MANUAL",
+        new RubricBundleConfirmationService.Target("Institucional", null),
+        "Evaluá la autonomía con criterio estricto.", bundle(4), KEY);
+    assertThatThrownBy(() -> service.confirmBundle(otherCases, ACTOR))
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED));
+  }
+
+  @Test
+  void aRunFromBeforeTheFingerprintIsComparedOnlyByItsKeysAndName() {
+    replayOf(null);
+    assertThat(service.confirmBundle(bundleRequest("MANUAL", "Institucional", null), ACTOR).calibrationRunId())
+        .isEqualTo(RUN);
+  }
+
+  @Test
+  void theSameKeyWithOtherCasesForTheSameTemplateIs409AndTheSameOnesReplay() {
+    stubCalibration();
+    when(calibration.profileRubric()).thenReturn(Optional.of(RUBRIC));
+    when(rubrics.publishedKeys(RUBRIC)).thenReturn(Optional.of(KEYS));
+    service.confirmGoldenSet(casesRequest("MANUAL", 3), ACTOR);
+    var hash = ArgumentCaptor.forClass(String.class);
+    verify(calibration).start(eq(GOLDEN), eq(RUBRIC), eq(KEY), hash.capture(), eq(ACTOR.delegatedUserId()));
+
+    when(calibration.findByKey(KEY)).thenReturn(Optional.of(new StartedRun(RUN, RUBRIC, GOLDEN, "QUEUED")));
+    when(calibration.requestHash(KEY)).thenReturn(Optional.of(hash.getValue()));
+    assertThat(service.confirmGoldenSet(casesRequest("MANUAL", 3), ACTOR).calibrationRunId()).isEqualTo(RUN);
+    assertThatThrownBy(() -> service.confirmGoldenSet(casesRequest("MANUAL", 4), ACTOR))
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED));
   }
 }

@@ -31,11 +31,18 @@ public class InstitutionalCalibrationAdapter implements InstitutionalCalibration
 
   /** {@inheritDoc} */
   @Override
-  public StartedRun start(UUID goldenSetVersionId, UUID rubricVersionId, UUID key, UUID actorId) {
+  public Optional<String> requestHash(UUID key) {
+    return runs.platformRequestHash(key);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public StartedRun start(UUID goldenSetVersionId, UUID rubricVersionId, UUID key, String requestHash,
+      UUID actorId) {
     var target = candidate();
     return started(runs.createPlatform(
         new CalibrationRunRepository.CalibrationTarget(rubricVersionId, goldenSetVersionId, target.id()),
-        key, actorId));
+        key, requestHash, actorId));
   }
 
   /** {@inheritDoc} */

@@ -206,6 +206,21 @@ class InstitutionalRubricAuthoringIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void theSameKeyWithOtherContentIs409AndKeepsTheFirstRunWithItsFingerprint() throws Exception {
+    String key = UUID.randomUUID().toString();
+    String name = unique("Huella");
+    var first = body(confirm(key, manual(name, null, BundleFixtures.bundle(3))).andExpect(status().isCreated()));
+
+    var reused = body(confirm(key, manual(name, null, BundleFixtures.bundle(4))).andExpect(status().isConflict()));
+
+    assertThat(reused.path("code").asText()).isEqualTo("LLM_IDEMPOTENCY_KEY_REUSED");
+    assertThat(count("select count(*) from llm.calibration_runs where idempotency_key = cast(? as uuid)"
+        + " and request_hash is not null", key)).isEqualTo(1);
+    var again = body(confirm(key, manual(name, null, BundleFixtures.bundle(3))).andExpect(status().isCreated()));
+    assertThat(again.path("calibration_run_id").asText()).isEqualTo(first.path("calibration_run_id").asText());
+  }
+
+  @Test
   void aRepeatedNameIs409_aMissingKeyIs422_andAnInvalidBundleIs422() throws Exception {
     String name = unique("Nombre");
     publish(name);
