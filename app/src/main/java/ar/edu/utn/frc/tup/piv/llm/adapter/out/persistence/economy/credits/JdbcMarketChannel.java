@@ -50,7 +50,17 @@ public final class JdbcMarketChannel implements MarketChannelPort {
   }
 
   @Override
+  public Optional<String> offer(Scope scope, UUID pool) {
+    return jdbc.query("select offer_reference from llm.credit_market_caps where id=? and organization_id=?"
+        + " and course_cohort_id=?", (rs, row) -> rs.getString(1), pool, scope.organizationId(), scope.courseCohortId())
+        .stream().findFirst();
+  }
+
+  @Override
   public Optional<OrderView> order(UUID organization, String caller, String reference) {
+    // Positions aggregate only the buyer's lots of this order (indexes
+    // credit_lots_fifo and credit_postings_position), never the
+    // credit_lot_positions view, which aggregates the whole ledger.
     return jdbc.query("""
         select o.id,o.course_cohort_id,o.cap_id,o.student_id,o.amount_usd,o.state,o.version,
           coalesce(sum(p.allocated_usd),0) delivered,
@@ -60,7 +70,18 @@ public final class JdbcMarketChannel implements MarketChannelPort {
             -p.reserved_usd-p.reservation_coverage_usd,0)),0) remaining,
           coalesce(bool_or(p.allocated_usd>0 and (s.backing<>'ACTIVE' or s.approval<>'APPROVED')),false) restricted
         from llm.credit_market_orders o
-        left join llm.credit_lot_positions p on p.order_id=o.id and p.student_id is not null
+        left join lateral (
+          select l.source_id,
+            coalesce(sum(x.delta_usd) filter (where x.dimension='ALLOCATION'),0) allocated_usd,
+            coalesce(sum(x.delta_usd) filter (where x.dimension='CONSUMPTION'),0) consumed_usd,
+            coalesce(sum(x.delta_usd) filter (where x.dimension='RESERVATION'),0) reserved_usd,
+            coalesce(sum(x.delta_usd) filter (where x.dimension='CONSUMPTION_COVERAGE'),0) consumption_coverage_usd,
+            coalesce(sum(x.delta_usd) filter (where x.dimension='RESERVATION_COVERAGE'),0) reservation_coverage_usd
+          from llm.credit_lots l
+          left join llm.credit_postings x on x.lot_id=l.id
+          where l.course_cohort_id=o.course_cohort_id and l.student_id=o.student_id and l.order_id=o.id
+          group by l.id
+        ) p on true
         left join llm.credit_funding_sources s on s.id=p.source_id
         where o.organization_id=? and o.caller_service=? and o.order_reference=?
         group by o.id

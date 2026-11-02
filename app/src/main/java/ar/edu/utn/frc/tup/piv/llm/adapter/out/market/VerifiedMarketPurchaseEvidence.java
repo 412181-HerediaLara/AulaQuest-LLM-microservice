@@ -1,10 +1,12 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.market;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.MarketCapacityPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.MarketChannelPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.MarketPurchaseEvidencePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.MonetaryDebitVerificationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.MonetaryDebitVerificationPort.Claim;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.MonetaryDebitVerificationPort.Status;
+import ar.edu.utn.frc.tup.piv.llm.application.service.credits.market.MarketChannelCommands;
 import ar.edu.utn.frc.tup.piv.llm.application.service.credits.market.MarketChannelException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.credits.market.MarketChannelException.Code;
 import ar.edu.utn.frc.tup.piv.llm.application.service.credits.market.MarketEvidence;
@@ -19,11 +21,16 @@ import org.springframework.stereotype.Component;
 @Component
 @ConditionalOnProperty(name = "llm.credits.market.enabled", havingValue = "true")
 public final class VerifiedMarketPurchaseEvidence implements MarketPurchaseEvidencePort {
+  /** Durable pool terms: the offer each order was reserved from. */
+  private final MarketChannelPort channel;
   /** Absent until Mercado, Accounting and security agree a verifiable proof. */
   private final Optional<MonetaryDebitVerificationPort> verifier;
 
-  /** @param verifierParam agreed monetary verifier; absent today */
-  public VerifiedMarketPurchaseEvidence(Optional<MonetaryDebitVerificationPort> verifierParam) {
+  /** @param channelParam durable pool terms
+   * @param verifierParam agreed monetary verifier; absent today */
+  public VerifiedMarketPurchaseEvidence(MarketChannelPort channelParam,
+      Optional<MonetaryDebitVerificationPort> verifierParam) {
+    channel = channelParam;
     verifier = verifierParam;
   }
 
@@ -45,13 +52,18 @@ public final class VerifiedMarketPurchaseEvidence implements MarketPurchaseEvide
 
   @Override
   public void requireCapRelease(MarketCapacityPort.Cap cap) {
-    // Reducing a commercial pool still needs an agreed commercial closure.
+    // Reducing an open commercial pool needs an agreed commercial
+    // reduction; B8 only stops sales through the closure request.
     throw new IllegalStateException("Commercial pool reduction is pending team agreement");
   }
 
   private void require(MarketCapacityPort.Order order, Status expected) {
-    var claim = new Claim(order.scope().organizationId(), order.student(), order.reference(),
-        MarketEvidence.declaredHold(order.evidence()).orElse(null));
+    // Terms come from durable LLM state, never from the request body, so
+    // a debit for another offer or quantity cannot deliver this order.
+    String offer = channel.offer(order.scope(), order.cap())
+        .orElseThrow(() -> new IllegalStateException("Order pool without offer"));
+    var claim = new Claim(order.scope().organizationId(), order.student(), order.reference(), offer,
+        MarketChannelCommands.credits(order.amountUsd()), MarketEvidence.declaredHold(order.evidence()).orElse(null));
     var answer = verifier.map(port -> port.verify(claim)).orElseGet(MonetaryDebitVerificationPort.Verification::unverifiable);
     if (answer == null || answer.status() == Status.UNVERIFIABLE) {
       throw new MarketChannelException(Code.PAYMENT_UNVERIFIABLE);

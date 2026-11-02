@@ -18,6 +18,11 @@ public interface MarketChannelPort {
    * @return the direct-purchase pool for that offer, if provisioned */
   Optional<UUID> directPool(CreditProvenancePort.Scope scope, String offer);
 
+  /** @param scope organization and cohort
+   * @param pool capacity pool
+   * @return the offer reference the pool was provisioned for */
+  Optional<String> offer(CreditProvenancePort.Scope scope, UUID pool);
+
   /** @param organization signed caller organization
    * @param caller technical caller that owns the order identity
    * @param reference commercial order reference

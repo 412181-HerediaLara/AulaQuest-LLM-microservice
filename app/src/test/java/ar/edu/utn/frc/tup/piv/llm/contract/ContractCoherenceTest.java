@@ -54,15 +54,13 @@ class ContractCoherenceTest {
   private static final String OPENAPI = "docs/contracts/llm-service.openapi.yaml";
   private static final String MODERACION = "docs/contracts/llm-service-v1-moderacion.openapi.yaml";
   private static final String CREDITS = "docs/contracts/credit-economy.openapi.json";
+  /** Unapproved, disabled B8 candidate: guarded like a contract, published by nobody. */
+  private static final String MARKET = "docs/contracts/equipos/mercado-b8-credit-market.candidate.openapi.json";
 
   /** Lower bound so a broken discovery or contract read cannot make the test pass vacuously. */
   private static final int MIN_COVERED_TYPES = 25;
 
   private static final ObjectMapper MAPPER = new ObjectMapper();
-
-  /** B8 channel: candidate contract not approved, routes disabled by default; published on ratification. */
-  private static final String B8 = "MarketChannelDtos: /api/llm/internal/v1/credit-market is the unapproved B8 candidate"
-      + " (docs/contracts/equipos/mercado-b8-creditos-ia-contrato-candidato.md), disabled by default";
 
   /**
    * Current wire names that belong to another contract or the local demo console. Every exception
@@ -70,33 +68,6 @@ class ContractCoherenceTest {
    * exactly match the undeclared names, so stale exceptions and new undocumented properties fail.
    */
   private static final Map<String, String> KNOWN_UNDECLARED_WIRE_NAMES = Map.ofEntries(
-      Map.entry("cohort_id", "AgentMentionRequest: POST /v1/agent/mentions is owned by another API contract;"
-          + " also " + B8),
-      Map.entry("allocated_credits", B8),
-      Map.entry("available_credits", B8),
-      Map.entry("backing_restricted", B8),
-      Map.entry("capacity_pool_id", B8),
-      Map.entry("commitments_pending", B8),
-      Map.entry("credits_applied", B8),
-      Map.entry("credits_delivered", B8),
-      Map.entry("credits_in_use", B8),
-      Map.entry("credits_policy", B8),
-      Map.entry("credits_quantity", B8),
-      Map.entry("credits_remaining", B8),
-      Map.entry("delivered_credits", B8),
-      Map.entry("delivery", B8),
-      Map.entry("delivery_status", B8),
-      Map.entry("hold_id", B8),
-      Map.entry("offer_id", B8),
-      Map.entry("order_id", B8),
-      Map.entry("package_credits", B8),
-      Map.entry("packages_available", B8),
-      Map.entry("rejection_code", B8),
-      Map.entry("released_credits", B8),
-      Map.entry("reservation_id", B8),
-      Map.entry("reservation_status", B8),
-      Map.entry("reserved_credits", B8),
-      Map.entry("restricted_credits", B8),
       Map.entry("down", "ProviderState: only the local moderation demo console emits this field"),
       Map.entry("message_id", "AgentMentionRequest: POST /v1/agent/mentions is owned by another API contract"),
       Map.entry("queue_pending", "ConsoleState: only the local moderation demo console emits this field"),
@@ -110,12 +81,14 @@ class ContractCoherenceTest {
     Map<String, Object> mainDocument = load(root.resolve(OPENAPI));
     Map<String, Object> moderationDocument = load(root.resolve(MODERACION));
     Map<String, Object> creditsDocument = load(root.resolve(CREDITS));
+    Map<String, Object> marketDocument = load(root.resolve(MARKET));
 
     // Every published contract, including the additive credits document, is guarded.
     List<FileResult> contractChecks = List.of(
         ContractSnakeCaseAnalyzer.analyzeOpenApi(OPENAPI, mainDocument),
         ContractSnakeCaseAnalyzer.analyzeOpenApi(MODERACION, moderationDocument),
-        ContractSnakeCaseAnalyzer.analyzeOpenApi(CREDITS, creditsDocument));
+        ContractSnakeCaseAnalyzer.analyzeOpenApi(CREDITS, creditsDocument),
+        ContractSnakeCaseAnalyzer.analyzeOpenApi(MARKET, marketDocument));
     assertThat(contractChecks)
         .as("the OpenAPI documents must be snake_case before comparing them with the code")
         .allSatisfy(result -> assertThat(result.violations()).isEmpty());
@@ -124,11 +97,13 @@ class ContractCoherenceTest {
     collectNames(mainDocument, mainDocument, declared, new TreeSet<>());
     collectNames(moderationDocument, moderationDocument, declared, new TreeSet<>());
     collectNames(creditsDocument, creditsDocument, declared, new TreeSet<>());
+    collectNames(marketDocument, marketDocument, declared, new TreeSet<>());
 
     Map<String, Set<String>> schemas = new TreeMap<>();
     collectSchemaProperties(mainDocument, schemas);
     collectSchemaProperties(moderationDocument, schemas);
     collectSchemaProperties(creditsDocument, schemas);
+    collectSchemaProperties(marketDocument, schemas);
 
     AnalysisResult analysis = new SnakeCaseHttpContractAnalyzer().analyze(discoverControllers());
 

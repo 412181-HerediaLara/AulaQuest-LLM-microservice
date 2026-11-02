@@ -58,11 +58,13 @@ public class MarketCreditChannelAdvice {
     return problem(HttpStatus.CONFLICT, Code.IDEMPOTENCY_CONFLICT, request);
   }
 
-  /** @param failure malformed body, identifier or parameter
+  /** Client input only: an IllegalArgumentException from a core invariant
+   * is an internal failure, so it falls to {@link #unexpected}.
+   * @param failure malformed body, identifier or parameter
    * @param request causal request
    * @return validation error without parser details */
   @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class,
-      MissingServletRequestParameterException.class, IllegalArgumentException.class})
+      MissingServletRequestParameterException.class})
   public ProblemDetail invalid(Exception failure, HttpServletRequest request) {
     logger.info("Credit market invalid request request_id={} type={}", MDC.get(TraceContext.REQUEST_ID_MDC_KEY),
         failure.getClass().getSimpleName());

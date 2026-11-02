@@ -29,25 +29,27 @@ public interface MonetaryDebitVerificationPort {
   /** @param organization tenant bound to the LLM order
    * @param student buyer bound to the LLM order
    * @param order commercial order reference bound to the LLM order
+   * @param offer offer of the pool the LLM order reserved from
+   * @param credits whole credits the LLM order reserved
    * @param hold declared hold, or null to resolve it by order */
-  record Claim(UUID organization, UUID student, String order, String hold) {
-    /** Requires the bound identity; the hold stays opaque. */
+  record Claim(UUID organization, UUID student, String order, String offer, long credits, String hold) {
+    /** Requires the bound identity and terms; the hold stays opaque. */
     public Claim {
       Objects.requireNonNull(organization, "organization");
       Objects.requireNonNull(student, "student");
       Objects.requireNonNull(order, "order");
-      if (hold != null && (hold.isBlank() || hold.length() > MAX_HOLD)) {
-        throw new IllegalArgumentException("Invalid monetary reference");
+      Objects.requireNonNull(offer, "offer");
+      if (credits <= 0 || hold != null && (hold.isBlank() || hold.length() > MAX_HOLD)) {
+        throw new IllegalArgumentException("Invalid monetary claim");
       }
     }
   }
 
-  /** @param status authority state
-   * @param organization tenant the authority attributes the hold to
-   * @param student account the authority debited or retained
-   * @param order commercial reference the authority correlated
-   * @param hold authority hold identity */
-  record Verification(Status status, UUID organization, UUID student, String order, String hold) {
+  // The authority's statement: status, the tenant it attributes the hold
+  // to, the account it debited or retained, the order it correlated, the
+  // offer and credit quantity it charged for, and its hold identity.
+  record Verification(Status status, UUID organization, UUID student, String order, String offer, long credits,
+      String hold) {
     /** Requires a status; identities may be absent when unverifiable. */
     public Verification {
       Objects.requireNonNull(status, "status");
@@ -55,14 +57,15 @@ public interface MonetaryDebitVerificationPort {
 
     /** @return a statement with no authoritative content */
     public static Verification unverifiable() {
-      return new Verification(Status.UNVERIFIABLE, null, null, null, null);
+      return new Verification(Status.UNVERIFIABLE, null, null, null, null, 0, null);
     }
 
     /** @param claim bound terms
-     * @return true only when every authority identity matches */
+     * @return true only when every authority identity and term matches */
     public boolean binds(Claim claim) {
       return claim.organization().equals(organization) && claim.student().equals(student)
-          && claim.order().equals(order) && hold != null && (claim.hold() == null || claim.hold().equals(hold));
+          && claim.order().equals(order) && claim.offer().equals(offer) && claim.credits() == credits
+          && hold != null && (claim.hold() == null || claim.hold().equals(hold));
     }
   }
 }

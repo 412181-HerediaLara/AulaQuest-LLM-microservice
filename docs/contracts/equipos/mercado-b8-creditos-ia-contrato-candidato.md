@@ -32,7 +32,7 @@ El precio en monedas **nunca** viaja a LLM ni modifica `CREDITS_V1` (USD 1 = 100
 | `organization_id` | UUID | Obligatorio en todo cuerpo de comando (ausente → 400 `invalid_request`). Debe ser igual a la organización del token técnico firmado (`X-Organization-Id` inyectado por el Gateway); distinto → 403 `context_mismatch`. |
 | `cohort_id` | UUID | Es el `course_cohort_id` de LLM. **Mercado usa `course_id`; G03 no lo convierte.** Mercado debe confirmar que su `course_id` es exactamente esa cohorte (mismo UUID) o enviar la cohorte canónica. |
 | `student_id` | UUID | Usuario de Identity. Mercado verifica pertenencia del comprador a la cohorte; LLM no consulta matrícula (pendiente acordar si debe hacerlo). |
-| `credits_quantity` | entero > 0, múltiplo de 10 | Tamaño fijo del paquete. Múltiplo de 10 porque el núcleo guarda USD con 4 decimales. |
+| `credits_quantity` | entero > 0, múltiplo de 10 | Tamaño del paquete; inmutable para la orden y atado a la verificación de pago (§4.5). Múltiplo de 10 porque el núcleo guarda USD con 4 decimales. **Hoy LLM no exige que coincida con el paquete vinculado**: ese tamaño no se persiste (§10). |
 | `hold_id` | string opaco ≤ 120 | Emitido por Accounting. **Es un puntero, nunca una prueba.** |
 
 ## 3. Transporte y seguridad
@@ -67,6 +67,10 @@ Todas las respuestas llevan `contract_version: "b8-candidate-1"` y cantidades en
 enteros** (`credits_policy: "CREDITS_V1"`), redondeadas hacia abajo para no sobrestimar capacidad.
 
 ### 4.1 Vincular cupo (decisión: vincular, no crear)
+
+`POST /pools/link` es una **consulta idempotente por oferta**: no crea ni modifica nada (tampoco
+guarda `credits_quantity`, que solo sirve para calcular `packages_available`). Es `POST` porque
+lleva `organization_id` en el cuerpo, como el resto de los comandos. Ver §10 sobre el paquete fijo.
 
 **Mercado no crea cupos.** Un actor G03 facultado aprovisiona el cupo sobre el núcleo
 (`MarketCapacityPort.configureCap`, comando humano con contexto financiero, versión optimista y
@@ -146,15 +150,17 @@ POST /orders/{order_id}/delivery
 { "organization_id": "…", "cohort_id": "…", "reservation_id": "9a41…", "hold_id": "accounting-hold-ref" }
 ```
 LLM pregunta **a la autoridad monetaria** (puerto `MonetaryDebitVerificationPort`) por ese hold y
-acredita solo si la respuesta es `COMMITTED` **y** vincula la misma organización, alumno, orden y
-hold que LLM ya tiene ligados a la reserva. Nunca usa datos del cuerpo como prueba.
+acredita solo si la respuesta es `COMMITTED` **y** vincula la misma organización, alumno, orden,
+`offer_id`, cantidad de créditos y hold que LLM ya tiene ligados a la reserva. La oferta sale del
+cupo y la cantidad de la orden durable, nunca del cuerpo: un débito por un paquete menor o por otra
+oferta con el mismo `order_id` no acredita. El precio en monedas no viaja a LLM y LLM no lo compara.
 
 | Respuesta de la autoridad | Resultado |
 |---|---|
 | `COMMITTED` y vínculo exacto | 200 `DELIVERED` (una sola vez) |
 | `HELD` (retenido, no debitado) | 422 `payment_held`, `retryable: true` |
 | `RELEASED` (liberado/rechazado/vencido) | 422 `payment_released` |
-| Vínculo distinto (otro alumno, orden, tenant u hold) | 422 `payment_evidence_mismatch` |
+| Vínculo distinto (otro alumno, orden, tenant, oferta, cantidad u hold) | 422 `payment_evidence_mismatch` |
 | Sin respuesta / sin verificador | 503 `payment_unverifiable`, `retryable: true` |
 
 Respaldo congelado o en revisión → 409 `delivery_blocked`, `retryable: true` (§7). Orden
@@ -191,6 +197,11 @@ Repetible y monótono (nunca reabre):
 Respuesta: forma de §4.2 + `released_credits` (liberado por esta solicitud) y
 `commitments_pending`. Mercado repite la solicitud tras resolver cada orden pendiente hasta ver
 `CLOSED`. Capacidad congelada del cupo no se libera hasta reactivarse o sustituirse.
+
+Liberar el remanente libre **al cerrar** es lo único que B8 hace sobre la capacidad de un cupo. Lo
+que sigue cerrado hasta un acuerdo comercial es **reducir un cupo abierto** sin detener las ventas
+(el núcleo rechaza hoy esa reducción en `requireCapRelease`). Son operaciones distintas, no una
+contradicción.
 
 ## 5. Idempotencia, reintentos y recuperación
 
@@ -273,7 +284,7 @@ repetir el mismo `PUT` (idempotente) es la forma segura de resolverlo.
 
 | # | Tema | Equipo | Pregunta precisa |
 |---|---|---|---|
-| 1 | Prueba de `COMMITTED` | Accounting + Mercado + seguridad | ¿Qué endpoint/evento autenticado puede consultar **LLM directamente** (identidad técnica `llm-service`, no reenviada por Mercado) que devuelva, para un `hold_id`, estado, `organization_id`, `student_id`, `order_ref` correlacionado e importe? ¿Es `GET /holds/{holdId}` con esos campos? |
+| 1 | Prueba de `COMMITTED` | Accounting + Mercado + seguridad | ¿Qué endpoint/evento autenticado puede consultar **LLM directamente** (identidad técnica `llm-service`, no reenviada por Mercado) que devuelva, para un `hold_id`, estado, `organization_id`, `student_id`, `order_ref` correlacionado, `offer_id` y cantidad de créditos cobrada (LLM los compara con la reserva; el precio en monedas no)? ¿Es `GET /holds/{holdId}` con esos campos? |
 | 2 | Hold sin ID | Accounting | ¿Existe o existirá búsqueda de hold por `order_ref` (para cancelar cuando Mercado perdió la respuesta de creación)? Sin ella, cancelar sin `hold_id` responde 503. |
 | 3 | Entrega imposible tras débito | Accounting + Mercado | Liberar un hold no revierte un `COMMITTED`. ¿Qué compensación real existe (reversión de hold confirmado / crédito de monedas) y quién la dispara si `delivery_blocked` persiste más allá de un umbral? Hoy `COINS_REVERSAL` solo cubre desafíos. |
 | 4 | TTL | Accounting + Mercado | ¿Cuál es el TTL de `DIRECT_PURCHASE` y qué pasa al vencer durante la saga? LLM no vence reservas: el vencimiento debe terminar en una cancelación explícita con `RELEASED` verificable. |
@@ -286,6 +297,7 @@ repetir el mismo `PUT` (idempotente) es la forma segura de resolverlo.
 | Estado | Contenido |
 |---|---|
 | **Implementado en LLM** (rama local, apagado) | Puertos, adaptadores, siete operaciones, autorización fail-closed, errores tipados, pruebas PostgreSQL. |
+| **Pendiente de decisión G03** | Paquete fijo: persistir el tamaño del paquete al vincular y exigir en la reserva que `credits_quantity` sea múltiplo de él. Requiere una migración Flyway nueva, todavía no aprobada; hasta entonces `POST /pools/link` no escribe nada. |
 | **Contrato acordado** | Ninguno. Este documento es candidato. |
 | **E2E validado** | No. Los tests usan un Accounting falso **solo en tests**; no prueban pagos reales. |
 | **Habilitación productiva** | No. Requiere §9, aprobación de contrato, pruebas conjuntas y decisión explícita. |
@@ -295,4 +307,7 @@ repetir el mismo `PUT` (idempotente) es la forma segura de resolverlo.
 `contract_version` identifica el candidato. Campos opcionales nuevos no cambian el significado de
 los existentes. Cambios de significado, campos obligatorios nuevos o estados incompatibles exigen
 una versión nueva y coordinación. Al ratificarse, este contrato pasará a OpenAPI versionado; hoy no
-se publica en `docs/contracts/*.openapi.json` a propósito.
+se publica en `docs/contracts/*.openapi.json` a propósito. El espejo
+[`mercado-b8-credit-market.candidate.openapi.json`](mercado-b8-credit-market.candidate.openapi.json)
+está marcado `x-contract-status: candidate-not-approved` y existe solo para que
+`ContractCoherenceTest` compare los DTOs con este contrato.

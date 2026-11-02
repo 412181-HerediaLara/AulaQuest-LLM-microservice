@@ -196,6 +196,37 @@ class MarketCreditChannelControllerTest {
         .andExpect(status().isBadRequest());
     mvc.perform(service(post(url)).content("{not json")).andExpect(status().isBadRequest());
     mvc.perform(service(get(BASE + "/orders/" + order))).andExpect(status().isBadRequest());
+    org.mockito.Mockito.reset(service);
+    when(service.credit(any(), any())).thenThrow(new IllegalArgumentException("secret-invariant"));
+    var invariant = mvc.perform(service(post(url)).content(settlementBody("h"))).andExpect(status().isInternalServerError())
+        .andExpect(jsonPath("$.code").value("credit_market_internal_error")).andReturn().getResponse().getContentAsString();
+    assertThat(invariant).doesNotContain("secret");
+  }
+
+  // Why PersonRoutePermissionsTest lists this controller as SERVICE_ONLY:
+  // no route carries @RequirePermission because no person may reach any.
+  @Test
+  void everyRouteRejectsPeopleAndDelegatedUsersBeforeTheService() throws Exception {
+    authenticate("tpi-market", PURCHASE, POOL);
+    String orders = BASE + "/orders/" + order;
+    String pools = BASE + "/pools/" + pool;
+    List<MockHttpServletRequestBuilder> routes = List.of(
+        post(BASE + "/pools/link").content("{\"organization_id\":\"" + organization + "\"}"),
+        get(pools).param("cohort_id", cohort.toString()),
+        post(pools + "/closure-requests").content("{\"organization_id\":\"" + organization + "\"}"),
+        put(orders + "/reservation").content(reserveBody(organization)),
+        get(orders).param("cohort_id", cohort.toString()),
+        post(orders + "/delivery").content(settlementBody("h")),
+        post(orders + "/cancellation").content(settlementBody("h")));
+    for (var route : routes) {
+      denied(base(route).header("X-Principal-Type", "user").header("X-Organization-Id", organization.toString())
+          .header("X-Request-Id", "r").header("traceparent", TRACE), "caller_not_authorized");
+    }
+    for (var route : List.of(put(orders + "/reservation").content(reserveBody(organization)),
+        post(orders + "/delivery").content(settlementBody("h")), get(orders).param("cohort_id", cohort.toString()))) {
+      denied(service(route).header("X-Delegated-User", UUID.randomUUID().toString()), "caller_not_authorized");
+    }
+    verifyNoInteractions(service);
   }
 
   private MockMvc mvc(MarketChannelAuthorization authorization) {

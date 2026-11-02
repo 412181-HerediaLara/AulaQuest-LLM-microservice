@@ -68,7 +68,8 @@ class PersonRoutePermissionsTest {
   private static final Set<String> SERVICE_ONLY = Set.of(
       "AuthoringRequestController", "InferenceController", "ModerationDecisionController",
       "ModerationDemoConsoleController", "GatewayDiagnosticsController", "JwksStatusController",
-      // B8 candidate: technical callers only; MarketChannelAuthorization denies every person.
+      // B8 candidate: technical callers only; MarketChannelAuthorization denies every person,
+      // proven per route by MarketCreditChannelControllerTest.everyRouteRejectsPeopleAndDelegatedUsersBeforeTheService.
       "MarketCreditChannelController");
 
   /** Single handlers that only a trusted service reaches: the starter skips

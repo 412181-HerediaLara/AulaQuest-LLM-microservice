@@ -228,7 +228,7 @@ class CreditMarketChannelIT {
   // ---------------------------------------------------------------- delivery
 
   @Test
-  void deliveryRequiresAVerifiedCommittedDebitBoundToTheSameOrder() {
+  void deliveryRequiresAVerifiedCommittedDebitBoundToTheSameOrderOfferAndQuantity() {
     UUID pool = provision("0.10");
     var service = service(jdbc, accounting);
     String order = UUID.randomUUID().toString();
@@ -240,6 +240,11 @@ class CreditMarketChannelIT {
     expect(Code.PAYMENT_EVIDENCE_MISMATCH, () -> service.credit(caller(), settlement(order, "hold-other-buyer")));
     accounting.commit("hold-other-order", UUID.randomUUID().toString(), student);
     expect(Code.PAYMENT_EVIDENCE_MISMATCH, () -> service.credit(caller(), settlement(order, "hold-other-order")));
+    // A debit for a smaller package or another offer never delivers this order.
+    accounting.commitFor("hold-smaller", order, student, OFFER, PACKAGE / 2);
+    expect(Code.PAYMENT_EVIDENCE_MISMATCH, () -> service.credit(caller(), settlement(order, "hold-smaller")));
+    accounting.commitFor("hold-other-offer", order, student, "mercado-offer-ia-1000", PACKAGE);
+    expect(Code.PAYMENT_EVIDENCE_MISMATCH, () -> service.credit(caller(), settlement(order, "hold-other-offer")));
     accounting.release("hold-released", order, student);
     expect(Code.PAYMENT_RELEASED, () -> service.credit(caller(), settlement(order, "hold-released")));
     expect(Code.INVALID_REQUEST, () -> service.credit(caller(), settlement(order, null)));
@@ -499,9 +504,10 @@ class CreditMarketChannelIT {
   // ---------------------------------------------------------------- fixtures
 
   private MarketCreditChannelService service(JdbcTemplate database, MonetaryDebitVerificationPort verifier) {
-    var evidence = new VerifiedMarketPurchaseEvidence(Optional.ofNullable(verifier));
+    var channel = new JdbcMarketChannel(database, manager(database));
+    var evidence = new VerifiedMarketPurchaseEvidence(channel, Optional.ofNullable(verifier));
     var core = new JdbcMarketCapacity(database, manager(database), new ObjectMapper(), Optional.of(evidence));
-    return new MarketCreditChannelService(core, new JdbcMarketChannel(database, manager(database)));
+    return new MarketCreditChannelService(core, channel);
   }
 
   private UUID provision(String usd) {
@@ -630,7 +636,15 @@ class CreditMarketChannelIT {
     }
 
     private void put(Status status, String hold, String order, UUID buyer) {
-      holds.put(hold, new Verification(status, null, buyer, order, hold));
+      put(status, hold, order, buyer, OFFER, PACKAGE);
+    }
+
+    void commitFor(String hold, String order, UUID buyer, String offer, long credits) {
+      put(Status.COMMITTED, hold, order, buyer, offer, credits);
+    }
+
+    private void put(Status status, String hold, String order, UUID buyer, String offer, long credits) {
+      holds.put(hold, new Verification(status, null, buyer, order, offer, credits, hold));
     }
 
     @Override
@@ -644,7 +658,8 @@ class CreditMarketChannelIT {
     }
 
     private static Verification withTenant(Verification value, Claim claim) {
-      return new Verification(value.status(), claim.organization(), value.student(), value.order(), value.hold());
+      return new Verification(value.status(), claim.organization(), value.student(), value.order(), value.offer(),
+          value.credits(), value.hold());
     }
   }
 
