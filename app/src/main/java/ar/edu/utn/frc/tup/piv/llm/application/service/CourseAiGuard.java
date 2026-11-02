@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseCalibrationPermissionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.platform.PlatformAiProperties;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationDependencyUnavailableException;
@@ -10,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseCohortNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.PlatformAuthoringScope;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -36,6 +38,9 @@ public class CourseAiGuard {
 
   /** Telemetría; ausente solo en constructores de pruebas. */
   private final GuardDecisionMetrics metrics;
+
+  /** IA de la plataforma; {@code null} en pruebas, donde su alcance no gasta. */
+  private final PlatformAiProperties platformAi;
 
   /**
    * Constructor de compatibilidad: sin fuente de permiso de calibración,
@@ -71,18 +76,36 @@ public class CourseAiGuard {
     this(modesParam, calibrationPermissionsParam, inProcessEmbeddingsParam, null);
   }
 
-  /** @param modesParam modo de IA de Cursos
+  /** Sin IA de plataforma: el alcance de plataforma no gasta.
+   * @param modesParam modo de IA de Cursos
    * @param calibrationPermissionsParam permisos de calibración
    * @param inProcessEmbeddingsParam detector de embeddings locales
    * @param metricsParam métricas de decisiones */
-  @Autowired
   public CourseAiGuard(CourseAiModePort modesParam,
       CourseCalibrationPermissionPort calibrationPermissionsParam,
       InProcessEmbeddings inProcessEmbeddingsParam, @Nullable GuardDecisionMetrics metricsParam) {
+    this(modesParam, calibrationPermissionsParam, inProcessEmbeddingsParam, metricsParam, null);
+  }
+
+  /** @param modesParam modo de IA de Cursos
+   * @param calibrationPermissionsParam permisos de calibración
+   * @param inProcessEmbeddingsParam detector de embeddings locales
+   * @param metricsParam métricas de decisiones
+   * @param platformAiParam IA de la plataforma, que decide el modo de su alcance */
+  @Autowired
+  public CourseAiGuard(CourseAiModePort modesParam,
+      CourseCalibrationPermissionPort calibrationPermissionsParam,
+      InProcessEmbeddings inProcessEmbeddingsParam, @Nullable GuardDecisionMetrics metricsParam,
+      @Nullable PlatformAiProperties platformAiParam) {
     this.modes = modesParam;
     this.calibrationPermissions = calibrationPermissionsParam;
     this.inProcessEmbeddings = inProcessEmbeddingsParam;
     this.metrics = metricsParam;
+    this.platformAi = platformAiParam;
+  }
+
+  private boolean platformEnabled() {
+    return platformAi != null && platformAi.isEnabled();
   }
 
   /** {@code true} solo con {@code AI_ENABLED}; con {@code null}, {@code UNKNOWN}
@@ -105,6 +128,9 @@ public class CourseAiGuard {
     if (courseCohortId == null) {
       return CourseAiMode.UNKNOWN;
     }
+    if (PlatformAuthoringScope.isPlatform(courseCohortId)) {
+      return platformEnabled() ? CourseAiMode.AI_ENABLED : CourseAiMode.NO_AI;
+    }
     try {
       CourseAiMode current = modes.modeOf(courseCohortId);
       return current == null ? CourseAiMode.UNKNOWN : current;
@@ -120,6 +146,9 @@ public class CourseAiGuard {
   public CalibrationPermission calibrationPermission(UUID courseCohortId) {
     if (courseCohortId == null) {
       return CalibrationPermission.UNAVAILABLE;
+    }
+    if (PlatformAuthoringScope.isPlatform(courseCohortId)) {
+      return platformEnabled() ? CalibrationPermission.ALLOWED : CalibrationPermission.DENIED;
     }
     try {
       CalibrationPermission permission = calibrationPermissions.permissionOf(courseCohortId);

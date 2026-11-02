@@ -30,7 +30,7 @@ El ledger USD existente sigue siendo la única autoridad de asignaciones, reserv
 La [matriz económica y sus límites](../../02-arquitectura-y-plataforma/fronteras-economicas-creditos-y-api-keys.md)
 identifica controles institucionales separados y las garantías que no son universales.
 
-### Dominio funcional en el historial del alumno — OpenAPI 4.45.0 (2026-11-01)
+### Dominio funcional en el historial del alumno — OpenAPI 4.46.0 (2026-11-01)
 
 Cambio aditivo de respuesta, sin endpoints, parámetros ni permisos nuevos:
 
@@ -274,7 +274,7 @@ Una página contiene cuenta autorizada, view, as_of, policy, items, coverage y n
 | quality | Calidad realmente registrada; no aprobación de una tarifa |
 | late | Evidencia posterior al cierre registrado de solicitud |
 | related_attempt_id | Referencia propia nullable |
-| domain | Exclusivo STUDENT (y PROFESSOR, ver Historial docente); string nullable, siempre presente. Dominio funcional de IA que originó el movimiento (OpenAPI 4.45.0) |
+| domain | Exclusivo STUDENT (y PROFESSOR, ver Historial docente); string nullable, siempre presente. Dominio funcional de IA que originó el movimiento (OpenAPI 4.46.0) |
 | origin | Exclusivo ADMIN: source, actor_id, related_operation_id, request_id, traceparent, cuando constan |
 
 `domain` responde "en qué se usó": es el dominio que la operación de IA dejó persistido en el
