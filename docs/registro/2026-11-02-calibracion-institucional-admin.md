@@ -22,24 +22,19 @@ ese curso. No había forma de producir la plantilla institucional con las 3 opci
 Rutas nuevas, solo ADMIN (`llm.rubric-template.write`), mismos esquemas que las del curso:
 `/admin/rubric-authoring/{prompt-previews, external-templates, external-validations, preflights, proposals, lock,
 confirmations}` y `/admin/rubric-templates/{versionId}/golden-set-confirmations`. La confirmación, en una
-transacción, publica la plantilla, publica el golden set institucional preparado para sus claves y lanza la
-corrida con el modelo candidato. El perfil institucional pasa a ese par recién cuando la corrida termina en
-`PASSED` (ver abajo). Misma `Idempotency-Key`, mismo resultado.
+transacción, publica la plantilla, publica el golden set institucional preparado para sus claves, configura el
+perfil institucional y lanza la corrida con el modelo candidato. Misma `Idempotency-Key`, mismo resultado.
 
 ## Riesgos conocidos
 
-- **El perfil se fija cuando la corrida pasa.** `CalibrationRunRepository.finish` promueve el par plantilla +
-  golden set de una corrida institucional a perfil vigente solo si queda en `PASSED`. Una corrida fallida deja el
-  perfil anterior; una corrida más vieja que otra ya encolada o aprobada no lo pisa; los días de expiración del
-  perfil se conservan. Mientras la primera corrida está en cola no hay perfil: los cursos no ven oferta y
-  `golden-set-confirmations` no puede agregar casos a esa plantilla (409 `LLM_INSTITUTIONAL_OFFER_STALE`).
+- **El perfil se fija antes de que termine la corrida.** Al confirmar, el perfil institucional ya apunta al par
+  plantilla + golden set. Si la corrida falla o no aprueba, el perfil queda igual apuntando a un par sin calibrar y
+  los cursos ven esa oferta como vigente.
 - **Casos nuevos solo para la plantilla vigente.** `golden-set-confirmations` responde 409
   `LLM_INSTITUTIONAL_OFFER_STALE` si la plantilla no es la del perfil vigente; así una versión vieja no reapunta el
   perfil ni cambia la oferta de todos los cursos.
-- **Misma `Idempotency-Key`, otro pedido.** Repetir una clave con otro bundle (otras claves de dimensión) o, al
-  crear una plantilla nueva, con otro nombre responde 409 `LLM_IDEMPOTENCY_KEY_REUSED`; no se compara el prompt.
-- **Nombres de plantilla.** `nameTaken` toma un `pg_advisory_xact_lock` por nombre, así dos pedidos con el mismo
-  nombre no crean la familia a la vez. No hay test de concurrencia.
+- **Misma `Idempotency-Key`, otro pedido.** Repetir una clave con otro bundle (otras claves de dimensión) responde 409
+  `LLM_IDEMPOTENCY_KEY_REUSED`; la comparación es por claves de dimensión, no por nombre ni prompt.
 
 - **Reintentos y presupuesto.** Repetir una `Idempotency-Key` de preflight o propuesta devuelve el trabajo ya
   encolado y no consulta el tope mensual; solo una clave nueva se corta con 429.
@@ -52,7 +47,9 @@ corrida con el modelo candidato. El perfil institucional pasa a ese par recién 
 ## Pendiente
 
 - Índice único parcial por nombre en las familias `PLATFORM` (requiere una migración nueva; falta aprobación).
-- Comparar también un hash del contenido al repetir una clave de `confirmations` (requiere guardarlo: columna nueva).
+- Comparar también el nombre al repetir una clave de `confirmations`.
+
+- Fijar el perfil recién cuando la corrida aprueba (hoy se fija al confirmar, ver Riesgos conocidos).
 - Que `ACCEPTED` cambie con qué rúbrica/evaluador se corrige el curso (hoy solo se registra la decisión).
 - `LLM_RUBRIC_DUPLICATE_CONTENT` no se aplica todavía entre plantillas institucionales.
 - `./mvnw verify` no se corrió en esta rama (pedido de Lucas).

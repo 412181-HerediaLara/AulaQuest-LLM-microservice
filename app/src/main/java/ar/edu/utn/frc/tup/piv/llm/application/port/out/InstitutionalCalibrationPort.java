@@ -11,6 +11,11 @@ public interface InstitutionalCalibrationPort {
 
   /** @param goldenSetVersionId golden set institucional publicado
    * @param rubricVersionId plantilla institucional publicada
+   * @param actorId admin */
+  void configureProfile(UUID goldenSetVersionId, UUID rubricVersionId, UUID actorId);
+
+  /** @param goldenSetVersionId golden set institucional publicado
+   * @param rubricVersionId plantilla institucional publicada
    * @param key clave de idempotencia
    * @param actorId admin
    * @return la corrida encolada con el modelo candidato elegido */

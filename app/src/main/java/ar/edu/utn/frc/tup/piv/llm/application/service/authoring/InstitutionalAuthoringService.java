@@ -19,9 +19,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Lo que arma el admin para toda la plataforma, en una transacción: plantilla
- * institucional publicada, golden set institucional preparado para ella y
- * corrida con el modelo candidato. El perfil institucional pasa a ese par
- * recién cuando la corrida termina bien. */
+ * institucional publicada, golden set institucional preparado para ella,
+ * perfil institucional con ese par y corrida con el modelo candidato. */
 @Service
 @DetailedPromptEnabled
 public class InstitutionalAuthoringService {
@@ -171,6 +170,7 @@ public class InstitutionalAuthoringService {
         prepared.keys(), actor);
     cases.forEach(c -> goldenSets.addPreparedCase(goldenSet.id(), prepared.keys(), c, actor));
     goldenSets.publish(goldenSet.id(), actor);
+    calibration.configureProfile(goldenSet.id(), prepared.rubricVersionId(), actor.delegatedUserId());
     return calibration.start(goldenSet.id(), prepared.rubricVersionId(), key, actor.delegatedUserId());
   }
 

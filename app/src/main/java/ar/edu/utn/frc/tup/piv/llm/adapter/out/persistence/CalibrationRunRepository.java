@@ -879,7 +879,7 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
    * @return si la corrida seguía en ejecución y quedó cerrada. */
   @Override
   public boolean finish(UUID id, boolean pass, BigDecimal mae, int max) {
-    boolean closed = jdbc.update(
+    return jdbc.update(
         "update llm.calibration_runs set state=cast(? as"
             + " llm.calibration_state),progress=100,mae_final=?,max_individual_error=?,finished_at=now()"
             + " where id=? and state='RUNNING'",
@@ -887,32 +887,6 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
         mae,
         max,
         id) == 1;
-    if (closed && pass) {
-      promoteToInstitutionalProfile(id);
-    }
-    return closed;
-  }
-
-  /** Una corrida institucional que pasó fija su par como perfil vigente; una
-   * fallida, o una más vieja que otra ya encolada o aprobada, no lo cambia.
-   * Conserva el resto del perfil (p. ej. los días de expiración).
-   * @param runId corrida que acaba de pasar */
-  private void promoteToInstitutionalProfile(UUID runId) {
-    jdbc.update(
-        INSERT_INTO
-            + " llm.institutional_calibration_profiles(id,golden_set_version_id,rubric_version_id,"
-            + "configured_by_user_id) select true,r.golden_set_version_id,r.rubric_version_id,"
-            + "r.created_by_user_id from llm.calibration_runs r where r.id=? and r.stage='PLATFORM'"
-            + " and r.course_id is null and not exists(select 1 from llm.calibration_runs n where"
-            + " n.stage='PLATFORM' and n.course_id is null and n.created_at>r.created_at and n.state"
-            + " in ('QUEUED','RUNNING','PASSED')) on conflict(id) do update set"
-            + " golden_set_version_id=excluded.golden_set_version_id,"
-            + "rubric_version_id=excluded.rubric_version_id,"
-            + "configured_by_user_id=excluded.configured_by_user_id,configured_at=now() where"
-            + " (llm.institutional_calibration_profiles.golden_set_version_id,"
-            + "llm.institutional_calibration_profiles.rubric_version_id) is distinct from"
-            + " (excluded.golden_set_version_id,excluded.rubric_version_id)",
-        runId);
   }
 
   /** Deja el veredicto de una corrida que terminó sin cumplir PAR-14.
