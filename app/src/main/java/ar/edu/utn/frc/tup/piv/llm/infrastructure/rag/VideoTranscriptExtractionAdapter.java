@@ -106,6 +106,7 @@ public class VideoTranscriptExtractionAdapter implements VideoTranscriptPort {
     String videoId = parseVideoId(url);
     JsonNode captionTracks = innertube.fetchCaptionTracks(videoId, preferredLanguage);
     String trackUrl = parser.selectTrackUrl(captionTracks, url, preferredLanguage);
+    TrackHostGuard.require(destinationPolicy, trackUrl, url);
     String transcript = parser.decodeCaptionTrack(fetch(withJson3(trackUrl)), url);
     if (transcript.isBlank()) {
       throw new TranscriptNotFoundException(url);

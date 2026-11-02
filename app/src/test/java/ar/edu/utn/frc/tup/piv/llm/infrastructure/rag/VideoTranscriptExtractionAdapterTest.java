@@ -132,6 +132,15 @@ class VideoTranscriptExtractionAdapterTest {
   }
 
   @Test
+  void rejectsATrackHostThatIsPublicButNotYouTube() {
+    stubPlayer(playerWithTracks("https://example.com/api/timedtext"));
+
+    assertThatThrownBy(() -> strictAdapter.extractTranscript(videoUrl()))
+        .isInstanceOf(TranscriptNotFoundException.class)
+        .hasRootCauseMessage("La pista de subtítulos no está en un host de YouTube");
+  }
+
+  @Test
   void rejectsATrackUrlPointingToTheCloudMetadataService() {
     stubPlayer(playerWithTracks("http://169.254.169.254/latest/meta-data/"));
 
