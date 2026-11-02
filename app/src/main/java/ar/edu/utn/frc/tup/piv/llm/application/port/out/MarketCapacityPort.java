@@ -1,0 +1,118 @@
+package ar.edu.utn.frc.tup.piv.llm.application.port.out;
+
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.FundsAmount;
+import java.math.BigDecimal;
+import java.util.Objects;
+import java.util.UUID;
+
+/** Financial command boundary. */
+public interface MarketCapacityPort {
+  /** Database reference limit. */
+  int MAX_REFERENCE = 200;
+  /** Existing allocation metadata bound. */
+  int MAX_CALLER = 64;
+  /** @param command authorized teacher command
+   * @return durable cap identity */
+  UUID configureCap(Cap command);
+
+  /** @param order verified technical identity and immutable order
+   * @return durable financial order identity */
+  UUID reserve(Order order);
+
+  /** @param order same immutable order and evidence
+   * @return delivered financial identity */
+  UUID deliver(Order order);
+
+  /** @param order same order, after commercial uncertainty is resolved
+   * @return cancelled financial identity */
+  UUID cancel(Order order);
+
+  /** @param command authorized local closure, not proof of commercial closure
+   * @return durable closure command identity */
+  UUID close(Close command);
+
+  /** @param order unresolved commercial operation; retains its financial hold
+   * @return financial order identity */
+  UUID uncertain(Order order);
+
+  /** @param scope authorized organization and cohort
+   * @param cap financial cap
+   * @return consistent capacity and closure state */
+  CapSnapshot inspect(CreditProvenancePort.Scope scope, UUID cap);
+
+  /** @param order immutable financial identity
+   * @return known local result; never infers payment */
+  OrderSnapshot inspect(Order order);
+
+  /** @param context authorized human and durable evidence reference
+   * @param cap financial offer commitment
+   * @param expectedVersion optimistic cap version */
+  record Close(FundingRequestPort.Context context, UUID cap, long expectedVersion) {
+    /** A closure requires a complete, versioned identity. */
+    public Close {
+      Objects.requireNonNull(context, "context");
+      Objects.requireNonNull(cap, "cap");
+      if (expectedVersion <= 0) {
+        throw new IllegalArgumentException("Positive cap version required");
+      }
+    }
+  }
+
+  /** @param cap financial identity
+   * @param state OPEN, CLOSING or CLOSED
+   * @param version optimistic version
+   * @param amounts financial positions, excluding any coin balance */
+  record CapSnapshot(UUID cap, String state, long version, CapAmounts amounts) { }
+
+  /** @param allocatedUsd remaining cap commitment
+   * @param availableUsd usable unreserved capacity
+   * @param reservedUsd held orders, including uncertain results
+   * @param frozenUsd restricted commitment, including restricted reservations
+   * @param deliveredUsd historical delivered quantity, not another balance */
+  record CapAmounts(BigDecimal allocatedUsd, BigDecimal availableUsd, BigDecimal reservedUsd,
+      BigDecimal frozenUsd, BigDecimal deliveredUsd) { }
+
+  /** @param order financial identity
+   * @param state durable local state, not a payment assertion
+   * @param version local order version */
+  record OrderSnapshot(UUID order, String state, long version) { }
+
+  /** @param context human actor
+   * @param offerReference internal immutable offer identity
+   * @param acquisition DIRECT_PURCHASE or AUCTION
+   * @param amountUsd absolute financial commitment
+   * @param expectedVersion zero for creation */
+  record Cap(FundingRequestPort.Context context, String offerReference, String acquisition, BigDecimal amountUsd, long expectedVersion) {
+    /** Requires explicit offer, acquisition and exact amount. */
+    public Cap {
+      Objects.requireNonNull(context, "context");
+      if (offerReference == null || offerReference.isBlank() || offerReference.length() > MAX_REFERENCE || expectedVersion < 0
+          || !"DIRECT_PURCHASE".equals(acquisition) && !"AUCTION".equals(acquisition)) {
+        throw new IllegalArgumentException("Invalid internal cap");
+      }
+      amountUsd = FundsAmount.parse(Objects.requireNonNull(amountUsd, "amountUsd").toPlainString());
+    }
+  }
+
+
+  record Order(CreditProvenancePort.Scope scope, CallerIdentity actor, UUID key, UUID cap, String reference,
+      UUID student, String acquisition, BigDecimal amountUsd, String evidence) {
+    /** Rejects human impersonation and incomplete identities. */
+    public Order {
+      Objects.requireNonNull(scope, "scope");
+      Objects.requireNonNull(actor, "actor");
+      Objects.requireNonNull(key, "key");
+      Objects.requireNonNull(cap, "cap");
+      Objects.requireNonNull(student, "student");
+      amountUsd = FundsAmount.parse(Objects.requireNonNull(amountUsd, "amountUsd").toPlainString());
+      if (actor.user() || actor.delegatedUserId() != null || actor.serviceId() == null || actor.serviceId().isBlank()
+          || actor.serviceId().length() > MAX_CALLER || evidence != null && evidence.length() > MAX_REFERENCE
+          || actor.requestId() == null || actor.traceparent() == null || amountUsd.signum() <= 0
+          || reference == null || reference.isBlank() || reference.length() > MAX_REFERENCE || evidence == null || evidence.isBlank()
+          || !"DIRECT_PURCHASE".equals(acquisition) && !"AUCTION".equals(acquisition)) {
+        throw new IllegalArgumentException("Invalid internal commercial identity");
+      }
+    }
+  }
+}

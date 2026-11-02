@@ -48,6 +48,26 @@ class CourseBudgetServiceTest {
   private final AllocationBookkeeping bookkeeping = mock(AllocationBookkeeping.class);
   private CourseBudgetService service;
 
+  @Test
+  void legacyTotalCannotOverwriteIndependentFunding() {
+    when(budgets.requiresContributionCommand(COURSE)).thenReturn(true);
+    when(budgets.latestBudget(COURSE)).thenReturn(Optional.of(new CourseBudgetEntry(
+        UUID.randomUUID(), COURSE, 1, BigDecimal.TEN, TEACHER, null)));
+    assertThatThrownBy(() -> service.fixTotal(COURSE, "12", "approved-reason", ACTOR))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.credits.EconomicContractUpgradeRequired.class);
+    verify(budgets, never()).appendBudget(any(), org.mockito.ArgumentMatchers.anyInt(), any(), any(), any());
+    verify(bookkeeping, never()).audit(anyString(), anyString(), any(), any(), any());
+  }
+
+  @Test
+  void unchangedLegacyTotalDoesNotCreateAnotherVersionWithIndependentFunding() {
+    when(budgets.requiresContributionCommand(COURSE)).thenReturn(true);
+    when(budgets.latestBudget(COURSE)).thenReturn(Optional.of(new CourseBudgetEntry(
+        UUID.randomUUID(), COURSE, 1, BigDecimal.TEN, TEACHER, null)));
+    assertThat(service.fixTotal(COURSE, "10", "approved-reason", ACTOR).current().totalUsd()).isEqualByComparingTo("10");
+    verify(budgets, never()).appendBudget(any(), org.mockito.ArgumentMatchers.anyInt(), any(), any(), any());
+  }
+
   @BeforeEach
   @SuppressWarnings("unchecked")
   void setUp() {

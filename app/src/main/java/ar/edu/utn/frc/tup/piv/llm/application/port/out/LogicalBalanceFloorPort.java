@@ -13,4 +13,11 @@ public interface LogicalBalanceFloorPort {
   /** @param course cohorte bloqueada por el llamador
    * @return compromisos de la parte no asignada del curso */
   BigDecimal course(UUID course);
+
+  /** @param course locked cohort
+   * @return uncovered source/student obligations;
+   *     absent without managed provenance */
+  default Map<UUID, BigDecimal> attributionExcess(UUID course) {
+    return Map.of();
+  }
 }

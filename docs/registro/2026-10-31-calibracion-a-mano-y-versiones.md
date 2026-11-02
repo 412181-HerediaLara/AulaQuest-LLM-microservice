@@ -53,7 +53,7 @@ Todo sigue detrás de `llm.evaluation.detailed-prompt.enabled`, solo para docent
 
 ## Contratos y base
 
-- OpenAPI 4.43.0 (develop ya usó hasta la 4.42.0). Aditivo: `MANUAL` en `origin` (también en `provenance`),
+- OpenAPI 4.44.0 (develop ya usó hasta la 4.43.0). Aditivo: `MANUAL` en `origin` (también en `provenance`),
   `base_rubric_version_id` opcional, `rubric_name` y `user_prompt` pasan a condicionales, 404 en `confirmations`,
   endpoint y esquemas `GoldenSetConfirmationInput` / `GoldenSetConfirmation`, y los tres códigos nuevos en el catálogo.
 - **No aditivo:** `POST rubric-packs` y `POST golden-sets` con nombre repetido pasan de 422 `CONFLICT` a 409. Hay que

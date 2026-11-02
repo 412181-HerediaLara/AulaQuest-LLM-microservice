@@ -32,6 +32,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionModelNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.OptimisticLockException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.credits.EconomicContractUpgradeRequired;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingConfigurationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
@@ -991,6 +992,15 @@ public final class ApiExceptionHandler {
       problem.getProperties().remove(PROP_ERROR);
     }
     return problem;
+  }
+
+  /** @param failure incompatible legacy total command
+   * @param request incoming correlation
+   * @return safe conflict without source identities */
+  @ExceptionHandler(EconomicContractUpgradeRequired.class)
+  ProblemDetail economicContractUpgrade(EconomicContractUpgradeRequired failure, HttpServletRequest request) {
+    return ProblemDetailsFactory.build(HttpStatus.CONFLICT, failure.getMessage(),
+        "economic_contract_upgrade_required", request);
   }
 
   @ExceptionHandler(MethodArgumentNotValidException.class)
