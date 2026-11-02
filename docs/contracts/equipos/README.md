@@ -27,6 +27,7 @@ lugar y se registre en [`registro/`](../../registro/README.md).
 |---|---|---|
 | [creditos-estudiantes.md](creditos-estudiantes.md) | STUDENT / PROFESSOR / ADMIN y consumidores frontend | Créditos y ledger canónico: vista propia sin USD, proyecciones docentes por cohorte y transparencia ADMIN; sin abrir rutas globales a profesores. |
 | [handoff-integracion-creditos.md](handoff-integracion-creditos.md) | Equipo frontend por definir | Guía autosuficiente de pantallas, ejemplos y validación integrada de créditos. |
+| [mercado-b8-creditos-ia-contrato-candidato.md](mercado-b8-creditos-ia-contrato-candidato.md) | Mercado (Accounting e Identity/Gateway para los bloqueos) | Contrato técnico **candidato, no aprobado** de venta directa de paquetes de Créditos de IA: siete operaciones, errores, garantías de reserva verificadas y bloqueos externos. |
 | [`backend-de-negocio.md`](backend-de-negocio.md) | Backend de negocio | Persistencia, orquestación interna y coordinación de casos de uso. |
 | [`frontend-angular.md`](frontend-angular.md) | Front End Angular / Workbench | Estados visibles, invocaciones y respuesta que el workbench debe representar. |
 | [`product-owner.md`](product-owner.md) | Product Owner | Decisiones de alcance, criterios y acuerdos que requieren validación de producto. |

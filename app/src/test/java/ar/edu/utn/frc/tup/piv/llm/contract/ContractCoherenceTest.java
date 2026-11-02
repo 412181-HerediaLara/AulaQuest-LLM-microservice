@@ -60,13 +60,43 @@ class ContractCoherenceTest {
 
   private static final ObjectMapper MAPPER = new ObjectMapper();
 
+  /** B8 channel: candidate contract not approved, routes disabled by default; published on ratification. */
+  private static final String B8 = "MarketChannelDtos: /api/llm/internal/v1/credit-market is the unapproved B8 candidate"
+      + " (docs/contracts/equipos/mercado-b8-creditos-ia-contrato-candidato.md), disabled by default";
+
   /**
    * Current wire names that belong to another contract or the local demo console. Every exception
    * identifies its DTO and route/schema boundary. This map must
    * exactly match the undeclared names, so stale exceptions and new undocumented properties fail.
    */
   private static final Map<String, String> KNOWN_UNDECLARED_WIRE_NAMES = Map.ofEntries(
-      Map.entry("cohort_id", "AgentMentionRequest: POST /v1/agent/mentions is owned by another API contract"),
+      Map.entry("cohort_id", "AgentMentionRequest: POST /v1/agent/mentions is owned by another API contract;"
+          + " also " + B8),
+      Map.entry("allocated_credits", B8),
+      Map.entry("available_credits", B8),
+      Map.entry("backing_restricted", B8),
+      Map.entry("capacity_pool_id", B8),
+      Map.entry("commitments_pending", B8),
+      Map.entry("credits_applied", B8),
+      Map.entry("credits_delivered", B8),
+      Map.entry("credits_in_use", B8),
+      Map.entry("credits_policy", B8),
+      Map.entry("credits_quantity", B8),
+      Map.entry("credits_remaining", B8),
+      Map.entry("delivered_credits", B8),
+      Map.entry("delivery", B8),
+      Map.entry("delivery_status", B8),
+      Map.entry("hold_id", B8),
+      Map.entry("offer_id", B8),
+      Map.entry("order_id", B8),
+      Map.entry("package_credits", B8),
+      Map.entry("packages_available", B8),
+      Map.entry("rejection_code", B8),
+      Map.entry("released_credits", B8),
+      Map.entry("reservation_id", B8),
+      Map.entry("reservation_status", B8),
+      Map.entry("reserved_credits", B8),
+      Map.entry("restricted_credits", B8),
       Map.entry("down", "ProviderState: only the local moderation demo console emits this field"),
       Map.entry("message_id", "AgentMentionRequest: POST /v1/agent/mentions is owned by another API contract"),
       Map.entry("queue_pending", "ConsoleState: only the local moderation demo console emits this field"),
