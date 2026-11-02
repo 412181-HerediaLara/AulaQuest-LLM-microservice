@@ -154,7 +154,7 @@ public class TutorMaterialLookup {
       var documentIds = context.fragments().stream().limit(MAX_FRAGMENTS)
           .filter(chunk -> !clip(chunk.content().text()).isBlank())
           .map(chunk -> chunk.documentId()).distinct().toList();
-      LOG.info("Tutor material search [curso={}, seccion_presente={}, resultado={}, "
+      LOG.info("Búsqueda de material del tutor [curso={}, seccion_presente={}, resultado={}, "
               + "mejor_similitud={}, documentos={}, fuera_de_plazo={}]",
           courseCohortId, courseSectionId != null, result.outcome(),
           best.isPresent() ? Double.toString(best.getAsDouble()) : "no disponible",

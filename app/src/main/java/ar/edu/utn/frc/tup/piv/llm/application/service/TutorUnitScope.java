@@ -157,7 +157,7 @@ public class TutorUnitScope {
   }
 
   /** @param courseCohortId cohorte consultada
-   * @return documentos generales, o vac?o si no se pueden consultar */
+   * @return documentos generales, o vacío si no se pueden consultar */
   public Optional<Set<UUID>> generalDocumentsFor(UUID courseCohortId) {
     try {
       return Optional.of(materials.unitScopeDocuments(courseCohortId, Set.of()));
