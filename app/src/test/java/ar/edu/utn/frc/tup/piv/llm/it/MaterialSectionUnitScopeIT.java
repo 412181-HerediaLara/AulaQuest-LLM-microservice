@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.MaterialSectionRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagMaterialDocumentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.MaterialSectionPort.DocumentSection;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialPlacement;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import java.time.OffsetDateTime;
@@ -131,6 +132,12 @@ class MaterialSectionUnitScopeIT extends AbstractIntegrationIT {
 
     Set<UUID> allowedSections = Set.of(currentUnitSection);
     Set<UUID> result = sections.unitScopeDocuments(cohort, allowedSections);
+
+    assertThat(sections.documentSections(cohort))
+        .contains(new DocumentSection(docShared, currentUnitSection),
+            new DocumentSection(docShared, subsequentUnitSection),
+            new DocumentSection(docDirect, null), new DocumentSection(unlinkedInside, currentUnitSection))
+        .doesNotContain(new DocumentSection(docInactive, currentUnitSection));
 
     assertThat(result)
         .contains(docInUnit, docNoSection, docNoRow, docDirect, docShared,
