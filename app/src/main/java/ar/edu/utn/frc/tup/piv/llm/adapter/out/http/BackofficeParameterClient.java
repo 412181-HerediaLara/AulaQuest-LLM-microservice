@@ -88,10 +88,10 @@ public class BackofficeParameterClient implements ParameterSourcePort {
   public Optional<JsonNode> read(UUID organizationId, String key) {
     JsonNode body;
     try {
-      // Tenant token claim supplies the Gateway header; the optional query is
-      // only a comparator. A null organization requests the platform value:
-      // /effective always demands X-Organization-Id, so the platform read
-      // uses /{key}, which answers the platform default without one.
+      // Organization read: the tenant token claim supplies the Gateway header
+      // and the query is only a comparator. Platform read (null organization):
+      // /effective always demands X-Organization-Id, so it uses /{key}, which
+      // answers the platform default with an organization-less token.
       String token = organizationId == null
           ? tokens.forPlatform(AUDIENCE, scopes)
           : tokens.forOrganization(AUDIENCE, scopes, organizationId);
@@ -107,18 +107,31 @@ public class BackofficeParameterClient implements ParameterSourcePort {
           .retrieve().body(JsonNode.class);
     } catch (RestClientResponseException failure) {
       if (failure.getStatusCode().isSameCodeAs(HttpStatus.NOT_FOUND)) {
+        if (organizationId == null) {
+          LOG.warn("Backoffice respondió 404 al leer {} de plataforma", key);
+        }
         return Optional.empty();
       }
       LOG.warn("No se pudo leer {} de Backoffice (HTTP {})", key,
           failure.getStatusCode().value());
       throw CatalogCodes.unavailable(UNAVAILABLE, "backoffice", failure);
     } catch (RuntimeException failure) {
-      LOG.warn("No se pudo leer {} de Backoffice [{}]", key,
-          failure.getClass().getSimpleName());
+      LOG.warn("No se pudo leer {} de Backoffice [{}]: {}", key,
+          failure.getClass().getSimpleName(), rootMessage(failure));
       throw CatalogCodes.unavailable(UNAVAILABLE, "backoffice", failure);
     }
     return body == null || !body.hasNonNull("value")
         ? Optional.empty() : Optional.of(body.get("value"));
+  }
+
+  /** @param failure fallo de la lectura
+   * @return mensaje de la causa raíz, sin token ni cuerpo de respuesta */
+  private static String rootMessage(Throwable failure) {
+    Throwable root = failure;
+    while (root.getCause() != null) {
+      root = root.getCause();
+    }
+    return root.getMessage();
   }
 
   /** Token M2M y la traza de la calibración que hace la lectura.
