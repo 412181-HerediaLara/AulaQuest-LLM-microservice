@@ -169,15 +169,23 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
         "select id from llm.calibration_stability_groups where course_id=? and idempotency_key=?",
         (rs, row) -> rs.getObject(1, UUID.class), course, key);
     if (!existingGroup.isEmpty()) {
-      return findByCourseAndDraft(course, draftId).or(() -> findKey(course, key)).orElseThrow();
+      var conflict = findByCourseAndDraft(course, draftId).or(() -> findKey(course, key));
+      if (conflict.isPresent()) {
+        return conflict.get();
+      }
     }
-    UUID group = UUID.randomUUID();
-    int insertedGroup = jdbc.update(
-        "insert into llm.calibration_stability_groups(id,course_id,idempotency_key) values(?,?,?) "
-            + "on conflict (course_id, idempotency_key) do nothing",
-        group, course, key);
-    if (insertedGroup == 0) {
-      return findByCourseAndDraft(course, draftId).or(() -> findKey(course, key)).orElseThrow();
+    UUID group = existingGroup.isEmpty() ? UUID.randomUUID() : existingGroup.getFirst();
+    if (existingGroup.isEmpty()) {
+      int insertedGroup = jdbc.update(
+          "insert into llm.calibration_stability_groups(id,course_id,idempotency_key) values(?,?,?) "
+              + "on conflict (course_id, idempotency_key) do nothing",
+          group, course, key);
+      if (insertedGroup == 0) {
+        var conflict = findByCourseAndDraft(course, draftId).or(() -> findKey(course, key));
+        if (conflict.isPresent()) {
+          return conflict.get();
+        }
+      }
     }
     UUID first = null;
     for (int i = 0; i < DRAFT_GROUP_RUNS; i++) {
