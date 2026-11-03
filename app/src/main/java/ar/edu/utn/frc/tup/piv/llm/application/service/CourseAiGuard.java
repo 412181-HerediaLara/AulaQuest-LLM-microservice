@@ -299,6 +299,10 @@ public class CourseAiGuard {
       requireRag(course);
       return;
     }
+    if (AiCallScope.isCalibrationAuthoring()) {
+      requireCalibrationNotRevoked(course, effective.domain());
+      return;
+    }
     requireAi(course, effective.domain());
   }
 }

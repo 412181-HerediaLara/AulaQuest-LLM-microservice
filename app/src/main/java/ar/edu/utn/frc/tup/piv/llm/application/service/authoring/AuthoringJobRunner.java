@@ -76,7 +76,8 @@ public class AuthoringJobRunner {
       }
       var attribution = new AiCallAttribution(AiCallDomain.GENERATOR, job.owner().courseCohortId(),
           job.owner().requestedBy());
-      String result = AiCallScope.with(attribution, () -> task.run(job.payload().input()));
+      String result = AiCallScope.with(attribution,
+          () -> AiCallScope.withCalibrationAuthoring(() -> task.run(job.payload().input())));
       settle(job, store.complete(job.id(), job.attempts(), result));
     } catch (CourseAiDisabledException e) {
       settle(job, store.fail(job.id(), job.attempts(), AI_DISABLED));

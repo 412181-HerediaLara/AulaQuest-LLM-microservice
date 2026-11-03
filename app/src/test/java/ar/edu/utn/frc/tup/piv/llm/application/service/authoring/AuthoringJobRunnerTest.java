@@ -142,4 +142,20 @@ class AuthoringJobRunnerTest {
     runner.runNext();
     verify(store, org.mockito.Mockito.times(2)).complete(ID, 1, "{}");
   }
+
+  @Test
+  void theTaskRunsAsCalibrationAuthoringSoANoAiCourseInCalibrationIsNotBlocked() {
+    claim(AuthoringJobKind.PROMPT_DRAFT, 1);
+    var marked = new AtomicReference<Boolean>();
+    when(task.run("{\"in\":1}")).thenAnswer(inv -> {
+      marked.set(AiCallScope.isCalibrationAuthoring());
+      return "{}";
+    });
+    when(store.complete(ID, 1, "{}")).thenReturn(true);
+
+    runner.runNext();
+
+    assertThat(marked.get()).isTrue();
+    assertThat(AiCallScope.isCalibrationAuthoring()).isFalse();
+  }
 }

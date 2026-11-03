@@ -11,6 +11,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseCohortNotFoundException;
 import java.util.UUID;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -116,5 +118,44 @@ class CourseAiGuardCalibrationTest {
     assertThat(guard.allows(COHORT)).isFalse();
     assertThatThrownBy(() -> guard.requireAi(COHORT, AiCallDomain.TUTOR))
         .isInstanceOf(CourseAiDisabledException.class);
+  }
+
+  private static AiCallAttribution generator() {
+    return new AiCallAttribution(AiCallDomain.GENERATOR, COHORT, null);
+  }
+
+  @Test
+  void generatorCallsStillRequireAiOutsideCalibrationAuthoring() {
+    var guard = guard(CalibrationPermission.ALLOWED);
+
+    assertThatThrownBy(() -> guard.requireForCall(generator()))
+        .isInstanceOf(CourseAiDisabledException.class);
+  }
+
+  @Test
+  void calibrationAuthoringCallsFollowTheCalibrationPermissionInsteadOfAiEnabled() {
+    AiCallScope.withCalibrationAuthoring(() -> {
+      guard(CalibrationPermission.ALLOWED).requireForCall(generator());
+      return null;
+    });
+  }
+
+  @Test
+  void calibrationAuthoringStillStopsWhenCoursesRevokesThePermission() {
+    AiCallScope.withCalibrationAuthoring(() -> {
+      assertThatThrownBy(() -> guard(CalibrationPermission.DENIED).requireForCall(generator()))
+          .isInstanceOf(CourseAiDisabledException.class);
+      assertThatThrownBy(() -> guard(CalibrationPermission.NOT_FOUND).requireForCall(generator()))
+          .isInstanceOf(CourseCohortNotFoundException.class);
+      return null;
+    });
+  }
+
+  @Test
+  void aCoursesOutageDoesNotLoseAJobThatWasAlreadyAuthorized() {
+    AiCallScope.withCalibrationAuthoring(() -> {
+      guard(CalibrationPermission.UNAVAILABLE).requireForCall(generator());
+      return null;
+    });
   }
 }

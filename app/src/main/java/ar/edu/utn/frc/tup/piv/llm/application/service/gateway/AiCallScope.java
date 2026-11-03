@@ -15,6 +15,10 @@ public final class AiCallScope {
   private static final ThreadLocal<AiCallAttribution> ACTIVE_SCOPE =
       new ThreadLocal<>();
 
+  /** Marca de autoría de calibración vigente en este hilo. */
+  private static final ThreadLocal<Boolean> CALIBRATION_AUTHORING =
+      new ThreadLocal<>();
+
   private AiCallScope() {
     // Clase utilitaria.
   }
@@ -37,6 +41,31 @@ public final class AiCallScope {
     }
   }
 
+  /** Abre un alcance de autoría de calibración: las llamadas del cuerpo se
+   * autorizan con el permiso de calibración de Cursos y no con la IA habilitada
+   * del curso. Lo usa solo el worker del asistente del evaluador.
+   * @param <T> tipo del resultado
+   * @param body trabajo que invoca al modelo
+   * @return lo que devuelve el cuerpo */
+  public static <T> T withCalibrationAuthoring(Supplier<T> body) {
+    Boolean previous = CALIBRATION_AUTHORING.get();
+    CALIBRATION_AUTHORING.set(Boolean.TRUE);
+    try {
+      return body.get();
+    } finally {
+      if (previous == null) {
+        CALIBRATION_AUTHORING.remove();
+      } else {
+        CALIBRATION_AUTHORING.set(previous);
+      }
+    }
+  }
+
+  /** @return si el hilo corre dentro de {@link #withCalibrationAuthoring} */
+  public static boolean isCalibrationAuthoring() {
+    return Boolean.TRUE.equals(CALIBRATION_AUTHORING.get());
+  }
+
   private static boolean institutional(AiCallAttribution attribution) {
     if (attribution == null || attribution.domain() == null) {
       return false;
@@ -54,6 +83,7 @@ public final class AiCallScope {
    * @return trabajo con restauración de todos los contextos */
   public static <T> Supplier<T> propagate(Supplier<T> body) {
     AiCallAttribution attribution = current();
+    boolean calibrationAuthoring = isCalibrationAuthoring();
     var trace = MDC.getCopyOfContextMap();
     Supplier<T> physical = ProviderCostScope.propagate(ProviderDispatchScope.propagate(GatewayPhysicalScope.propagate(body)));
     return () -> {
@@ -64,7 +94,8 @@ public final class AiCallScope {
         MDC.setContextMap(trace);
       }
       try {
-        return with(attribution, physical);
+        return with(attribution, calibrationAuthoring
+            ? () -> withCalibrationAuthoring(physical) : physical);
       } finally {
         if (previous == null) {
           MDC.clear();
