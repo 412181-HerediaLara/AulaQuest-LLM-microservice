@@ -94,17 +94,16 @@ final class CalibrationEvaluationPrompts {
     return sb.toString();
   }
 
-  /** Instrucciones de sistema de la evaluación modular, sin la conversación,
-   * que viaja aparte como dato no confiable.
+  /** Instrucciones de sistema con el formato de la corrida de curso, que no
+   * pide el hash: el servidor lo conoce y valida contra el suyo.
    * @param rubric rúbrica aplicable
-   * @param profileHash hash del perfil que el modelo debe devolver
    * @param userPrompt instrucciones docentes
    * @return instrucciones con la rúbrica y el formato de respuesta */
-  String modularInstructions(String rubric, String profileHash, String userPrompt) {
+  String courseInstructions(String rubric, String userPrompt) {
     StringBuilder sb = new StringBuilder(MODULAR_PROMPT_INITIAL_CAPACITY);
     sb.append(MODULAR_INTRO).append(rubric).append('\n');
     appendTeacherInstructions(sb, userPrompt);
-    return sb.append('\n').append(modularResponseFormat(profileHash)).toString();
+    return sb.append('\n').append(COURSE_RESPONSE_FORMAT).toString();
   }
 
   private static void appendTeacherInstructions(StringBuilder sb, String userPrompt) {
@@ -112,13 +111,6 @@ final class CalibrationEvaluationPrompts {
       sb.append("\nINSTRUCCIONES DOCENTE:\n").append(userPrompt).append('\n');
     }
   }
-
-  private static String modularResponseFormat(String profileHash) {
-    return "Respondé exclusivamente JSON, sin Markdown, con schemaVersion=\"1.0\","
-        + " \"profileHash\":\"" + profileHash + "\" y scores como array de objetos {unitId,score}."
-        + " Cada score es entero de 0 a 100, con unitId igual a la clave de dimensión.";
-  }
-
 
   /** @param value raw evaluator response
    * @return score per institutional dimension */

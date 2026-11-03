@@ -28,18 +28,14 @@ class ProposedCaseScorerTest {
   private final ModelInvocationService models = mock(ModelInvocationService.class);
   private final ProposedCaseScorer scorer = new ProposedCaseScorer(models, new ObjectMapper());
 
-  private void answer(String scores, boolean echoHash) {
-    doAnswer(call -> {
-      var options = (ModelInvocationService.EvaluatorInvocationOptions) call.getArgument(4);
-      String hash = echoHash ? options.expectedProfileHash() : "otro";
-      return new ModelInvocationResult("{\"schemaVersion\":\"1.0\",\"profileHash\":\"" + hash
-          + "\",\"scores\":" + scores + "}", "fake", "fake-model");
-    }).when(models).invokeEvaluator(any(), any(), any(), any(), any());
+  private void answer(String scores) {
+    doAnswer(call -> new ModelInvocationResult("{\"schemaVersion\":\"1.0\",\"scores\":" + scores + "}",
+        "fake", "fake-model")).when(models).invokeEvaluator(any(), any(), any(), any(), any());
   }
 
   @Test
   void scoresEachDimensionThroughTheEvaluatorWithTheCalibrationContract() {
-    answer("[{\"unitId\":\"autonomia\",\"score\":20},{\"unitId\":\"claridad\",\"score\":35}]", true);
+    answer("[{\"unitId\":\"autonomia\",\"score\":20},{\"unitId\":\"claridad\",\"score\":35}]");
 
     var scores = scorer.score(List.of(dimension("autonomia", 60), dimension("claridad", 40)), "Sumá una lista", TRANSCRIPT, "Priorizar autonomía");
 
@@ -49,10 +45,12 @@ class ProposedCaseScorerTest {
     var options = ArgumentCaptor.forClass(ModelInvocationService.EvaluatorInvocationOptions.class);
     verify(models).invokeEvaluator(eq(ModelFunction.EVALUATOR), system.capture(), user.capture(), any(), options.capture());
     assertThat(system.getValue()).contains("autonomia (Nombre autonomia, peso 60): Qué evalúa autonomia Anclas: ")
-        .contains("claridad (Nombre claridad, peso 40)").contains("\"profileHash\":\"" + options.getValue().expectedProfileHash());
+        .contains("claridad (Nombre claridad, peso 40)").doesNotContain("profileHash");
     assertThat(system.getValue()).contains("\nINSTRUCCIONES DOCENTE:\nPriorizar autonomía\n");
     assertThat(user.getValue()).contains("Sumá una lista").contains("no sé").contains("¿qué probaste?");
-    assertThat(options.getValue().expectedScoreKeys()).containsExactly("autonomia", "claridad");
+    // Sin hash ni claves: el gateway no exige que el modelo repita el hash.
+    assertThat(options.getValue().expectedScoreKeys()).isNull();
+    assertThat(options.getValue().expectedProfileHash()).isNull();
     assertThat(options.getValue().requireExplanation()).isFalse();
   }
 
@@ -60,13 +58,10 @@ class ProposedCaseScorerTest {
   void aResponseThatDoesNotFollowTheContractIsInvalidOutput() {
     var rubric = List.of(dimension("autonomia", 60), dimension("claridad", 40));
 
-    answer("[{\"unitId\":\"autonomia\",\"score\":20}]", true);
+    answer("[{\"unitId\":\"autonomia\",\"score\":20}]");
     assertThatThrownBy(() -> scorer.score(rubric, "x", TRANSCRIPT, "Priorizar autonomía")).isInstanceOf(InvalidAuthoringOutputException.class);
 
-    answer("[{\"unitId\":\"autonomia\",\"score\":20},{\"unitId\":\"claridad\",\"score\":35}]", false);
-    assertThatThrownBy(() -> scorer.score(rubric, "x", TRANSCRIPT, "Priorizar autonomía")).isInstanceOf(InvalidAuthoringOutputException.class);
-
-    answer("[{\"unitId\":\"autonomia\",\"score\":120},{\"unitId\":\"claridad\",\"score\":35}]", true);
+    answer("[{\"unitId\":\"autonomia\",\"score\":120},{\"unitId\":\"claridad\",\"score\":35}]");
     assertThatThrownBy(() -> scorer.score(rubric, "x", TRANSCRIPT, "Priorizar autonomía")).isInstanceOf(InvalidAuthoringOutputException.class);
   }
 

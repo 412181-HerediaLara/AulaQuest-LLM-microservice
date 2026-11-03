@@ -52,15 +52,17 @@ public class ProposedCaseScorer {
     String rubric = rubricText(dimensions);
     String profileHash = ProfileHash.sha256(rubric);
     var context = mapper.createObjectNode().put("statement", challengeStatement);
+    // Como la corrida de curso: el modelo no repite el hash (qwen lo copiaba
+    // truncado) y la respuesta se valida acá contra el hash del servidor.
     var result = models.invokeEvaluator(ModelFunction.EVALUATOR,
-        prompts.modularInstructions(rubric, profileHash, teacherPrompt),
+        prompts.courseInstructions(rubric, teacherPrompt),
         EvaluatorPrompt.userPrompt(context, mapper.valueToTree(transcript)), TIMEOUT,
-        new ModelInvocationService.EvaluatorInvocationOptions(keys, profileHash, false));
+        new ModelInvocationService.EvaluatorInvocationOptions(null, null, false));
     if (result == null) {
       throw new IllegalStateException("El AI Gateway devolvió un resultado vacío");
     }
     try {
-      return prompts.parseScoresModular(result.text(), keys, profileHash);
+      return prompts.parseScoresModularWithServerHash(result.text(), keys, profileHash);
     } catch (IllegalArgumentException invalid) {
       throw new InvalidAuthoringOutputException(
           "evaluator scores do not match the rubric: " + invalid.getMessage(), invalid);
