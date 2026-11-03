@@ -30,6 +30,8 @@ import org.springframework.stereotype.Component;
 public final class CalibrationProviderAdapter implements CalibrationProviderPort {
   /** HTTP status of a provider rate limit. */
   private static final int RATE_LIMITED = 429;
+  /** HTTP status of a provider that is briefly over capacity. */
+  private static final int UNAVAILABLE = 503;
   /** Longest single wait between retries. */
   private static final Duration MAX_WAIT = Duration.ofSeconds(60);
   /** Default rate limit retries per case. */
@@ -193,8 +195,9 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
   }
 
   // With a free account (Groq) a few cases in a row exceed the per minute
-  // quota and the provider answers 429: waiting lets the run finish instead of
-  // failing on the last case. Any other failure goes up as before.
+  // quota and the provider answers 429, or 503 while it is over capacity:
+  // waiting lets the run finish instead of failing on the last case and sinking
+  // its stability group. Any other failure goes up as before.
   private CalibrationProviderReply invokeWithRetries(UUID deploymentId, ProviderCredentialPort.Credential credential,
       ProviderInvocation request) {
     for (int attempt = 0; ; attempt++) {
@@ -249,6 +252,7 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
   private static boolean rateLimited(ProviderException failure) {
     var metadata = failure.metadata();
     return metadata != null && (Integer.valueOf(RATE_LIMITED).equals(metadata.httpStatus())
+        || Integer.valueOf(UNAVAILABLE).equals(metadata.httpStatus())
         || metadata.category() == ProviderFailureCategory.CAPACITY_LIMITED);
   }
 
