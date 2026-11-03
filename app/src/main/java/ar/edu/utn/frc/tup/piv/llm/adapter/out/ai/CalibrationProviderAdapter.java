@@ -14,7 +14,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.PhysicalEvidence;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
-import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
 import java.time.Duration;
@@ -28,10 +27,6 @@ import org.springframework.stereotype.Component;
 /** Adapts the internal provider gateway and registry for calibration. */
 @Component
 public final class CalibrationProviderAdapter implements CalibrationProviderPort {
-  /** HTTP status of a provider rate limit. */
-  private static final int RATE_LIMITED = 429;
-  /** HTTP status of a provider that is briefly over capacity. */
-  private static final int UNAVAILABLE = 503;
   /** Longest single wait between retries. */
   private static final Duration MAX_WAIT = Duration.ofSeconds(60);
   /** Default rate limit retries per case. */
@@ -250,10 +245,7 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
   }
 
   private static boolean rateLimited(ProviderException failure) {
-    var metadata = failure.metadata();
-    return metadata != null && (Integer.valueOf(RATE_LIMITED).equals(metadata.httpStatus())
-        || Integer.valueOf(UNAVAILABLE).equals(metadata.httpStatus())
-        || metadata.category() == ProviderFailureCategory.CAPACITY_LIMITED);
+    return ProviderRateLimits.isRateLimited(failure);
   }
 
   private static ProviderCredentialPort.Credential rebuilt(

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.generator;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRateLimits;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorAuthoringModelPort;
@@ -16,7 +17,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
-import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 import java.time.Duration;
 import java.util.Locale;
 import org.slf4j.Logger;
@@ -40,8 +40,6 @@ public class GatewayEvaluatorAuthoringModel implements EvaluatorAuthoringModelPo
   static final Duration FIRST_WAIT = Duration.ofSeconds(15);
   /** Espera más larga entre reintentos. */
   static final Duration MAX_WAIT = Duration.ofSeconds(60);
-  /** Estado HTTP de un límite del proveedor. */
-  private static final int RATE_LIMITED = 429;
   /** Registro de fallas y esperas, sin prompts ni secretos. */
   private static final Logger LOG = LoggerFactory.getLogger(GatewayEvaluatorAuthoringModel.class);
 
@@ -169,12 +167,7 @@ public class GatewayEvaluatorAuthoringModel implements EvaluatorAuthoringModelPo
   }
 
   private static boolean rateLimited(ProviderException failure) {
-    if (failure == null) {
-      return false;
-    }
-    var metadata = failure.metadata();
-    return metadata != null && (Integer.valueOf(RATE_LIMITED).equals(metadata.httpStatus())
-        || metadata.category() == ProviderFailureCategory.CAPACITY_LIMITED);
+    return ProviderRateLimits.isRateLimited(failure);
   }
 
   private static void requireText(ModelInvocationResult result) {
