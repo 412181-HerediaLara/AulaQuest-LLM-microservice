@@ -12,6 +12,6 @@ RUN apt-get update \
 # Tesseract hace SIGSEGV y mata la JVM al reconocer una imagen.
 ENV TESSDATA_PREFIX=/usr/share/tesseract-ocr/5/tessdata
 WORKDIR /app
-COPY --from=build /build/app/target/llm-service-0.0.1-SNAPSHOT.jar app.jar
+COPY --from=build /build/app/target/llm-service-1.2.0.jar app.jar
 EXPOSE 8086 8087
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

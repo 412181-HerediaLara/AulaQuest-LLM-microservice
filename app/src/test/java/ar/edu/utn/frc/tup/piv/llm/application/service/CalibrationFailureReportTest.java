@@ -2,14 +2,19 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationDependencyUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseCohortNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 
 class CalibrationFailureReportTest {
   @Test
@@ -46,5 +51,37 @@ class CalibrationFailureReportTest {
         new CalibrationDependencyUnavailableException(cohort), "m"))
         .extracting(CalibrationFailureReport.Diagnostic::code)
         .isEqualTo("CALIBRATION_DEPENDENCY_UNAVAILABLE");
+  }
+
+  @Test
+  void onlyAMalformedModelResponseBlamesTheModel() {
+    assertThat(CalibrationFailureReport.diagnose(
+        new IllegalStateException("sin formato de evaluación"), "m").blamesModel()).isTrue();
+    assertThat(CalibrationFailureReport.diagnose(
+        new ProviderException("PROVIDER_HTTP_429", "redactado", null, ProviderFailure.http(429)), "m")
+        .blamesModel()).isFalse();
+    assertThat(CalibrationFailureReport.diagnose(
+        new CodedException("ALGUN_CODIGO", "detalle"), "m").blamesModel()).isFalse();
+    assertThat(CalibrationFailureReport.diagnose(
+        new CourseAiDisabledException(UUID.randomUUID(), null), "m").blamesModel()).isFalse();
+  }
+
+  @Test
+  void logsTheCodeOfACodedExceptionInsteadOfItsClassName() {
+    var logger = (Logger) LoggerFactory.getLogger(CalibrationFailureReport.class);
+    var appender = new ListAppender<ILoggingEvent>();
+    appender.start();
+    logger.addAppender(appender);
+    try {
+      CalibrationFailureReport.record(UUID.randomUUID(), new CodedException("ALGUN_CODIGO", "detalle"));
+      CalibrationFailureReport.record(UUID.randomUUID(), new IllegalStateException("boom"));
+    } finally {
+      logger.detachAppender(appender);
+    }
+
+    assertThat(appender.list).extracting(ILoggingEvent::getFormattedMessage)
+        .anyMatch(line -> line.contains("cause=ALGUN_CODIGO,"))
+        .anyMatch(line -> line.contains("cause=IllegalStateException,"))
+        .noneMatch(line -> line.contains("detalle") || line.contains("boom"));
   }
 }

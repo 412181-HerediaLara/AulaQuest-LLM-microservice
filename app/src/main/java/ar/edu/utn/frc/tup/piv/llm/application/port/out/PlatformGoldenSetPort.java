@@ -63,4 +63,10 @@ public interface PlatformGoldenSetPort {
    * @param actorId admin que lo borra
    * @return si se borró: era un borrador que ninguna corrida usó */
   boolean softDeleteUnusedDraft(UUID versionId, UUID actorId);
+
+  /** @param versionId borrador institucional
+   * @param rubricVersionId plantilla para la que se preparan los casos
+   * @param dimensionKeys claves de la plantilla
+   * @return si se preparó: era un borrador institucional */
+  boolean prepareDraft(UUID versionId, UUID rubricVersionId, List<String> dimensionKeys);
 }

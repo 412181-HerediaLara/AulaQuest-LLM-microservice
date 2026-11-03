@@ -445,7 +445,7 @@ public class TutorInteractionService {
       Request request, Conversation conversation, String traceId, CallerIdentity actor, UUID idempotencyKey,
       long arrived, Set<UUID> selected) {
     // Capa 3 en paralelo con la 4: las dos necesitan solo el mensaje, así que la
-    // búsqueda no le suma tiempo al turno. Si la capa 4 corta, no se la espera.
+    // búsqueda corre durante la clasificación; solo off_topic espera respaldo.
     var lookup =
         material.start(
             request.courseCohortId(),
@@ -453,16 +453,16 @@ public class TutorInteractionService {
             request.message(),
             AiCallScope.current(), selected);
     var decision = intentGate.decide(request.message(), left(arrived), request.language());
-    if (decision.blocked() != null) {
-      return new TurnResult(
-          block(decision.blocked(), request, conversation, traceId), decision.guard());
+    var found = decision.blocked() == null ? null : blockedMaterial(decision, lookup);
+    if (decision.blocks(found)) {
+      return new TurnResult(block(decision.blocked(), request, conversation, traceId), decision.guard());
     }
     List<Message> recentHistory = recentHistory(conversation.id());
     messages.save(
         Message.deAlumno(conversation.id(), request.message(), request.attemptId(), traceId));
-    // Lo que se espere por el material sale del plazo del modelo.
-    var found = lookup.awaitWithin(decision.remaining());
-    metrics.recordRetrieval(found.result().outcome());
+    if (found == null) {
+      found = awaitMaterial(lookup, decision.remaining());
+    }
     InvocationOutcome outcome =
         invokeModel(
             request,
@@ -471,6 +471,19 @@ public class TutorInteractionService {
             found.budget(),
             actor, idempotencyKey);
     return processTurn(outcome, request, conversation, traceId);
+  }
+
+  private TutorMaterialLookup.Awaited blockedMaterial(
+      TutorIntentGate.Decision decision, TutorMaterialLookup.Pending lookup) {
+    return decision.guard() == Guardrail.INTENT_OFF_TOPIC
+        ? awaitMaterial(lookup, decision.remaining()) : null;
+  }
+
+  private TutorMaterialLookup.Awaited awaitMaterial(
+      TutorMaterialLookup.Pending lookup, Duration budget) {
+    var found = lookup.awaitWithin(budget);
+    metrics.recordRetrieval(found.result().outcome());
+    return found;
   }
 
   /** @param arrived instante en que llegó el pedido, de {@link System#nanoTime()}

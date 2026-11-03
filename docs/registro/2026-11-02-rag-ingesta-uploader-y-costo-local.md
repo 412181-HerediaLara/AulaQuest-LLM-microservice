@@ -2,10 +2,10 @@
 
 Fecha: 2026-11-02. Épica «EP-09 — RAG». PR #375 (`fix/rag-advertencias`, base `origin/develop`).
 Contratos: sin cambios (el evento `COURSE_MATERIAL_PUBLISHED` ya trae `ownership.uploaded_by`).
-Migración Flyway: `V208__rag_job_uploaded_by.sql` (aditiva, nullable, `IF NOT EXISTS`). Aprobada de forma
-explícita por quien lleva el PR (AGENTS §3.1). Nació como V199 y quedó en V208 porque `develop` fue
-tomando V199 (backfill por organización), V200 (distribución de pedidos de generación) y V201–V207
-(economía de Créditos).
+Migración Flyway: `V210__rag_job_uploaded_by.sql` (aditiva, nullable, `IF NOT EXISTS`). La aprobación explícita
+de esquema (AGENTS §3.1) se asienta en la revisión del PR #375. Nació como V199 y quedó en V210 porque `develop` fue tomando V199 (backfill por organización),
+V200 (distribución de pedidos de generación) y V201–V207 (economía de Créditos), y el #383 (V208 y V209,
+rúbrica institucional) se integró antes.
 
 ---
 
@@ -60,8 +60,15 @@ tomando V199 (backfill por organización), V200 (distribución de pedidos de gen
   staging, ya no queda observado como faltante.
 - **Dos definiciones de «local no facturable».** `ProviderCostQuotes.localModel` además exige proveedor
   `onnx-local` y credencial vinculada al despliegue; el calculador consulta solo al adaptador.
-- **Coordinación de migraciones.** `feature/rubric-authoring-plataforma` también define
-  `V208__course_institutional_adoption.sql`: quien integre segundo renumera.
+- **Orden de integración resuelto.** El #383 (`feature/rubric-authoring-plataforma`, V208 y V209) y el
+  #384 (`feature/credits-history-domain`) ya se integraron en `develop`. Esta rama se actualizó con el merge
+  de `origin/develop`, resolviendo la secuencia Flyway en V210 en `GatewayEconomicUpgradeIT`.
+- **Constructor de AiCallCostCalculator.** El constructor de 2 parámetros sin `ProviderAvailabilityPort`
+  es de paquete para evitar instancias accidentales en producción sin chequeo local; el constructor público
+  vía Spring `@Autowired` inyecta obligatoriamente `ProviderAvailabilityPort`.
+- **Variables REPOSITORY en compose.server.yaml.** Se incluye el reenvío de las variables de entorno de
+  origen REPOSITORY (`LLM_RAG_SOURCES_REPOSITORY_*` y `LLM_RAG_REPOSITORY_TOKEN`, por defecto `false` y sin token)
+  en `compose.server.yaml` para alinear el despliegue con la configuración existente del servidor.
 
 ---
 
@@ -111,4 +118,4 @@ tomando V199 (backfill por organización), V200 (distribución de pedidos de gen
 - `RagMaterialResultEventsIT`: `STAGING_EXPIRED` sin outbox no cuenta ni figura como faltante; otro
   `DEAD_LETTER` sí.
 - `QwenCatalogPriceIT`: `onnx-local` no tiene fila de precio.
-- `GatewayEconomicUpgradeIT`: la secuencia de migraciones llega a V208 desde cada base histórica.
+- `GatewayEconomicUpgradeIT`: la secuencia de migraciones llega a V210 desde cada base histórica.

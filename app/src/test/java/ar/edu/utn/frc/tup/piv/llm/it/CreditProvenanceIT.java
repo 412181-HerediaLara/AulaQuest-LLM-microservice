@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.credits.JdbcCreditQueryAdapter;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.JdbcEconomicLedgerAdapter;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.credits.JdbcCreditProvenanceAdapter;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.credits.JdbcFundingRequests;
@@ -30,6 +31,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicAccount;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.LogicalOperation;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.PhysicalEvidence;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.TokenUsage;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CreditHistoryQuery;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
@@ -46,6 +48,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -383,6 +386,7 @@ class CreditProvenanceIT {
     ledger.confirm(held.claim(), attempt.id());
     assertThat(sourcePosting("LEGACY_UNKNOWN", "CONSUMPTION")).isEqualByComparingTo("0.10");
     assertThat(sourcePosting("TEACHER", "CONSUMPTION")).isEqualByComparingTo("0.02");
+    assertConsumptionDomainSurvivesSourceSplit(held.operationId());
     assertThat(sourcePosting("TEACHER", "RESERVATION")).isZero();
     assertThatThrownBy(() -> ledger.reserve(operation(account, new BigDecimal("0.01")), Duration.ofMinutes(1)))
         .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure.class);
@@ -391,6 +395,20 @@ class CreditProvenanceIT {
     assertThat(sourcePosting("TEACHER", "RESERVATION")).isEqualByComparingTo("0.01");
     assertThat(sourceFunding("TEACHER")).isEqualByComparingTo("0.10");
     assertThat(jdbc.queryForObject("select llm.credit_facts_match(?)", Boolean.class, course)).isTrue();
+  }
+
+  /** One FIXED fact split across two sources: v2 keeps one posting per lot, both with the fact's domain; v1 shows one row. */
+  private void assertConsumptionDomainSurvivesSourceSplit(UUID operation) {
+    assertThat(jdbc.queryForList("select distinct reference_type from llm.credit_postings where course_cohort_id=?"
+        + " and dimension='CONSUMPTION' and reference_id=?", String.class, course, operation)).containsExactly("FIXED");
+    var manager = new DataSourceTransactionManager(jdbc.getDataSource());
+    var postings = new JdbcCreditEconomyQueries(jdbc, manager).history(context().checkpoint().scope(), student).stream()
+        .filter(row -> "CONSUMPTION".equals(row.dimension())).toList();
+    assertThat(postings).hasSize(2).allSatisfy(row -> assertThat(row.domain()).isEqualTo("tutor"));
+    var rows = new JdbcCreditQueryAdapter(new NamedParameterJdbcTemplate(jdbc), manager).history(new CreditHistoryQuery(course,
+        student, CreditHistoryQuery.View.MOVEMENTS, null, new CreditHistoryQuery.Page(null, 100),
+        new CreditHistoryQuery.References(null, null))).items().stream().filter(row -> row.id().equals("fixed:" + operation)).toList();
+    assertThat(rows).singleElement().satisfies(row -> assertThat(row.domain()).isEqualTo("tutor"));
   }
 
   private BigDecimal sourcePosting(String kind, String dimension) {

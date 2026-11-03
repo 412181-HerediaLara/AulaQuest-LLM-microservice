@@ -3,7 +3,7 @@
   "info": {
     "title": "G03 Credit economy HTTP",
     "description": "Contrato propio aditivo. Rollout llm.credits.http-enabled=false por defecto; exige authz ON, permisos efectivos y transición frontend acreditada. No concede permisos Identity ni define M2M. Cada ruta exige además el permiso general de presupuesto declarado en llm-service y el permiso efectivo específico indicado por x-required-effective-permission. Las lecturas financieras requieren llm.budget.read más su capacidad económica específica. No hay fallback por roles dentro de estas operaciones. Las respuestas monetarias son strings de Créditos CREDITS_V1 (100000 por USD); amount_usd en los comandos mantiene USD exactos con hasta cuatro decimales.",
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   "paths": {
     "/api/llm/v2/credits/courses/{course}/economy": {
@@ -2251,6 +2251,12 @@
           "occurred_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "domain": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 32,
+            "description": "Dominio funcional de IA persistido por el hecho del ledger que referencia el posting (FIXED, REQUEST o ATTEMPT): tutor, agent, personalized_challenge, evaluator, rag, moderation, generator, authoring, open_answer_grader, practical_grader, platform o unattributed si el llamador no lo informó. null en postings sin operación de IA (aportes, asignaciones, mercado, sustituciones) y en la apertura histórica consolidada (OPENING). No es la dimensión ni la operación."
           }
         },
         "type": "object",
@@ -2259,7 +2265,8 @@
           "operation",
           "dimension",
           "amount",
-          "occurred_at"
+          "occurred_at",
+          "domain"
         ]
       },
       "Reduction": {

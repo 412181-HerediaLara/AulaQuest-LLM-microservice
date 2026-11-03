@@ -61,6 +61,16 @@ public class MaterialSectionRepository implements MaterialSectionPort {
           + "   where l.document_id = d.id and l.active = true"
           + "   and (s.course_section_id is null or s.course_section_id = any(?))))";
 
+  /** Secciones directas o de enlaces activos de los documentos de la cohorte. */
+  private static final String DOCUMENT_SECTIONS =
+      "select d.id, s.course_section_id from llm.rag_documents d"
+          + " left join llm.rag_material_documents l on l.document_id = d.id and l.active = true"
+          + " left join llm.rag_material_sections s on s.course_cohort_id = d.course_cohort_id"
+          + " and s.content_id = case when l.document_id is null then d.content_id else l.content_id end"
+          + " where d.course_cohort_id = ? and d.active = true"
+          + " and (l.document_id is not null or not exists (select 1 from llm.rag_material_documents x"
+          + " where x.document_id = d.id))";
+
   /** Materiales con enlace activo y sin sección conocida. */
   private static final String WITHOUT_SECTION =
       "select distinct l.content_id from llm.rag_material_documents l"
@@ -121,6 +131,14 @@ public class MaterialSectionRepository implements MaterialSectionPort {
               LINKED_SECTIONS_PARAMETER, statement.getConnection().createArrayOf("uuid", sectionsArray));
         },
         (rs, n) -> rs.getObject("id", UUID.class)));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public List<DocumentSection> documentSections(UUID courseCohortId) {
+    return jdbc.query(DOCUMENT_SECTIONS,
+        (rs, n) -> new DocumentSection(rs.getObject("id", UUID.class),
+            rs.getObject("course_section_id", UUID.class)), courseCohortId);
   }
 
   /** {@inheritDoc} */

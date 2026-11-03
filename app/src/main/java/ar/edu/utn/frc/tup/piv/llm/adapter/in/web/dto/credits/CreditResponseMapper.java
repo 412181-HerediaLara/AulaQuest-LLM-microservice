@@ -198,7 +198,7 @@ public final class CreditResponseMapper {
         "RELEASE_AMOUNT_NOT_RECORDED", row.posting().reservationState());
     return new CreditResponses.StudentMovement(new CreditResponses.MovementIdentity(row.id(), row.kind(), row.at()),
         new CreditResponses.StudentPosting(CreditPresentationPolicy.direction(row.posted()), studentAmount(POSTED, row.posted()),
-        reservation), new CreditResponses.MovementEvidence(row.quality(), row.late(), row.origin().attempt()));
+        reservation), new CreditResponses.MovementEvidence(row.quality(), row.late(), row.origin().attempt()), row.domain());
   }
 
   private static CreditResponses.AdminMovement adminMovement(CreditReadModel.Movement row) {
