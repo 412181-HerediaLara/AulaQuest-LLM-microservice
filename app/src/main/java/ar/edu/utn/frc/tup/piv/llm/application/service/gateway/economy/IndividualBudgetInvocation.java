@@ -106,6 +106,10 @@ public final class IndividualBudgetInvocation {
     }
     var attribution = request.attribution();
     var trace = requireTrace(request);
+    // Tutor puede validar su sobre sin abrir una cuenta. Una configuración de
+    // precios inválida no debe crear crédito aunque el despacho falle cerrado.
+    // Multidominio conserva la selección según saldo posterior a inicializar.
+    var tutorEnvelope = multidomain ? null : quotes.envelope(attribution.courseCohortId(), stages);
     var initialized = budgets.initializeForInvocation(attribution.courseCohortId(), attribution.userId(), request.actor());
     if (!"READY".equals(initialized.status())) {
       throw new EconomicFailure(EconomicFailure.Reason.INSUFFICIENT_BALANCE);
@@ -114,7 +118,7 @@ public final class IndividualBudgetInvocation {
     Instant deadline = Instant.now().plus(timeout).plus(LEASE_MARGIN).truncatedTo(ChronoUnit.MICROS);
     var envelope = multidomain ? quotes.multidomainEnvelope(account.courseCohortId(), stages,
         ledger.balance(account).availableUsd().subtract(budgets.settings().minimumAvailableUsd()))
-        : quotes.envelope(account.courseCohortId(), stages);
+        : tutorEnvelope;
     var terms = new ProviderCostLedgerPort.RequestTerms(envelope,
         budgets.settings().minimumAvailableUsd(), deadline);
     var admitted = ledger.begin(new ProviderCostLedgerPort.Request(account, request.key(), attribution, terms, trace));

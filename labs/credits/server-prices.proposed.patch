@@ -1,0 +1,17 @@
+--- a/compose.server.yaml
++++ b/compose.server.yaml
+@@ -151,3 +151,4 @@
+       LLM_GATEWAY_ECONOMY_INDIVIDUAL_ACTIVATION_REFERENCE: "${LLM_GATEWAY_ECONOMY_INDIVIDUAL_ACTIVATION_REFERENCE:-}"
+       LLM_GATEWAY_ECONOMY_INDIVIDUAL_COHORTS: "${LLM_GATEWAY_ECONOMY_INDIVIDUAL_COHORTS:-}"
++      SPRING_CONFIG_IMPORT: "file:/etc/llm/economy-prices.yaml"
+       # Perfil de ejecución del servidor. NUNCA `dev` ni `default` en un entorno compartido:
+@@ -297,3 +298,9 @@
+     volumes:
++      - type: bind
++        source: ${LLM_ECONOMY_PRICES_FILE:?Set an approved absolute path to economy-prices.yaml}
++        target: /etc/llm/economy-prices.yaml
++        read_only: true
++        bind:
++          create_host_path: false
+       - ./resolv.conf:/etc/resolv.conf:ro
+       - ./.vault/role_id:/vault/auth/role_id:ro

@@ -70,6 +70,19 @@ class IndividualBudgetInvocationTest {
   }
 
   @Test
+  void invalidTutorPricingDoesNotInitializeOrReserveCredit() {
+    when(quotes.envelope(course, List.of(ModelFunction.TUTOR)))
+        .thenThrow(new EconomicFailure(EconomicFailure.Reason.MISSING_CONFIGURATION));
+    var calls = new AtomicInteger();
+    var rejected = assertThrows(StudentBudgetRejected.class,
+        () -> invocation.invoke(request, Duration.ofSeconds(1), List.of(ModelFunction.TUTOR), calls::incrementAndGet));
+    assertEquals(StudentBudgetRejected.Code.AI_PRICING_UNAVAILABLE, rejected.code());
+    assertEquals(0, calls.get());
+    verify(budgets, org.mockito.Mockito.never()).initializeForInvocation(any(), any(), any());
+    verifyNoInteractions(ledger);
+  }
+
+  @Test
   void offPreservesBehaviorWithoutAnyFinancialAccess() {
     when(budgets.settings()).thenReturn(new IndividualBudgetSettings(
         null,
