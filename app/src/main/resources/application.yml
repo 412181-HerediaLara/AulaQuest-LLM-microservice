@@ -418,7 +418,7 @@ llm:
       poll-delay-ms: ${LLM_EVALUATION_DETAILED_PROMPT_POLL_DELAY_MS:2000}
     # Armado simplificado de rúbrica (modos A y C): validación previa, bloqueo y límites.
     rubric-authoring:
-      preflight-max-output-tokens: ${LLM_RUBRIC_AUTHORING_PREFLIGHT_MAX_OUTPUT_TOKENS:400}
+      preflight-max-output-tokens: ${LLM_RUBRIC_AUTHORING_PREFLIGHT_MAX_OUTPUT_TOKENS:2048}
       max-attempts: ${LLM_RUBRIC_AUTHORING_MAX_ATTEMPTS:3}
       lock-minutes: ${LLM_RUBRIC_AUTHORING_LOCK_MINUTES:10}
       min-prompt-chars: ${LLM_RUBRIC_AUTHORING_MIN_PROMPT_CHARS:80}
