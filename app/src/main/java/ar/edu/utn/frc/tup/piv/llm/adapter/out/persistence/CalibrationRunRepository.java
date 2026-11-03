@@ -11,6 +11,7 @@ import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
+import java.security.SecureRandom;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
@@ -59,7 +60,7 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
   private final ObjectMapper json;
 
   /** Semillas de 32 bits de las corridas del borrador (las que aceptan los SDK). */
-  private final java.security.SecureRandom random = new java.security.SecureRandom();
+  private final SecureRandom random = new SecureRandom();
 
   /** @param jdbcParam plantilla JDBC del datasource propio del servicio.
    * @param jsonParam serializador de columnas JSON. */
@@ -164,9 +165,20 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
     if (existing.isPresent()) {
       return existing.get();
     }
+    var existingGroup = jdbc.query(
+        "select id from llm.calibration_stability_groups where course_id=? and idempotency_key=?",
+        (rs, row) -> rs.getObject(1, UUID.class), course, key);
+    if (!existingGroup.isEmpty()) {
+      return findByCourseAndDraft(course, draftId).or(() -> findKey(course, key)).orElseThrow();
+    }
     UUID group = UUID.randomUUID();
-    jdbc.update("insert into llm.calibration_stability_groups(id,course_id,idempotency_key) values(?,?,?)",
+    int insertedGroup = jdbc.update(
+        "insert into llm.calibration_stability_groups(id,course_id,idempotency_key) values(?,?,?) "
+            + "on conflict (course_id, idempotency_key) do nothing",
         group, course, key);
+    if (insertedGroup == 0) {
+      return findByCourseAndDraft(course, draftId).or(() -> findKey(course, key)).orElseThrow();
+    }
     UUID first = null;
     for (int i = 0; i < DRAFT_GROUP_RUNS; i++) {
       UUID id = UUID.randomUUID();

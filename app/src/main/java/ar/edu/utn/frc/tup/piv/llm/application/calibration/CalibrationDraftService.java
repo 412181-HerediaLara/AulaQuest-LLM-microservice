@@ -231,13 +231,12 @@ public class CalibrationDraftService {
     return consumed;
   }
 
-  /** Starts one run from a complete draft using current Gateway metadata.
+  /** Starts a stability group of three runs from a complete draft.
    * @param courseId course scope
    * @param draftId private draft identifier
    * @param idempotencyKey mutation key
    * @param actor trusted caller
-   * @return queued run
-   */
+   * @return queued run */
   @Transactional
   public CalibrationDraftRun startRun(
       UUID courseId, UUID draftId, UUID idempotencyKey, CallerIdentity actor) {
