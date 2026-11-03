@@ -14,8 +14,14 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 import java.time.Duration;
 import java.util.Locale;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -28,6 +34,16 @@ import org.springframework.stereotype.Component;
 public class GatewayEvaluatorAuthoringModel implements EvaluatorAuthoringModelPort {
   /** Espera máxima por llamada. */
   static final Duration TIMEOUT = Duration.ofSeconds(60);
+  /** Reintentos por llamada cuando el proveedor limita (429). */
+  static final int RATE_LIMIT_RETRIES = 3;
+  /** Primera espera ante un límite; después se duplica. */
+  static final Duration FIRST_WAIT = Duration.ofSeconds(15);
+  /** Espera más larga entre reintentos. */
+  static final Duration MAX_WAIT = Duration.ofSeconds(60);
+  /** Estado HTTP de un límite del proveedor. */
+  private static final int RATE_LIMITED = 429;
+  /** Registro de fallas y esperas, sin prompts ni secretos. */
+  private static final Logger LOG = LoggerFactory.getLogger(GatewayEvaluatorAuthoringModel.class);
 
   /** Qué modelo atiende cada función. */
   private final FunctionModelConfigRepository configs;
@@ -37,17 +53,27 @@ public class GatewayEvaluatorAuthoringModel implements EvaluatorAuthoringModelPo
   private final ModelInvocationPort adapter;
   /** Decorador común de toda llamada a un proveedor. */
   private final GatewayExecutor executor;
+  /** Espera entre reintentos por límite. */
+  private final Pause pause;
 
   /** @param configsParam modelo asignado por función
    * @param deploymentsParam despliegues de modelo
    * @param adapterParam puerto runtime del proveedor
    * @param executorParam decorador del AI Gateway */
+  @Autowired
   public GatewayEvaluatorAuthoringModel(FunctionModelConfigRepository configsParam,
       ModelDeploymentRepository deploymentsParam, ModelInvocationPort adapterParam, GatewayExecutor executorParam) {
+    this(configsParam, deploymentsParam, adapterParam, executorParam, Thread::sleep);
+  }
+
+  GatewayEvaluatorAuthoringModel(FunctionModelConfigRepository configsParam,
+      ModelDeploymentRepository deploymentsParam, ModelInvocationPort adapterParam, GatewayExecutor executorParam,
+      Pause pauseParam) {
     this.configs = configsParam;
     this.deployments = deploymentsParam;
     this.adapter = adapterParam;
     this.executor = executorParam;
+    this.pause = pauseParam;
   }
 
   /** {@inheritDoc}
@@ -92,12 +118,76 @@ public class GatewayEvaluatorAuthoringModel implements EvaluatorAuthoringModelPo
             ModelTimeoutException::new,
             true),
         scope);
-    return executor.run(spec);
+    return runWithRetries(spec, deployment.modelId());
+  }
+
+  // Una propuesta hace varias llamadas seguidas (niveles y un caso por nivel):
+  // con una cuenta gratuita (Groq) la cuarta supera la cuota por minuto y el
+  // proveedor contesta 429. Esperar deja terminar la propuesta en vez de
+  // perder el intento del trabajo. Cualquier otra falla sube como antes.
+  private ModelInvocationResult runWithRetries(GatewayExecutor.Spec<ModelInvocationResult> spec, String modelId) {
+    for (int attempt = 0; ; attempt++) {
+      try {
+        return executor.run(spec);
+      } catch (ModelUnavailableException failure) {
+        var provider = providerFailure(failure);
+        LOG.warn("Falló el modelo {} del asistente del evaluador: código {}, categoría {}", modelId,
+            provider == null ? "desconocido" : provider.code(), provider == null ? "desconocida" : provider.category());
+        if (!rateLimited(provider) || attempt >= RATE_LIMIT_RETRIES || !waited(modelId, attempt)) {
+          throw failure;
+        }
+      }
+    }
+  }
+
+  // Falso si el trabajo se detuvo durante la espera: sube la falla del 429.
+  private boolean waited(String modelId, int attempt) {
+    Duration wait = waitFor(attempt);
+    LOG.warn("El proveedor limitó al asistente del evaluador ({}): reintento {} de {} en {} s",
+        modelId, attempt + 1, RATE_LIMIT_RETRIES, wait.toSeconds());
+    try {
+      pause.sleep(wait.toMillis());
+      return true;
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      return false;
+    }
+  }
+
+  static Duration waitFor(int attempt) {
+    Duration wait = FIRST_WAIT.multipliedBy(1L << Math.min(attempt, RATE_LIMIT_RETRIES));
+    return wait.compareTo(MAX_WAIT) > 0 ? MAX_WAIT : wait;
+  }
+
+  private static ProviderException providerFailure(Throwable failure) {
+    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+      if (cause instanceof ProviderException provider) {
+        return provider;
+      }
+    }
+    return null;
+  }
+
+  private static boolean rateLimited(ProviderException failure) {
+    if (failure == null) {
+      return false;
+    }
+    var metadata = failure.metadata();
+    return metadata != null && (Integer.valueOf(RATE_LIMITED).equals(metadata.httpStatus())
+        || metadata.category() == ProviderFailureCategory.CAPACITY_LIMITED);
   }
 
   private static void requireText(ModelInvocationResult result) {
     if (result.text() == null || result.text().isBlank()) {
       throw new InvalidModelResponseException("La respuesta del modelo llegó vacía");
     }
+  }
+
+  /** Espera entre reintentos. */
+  @FunctionalInterface
+  interface Pause {
+    /** @param millis cuánto esperar
+     * @throws InterruptedException si se detiene el trabajo */
+    void sleep(long millis) throws InterruptedException;
   }
 }
