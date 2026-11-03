@@ -132,13 +132,13 @@ final class BundleCasesReader {
 
   private static Optional<Map<String, String>> justifications(BundleReader reader, JsonNode node, String path,
       List<String> keys) {
-    JsonNode item = reader.object(node, path, Set.copyOf(keys));
-    if (item == null || !hasAll(reader, item, path, keys)) {
+    JsonNode item = node == null || node.isNull() ? null : reader.object(node, path, Set.copyOf(keys));
+    if (item == null && node != null && !node.isNull()) {
       return Optional.empty();
     }
     Map<String, String> reasons = new LinkedHashMap<>();
     for (String key : keys) {
-      String raw = reader.optionalText(item.get(key), path + "." + key, MAX_TEXT);
+      String raw = reader.optionalText(item == null ? null : item.get(key), path + "." + key, MAX_TEXT);
       String clean = BundleReader.clean(raw);
       if (clean == null || clean.isBlank()) {
         clean = DEFAULT_JUSTIFICATION;

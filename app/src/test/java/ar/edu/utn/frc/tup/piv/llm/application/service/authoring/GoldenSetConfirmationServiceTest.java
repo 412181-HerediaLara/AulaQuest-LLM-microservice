@@ -113,8 +113,14 @@ class GoldenSetConfirmationServiceTest {
     var node = cases(3);
     for (int i = 0; i < node.size(); i++) {
       var justifications = (ObjectNode) node.get(i).get("score_justifications");
-      justifications.put("autonomia", "");
-      justifications.putNull("claridad");
+      if (i == 0) {
+        ((ObjectNode) node.get(i)).remove("score_justifications");
+      } else if (i == 1) {
+        ((ObjectNode) node.get(i)).putNull("score_justifications");
+      } else {
+        justifications.remove("autonomia");
+        justifications.putNull("claridad");
+      }
     }
 
     var done = service.confirm(request("MANUAL", " Casos nuevos ", node), ACTOR);

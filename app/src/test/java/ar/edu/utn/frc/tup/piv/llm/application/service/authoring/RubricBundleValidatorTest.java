@@ -88,6 +88,19 @@ class RubricBundleValidatorTest {
   }
 
   @Test
+  void missingOrNullJustificationObjectsAndKeysUseDefaults() {
+    ObjectNode root = bundle(3);
+    goldenCase(root, 0).remove("score_justifications");
+    goldenCase(root, 1).putNull("score_justifications");
+    goldenCase(root, 2).with("score_justifications").remove("autonomia");
+    var cases = RubricBundleValidator.validate(root, PROVENANCE).goldenCases();
+    assertThat(cases.get(0).scoreJustifications().values()).containsOnly(BundleCasesReader.DEFAULT_JUSTIFICATION);
+    assertThat(cases.get(1).scoreJustifications().values()).containsOnly(BundleCasesReader.DEFAULT_JUSTIFICATION);
+    assertThat(cases.get(2).scoreJustifications().get("autonomia"))
+        .isEqualTo(BundleCasesReader.DEFAULT_JUSTIFICATION);
+  }
+
+  @Test
   void rejectsAnotherSchemaVersionWithItsOwnCode() {
     for (JsonNode schema : List.of(BundleFixtures.read("2"), BundleFixtures.read("\"1\""))) {
       ObjectNode root = bundle(3);
@@ -183,10 +196,10 @@ class RubricBundleValidatorTest {
         .containsExactly("golden_cases[0].score_justifications.claridad:INVALID_TYPE");
     assertThat(paths(r -> goldenCase(r, 0).with("score_justifications").put("claridad", "x".repeat(2001))))
         .containsExactly("golden_cases[0].score_justifications.claridad:TOO_LONG");
-    assertThat(paths(r -> goldenCase(r, 0).with("score_justifications").remove("autonomia")))
-        .containsExactly("golden_cases[0].score_justifications:KEYS_MISMATCH");
-    assertThat(paths(r -> goldenCase(r, 0).remove("score_justifications")))
-        .containsExactly("golden_cases[0].score_justifications:REQUIRED");
+    assertThat(paths(r -> goldenCase(r, 0).with("score_justifications").remove("autonomia"))).isEmpty();
+    assertThat(paths(r -> goldenCase(r, 0).remove("score_justifications"))).isEmpty();
+    assertThat(paths(r -> goldenCase(r, 0).with("score_justifications").put("extra", "x")))
+        .containsExactly("golden_cases[0].score_justifications.extra:UNKNOWN_FIELD");
     assertThat(paths(r -> ((ArrayNode) r.get("golden_cases")).set(1, BundleFixtures.read("\"x\""))))
         .containsExactly("golden_cases[1]:INVALID_TYPE");
   }
