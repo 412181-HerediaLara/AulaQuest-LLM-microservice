@@ -1,11 +1,15 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseCalibrationPermissionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.AuthoringJobRunner;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
 import ar.edu.utn.frc.tup.piv.llm.provider.fake.FakeProviderAdapter;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.UUID;
@@ -14,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 /** Golden set asistido de punta a punta: la IA propone casos con notas
  * sugeridas y el docente carga uno con el flujo de siempre (DRAFT). */
@@ -30,10 +35,12 @@ class GoldenSetAssistedIT extends AbstractIntegrationIT {
       + ANCHORS + "},{\"key\":\"claridad\",\"name\":\"Claridad\",\"weight\":40,\"description\":\"Explica\"," + ANCHORS + "}]}";
 
   @Autowired private AuthoringJobRunner runner;
+  @MockitoBean CourseCalibrationPermissionPort calibrationPermissions;
 
   @BeforeEach
   void authoringModel() {
     seedFakeFunctionAssignment("generator", FakeProviderAdapter.EVALUATOR_AUTHORING_MODEL_ID);
+    lenient().when(calibrationPermissions.permissionOf(any())).thenReturn(CalibrationPermission.ALLOWED);
   }
 
   @Test

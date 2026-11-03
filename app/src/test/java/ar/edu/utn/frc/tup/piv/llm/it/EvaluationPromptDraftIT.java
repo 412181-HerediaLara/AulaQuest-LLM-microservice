@@ -1,12 +1,16 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseCalibrationPermissionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.AuthoringJobRunner;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.provider.fake.FakeProviderAdapter;
 import java.util.UUID;
@@ -14,6 +18,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 /** Prompt detallado de punta a punta: 202, worker con el proveedor fake por el
  * AI Gateway, resultado consultable y entrada borrada al terminar. */
@@ -34,10 +39,12 @@ class EvaluationPromptDraftIT extends AbstractIntegrationIT {
                     "high":{"behavior":"Claro","reference_score":90}}}]}""";
 
   @Autowired private AuthoringJobRunner runner;
+  @MockitoBean CourseCalibrationPermissionPort calibrationPermissions;
 
   @BeforeEach
   void authoringModel() {
     seedFakeFunctionAssignment("generator", FakeProviderAdapter.EVALUATOR_AUTHORING_MODEL_ID);
+    lenient().when(calibrationPermissions.permissionOf(any())).thenReturn(CalibrationPermission.ALLOWED);
   }
 
   private String base(UUID course) {
@@ -90,6 +97,7 @@ class EvaluationPromptDraftIT extends AbstractIntegrationIT {
 
     UUID noAi = UUID.randomUUID();
     when(modes.modeOf(noAi)).thenReturn(CourseAiMode.NO_AI);
+    when(calibrationPermissions.permissionOf(noAi)).thenReturn(CalibrationPermission.DENIED);
     mvc.perform(asHumanTeacher(post(base(noAi)), noAi).content(BODY)).andExpect(status().isConflict());
 
     assertThat(jdbc.queryForObject("select count(*) from llm.evaluator_authoring_jobs where course_cohort_id in (?, ?)",
