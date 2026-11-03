@@ -102,6 +102,13 @@ ajuste a `credit_market_caps`, `credit_market_orders` o `MARKET_PURCHASE` será 
 nueva. Lo que falta de cada equipo está en
 [requisitos a otros micros, sección D](../contracts/requisitos-a-otros-micros.md#d-requisitos-comerciales-de-la-economía-de-créditos-b8).
 
+B8 agrega, **apagado por defecto** (`llm.credits.market.enabled`), un canal técnico candidato sobre
+este mismo núcleo, sin segundo ledger ni migraciones: `MarketCreditChannelService`,
+`JdbcMarketChannel` (lecturas por orden/cupo y cierre técnico monótono),
+`VerifiedMarketPurchaseEvidence` y el puerto `MonetaryDebitVerificationPort`, sin adaptador de
+producción (toda entrega falla cerrada). Contrato propuesto a Mercado y garantías verificadas en
+[mercado-b8-creditos-ia-contrato-candidato.md](../contracts/equipos/mercado-b8-creditos-ia-contrato-candidato.md).
+
 ## Rendimiento del camino de inferencia
 
 Medición reproducible: `CreditLedgerOverheadIT`, opt-in con `-Dllm.credit-overhead=true`. Corre el
