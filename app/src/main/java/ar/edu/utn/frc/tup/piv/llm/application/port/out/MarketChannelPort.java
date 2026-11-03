@@ -23,6 +23,11 @@ public interface MarketChannelPort {
    * @return the offer reference the pool was provisioned for */
   Optional<String> offer(CreditProvenancePort.Scope scope, UUID pool);
 
+  /** @param scope organization and cohort
+   * @param pool existing pool
+   * @return G03-authorized package, empty for legacy pools */
+  Optional<Long> packageCredits(CreditProvenancePort.Scope scope, UUID pool);
+
   /** @param organization signed caller organization
    * @param caller technical caller that owns the order identity
    * @param reference commercial order reference

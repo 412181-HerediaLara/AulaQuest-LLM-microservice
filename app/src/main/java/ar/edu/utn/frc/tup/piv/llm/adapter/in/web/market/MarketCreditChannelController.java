@@ -29,7 +29,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/llm/internal/v1/credit-market")
 public class MarketCreditChannelController {
   /** Candidate contract identifier echoed in every response. */
-  static final String CONTRACT = "b8-candidate-1";
+  static final String CONTRACT = "b8-candidate-2";
   /** Cohort query parameter. */
   private static final String COHORT = "cohort_id";
   /** Order path variable. */

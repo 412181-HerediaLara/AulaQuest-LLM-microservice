@@ -68,7 +68,7 @@ class MarketCreditChannelControllerTest {
     when(service.reserve(any(), any())).thenReturn(view("RESERVED", BigDecimal.ZERO));
     mvc.perform(service(put(BASE + "/orders/" + order + "/reservation")).content(reserveBody(organization)))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.contract_version").value("b8-candidate-1"))
+        .andExpect(jsonPath("$.contract_version").value("b8-candidate-2"))
         .andExpect(jsonPath("$.order_id").value(order.toString()))
         .andExpect(jsonPath("$.organization_id").value(organization.toString()))
         .andExpect(jsonPath("$.cohort_id").value(cohort.toString()))
@@ -159,6 +159,20 @@ class MarketCreditChannelControllerTest {
         .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("invalid_request"));
     var unconfigured = mvc(new MarketChannelAuthorization("", "", ""));
     unconfigured.perform(service(put(url)).content(body)).andExpect(status().isForbidden());
+    verifyNoInteractions(service);
+  }
+
+  @Test
+  void fractionalTextualAndOverflowCreditsAreRejectedBeforeTheApplication() throws Exception {
+    for (String quantity : new String[]{"5000.5", "5000.0", "5e3", "\"5000\"", "9223372036854775808"}) {
+      String body = reserveBody(organization).replace("5000", quantity);
+      mvc.perform(service(put(BASE + "/orders/" + order + "/reservation")).content(body))
+          .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("invalid_request"));
+      String link = "{\"organization_id\":\"" + organization + "\",\"cohort_id\":\"" + cohort
+          + "\",\"offer_id\":\"1234\",\"credits_quantity\":" + quantity + "}";
+      mvc.perform(service(post(BASE + "/pools/link")).content(link))
+          .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("invalid_request"));
+    }
     verifyNoInteractions(service);
   }
 
