@@ -9,6 +9,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InferenceOperationRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.ProviderBreakers;
 import ar.edu.utn.frc.tup.piv.llm.application.worker.PracticalInferenceWorker;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceKey;
@@ -24,11 +26,13 @@ import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 /** Inferencia para Desafíos Prácticos contra Postgres real y el proveedor fake
@@ -46,10 +50,18 @@ class PracticalInferenceIT extends AbstractIntegrationIT {
 
   @Autowired private PracticalInferenceWorker worker;
   @Autowired private InferenceOperationRepository operations;
+  @Autowired private GatewayExecutor executor;
 
   @BeforeEach
   void practicalModel() {
     seedFakeFunctionAssignment("practical_grader", FakeProviderAdapter.PRACTICAL_GRADER_MODEL_ID);
+  }
+
+  // Los 5xx del fake cuentan para el breaker propio de la función: sin cerrarlo, un test dejaría
+  // en espera a los siguientes.
+  @AfterEach
+  void closeTheBreaker() {
+    ((ProviderBreakers) ReflectionTestUtils.getField(executor, "breakers")).of("fake|practical_grader").reset();
   }
 
   private static String base(UUID course) {
@@ -273,6 +285,71 @@ class PracticalInferenceIT extends AbstractIntegrationIT {
 
     assertThat(read(course, id).path("status").asText()).isEqualTo("COMPLETED");
     assertThat(modelCalls(course)).isEqualTo(1);
+  }
+
+  private void retryNow(UUID id) {
+    jdbc.update("update llm.inference_operations set lease_until = now() - interval '1 second'"
+        + " where inference_id = ?", id);
+  }
+
+  @Test
+  void aProviderRefusalOfTheRequestFailsAtOnceWithoutRetryingAndReleasesTheReservation() throws Exception {
+    UUID course = UUID.randomUUID();
+    UUID id = UUID.randomUUID();
+    mvc.perform(create(course, id, body(id, "MODO:HTTP_422"))).andExpect(status().isAccepted());
+
+    worker.dispatch();
+    var failed = read(course, id);
+
+    assertThat(failed.path("status").asText()).isEqualTo("FAILED");
+    assertThat(failed.path("failure").path("reason").asText()).isEqualTo("PROVIDER_ERROR");
+    assertThat(failed.path("failure").path("detail").asText()).contains("HTTP 422").doesNotContain("MODO");
+    assertThat(reservation(course, id)).isEqualTo("RELEASED");
+    retryNow(id);
+    worker.dispatch();
+    assertThat(modelCalls(course)).isEqualTo(1);
+  }
+
+  @Test
+  void aServerErrorWaitsAndTheSameIdCompletesOnceTheProviderRecovers() throws Exception {
+    UUID course = UUID.randomUUID();
+    UUID id = UUID.randomUUID();
+    mvc.perform(create(course, id, body(id, "MODO:HTTP_502"))).andExpect(status().isAccepted());
+
+    worker.dispatch();
+    var waiting = read(course, id);
+
+    assertThat(waiting.path("status").asText()).isEqualTo("WAITING");
+    assertThat(waiting.path("waiting_reason").asText()).isEqualTo("MODEL_UNAVAILABLE");
+    assertThat(waiting.path("failure").isMissingNode() || waiting.path("failure").isNull()).isTrue();
+    // El proveedor se recupera: el mismo pedido ya no dispara la falla fake.
+    jdbc.update("update llm.inference_operations set request_payload = replace(request_payload::text,"
+        + " 'MODO:HTTP_502', 'ok')::jsonb where inference_id = ?", id);
+    retryNow(id);
+    worker.dispatch();
+
+    assertThat(read(course, id).path("status").asText()).isEqualTo("COMPLETED");
+    assertThat(modelCalls(course)).isEqualTo(2);
+  }
+
+  @Test
+  void aServerErrorThatOutlastsTheRetryWindowFailsWithProviderError() throws Exception {
+    UUID course = UUID.randomUUID();
+    UUID id = UUID.randomUUID();
+    mvc.perform(create(course, id, body(id, "MODO:HTTP_503"))).andExpect(status().isAccepted());
+    worker.dispatch();
+    assertThat(read(course, id).path("status").asText()).isEqualTo("WAITING");
+
+    jdbc.update("update llm.inference_operations set created_at = now() - interval '26 minutes'"
+        + " where inference_id = ?", id);
+    retryNow(id);
+    worker.dispatch();
+    var failed = read(course, id);
+
+    assertThat(failed.path("status").asText()).isEqualTo("FAILED");
+    assertThat(failed.path("failure").path("reason").asText()).isEqualTo("PROVIDER_ERROR");
+    assertThat(failed.path("failure").path("detail").asText()).contains("25 min").contains("HTTP 503");
+    assertThat(reservation(course, id)).isEqualTo("RELEASED");
   }
 
   @Test

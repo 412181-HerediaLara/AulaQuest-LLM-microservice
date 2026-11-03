@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.inference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
@@ -203,13 +204,57 @@ class GatewayPracticalGraderModelTest {
   }
 
   @Test
-  void aTimeoutIsUncertainAndAnyOtherFailureIsARejection() {
+  void aTimeoutIsUncertainAndAFailureWithoutHttpStatusIsRetried() {
     assigned();
     doThrow(new ModelTimeoutException("t")).when(executor).run(any());
     assertThatThrownBy(() -> model.invoke(KEY, PAYLOAD)).isInstanceOf(InferenceOutcomeUnknownException.class);
 
     doThrow(new IllegalStateException("provider said no")).when(executor).run(any());
-    assertThatThrownBy(() -> model.invoke(KEY, PAYLOAD)).isInstanceOf(InferenceProviderRejectedException.class);
+    assertThat(waitReason()).isEqualTo(WaitReason.MODEL_UNAVAILABLE);
+  }
+
+  @Test
+  void serverErrorsTimeoutsAndBrokenConnectionsWaitWhileTheRequestsOwnFaultsFail() {
+    assigned();
+    for (int status : new int[] {500, 502, 503, 504, 408, 429}) {
+      doThrow(new ProviderException("X", "x", null, ProviderFailure.http(status))).when(executor).run(any());
+      assertThat(waitReason()).as("HTTP %d", status).isEqualTo(WaitReason.MODEL_UNAVAILABLE);
+    }
+    doThrow(new ProviderException("X", "x", null, ProviderFailure.of(ProviderFailureCategory.TRANSPORT_FAILURE)))
+        .when(executor).run(any());
+    assertThat(waitReason()).isEqualTo(WaitReason.MODEL_UNAVAILABLE);
+    doThrow(new ModelUnavailableException("falló", new ProviderException("X", "x", null, ProviderFailure.http(502))))
+        .when(executor).run(any());
+    assertThat(waitReason()).isEqualTo(WaitReason.MODEL_UNAVAILABLE);
+
+    for (int status : new int[] {400, 401, 403, 404, 422}) {
+      doThrow(new ProviderException("X", "x", null, ProviderFailure.http(status))).when(executor).run(any());
+      assertThatThrownBy(() -> model.invoke(KEY, PAYLOAD)).as("HTTP %d", status)
+          .isInstanceOf(InferenceProviderRejectedException.class);
+    }
+  }
+
+  @Test
+  void theFailureSummaryCarriesOnlyTheStatusAndCategory() {
+    assigned();
+    doThrow(new ProviderException("X", "secreto del proveedor", null, ProviderFailure.http(502)))
+        .when(executor).run(any());
+    var waiting = catchThrowableOfType(InferenceProviderUnavailableException.class, () -> model.invoke(KEY, PAYLOAD));
+    assertThat(waiting.summary()).isEqualTo("HTTP 502 (PROVIDER_FAILURE)").doesNotContain("secreto");
+
+    doThrow(new ProviderException("X", "secreto", null, ProviderFailure.http(422))).when(executor).run(any());
+    var rejected = catchThrowableOfType(InferenceProviderRejectedException.class, () -> model.invoke(KEY, PAYLOAD));
+    assertThat(rejected.summary()).isEqualTo("HTTP 422 (INVALID_REQUEST)");
+
+    doThrow(new IllegalStateException("secreto")).when(executor).run(any());
+    var bare = catchThrowableOfType(InferenceProviderUnavailableException.class, () -> model.invoke(KEY, PAYLOAD));
+    assertThat(bare.summary()).isEqualTo("IllegalStateException");
+
+    doThrow(new ProviderException("X", "x", null, ProviderFailure.of(ProviderFailureCategory.TRANSPORT_FAILURE)))
+        .when(executor).run(any());
+    var transport = catchThrowableOfType(InferenceProviderUnavailableException.class,
+        () -> model.invoke(KEY, PAYLOAD));
+    assertThat(transport.summary()).isEqualTo("TRANSPORT_FAILURE");
   }
 
   @Test

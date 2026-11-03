@@ -16,15 +16,21 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Ejecuta una operación aceptada o en espera. Antes de despachar vuelve a
  * mirar el curso (apagado cancela; Cursos caído deja en espera) y el
  * presupuesto; guarda DISPATCHED antes de llamar al modelo. Lo incierto queda
  * OUTCOME_UNKNOWN con la reserva tomada; lo terminado no se vuelve a correr.
- * Lo que el proveedor no pudo atender sin generar vuelve a esperar.
+ * Lo que el proveedor no pudo atender sin generar espera, hasta que vence la
+ * ventana de reintento: entonces falla con PROVIDER_ERROR.
  */
 public class ExecuteInference {
+  /** Logger; nunca recibe pedidos ni mensajes del proveedor. */
+  private static final Logger LOG = LoggerFactory.getLogger(ExecuteInference.class);
+
   /** Operaciones guardadas. */
   private final InferenceOperationRepository operations;
   /** Modo de IA del curso. */
@@ -35,10 +41,20 @@ public class ExecuteInference {
   private final InferenceModelPort model;
   /** Cierre con la respuesta del proveedor. */
   private final InferenceReplyHandler replies;
+  /** Cuánto se espera al proveedor antes de fallar. */
+  private final ProviderRetryWindow retryWindow;
 
   /** @param ports operaciones, modo del curso, presupuesto y modelo
    * @param mapper lector JSON */
   public ExecuteInference(InferencePorts ports, ObjectMapper mapper) {
+    this(ports, mapper, ProviderRetryWindow.standard());
+  }
+
+  /** @param ports operaciones, modo del curso, presupuesto y modelo
+   * @param mapper lector JSON
+   * @param retryWindowParam plazo de espera al proveedor */
+  public ExecuteInference(InferencePorts ports, ObjectMapper mapper, ProviderRetryWindow retryWindowParam) {
+    this.retryWindow = retryWindowParam;
     this.operations = ports.operations();
     this.modes = ports.modes();
     this.budget = ports.budget();
@@ -65,8 +81,15 @@ public class ExecuteInference {
       return save(current, current.waiting(WaitReason.COURSE_MODE_UNAVAILABLE));
     }
     UUID course = current.key().courseCohortId();
-    if (!model.available(course) || !model.ready(course)) {
+    if (!model.available(course)) {
       return save(current, current.waiting(WaitReason.MODEL_UNAVAILABLE));
+    }
+    if (!model.ready(course)) {
+      var next = providerWait(current, "breaker abierto");
+      if (next.status() == InferenceStatus.FAILED) {
+        budget.release(current.key());
+      }
+      return save(current, next);
     }
     if (!budget.reserve(current.key(), current.payload().estimatedUsd())) {
       return save(current, current.waiting(WaitReason.BUDGET_EXHAUSTED));
@@ -90,13 +113,33 @@ public class ExecuteInference {
       return replies.close(dispatched, dispatched.payload().outputSchema(), reply);
     } catch (InferenceProviderUnavailableException e) {
       budget.release(dispatched.key());
-      return dispatched.waiting(e.reason());
+      return e.reason() == WaitReason.MODEL_UNAVAILABLE ? providerWait(dispatched, e.summary())
+          : dispatched.waiting(e.reason());
     } catch (InferenceProviderRejectedException e) {
       budget.release(dispatched.key());
-      return dispatched.failed(new Detail(null, FailureReason.PROVIDER_ERROR, null, List.of()), InferenceCost.NONE);
+      return failed(dispatched, e.summary() == null ? null : "El proveedor rechazó el pedido: " + e.summary());
     } catch (InferenceOutcomeUnknownException e) {
       return dispatched.outcomeUnknown();
     }
+  }
+
+  // Espera al proveedor hasta que venza la ventana; después falla. Se mide
+  // desde la aceptación (created_at): la tabla no guarda cuándo empezó la
+  // espera.
+  private InferenceOperation providerWait(InferenceOperation current, String summary) {
+    boolean expired = operations.timeline(current.key()).map(t -> retryWindow.expired(t.createdAt())).orElse(false);
+    if (!expired) {
+      return current.waiting(WaitReason.MODEL_UNAVAILABLE);
+    }
+    LOG.warn("Inferencia {} (curso-cohorte {}): el proveedor no respondió en {} min ({}); falla con PROVIDER_ERROR",
+        current.key().inferenceId(), current.key().courseCohortId(), retryWindow.minutes(), summary);
+    String reason = "El proveedor no respondió en " + retryWindow.minutes() + " min";
+    return failed(current, summary == null ? reason : reason + ": " + summary);
+  }
+
+  private static InferenceOperation failed(InferenceOperation current, String failureDetail) {
+    return current.failed(new Detail(null, FailureReason.PROVIDER_ERROR, null, List.of(), null, failureDetail),
+        InferenceCost.NONE);
   }
 
   private InferenceOperation save(InferenceOperation current, InferenceOperation next) {

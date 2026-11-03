@@ -38,6 +38,8 @@ final class InferenceTestDoubles {
     InferenceOperation interloper;
     /** Operaciones despertadas por un reintento del llamador. */
     final List<InferenceKey> woken = new ArrayList<>();
+    /** Aceptación que informa la línea de tiempo. */
+    Instant createdAt = Instant.now();
 
     @Override
     public Optional<InferenceOperation> find(InferenceKey key) {
@@ -76,7 +78,7 @@ final class InferenceTestDoubles {
 
     @Override
     public Optional<InferenceTimeline> timeline(InferenceKey key) {
-      return find(key).map(op -> new InferenceTimeline(Instant.EPOCH, null, null, null));
+      return find(key).map(op -> new InferenceTimeline(createdAt, null, null, null));
     }
 
     @Override
