@@ -95,10 +95,10 @@ class RubricAuthoringTasksTest {
   @Test
   void theProposalBuildsLevelsThenOneCasePerLevel() throws Exception {
     when(model.ask(contains("TAREA: NIVELES_RUBRICA_V1"), anyString())).thenReturn(reply(LEVELS));
-    when(model.ask(contains("TAREA: CASO_RUBRICA_V1"), contains("NIVEL: LOW"))).thenReturn(reply(goldenCase(20, 15)));
-    when(model.ask(contains("TAREA: CASO_RUBRICA_V1"), contains("NIVEL: MEDIUM")))
+    when(model.ask(contains("TAREA: CASO_RUBRICA_V2"), contains("NIVEL: LOW"))).thenReturn(reply(goldenCase(20, 15)));
+    when(model.ask(contains("TAREA: CASO_RUBRICA_V2"), contains("NIVEL: MEDIUM")))
         .thenReturn(reply(goldenCase(50, 40)));
-    when(model.ask(contains("TAREA: CASO_RUBRICA_V1"), contains("NIVEL: HIGH"))).thenReturn(reply(goldenCase(85, 75)));
+    when(model.ask(contains("TAREA: CASO_RUBRICA_V2"), contains("NIVEL: HIGH"))).thenReturn(reply(goldenCase(85, 75)));
 
     JsonNode result = MAPPER.readTree(bundle.run(input(4)));
 
@@ -109,23 +109,23 @@ class RubricAuthoringTasksTest {
     assertThat(result.at("/golden_cases/3/level_hint").asText()).isEqualTo("LOW");
     assertThat(result.at("/provenance/origin").asText()).isEqualTo("AI_ASSISTED");
     assertThat(result.at("/provenance/generator_version").asText()).isEqualTo(RubricBundleTask.GENERATOR_VERSION);
-    verify(model, times(4)).ask(contains("TAREA: CASO_RUBRICA_V1"), contains("<rubrica>"));
+    verify(model, times(4)).ask(contains("TAREA: CASO_RUBRICA_V2"), contains("<rubrica>"));
   }
 
   @Test
   void aCaseOutOfItsLevelOrABrokenShapeIsRetried() throws Exception {
     String in = input(3);
     when(model.ask(contains("TAREA: NIVELES_RUBRICA_V1"), anyString())).thenReturn(reply(LEVELS));
-    when(model.ask(contains("TAREA: CASO_RUBRICA_V1"), anyString())).thenReturn(reply(goldenCase(95, 95)));
+    when(model.ask(contains("TAREA: CASO_RUBRICA_V2"), anyString())).thenReturn(reply(goldenCase(95, 95)));
     assertThatThrownBy(() -> bundle.run(in)).isInstanceOf(InvalidAuthoringOutputException.class);
 
-    when(model.ask(contains("TAREA: CASO_RUBRICA_V1"), contains("NIVEL: LOW"))).thenReturn(reply(goldenCase(20, 15)));
-    when(model.ask(contains("TAREA: CASO_RUBRICA_V1"), contains("NIVEL: MEDIUM"))).thenReturn(reply(goldenCase(5, 40)));
-    when(model.ask(contains("TAREA: CASO_RUBRICA_V1"), contains("NIVEL: HIGH"))).thenReturn(reply(goldenCase(85, 75)));
+    when(model.ask(contains("TAREA: CASO_RUBRICA_V2"), contains("NIVEL: LOW"))).thenReturn(reply(goldenCase(20, 15)));
+    when(model.ask(contains("TAREA: CASO_RUBRICA_V2"), contains("NIVEL: MEDIUM"))).thenReturn(reply(goldenCase(5, 40)));
+    when(model.ask(contains("TAREA: CASO_RUBRICA_V2"), contains("NIVEL: HIGH"))).thenReturn(reply(goldenCase(85, 75)));
     assertThatThrownBy(() -> bundle.run(in)).isInstanceOf(InvalidAuthoringOutputException.class);
 
-    when(model.ask(contains("TAREA: CASO_RUBRICA_V1"), contains("NIVEL: MEDIUM"))).thenReturn(reply(goldenCase(50, 40)));
-    when(model.ask(contains("TAREA: CASO_RUBRICA_V1"), contains("NIVEL: HIGH"))).thenReturn(reply(goldenCase(40, 75)));
+    when(model.ask(contains("TAREA: CASO_RUBRICA_V2"), contains("NIVEL: MEDIUM"))).thenReturn(reply(goldenCase(50, 40)));
+    when(model.ask(contains("TAREA: CASO_RUBRICA_V2"), contains("NIVEL: HIGH"))).thenReturn(reply(goldenCase(40, 75)));
     assertThatThrownBy(() -> bundle.run(in)).isInstanceOf(InvalidAuthoringOutputException.class);
 
     when(model.ask(contains("TAREA: NIVELES_RUBRICA_V1"), anyString())).thenReturn(reply("{\"otra\":1}"));

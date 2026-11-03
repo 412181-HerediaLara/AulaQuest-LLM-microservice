@@ -27,7 +27,7 @@ public class RubricBundleTask implements AuthoringTask {
   /** Plantilla de los niveles. */
   private static final String LEVELS = AuthoringPrompts.load("rubric-bundle-levels-system-v1.txt");
   /** Plantilla de un caso. */
-  private static final String CASE = AuthoringPrompts.load("rubric-bundle-case-system-v1.txt");
+  private static final String CASE = AuthoringPrompts.load("rubric-bundle-case-system-v2.txt");
 
   /** Modelo del asistente por el AI Gateway. */
   private final EvaluatorAuthoringModelPort model;
