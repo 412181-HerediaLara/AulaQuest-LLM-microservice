@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.gateway;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.AiModelPrice;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiModelPricePort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAvailabilityPort;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Clock;
@@ -39,6 +40,8 @@ public class AiCallCostCalculator {
   private final Map<String, Double> providerUsdPer1k;
   /** Precios por modelo, o {@code null} si no hay tabla disponible. */
   private final AiModelPricePort prices;
+  /** Certificación del motor local instalado; no se infiere del precio. */
+  private final ProviderAvailabilityPort providers;
   /** Reloj, inyectable para pruebas. */
   private final Clock clock;
   /** Precios ya leidos de la tabla, por proveedor y modelo. */
@@ -46,19 +49,35 @@ public class AiCallCostCalculator {
   /** Proveedor y modelo ya avisados por no tener precio. */
   private final Set<String> unpriced = ConcurrentHashMap.newKeySet();
 
-  /** @param properties configuracion con los precios por proveedor
+  /** Sin chequeo de cómputo local: solo para pruebas del paquete y GatewayUsageLog.
+   * @param properties configuracion con los precios por proveedor
    * @param pricesParam precios por modelo, opcional */
-  @Autowired
-  public AiCallCostCalculator(
+  AiCallCostCalculator(
       GatewayProperties properties,
-      @Autowired(required = false) AiModelPricePort pricesParam) {
+      AiModelPricePort pricesParam) {
     this(properties, pricesParam, Clock.systemUTC());
+  }
+
+  /** @param properties configuración de precios
+   * @param pricesParam catálogo opcional
+   * @param providersParam motores instalados */
+  @Autowired
+  public AiCallCostCalculator(GatewayProperties properties,
+      @Autowired(required = false) AiModelPricePort pricesParam,
+      ProviderAvailabilityPort providersParam) {
+    this(properties, pricesParam, Clock.systemUTC(), providersParam);
   }
 
   AiCallCostCalculator(
       GatewayProperties properties,
       AiModelPricePort pricesParam,
       Clock clockParam) {
+    this(properties, pricesParam, clockParam, null);
+  }
+
+  private AiCallCostCalculator(GatewayProperties properties, AiModelPricePort pricesParam,
+      Clock clockParam, ProviderAvailabilityPort providersParam) {
+    this.providers = providersParam;
     this.providerUsdPer1k = properties.getPricing().getUsdPer1kTokens();
     this.prices = pricesParam;
     this.clock = clockParam;
@@ -73,6 +92,9 @@ public class AiCallCostCalculator {
       String provider, String model, int inputTokens, int outputTokens) {
     String providerKey =
         provider == null ? "" : provider.toLowerCase(Locale.ROOT);
+    if (providers != null && providers.isNonBillableLocalModel(providerKey, model)) {
+      return BigDecimal.ZERO.setScale(COST_SCALE);
+    }
     Optional<AiModelPrice> tablePrice =
         model == null ? Optional.empty() : tablePrice(providerKey, model);
     BigDecimal usd;

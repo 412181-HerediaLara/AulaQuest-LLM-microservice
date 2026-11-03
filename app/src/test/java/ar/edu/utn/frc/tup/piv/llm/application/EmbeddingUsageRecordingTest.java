@@ -90,7 +90,7 @@ class EmbeddingUsageRecordingTest {
   void anAttributedCallIsPersistedWithItsDomainAndCourse() {
     var callLog = mock(AiCallLogPort.class);
     var persisted = new GatewayUsageLog(null,
-        new AiCallCostCalculator(new GatewayProperties(), null),
+        new AiCallCostCalculator(new GatewayProperties(), null, null),
         AiCallLogWriter.synchronous(callLog), null);
     var grader = new AiCallAttribution(AiCallDomain.OPEN_ANSWER_GRADER, UUID.randomUUID(), null);
     doReturn(new EmbeddingResult(new float[768], "onnx-local", "multilingual-e5-base", 9))

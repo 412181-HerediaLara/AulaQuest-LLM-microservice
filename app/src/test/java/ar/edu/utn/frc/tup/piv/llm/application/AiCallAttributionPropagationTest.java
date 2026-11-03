@@ -66,7 +66,7 @@ class AiCallAttributionPropagationTest {
   private final GatewayUsageLog usage =
       new GatewayUsageLog(
           null,
-          new AiCallCostCalculator(new GatewayProperties(), null),
+          new AiCallCostCalculator(new GatewayProperties(), null, null),
           AiCallLogWriter.synchronous(port),
           null);
 
