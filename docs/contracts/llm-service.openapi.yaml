@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.48.0
+  version: 4.48.1
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.48.1 (solo descripción)
+
+    `InferenceOutput.raw_text` y `parsed` reflejan la eliminación de la clave de metadatos `$schema` copiada por el modelo en la raíz, cuando la salida solo cumple el esquema sin ella.
 
     ## Cambios de la 4.48.0 (aditivo)
 
@@ -10043,7 +10047,7 @@ components:
       type: object
       required: [raw_text, schema_valid]
       properties:
-        raw_text: { type: string, description: 'Texto del modelo, sin reparar. Única excepción: si toda la salida es un solo bloque markdown (```json o ```) cuyo JSON cumple el esquema, va sin la envoltura.' }
+        raw_text: { type: string, description: 'Texto del modelo, sin reparar, con dos excepciones: si toda la salida es un solo bloque markdown (```json o ```) cuyo JSON cumple el esquema, va sin la envoltura; si el modelo copió la clave de metadatos de JSON Schema "$schema" a la raíz del objeto y la salida solo cumple el esquema sin ella, se elimina esa clave.' }
         parsed: { type: object, nullable: true, additionalProperties: true }
         schema_valid: { type: boolean }
         schema_errors: { type: array, items: { $ref: '#/components/schemas/InferenceSchemaError' } }
