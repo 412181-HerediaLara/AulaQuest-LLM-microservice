@@ -372,13 +372,14 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
 
   /** Reclama la próxima corrida en cola, con {@code SELECT ... FOR UPDATE SKIP
    * LOCKED} para repartir el trabajo entre workers concurrentes sin bloquearse
-   * entre ellos.
+   * entre ellos. Las corridas de un grupo van en orden: si la primera
+   * reprueba, el resto se cancela sin gastar cupo.
    * @return la corrida reclamada (marcada como RUNNING), si había alguna */
   public Optional<Run> claimNextQueued() {
     return jdbc
         .query(
             "with next as (select id from llm.calibration_runs where state='QUEUED' order by"
-                + " created_at for update skip locked limit 1) update llm.calibration_runs r set"
+                + " created_at,stability_ordinal nulls first for update skip locked limit 1) update llm.calibration_runs r set"
                 + " state='RUNNING',started_at=now() from next where r.id=next.id returning"
                 + " r.id,r.course_id,r.stage::text,r.state::text,r.progress,r.rubric_version_id,"
                 + "r.golden_set_version_id,r.model_deployment_id,"
