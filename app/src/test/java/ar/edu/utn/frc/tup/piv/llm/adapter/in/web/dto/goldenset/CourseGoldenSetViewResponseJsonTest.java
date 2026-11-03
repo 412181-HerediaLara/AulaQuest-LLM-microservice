@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.goldenset;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetView;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
@@ -12,7 +13,8 @@ import org.junit.jupiter.api.Test;
 /** Fija el JSON del listado de Golden Sets: la pantalla de lanzar calibración elige con él los
  * casos preparados para la rúbrica. */
 class CourseGoldenSetViewResponseJsonTest {
-  private final ObjectMapper mapper = new ObjectMapper();
+  private final ObjectMapper mapper = new ObjectMapper()
+      .setSerializationInclusion(JsonInclude.Include.NON_NULL);
 
   @Test
   void aListedVersionDerivedForAPackExposesThePackAndItsKeys() {
@@ -35,7 +37,7 @@ class CourseGoldenSetViewResponseJsonTest {
 
     JsonNode json = mapper.valueToTree(CourseGoldenSetViewResponse.from(view));
 
-    assertThat(json.get("prepared_for_rubric_version_id").isNull()).isTrue();
-    assertThat(json.get("prepared_dimension_keys").isNull()).isTrue();
+    assertThat(json.has("prepared_for_rubric_version_id")).isFalse();
+    assertThat(json.has("prepared_dimension_keys")).isFalse();
   }
 }
