@@ -90,7 +90,7 @@ final class BoundedPageFetcher {
       byte[] body = status == HTTP_OK ? readBounded(stream) : null;
       return new Page(status, location, contentType, body);
     } catch (IOException readFailure) {
-      throw new HtmlExtractionException(url, timedOut.get() ? 0 : HTTP_OK, readFailure);
+      throw new HtmlExtractionException(url, 0, readFailure);
     } finally {
       cutoff.cancel(false);
     }
