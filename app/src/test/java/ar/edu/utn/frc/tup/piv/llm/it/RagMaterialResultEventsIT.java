@@ -161,6 +161,29 @@ class RagMaterialResultEventsIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void expiredStagingWithoutOutboxIsNotAMissingMaterialResult() throws Exception {
+    byte[] pdf = pdf(LINE, 40);
+    RagIngestionJob expired = enqueued(pdf, sha256(pdf));
+    assertThat(jobs.claimNextQueued()).get().extracting(RagIngestionJob::id).isEqualTo(expired.id());
+    assertThat(jobs.markDeadLetter(expired.id(), 0, "STAGING_EXPIRED")).isTrue();
+    assertThat(outbox("MATERIAL_INDEXED")).isEmpty();
+    assertThat(outbox("MATERIAL_INDEXING_FAILED")).isEmpty();
+    OffsetDateTime now = OffsetDateTime.now();
+    var observation = jobs.observeMaterialResults(now.minusHours(1), now.plusMinutes(1));
+    assertThat(observation.results()).isZero();
+    assertThat(observation.failures()).isZero();
+    assertThat(observation.missing()).isEmpty();
+
+    RagIngestionJob failed = enqueued(pdf, sha256(pdf));
+    assertThat(jobs.claimNextQueued()).get().extracting(RagIngestionJob::id).isEqualTo(failed.id());
+    assertThat(jobs.markDeadLetter(failed.id(), 1, "DOWNLOAD_FAILED")).isTrue();
+    observation = jobs.observeMaterialResults(now.minusHours(1), now.plusMinutes(1));
+    assertThat(observation.results()).isEqualTo(1);
+    assertThat(observation.failures()).isEqualTo(1);
+    assertThat(observation.missing()).extracting(RagIngestionJob::id).containsExactly(failed.id());
+  }
+
+  @Test
   @DisplayName("Una falla de calidad terminal publica MATERIAL_INDEXING_FAILED QUALITY_CHECK_FAILED")
   void aTerminalQualityFailurePublishesQualityCheckFailed() throws Exception {
     byte[] pdf = pdf("Poco texto.", 1);
@@ -326,7 +349,7 @@ class RagMaterialResultEventsIT extends AbstractIntegrationIT {
                 (long) pdf.length,
                 null,
                 null,
-                null, null, null, null, null))
+                null, null, null, null, null, null))
         .orElseThrow();
   }
 

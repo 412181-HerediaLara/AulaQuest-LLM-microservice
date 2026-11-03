@@ -105,7 +105,7 @@ class GatewayPhysicalAccountingIT {
 
   private void configure(PhysicalAttemptPort physical, boolean enabled, CourseAiMode mode) {
     var properties = new GatewayProperties();
-    var calculator = new AiCallCostCalculator(properties, null);
+    var calculator = new AiCallCostCalculator(properties, null, null);
     usage = new GatewayUsageLog(null, calculator, AiCallLogWriter.synchronous(legacy), null, ignored -> mode, enabled);
     var observer = new GatewayPhysicalAccounting(physical, new AiModelPriceRepository(jdbc),
         new EconomicTelemetry(new SimpleMeterRegistry()), enabled, ignored -> mode);

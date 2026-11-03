@@ -21,6 +21,7 @@ import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.configuration.RagSourceProperties;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob.Source;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
@@ -614,15 +615,20 @@ class CourseMaterialListenerTest {
   @Test
   void anExplicitFileSourceTypeIsEnqueued() {
     UUID cohort = UUID.randomUUID();
+    UUID user = UUID.randomUUID();
     String body =
         envelope(
             "COURSE_MATERIAL_PUBLISHED",
             publishedPayload(cohort, UUID.randomUUID())
-                .replace("\"media_type\"", "\"source_type\":\"FILE\",\"media_type\""));
+                .replace("\"media_type\"", "\"source_type\":\"FILE\",\"media_type\"")
+                .replaceAll("\"uploaded_by\":\"[^\"]+\"", "\"uploaded_by\":\"" + user + "\""));
 
     listener.onMessage(body, cohort.toString(), headers());
 
-    verify(materialIngestion).enqueue(eq(cohort), any());
+    ArgumentCaptor<Source> source =
+        ArgumentCaptor.forClass(Source.class);
+    verify(materialIngestion).enqueue(eq(cohort), source.capture());
+    assertThat(source.getValue().uploadedBy()).isEqualTo(user);
     verifyNoInteractions(deadLetterPublisher);
   }
 
@@ -1036,6 +1042,7 @@ class CourseMaterialListenerTest {
     when(materialIngestion.enqueue(any(), any())).thenReturn(Optional.empty());
     UUID cohort = UUID.randomUUID();
     UUID material = UUID.randomUUID();
+    UUID uploader = UUID.randomUUID();
     String commit = "9c1f2ab7e4d3c8b5a6f7e8d9c0b1a2f3e4d5c6b7";
     String payload =
         "{\"material_id\":\"" + material + "\",\"version\":1,"
@@ -1046,21 +1053,22 @@ class CourseMaterialListenerTest {
             + "\"ref\":\"main\",\"commit_sha\":\"" + commit + "\","
             + "\"path\":\"docs/02-arquitectura\",\"license\":\"CC-BY-4.0\"},"
             + "\"course_cohort_id\":\"" + cohort + "\","
-            + "\"ownership\":{\"uploaded_by\":\"" + UUID.randomUUID() + "\","
+            + "\"ownership\":{\"uploaded_by\":\"" + uploader + "\","
             + "\"owner_service\":\"courses-service\"},"
             + "\"published_at\":\"2026-10-16T18:46:30Z\"}";
 
     repositoryListener.onMessage(
         envelope("COURSE_MATERIAL_PUBLISHED", payload), cohort.toString(), headers());
 
-    ArgumentCaptor<ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob.Source> source =
-        ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob.Source.class);
+    ArgumentCaptor<Source> source =
+        ArgumentCaptor.forClass(Source.class);
     verify(materialIngestion).enqueue(eq(cohort), source.capture());
     assertThat(source.getValue().sourceType()).isEqualTo(SourceType.REPOSITORY);
     assertThat(source.getValue().sourceRef()).isEqualTo(commit);
     assertThat(source.getValue().sourcePath()).isEqualTo("docs/02-arquitectura");
     assertThat(source.getValue().license()).isEqualTo("CC-BY-4.0");
     assertThat(source.getValue().fileName()).isEqualTo("Apuntes de Arquitectura");
+    assertThat(source.getValue().uploadedBy()).isEqualTo(uploader);
   }
 
   @Test
@@ -1084,8 +1092,8 @@ class CourseMaterialListenerTest {
     repositoryListener.onMessage(
         envelope("COURSE_MATERIAL_PUBLISHED", payload), cohort.toString(), headers());
 
-    ArgumentCaptor<ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob.Source> source =
-        ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob.Source.class);
+    ArgumentCaptor<Source> source =
+        ArgumentCaptor.forClass(Source.class);
     verify(materialIngestion).enqueue(eq(cohort), source.capture());
     assertThat(source.getValue().fileName()).hasSize(255);
   }
@@ -1183,8 +1191,8 @@ class CourseMaterialListenerTest {
     repositoryListener.onMessage(
         envelope("COURSE_MATERIAL_PUBLISHED", payload), cohort.toString(), headers());
 
-    ArgumentCaptor<ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob.Source> source =
-        ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob.Source.class);
+    ArgumentCaptor<Source> source =
+        ArgumentCaptor.forClass(Source.class);
     verify(materialIngestion).enqueue(eq(cohort), source.capture());
     assertThat(source.getValue().license()).isNull();
     assertThat(source.getValue().url())
