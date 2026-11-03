@@ -465,6 +465,19 @@ class FakeAiProviderAdapterTest {
   }
 
   @Test
+  void evaluatorAskedForTheEnvelopeWithoutHashReturnsItWithoutHash() throws Exception {
+    String prompt = "autonomia (Autonomía, peso 100): criterio\n"
+        + "Respondé exclusivamente JSON, sin Markdown, con schemaVersion=\"1.0\" y scores como array.";
+
+    JsonNode response = mapper.readTree(adapter.invoke(credential,
+        invocation(FakeProviderAdapter.EVALUATOR_VALID_MODEL_ID, prompt)).text());
+
+    assertThat(response.path("schemaVersion").asText()).isEqualTo("1.0");
+    assertThat(response.has("profileHash")).isFalse();
+    assertThat(response.path("scores").get(0).path("unitId").asText()).isEqualTo("autonomia");
+  }
+
+  @Test
   void modularDimensionNamesCanContainClosingParentheses() throws Exception {
     String prompt = "autonomia (Autonomía (básica), peso 100): criterio";
 

@@ -18,7 +18,7 @@ class CalibrationEvaluationPromptsTest {
     String teacher = "  Priorizar autonomía.\nValorar las preguntas.  ";
     var item = new CalibrationCase(UUID.randomUUID(), mapper.createArrayNode(),
         mapper.createObjectNode(), Map.of(), Map.of());
-    String calibration = prompts.promptModular("rubric", item, List.of(), teacher, "hash");
+    String calibration = prompts.promptModular("rubric", item, List.of(), teacher);
     String proposal = prompts.modularInstructions("rubric", "hash", teacher);
     String section = "\nINSTRUCCIONES DOCENTE:\n" + teacher + "\n";
 
@@ -36,7 +36,7 @@ class CalibrationEvaluationPromptsTest {
     for (String teacher : new String[] {null, "", " \n\t"}) {
       assertThat(prompts.modularInstructions("rubric", "hash", teacher))
           .doesNotContain("INSTRUCCIONES DOCENTE");
-      assertThat(prompts.promptModular("rubric", item, List.of(), teacher, "hash"))
+      assertThat(prompts.promptModular("rubric", item, List.of(), teacher))
           .doesNotContain("INSTRUCCIONES DOCENTE");
     }
   }

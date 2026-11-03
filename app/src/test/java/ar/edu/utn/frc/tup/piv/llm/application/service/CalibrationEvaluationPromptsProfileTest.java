@@ -16,8 +16,7 @@ class CalibrationEvaluationPromptsProfileTest {
         new ObjectMapper().createObjectNode(), new ObjectMapper().createObjectNode(), Map.of(), Map.of());
     String compiled = "{\"profile\":{\"skills\":[\"versioned-snapshot\"]}}";
 
-    String prompt = prompts.promptModular("rubric", item, java.util.List.of(), null,
-        "c".repeat(64), compiled);
+    String prompt = prompts.promptModular("rubric", item, java.util.List.of(), null, compiled);
 
     assertThat(prompt).contains("PERFIL EFECTIVO COMPILADO", compiled);
   }
