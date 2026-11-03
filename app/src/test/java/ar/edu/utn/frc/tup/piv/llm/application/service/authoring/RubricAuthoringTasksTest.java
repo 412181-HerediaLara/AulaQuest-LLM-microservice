@@ -63,7 +63,7 @@ class RubricAuthoringTasksTest {
     assertThat(result.sufficient()).isTrue();
     assertThat(result.fingerprint()).hasSize(64);
     var user = ArgumentCaptor.forClass(String.class);
-    verify(model).ask(contains("TAREA: VALIDACION_PREVIA_RUBRICA_V1"), user.capture(), eq(400));
+    verify(model).ask(contains("TAREA: VALIDACION_PREVIA_RUBRICA_V2"), user.capture(), eq(2048));
     assertThat(user.getValue()).contains("<prompt_docente>").contains("CLAVES: autonomia,claridad");
   }
 
