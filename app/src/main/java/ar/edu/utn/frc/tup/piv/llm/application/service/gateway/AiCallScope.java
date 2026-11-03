@@ -88,15 +88,21 @@ public final class AiCallScope {
     Supplier<T> physical = ProviderCostScope.propagate(ProviderDispatchScope.propagate(GatewayPhysicalScope.propagate(body)));
     return () -> {
       var previous = MDC.getCopyOfContextMap();
+      Boolean previousCalibration = CALIBRATION_AUTHORING.get();
+      CALIBRATION_AUTHORING.set(calibrationAuthoring);
       if (trace == null) {
         MDC.clear();
       } else {
         MDC.setContextMap(trace);
       }
       try {
-        return with(attribution, calibrationAuthoring
-            ? () -> withCalibrationAuthoring(physical) : physical);
+        return with(attribution, physical);
       } finally {
+        if (previousCalibration == null) {
+          CALIBRATION_AUTHORING.remove();
+        } else {
+          CALIBRATION_AUTHORING.set(previousCalibration);
+        }
         if (previous == null) {
           MDC.clear();
         } else {

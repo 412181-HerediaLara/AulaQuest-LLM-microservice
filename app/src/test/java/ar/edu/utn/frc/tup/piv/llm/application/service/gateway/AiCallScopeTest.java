@@ -185,4 +185,14 @@ class AiCallScopeTest {
     assertThat(seen).isTrue();
     assertThat(plain).isFalse();
   }
+  @Test
+  void propagateClearsAndRestoresAnExistingCalibrationMark() {
+    var unmarked = AiCallScope.propagate(AiCallScope::isCalibrationAuthoring);
+    AiCallScope.withCalibrationAuthoring(() -> {
+      assertThat(unmarked.get()).isFalse();
+      assertThat(AiCallScope.isCalibrationAuthoring()).isTrue();
+      return null;
+    });
+  }
+
 }
