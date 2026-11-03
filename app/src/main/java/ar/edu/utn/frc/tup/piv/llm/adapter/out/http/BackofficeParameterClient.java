@@ -9,6 +9,8 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -32,6 +34,8 @@ public class BackofficeParameterClient implements ParameterSourcePort {
   private static final String AUDIENCE = "backoffice-service";
   /** Conexión y lectura acotadas: corre dentro de una calibración. */
   private static final Duration TIMEOUT = Duration.ofMillis(1500);
+  /** Deja el HTTP de una lectura fallida; nunca el token ni el cuerpo. */
+  private static final Logger LOG = LoggerFactory.getLogger(BackofficeParameterClient.class);
 
   /** Cliente HTTP hacia Backoffice, vía el API Gateway. */
   private final RestClient client;
@@ -85,13 +89,15 @@ public class BackofficeParameterClient implements ParameterSourcePort {
     JsonNode body;
     try {
       // Tenant token claim supplies the Gateway header; the optional query is
-      // only a comparator. A null organization requests the platform value.
+      // only a comparator. A null organization requests the platform value:
+      // /effective always demands X-Organization-Id, so the platform read
+      // uses /{key}, which answers the platform default without one.
       String token = organizationId == null
           ? tokens.forPlatform(AUDIENCE, scopes)
           : tokens.forOrganization(AUDIENCE, scopes, organizationId);
       var request = client.get();
       String path = organizationId == null
-          ? "/api/backoffice/parameters/{key}/effective"
+          ? "/api/backoffice/parameters/{key}"
           : "/api/backoffice/parameters/{key}/effective?organization_id={organizationId}";
       Object[] uriVariables = organizationId == null
           ? new Object[] {key} : new Object[] {key, organizationId};
@@ -103,8 +109,12 @@ public class BackofficeParameterClient implements ParameterSourcePort {
       if (failure.getStatusCode().isSameCodeAs(HttpStatus.NOT_FOUND)) {
         return Optional.empty();
       }
+      LOG.warn("No se pudo leer {} de Backoffice (HTTP {})", key,
+          failure.getStatusCode().value());
       throw CatalogCodes.unavailable(UNAVAILABLE, "backoffice", failure);
     } catch (RuntimeException failure) {
+      LOG.warn("No se pudo leer {} de Backoffice [{}]", key,
+          failure.getClass().getSimpleName());
       throw CatalogCodes.unavailable(UNAVAILABLE, "backoffice", failure);
     }
     return body == null || !body.hasNonNull("value")

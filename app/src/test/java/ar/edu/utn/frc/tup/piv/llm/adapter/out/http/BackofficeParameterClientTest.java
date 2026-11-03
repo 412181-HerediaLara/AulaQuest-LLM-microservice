@@ -140,7 +140,8 @@ class BackofficeParameterClientTest {
 
   @Test
   void aPlatformReadUsesAnOrglessSharedServiceToken() {
-    server.expect(requestTo("http://gateway/api/backoffice/parameters/PAR-14/effective"))
+    // /effective exige X-Organization-Id: la lectura de plataforma usa /{key}.
+    server.expect(requestTo("http://gateway/api/backoffice/parameters/PAR-14"))
         .andExpect(header("Authorization", "Bearer svc-token-null"))
         .andRespond(withSuccess("{\"value\":{\"average\":5,\"dimension\":10}}",
             MediaType.APPLICATION_JSON));
@@ -148,5 +149,15 @@ class BackofficeParameterClientTest {
     assertThat(client.read(null, "PAR-14")).isPresent();
     assertThat(requested).containsExactly("backoffice-service|[backoffice.parameters.read]|null");
     server.verify();
+  }
+
+  @Test
+  void aPlatformReadTheGatewayRejectsIsReportedAsUnavailable() {
+    server.expect(requestTo("http://gateway/api/backoffice/parameters/PAR-14"))
+        .andRespond(withStatus(HttpStatus.FORBIDDEN));
+
+    assertThatThrownBy(() -> client.read(null, "PAR-14"))
+        .isInstanceOfSatisfying(CodedException.class,
+            failure -> assertThat(failure.code()).isEqualTo("SERVICE_UNAVAILABLE"));
   }
 }
