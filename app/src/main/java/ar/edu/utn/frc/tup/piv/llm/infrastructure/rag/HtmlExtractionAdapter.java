@@ -93,7 +93,7 @@ public class HtmlExtractionAdapter implements UrlExtractionPort {
         System.nanoTime() + TimeUnit.MILLISECONDS.toNanos((long) timeoutMs * TOTAL_BUDGET_FACTOR);
     for (int hop = 0; hop <= OutboundUrlGuard.MAX_REDIRECTS; hop++) {
       requirePublicUrl(current);
-      BoundedPageFetcher.Page page = fetcher.get(current, remainingMillis(current, deadlineNanos));
+      BoundedPageFetcher.Page page = fetcher.get(current, deadlineNanos);
       if (page.status() == HTTP_OK) {
         return parseBody(page, current);
       }
@@ -104,19 +104,6 @@ public class HtmlExtractionAdapter implements UrlExtractionPort {
     }
     throw new HtmlExtractionException(
         url, HTTP_BAD_REQUEST, new IllegalStateException("Se superó el máximo de redirects"));
-  }
-
-  /** @param url URL en curso, para el mensaje de error
-   * @param deadlineNanos instante límite de toda la cadena
-   * @return milisegundos de red que aún se pueden gastar
-   * @throws HtmlExtractionException (status 0, transitorio) si el plazo se agotó */
-  private int remainingMillis(String url, long deadlineNanos) {
-    long remaining = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime());
-    if (remaining <= 0) {
-      throw new HtmlExtractionException(
-          url, 0, new IllegalStateException("Se agotó el tiempo total de descarga"));
-    }
-    return (int) remaining;
   }
 
   /** @param current URL que originó el redirect

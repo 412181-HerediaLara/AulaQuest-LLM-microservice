@@ -12,7 +12,6 @@ import java.util.Arrays;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -68,21 +67,21 @@ final class BoundedPageFetcher {
    * @param budgetMs milisegundos que quedan para esta petición
    * @return la respuesta del origen
    * @throws HtmlExtractionException con status 0 ante fallo de red o plazo vencido */
-  Page get(String url, int budgetMs) {
+  Page get(String url, long deadlineNanos) {
     HttpRequest request;
     try {
       request =
           HttpRequest.newBuilder(URI.create(url))
               .header("User-Agent", USER_AGENT)
-              .timeout(Duration.ofMillis(Math.min(timeoutMs, budgetMs)))
+              .timeout(Duration.ofNanos(Math.min(TimeUnit.MILLISECONDS.toNanos(timeoutMs),
+                  remainingNanos(url, deadlineNanos))))
               .GET()
               .build();
     } catch (IllegalArgumentException malformed) {
       throw new HtmlExtractionException(url, HTTP_BAD_REQUEST, malformed);
     }
     HttpResponse<InputStream> response = send(url, request);
-    AtomicBoolean timedOut = new AtomicBoolean();
-    ScheduledFuture<?> cutoff = armCutoff(response, budgetMs, timedOut);
+    ScheduledFuture<?> cutoff = armCutoff(response, Math.max(0, deadlineNanos - System.nanoTime()));
     try (InputStream stream = response.body()) {
       int status = response.statusCode();
       String location = response.headers().firstValue("Location").orElse(null);
@@ -94,6 +93,15 @@ final class BoundedPageFetcher {
     } finally {
       cutoff.cancel(false);
     }
+  }
+
+  private long remainingNanos(String url, long deadlineNanos) {
+    long remaining = deadlineNanos - System.nanoTime();
+    if (remaining <= 0) {
+      throw new HtmlExtractionException(
+          url, 0, new IllegalStateException("Se agot? el tiempo total de descarga"));
+    }
+    return remaining;
   }
 
   private HttpResponse<InputStream> send(String url, HttpRequest request) {
@@ -122,16 +130,15 @@ final class BoundedPageFetcher {
   }
 
   private static ScheduledFuture<?> armCutoff(
-      HttpResponse<InputStream> response, int budgetMs, AtomicBoolean timedOut) {
+      HttpResponse<InputStream> response, long budgetNanos) {
     return DEADLINES.schedule(() -> {
-      timedOut.set(true);
       try {
         response.body().close();
       } catch (IOException closeFailure) {
         LOG.debug("No se pudo cerrar la descarga vencida [{}]",
             closeFailure.getClass().getSimpleName());
       }
-    }, budgetMs, TimeUnit.MILLISECONDS);
+    }, budgetNanos, TimeUnit.NANOSECONDS);
   }
 
   private static ScheduledThreadPoolExecutor newDeadlineScheduler() {
