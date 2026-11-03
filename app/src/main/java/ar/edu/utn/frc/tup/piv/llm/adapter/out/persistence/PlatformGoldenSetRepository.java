@@ -272,6 +272,8 @@ public class PlatformGoldenSetRepository implements PlatformGoldenSetPort {
         rs.getObject(COL_BASED_ON, UUID.class),
         shared.cases(id),
         rs.getObject("created_at", OffsetDateTime.class),
-        rs.getObject("created_by_user_id", UUID.class));
+        rs.getObject("created_by_user_id", UUID.class),
+        rs.getObject("prepared_for_rubric_version_id", UUID.class),
+        CourseGoldenSetRepository.preparedDimensionKeys(rs));
   }
 }
