@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.openanswer;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingCriterion;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.List;
 import java.util.UUID;
 
@@ -16,6 +17,9 @@ import java.util.UUID;
 // - gradingInstructions: rúbrica o instrucción del docente, opcional.
 // - rubricRef: rúbrica predefinida de la que salió, opcional.
 // - criteria: criterios con peso de la rúbrica, opcionales (2026-10-31).
+// - aiCorrection: false si el docente apagó la IA en la pregunta; null o
+//   true dejan decidir al modo del curso (2026-11-03). Sin él, el JSON del
+//   fingerprint queda igual que antes.
 public record OpenAnswerCorrectionCommand(
     UUID courseCohortId,
     String questionStatement,
@@ -25,7 +29,13 @@ public record OpenAnswerCorrectionCommand(
     Tolerance tolerance,
     String gradingInstructions,
     RubricRef rubricRef,
-    List<GradingCriterion> criteria) {
+    List<GradingCriterion> criteria,
+    @JsonInclude(JsonInclude.Include.NON_NULL) Boolean aiCorrection) {
+
+  /** @return true salvo que el docente haya apagado la IA en la pregunta */
+  public boolean aiRequested() {
+    return !Boolean.FALSE.equals(aiCorrection);
+  }
 
   // Rúbrica predefinida de la que salió grading_instructions; solo informativa.
   /** @param id identificador de la rúbrica predefinida

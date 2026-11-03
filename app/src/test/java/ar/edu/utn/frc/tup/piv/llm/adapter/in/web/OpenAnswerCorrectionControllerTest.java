@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasItem;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -85,7 +86,7 @@ class OpenAnswerCorrectionControllerTest {
         .addFilters(new GatewayIdentityFilter())
         .build();
     when(idempotency.replay(anyString(), any(), any(), anyString())).thenReturn(Optional.empty());
-    when(references.referenceFor(eq(course), any(), any())).thenReturn(
+    when(references.referenceFor(eq(course), any(), any(), anyBoolean())).thenReturn(
         new ReferenceMaterial(ReferenceKind.GENERATOR_SOURCE, List.of(FRAGMENT)));
   }
 
@@ -113,6 +114,28 @@ class OpenAnswerCorrectionControllerTest {
   }
 
   @Test
+  void aQuestionWithAiOffIsCorrectedOnlyWithoutAi() throws Exception {
+    String aiOff = BODY.substring(0, BODY.length() - 1) + ",\"ai_correction\":false}";
+
+    mvc.perform(asTheoreticalService(post(path)).content(aiOff))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.correction_path").value("NO_AI"))
+        .andExpect(jsonPath("$.ai_outcome").value("NOT_APPLIED"))
+        .andExpect(jsonPath("$.review_reason").value("FULL_COVERAGE"));
+    verify(refiner, never()).refine(any(), any());
+    verify(references).referenceFor(eq(course), any(), any(), eq(false));
+  }
+
+  @Test
+  void anAiCorrectionThatIsNotABooleanIsRejected() throws Exception {
+    String invalid = BODY.substring(0, BODY.length() - 1) + ",\"ai_correction\":\"quizas\"}";
+
+    mvc.perform(asTheoreticalService(post(path)).content(invalid))
+        .andExpect(status().isBadRequest());
+    verify(refiner, never()).refine(any(), any());
+  }
+
+  @Test
   void aQuestionToleranceTravelsToTheCorrection() throws Exception {
     String strict = BODY.substring(0, BODY.length() - 1)
         + ",\"tolerance\":{\"accept_coverage\":0.95,\"reject_coverage\":0.3,\"max_edit_distance\":2}}";
@@ -125,7 +148,7 @@ class OpenAnswerCorrectionControllerTest {
 
   @Test
   void withoutOriginOrToleranceTheCourseDefaultsApply() throws Exception {
-    when(references.referenceFor(eq(course), eq(Optional.empty()), any())).thenReturn(ReferenceMaterial.none());
+    when(references.referenceFor(eq(course), eq(Optional.empty()), any(), anyBoolean())).thenReturn(ReferenceMaterial.none());
 
     mvc.perform(asTheoreticalService(post(path)).content(
             "{\"question_statement\":\"Enunciado\",\"student_answer\":\"Una respuesta cualquiera\"}"))
@@ -135,7 +158,7 @@ class OpenAnswerCorrectionControllerTest {
 
   @Test
   void withoutMaterialTheAnswerGoesToTheTeacherWithoutCoverage() throws Exception {
-    when(references.referenceFor(eq(course), any(), any())).thenReturn(ReferenceMaterial.none());
+    when(references.referenceFor(eq(course), any(), any(), anyBoolean())).thenReturn(ReferenceMaterial.none());
 
     mvc.perform(asTheoreticalService(post(path)).content(BODY))
         .andExpect(status().isOk())
@@ -250,7 +273,7 @@ class OpenAnswerCorrectionControllerTest {
             .content(BODY))
         .andExpect(status().isUnauthorized());
 
-    verify(references, never()).referenceFor(any(), any(), any());
+    verify(references, never()).referenceFor(any(), any(), any(), anyBoolean());
   }
 
   @Test

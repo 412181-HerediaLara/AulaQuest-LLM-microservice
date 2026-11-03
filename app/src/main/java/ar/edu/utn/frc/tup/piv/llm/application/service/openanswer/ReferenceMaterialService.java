@@ -78,8 +78,19 @@ public class ReferenceMaterialService {
    * @return el material encontrado, o material vacío */
   public ReferenceMaterial referenceFor(
       UUID courseCohortId, Optional<AnswerOrigin> origin, String statement) {
+    return referenceFor(courseCohortId, origin, statement, true);
+  }
+
+  /** Igual, pero con la IA apagada en la pregunta la búsqueda es léxica.
+   * @param courseCohortId cohorte de la ruta del pedido
+   * @param origin pregunta generada de la que salió el ítem, si la hay
+   * @param statement enunciado de la pregunta, para buscar sin origin
+   * @param aiRequested false si el docente apagó la IA en la pregunta
+   * @return el material encontrado, o material vacío */
+  public ReferenceMaterial referenceFor(
+      UUID courseCohortId, Optional<AnswerOrigin> origin, String statement, boolean aiRequested) {
     if (origin.isEmpty()) {
-      return byStatement(courseCohortId, statement);
+      return byStatement(courseCohortId, statement, aiRequested);
     }
     return origin
         .flatMap(value -> generatorSource(courseCohortId, value))
@@ -90,13 +101,13 @@ public class ReferenceMaterialService {
         .orElseGet(ReferenceMaterial::none);
   }
 
-  private ReferenceMaterial byStatement(UUID courseCohortId, String statement) {
+  private ReferenceMaterial byStatement(UUID courseCohortId, String statement, boolean aiRequested) {
     OpenAnswerMaterialSearchPort port = search.getIfAvailable();
     if (port == null) {
       return ReferenceMaterial.none();
     }
-    List<String> fragments =
-        port.searchByStatement(courseCohortId, statement, vectorAllowed(courseCohortId));
+    List<String> fragments = port.searchByStatement(
+        courseCohortId, statement, aiRequested && vectorAllowed(courseCohortId));
     return fragments.isEmpty()
         ? ReferenceMaterial.none()
         : new ReferenceMaterial(ReferenceKind.STATEMENT_SEARCH, fragments);

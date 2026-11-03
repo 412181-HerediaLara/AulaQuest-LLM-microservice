@@ -139,6 +139,18 @@ class ReferenceMaterialServiceTest {
     verify(search, never()).searchByStatement(COHORT, STATEMENT, true);
   }
 
+  // La IA apagada en la pregunta (2026-11-03): aun en un curso con IA, solo léxica.
+  @Test
+  void aQuestionWithAiOffNeverVectorizesEvenInACourseWithAi() {
+    searchIsOn(true, CourseAiMode.AI_ENABLED);
+    when(search.searchByStatement(COHORT, STATEMENT, false)).thenReturn(List.of(TEXT));
+
+    var reference = service.referenceFor(COHORT, Optional.empty(), STATEMENT, false);
+
+    assertThat(reference.kind()).isEqualTo(ReferenceKind.STATEMENT_SEARCH);
+    verify(search, never()).searchByStatement(COHORT, STATEMENT, true);
+  }
+
   @Test
   void aStatementSearchWithoutResultsLeavesNoReference() {
     searchIsOn(true, CourseAiMode.AI_ENABLED);
