@@ -37,6 +37,9 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
   private static final String INSERT_INTO = "insert into";
   /** Corridas del grupo de estabilidad de un borrador. */
   private static final int DRAFT_GROUP_RUNS = 3;
+  /** Motivo de una corrida cancelada porque otra de su grupo no aprobó. */
+  static final String GROUP_FAILED_DETAIL =
+      "Se canceló porque otra corrida del mismo grupo no aprobó.";
   /** Columna `finished_at` de `llm.calibration_runs`. */
   private static final String FINISHED_AT = "finished_at";
   /** Columna `weight` de las dimensiones de rúbrica. */
@@ -1021,6 +1024,12 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
    * @param runId corrida cuyo grupo de estabilidad se recalcula. */
   @Override
   public void refreshStability(UUID runId) {
+    // Con una corrida fallada el grupo ya no puede aprobar: las que siguen en
+    // cola se cancelan para no gastar cupo del proveedor sin cambiar nada.
+    jdbc.update("update llm.calibration_runs r set state='CANCELLED',finished_at=now(),failure_detail=?"
+        + " where r.state='QUEUED' and r.stability_group_id=(select stability_group_id from"
+        + " llm.calibration_runs where id=?) and exists(select 1 from llm.calibration_runs f where"
+        + " f.stability_group_id=r.stability_group_id and f.state='FAILED')", GROUP_FAILED_DETAIL, runId);
     jdbc.update(
         "update llm.calibration_stability_groups g set state=case when exists(select 1 from"
             + " llm.calibration_runs r where r.stability_group_id=g.id and r.state='FAILED') then"
