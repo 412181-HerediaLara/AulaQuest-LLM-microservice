@@ -19,6 +19,12 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.RestClient;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
+import org.springframework.http.HttpStatus;
 
 class VideoTranscriptExtractionAdapterTest {
   private static final String TRACK_JSON =
@@ -132,6 +138,15 @@ class VideoTranscriptExtractionAdapterTest {
   }
 
   @Test
+  void rejectsATrackHostThatIsPublicButNotYouTube() {
+    stubPlayer(playerWithTracks("https://example.com/api/timedtext"));
+
+    assertThatThrownBy(() -> strictAdapter.extractTranscript(videoUrl()))
+        .isInstanceOf(TranscriptNotFoundException.class)
+        .hasRootCauseMessage("La pista de subtítulos no está en un host de YouTube");
+  }
+
+  @Test
   void rejectsATrackUrlPointingToTheCloudMetadataService() {
     stubPlayer(playerWithTracks("http://169.254.169.254/latest/meta-data/"));
 
@@ -150,6 +165,38 @@ class VideoTranscriptExtractionAdapterTest {
 
     assertThatThrownBy(() -> strictAdapter.extractTranscript(videoUrl()))
         .isInstanceOf(TranscriptNotFoundException.class);
+  }
+
+  @Test
+  void rejectsRedirectFromYouTubeToAnotherPublicHost() {
+    String track = "https://www.youtube.com/api/timedtext";
+    stubPlayer(playerWithTracks(track));
+    RestClient.Builder builder = RestClient.builder();
+    MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+    server.expect(requestTo(track + "?fmt=json3"))
+        .andRespond(withStatus(HttpStatus.FOUND).location(java.net.URI.create("https://example.com/track")));
+    ReflectionTestUtils.setField(strictAdapter, "client", builder.build());
+
+    assertThatThrownBy(() -> strictAdapter.extractTranscript(videoUrl()))
+        .isInstanceOf(TranscriptNotFoundException.class)
+        .hasRootCauseMessage("La pista de subtítulos no está en un host de YouTube");
+    server.verify();
+  }
+
+  @Test
+  void followsRedirectBetweenYouTubeHosts() {
+    String track = "https://www.youtube.com/api/timedtext";
+    String next = "https://m.youtube.com/api/final";
+    stubPlayer(playerWithTracks(track));
+    RestClient.Builder builder = RestClient.builder();
+    MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+    server.expect(requestTo(track + "?fmt=json3"))
+        .andRespond(withStatus(HttpStatus.FOUND).location(java.net.URI.create(next)));
+    server.expect(requestTo(next)).andRespond(withStatus(HttpStatus.OK).body(TRACK_JSON));
+    ReflectionTestUtils.setField(strictAdapter, "client", builder.build());
+
+    assertThat(strictAdapter.extractTranscript(videoUrl())).isEqualTo("Hola mundo");
+    server.verify();
   }
 
   @Test

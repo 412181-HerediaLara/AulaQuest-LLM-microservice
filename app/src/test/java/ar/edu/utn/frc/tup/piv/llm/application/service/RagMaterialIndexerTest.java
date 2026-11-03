@@ -408,9 +408,26 @@ class RagMaterialIndexerTest {
     List<ExtractedPage> pages = List.of(new ExtractedPage(1, ""));
     stubFullIngestion(job, false);
 
-    indexer.ingestText(job, pages);
+    assertThatThrownBy(() -> indexer.ingestText(job, pages))
+        .isInstanceOf(
+            ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException.class);
 
     verify(documents, never()).findNotRetiredByCourseAndHash(any(), any());
+  }
+
+  @Test
+  void aMaterialThatProducesNoChunksIsRejectedAsAQualityFailureBeforeWriting() {
+    RagIngestionJob job = job(SourceType.LINK, "http://example.com/material", 1);
+    List<ExtractedPage> pages = List.of(new ExtractedPage(1, ""));
+    stubFullIngestion(job, false);
+
+    assertThatThrownBy(() -> indexer.ingestText(job, pages))
+        .isInstanceOf(
+            ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException.class)
+        .hasMessageContaining("NO_INDEXABLE_CHUNKS");
+
+    verify(documents, never()).saveMaterial(any(), any(), any());
+    verify(embeddings, never()).embedBatch(anyList(), any());
   }
 
   /** Descriptor de referencia (FILE) con fileName visible y URL prefirmada. */
