@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseCohortNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobKind;
@@ -81,6 +82,8 @@ public class AuthoringJobRunner {
       settle(job, store.complete(job.id(), job.attempts(), result));
     } catch (CourseAiDisabledException e) {
       settle(job, store.fail(job.id(), job.attempts(), AI_DISABLED));
+    } catch (CourseCohortNotFoundException e) {
+      settle(job, store.fail(job.id(), job.attempts(), AUTHORING_FAILED));
     } catch (BudgetExceededException e) {
       settle(job, store.fail(job.id(), job.attempts(), BUDGET_EXHAUSTED));
     } catch (InvalidAuthoringOutputException | InvalidModelResponseException e) {

@@ -152,9 +152,10 @@ class CourseAiGuardCalibrationTest {
   }
 
   @Test
-  void aCoursesOutageDoesNotLoseAJobThatWasAlreadyAuthorized() {
+  void aCoursesOutageStopsCalibrationAuthoringCalls() {
     AiCallScope.withCalibrationAuthoring(() -> {
-      guard(CalibrationPermission.UNAVAILABLE).requireForCall(generator());
+      assertThatThrownBy(() -> guard(CalibrationPermission.UNAVAILABLE).requireForCall(generator()))
+          .isInstanceOf(CalibrationDependencyUnavailableException.class);
       return null;
     });
   }

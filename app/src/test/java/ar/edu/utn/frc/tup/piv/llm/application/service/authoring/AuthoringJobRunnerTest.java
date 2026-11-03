@@ -15,6 +15,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuthoringJobStore;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseCohortNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationDependencyUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJob;
@@ -93,6 +95,23 @@ class AuthoringJobRunnerTest {
     runner.runNext();
     verify(store).fail(ID, 1, AuthoringJobRunner.BUDGET_EXHAUSTED);
     verify(store, never()).retryLater(any(), anyInt(), any(), anyString());
+  }
+
+  @Test
+  void missingCohortFailsWithoutRetry() {
+    claim(AuthoringJobKind.PROMPT_DRAFT, 1);
+    when(task.run(anyString())).thenThrow(new CourseCohortNotFoundException(COURSE));
+    runner.runNext();
+    verify(store).fail(ID, 1, AuthoringJobRunner.AUTHORING_FAILED);
+    verify(store, never()).retryLater(any(), anyInt(), any(), anyString());
+  }
+
+  @Test
+  void unavailableCalibrationDependencyIsRetried() {
+    claim(AuthoringJobKind.PROMPT_DRAFT, 1);
+    when(task.run(anyString())).thenThrow(new CalibrationDependencyUnavailableException(COURSE));
+    runner.runNext();
+    verify(store).retryLater(ID, 1, Duration.ofSeconds(30), AuthoringJobRunner.AUTHORING_FAILED);
   }
 
   @Test

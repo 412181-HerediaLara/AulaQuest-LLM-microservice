@@ -300,7 +300,7 @@ public class CourseAiGuard {
       return;
     }
     if (AiCallScope.isCalibrationAuthoring()) {
-      requireCalibrationNotRevoked(course, effective.domain());
+      requireCalibration(course, effective.domain());
       return;
     }
     requireAi(course, effective.domain());
