@@ -381,6 +381,50 @@ class RealCalibrationExecutorTest {
     verify(usage).excludeFromCalibrationTarget(execution.deployment().id());
   }
 
+  // Un límite del proveedor no dice nada del modelo: dejar al destino vacío
+  // dejaría a los cursos sin modelo con el que calibrar.
+  @Test
+  void aTechnicalFailureOfAPlatformRunKeepsTheDeploymentAsTarget() {
+    var usage = mock(ProviderCredentialRepository.class);
+    var runs = mock(CalibrationRunRepository.class);
+    var gateway = provider();
+    UUID runId = UUID.randomUUID();
+    var execution = execution(runId, 42L, "PLATFORM", UUID.randomUUID());
+    when(runs.execution(runId)).thenReturn(execution);
+    when(usage.get(execution.deployment().credentialId()))
+        .thenReturn(Optional.of(activeCredential(execution.deployment().credentialId())));
+    when(gateway.invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class)))
+        .thenThrow(new ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException(
+            "PROVIDER_HTTP_429", "redactado", null,
+            ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure.http(429)));
+
+    executorWithBudget(runs, usage, gateway, budgetFor(execution.courseId())).execute(runId);
+
+    verify(runs).fail(eq(runId), eq("PROVIDER_RATE_LIMIT"), anyString());
+    verify(usage, never()).excludeFromCalibrationTarget(any());
+  }
+
+  @Test
+  void aMalformedModelResponseOfAPlatformRunExcludesTheDeployment() {
+    var usage = mock(ProviderCredentialRepository.class);
+    var runs = mock(CalibrationRunRepository.class);
+    var gateway = provider();
+    UUID runId = UUID.randomUUID();
+    var execution = execution(runId, 42L, "PLATFORM", UUID.randomUUID());
+    when(runs.execution(runId)).thenReturn(execution);
+    when(usage.get(execution.deployment().credentialId()))
+        .thenReturn(Optional.of(activeCredential(execution.deployment().credentialId())));
+    when(gateway.invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class)))
+        .thenReturn(new CalibrationProviderReply("no es json", 0, 0, null));
+
+    executorWithBudget(runs, usage, gateway, budgetFor(execution.courseId())).execute(runId);
+
+    verify(runs).fail(eq(runId), eq("MALFORMED_MODEL_RESPONSE"), anyString());
+    verify(usage).excludeFromCalibrationTarget(execution.deployment().id());
+  }
+
   @Test
   void passedCourseRunDoesNotTouchTheEvaluatorAssignment() {
     var runs = mock(CalibrationRunRepository.class);
