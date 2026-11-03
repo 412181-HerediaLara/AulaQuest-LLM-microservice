@@ -338,6 +338,7 @@ public class CourseMaterialListener {
     }
     sections.record(payload, courseCohortId, materialId);
 
+    UUID uploader = isUuid(uploadedBy) ? UUID.fromString(uploadedBy) : null;
     RagIngestionJob.Source source =
         new RagIngestionJob.Source(
             materialId,
@@ -358,7 +359,9 @@ public class CourseMaterialListener {
             language,
             null,
             null,
-            null, null);
+            null,
+            null,
+            uploader);
     materialIngestion
         .enqueue(UUID.fromString(courseCohortId), source)
         .ifPresentOrElse(
@@ -440,6 +443,8 @@ public class CourseMaterialListener {
       canonicalUrl = RepositoryUrl.canonical(new RepositoryRef(
           parsed.owner(), parsed.repo(), sourceRef, sourcePath));
     }
+    String uploadedBy = text(ownershipNode, "uploaded_by");
+    UUID uploader = isUuid(uploadedBy) ? UUID.fromString(uploadedBy) : null;
     RagIngestionJob.Source source =
         new RagIngestionJob.Source(
             materialId,
@@ -460,7 +465,9 @@ public class CourseMaterialListener {
             text(payload, "language"),
             sourceRef,
             sourcePath,
-            sourceLicense, null);
+            sourceLicense,
+            null,
+            uploader);
     materialIngestion
         .enqueue(UUID.fromString(courseCohortId), source)
         .ifPresentOrElse(

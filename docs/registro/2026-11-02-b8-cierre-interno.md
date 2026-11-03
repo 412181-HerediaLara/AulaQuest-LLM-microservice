@@ -41,8 +41,8 @@ No se toca el dominio, las APIs de otras parejas, el ledger ni los contratos est
 
 | Elemento | Decisión |
 |---|---|
-| Cadena comprobada al iniciar | V209 era la última versión del checkout integrado |
-| Nueva migración autorizada | `V210__credit_market_fixed_package.sql` |
+| Cadena comprobada al iniciar | V209 era la última versión del checkout integrado; develop incorporó luego V210 para RAG |
+| Nueva migración autorizada | `V211__credit_market_fixed_package.sql` tras integrar develop |
 | Columna | `llm.credit_market_caps.package_credits BIGINT NULL`, sin DEFAULT/backfill |
 | Rango | Entero > 0, múltiplo de 10, hasta 9999999999990 (NUMERIC(12,4) y CREDITS_V1 sin pérdida) |
 | Inmutabilidad | Trigger impide cambiar/quitar definición y mover organización/cohorte/oferta/tipo una vez definida |
@@ -58,8 +58,9 @@ No se toca el dominio, las APIs de otras parejas, el ledger ni los contratos est
 
 Orden de despliegue futuro: migrar antes de ejecutar el código nuevo, mantener flags apagados,
 inventariar caps y compromisos, aprobar definiciones por G03, ratificar contratos/permisos y probar
-conjuntamente antes de habilitar. La prueba V209→V210 verifica una reserva previa de 7000 y
-aplica Flyway otra vez sin migraciones pendientes. No se ejecutó la migración en bases persistentes.
+conjuntamente antes de habilitar. La prueba V209→V211 verifica una reserva previa de 7000, aplica
+V210 (RAG) y V211 (paquete) y luego Flyway otra vez sin migraciones pendientes. No se ejecutó la
+migración en bases persistentes.
 Una vuelta al binario anterior perdería el control aplicativo de paquete aunque la columna/trigger
 permanezcan: mantener B8 apagado durante cualquier rollback; no quitar la migración ni backfillear
 paquetes por inferencia desde órdenes.
@@ -85,6 +86,9 @@ del adaptador: 71 bloques en ambos tamaños; agregado global materializado crece
 No se cambia SQL/índices por intuición ni se promete SLA. El benchmark queda fuera del verify.
 
 ## Validación de este incremento
+
+La evidencia de esta sección corresponde al árbol anterior a la integración con `develop`.
+La actualización de rama del 2026-11-03 se registra al final, con su propio gate.
 
 Identidad del contenido probado (código, tests, SQL, contrato candidato y benchmark staged):
 `git write-tree = ed2fdb75cfa0d9706a49759b311086fbf310389a`. El HEAD de partida era
@@ -113,7 +117,7 @@ Los 3 skips Failsafe son el benchmark opcional de overhead y dos calibraciones q
 modelo ONNX local. Los 12 skips Surefire corresponden a corpus/calibración o grabación opcional,
 modelo ONNX local y reglas Promtool. Las variables de grabación de proveedores reales se quitaron
 solo del proceso de Maven; `LLM_REAL_PROVIDER_SMOKE=false` y `MODERATION_REPLAY_GENERATE=false`.
-No hubo pruebas saltadas de B8, B7, migración V210 ni contratos. Ninguna regla, supresión,
+No hubo pruebas saltadas de B8, B7, la migración de paquete (entonces V210) ni contratos. Ninguna regla, supresión,
 exclusión ni umbral se modificó; no se ejecutó Maven en paralelo.
 
 ## Inventario exacto de archivos
@@ -154,3 +158,34 @@ A	docs/registro/evidencia-b8-rendimiento/queries.sql
 A	docs/registro/evidencia-b8-rendimiento/summary.json
 A	scripts/benchmark-b8-order.cjs
 ```
+
+## Integración con develop — 2026-11-03
+
+`origin/develop` avanzó de `6a8bd7ffc` a `95da31e0a`. Su migración
+`V210__rag_job_uploaded_by.sql` conserva nombre y contenido. La migración B8, aún no aplicada
+a ninguna base persistente por este incremento, pasa sin cambio de SQL a
+`V211__credit_market_fixed_package.sql`. Desde V209, Flyway ejecuta primero V210 (RAG) y luego
+V211 (paquete); un segundo `migrate()` no tiene pendientes. Se ajustaron las expectativas explícitas
+de `GatewayEconomicUpgradeIT` y el test histórico de B8 para esas dos migraciones.
+
+El merge conserva el contrato candidato 2 y la confirmación más reciente de Mercado sobre nombres
+de scopes candidatos; Identity/Gateway aún debe darlos de alta y los defaults siguen vacíos. Las
+otras correcciones de `develop` (RAG, calibración, plataforma) se incorporan sin reinterpretarlas
+como parte de la funcionalidad B8. La prueba focalizada desde `clean` pasó:
+`MarketChannelConfigurationTest` 6/6, `MarketCreditChannelControllerTest` 8/8,
+`ContractCoherenceTest` 3/3, `CreditMarketChannelIT` 30/30 y `GatewayEconomicUpgradeIT` 12/12.
+
+Gate del árbol combinado probado `git write-tree = 04e05a4df0d879dbc3b89bdd711b1f0499beac19`:
+
+| Control | Resultado |
+|---|---|
+| `git diff --check` y `git diff --cached --check` | Sin errores |
+| `./mvnw.cmd clean compile` | BUILD SUCCESS, 11 módulos |
+| `./mvnw.cmd verify '-Dintegration=true'` | BUILD SUCCESS, 11 módulos; Checkstyle 0; PMD 0; control JaCoCo superado |
+| `./mvnw.cmd jacoco:report` | BUILD SUCCESS |
+| XML Surefire + Failsafe | 12.163 pruebas, 0 fallos, 0 errores, 15 skips opcionales (10.120/12 + 2.043/3) |
+| Cobertura de instrucciones | Global 284.179/294.759 = 96,411%; `domain` 1.238/1.344 = 92,113%; `domain/rag` 9.469/9.627 = 98,359% |
+
+Los skips corresponden a calibraciones/corpus, modelo ONNX local y grabación opcional de proveedores;
+ninguno afecta B8, B7, Flyway ni contratos. Después del gate solo se completó este párrafo de
+documentación; código, tests, migraciones y contrato candidato conservan el árbol probado.

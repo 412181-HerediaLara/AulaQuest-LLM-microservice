@@ -88,7 +88,7 @@ class CreditMarketChannelIT {
     legacyUpgrade.seedHistoricalReservation();
     var upgrade = Flyway.configure().dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
         .schemas("llm").defaultSchema("llm").load();
-    assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(1);
+    assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(2);
     assertThat(upgrade.migrate().migrationsExecuted).isZero();
   }
 
@@ -690,7 +690,7 @@ class CreditMarketChannelIT {
   }
 
   private void seedHistoricalReservation() {
-    // Simulates a durable pre-V210 7000-credit reservation, before fixed packages existed.
+    // Simulates a durable pre-V211 7000-credit reservation, before fixed packages existed.
     new TransactionTemplate(manager(jdbc)).executeWithoutResult(status -> {
       UUID command = UUID.randomUUID();
       UUID order = UUID.randomUUID();

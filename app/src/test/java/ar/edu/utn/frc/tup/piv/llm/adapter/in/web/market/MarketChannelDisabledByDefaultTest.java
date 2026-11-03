@@ -41,4 +41,15 @@ class MarketChannelDisabledByDefaultTest {
       assertThat(context).doesNotHaveBean(MonetaryDebitVerificationPort.class);
     });
   }
+
+  @Test
+  void approvedServiceAndAuthoritiesAloneDoNotEnableTheChannel() {
+    runner.withPropertyValues("llm.credits.market.allowed-services=market-service",
+        "llm.credits.market.purchase-authority=llm.credit-purchase.manage",
+        "llm.credits.market.pool-authority=llm.credit-pool.manage")
+        .run(context -> {
+          assertThat(context).doesNotHaveBean(MarketCreditChannelController.class);
+          assertThat(context).doesNotHaveBean(MarketCreditChannelService.class);
+        });
+  }
 }

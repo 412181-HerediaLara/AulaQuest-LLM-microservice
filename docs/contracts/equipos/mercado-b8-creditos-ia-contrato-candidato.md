@@ -9,7 +9,7 @@
 **Fecha:** 2026-11-02 · **Contrato:** `b8-candidate-2` · **Rama de incremento:**
 `feature/g03-b8-cierre-interno`. B8 base ya integrado en `origin/develop`:
 `6a8bd7ffc`, merge PR #386. Las menciones históricas «sin push/sin PR» de los adjuntos
-no describen ese baseline. Este incremento sigue local, sin publicación.
+no describen ese baseline. La publicación de la rama no habilita el canal ni aprueba el contrato.
 
 Revisión 2 reemplaza al candidato 1: igualdad exacta del paquete autorizado por G03,
 rechazo seguro de caps sin definición y formato decimal de oferta. La semántica cambia;
@@ -53,10 +53,37 @@ El precio en monedas **nunca** viaja a LLM ni modifica `CREDITS_V1` (USD 1 = 100
   `X-Service-Id` en una lista aprobada y la autoridad requerida en los scopes. La lista y los
   nombres de autoridad son **configuración vacía por defecto** (`llm.credits.market.allowed-services`,
   `llm.credits.market.purchase-authority`, `llm.credits.market.pool-authority`): vacía = 403.
-- **Lo que falta (Identity/Gateway):** identidad técnica de Mercado, audience, y los nombres reales
-  de dos capacidades separadas: *compra* (reservar, consultar orden, acreditar, cancelar) y
-  *cupos* (vincular, consultar y cerrar cupo). G03 no inventa esos nombres.
+- **Capacidades separadas (nombres candidatos acordados con Mercado):**
+  `llm.credit-purchase.manage` (reservar, consultar orden, acreditar, cancelar) y
+  `llm.credit-pool.manage` (vincular, consultar y cerrar cupo). La una no habilita la otra.
+- **Lo que falta (Identity/Gateway):** identidad técnica de Mercado, audience y el alta efectiva de
+  ambos scopes. Hasta entonces la lista y las autoridades quedan vacías y toda llamada es 403.
 - Usuarios humanos, delegados, workbench y endpoints ADMIN/docente quedan siempre excluidos.
+
+### 3.1 Configuración de habilitación
+
+El canal se habilita solo por configuración, sin cambio de código. Ausente o `false` mantiene el
+comportamiento actual (sin beans); encendido pero con la lista o alguna autoridad vacía, toda
+llamada responde 403.
+
+| Variable de entorno | Propiedad Spring | Default | Valor cuando se apruebe |
+|---|---|---|---|
+| `LLM_CREDITS_MARKET_ENABLED` | `llm.credits.market.enabled` | `false` | `true` |
+| `LLM_CREDITS_MARKET_ALLOWED_SERVICES` | `llm.credits.market.allowed-services` | vacío | `market-service` |
+| `LLM_CREDITS_MARKET_PURCHASE_AUTHORITY` | `llm.credits.market.purchase-authority` | vacío | `llm.credit-purchase.manage` |
+| `LLM_CREDITS_MARKET_POOL_AUTHORITY` | `llm.credits.market.pool-authority` | vacío | `llm.credit-pool.manage` |
+
+Mapeo ruta → autoridad exigida:
+
+| Método y ruta | Autoridad |
+|---|---|
+| `POST /pools/link` | `llm.credit-pool.manage` |
+| `GET /pools/{capacity_pool_id}` | `llm.credit-pool.manage` |
+| `POST /pools/{capacity_pool_id}/closure-requests` | `llm.credit-pool.manage` |
+| `PUT /orders/{order_id}/reservation` | `llm.credit-purchase.manage` |
+| `GET /orders/{order_id}` | `llm.credit-purchase.manage` |
+| `POST /orders/{order_id}/delivery` | `llm.credit-purchase.manage` |
+| `POST /orders/{order_id}/cancellation` | `llm.credit-purchase.manage` |
 
 ## 4. Operaciones
 
@@ -149,7 +176,7 @@ PUT /api/llm/internal/v1/credit-market/orders/2a736bb0-4d28-4b29-8cbd-b71c4c0c33
 - Cupo sin paquete autorizado → 409 `package_not_configured`; cantidad distinta → 409
   `package_mismatch`, antes de registrar orden/comando/postings. La validación del núcleo
   ocurre bajo el lock, también ante una carrera con definición/cierre.
-- Caps históricos quedan con NULL en V210, sin backfill supuesto. No venden órdenes nuevas.
+- Caps históricos quedan con NULL en V211, sin backfill supuesto. No venden órdenes nuevas.
   Replays, consulta, cancelación y entrega conservan la cantidad original sin exigir igualdad
   retroactiva. G03 puede definir un paquete para ventas futuras sin reescribir compromisos.
 - **No hay TTL ni vencimiento automático** de reservas en LLM.
@@ -310,7 +337,7 @@ repetir el mismo `PUT` (idempotente) es la forma segura de resolverlo.
 | 2 | Hold sin ID | Accounting | ¿Existe o existirá búsqueda de hold por `order_ref` (para cancelar cuando Mercado perdió la respuesta de creación)? Sin ella, cancelar sin `hold_id` responde 503. |
 | 3 | Entrega imposible tras débito | Accounting + Mercado | Liberar un hold no revierte un `COMMITTED`. ¿Qué compensación real existe (reversión de hold confirmado / crédito de monedas) y quién la dispara si `delivery_blocked` persiste más allá de un umbral? La cobertura de `COINS_REVERSAL` para compras directas no fue verificada por Mercado. |
 | 4 | TTL | Accounting + Mercado | Mercado informa DIRECT_PURCHASE: 300 s por defecto, configurable 60–86400. Ratificar semántica terminal y recuperación al expirar; LLM no vence reservas y requiere cancelación explícita con RELEASED verificable. |
-| 5 | Identidad M2M | Identity/Gateway | Identidad técnica de Mercado, audience y nombres de las dos capacidades (compra / cupos). Mientras tanto, 403 siempre. |
+| 5 | Identidad M2M | Identity/Gateway | Alta efectiva de `market-service`, audience `llm-service` y scopes candidatos acordados con Mercado (`llm.credit-purchase.manage` / `llm.credit-pool.manage`). Mientras tanto, lista y autoridades vacías, 403 siempre. |
 | 6 | `course_id` vs `cohort_id` | Cursos + Mercado | Semántica de cohorte confirmada por Mercado; falta garantía de UUID por Cursos. |
 | 7 | Estabilidad de `offer_id` | Mercado | Formato decimal positivo aceptado; ¿reactivar/republicar conserva el ID? Un ID nuevo nunca hereda cupo automáticamente. |
 
@@ -319,7 +346,7 @@ repetir el mismo `PUT` (idempotente) es la forma segura de resolverlo.
 | Estado | Contenido |
 |---|---|
 | **Implementado en LLM** (rama local, apagado) | Puertos, adaptadores, siete operaciones, autorización fail-closed, errores tipados, pruebas PostgreSQL. |
-| **Decisión G03 implementada en este incremento** | Paquete inmutable en `credit_market_caps.package_credits`, binding interno G03 y reserva de exactamente una unidad. V210 aditiva autorizada, sin alterar V201–V209. |
+| **Decisión G03 implementada en este incremento** | Paquete inmutable en `credit_market_caps.package_credits`, binding interno G03 y reserva de exactamente una unidad. V211 aditiva autorizada, sin alterar V201–V210. |
 | **Procedimiento G03** | Recuperar con reactivación o sustitución B7 autorizada y reintentar entrega/cierre. Sin respaldo recuperable ni compensación ratificada, queda CLOSING o RESERVED sin efectos destructivos. Ver runbook. |
 | **Rendimiento aislado** | Script `scripts/benchmark-b8-order.cjs`: SQL exacto del adaptador, PostgreSQL 16 efímero y datos sintéticos. Planes y límites en el informe de rendimiento B8. No acredita SLA productivo. |
 | **Contrato acordado** | Ninguno. Este documento es candidato. |

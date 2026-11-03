@@ -31,6 +31,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetVersion;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseInput;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
@@ -104,6 +105,35 @@ class GoldenSetConfirmationServiceTest {
     verify(goldenSets, times(3)).addCase(eq(COURSE), eq(GOLDEN), added.capture(), eq(ACTOR));
     assertThat(added.getValue().metadata().get("origin").asText()).isEqualTo("MANUAL");
     assertThat(added.getValue().referenceScores().get("autonomia").asInt()).isEqualTo(30);
+  }
+
+  @Test
+  void acceptsEmptyOrOmittedJustificationsAndUsesDefaultFallback() {
+    stubHappyPath();
+    var node = cases(3);
+    for (int i = 0; i < node.size(); i++) {
+      var justifications = (ObjectNode) node.get(i).get("score_justifications");
+      if (i == 0) {
+        ((ObjectNode) node.get(i)).remove("score_justifications");
+      } else if (i == 1) {
+        ((ObjectNode) node.get(i)).putNull("score_justifications");
+      } else {
+        justifications.remove("autonomia");
+        justifications.putNull("claridad");
+      }
+    }
+
+    var done = service.confirm(request("MANUAL", " Casos nuevos ", node), ACTOR);
+
+    assertThat(done).isEqualTo(new GoldenSetConfirmationService.Confirmed(GOLDEN, RUN, "QUEUED"));
+    var added = ArgumentCaptor.forClass(GoldenSetCaseInput.class);
+    verify(goldenSets, times(3)).addCase(eq(COURSE), eq(GOLDEN), added.capture(), eq(ACTOR));
+    for (var caseInput : added.getAllValues()) {
+      assertThat(caseInput.scoreJustifications().get("autonomia").asText())
+          .isEqualTo(BundleCasesReader.DEFAULT_JUSTIFICATION);
+      assertThat(caseInput.scoreJustifications().get("claridad").asText())
+          .isEqualTo(BundleCasesReader.DEFAULT_JUSTIFICATION);
+    }
   }
 
   @Test

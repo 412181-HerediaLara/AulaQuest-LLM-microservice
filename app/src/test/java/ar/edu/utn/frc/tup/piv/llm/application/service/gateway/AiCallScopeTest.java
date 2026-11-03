@@ -9,6 +9,7 @@ import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 
 class AiCallScopeTest {
@@ -142,4 +143,56 @@ class AiCallScopeTest {
     assertThat(invalid.userId()).isNull();
     assertThat(missing).isEqualTo(AiCallAttribution.NONE);
   }
+
+  @Test
+  void calibrationAuthoringIsScopedAndRestoredEvenWhenNested() {
+    assertThat(AiCallScope.isCalibrationAuthoring()).isFalse();
+
+    AiCallScope.withCalibrationAuthoring(() -> {
+      assertThat(AiCallScope.isCalibrationAuthoring()).isTrue();
+      AiCallScope.withCalibrationAuthoring(AiCallScope::isCalibrationAuthoring);
+      assertThat(AiCallScope.isCalibrationAuthoring()).isTrue();
+      return null;
+    });
+
+    assertThat(AiCallScope.isCalibrationAuthoring()).isFalse();
+  }
+
+  @Test
+  void calibrationAuthoringIsClearedWhenTheBodyThrows() {
+    assertThatThrownBy(() -> AiCallScope.withCalibrationAuthoring(() -> {
+      throw new IllegalStateException("boom");
+    })).isInstanceOf(IllegalStateException.class);
+
+    assertThat(AiCallScope.isCalibrationAuthoring()).isFalse();
+  }
+
+  @Test
+  void propagateCarriesTheCalibrationMarkToAnotherThread() throws Exception {
+    var seen = new AtomicBoolean();
+    var plain = new AtomicBoolean(true);
+    var executor = Executors.newSingleThreadExecutor();
+    try {
+      var marked = AiCallScope.withCalibrationAuthoring(
+          () -> AiCallScope.propagate(() -> AiCallScope.isCalibrationAuthoring()));
+      var unmarked = AiCallScope.propagate(() -> AiCallScope.isCalibrationAuthoring());
+      seen.set(executor.submit(marked::get).get(5, TimeUnit.SECONDS));
+      plain.set(executor.submit(unmarked::get).get(5, TimeUnit.SECONDS));
+    } finally {
+      executor.shutdownNow();
+    }
+
+    assertThat(seen).isTrue();
+    assertThat(plain).isFalse();
+  }
+  @Test
+  void propagateClearsAndRestoresAnExistingCalibrationMark() {
+    var unmarked = AiCallScope.propagate(AiCallScope::isCalibrationAuthoring);
+    AiCallScope.withCalibrationAuthoring(() -> {
+      assertThat(unmarked.get()).isFalse();
+      assertThat(AiCallScope.isCalibrationAuthoring()).isTrue();
+      return null;
+    });
+  }
+
 }
