@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.CalibrationInferencePolicy;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationProviderInvocation;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationProviderReply;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftRunPort;
@@ -9,10 +10,12 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationProviderPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelDeploymentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.DetailedPromptEnabled;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidAuthoringOutputException;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.ProposedGoldenCase;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricDimensionSpec;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.ProfileHash;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
@@ -92,8 +95,14 @@ public class ProposedCaseScorer {
     var settings = policy.resolve(provider.capabilitiesFor(deployment.provider(), deployment.modelId()), 0L);
     // Como la corrida de curso: el modelo no repite el hash (qwen lo copiaba
     // truncado) y la respuesta se valida acá contra el hash del servidor.
-    var reply = provider.invoke(deploymentId, credential, new CalibrationProviderInvocation(deployment.modelId(),
-        prompts.promptModular(rubric, item, List.of(), teacherPrompt), settings.settings(), TIMEOUT));
+    CalibrationProviderReply reply;
+    try {
+      reply = provider.invoke(deploymentId, credential, new CalibrationProviderInvocation(deployment.modelId(),
+          prompts.promptModular(rubric, item, List.of(), teacherPrompt), settings.settings(), TIMEOUT));
+    } catch (ProviderException failure) {
+      // Sin cupo o caído: quien llama lo trata como cualquier falla del modelo.
+      throw new ModelUnavailableException("Falló el modelo de calibración " + deployment.modelId(), failure);
+    }
     if (reply == null) {
       throw new IllegalStateException("El proveedor devolvió un resultado vacío");
     }

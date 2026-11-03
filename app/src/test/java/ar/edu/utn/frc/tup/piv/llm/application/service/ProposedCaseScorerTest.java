@@ -26,8 +26,10 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidAuthoringOutputException;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.ProposedGoldenCase.Turn;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.util.List;
@@ -145,6 +147,14 @@ class ProposedCaseScorerTest {
 
     answer("[{\"unitId\":\"autonomia\",\"score\":120},{\"unitId\":\"claridad\",\"score\":35}]");
     assertThatThrownBy(this::inCourse).isInstanceOf(InvalidAuthoringOutputException.class);
+  }
+
+  @Test
+  void aProviderFailureIsAModelFailureForTheCaller() {
+    var failure = new ProviderException("PROVIDER_HTTP_429", "sin cupo");
+    when(provider.invoke(any(), any(), any())).thenThrow(failure);
+
+    assertThatThrownBy(this::inCourse).isInstanceOf(ModelUnavailableException.class).hasCause(failure);
   }
 
   @Test
