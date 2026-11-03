@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -131,6 +132,18 @@ class RubricAuthoringConfirmationIT extends AbstractIntegrationIT {
         + " where id = ?", UUID.class, golden)).isEqualTo(rubric);
     assertThat(jdbc.queryForObject("select idempotency_key from llm.calibration_runs where id = ?", UUID.class,
         run)).isEqualTo(key);
+    // Como "Lanzar calibración": un grupo de estabilidad de 3 corridas, visible en el historial.
+    UUID group = jdbc.queryForObject("select stability_group_id from llm.calibration_runs where id = ?",
+        UUID.class, run);
+    assertThat(group).isNotNull();
+    assertThat(count("select count(*) from llm.calibration_runs where stability_group_id = ?"
+        + " and calibration_seed is not null", group)).isEqualTo(3);
+    var history = body(mvc.perform(asHumanTeacher(
+        get("/api/llm/courses/" + course + "/calibrations/stability-groups"), course))
+        .andExpect(status().isOk()));
+    assertThat(history.path("items").get(0).path("id").asText()).isEqualTo(group.toString());
+    assertThat(history.path("items").get(0).path("runs").get(0).path("id").asText())
+        .isEqualTo(run.toString());
 
     var again = body(confirm(course, key, body).andExpect(status().isCreated()));
     assertThat(again.path("calibration_run_id").asText()).isEqualTo(run.toString());
@@ -162,7 +175,9 @@ class RubricAuthoringConfirmationIT extends AbstractIntegrationIT {
       pool.shutdownNow();
     }
     assertThat(count("select count(*) from llm.rubric_families where course_id = ?", course)).isEqualTo(1);
-    assertThat(count("select count(*) from llm.calibration_runs where course_id = ?", course)).isEqualTo(1);
+    assertThat(count("select count(*) from llm.calibration_stability_groups where course_id = ?", course))
+        .isEqualTo(1);
+    assertThat(count("select count(*) from llm.calibration_runs where course_id = ?", course)).isEqualTo(3);
   }
 
   @Test

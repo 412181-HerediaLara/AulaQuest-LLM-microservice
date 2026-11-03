@@ -35,6 +35,8 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
   private static final int DIMENSION_ERROR_SCALE = 4;
   /** Prefijo repetido de los `insert into` de este repositorio. */
   private static final String INSERT_INTO = "insert into";
+  /** Corridas del grupo de estabilidad de un borrador. */
+  private static final int DRAFT_GROUP_RUNS = 3;
   /** Columna `finished_at` de `llm.calibration_runs`. */
   private static final String FINISHED_AT = "finished_at";
   /** Columna `weight` de las dimensiones de rúbrica. */
@@ -52,6 +54,9 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
   /** Serializa/deserializa columnas JSON de la corrida (scores, errores,
    * políticas). */
   private final ObjectMapper json;
+
+  /** Semillas de 32 bits de las corridas del borrador (las que aceptan los SDK). */
+  private final java.security.SecureRandom random = new java.security.SecureRandom();
 
   /** @param jdbcParam plantilla JDBC del datasource propio del servicio.
    * @param jsonParam serializador de columnas JSON. */
@@ -150,29 +155,48 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
    * @param target rubric, golden set, and model
    * @param key idempotency key
    * @param actor enqueuing user
-   * @return created or existing draft run */
+   * @return first run of the draft stability group (as createStability) */
   public Run createDraftRun(UUID course, UUID draftId, CalibrationTarget target, UUID key, UUID actor) {
-    Optional<Run> existing = jdbc.query(base() + " where r.course_id=? and r.calibration_draft_id=?",
-        (rs, row) -> row(rs), course, draftId).stream().findFirst();
+    Optional<Run> existing = findByCourseAndDraft(course, draftId);
     if (existing.isPresent()) {
       return existing.get();
     }
-    UUID id = UUID.randomUUID();
-    int inserted = jdbc.update(INSERT_INTO
-        + " llm.calibration_runs(id,course_id,rubric_version_id,golden_set_version_id,model_deployment_id,"
-        + "reason,created_by_user_id,idempotency_key,stage,calibration_draft_id) select ?,?,?,?,?,"
-        + "'MANUAL',?,?,'COURSE',? where exists(select 1 from llm.rubric_version_v2 v join"
-        + " llm.rubric_families f on f.id=v.family_id where v.id=? and v.state='PUBLISHED'"
-        + " and f.scope='COURSE' and f.deleted_at is null and f.course_id=?) and exists(select 1 from llm.golden_set_versions v"
-        + " join llm.golden_set_families f on f.id=v.family_id where v.id=? and v.state='PUBLISHED'"
-        + " and f.scope='COURSE' and f.course_id=?)", id, course, target.rubric(), target.golden(),
-        target.deployment(), actor, key, draftId, target.rubric(), course, target.golden(), course);
-    if (inserted == 0) {
-      throw CatalogCodes.calibrationConflict(
-          CatalogCodes.CALIBRATION_RESOURCE_NOT_ELIGIBLE,
-          Map.of("courseId", course, "draftId", draftId));
+    UUID group = UUID.randomUUID();
+    jdbc.update("insert into llm.calibration_stability_groups(id,course_id,idempotency_key) values(?,?,?)",
+        group, course, key);
+    UUID first = null;
+    for (int i = 0; i < DRAFT_GROUP_RUNS; i++) {
+      UUID id = UUID.randomUUID();
+      int inserted = jdbc.update(INSERT_INTO
+          + " llm.calibration_runs(id,course_id,rubric_version_id,golden_set_version_id,model_deployment_id,"
+          + "reason,created_by_user_id,idempotency_key,stage,calibration_draft_id,stability_group_id,"
+          + "stability_ordinal,calibration_seed) select ?,?,?,?,?,'MANUAL',?,?,'COURSE',?,?,?,? where"
+          + " exists(select 1 from llm.rubric_version_v2 v join llm.rubric_families f on f.id=v.family_id"
+          + " where v.id=? and v.state='PUBLISHED' and f.scope='COURSE' and f.deleted_at is null"
+          + " and f.course_id=?) and exists(select 1 from llm.golden_set_versions v join"
+          + " llm.golden_set_families f on f.id=v.family_id where v.id=? and v.state='PUBLISHED'"
+          + " and f.scope='COURSE' and f.course_id=?)", id, course, target.rubric(), target.golden(),
+          target.deployment(), actor, i == 0 ? key : UUID.randomUUID(), draftId, group, i + 1,
+          (long) random.nextInt(Integer.MAX_VALUE), target.rubric(), course, target.golden(), course);
+      if (inserted == 0) {
+        throw CatalogCodes.calibrationConflict(
+            CatalogCodes.CALIBRATION_RESOURCE_NOT_ELIGIBLE,
+            Map.of("courseId", course, "draftId", draftId));
+      }
+      if (first == null) {
+        first = id;
+      }
     }
-    return byId(id).orElseThrow();
+    return byId(first).orElseThrow();
+  }
+
+  /** @param course course owning the draft
+   * @param draftId draft identifier
+   * @return every run queued from the draft, in group order */
+  public List<UUID> draftRunIds(UUID course, UUID draftId) {
+    return jdbc.query("select id from llm.calibration_runs where course_id=? and calibration_draft_id=?"
+        + " order by stability_ordinal nulls first, created_at",
+        (rs, row) -> rs.getObject("id", UUID.class), course, draftId);
   }
 
   /** {@inheritDoc} */
@@ -395,7 +419,8 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
    * @return linked run
    */
   public Optional<Run> findByCourseAndDraft(UUID course, UUID draftId) {
-    return jdbc.query(base() + " where r.course_id=? and r.calibration_draft_id=?",
+    return jdbc.query(base() + " where r.course_id=? and r.calibration_draft_id=?"
+        + " order by r.stability_ordinal nulls first, r.created_at",
         (rs, row) -> row(rs), course, draftId).stream().findFirst();
   }
 
