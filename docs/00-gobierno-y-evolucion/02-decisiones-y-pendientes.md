@@ -705,6 +705,44 @@ terminar la operación. `PRACTICAL_GRADER` no se calibra. Detalle, contratos afe
 **Qué tendría que pasar para revisarla:** que el profesor rechace el reparto o que Practical pida que el
 servicio guarde o calibre su perfil de corrección.
 
+### ADR-031 — Economía de Créditos por partidas
+
+**Decisión (2026-10-31, aprobada por el usuario; sin habilitar):** una sola bolsa por cohorte con
+contribuciones ADMIN y docentes de procedencia independiente, USD como autoridad (`CREDITS_V1`), partidas
+FIFO, congelación selectiva por fuente, derechos comprados protegidos y compras que cubren deuda previa. El
+PUT ADMIN legacy conserva su semántica y responde `409 economic_contract_upgrade_required` cuando pisaría
+aportes independientes. V201–V207 son aditivas (Flyway las aplica al desplegar; ninguna cohorte se incorpora
+sola) y las rutas `/api/llm/v2/credits/**` quedan apagadas por defecto. La
+integración comercial (B8) está bloqueada hasta que Mercado, Accounting e Identity acuerden sus contratos
+([requisitos, sección D](../contracts/requisitos-a-otros-micros.md#d-requisitos-comerciales-de-la-economía-de-créditos-b8)).
+Detalle en [ADR-031 local](adr/ADR-031-economia-creditos-por-partidas.md).
+
+**Qué tendría que pasar para revisarla:** que el Product Owner cambie el reparto de financiación o que
+Mercado/Accounting no puedan garantizar reserva previa al cobro y compensación de cobros sin entrega.
+
+### Dominio funcional en el historial de Créditos del alumno
+
+**Implementado en `feature/credits-history-domain` (2026-11-01), pendiente de confirmar con frontend:** a pedido
+de frontend, el historial propio v1 (`/me/ai-consumption/history`) y el v2 (`/v2/credits/courses/{course}/me/history`)
+suman `domain` nullable. Se proyecta el dominio que la operación de IA ya persistía en el ledger (V146/V165), sin
+migración ni inferencia: `unattributed` se expone tal cual (es un dato registrado) y `null` queda para
+movimientos sin operación de IA y la apertura consolidada. Mismo nombre y vocabulario que el historial docente.
+Registro: [historial-creditos-dominio](../registro/2026-11-01-historial-creditos-dominio.md).
+
+**Pendientes, con nuestra posición:**
+
+- *Granularidad del v2.* `/me/history` es un journal por posting: una operación genera varias filas (reserva,
+  consumo, liberación, y una por partida si la financiaron varias fuentes). Agruparlas cambiaría el significado de
+  `id` (hoy es el posting), así que no se tocó. Proponemos, si frontend lo necesita, un campo aditivo de
+  agrupación (p. ej. `reference_id`) antes que cambiar la granularidad. Decide frontend con Fran.
+- *Diferencias con la vista docente.* El historial docente resuelve el dominio uniendo `ai_call_log` con
+  `economic_operation_id`; el del alumno lo lee de la fila que origina el movimiento. Por eso el alumno puede ver
+  `domain` donde el docente ve `null`, nunca al revés: en REQUEST_ENVELOPE (sale de la solicitud) y en `entry:` /
+  `retention:` cuando el intento no tiene `economic_operation_id` (la comparación con nulo descarta el join).
+  Alinearlo cambia la respuesta docente: queda para una decisión aparte (observado en la review de la PR #384).
+- *Historial ADMIN.* `AdminCreditMovement` no expone `domain`; ADMIN ya lo tiene por llamada en
+  `/admin/consumption/calls`. Sumarlo sería otro cambio aditivo si se pide.
+
 
 ---
 

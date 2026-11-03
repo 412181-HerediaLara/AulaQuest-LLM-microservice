@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.Anchors;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.DimensionCustomInput;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EffectiveRubricConfigurationPort;
@@ -867,6 +868,24 @@ from llm.rubric_version_v2 v where v.id = ?
   }
 
   /**
+   * Indica si el curso ya tiene una familia de pack activa con ese nombre.
+   * Usa las mismas condiciones del índice único de familias del curso, así que
+   * el nombre vigente es el de la familia y no el de sus versiones viejas.
+   * @param courseId curso propietario
+   * @param name nombre pedido
+   * @return true si ya existe una familia activa con ese nombre
+   */
+  public boolean courseFamilyNameTaken(UUID courseId, String name) {
+    Boolean taken = jdbc.queryForObject(
+        """
+        select exists (select 1 from llm.rubric_families
+                       where course_id = ? and scope = 'COURSE' and deleted_at is null and name = ?)
+        """,
+        Boolean.class, courseId, name);
+    return Boolean.TRUE.equals(taken);
+  }
+
+  /**
    * Busca un pack modular activo dentro de su curso.
    * @param courseId curso propietario
    * @param versionId versión a localizar
@@ -895,9 +914,10 @@ from llm.rubric_version_v2 v where v.id = ?
       UUID courseId, String name, List<DimensionCustomInput> dimensions, UUID actorId) {
     UUID familyId = UUID.randomUUID();
     UUID versionId = UUID.randomUUID();
-    jdbc.update(
+    UniqueNameInsert.run(() -> jdbc.update(
         "insert into llm.rubric_families (id, scope, course_id, name, next_version, created_by_user_id)"
-            + " values (?, 'COURSE', ?, ?, 2, ?)", familyId, courseId, name, actorId);
+            + " values (?, 'COURSE', ?, ?, 2, ?)", familyId, courseId, name, actorId),
+        "rubric_families_course_name_active_unique", CatalogCodes.LLM_RUBRIC_NAME_TAKEN, name);
     jdbc.update(
         """
         insert into llm.rubric_version_v2
@@ -981,8 +1001,8 @@ from llm.rubric_version_v2 v where v.id = ?
         """
         insert into llm.rubric_version_v2
           (id, family_id, version_no, name, rubric_kind, user_prompt, based_on_version_id, created_by_user_id)
-        values (?, ?, ?, ?, 'MODULAR_CUSTOM', '', ?, ?)
-        """, nextId, pack.familyId(), next, pack.name(), versionId, actorId);
+        values (?, ?, ?, (select name from llm.rubric_families where id = ?), 'MODULAR_CUSTOM', '', ?, ?)
+        """, nextId, pack.familyId(), next, pack.familyId(), versionId, actorId);
     jdbc.update(
         """
         insert into llm.rubric_custom_dimensions

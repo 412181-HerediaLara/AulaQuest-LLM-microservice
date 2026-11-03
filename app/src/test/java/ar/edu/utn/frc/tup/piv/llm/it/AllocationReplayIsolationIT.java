@@ -78,8 +78,8 @@ class AllocationReplayIsolationIT {
     bookkeeping = new AllocationBookkeeping(new IdempotencyRepository(jdbc, mapper), mock(AuditLoggingPort.class),
         mapper, new TransactionTemplate(new DataSourceTransactionManager(source)));
     service = new CourseBudgetService(budgets, mock(AiConsumptionQueryPort.class), memberships, bookkeeping);
-    budgets.appendBudget(course, 1, BigDecimal.TEN, "synthetic", author);
-    budgets.appendBudget(otherCourse, 1, BigDecimal.TEN, "synthetic", author);
+    budgets.appendBudget(course, 1, BigDecimal.TEN, "synthetic", actor);
+    budgets.appendBudget(otherCourse, 1, BigDecimal.TEN, "synthetic", actor);
   }
 
   @Test
@@ -134,7 +134,7 @@ class AllocationReplayIsolationIT {
     service.assign(command(course));
     makeHistorical();
     budgets.appendAllocations("PROFESSOR_ASSIGNMENT", List.of(
-        new NewAllocation(otherCourse, student, BigDecimal.ONE, "synthetic", key, author)));
+        new NewAllocation(otherCourse, student, BigDecimal.ONE, "synthetic", key, actor)));
     assertThatThrownBy(() -> service.assign(command(course))).isInstanceOf(IdempotencyConflictException.class);
     assertThat(rows()).isEqualTo(2);
   }

@@ -69,7 +69,11 @@ final class TutorIntentGate {
    * @param blocked aviso fijo, o {@code null} si el mensaje sigue al tutor
    * @param guard guardarraíl que cortó, o {@code null} si no hubo corte
    * @param remaining plazo que le queda al modelo del tutor */
-  record Decision(Blocked blocked, Guardrail guard, Duration remaining) { }
+  record Decision(Blocked blocked, Guardrail guard, Duration remaining) {
+    boolean blocks(TutorMaterialLookup.Awaited found) {
+      return blocked != null && (found == null || found.result().fragments().isEmpty());
+    }
+  }
 
   /** Aviso fijo que reemplaza la llamada al modelo del tutor.
    * @param notice texto que ve el alumno

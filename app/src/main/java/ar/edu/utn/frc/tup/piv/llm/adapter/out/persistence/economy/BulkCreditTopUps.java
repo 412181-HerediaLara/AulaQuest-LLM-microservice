@@ -108,8 +108,7 @@ final class BulkCreditTopUps {
     }
     BigDecimal required = bulk.students().stream().map(student -> requiredFor(bulk, student))
         .reduce(BigDecimal.ZERO, BigDecimal::add);
-    var courseAccount = new EconomicAccount(EconomicAccount.Kind.COURSE, bulk.course(), null);
-    BigDecimal available = accounts.balance(courseAccount).availableUsd();
+    BigDecimal available = accounts.distributable(bulk.course());
     if (available.compareTo(required) < 0) {
       throw new BudgetExceededException(available.max(BigDecimal.ZERO));
     }
@@ -127,7 +126,7 @@ final class BulkCreditTopUps {
 
   private BigDecimal requiredFor(BulkTopUp bulk, UUID student) {
     var account = new EconomicAccount(EconomicAccount.Kind.STUDENT, bulk.course(), student);
-    BigDecimal debt = accounts.balance(account).availableUsd().negate().max(BigDecimal.ZERO);
+    BigDecimal debt = accounts.studentDebt(account);
     return bulk.amountUsd().subtract(debt.min(bulk.amountUsd()));
   }
 
@@ -144,7 +143,8 @@ final class BulkCreditTopUps {
     var funding = accounts.coursePool(course);
     var available = accounts.balance(new EconomicAccount(EconomicAccount.Kind.COURSE, course, null)).availableUsd();
     return new CoursePoolSnapshot(funding.total(), funding.allocated(),
-        funding.total().subtract(funding.allocated()).subtract(available), available, funding.version(), sql.now());
+        funding.total().subtract(funding.allocated()).subtract(available), available, funding.version(), sql.now(),
+        accounts.distributable(course));
   }
 
   private static String hash(BulkTopUp bulk) {

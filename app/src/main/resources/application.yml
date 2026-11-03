@@ -63,6 +63,10 @@ management:
         enabled: true
       show-details: never
 llm:
+  # Presupuesto de IA de la plataforma para lo que arma el admin (apagado por defecto).
+  platform-ai:
+    enabled: ${LLM_PLATFORM_AI_ENABLED:false}
+    monthly-job-limit: ${LLM_PLATFORM_AI_MONTHLY_JOB_LIMIT:50}
   # ADR-027: todas las API keys de proveedores van al Vault de la plataforma. "local" (cifrado con
   # LLM_CREDENTIALS_MASTER_KEY) solo se admite con los perfiles test y workbench.
   credentials:

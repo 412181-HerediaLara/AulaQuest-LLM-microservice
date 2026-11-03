@@ -30,6 +30,40 @@ El ledger USD existente sigue siendo la única autoridad de asignaciones, reserv
 La [matriz económica y sus límites](../../02-arquitectura-y-plataforma/fronteras-economicas-creditos-y-api-keys.md)
 identifica controles institucionales separados y las garantías que no son universales.
 
+### Dominio funcional en el historial del alumno — OpenAPI 4.46.0 (2026-11-01)
+
+Cambio aditivo de respuesta, sin endpoints, parámetros ni permisos nuevos:
+
+- `GET /api/llm/me/ai-consumption/history` (vistas MOVEMENTS y RESERVATIONS): cada item suma
+  `domain` (string o `null`, siempre presente). Semántica en [Historial y reservas](#historial-y-reservas).
+- `GET /api/llm/v2/credits/courses/{course}/me/history` (contrato v2 0.2.0, todavía apagado): cada
+  `Movement` suma `domain` con el mismo vocabulario. Ese listado es un journal **por posting**: una
+  misma operación produce varias filas (reserva, consumo, liberación, y una por partida si se
+  financió con varias fuentes), todas con el mismo `domain`. No contar filas como "usos".
+- Movimientos anteriores al cambio: el dominio ya estaba persistido en el ledger desde V146/V165,
+  así que los consumos históricos con operación de IA lo muestran sin migración. Solo la apertura
+  consolidada (HISTORICAL_CONSUMPTION / OPENING) y los movimientos sin IA quedan en `null`.
+
+### Transición a la economía por partidas — OpenAPI 4.43.0 (2026-11-01)
+
+Cambios aditivos de [ADR-031](../../00-gobierno-y-evolucion/adr/ADR-031-economia-creditos-por-partidas.md),
+**sin habilitar** en ningún entorno. Lo que un consumidor actual debe tolerar desde ya:
+
+- `PUT /admin/courses/{course_cohort_id}/ai-budget` conserva el total absoluto. En una cohorte
+  MANAGED con aportes docentes aprobados, cambiar el total responde
+  `409 economic_contract_upgrade_required` (ProblemDetail correlacionado, sin escrituras). La
+  pantalla debe mostrarlo como "usar la gestión de contribuciones", nunca reintentar el PUT.
+- El historial `GET .../ai-budget/students/{student_id}/credits` (`AiBudgetCredit.source`) suma el
+  valor `MARKET_PURCHASE`. Un consumidor con enum cerrado debe aceptarlo (o mostrar un origen
+  genérico) **antes** de que se habiliten compras; los orígenes anteriores no cambian.
+- Las rutas nuevas `/api/llm/v2/credits/courses/{course}/**` ([contrato](../credit-economy.openapi.json))
+  están apagadas (`llm.credits.http-enabled` ausente) y exigen capacidades de Identity que todavía
+  no existen ([autorización](../credit-economy-authorization.md)). Mientras estén apagadas el
+  servicio no monta sus controladores: no construir pantallas productivas contra ellas todavía.
+- Antes de pasar una cohorte a MANAGED o aprobar aportes docentes, el frontend de administración
+  debe distinguir contribución ADMIN y total agregado, usar el comando nuevo y manejar el 409. Sin
+  esa evidencia de transición el backend rechaza la activación.
+
 ## Administración de Créditos — Asignaciones y recargas
 
 Estos contratos de escritura son aditivos a los USD. Solo ADMIN o PROFESSOR con permiso de escritura de Courses sobre la cohorte pueden usarlos; STUDENT no. El destinatario debe ser alumno activo. La identidad y el permiso no se infieren del body. Todos requieren `Idempotency-Key` UUID. La escritura y la auditoría usan los comandos transaccionales existentes, incluidos el límite de la bolsa, concurrencia y protección contra reintentos. Un mismo UUID usado en rutas USD y Créditos con igual alumno, importe canónico y motivo devuelve el resultado original; con datos diferentes responde `409 idempotency_conflict`.
@@ -240,7 +274,21 @@ Una página contiene cuenta autorizada, view, as_of, policy, items, coverage y n
 | quality | Calidad realmente registrada; no aprobación de una tarifa |
 | late | Evidencia posterior al cierre registrado de solicitud |
 | related_attempt_id | Referencia propia nullable |
+| domain | Exclusivo STUDENT (y PROFESSOR, ver Historial docente); string nullable, siempre presente. Dominio funcional de IA que originó el movimiento (OpenAPI 4.46.0) |
 | origin | Exclusivo ADMIN: source, actor_id, related_operation_id, request_id, traceparent, cuando constan |
+
+`domain` responde "en qué se usó": es el dominio que la operación de IA dejó persistido en el
+ledger al reservar (`gateway_economic_operations.domain` para FIXED; para PROVIDER_COST, el del
+intento físico en `ai_call_log` o el de la solicitud en `gateway_economic_requests`). Valores de
+la lista cerrada del servicio, en snake_case: `tutor`, `agent`, `personalized_challenge`,
+`evaluator`, `rag`, `moderation`, `generator`, `authoring`, `open_answer_grader`,
+`practical_grader`, `platform`, o `unattributed` cuando el llamador no lo informó (es un dato
+persistido, no una inferencia). Mostrar un texto genérico ante un valor desconocido: la lista
+puede crecer. Es `null` en INITIAL_ALLOCATION, TOP_UP, ALLOCATION y en HISTORICAL_CONSUMPTION
+(apertura consolidada sin llamadas identificables). No se infiere de textos, modelos ni fechas, y
+no equivale a `kind`, `direction` ni a la fuente de financiación. Una liquidación tardía
+(ADJUSTMENT) conserva el dominio del intento original; FIXED sigue siendo una sola fila por
+operación aunque se haya financiado con varias partidas.
 
 Una entrada interna delta_usd positiva aumenta gasto: posted_delta es su negativo. Primer asiento por intento es CONSUMPTION; revisiones posteriores identificables son ADJUSTMENT/RECONCILIATION. Fechas ambiguas permanecen SETTLEMENT. Las asignaciones absolutas se transforman en deltas mediante la secuencia completa antes de filtrar fechas.
 

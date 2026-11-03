@@ -372,6 +372,16 @@ public enum LlmErrorCode {
   LLM_RESOURCE_NOT_DRAFT(HttpStatus.CONFLICT),
   /** Solo una versión publicada puede originar una nueva versión. */
   LLM_VERSION_SOURCE_NOT_PUBLISHED(HttpStatus.CONFLICT),
+  /** Ya hay una rúbrica activa del curso con ese nombre. */
+  LLM_RUBRIC_NAME_TAKEN(HttpStatus.CONFLICT),
+  /** Los criterios son iguales a los de otra rúbrica del curso. */
+  LLM_RUBRIC_DUPLICATE_CONTENT(HttpStatus.CONFLICT),
+  /** Se agotó el presupuesto mensual de IA de la plataforma. */
+  LLM_PLATFORM_BUDGET_EXCEEDED(HttpStatus.TOO_MANY_REQUESTS),
+  /** La versión institucional sobre la que se decide ya no es la vigente. */
+  LLM_INSTITUTIONAL_OFFER_STALE(HttpStatus.CONFLICT),
+  /** Ya hay un golden set del curso con ese nombre. */
+  LLM_GOLDEN_SET_NAME_TAKEN(HttpStatus.CONFLICT),
   /** El recurso cambió mientras se publicaba. */
   LLM_RESOURCE_MODIFIED_DURING_PUBLISH(HttpStatus.CONFLICT),
   /** El recurso tiene usos vinculados y no se puede retirar. */

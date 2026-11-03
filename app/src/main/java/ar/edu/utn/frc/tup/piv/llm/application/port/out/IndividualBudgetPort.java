@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicAccount;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 /** Crédito sobre las asignaciones existentes, auditado en la transacción canónica. */
@@ -41,14 +42,29 @@ public interface IndividualBudgetPort {
    * @return bolsa consistente */
   CoursePoolSnapshot coursePool(UUID course);
 
-  /** @param totalUsd presupuesto versionado
-   * @param allocatedUsd asignaciones vigentes
-   * @param committedOutsideAllocationsUsd compromisos no cubiertos por asignaciones
-   * @param availableUsd capacidad tras compromisos
-   * @param version cero cuando nunca se fijó presupuesto
-   * @param asOf instante de la lectura consistente */
+  // Presupuesto, asignaciones y compromisos en un snapshot consistente.
+  // availableUsd conserva el saldo contable; distributableUsd limita el reparto.
+  // La versión cero identifica un presupuesto sin configurar.
   record CoursePoolSnapshot(BigDecimal totalUsd, BigDecimal allocatedUsd,
-      BigDecimal committedOutsideAllocationsUsd, BigDecimal availableUsd, int version, Instant asOf) { }
+      BigDecimal committedOutsideAllocationsUsd, BigDecimal availableUsd, int version, Instant asOf,
+      BigDecimal distributableUsd) {
+    /** Compatibilidad con replays anteriores a las restricciones por fuente. */
+    public CoursePoolSnapshot {
+      distributableUsd = distributableUsd == null ? availableUsd : distributableUsd;
+      Objects.requireNonNull(distributableUsd, "distributableUsd");
+    }
+
+    /** @param totalParam presupuesto
+     * @param allocatedParam asignaciones
+     * @param committedParam compromisos externos a asignaciones
+     * @param availableParam capacidad contable
+     * @param versionParam versión
+     * @param asOfParam instante consistente */
+    public CoursePoolSnapshot(BigDecimal totalParam, BigDecimal allocatedParam,
+        BigDecimal committedParam, BigDecimal availableParam, int versionParam, Instant asOfParam) {
+      this(totalParam, allocatedParam, committedParam, availableParam, versionParam, asOfParam, availableParam);
+    }
+  }
 
   /** Lectura sin efectos laterales.
    * @param accountId cuenta

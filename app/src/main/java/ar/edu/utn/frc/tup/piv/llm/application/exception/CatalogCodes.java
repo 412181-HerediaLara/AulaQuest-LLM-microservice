@@ -170,6 +170,16 @@ public final class CatalogCodes {
   public static final String LLM_RESOURCE_NOT_DRAFT = "LLM_RESOURCE_NOT_DRAFT";
   /** Solo una versión publicada puede originar una nueva versión. */
   public static final String LLM_VERSION_SOURCE_NOT_PUBLISHED = "LLM_VERSION_SOURCE_NOT_PUBLISHED";
+  /** Ya hay una rúbrica activa del curso con ese nombre. */
+  public static final String LLM_RUBRIC_NAME_TAKEN = "LLM_RUBRIC_NAME_TAKEN";
+  /** Los criterios son iguales a los de otra rúbrica del curso. */
+  public static final String LLM_RUBRIC_DUPLICATE_CONTENT = "LLM_RUBRIC_DUPLICATE_CONTENT";
+  /** Se agotó el presupuesto mensual de IA de la plataforma. */
+  public static final String LLM_PLATFORM_BUDGET_EXCEEDED = "LLM_PLATFORM_BUDGET_EXCEEDED";
+  /** La versión institucional sobre la que se decide ya no es la vigente. */
+  public static final String LLM_INSTITUTIONAL_OFFER_STALE = "LLM_INSTITUTIONAL_OFFER_STALE";
+  /** Ya hay un golden set del curso con ese nombre. */
+  public static final String LLM_GOLDEN_SET_NAME_TAKEN = "LLM_GOLDEN_SET_NAME_TAKEN";
   /** El recurso cambió mientras se publicaba. */
   public static final String LLM_RESOURCE_MODIFIED_DURING_PUBLISH =
       "LLM_RESOURCE_MODIFIED_DURING_PUBLISH";

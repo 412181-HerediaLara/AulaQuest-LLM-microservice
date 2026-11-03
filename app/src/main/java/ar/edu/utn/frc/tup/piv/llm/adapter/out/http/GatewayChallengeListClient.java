@@ -43,7 +43,8 @@ public class GatewayChallengeListClient implements ChallengeListPort {
       OrganizationServiceToken tokenProviderParam,
       @Value("${llm.challenges.token-scope:challenge.catalog.read}") String scope,
       CourseCallOrganization callOrganizationParam) {
-    this.client = builder.clone().baseUrl(gatewayBaseUrl).build();
+    RestClient.Builder effective = builder.clone();
+    this.client = (effective != null ? effective : builder).baseUrl(gatewayBaseUrl).build();
     this.tokenProvider = tokenProviderParam;
     this.scopes = List.of(scope);
     this.callOrganization = callOrganizationParam;
