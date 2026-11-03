@@ -1,6 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.authoring;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorAuthoringModelPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.ProposedCaseScorer;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionModelNotAssignedException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidAuthoringOutputException;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidRubricBundleException;
@@ -10,36 +15,58 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricAuthoringInput;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricAuthoringOrigin;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricBundle;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricDimensionSpec;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /** Propuesta del modo A: una llamada arma los niveles de todas las dimensiones
- * y otra por caso, rotando bajo, medio y alto, arma la conversación con sus
- * notas. Todo pasa por el mismo validador que la confirmación. Solo propone. */
+ * y otra por caso, rotando bajo, medio y alto, arma la conversación. Las notas
+ * de cada caso las pone el evaluador del curso, el mismo que la calibración
+ * mide después. Todo pasa por el mismo validador que la confirmación. */
 @Component
 @DetailedPromptEnabled
 public class RubricBundleTask implements AuthoringTask {
   /** Versión de las plantillas; viaja en la procedencia del bundle. */
-  public static final String GENERATOR_VERSION = "rubric-bundle-v2";
+  public static final String GENERATOR_VERSION = "rubric-bundle-v3";
+  /** Veces que se arma un caso hasta que el evaluador lo ubica en su nivel. */
+  static final int CASE_ATTEMPTS = 3;
   /** Plantilla de los niveles. */
   private static final String LEVELS = AuthoringPrompts.load("rubric-bundle-levels-system-v1.txt");
   /** Plantilla de un caso. */
   private static final String CASE = AuthoringPrompts.load("rubric-bundle-case-system-v2.txt");
+  /** Turnos de una conversación propuesta. */
+  private static final TypeReference<List<ProposedGoldenCase.Turn>> TURNS = new TypeReference<>() { };
+  /** Nota por dimensión. */
+  private static final TypeReference<Map<String, Integer>> SCORES = new TypeReference<>() { };
+  /** Justificación por dimensión. */
+  private static final TypeReference<Map<String, String>> REASONS = new TypeReference<>() { };
+  /** Registro de casos que quedan con la nota del generador, sin prompts. */
+  private static final Logger LOG = LoggerFactory.getLogger(RubricBundleTask.class);
 
   /** Modelo del asistente por el AI Gateway. */
   private final EvaluatorAuthoringModelPort model;
+  /** Evaluador del curso, que pone la nota de cada caso. */
+  private final ProposedCaseScorer scorer;
   /** JSON de entrada, salida y resultado. */
   private final AuthoringJson json;
   /** Constructor de nodos. */
   private final ObjectMapper mapper;
 
   /** @param modelParam modelo del asistente
+   * @param scorerParam evaluador que puntúa cada caso
    * @param mapperParam serializador JSON */
-  public RubricBundleTask(EvaluatorAuthoringModelPort modelParam, ObjectMapper mapperParam) {
+  public RubricBundleTask(EvaluatorAuthoringModelPort modelParam, ProposedCaseScorer scorerParam,
+      ObjectMapper mapperParam) {
     this.model = modelParam;
+    this.scorer = scorerParam;
     this.json = new AuthoringJson(mapperParam);
     this.mapper = mapperParam;
   }
@@ -60,18 +87,87 @@ public class RubricBundleTask implements AuthoringTask {
     ObjectNode root = mapper.createObjectNode();
     root.put("schema_version", RubricBundle.SCHEMA_VERSION);
     root.set("dimensions", levels);
-    String rubric = AuthoringPrompts.delimit("rubrica", levels == null ? "[]" : levels.toString());
+    String casePrompt = data + AuthoringPrompts.delimit("rubrica", levels == null ? "[]" : levels.toString());
     ArrayNode cases = root.putArray("golden_cases");
     String modelId = levelsReply.model();
     for (int i = 0; i < request.caseCount(); i++) {
       String level = ProposedGoldenCase.LEVELS.get(i % ProposedGoldenCase.LEVELS.size());
-      var reply = model.ask(CASE, data + rubric + "NIVEL: " + level + "\n");
+      var reply = model.ask(CASE, casePrompt + "NIVEL: " + level + "\n");
       cases.add(goldenCase(level, json.modelObject(reply.text())));
       modelId = reply.model();
+    }
+    RubricBundle drafted = validated(root, request, modelId);
+    drafted.goldenCases().forEach(c -> requireCoherent(c, drafted));
+    var context = new Drafting(request, drafted.dimensions(), casePrompt);
+    for (int i = 0; i < cases.size(); i++) {
+      cases.set(i, scored((ObjectNode) cases.get(i), drafted.goldenCases().get(i), context));
     }
     RubricBundle bundle = validated(root, request, modelId);
     bundle.goldenCases().forEach(c -> requireCoherent(c, bundle));
     return RubricBundleJson.write(bundle).toString();
+  }
+
+  // La calibración compara la nota de referencia con la del evaluador: si la
+  // pone el generador, que es otro modelo, difieren y la rúbrica recién creada
+  // no calibra. Si el evaluador ubica el caso fuera de su nivel, el caso se arma
+  // de nuevo; si no se logra o el evaluador falla, queda la nota del generador.
+  private ObjectNode scored(ObjectNode node, ProposedGoldenCase item, Drafting context) {
+    ObjectNode current = node;
+    ProposedGoldenCase candidate = item;
+    String level = item.targetLevel();
+    for (int attempt = 1; attempt <= CASE_ATTEMPTS; attempt++) {
+      Optional<Map<String, Integer>> scores = evaluatorScores(candidate, context);
+      if (scores.isEmpty()) {
+        return node;
+      }
+      if (coherent(level, scores.get(), context.dimensions())) {
+        current.set("reference_scores", mapper.valueToTree(scores.get()));
+        return current;
+      }
+      Optional<ObjectNode> next = attempt < CASE_ATTEMPTS ? redrafted(level, context) : Optional.empty();
+      Optional<ProposedGoldenCase> drafted = next.flatMap(redraft -> draftOf(level, redraft, context));
+      if (drafted.isEmpty()) {
+        break;
+      }
+      current = next.get();
+      candidate = drafted.get();
+    }
+    LOG.warn("El evaluador no ubicó el caso {} en su nivel: queda la nota del generador", level);
+    return node;
+  }
+
+  private Optional<Map<String, Integer>> evaluatorScores(ProposedGoldenCase item, Drafting context) {
+    try {
+      return Optional.of(scorer.score(context.dimensions(), null, item.transcript(), context.request().userPrompt()));
+    } catch (InvalidAuthoringOutputException | InvalidModelResponseException | ModelTimeoutException
+        | BudgetExceededException | FunctionModelNotAssignedException | IllegalStateException failure) {
+      LOG.warn("El evaluador no pudo puntuar el caso {}: {}", item.targetLevel(), failure.getClass().getSimpleName());
+      return Optional.empty();
+    }
+  }
+
+  private Optional<ObjectNode> redrafted(String level, Drafting context) {
+    try {
+      var reply = model.ask(CASE, context.casePrompt() + "NIVEL: " + level + "\n");
+      return Optional.of(goldenCase(level, json.modelObject(reply.text())));
+    } catch (InvalidAuthoringOutputException | InvalidModelResponseException | ModelTimeoutException
+        | IllegalStateException failure) {
+      return Optional.empty();
+    }
+  }
+
+  // Un caso armado de nuevo pasa las mismas reglas que el primero: forma y
+  // nota del generador dentro de su nivel.
+  private Optional<ProposedGoldenCase> draftOf(String level, ObjectNode node, Drafting context) {
+    try {
+      var item = new ProposedGoldenCase(level, mapper.convertValue(node.get("transcript"), TURNS),
+          mapper.convertValue(node.get("reference_scores"), SCORES),
+          mapper.convertValue(node.get("score_justifications"), REASONS));
+      item.requireKeys(context.request().keys());
+      return Optional.of(item).filter(c -> coherent(level, c.referenceScores(), context.dimensions()));
+    } catch (InvalidAuthoringOutputException | IllegalArgumentException invalid) {
+      return Optional.empty();
+    }
   }
 
   private ObjectNode goldenCase(String level, JsonNode reply) {
@@ -91,20 +187,35 @@ public class RubricBundleTask implements AuthoringTask {
     }
   }
 
-  // La nota de cada dimensión cae en la franja del nivel pedido: por debajo
-  // del medio (LOW), entre bajo y alto (MEDIUM) o por encima del medio (HIGH).
   private static void requireCoherent(ProposedGoldenCase item, RubricBundle bundle) {
-    for (RubricDimensionSpec dimension : bundle.dimensions()) {
-      RubricAnchors anchors = dimension.anchors();
-      int score = item.referenceScores().get(dimension.key());
-      boolean coherent = switch (item.targetLevel()) {
-        case "LOW" -> score < anchors.medium().referenceScore();
-        case "HIGH" -> score > anchors.medium().referenceScore();
-        default -> score > anchors.low().referenceScore() && score < anchors.high().referenceScore();
-      };
-      if (!coherent) {
-        throw new InvalidAuthoringOutputException("case score out of its level for " + dimension.key());
-      }
+    if (!coherent(item.targetLevel(), item.referenceScores(), bundle.dimensions())) {
+      throw new InvalidAuthoringOutputException("case score out of its level");
     }
   }
+
+  // La nota de cada dimensión cae en la franja del nivel pedido: por debajo
+  // del medio (LOW), entre bajo y alto (MEDIUM) o por encima del medio (HIGH).
+  private static boolean coherent(String level, Map<String, Integer> scores, List<RubricDimensionSpec> dimensions) {
+    for (RubricDimensionSpec dimension : dimensions) {
+      Integer score = scores.get(dimension.key());
+      if (score == null || !inBand(level, score, dimension.anchors())) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private static boolean inBand(String level, int score, RubricAnchors anchors) {
+    return switch (level) {
+      case "LOW" -> score < anchors.medium().referenceScore();
+      case "HIGH" -> score > anchors.medium().referenceScore();
+      default -> score > anchors.low().referenceScore() && score < anchors.high().referenceScore();
+    };
+  }
+
+  /** Lo que comparten los casos de una propuesta.
+   * @param request pedido del docente
+   * @param dimensions rúbrica ya validada, con sus anclas
+   * @param casePrompt datos y rúbrica para armar un caso */
+  private record Drafting(RubricAuthoringInput request, List<RubricDimensionSpec> dimensions, String casePrompt) { }
 }

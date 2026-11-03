@@ -4,6 +4,7 @@ import static ar.edu.utn.frc.tup.piv.llm.application.service.authoring.BundleFix
 import static ar.edu.utn.frc.tup.piv.llm.application.service.authoring.BundleFixtures.drafts;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
@@ -14,6 +15,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorAuthoringModelPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.ProposedCaseScorer;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidAuthoringOutputException;
@@ -21,6 +24,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricAuthoringInput;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricPreflightResult;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -37,7 +42,26 @@ class RubricAuthoringTasksTest {
   private final EvaluatorAuthoringModelPort model = mock(EvaluatorAuthoringModelPort.class);
   private final RubricAuthoringProperties properties = new RubricAuthoringProperties();
   private final RubricPreflightTask preflight = new RubricPreflightTask(model, MAPPER, properties);
-  private final RubricBundleTask bundle = new RubricBundleTask(model, MAPPER);
+  private final ProposedCaseScorer scorer = mock(ProposedCaseScorer.class);
+  private final RubricBundleTask bundle = new RubricBundleTask(model, scorer, MAPPER);
+
+  /** Sin evaluador disponible, cada caso queda con la nota del generador. */
+  @BeforeEach
+  void evaluatorUnavailable() {
+    when(scorer.score(any(), any(), any(), any())).thenThrow(new ModelTimeoutException("sin evaluador"));
+  }
+
+  private void stubCases() {
+    when(model.ask(contains("TAREA: NIVELES_RUBRICA_V1"), anyString())).thenReturn(reply(LEVELS));
+    when(model.ask(contains("TAREA: CASO_RUBRICA_V2"), contains("NIVEL: LOW"))).thenReturn(reply(goldenCase(20, 15)));
+    when(model.ask(contains("TAREA: CASO_RUBRICA_V2"), contains("NIVEL: MEDIUM")))
+        .thenReturn(reply(goldenCase(50, 40)));
+    when(model.ask(contains("TAREA: CASO_RUBRICA_V2"), contains("NIVEL: HIGH"))).thenReturn(reply(goldenCase(85, 75)));
+  }
+
+  private static Map<String, Integer> scores(int autonomia, int claridad) {
+    return Map.of("autonomia", autonomia, "claridad", claridad);
+  }
 
   private static String input(int cases) throws Exception {
     return MAPPER.writeValueAsString(new RubricAuthoringInput("Evaluá la autonomía", drafts(), cases));
@@ -130,5 +154,64 @@ class RubricAuthoringTasksTest {
 
     when(model.ask(contains("TAREA: NIVELES_RUBRICA_V1"), anyString())).thenReturn(reply("{\"otra\":1}"));
     assertThatThrownBy(() -> bundle.run(in)).isInstanceOf(InvalidAuthoringOutputException.class);
+  }
+
+  @Test
+  void theEvaluatorSetsTheScoresTheCalibrationWillCompareAgainst() throws Exception {
+    stubCases();
+    org.mockito.Mockito.reset(scorer);
+    when(scorer.score(any(), any(), any(), any())).thenReturn(scores(5, 3), scores(45, 30), scores(95, 90));
+
+    JsonNode result = MAPPER.readTree(bundle.run(input(3)));
+
+    assertThat(result.at("/golden_cases/0/reference_scores/autonomia").asInt()).isEqualTo(5);
+    assertThat(result.at("/golden_cases/1/reference_scores/claridad").asInt()).isEqualTo(30);
+    assertThat(result.at("/golden_cases/2/reference_scores/autonomia").asInt()).isEqualTo(95);
+    assertThat(result.at("/golden_cases/0/score_justifications/autonomia").asText()).isEqualTo("x");
+    verify(model, times(3)).ask(contains("TAREA: CASO_RUBRICA_V2"), anyString());
+  }
+
+  @Test
+  void aCaseTheEvaluatorPlacesOutOfItsLevelIsDraftedAgain() throws Exception {
+    stubCases();
+    org.mockito.Mockito.reset(scorer);
+    when(scorer.score(any(), any(), any(), any()))
+        .thenReturn(scores(60, 60), scores(10, 5), scores(45, 30), scores(95, 90));
+
+    JsonNode result = MAPPER.readTree(bundle.run(input(3)));
+
+    assertThat(result.at("/golden_cases/0/reference_scores/autonomia").asInt()).isEqualTo(10);
+    verify(model, times(2)).ask(contains("TAREA: CASO_RUBRICA_V2"), contains("NIVEL: LOW"));
+  }
+
+  @Test
+  void whenTheEvaluatorNeverAgreesOrFailsTheGeneratorScoresStay() throws Exception {
+    stubCases();
+    org.mockito.Mockito.reset(scorer);
+    when(scorer.score(any(), any(), any(), any()))
+        .thenReturn(scores(60, 60), scores(60, 60), scores(60, 60))
+        .thenThrow(new InvalidAuthoringOutputException("no"))
+        .thenReturn(scores(95, 90));
+
+    JsonNode result = MAPPER.readTree(bundle.run(input(3)));
+
+    assertThat(result.at("/golden_cases/0/reference_scores/autonomia").asInt()).isEqualTo(20);
+    assertThat(result.at("/golden_cases/1/reference_scores/autonomia").asInt()).isEqualTo(50);
+    assertThat(result.at("/golden_cases/2/reference_scores/autonomia").asInt()).isEqualTo(95);
+    verify(model, times(RubricBundleTask.CASE_ATTEMPTS)).ask(contains("TAREA: CASO_RUBRICA_V2"), contains("NIVEL: LOW"));
+  }
+
+  @Test
+  void aRedraftThatBreaksTheRulesKeepsTheFirstCase() throws Exception {
+    stubCases();
+    org.mockito.Mockito.reset(scorer);
+    when(scorer.score(any(), any(), any(), any())).thenReturn(scores(60, 60), scores(45, 30), scores(95, 90));
+    when(model.ask(contains("TAREA: CASO_RUBRICA_V2"), contains("NIVEL: LOW")))
+        .thenReturn(reply(goldenCase(20, 15)), reply(goldenCase(70, 70)));
+
+    JsonNode result = MAPPER.readTree(bundle.run(input(3)));
+
+    assertThat(result.at("/golden_cases/0/reference_scores/autonomia").asInt()).isEqualTo(20);
+    assertThat(result.at("/golden_cases/1/reference_scores/autonomia").asInt()).isEqualTo(45);
   }
 }
