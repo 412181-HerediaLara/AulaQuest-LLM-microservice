@@ -110,7 +110,7 @@ public class VideoCaptionParser {
   private String cleanTranscript(String text) {
     return text.replace("\r\n", "\n")
         .replace('\n', ' ')
-        .replaceAll("\\[[^\\]\\[]{1,40}\\]", " ")
+        .replaceAll("(?<![\\p{L}\\p{N}])\\[[\\p{L} ♪♫♬♩]{1,40}\\](?![\\p{L}\\p{N}])", " ")
         .replaceAll("[\\t\\x0B\\f]+", " ")
         .replaceAll(" +", " ")
         .trim();
