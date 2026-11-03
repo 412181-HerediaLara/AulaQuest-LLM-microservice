@@ -2,9 +2,8 @@
 
 Fecha: 2026-11-02. Épica «EP-09 — RAG». PR #375 (`fix/rag-advertencias`, base `origin/develop`).
 Contratos: sin cambios (el evento `COURSE_MATERIAL_PUBLISHED` ya trae `ownership.uploaded_by`).
-Migración Flyway: `V210__rag_job_uploaded_by.sql` (aditiva, nullable, `IF NOT EXISTS`). Aprobación explícita
-de esquema solicitada y asentada en la revisión de la PR por el responsable técnico del tema (Lucas Quevedo Jaime,
-AGENTS §3.1). Nació como V199 y quedó en V210 porque `develop` fue tomando V199 (backfill por organización),
+Migración Flyway: `V210__rag_job_uploaded_by.sql` (aditiva, nullable, `IF NOT EXISTS`). La aprobación explícita
+de esquema (AGENTS §3.1) se asienta en la revisión del PR #375. Nació como V199 y quedó en V210 porque `develop` fue tomando V199 (backfill por organización),
 V200 (distribución de pedidos de generación) y V201–V207 (economía de Créditos), y el #383 (V208 y V209,
 rúbrica institucional) se integró antes.
 
