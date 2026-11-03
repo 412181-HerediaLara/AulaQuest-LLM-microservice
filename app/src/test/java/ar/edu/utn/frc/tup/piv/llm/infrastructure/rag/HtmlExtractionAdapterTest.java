@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlExtractionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlNestingTooDeepException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.OutboundUrlGuard;
 import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.http.Fault;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -130,6 +131,24 @@ class HtmlExtractionAdapterTest {
     assertThatThrownBy(() -> adapter.extractMainText(wireMock.baseUrl() + "/missing"))
         .isInstanceOf(HtmlExtractionException.class)
         .hasFieldOrPropertyWithValue("status", 404);
+  }
+
+  @Test
+  void aServerFailureIsTransient() {
+    wireMock.stubFor(get(urlEqualTo("/failure")).willReturn(aResponse().withStatus(500)));
+
+    assertThatThrownBy(() -> adapter.extractMainText(wireMock.baseUrl() + "/failure"))
+        .isInstanceOf(HtmlExtractionException.class)
+        .hasFieldOrPropertyWithValue("status", 500);
+  }
+
+  @Test
+  void aNetworkFailureIsTransient() {
+    wireMock.stubFor(get(urlEqualTo("/reset")).willReturn(aResponse().withFault(Fault.EMPTY_RESPONSE)));
+
+    assertThatThrownBy(() -> adapter.extractMainText(wireMock.baseUrl() + "/reset"))
+        .isInstanceOf(HtmlExtractionException.class)
+        .hasFieldOrPropertyWithValue("status", 0);
   }
 
   @Test

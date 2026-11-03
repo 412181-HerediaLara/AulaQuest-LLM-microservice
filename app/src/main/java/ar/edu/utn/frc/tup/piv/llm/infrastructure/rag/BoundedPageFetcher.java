@@ -64,7 +64,7 @@ final class BoundedPageFetcher {
   }
 
   /** @param url destino ya validado
-   * @param budgetMs milisegundos que quedan para esta petición
+   * @param deadlineNanos instante límite de la descarga
    * @return la respuesta del origen
    * @throws HtmlExtractionException con status 0 ante fallo de red o plazo vencido */
   Page get(String url, long deadlineNanos) {
@@ -87,6 +87,7 @@ final class BoundedPageFetcher {
       String location = response.headers().firstValue("Location").orElse(null);
       String contentType = response.headers().firstValue("Content-Type").orElse(null);
       byte[] body = status == HTTP_OK ? readBounded(stream) : null;
+      remainingNanos(url, deadlineNanos);
       return new Page(status, location, contentType, body);
     } catch (IOException readFailure) {
       throw new HtmlExtractionException(url, 0, readFailure);
@@ -99,7 +100,7 @@ final class BoundedPageFetcher {
     long remaining = deadlineNanos - System.nanoTime();
     if (remaining <= 0) {
       throw new HtmlExtractionException(
-          url, 0, new IllegalStateException("Se agot? el tiempo total de descarga"));
+          url, 0, new IllegalStateException("Se agotó el tiempo total de descarga"));
     }
     return remaining;
   }

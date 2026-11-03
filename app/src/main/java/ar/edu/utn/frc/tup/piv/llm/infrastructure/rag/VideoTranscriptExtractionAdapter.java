@@ -129,6 +129,7 @@ public class VideoTranscriptExtractionAdapter implements VideoTranscriptPort {
    * reintenta. Cada salto de redirect se revalida antes de emitirse.
    *
    * @param url URL a descargar
+   * @param videoUrl URL original del video para el diagnóstico
    * @return el cuerpo de la respuesta */
   private String fetch(String url, String videoUrl) {
     String current = url;

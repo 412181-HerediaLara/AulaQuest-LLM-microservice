@@ -179,7 +179,7 @@ class VideoTranscriptExtractionAdapterTest {
 
     assertThatThrownBy(() -> strictAdapter.extractTranscript(videoUrl()))
         .isInstanceOf(TranscriptNotFoundException.class)
-        .hasRootCauseMessage("La pista de subt?tulos no est? en un host de YouTube");
+        .hasRootCauseMessage("La pista de subtítulos no está en un host de YouTube");
     server.verify();
   }
 

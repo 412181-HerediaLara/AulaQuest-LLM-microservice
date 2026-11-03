@@ -5,9 +5,11 @@ import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.OutboundUrlGuard;
 import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.http.Fault;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -80,6 +82,21 @@ class WatchPageFetcherTest {
     wireMock.stubFor(get(urlPathEqualTo(PATH)).willReturn(aResponse().withStatus(404).withBody("no")));
 
     assertThat(fetcher.fetch(url(), "ua")).isNull();
+  }
+
+  @Test
+  void aServerErrorYieldsNoBody() {
+    wireMock.stubFor(get(urlPathEqualTo(PATH)).willReturn(aResponse().withStatus(500)));
+
+    assertThat(fetcher.fetch(url(), "ua")).isNull();
+  }
+
+  @Test
+  void aNetworkFailureIsPropagated() {
+    wireMock.stubFor(get(urlPathEqualTo(PATH)).willReturn(aResponse().withFault(Fault.EMPTY_RESPONSE)));
+
+    assertThatThrownBy(() -> fetcher.fetch(url(), "ua"))
+        .isInstanceOf(org.springframework.web.client.ResourceAccessException.class);
   }
 
   @Test
