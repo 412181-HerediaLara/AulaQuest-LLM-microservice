@@ -21,7 +21,8 @@ import java.util.regex.Pattern;
 /** Cierra una operación despachada (o reconciliada) con la respuesta del
  * proveedor: salida cortada o inválida falla con su motivo y la salida
  * original. Solo se quita la envoltura de un único bloque markdown con JSON
- * válido; nada más se repara ni se regenera. El gasto se liquida siempre. */
+ * válido o una clave $schema copiada cuando solo sin ella cumple el esquema.
+ * El gasto se liquida siempre. */
 class InferenceReplyHandler {
   /** Bloque markdown que ocupa toda la salida, con o sin lenguaje; que sea uno
    * solo lo asegura la lectura estricta de su contenido. */
@@ -60,33 +61,19 @@ class InferenceReplyHandler {
     var fenced = fencedContent(reply.text());
     Optional<JsonNode> parsed = fenced.map(content -> parse(fencedReader, content))
         .orElseGet(() -> parse(mapper.reader(), reply.text()));
-    Optional<JsonNode> output = parsed.map(node -> withoutMetaSchema(schema, node));
-    List<SchemaViolation> violations = output.map(node -> violations(schema, node)).orElse(NOT_JSON);
+    List<SchemaViolation> violations = parsed.map(node -> violations(schema, node)).orElse(NOT_JSON);
+    if (!violations.isEmpty() && parsed.isPresent() && parsed.get().isObject()
+        && parsed.get().has(META_SCHEMA)) {
+      ObjectNode clean = parsed.get().deepCopy();
+      clean.remove(META_SCHEMA);
+      if (violations(schema, clean).isEmpty()) {
+        return operation.completed(clean.toString(), cost, reply.run());
+      }
+    }
     if (!violations.isEmpty()) {
       return operation.failed(failure(FailureReason.SCHEMA_INVALID, reply, violations), cost);
     }
-    boolean cleaned = output.isPresent() && output.get() != parsed.get();
-    String text = cleaned ? output.get().toString() : fenced.orElse(reply.text());
-    return operation.completed(text, cost, reply.run());
-  }
-
-  /** La clave $schema es metadato del esquema, no contenido: los modelos la
-   * copian a la salida y un esquema cerrado rechazaría la respuesta entera. */
-  private JsonNode withoutMetaSchema(String schema, JsonNode output) {
-    if (!output.isObject() || !output.has(META_SCHEMA) || declaresMetaSchema(schema)) {
-      return output;
-    }
-    ObjectNode clean = output.deepCopy();
-    clean.remove(META_SCHEMA);
-    return clean;
-  }
-
-  private boolean declaresMetaSchema(String schema) {
-    try {
-      return mapper.readTree(schema).path("properties").has(META_SCHEMA);
-    } catch (JsonProcessingException e) {
-      throw new IllegalStateException("El esquema guardado es ilegible", e);
-    }
+    return operation.completed(fenced.orElse(reply.text()), cost, reply.run());
   }
 
   private List<SchemaViolation> violations(String schema, JsonNode output) {
