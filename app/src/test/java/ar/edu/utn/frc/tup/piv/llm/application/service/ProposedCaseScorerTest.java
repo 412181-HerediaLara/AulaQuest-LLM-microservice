@@ -7,69 +7,150 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.ArgumentMatchers.same;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
+import ar.edu.utn.frc.tup.piv.llm.application.CalibrationInferencePolicy;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationCredential;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationModelCapabilities;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationProviderInvocation;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationProviderReply;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationCredentialPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftRunPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftRunPort.DeploymentTarget;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationProviderPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelDeploymentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidAuthoringOutputException;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.ProposedGoldenCase.Turn;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
-/** La nota sugerida sale del evaluador, con el contrato de la calibración. */
+/** La nota sugerida sale del modelo que la calibración mide, con sus ajustes y su contrato. */
 class ProposedCaseScorerTest {
   private static final List<Turn> TRANSCRIPT =
       List.of(new Turn("STUDENT", "no sé"), new Turn("TUTOR", "¿qué probaste?"));
+  private static final UUID COURSE = UUID.fromString("534177d8-0000-4000-8000-000000000001");
+  private static final UUID PLATFORM_MODEL = UUID.fromString("00000000-0000-4000-8000-0000000000aa");
+  private static final UUID COURSE_MODEL = UUID.fromString("00000000-0000-4000-8000-0000000000bb");
+  private static final UUID KEY = UUID.fromString("00000000-0000-4000-8000-0000000000cc");
+  private static final String BOTH = "[{\"unitId\":\"autonomia\",\"score\":20},{\"unitId\":\"claridad\",\"score\":35}]";
 
-  private final ModelInvocationService models = mock(ModelInvocationService.class);
-  private final ProposedCaseScorer scorer = new ProposedCaseScorer(models, new ObjectMapper());
+  private final CalibrationProviderPort provider = mock(CalibrationProviderPort.class);
+  private final CalibrationCredentialPort credentials = mock(CalibrationCredentialPort.class);
+  private final ModelDeploymentPort deployments = mock(ModelDeploymentPort.class);
+  private final CalibrationDraftRunPort targets = mock(CalibrationDraftRunPort.class);
+  private final CalibrationCredential active = credential("ACTIVE");
+  private final ProposedCaseScorer scorer = new ProposedCaseScorer(provider, credentials, deployments,
+      new CalibrationInferencePolicy(2048), targets, new ObjectMapper());
+
+  @BeforeEach
+  void platformModel() {
+    when(targets.calibrationTarget()).thenReturn(Optional.of(new DeploymentTarget(PLATFORM_MODEL)));
+    when(targets.courseEvaluator(any())).thenReturn(Optional.empty());
+    for (UUID id : List.of(PLATFORM_MODEL, COURSE_MODEL)) {
+      when(deployments.byId(id)).thenReturn(Optional.of(new ModelDeploymentSummary(id, "groq", "qwen", "1", "enabled")));
+      when(deployments.credentialOf(id)).thenReturn(Optional.of(KEY));
+    }
+    when(credentials.get(KEY)).thenReturn(Optional.of(active));
+    when(provider.capabilitiesFor("groq", "qwen")).thenReturn(new CalibrationModelCapabilities(
+        new CalibrationModelCapabilities.Inference(true, true, false, false),
+        new CalibrationModelCapabilities.Features(false, false, false, false)));
+  }
+
+  private static CalibrationCredential credential(String state) {
+    return new CalibrationCredential(new CalibrationCredential.Identity(KEY, "groq", "Groq"),
+        new CalibrationCredential.Secrets(new byte[0], new byte[0], "****"),
+        new CalibrationCredential.Status(Map.of(), state, Instant.EPOCH));
+  }
 
   private void answer(String scores) {
-    doAnswer(call -> new ModelInvocationResult("{\"schemaVersion\":\"1.0\",\"scores\":" + scores + "}",
-        "fake", "fake-model")).when(models).invokeEvaluator(any(), any(), any(), any(), any());
+    doAnswer(call -> new CalibrationProviderReply("{\"schemaVersion\":\"1.0\",\"scores\":" + scores + "}", 10, 5, null))
+        .when(provider).invoke(any(), any(), any());
+  }
+
+  private Map<String, Integer> inCourse() {
+    return AiCallScope.with(new AiCallAttribution(AiCallDomain.GENERATOR, COURSE, null),
+        () -> scorer.score(List.of(dimension("autonomia", 60), dimension("claridad", 40)), "Sumá una lista",
+            TRANSCRIPT, "Priorizar autonomía"));
   }
 
   @Test
-  void scoresEachDimensionThroughTheEvaluatorWithTheCalibrationContract() {
-    answer("[{\"unitId\":\"autonomia\",\"score\":20},{\"unitId\":\"claridad\",\"score\":35}]");
+  void scoresLikeTheCalibrationRunWithTheSameModelPromptAndSettings() {
+    answer(BOTH);
 
-    var scores = scorer.score(List.of(dimension("autonomia", 60), dimension("claridad", 40)), "Sumá una lista", TRANSCRIPT, "Priorizar autonomía");
+    assertThat(inCourse()).isEqualTo(Map.of("autonomia", 20, "claridad", 35));
+    var invocation = ArgumentCaptor.forClass(CalibrationProviderInvocation.class);
+    verify(provider).invoke(eq(PLATFORM_MODEL), same(active), invocation.capture());
+    assertThat(invocation.getValue().modelId()).isEqualTo("qwen");
+    assertThat(invocation.getValue().settings().temperature()).isZero();
+    assertThat(invocation.getValue().settings().seed()).isZero();
+    assertThat(invocation.getValue().prompt())
+        .contains("autonomia (Nombre autonomia, peso 60): Qué evalúa autonomia Anclas: ")
+        .contains("claridad (Nombre claridad, peso 40)")
+        .contains("\nINSTRUCCIONES DOCENTE:\nPriorizar autonomía\n")
+        .contains("Sumá una lista").contains("no sé").contains("¿qué probaste?")
+        .doesNotContain("profileHash");
+  }
 
-    assertThat(scores).isEqualTo(Map.of("autonomia", 20, "claridad", 35));
-    var system = ArgumentCaptor.forClass(String.class);
-    var user = ArgumentCaptor.forClass(String.class);
-    var options = ArgumentCaptor.forClass(ModelInvocationService.EvaluatorInvocationOptions.class);
-    verify(models).invokeEvaluator(eq(ModelFunction.EVALUATOR), system.capture(), user.capture(), any(), options.capture());
-    assertThat(system.getValue()).contains("autonomia (Nombre autonomia, peso 60): Qué evalúa autonomia Anclas: ")
-        .contains("claridad (Nombre claridad, peso 40)").doesNotContain("profileHash");
-    assertThat(system.getValue()).contains("\nINSTRUCCIONES DOCENTE:\nPriorizar autonomía\n");
-    assertThat(user.getValue()).contains("Sumá una lista").contains("no sé").contains("¿qué probaste?");
-    // Sin hash ni claves: el gateway no exige que el modelo repita el hash.
-    assertThat(options.getValue().expectedScoreKeys()).isNull();
-    assertThat(options.getValue().expectedProfileHash()).isNull();
-    assertThat(options.getValue().requireExplanation()).isFalse();
+  @Test
+  void theCourseEvaluatorWinsOverThePlatformModelLikeTheDraftRun() {
+    when(targets.courseEvaluator(COURSE)).thenReturn(Optional.of(new DeploymentTarget(COURSE_MODEL)));
+    answer(BOTH);
+
+    inCourse();
+
+    verify(provider).invoke(eq(COURSE_MODEL), any(), any());
+  }
+
+  @Test
+  void withoutACourseInScopeThePlatformModelScores() {
+    answer("[{\"unitId\":\"autonomia\",\"score\":100}]");
+
+    scorer.score(List.of(dimension("autonomia", 100)), "x", TRANSCRIPT, "Priorizar autonomía");
+
+    verify(targets, never()).courseEvaluator(any());
+    verify(provider).invoke(eq(PLATFORM_MODEL), any(), any());
+  }
+
+  @Test
+  void withoutAUsableCalibrationModelThereIsNothingToScoreWith() {
+    when(credentials.get(KEY)).thenReturn(Optional.of(credential("REVOKED")));
+    assertThatThrownBy(this::inCourse).isInstanceOf(IllegalStateException.class);
+
+    when(deployments.byId(PLATFORM_MODEL)).thenReturn(Optional.empty());
+    assertThatThrownBy(this::inCourse).isInstanceOf(IllegalStateException.class);
+
+    when(targets.calibrationTarget()).thenReturn(Optional.empty());
+    assertThatThrownBy(this::inCourse).isInstanceOf(IllegalStateException.class);
+    verify(provider, never()).invoke(any(), any(), any());
   }
 
   @Test
   void aResponseThatDoesNotFollowTheContractIsInvalidOutput() {
-    var rubric = List.of(dimension("autonomia", 60), dimension("claridad", 40));
-
     answer("[{\"unitId\":\"autonomia\",\"score\":20}]");
-    assertThatThrownBy(() -> scorer.score(rubric, "x", TRANSCRIPT, "Priorizar autonomía")).isInstanceOf(InvalidAuthoringOutputException.class);
+    assertThatThrownBy(this::inCourse).isInstanceOf(InvalidAuthoringOutputException.class);
 
     answer("[{\"unitId\":\"autonomia\",\"score\":120},{\"unitId\":\"claridad\",\"score\":35}]");
-    assertThatThrownBy(() -> scorer.score(rubric, "x", TRANSCRIPT, "Priorizar autonomía")).isInstanceOf(InvalidAuthoringOutputException.class);
+    assertThatThrownBy(this::inCourse).isInstanceOf(InvalidAuthoringOutputException.class);
   }
 
   @Test
-  void anEmptyGatewayResultIsAFailureNotAScore() {
-    when(models.invokeEvaluator(any(), any(), any(), any(), any())).thenReturn(null);
+  void anEmptyProviderResultIsAFailureNotAScore() {
+    when(provider.invoke(any(), any(), any())).thenReturn(null);
 
-    assertThatThrownBy(() -> scorer.score(List.of(dimension("autonomia", 100)), "x", TRANSCRIPT, "Priorizar autonomía"))
-        .isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(this::inCourse).isInstanceOf(IllegalStateException.class);
   }
 }
