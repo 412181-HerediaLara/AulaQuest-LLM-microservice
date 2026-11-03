@@ -23,6 +23,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -97,7 +98,6 @@ public class RubricBundleTask implements AuthoringTask {
       modelId = reply.model();
     }
     RubricBundle drafted = validated(root, request, modelId);
-    drafted.goldenCases().forEach(c -> requireCoherent(c, drafted));
     var context = new Drafting(request, drafted.dimensions(), casePrompt);
     for (int i = 0; i < cases.size(); i++) {
       cases.set(i, scored((ObjectNode) cases.get(i), drafted.goldenCases().get(i), context));
@@ -117,11 +117,13 @@ public class RubricBundleTask implements AuthoringTask {
     String level = item.targetLevel();
     for (int attempt = 1; attempt <= CASE_ATTEMPTS; attempt++) {
       Optional<Map<String, Integer>> scores = evaluatorScores(candidate, context);
-      if (scores.isEmpty()) {
-        return node;
-      }
-      if (coherent(level, scores.get(), context.dimensions())) {
-        current.set("reference_scores", mapper.valueToTree(scores.get()));
+      if (scores.isPresent()) {
+        if (coherent(level, scores.get(), context.dimensions())) {
+          current.set("reference_scores", mapper.valueToTree(scores.get()));
+          neutralizeJustifications(current, scores.get().keySet(), level);
+          return current;
+        }
+      } else if (coherent(level, candidate.referenceScores(), context.dimensions())) {
         return current;
       }
       Optional<ObjectNode> next = attempt < CASE_ATTEMPTS ? redrafted(level, context) : Optional.empty();
@@ -133,11 +135,21 @@ public class RubricBundleTask implements AuthoringTask {
       candidate = drafted.get();
     }
     LOG.warn("El evaluador no ubicó el caso {} en su nivel: queda la nota del generador", level);
-    return node;
+    return coherent(level, candidate.referenceScores(), context.dimensions()) ? current : node;
+  }
+
+  private void neutralizeJustifications(ObjectNode node, Set<String> keys, String level) {
+    ObjectNode reasons = mapper.createObjectNode();
+    for (String key : keys) {
+      reasons.put(key, "Puntaje asignado por el evaluador del curso para el nivel " + level + ".");
+    }
+    node.set("score_justifications", reasons);
   }
 
   private Optional<Map<String, Integer>> evaluatorScores(ProposedGoldenCase item, Drafting context) {
     try {
+      // En la propuesta de rúbrica (modo A) no hay un desafío puntual
+      // asociado; se evalúa sin enunciado.
       return Optional.of(scorer.score(context.dimensions(), null, item.transcript(), context.request().userPrompt()));
     } catch (InvalidAuthoringOutputException | InvalidModelResponseException | ModelTimeoutException
         | BudgetExceededException | FunctionModelNotAssignedException | IllegalStateException failure) {
@@ -151,20 +163,19 @@ public class RubricBundleTask implements AuthoringTask {
       var reply = model.ask(CASE, context.casePrompt() + "NIVEL: " + level + "\n");
       return Optional.of(goldenCase(level, json.modelObject(reply.text())));
     } catch (InvalidAuthoringOutputException | InvalidModelResponseException | ModelTimeoutException
-        | IllegalStateException failure) {
+        | BudgetExceededException | FunctionModelNotAssignedException | IllegalStateException failure) {
       return Optional.empty();
     }
   }
 
-  // Un caso armado de nuevo pasa las mismas reglas que el primero: forma y
-  // nota del generador dentro de su nivel.
+  // Un caso armado de nuevo pasa las mismas reglas que el primero: forma válida.
   private Optional<ProposedGoldenCase> draftOf(String level, ObjectNode node, Drafting context) {
     try {
       var item = new ProposedGoldenCase(level, mapper.convertValue(node.get("transcript"), TURNS),
           mapper.convertValue(node.get("reference_scores"), SCORES),
           mapper.convertValue(node.get("score_justifications"), REASONS));
       item.requireKeys(context.request().keys());
-      return Optional.of(item).filter(c -> coherent(level, c.referenceScores(), context.dimensions()));
+      return Optional.of(item);
     } catch (InvalidAuthoringOutputException | IllegalArgumentException invalid) {
       return Optional.empty();
     }

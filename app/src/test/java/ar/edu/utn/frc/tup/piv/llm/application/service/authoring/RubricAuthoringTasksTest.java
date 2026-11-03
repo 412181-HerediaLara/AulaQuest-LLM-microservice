@@ -16,6 +16,8 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorAuthoringModelPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProposedCaseScorer;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobKind;
@@ -167,7 +169,8 @@ class RubricAuthoringTasksTest {
     assertThat(result.at("/golden_cases/0/reference_scores/autonomia").asInt()).isEqualTo(5);
     assertThat(result.at("/golden_cases/1/reference_scores/claridad").asInt()).isEqualTo(30);
     assertThat(result.at("/golden_cases/2/reference_scores/autonomia").asInt()).isEqualTo(95);
-    assertThat(result.at("/golden_cases/0/score_justifications/autonomia").asText()).isEqualTo("x");
+    assertThat(result.at("/golden_cases/0/score_justifications/autonomia").asText())
+        .isEqualTo("Puntaje asignado por el evaluador del curso para el nivel LOW.");
     verify(model, times(3)).ask(contains("TAREA: CASO_RUBRICA_V2"), anyString());
   }
 
@@ -207,11 +210,56 @@ class RubricAuthoringTasksTest {
     org.mockito.Mockito.reset(scorer);
     when(scorer.score(any(), any(), any(), any())).thenReturn(scores(60, 60), scores(45, 30), scores(95, 90));
     when(model.ask(contains("TAREA: CASO_RUBRICA_V2"), contains("NIVEL: LOW")))
-        .thenReturn(reply(goldenCase(20, 15)), reply(goldenCase(70, 70)));
+        .thenReturn(reply(goldenCase(20, 15)), reply("{\"broken\":true}"));
 
     JsonNode result = MAPPER.readTree(bundle.run(input(3)));
 
     assertThat(result.at("/golden_cases/0/reference_scores/autonomia").asInt()).isEqualTo(20);
     assertThat(result.at("/golden_cases/1/reference_scores/autonomia").asInt()).isEqualTo(45);
+  }
+
+  @Test
+  void aCaseWhoseGeneratorAutoScoresOutOfBandIsScoredByEvaluator() throws Exception {
+    when(model.ask(contains("TAREA: NIVELES_RUBRICA_V1"), anyString())).thenReturn(reply(LEVELS));
+    when(model.ask(contains("TAREA: CASO_RUBRICA_V2"), contains("NIVEL: LOW"))).thenReturn(reply(goldenCase(90, 90)));
+    when(model.ask(contains("TAREA: CASO_RUBRICA_V2"), contains("NIVEL: MEDIUM"))).thenReturn(reply(goldenCase(50, 40)));
+    when(model.ask(contains("TAREA: CASO_RUBRICA_V2"), contains("NIVEL: HIGH"))).thenReturn(reply(goldenCase(85, 75)));
+
+    org.mockito.Mockito.reset(scorer);
+    when(scorer.score(any(), any(), any(), any())).thenReturn(scores(15, 10), scores(45, 30), scores(95, 90));
+
+    JsonNode result = MAPPER.readTree(bundle.run(input(3)));
+
+    assertThat(result.at("/golden_cases/0/reference_scores/autonomia").asInt()).isEqualTo(15);
+    assertThat(result.at("/golden_cases/0/score_justifications/autonomia").asText())
+        .isEqualTo("Puntaje asignado por el evaluador del curso para el nivel LOW.");
+  }
+
+  @Test
+  void aRedraftWithOutOfBandGeneratorScoresIsStillScoredByEvaluator() throws Exception {
+    stubCases();
+    org.mockito.Mockito.reset(scorer);
+    when(scorer.score(any(), any(), any(), any()))
+        .thenReturn(scores(60, 60), scores(12, 8), scores(45, 30), scores(95, 90));
+    when(model.ask(contains("TAREA: CASO_RUBRICA_V2"), contains("NIVEL: LOW")))
+        .thenReturn(reply(goldenCase(20, 15)), reply(goldenCase(90, 90)));
+
+    JsonNode result = MAPPER.readTree(bundle.run(input(3)));
+
+    assertThat(result.at("/golden_cases/0/reference_scores/autonomia").asInt()).isEqualTo(12);
+  }
+
+  @Test
+  void aRedraftBudgetExceededFallsBackToFirstCase() throws Exception {
+    stubCases();
+    org.mockito.Mockito.reset(scorer);
+    when(scorer.score(any(), any(), any(), any())).thenReturn(scores(60, 60), scores(45, 30), scores(95, 90));
+    when(model.ask(contains("TAREA: CASO_RUBRICA_V2"), contains("NIVEL: LOW")))
+        .thenReturn(reply(goldenCase(20, 15)))
+        .thenThrow(new BudgetExceededException(ModelFunction.GENERATOR, "Sin saldo"));
+
+    JsonNode result = MAPPER.readTree(bundle.run(input(3)));
+
+    assertThat(result.at("/golden_cases/0/reference_scores/autonomia").asInt()).isEqualTo(20);
   }
 }

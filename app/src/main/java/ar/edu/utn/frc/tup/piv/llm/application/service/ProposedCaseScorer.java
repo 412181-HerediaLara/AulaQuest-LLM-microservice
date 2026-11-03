@@ -95,6 +95,8 @@ public class ProposedCaseScorer {
     var settings = policy.resolve(provider.capabilitiesFor(deployment.provider(), deployment.modelId()), 0L);
     // Como la corrida de curso: el modelo no repite el hash (qwen lo copiaba
     // truncado) y la respuesta se valida acá contra el hash del servidor.
+    // En autoría y preflight aún no existen corrida ni borrador con
+    // selección de skills o perfil compilado; se usa la rúbrica y prompt.
     CalibrationProviderReply reply;
     try {
       reply = provider.invoke(deploymentId, credential, new CalibrationProviderInvocation(deployment.modelId(),
@@ -106,6 +108,7 @@ public class ProposedCaseScorer {
     if (reply == null) {
       throw new IllegalStateException("El proveedor devolvió un resultado vacío");
     }
+    credentials.recordUsage(deploymentId, "EVALUATION", reply.inputTokens(), reply.outputTokens());
     try {
       return prompts.parseScoresModularWithServerHash(reply.text(), keys, profileHash);
     } catch (IllegalArgumentException invalid) {

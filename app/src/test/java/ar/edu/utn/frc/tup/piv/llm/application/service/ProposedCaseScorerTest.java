@@ -105,6 +105,7 @@ class ProposedCaseScorerTest {
         .contains("\nINSTRUCCIONES DOCENTE:\nPriorizar autonomía\n")
         .contains("Sumá una lista").contains("no sé").contains("¿qué probaste?")
         .doesNotContain("profileHash");
+    verify(credentials).recordUsage(PLATFORM_MODEL, "EVALUATION", 10, 5);
   }
 
   @Test
