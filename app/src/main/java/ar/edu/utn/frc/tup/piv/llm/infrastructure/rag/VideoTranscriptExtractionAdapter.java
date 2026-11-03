@@ -107,7 +107,7 @@ public class VideoTranscriptExtractionAdapter implements VideoTranscriptPort {
     JsonNode captionTracks = innertube.fetchCaptionTracks(videoId, preferredLanguage);
     String trackUrl = parser.selectTrackUrl(captionTracks, url, preferredLanguage);
     TrackHostGuard.require(destinationPolicy, trackUrl, url);
-    String transcript = parser.decodeCaptionTrack(fetch(withJson3(trackUrl)), url);
+    String transcript = parser.decodeCaptionTrack(fetch(withJson3(trackUrl), url), url);
     if (transcript.isBlank()) {
       throw new TranscriptNotFoundException(url);
     }
@@ -130,9 +130,10 @@ public class VideoTranscriptExtractionAdapter implements VideoTranscriptPort {
    *
    * @param url URL a descargar
    * @return el cuerpo de la respuesta */
-  private String fetch(String url) {
+  private String fetch(String url, String videoUrl) {
     String current = url;
     for (int hop = 0; hop <= OutboundUrlGuard.MAX_REDIRECTS; hop++) {
+      TrackHostGuard.require(destinationPolicy, current, videoUrl);
       requirePublicUrl(current);
       RawResponse response = requestOnce(current);
       if (!OutboundUrlGuard.isRedirect(response.status().value())) {
