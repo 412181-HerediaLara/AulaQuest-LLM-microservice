@@ -31,14 +31,18 @@ y sin log no había forma de distinguir un error transitorio de uno del pedido.
 2. **Qué se reintenta** (pasa a `WAITING` con `waiting_reason = MODEL_UNAVAILABLE`, sin cobro y con la reserva
    liberada):
    - HTTP 5xx, 408 y 429 sin cuota económica agotada;
-   - cortes de conexión y fallas sin código HTTP;
    - breaker propio abierto.
 3. **Qué no se reintenta** (`FAILED/PROVIDER_ERROR` en el acto): los 4xx del pedido (400, 401, 403, 404, 422) y la
-   cuota económica agotada. El tope diario sigue esperando por `BUDGET_EXHAUSTED`, sin tope de tiempo.
+   cuota económica agotada. Los cortes de conexión, timeouts sin respuesta HTTP y fallas sin evidencia
+   suficiente quedan en `OUTCOME_UNKNOWN`, conservando la reserva: el proveedor pudo haber generado y
+   cobrado. No se reenvían ni se cae de la key personal a la de la plataforma. La metadata de transporte
+   actual no distingue un fallo anterior al envío de un corte posterior a la aceptación; se elige el
+   resultado incierto hasta contar con evidencia que permita liberar o reconciliar. El tope diario sigue esperando por `BUDGET_EXHAUSTED`, sin tope de tiempo.
 4. **Cada cuánto.** Cada `llm.inference.practical.retry-backoff` (60 s), por el mismo worker.
 5. **Hasta cuándo.** Hasta `llm.inference.practical.provider-retry-window` (**`PT25M`**, menor a los 30 min de
    Practical) medido desde `created_at`, que `llm.inference_operations` ya guarda (sin columnas nuevas). Vencida,
-   la operación pasa a `FAILED/PROVIDER_ERROR` y libera la reserva. La espera por presupuesto o por el modo del
+   un reintento que ya despachó pasa a `FAILED/PROVIDER_ERROR` **antes de reservar o llamar otra vez**,
+   aunque el proveedor se haya recuperado. Libera la reserva después de ganar la transición de estado. La espera por presupuesto o por el modo del
    curso, y la falta de un modelo asignado, no tienen este tope.
 6. **Qué devuelve el `GET`.** Durante la espera, `status: WAITING` con `waiting_reason: MODEL_UNAVAILABLE`. Al
    terminar mal, `status: FAILED` con `failure.code = PROVIDER_ERROR` y un `failure.detail` seguro
@@ -46,7 +50,7 @@ y sin log no había forma de distinguir un error transitorio de uno del pedido.
    HTTP 422 (INVALID_REQUEST)»). El detalle sale de `failure_detail VARCHAR(500)` (ya existía), pasado por
    `InferenceOperation.Detail`.
 7. **Máquina de estados.** `ACCEPTED` y `WAITING` pueden pasar a `FAILED` (solo para vencer la ventana cuando la
-   espera era por breaker abierto). Un `FAILED` sigue siendo terminal: no se reabre con el mismo `inference_id`;
+   espera era por breaker abierto o por un error transitorio ya despachado). Un `FAILED` sigue siendo terminal: no se reabre con el mismo `inference_id`;
    Practical reenvía con un `inference_id` nuevo.
 
 Límite conocido: la ventana cuenta desde la aceptación, no desde el primer error. Una operación que esperó
@@ -58,6 +62,14 @@ presupuesto o modo del curso durante más de 25 min y recién después recibe un
 - Se decidió **no** agregar `failure.retryable`: no hay dónde guardarlo sin una columna nueva. Practical reenvía con un `inference_id` nuevo ante cualquier `PROVIDER_ERROR`.
 - Base de datos: ninguna migración. No se agregan valores al CHECK de `failure_reason` ni de `waiting_reason`.
 
-## Evidencia de prueba
+## Evidencia de prueba original de la PR
 
 `git diff --check`, `./mvnw clean compile` y `./mvnw verify` (Checkstyle, PMD, JaCoCo ≥ 90 %): BUILD SUCCESS, 0 fallas. `PracticalInferenceIT` 15/15.
+
+## Verificación de las correcciones de revisión
+
+- 63 pruebas unitarias de inferencia, clasificación y key personal: sin fallos, errores ni omitidas.
+- `PracticalInferenceIT`: 15 pruebas sobre PostgreSQL real en Testcontainers, sin fallos, errores ni omitidas.
+- El caso de ventana vencida verifica una sola llamada al modelo; las regresiones cubren reserva retenida,
+  pérdida de conexión con key personal, proveedor recuperado y actualización concurrente de estado.
+- Checkstyle y PMD: sin violaciones. `git diff --check`: sin errores.

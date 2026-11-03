@@ -76,12 +76,48 @@ class ProviderRetryWindowTest {
     var waiting = run(ACCEPTED.plusSeconds(1));
     var stillWaiting = run(ACCEPTED.plus(Duration.ofMinutes(24)));
     model.next = () -> InferenceTestDoubles.Model.reply("{\"score\":80}");
-    var done = run(ACCEPTED.plus(Duration.ofMinutes(24)).plusSeconds(60));
+    var done = run(ACCEPTED.plus(Duration.ofMinutes(24)).plusSeconds(59));
 
     assertThat(waiting.status()).isEqualTo(InferenceStatus.WAITING);
     assertThat(waiting.detail().waitReason()).isEqualTo(WaitReason.MODEL_UNAVAILABLE);
     assertThat(stillWaiting.status()).isEqualTo(InferenceStatus.WAITING);
     assertThat(done.status()).isEqualTo(InferenceStatus.COMPLETED);
+  }
+
+  @Test
+  void anExpiredRetryNeverCallsARecoveredProviderOrReservesAgain() {
+    start();
+    providerFails("HTTP 503 (PROVIDER_FAILURE)");
+    run(ACCEPTED.plusSeconds(1));
+    int calls = model.invocations;
+    int reservations = java.util.Collections.frequency(budget.events, "reserve");
+    model.next = () -> InferenceTestDoubles.Model.reply("{\"score\":80}");
+
+    var failed = run(ACCEPTED.plus(Duration.ofMinutes(25)));
+    run(ACCEPTED.plus(Duration.ofMinutes(31)));
+
+    assertThat(failed.status()).isEqualTo(InferenceStatus.FAILED);
+    assertThat(failed.detail().failureReason()).isEqualTo(FailureReason.PROVIDER_ERROR);
+    assertThat(model.invocations).isEqualTo(calls);
+    assertThat(java.util.Collections.frequency(budget.events, "reserve")).isEqualTo(reservations);
+    assertThat(budget.held).isEmpty();
+  }
+
+  @Test
+  void anUncertainOutcomeKeepsItsReservationAndIsNeverDispatchedAgain() {
+    start();
+    model.next = () -> {
+      throw new InferenceOutcomeUnknownException("connection lost after acceptance");
+    };
+
+    var unknown = run(ACCEPTED.plusSeconds(1));
+    run(ACCEPTED.plusSeconds(2));
+    run(ACCEPTED.plus(Duration.ofMinutes(31)));
+
+    assertThat(unknown.status()).isEqualTo(InferenceStatus.OUTCOME_UNKNOWN);
+    assertThat(model.invocations).isEqualTo(1);
+    assertThat(budget.held).containsKey(KEY);
+    assertThat(budget.events).containsExactly("reserve");
   }
 
   @Test
@@ -142,6 +178,31 @@ class ProviderRetryWindowTest {
       throw new InferenceProviderUnavailableException(WaitReason.BUDGET_EXHAUSTED, new IllegalStateException("cap"));
     };
     assertThat(run(late).detail().waitReason()).isEqualTo(WaitReason.BUDGET_EXHAUSTED);
+  }
+
+  @Test
+  void aModelAssignedAfterALongWaitStillGetsItsFirstAttempt() {
+    start();
+    model.available = false;
+    var late = ACCEPTED.plus(Duration.ofHours(5));
+    assertThat(run(late).status()).isEqualTo(InferenceStatus.WAITING);
+    model.available = true;
+
+    assertThat(run(late).status()).isEqualTo(InferenceStatus.COMPLETED);
+    assertThat(model.invocations).isEqualTo(1);
+  }
+
+  @Test
+  void anExpiredRetryLosingTheCompareAndSetDoesNotReleaseAnActiveAttemptsReservation() {
+    var accepted = start();
+    providerFails(null);
+    run(ACCEPTED.plusSeconds(1));
+    budget.reserve(KEY, PAYLOAD.estimatedUsd());
+    operations.interloper = accepted.dispatched();
+
+    assertThat(run(ACCEPTED.plus(Duration.ofMinutes(26))).status()).isEqualTo(InferenceStatus.DISPATCHED);
+    assertThat(budget.held).containsKey(KEY);
+    assertThat(model.invocations).isEqualTo(1);
   }
 
   @Test

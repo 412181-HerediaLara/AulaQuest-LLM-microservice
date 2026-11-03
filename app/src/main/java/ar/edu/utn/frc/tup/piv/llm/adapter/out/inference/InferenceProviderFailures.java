@@ -1,8 +1,10 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.inference;
 
+import ar.edu.utn.frc.tup.piv.llm.application.inference.InferenceOutcomeUnknownException;
 import ar.edu.utn.frc.tup.piv.llm.application.inference.InferenceProviderRejectedException;
 import ar.edu.utn.frc.tup.piv.llm.application.inference.InferenceProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyNotAllowedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceKey;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation.WaitReason;
@@ -15,12 +17,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Decide qué hace la inferencia con una llamada que no salió. Sin generar y
- * con chance de salir en otro momento (breaker propio, tope diario, 429 sin
- * cuota agotada, 408, 5xx, cortes de conexión y fallas sin código HTTP): la
- * operación espera. El resto, un 4xx del pedido o la cuota agotada, es un
- * rechazo terminal sin cobro. Cada caso deja un WARN sin prompts, contenido de
- * alumnos ni mensajes del proveedor.
+ * Clasifica rechazos, fallas transitorias HTTP y resultados inciertos.
+ * Un corte o una falla sin evidencia HTTP conserva la reserva y no se reenvía.
+ * Los rechazos del pedido o de cuota son terminales; el resto seguro espera.
+ * Los WARN no incluyen prompts, contenido de alumnos ni mensajes del proveedor.
  */
 final class InferenceProviderFailures {
   /** Logger; nunca recibe pedidos, salidas ni mensajes del proveedor. */
@@ -36,8 +36,16 @@ final class InferenceProviderFailures {
    * @param failure falla de la llamada
    * @return la excepción que decide si la operación espera o falla */
   static RuntimeException classify(InferenceKey key, String model, RuntimeException failure) {
+    if (failure instanceof PersonalKeyNotAllowedException) {
+      return failure;
+    }
     var provider = providerFailure(failure);
     String summary = summary(provider, failure);
+    if (uncertain(failure, provider)) {
+      LOG.warn("Inferencia {} (curso-cohorte {}, modelo {}): {}; resultado incierto, no se reenvía",
+          key.inferenceId(), key.courseCohortId(), model, summary);
+      return new InferenceOutcomeUnknownException(summary, failure);
+    }
     boolean waits = waits(failure, provider);
     warn(key, model, summary, failure, waits);
     if (failure instanceof BudgetExceededException) {
@@ -49,6 +57,19 @@ final class InferenceProviderFailures {
     return new InferenceProviderRejectedException("provider call failed", summary, failure);
   }
 
+  // La metadata de transporte no distingue una conexión rechazada de un corte
+  // después de generar. Sin esa evidencia no es seguro liberar y reenviar.
+  private static boolean uncertain(RuntimeException failure, ProviderFailure provider) {
+    if (failure instanceof BudgetExceededException || failure instanceof ProviderUnavailableException) {
+      return false;
+    }
+    return provider == null || provider.httpStatus() == null
+        && switch (provider.category()) {
+          case TRANSPORT_FAILURE, TIMEOUT, UNKNOWN, PROVIDER_FAILURE -> true;
+          default -> false;
+        };
+  }
+
   private static boolean waits(RuntimeException failure, ProviderFailure provider) {
     if (failure instanceof BudgetExceededException || failure instanceof ProviderUnavailableException
         || provider == null) {
@@ -57,7 +78,8 @@ final class InferenceProviderFailures {
     Integer status = provider.httpStatus();
     return switch (provider.category()) {
       case CAPACITY_LIMITED -> !provider.economicExhausted();
-      case TIMEOUT, TRANSPORT_FAILURE, PROVIDER_FAILURE -> true;
+      case TIMEOUT, PROVIDER_FAILURE -> true;
+      case TRANSPORT_FAILURE -> false;
       case UNKNOWN -> status == null || status >= SERVER_ERROR;
       case INVALID_REQUEST, INVALID_CONFIGURATION, ACCESS_DENIED, RESOURCE_NOT_FOUND -> false;
     };

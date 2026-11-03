@@ -124,7 +124,16 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
     var personal = AiCallScope.with(attribution, () -> {
       try {
         return personalKeys.attempt(PersonalKeyUse.PRACTICAL_GRADER,
-            candidate -> call(candidate.deployment(), candidate.credentialId(), payload, attribution));
+            candidate -> {
+              try {
+                return call(candidate.deployment(), candidate.credentialId(), payload, attribution);
+              } catch (ModelTimeoutException e) {
+                throw new InferenceOutcomeUnknownException("provider timeout", e);
+              } catch (RuntimeException e) {
+                throw InferenceProviderFailures.classify(key,
+                    provider(candidate.deployment()) + "/" + candidate.deployment().modelId(), e);
+              }
+            });
       } catch (ModelTimeoutException e) {
         throw new InferenceOutcomeUnknownException("provider timeout", e);
       }

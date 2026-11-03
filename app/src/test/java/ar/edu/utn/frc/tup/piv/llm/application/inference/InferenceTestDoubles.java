@@ -40,6 +40,8 @@ final class InferenceTestDoubles {
     final List<InferenceKey> woken = new ArrayList<>();
     /** Aceptación que informa la línea de tiempo. */
     Instant createdAt = Instant.now();
+    /** Primer despacho, como en el repositorio persistente. */
+    Instant dispatchedAt;
 
     @Override
     public Optional<InferenceOperation> find(InferenceKey key) {
@@ -62,6 +64,9 @@ final class InferenceTestDoubles {
       if (stored == null || stored.status() != current.status()) {
         return false;
       }
+      if (next.status() == InferenceStatus.DISPATCHED && dispatchedAt == null) {
+        dispatchedAt = createdAt;
+      }
       rows.put(current.key(), next);
       return true;
     }
@@ -78,7 +83,7 @@ final class InferenceTestDoubles {
 
     @Override
     public Optional<InferenceTimeline> timeline(InferenceKey key) {
-      return find(key).map(op -> new InferenceTimeline(createdAt, null, null, null));
+      return find(key).map(op -> new InferenceTimeline(createdAt, dispatchedAt, null, null));
     }
 
     @Override

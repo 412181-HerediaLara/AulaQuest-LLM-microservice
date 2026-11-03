@@ -84,6 +84,9 @@ public class ExecuteInference {
     if (!model.available(course)) {
       return save(current, current.waiting(WaitReason.MODEL_UNAVAILABLE));
     }
+    if (expiredRetry(current)) {
+      return expireRetry(current);
+    }
     if (!model.ready(course)) {
       var next = providerWait(current, "breaker abierto");
       if (next.status() == InferenceStatus.FAILED) {
@@ -105,6 +108,24 @@ public class ExecuteInference {
       return actual;
     }
     return save(dispatched, dispatch(dispatched));
+  }
+
+  // Una espera sin modelo nunca despachó: no se confunde con un reintento.
+  // Se consulta antes de reservar y de invocar, aunque el proveedor se recuperó.
+  private boolean expiredRetry(InferenceOperation current) {
+    return current.status() == InferenceStatus.WAITING
+        && current.detail().waitReason() == WaitReason.MODEL_UNAVAILABLE
+        && operations.timeline(current.key())
+            .map(t -> t.dispatchedAt() != null && retryWindow.expired(t.createdAt())).orElse(false);
+  }
+
+  private InferenceOperation expireRetry(InferenceOperation current) {
+    var next = providerWait(current, null);
+    if (operations.replace(current, next)) {
+      budget.release(current.key());
+      return next;
+    }
+    return operations.find(current.key()).orElse(current);
   }
 
   private InferenceOperation dispatch(InferenceOperation dispatched) {

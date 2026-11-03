@@ -81,7 +81,7 @@ class GatewayPracticalGraderModelTest {
       GatewayExecutor.Spec<?> spec = call.getArgument(0);
       targets.add(spec.target());
       if (targets.size() == 2) {
-        throw new IllegalStateException("la key falló");
+        throw new ProviderException("X", "la key falló", null, ProviderFailure.http(401));
       }
       return new ModelInvocationResult("{}", "fake", spec.target().model(), 3, 2);
     });
@@ -123,12 +123,32 @@ class GatewayPracticalGraderModelTest {
   }
 
   @Test
+  void aTeacherConnectionLostAfterAcceptanceNeverFallsBackToThePlatformKey() {
+    assigned();
+    var routing = mock(PersonalKeyRouting.class);
+    when(routing.resolve(eq(PersonalKeyUse.PRACTICAL_GRADER), any())).thenReturn(Optional.of(new ModelCandidate(0,
+        new ModelDeploymentSummary(UUID.randomUUID(), "FAKE", "teacher-m", "v2", "ENABLED"), UUID.randomUUID())));
+    model.setPersonalKeys(routing);
+    var invocations = new AtomicInteger();
+    when(executor.run(any())).thenAnswer(call -> {
+      invocations.incrementAndGet();
+      throw new ProviderException("X", "secret response", new java.net.SocketException("reset after acceptance"),
+          ProviderFailure.of(ProviderFailureCategory.TRANSPORT_FAILURE));
+    });
+
+    assertThatThrownBy(() -> model.invoke(KEY, PAYLOAD)).isInstanceOf(InferenceOutcomeUnknownException.class)
+        .hasMessage("TRANSPORT_FAILURE");
+    assertThat(invocations).hasValue(1);
+  }
+
+  @Test
   void aFailingTeacherKeyWithoutACourseModelIsARejection() {
     var routing = mock(PersonalKeyRouting.class);
     when(routing.resolve(eq(PersonalKeyUse.PRACTICAL_GRADER), any())).thenReturn(Optional.of(new ModelCandidate(0,
         new ModelDeploymentSummary(UUID.randomUUID(), "FAKE", "teacher-m", "v2", "ENABLED"), UUID.randomUUID())));
     model.setPersonalKeys(routing);
-    doThrow(new IllegalStateException("la key falló")).when(executor).run(any());
+    doThrow(new ProviderException("X", "la key falló", null, ProviderFailure.http(401)))
+        .when(executor).run(any());
 
     assertThatThrownBy(() -> model.invoke(KEY, PAYLOAD)).isInstanceOf(InferenceProviderRejectedException.class);
   }
@@ -204,17 +224,17 @@ class GatewayPracticalGraderModelTest {
   }
 
   @Test
-  void aTimeoutIsUncertainAndAFailureWithoutHttpStatusIsRetried() {
+  void aTimeoutAndAFailureWithoutHttpEvidenceAreUncertain() {
     assigned();
     doThrow(new ModelTimeoutException("t")).when(executor).run(any());
     assertThatThrownBy(() -> model.invoke(KEY, PAYLOAD)).isInstanceOf(InferenceOutcomeUnknownException.class);
 
     doThrow(new IllegalStateException("provider said no")).when(executor).run(any());
-    assertThat(waitReason()).isEqualTo(WaitReason.MODEL_UNAVAILABLE);
+    assertThatThrownBy(() -> model.invoke(KEY, PAYLOAD)).isInstanceOf(InferenceOutcomeUnknownException.class);
   }
 
   @Test
-  void serverErrorsTimeoutsAndBrokenConnectionsWaitWhileTheRequestsOwnFaultsFail() {
+  void explicitTransientHttpResponsesWaitWhileTheRequestsOwnFaultsFail() {
     assigned();
     for (int status : new int[] {500, 502, 503, 504, 408, 429}) {
       doThrow(new ProviderException("X", "x", null, ProviderFailure.http(status))).when(executor).run(any());
@@ -222,7 +242,7 @@ class GatewayPracticalGraderModelTest {
     }
     doThrow(new ProviderException("X", "x", null, ProviderFailure.of(ProviderFailureCategory.TRANSPORT_FAILURE)))
         .when(executor).run(any());
-    assertThat(waitReason()).isEqualTo(WaitReason.MODEL_UNAVAILABLE);
+    assertThatThrownBy(() -> model.invoke(KEY, PAYLOAD)).isInstanceOf(InferenceOutcomeUnknownException.class);
     doThrow(new ModelUnavailableException("falló", new ProviderException("X", "x", null, ProviderFailure.http(502))))
         .when(executor).run(any());
     assertThat(waitReason()).isEqualTo(WaitReason.MODEL_UNAVAILABLE);
@@ -231,6 +251,18 @@ class GatewayPracticalGraderModelTest {
       doThrow(new ProviderException("X", "x", null, ProviderFailure.http(status))).when(executor).run(any());
       assertThatThrownBy(() -> model.invoke(KEY, PAYLOAD)).as("HTTP %d", status)
           .isInstanceOf(InferenceProviderRejectedException.class);
+    }
+  }
+
+  @Test
+  void failuresWithoutAnHttpResponseNeverAuthorizeABlindRetry() {
+    assigned();
+    for (var category : new ProviderFailureCategory[] {ProviderFailureCategory.UNKNOWN,
+        ProviderFailureCategory.TIMEOUT, ProviderFailureCategory.TRANSPORT_FAILURE,
+        ProviderFailureCategory.PROVIDER_FAILURE}) {
+      doThrow(new ProviderException("X", "secret", null, ProviderFailure.of(category))).when(executor).run(any());
+      assertThatThrownBy(() -> model.invoke(KEY, PAYLOAD)).as("%s", category)
+          .isInstanceOf(InferenceOutcomeUnknownException.class).hasMessage(category.name());
     }
   }
 
@@ -247,14 +279,14 @@ class GatewayPracticalGraderModelTest {
     assertThat(rejected.summary()).isEqualTo("HTTP 422 (INVALID_REQUEST)");
 
     doThrow(new IllegalStateException("secreto")).when(executor).run(any());
-    var bare = catchThrowableOfType(InferenceProviderUnavailableException.class, () -> model.invoke(KEY, PAYLOAD));
-    assertThat(bare.summary()).isEqualTo("IllegalStateException");
+    var bare = catchThrowableOfType(InferenceOutcomeUnknownException.class, () -> model.invoke(KEY, PAYLOAD));
+    assertThat(bare.getMessage()).isEqualTo("IllegalStateException").doesNotContain("secreto");
 
     doThrow(new ProviderException("X", "x", null, ProviderFailure.of(ProviderFailureCategory.TRANSPORT_FAILURE)))
         .when(executor).run(any());
-    var transport = catchThrowableOfType(InferenceProviderUnavailableException.class,
+    var transport = catchThrowableOfType(InferenceOutcomeUnknownException.class,
         () -> model.invoke(KEY, PAYLOAD));
-    assertThat(transport.summary()).isEqualTo("TRANSPORT_FAILURE");
+    assertThat(transport.getMessage()).isEqualTo("TRANSPORT_FAILURE");
   }
 
   @Test

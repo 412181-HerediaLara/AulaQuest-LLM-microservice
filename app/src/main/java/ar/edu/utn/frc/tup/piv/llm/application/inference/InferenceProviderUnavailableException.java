@@ -2,7 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.inference;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation.WaitReason;
 
-/** El proveedor no generó y puede reintentarse (breaker, 429, 5xx, corte o
+/** El proveedor no generó y puede reintentarse (breaker, 429, 5xx o
  * tope diario): la operación espera en vez de fallar, sin cobro. */
 public class InferenceProviderUnavailableException extends RuntimeException {
   private static final long serialVersionUID = 1L;

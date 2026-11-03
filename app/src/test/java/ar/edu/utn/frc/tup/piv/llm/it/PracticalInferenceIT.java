@@ -348,7 +348,8 @@ class PracticalInferenceIT extends AbstractIntegrationIT {
 
     assertThat(failed.path("status").asText()).isEqualTo("FAILED");
     assertThat(failed.path("failure").path("reason").asText()).isEqualTo("PROVIDER_ERROR");
-    assertThat(failed.path("failure").path("detail").asText()).contains("25 min").contains("HTTP 503");
+    assertThat(failed.path("failure").path("detail").asText()).contains("25 min");
+    assertThat(modelCalls(course)).isEqualTo(1);
     assertThat(reservation(course, id)).isEqualTo("RELEASED");
   }
 
