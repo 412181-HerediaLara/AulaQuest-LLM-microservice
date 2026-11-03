@@ -32,6 +32,7 @@ class AiTimeseriesControllerIT extends AbstractIntegrationIT {
 
   @BeforeEach
   void seed() {
+    ownCourse(COURSE);
     jdbc.update("delete from llm.ai_call_log");
     row("tutor", "2026-08-10T12:00:00Z", "1.50000000");
     row("tutor", "2026-10-05T12:00:00Z", "2.00000000");

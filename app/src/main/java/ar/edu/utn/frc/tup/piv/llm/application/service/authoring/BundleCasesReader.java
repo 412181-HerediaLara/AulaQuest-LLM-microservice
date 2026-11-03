@@ -31,6 +31,8 @@ final class BundleCasesReader {
   static final String KEYS_MISMATCH = "KEYS_MISMATCH";
   /** Conversación sin alumno o sin tutor. */
   static final String ROLES_MISSING = "ROLES_MISSING";
+  /** Justificación por defecto cuando el docente no la especifica. */
+  static final String DEFAULT_JUSTIFICATION = "Puntaje asignado por el docente sin justificación adicional.";
 
   private BundleCasesReader() {
   }
@@ -130,16 +132,18 @@ final class BundleCasesReader {
 
   private static Optional<Map<String, String>> justifications(BundleReader reader, JsonNode node, String path,
       List<String> keys) {
-    JsonNode item = reader.object(node, path, Set.copyOf(keys));
-    if (item == null || !hasAll(reader, item, path, keys)) {
+    JsonNode item = node == null || node.isNull() ? null : reader.object(node, path, Set.copyOf(keys));
+    if (item == null && node != null && !node.isNull()) {
       return Optional.empty();
     }
     Map<String, String> reasons = new LinkedHashMap<>();
     for (String key : keys) {
-      String reason = reader.requiredText(item.get(key), path + "." + key, MAX_TEXT);
-      if (reason != null) {
-        reasons.put(key, BundleReader.clean(reason));
+      String raw = reader.optionalText(item == null ? null : item.get(key), path + "." + key, MAX_TEXT);
+      String clean = BundleReader.clean(raw);
+      if (clean == null || clean.isBlank()) {
+        clean = DEFAULT_JUSTIFICATION;
       }
+      reasons.put(key, clean);
     }
     return reasons.size() == keys.size() ? Optional.of(reasons) : Optional.empty();
   }

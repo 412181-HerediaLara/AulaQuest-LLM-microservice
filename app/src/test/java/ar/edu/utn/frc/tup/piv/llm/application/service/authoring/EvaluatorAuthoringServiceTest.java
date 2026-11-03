@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.IdempotencyKeyReusedExce
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuthoringJobStore;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringFixtures;
@@ -32,7 +33,8 @@ class EvaluatorAuthoringServiceTest {
 
   private final AuthoringJobStore store = mock(AuthoringJobStore.class);
   private final EvaluatorAuthoringService service =
-      new EvaluatorAuthoringService(store, new ObjectMapper(), new CourseAiGuard(id -> CourseAiMode.AI_ENABLED));
+      new EvaluatorAuthoringService(store, new ObjectMapper(),
+          new CourseAiGuard(id -> CourseAiMode.AI_ENABLED, id -> CalibrationPermission.ALLOWED));
 
   private static AuthoringJob queued(UUID id) {
     return new AuthoringJob(id, new AuthoringJob.Owner(COURSE, TEACHER), AuthoringJobKind.PROMPT_DRAFT,
@@ -108,6 +110,29 @@ class EvaluatorAuthoringServiceTest {
     var noAi = new EvaluatorAuthoringService(store, new ObjectMapper(), new CourseAiGuard(id -> CourseAiMode.NO_AI));
 
     assertThatThrownBy(() -> noAi.submit(submission(null), ACTOR)).isInstanceOf(CourseAiDisabledException.class);
+    verify(store, never()).enqueue(any());
+  }
+
+  @Test
+  void enqueuesWhenCohortIsInCalibrationEvenIfAiDisabled() {
+    var inCalibration = new EvaluatorAuthoringService(store, new ObjectMapper(),
+        new CourseAiGuard(id -> CourseAiMode.NO_AI, id -> CalibrationPermission.ALLOWED));
+    UUID id = UUID.randomUUID();
+    when(store.enqueue(any())).thenReturn(new AuthoringJobStore.Enqueued(id, true));
+    when(store.find(COURSE, AuthoringJobKind.PROMPT_DRAFT, id)).thenReturn(Optional.of(queued(id)));
+
+    var job = inCalibration.submit(submission(null), ACTOR);
+
+    assertThat(job.id()).isEqualTo(id);
+    verify(store).enqueue(any());
+  }
+
+  @Test
+  void aCourseWithoutCalibrationPermissionIsRejectedBeforeEnqueueing() {
+    var denied = new EvaluatorAuthoringService(store, new ObjectMapper(),
+        new CourseAiGuard(id -> CourseAiMode.AI_ENABLED, id -> CalibrationPermission.DENIED));
+
+    assertThatThrownBy(() -> denied.submit(submission(null), ACTOR)).isInstanceOf(CourseAiDisabledException.class);
     verify(store, never()).enqueue(any());
   }
 

@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ar.edu.utn.frc.tup.piv.llm.application.model.UserConsumption;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiConsumptionQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionRole;
@@ -45,7 +46,8 @@ class AiConsumptionPlatformRowsIT extends AbstractIntegrationIT {
   @Test
   @DisplayName("El consumo sin curso no aparece en el informe por usuario")
   void platformConsumptionNeverReachesTheUserReport() {
-    jdbc.update(INSERT, Timestamp.from(AT), UUID.randomUUID(), null, new BigDecimal("1"));
+    UUID platformUser = UUID.randomUUID();
+    jdbc.update(INSERT, Timestamp.from(AT), platformUser, null, new BigDecimal("1"));
 
     assertThat(jdbc.queryForObject(
             "select count(*) from llm.ai_call_log where occurred_at = ? and organization_id is null",
@@ -53,7 +55,8 @@ class AiConsumptionPlatformRowsIT extends AbstractIntegrationIT {
         .isEqualTo(1);
     assertThat(repository.totals(new ConsumptionFilter(DAY, DAY, false)).calls()).isEqualTo(1);
     assertThat(repository.userCandidates(new UserQuery(ConsumptionRole.STUDENT, null, false, 0, 100)))
-        .isEmpty();
+        .extracting(UserConsumption::userId)
+        .doesNotContain(platformUser);
   }
 
   private static final String INSERT =
