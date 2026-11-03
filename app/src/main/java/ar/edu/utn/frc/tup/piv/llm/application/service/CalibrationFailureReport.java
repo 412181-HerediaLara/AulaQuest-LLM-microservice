@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationDependencyUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseCohortNotFoundException;
@@ -15,6 +16,8 @@ final class CalibrationFailureReport {
   private static final int SERVER_ERROR_MIN_STATUS = 500;
   /** Exclusive upper bound for HTTP server errors. */
   private static final int SERVER_ERROR_MAX_STATUS = 600;
+  /** Código de una respuesta del modelo que no tiene el formato pedido. */
+  private static final String MALFORMED_MODEL_RESPONSE = "MALFORMED_MODEL_RESPONSE";
   /** Logger para fallas de ejecución de una corrida. */
   private static final Logger LOG = LoggerFactory.getLogger(CalibrationFailureReport.class);
 
@@ -31,6 +34,8 @@ final class CalibrationFailureReport {
       cause = provider.code();
       category = provider.metadata().category();
       httpStatus = provider.metadata().httpStatus();
+    } else if (failure instanceof CodedException coded) {
+      cause = coded.code();
     }
     LOG.error(
         "Calibration failed for run {} (cause={}, category={}, httpStatus={})",
@@ -57,11 +62,11 @@ final class CalibrationFailureReport {
     }
     String message = failure.getMessage() == null ? "" : failure.getMessage();
     if (failure instanceof MalformedCaseResponseException malformed) {
-      return new Diagnostic("MALFORMED_MODEL_RESPONSE", malformed.userDetail(modelId));
+      return new Diagnostic(MALFORMED_MODEL_RESPONSE, malformed.userDetail(modelId));
     }
     if (message.contains("formato de evaluación")) {
       return new Diagnostic(
-          "MALFORMED_MODEL_RESPONSE",
+          MALFORMED_MODEL_RESPONSE,
           "El modelo respondió, pero no en el formato de evaluación requerido.");
     }
     if (failure instanceof ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException provider
@@ -96,5 +101,10 @@ final class CalibrationFailureReport {
   /** Diagnóstico de una falla.
    * @param code código estable
    * @param detail detalle seguro para mostrar */
-  record Diagnostic(String code, String detail) { }
+  record Diagnostic(String code, String detail) {
+    /** @return true si la falla es del modelo y no del entorno */
+    boolean blamesModel() {
+      return MALFORMED_MODEL_RESPONSE.equals(code);
+    }
+  }
 }

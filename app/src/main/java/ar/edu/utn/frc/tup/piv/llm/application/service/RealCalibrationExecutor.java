@@ -231,7 +231,11 @@ public class RealCalibrationExecutor {
     publisher.failAndPublish(runId, execution == null ? null : execution.courseId(),
         diagnostic.code(), diagnostic.detail());
     runs.refreshStability(runId);
-    if (execution != null && STAGE_PLATFORM.equals(execution.run().identity().stage())) {
+    // Solo una respuesta mal formada saca al modelo del destino: un límite, una
+    // credencial o una dependencia caída no dicen nada de él y dejarían a los
+    // cursos sin modelo para calibrar.
+    if (execution != null && STAGE_PLATFORM.equals(execution.run().identity().stage())
+        && diagnostic.blamesModel()) {
       usage.excludeFromCalibrationTarget(execution.run().deployment().id());
     }
   }
