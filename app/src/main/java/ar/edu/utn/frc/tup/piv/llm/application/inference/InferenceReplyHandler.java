@@ -13,6 +13,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectReader;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Pattern;
@@ -26,6 +27,8 @@ class InferenceReplyHandler {
    * solo lo asegura la lectura estricta de su contenido. */
   private static final Pattern CODE_FENCE = Pattern.compile("```(?:json)?\\s*(.*?)\\s*```",
       Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+  /** Clave de metadatos de JSON Schema que los modelos copian a la salida. */
+  private static final String META_SCHEMA = "$schema";
   /** Violación de una salida que no es JSON. */
   private static final List<SchemaViolation> NOT_JSON =
       List.of(new SchemaViolation("", "output is not valid JSON"));
@@ -55,14 +58,35 @@ class InferenceReplyHandler {
       return operation.failed(failure(FailureReason.OUTPUT_TRUNCATED, reply, List.of()), cost);
     }
     var fenced = fencedContent(reply.text());
-    List<SchemaViolation> violations = fenced.map(content -> parse(fencedReader, content))
-        .orElseGet(() -> parse(mapper.reader(), reply.text()))
-        .map(output -> violations(schema, output))
-        .orElse(NOT_JSON);
+    Optional<JsonNode> parsed = fenced.map(content -> parse(fencedReader, content))
+        .orElseGet(() -> parse(mapper.reader(), reply.text()));
+    Optional<JsonNode> output = parsed.map(node -> withoutMetaSchema(schema, node));
+    List<SchemaViolation> violations = output.map(node -> violations(schema, node)).orElse(NOT_JSON);
     if (!violations.isEmpty()) {
       return operation.failed(failure(FailureReason.SCHEMA_INVALID, reply, violations), cost);
     }
-    return operation.completed(fenced.orElse(reply.text()), cost, reply.run());
+    boolean cleaned = output.isPresent() && output.get() != parsed.get();
+    String text = cleaned ? output.get().toString() : fenced.orElse(reply.text());
+    return operation.completed(text, cost, reply.run());
+  }
+
+  /** La clave $schema es metadato del esquema, no contenido: los modelos la
+   * copian a la salida y un esquema cerrado rechazaría la respuesta entera. */
+  private JsonNode withoutMetaSchema(String schema, JsonNode output) {
+    if (!output.isObject() || !output.has(META_SCHEMA) || declaresMetaSchema(schema)) {
+      return output;
+    }
+    ObjectNode clean = output.deepCopy();
+    clean.remove(META_SCHEMA);
+    return clean;
+  }
+
+  private boolean declaresMetaSchema(String schema) {
+    try {
+      return mapper.readTree(schema).path("properties").has(META_SCHEMA);
+    } catch (JsonProcessingException e) {
+      throw new IllegalStateException("El esquema guardado es ilegible", e);
+    }
   }
 
   private List<SchemaViolation> violations(String schema, JsonNode output) {
