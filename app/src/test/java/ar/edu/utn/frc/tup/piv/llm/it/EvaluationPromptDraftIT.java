@@ -76,6 +76,43 @@ class EvaluationPromptDraftIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void aCourseAwaitingAiCanAuthorADetailedPrompt() throws Exception {
+    UUID course = UUID.randomUUID();
+    when(modes.modeOf(course)).thenReturn(CourseAiMode.NO_AI);
+    when(calibrationPermissions.permissionOf(course)).thenReturn(CalibrationPermission.ALLOWED);
+    String id = body(mvc.perform(asHumanTeacher(post(base(course)), course).content(BODY))
+        .andExpect(status().isAccepted())).path("id").asText();
+
+    while (runner.runNext()) {
+      // Corre lo encolado por este y otros tests del mismo contexto.
+    }
+
+    var done = body(mvc.perform(asHumanTeacher(get(base(course) + "/" + id), course)).andExpect(status().isOk()));
+    assertThat(done.path("state").asText()).isEqualTo("COMPLETED");
+    assertThat(done.path("result").path("detailed_prompt").asText()).isNotBlank();
+  }
+
+  @Test
+  void aMissingCourseNeverReachesTheQueue() throws Exception {
+    UUID course = UUID.randomUUID();
+    when(calibrationPermissions.permissionOf(course)).thenReturn(CalibrationPermission.NOT_FOUND);
+    mvc.perform(asHumanTeacher(post(base(course)), course).content(BODY)).andExpect(status().isNotFound());
+
+    assertThat(jdbc.queryForObject("select count(*) from llm.evaluator_authoring_jobs where course_cohort_id = ?",
+        Integer.class, course)).isZero();
+  }
+
+  @Test
+  void anUnavailableCalibrationPermissionNeverReachesTheQueue() throws Exception {
+    UUID course = UUID.randomUUID();
+    when(calibrationPermissions.permissionOf(course)).thenReturn(CalibrationPermission.UNAVAILABLE);
+    mvc.perform(asHumanTeacher(post(base(course)), course).content(BODY)).andExpect(status().isServiceUnavailable());
+
+    assertThat(jdbc.queryForObject("select count(*) from llm.evaluator_authoring_jobs where course_cohort_id = ?",
+        Integer.class, course)).isZero();
+  }
+
+  @Test
   void theSameKeyReturnsTheSameRequestAndAnotherBodyIsRejected() throws Exception {
     UUID course = UUID.randomUUID();
     String key = UUID.randomUUID().toString();
