@@ -23,7 +23,7 @@ import org.springframework.stereotype.Component;
 @DetailedPromptEnabled
 public class RubricBundleTask implements AuthoringTask {
   /** Versión de las plantillas; viaja en la procedencia del bundle. */
-  public static final String GENERATOR_VERSION = "rubric-bundle-v1";
+  public static final String GENERATOR_VERSION = "rubric-bundle-v2";
   /** Plantilla de los niveles. */
   private static final String LEVELS = AuthoringPrompts.load("rubric-bundle-levels-system-v1.txt");
   /** Plantilla de un caso. */
