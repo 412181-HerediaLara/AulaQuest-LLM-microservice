@@ -46,10 +46,37 @@ El precio en monedas **nunca** viaja a LLM ni modifica `CREDITS_V1` (USD 1 = 100
   `X-Service-Id` en una lista aprobada y la autoridad requerida en los scopes. La lista y los
   nombres de autoridad son **configuración vacía por defecto** (`llm.credits.market.allowed-services`,
   `llm.credits.market.purchase-authority`, `llm.credits.market.pool-authority`): vacía = 403.
-- **Lo que falta (Identity/Gateway):** identidad técnica de Mercado, audience, y los nombres reales
-  de dos capacidades separadas: *compra* (reservar, consultar orden, acreditar, cancelar) y
-  *cupos* (vincular, consultar y cerrar cupo). G03 no inventa esos nombres.
+- **Capacidades separadas (nombres candidatos acordados con Mercado):**
+  `llm.credit-purchase.manage` (reservar, consultar orden, acreditar, cancelar) y
+  `llm.credit-pool.manage` (vincular, consultar y cerrar cupo). La una no habilita la otra.
+- **Lo que falta (Identity/Gateway):** identidad técnica de Mercado, audience y el alta efectiva de
+  ambos scopes. Hasta entonces la lista y las autoridades quedan vacías y toda llamada es 403.
 - Usuarios humanos, delegados, workbench y endpoints ADMIN/docente quedan siempre excluidos.
+
+### 3.1 Configuración de habilitación
+
+El canal se habilita solo por configuración, sin cambio de código. Ausente o `false` mantiene el
+comportamiento actual (sin beans); encendido pero con la lista o alguna autoridad vacía, toda
+llamada responde 403.
+
+| Variable de entorno | Propiedad Spring | Default | Valor cuando se apruebe |
+|---|---|---|---|
+| `LLM_CREDITS_MARKET_ENABLED` | `llm.credits.market.enabled` | `false` | `true` |
+| `LLM_CREDITS_MARKET_ALLOWED_SERVICES` | `llm.credits.market.allowed-services` | vacío | `market-service` |
+| `LLM_CREDITS_MARKET_PURCHASE_AUTHORITY` | `llm.credits.market.purchase-authority` | vacío | `llm.credit-purchase.manage` |
+| `LLM_CREDITS_MARKET_POOL_AUTHORITY` | `llm.credits.market.pool-authority` | vacío | `llm.credit-pool.manage` |
+
+Mapeo ruta → autoridad exigida:
+
+| Método y ruta | Autoridad |
+|---|---|
+| `POST /pools/link` | `llm.credit-pool.manage` |
+| `GET /pools/{capacity_pool_id}` | `llm.credit-pool.manage` |
+| `POST /pools/{capacity_pool_id}/closure-requests` | `llm.credit-pool.manage` |
+| `PUT /orders/{order_id}/reservation` | `llm.credit-purchase.manage` |
+| `GET /orders/{order_id}` | `llm.credit-purchase.manage` |
+| `POST /orders/{order_id}/delivery` | `llm.credit-purchase.manage` |
+| `POST /orders/{order_id}/cancellation` | `llm.credit-purchase.manage` |
 
 ## 4. Operaciones
 
@@ -288,7 +315,7 @@ repetir el mismo `PUT` (idempotente) es la forma segura de resolverlo.
 | 2 | Hold sin ID | Accounting | ¿Existe o existirá búsqueda de hold por `order_ref` (para cancelar cuando Mercado perdió la respuesta de creación)? Sin ella, cancelar sin `hold_id` responde 503. |
 | 3 | Entrega imposible tras débito | Accounting + Mercado | Liberar un hold no revierte un `COMMITTED`. ¿Qué compensación real existe (reversión de hold confirmado / crédito de monedas) y quién la dispara si `delivery_blocked` persiste más allá de un umbral? Hoy `COINS_REVERSAL` solo cubre desafíos. |
 | 4 | TTL | Accounting + Mercado | ¿Cuál es el TTL de `DIRECT_PURCHASE` y qué pasa al vencer durante la saga? LLM no vence reservas: el vencimiento debe terminar en una cancelación explícita con `RELEASED` verificable. |
-| 5 | Identidad M2M | Identity/Gateway | Identidad técnica de Mercado, audience y nombres de las dos capacidades (compra / cupos). Mientras tanto, 403 siempre. |
+| 5 | Identidad M2M | Identity/Gateway | Alta efectiva de la identidad técnica `market-service`, audience `llm-service` y los scopes `llm.credit-purchase.manage` / `llm.credit-pool.manage` (propuestos). Mientras tanto, lista vacía y 403 siempre. |
 | 6 | `course_id` vs `cohort_id` | Mercado | Confirmar que el `course_id` de Mercado es el UUID de la cohorte (`course_cohort_id`) o enviar la canónica. |
 | 7 | Formato de `offer_id` | Mercado | Formato y estabilidad del `offer_id` (G03 lo usa al aprovisionar el cupo). |
 
