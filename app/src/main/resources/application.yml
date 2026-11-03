@@ -458,6 +458,9 @@ llm:
       poll-delay-ms: ${LLM_INFERENCE_PRACTICAL_POLL_DELAY_MS:1000}
       reconcile-delay-ms: ${LLM_INFERENCE_PRACTICAL_RECONCILE_DELAY_MS:30000}
       retry-backoff: ${LLM_INFERENCE_PRACTICAL_RETRY_BACKOFF:PT60S}
+      # Cuánto se reintenta un error transitorio del proveedor (5xx, 408, cortes, 429): pasado el
+      # plazo desde la aceptación, la operación falla con PROVIDER_ERROR. Menor que los 30 min de Practical.
+      provider-retry-window: ${LLM_INFERENCE_PRACTICAL_PROVIDER_RETRY_WINDOW:PT25M}
       batch-size: ${LLM_INFERENCE_PRACTICAL_BATCH_SIZE:10}
       retention:
         output: ${LLM_INFERENCE_PRACTICAL_RETENTION_OUTPUT:P30D}

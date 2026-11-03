@@ -39,6 +39,16 @@ class FakeAiProviderAdapterTest {
   }
 
   @Test
+  void theGraderFailsLikeAProviderAnsweringTheStatusOfItsModeMarker() {
+    var failing = invocation(FakeProviderAdapter.PRACTICAL_GRADER_MODEL_ID, "evidencia MODO:HTTP_502");
+
+    assertThatThrownBy(() -> adapter.invoke(credential, failing)).isInstanceOfSatisfying(ProviderException.class,
+        failure -> assertThat(failure.metadata().httpStatus()).isEqualTo(502));
+    assertThat(adapter.invoke(credential, invocation(FakeProviderAdapter.PRACTICAL_GRADER_MODEL_ID, "evidencia"))
+        .text()).isEqualTo("{\"score\":80}");
+  }
+
+  @Test
   void validTutorModelIsDeterministic() {
     var invocation = invocation(FakeProviderAdapter.TUTOR_VALID_MODEL_ID, "system\n\n¿Cómo empiezo?");
 
