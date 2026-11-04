@@ -15,6 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.GoldenSetProposalInput;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.GoldenSetProposalResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricAuthoringOrigin;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricBundle;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Optional;
@@ -122,7 +123,15 @@ public class GoldenCasesAuthoringService {
     List<String> keys = GoldenCasesPack.published(packs, courseId, versionId).keys();
     return authoring.find(courseId, KIND, proposalId)
         .filter(job -> job.owner().requestedBy() != null && job.owner().requestedBy().equals(actor.delegatedUserId()))
+        .filter(job -> boundTo(job, versionId))
         .map(job -> new Proposal(job, bundleOf(job), keys));
+  }
+
+  // Un pedido se ve solo bajo su rúbrica: la entrada vive mientras corre y
+  // el resultado al terminar; cerrado sin resultado no muestra casos.
+  private boolean boundTo(AuthoringJob job, UUID versionId) {
+    String stored = job.payload().input() != null ? job.payload().input() : job.payload().result();
+    return stored == null || versionId.equals(json.read(stored, Origin.class).rubricVersionId());
   }
 
   private GoldenCasesBundle bundleOf(AuthoringJob job) {
@@ -139,7 +148,7 @@ public class GoldenCasesAuthoringService {
     String statement = request.challengeStatement() == null || request.challengeStatement().isBlank() ? prompt
         : request.challengeStatement();
     int cases = caseCount(request.caseCount());
-    return checked(() -> new GoldenSetProposalInput(prompt, statement, null, pack.specs(), cases));
+    return checked(() -> new GoldenSetProposalInput(prompt, statement, null, pack.specs(), cases, pack.id()));
   }
 
   private int caseCount(Integer requested) {
@@ -169,6 +178,10 @@ public class GoldenCasesAuthoringService {
       throw CatalogCodes.unprocessable(invalid);
     }
   }
+
+  /** @param rubricVersionId rúbrica publicada de origen del pedido */
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  private record Origin(UUID rubricVersionId) { }
 
   /** @param userPrompt texto para aceptar, editar o rechazar
    * @param templateVersion versión de la plantilla

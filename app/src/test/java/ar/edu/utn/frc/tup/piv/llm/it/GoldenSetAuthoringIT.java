@@ -69,9 +69,12 @@ class GoldenSetAuthoringIT extends AbstractIntegrationIT {
   }
 
   private UUID publishedRubric(UUID course) throws Exception {
-    ObjectNode body = BundleFixtures.MAPPER.createObjectNode().put("origin", "MANUAL")
-        .put("rubric_name", "Rúbrica " + course);
-    body.set("bundle", BundleFixtures.bundle(3));
+    return publishedRubric(course, "Rúbrica " + course, BundleFixtures.bundle(3));
+  }
+
+  private UUID publishedRubric(UUID course, String name, ObjectNode bundle) throws Exception {
+    ObjectNode body = BundleFixtures.MAPPER.createObjectNode().put("origin", "MANUAL").put("rubric_name", name);
+    body.set("bundle", bundle);
     var created = body(send(course, "/rubric-authoring/confirmations", body.toString()).andExpect(status().isCreated()));
     return UUID.fromString(created.path("rubric_version_id").asText());
   }
@@ -165,6 +168,16 @@ class GoldenSetAuthoringIT extends AbstractIntegrationIT {
     var created = body(confirm(course, pack, "AI_ASSISTED", "Casos de la IA", cases).andExpect(status().isCreated()));
     assertThat(originCount(UUID.fromString(created.path("golden_set_version_id").asText()), "AI_ASSISTED"))
         .isEqualTo(3);
+
+    // La propuesta es de esta rúbrica: bajo otra rúbrica publicada del curso no existe.
+    ObjectNode variant = BundleFixtures.bundle(3);
+    var first = (ObjectNode) variant.path("dimensions").get(0);
+    first.put("description", "Otro criterio");
+    first.path("levels").fields().forEachRemaining(level -> ((ObjectNode) level.getValue()).put("behavior", "Otro"));
+    UUID other = publishedRubric(course, "Otra rúbrica " + course, variant);
+    mvc.perform(asHumanTeacher(get("/api/llm/courses/" + course + "/rubric-packs/" + other
+        + "/golden-set-authoring/proposals/" + accepted.path("id").asText()), course))
+        .andExpect(status().isNotFound());
   }
 
   private int loggedCalls(UUID course) {

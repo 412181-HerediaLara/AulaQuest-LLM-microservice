@@ -57,6 +57,12 @@ class GoldenCasesAuthoringServiceTest {
         AuthoringJobKind.GOLDEN_SET_PROPOSAL, status, 1, new AuthoringJob.Payload(null, result, null));
   }
 
+  private static AuthoringJob jobWithInput(AuthoringJobStatus status, UUID rubric) {
+    return new AuthoringJob(UUID.randomUUID(), new AuthoringJob.Owner(COURSE, USER),
+        AuthoringJobKind.GOLDEN_SET_PROPOSAL, status, 1,
+        new AuthoringJob.Payload("{\"rubricVersionId\":\"" + rubric + "\",\"count\":3}", null, null));
+  }
+
   private GoldenCasesAuthoringService.ProposalRequest request(String prompt, String statement, UUID key) {
     return new GoldenCasesAuthoringService.ProposalRequest(COURSE, PACK, prompt, statement, 4, key);
   }
@@ -121,6 +127,7 @@ class GoldenCasesAuthoringServiceTest {
     var input = (GoldenSetProposalInput) submitted.getValue().input();
     assertThat(input.keys()).containsExactly("autonomia", "claridad");
     assertThat(input.count()).isEqualTo(4);
+    assertThat(input.rubricVersionId()).isEqualTo(PACK);
     assertThat(input.teacherPrompt()).isEqualTo(PROMPT);
     assertThat(input.challengeStatement()).isEqualTo(PROMPT);
     assertThat(input.dimensions().getFirst().anchors().medium().referenceScore()).isEqualTo(55);
@@ -181,9 +188,9 @@ class GoldenCasesAuthoringServiceTest {
     source.remove("dimensions");
     var cases = GoldenCasesValidator.validate(source, List.of("autonomia", "claridad"), null).goldenCases();
     String result = MAPPER.writeValueAsString(new GoldenSetProposalResult("e", null, cases,
-        new GoldenSetProposalResult.Provenance("golden-case-v3", "modelo-x")));
+        new GoldenSetProposalResult.Provenance("golden-case-v3", "modelo-x"), PACK));
     var done = job(USER, AuthoringJobStatus.COMPLETED, result);
-    var queued = job(USER, AuthoringJobStatus.QUEUED, null);
+    var queued = jobWithInput(AuthoringJobStatus.QUEUED, PACK);
     var foreign = job(UUID.randomUUID(), AuthoringJobStatus.COMPLETED, result);
     when(authoring.find(COURSE, AuthoringJobKind.GOLDEN_SET_PROPOSAL, done.id())).thenReturn(Optional.of(done));
     when(authoring.find(COURSE, AuthoringJobKind.GOLDEN_SET_PROPOSAL, queued.id())).thenReturn(Optional.of(queued));
@@ -198,5 +205,33 @@ class GoldenCasesAuthoringServiceTest {
     assertThat(service.findProposal(COURSE, PACK, queued.id(), ACTOR).orElseThrow().bundle()).isNull();
     assertThat(service.findProposal(COURSE, PACK, foreign.id(), ACTOR)).isEmpty();
     assertThat(service.findProposal(COURSE, PACK, UUID.randomUUID(), ACTOR)).isEmpty();
+  }
+
+  @Test
+  void aProposalIsOnlySeenUnderTheRubricItWasMadeFor() throws Exception {
+    published();
+    UUID other = UUID.randomUUID();
+    when(packs.get(COURSE, other)).thenReturn(new CourseRubricPackService.PackVersion(other, UUID.randomUUID(), 1,
+        "Otra", "PUBLISHED", 1, List.of(dimension("otra", "Otra", "o", 100))));
+    ObjectNode source = bundle(3);
+    source.remove("dimensions");
+    var cases = GoldenCasesValidator.validate(source, List.of("autonomia", "claridad"), null).goldenCases();
+    var provenance = new GoldenSetProposalResult.Provenance("golden-case-v3", "modelo-x");
+    var done = job(USER, AuthoringJobStatus.COMPLETED,
+        MAPPER.writeValueAsString(new GoldenSetProposalResult("e", null, cases, provenance, PACK)));
+    var legacy = job(USER, AuthoringJobStatus.COMPLETED,
+        MAPPER.writeValueAsString(new GoldenSetProposalResult("e", null, cases, provenance)));
+    var running = jobWithInput(AuthoringJobStatus.RUNNING, PACK);
+    var failed = job(USER, AuthoringJobStatus.FAILED, null);
+    for (var item : List.of(done, legacy, running, failed)) {
+      when(authoring.find(COURSE, AuthoringJobKind.GOLDEN_SET_PROPOSAL, item.id())).thenReturn(Optional.of(item));
+    }
+
+    assertThat(service.findProposal(COURSE, PACK, done.id(), ACTOR)).isPresent();
+    assertThat(service.findProposal(COURSE, other, done.id(), ACTOR)).isEmpty();
+    assertThat(service.findProposal(COURSE, PACK, running.id(), ACTOR)).isPresent();
+    assertThat(service.findProposal(COURSE, other, running.id(), ACTOR)).isEmpty();
+    assertThat(service.findProposal(COURSE, PACK, legacy.id(), ACTOR)).isEmpty();
+    assertThat(service.findProposal(COURSE, other, failed.id(), ACTOR)).isPresent();
   }
 }

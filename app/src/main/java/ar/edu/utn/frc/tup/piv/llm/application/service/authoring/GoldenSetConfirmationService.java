@@ -117,7 +117,7 @@ public class GoldenSetConfirmationService {
     return named(request);
   }
 
-  // La rúbrica institucional del admin sigue solo a mano: sus casos se guardan como MANUAL.
+  // La rúbrica institucional del admin sigue solo a mano (MANUAL).
   static String checked(Confirmation request) {
     if (!RubricAuthoringOrigin.MANUAL.name().equals(request.origin())) {
       throw CatalogCodes.unprocessable("Por ahora los casos de prueba nuevos se cargan a mano", "origin",
