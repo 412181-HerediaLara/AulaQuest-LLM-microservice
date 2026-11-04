@@ -66,8 +66,8 @@ public interface VectorStorePort {
    * @return página de fragmentos */
   default DocumentChunkPage getChunks(UUID documentId, int page, int size) {
     List<DocumentChunk> all = getChunks(documentId);
-    if (all.isEmpty() || size <= 0) {
-      return DocumentChunkPage.of(List.of(), page, size, all.size());
+    if (all == null || all.isEmpty() || size <= 0 || page < 0) {
+      return DocumentChunkPage.of(List.of(), page, size, all != null ? all.size() : 0);
     }
     long start = (long) page * size;
     if (start >= all.size()) {

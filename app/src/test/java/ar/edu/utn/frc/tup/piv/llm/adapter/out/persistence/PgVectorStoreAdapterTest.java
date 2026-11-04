@@ -80,6 +80,18 @@ class PgVectorStoreAdapterTest {
   }
 
   @Test
+  void getChunksReturnsEmptyPageWhenPageIsNegative() {
+    UUID documentId = UUID.randomUUID();
+    when(jdbc.queryForObject(anyString(), eq(Long.class), eq(documentId))).thenReturn(10L);
+
+    DocumentChunkPage page = adapter.getChunks(documentId, -1, 10);
+
+    assertThat(page.content()).isEmpty();
+    assertThat(page.page()).isEqualTo(-1);
+    assertThat(page.totalElements()).isEqualTo(10L);
+  }
+
+  @Test
   @SuppressWarnings("unchecked")
   void getChunksQueriesWithCorrectLimitAndOffset() {
     UUID documentId = UUID.randomUUID();

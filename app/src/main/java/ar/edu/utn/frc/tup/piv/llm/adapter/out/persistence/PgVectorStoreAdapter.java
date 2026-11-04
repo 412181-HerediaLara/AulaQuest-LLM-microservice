@@ -266,7 +266,7 @@ public class PgVectorStoreAdapter implements VectorStorePort {
         Long.class,
         documentId);
     long totalElements = total != null ? total : 0L;
-    if (totalElements == 0 || size <= 0 || (long) page * size >= totalElements) {
+    if (totalElements == 0 || size <= 0 || page < 0 || (long) page * size >= totalElements) {
       return DocumentChunkPage.of(List.of(), page, size, totalElements);
     }
     int offset = page * size;

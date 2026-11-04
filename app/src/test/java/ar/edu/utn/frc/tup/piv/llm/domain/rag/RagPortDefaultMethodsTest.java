@@ -176,6 +176,10 @@ class RagPortDefaultMethodsTest {
     DocumentChunkPage pageOutOfRange = store.getChunks(ID, 2, 2);
     assertThat(pageOutOfRange.content()).isEmpty();
     assertThat(pageOutOfRange.totalElements()).isEqualTo(3L);
+
+    DocumentChunkPage negativePage = store.getChunks(ID, -1, 2);
+    assertThat(negativePage.content()).isEmpty();
+    assertThat(negativePage.totalElements()).isEqualTo(3L);
   }
 
   @Test
@@ -207,5 +211,33 @@ class RagPortDefaultMethodsTest {
     assertThat(page.totalElements()).isEqualTo(2L);
     assertThat(page.totalPages()).isEqualTo(2);
     assertThat(page.content()).hasSize(1);
+
+    DocumentChunkPage negativePage = index.getChunks(ID, -1, 1);
+    assertThat(negativePage.content()).isEmpty();
+    assertThat(negativePage.totalElements()).isEqualTo(2L);
+  }
+
+  @Test
+  void materialIndexMinimalDefaultMethodsDoNotOverflowRecursively() {
+    MaterialIndexPort minimalIndex = new MaterialIndexPort() {
+      @Override
+      public boolean vectorsEnabled() {
+        return false;
+      }
+
+      @Override
+      public void indexChunks(UUID documentId, List<DocumentChunk> chunks, List<EmbeddingResult> embeddings) {}
+
+      @Override
+      public void addChunk(DocumentChunk chunk, EmbeddingResult embedding) {}
+
+      @Override
+      public void deleteChunks(UUID documentId) {}
+    };
+
+    assertThat(minimalIndex.getChunks(ID)).isEmpty();
+    DocumentChunkPage page = minimalIndex.getChunks(ID, 0, 10);
+    assertThat(page.content()).isEmpty();
+    assertThat(page.totalElements()).isZero();
   }
 }

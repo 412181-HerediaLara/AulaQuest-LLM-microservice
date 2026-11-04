@@ -53,7 +53,7 @@ public interface MaterialIndexPort {
    * @return página de fragmentos */
   default DocumentChunkPage getChunks(UUID documentId, int page, int size) {
     List<DocumentChunk> all = getChunks(documentId);
-    if (all == null || all.isEmpty() || size <= 0) {
+    if (all == null || all.isEmpty() || size <= 0 || page < 0) {
       return DocumentChunkPage.of(List.of(), page, size, all != null ? all.size() : 0);
     }
     long start = (long) page * size;
@@ -68,7 +68,7 @@ public interface MaterialIndexPort {
   /** @param documentId documento cuyos fragmentos se listan
    * @return todos los fragmentos indexados de ese documento */
   default List<DocumentChunk> getChunks(UUID documentId) {
-    return getChunks(documentId, 0, Integer.MAX_VALUE).content();
+    return List.of();
   }
 
   /** Facade solo-vectores para contextos sin selector de modalidad (pruebas y
