@@ -63,3 +63,15 @@ autorizada posterior: diff/check, clean compile, verify (Checkstyle/PMD incluido
 jacoco:report, con baseline versionado y cobertura requerida. No se recomienda publicar
 como listo para merge antes de esa evidencia. El servidor necesita un redeploy humano
 aprobado de la versión mergeada y una autorización separada para activar su configuración.
+
+## Integración de develop — 2026-11-04
+
+Se integró localmente origin/develop `7ce0f9727` (merge de #396) mediante merge,
+sin rebase ni reescritura de los commits económicos. El worktree estaba limpio.
+Git no produjo conflictos y no había archivos modificados en ambos lados desde
+el ancestro común. El código de Mercado conserva exactamente la versión de develop;
+AGENTS.md y CLAUDE.md no cambian. Los commits propios de #402 permanecen incorporados.
+
+Esta comprobación acredita integración de Git, no compatibilidad funcional completa.
+No se repitieron Maven, verify, Checkstyle/PMD ni cobertura: siguen pendientes por
+instrucción humana. Sin push, edición de PR remota, despliegue o cambios del servidor.

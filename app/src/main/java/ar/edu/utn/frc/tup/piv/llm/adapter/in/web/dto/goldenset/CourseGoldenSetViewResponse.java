@@ -16,7 +16,9 @@ public record CourseGoldenSetViewResponse(
     @JsonProperty("based_on_version_id") UUID basedOnVersionId,
     List<GoldenSetCaseSummaryResponse> cases,
     @JsonProperty("created_at") OffsetDateTime createdAt,
-    @JsonProperty("created_by_user_id") UUID createdByUserId) {
+    @JsonProperty("created_by_user_id") UUID createdByUserId,
+    @JsonProperty("prepared_for_rubric_version_id") UUID preparedForRubricVersionId,
+    @JsonProperty("prepared_dimension_keys") List<String> preparedDimensionKeys) {
 
   /** @param source vista de dominio
    * @return el DTO de frontera equivalente */
@@ -32,6 +34,8 @@ public record CourseGoldenSetViewResponse(
             ? null
             : source.cases().stream().map(GoldenSetCaseSummaryResponse::from).toList(),
         source.createdAt(),
-        source.createdByUserId());
+        source.createdByUserId(),
+        source.preparedForRubricVersionId(),
+        source.preparedDimensionKeys());
   }
 }

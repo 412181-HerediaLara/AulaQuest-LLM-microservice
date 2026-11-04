@@ -64,8 +64,11 @@ class CreditMarketChannelIT {
   private static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>(
       DockerImageName.parse("pgvector/pgvector:pg16").asCompatibleSubstituteFor("postgres"));
   private static final String TRACE = "00-11111111111111111111111111111111-1111111111111111-01";
-  private static final String OFFER = "mercado-offer-ia-5000";
+  private static final String OFFER = "1234";
   private static final long PACKAGE = 5000;
+  private static CreditMarketChannelIT legacyUpgrade;
+  private static UUID legacyPool;
+  private static String legacyOrder;
   private JdbcTemplate jdbc;
   private UUID course;
   private UUID organization;
@@ -77,7 +80,16 @@ class CreditMarketChannelIT {
   static void migrate() {
     POSTGRES.start();
     Flyway.configure().dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
-        .schemas("llm").defaultSchema("llm").load().migrate();
+        .schemas("llm").defaultSchema("llm").target("209").load().migrate();
+    legacyUpgrade = new CreditMarketChannelIT();
+    legacyUpgrade.seed();
+    legacyPool = legacyUpgrade.provisionLegacy("0.10");
+    legacyOrder = UUID.randomUUID().toString();
+    legacyUpgrade.seedHistoricalReservation();
+    var upgrade = Flyway.configure().dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
+        .schemas("llm").defaultSchema("llm").load();
+    assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(2);
+    assertThat(upgrade.migrate().migrationsExecuted).isZero();
   }
 
   @AfterAll
@@ -164,7 +176,7 @@ class CreditMarketChannelIT {
     expect(Code.IDEMPOTENCY_CONFLICT, () -> service.reserve(caller(),
         new Reservation(course, order, OFFER, UUID.randomUUID(), student, PACKAGE)));
     expect(Code.CAPACITY_POOL_NOT_FOUND, () -> service.reserve(caller(),
-        new Reservation(course, UUID.randomUUID().toString(), "another-offer", pool, student, PACKAGE)));
+        new Reservation(course, UUID.randomUUID().toString(), "5678", pool, student, PACKAGE)));
     assertThat(count("credit_market_orders")).isEqualTo(1);
     assertThat(poolReserved(pool)).isEqualByComparingTo("0.05");
   }
@@ -400,6 +412,42 @@ class CreditMarketChannelIT {
   // ---------------------------------------------------------------- closure
 
   @Test
+  void anIncorrectPackageOnAnEmptyOpenPoolIsRecoveredByClosureAndANewOffer() {
+    UUID pool = provision("0.10");
+    var service = service(jdbc, accounting);
+    assertThat(service.pool(caller(), course, pool).state()).isEqualTo("OPEN");
+    assertThat(count("credit_market_orders")).isZero();
+    assertThat(poolReserved(pool)).isZero();
+    assertThatThrownBy(() -> core(jdbc).bindPackage(binding(pool, 10000)))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.consumption.IdempotencyConflictException.class);
+
+    var closed = service.close(caller(), course, pool);
+    assertThat(closed.state()).isEqualTo("CLOSED");
+    assertThat(closed.closure().pending()).isFalse();
+    assertThat(closed.closure().releasedUsd()).isEqualByComparingTo("0.10");
+    assertThat(service.close(caller(), course, pool).closure().releasedUsd()).isZero();
+    expect(Code.CAPACITY_POOL_CLOSED, () -> service.reserve(caller(),
+        reservation(UUID.randomUUID().toString(), pool, student, PACKAGE)));
+
+    String correctedOffer = "5678";
+    UUID replacement = core(jdbc).configureCap(new MarketCapacityPort.Cap(
+        context(), correctedOffer, "DIRECT_PURCHASE", new BigDecimal("0.10"), 0));
+    core(jdbc).bindPackage(new MarketCapacityPort.PackageBinding(context(), replacement, correctedOffer, 10000, 1));
+    var linked = service.link(caller(), new MarketChannelCommands.PoolLink(course, correctedOffer, 10000));
+    assertThat(linked.pool()).isNotEqualTo(pool);
+    assertThat(linked.state()).isEqualTo("OPEN");
+    assertThat(linked.packageCredits()).isEqualTo(10000);
+    assertThat(linked.packagesAvailable()).isEqualTo(1);
+    assertThat(service.link(caller(), new MarketChannelCommands.PoolLink(course, OFFER, PACKAGE)).state())
+        .isEqualTo("CLOSED");
+    assertThat(service.reserve(caller(), new Reservation(course, UUID.randomUUID().toString(),
+        correctedOffer, replacement, student, 10000)).state()).isEqualTo("RESERVED");
+    assertThat(count("credit_market_orders")).isEqualTo(1);
+    assertThat(allocations()).isZero();
+    reconciles();
+  }
+
+  @Test
   void closureStopsSalesKeepsCommitmentsAndBecomesEffectiveOnlyWhenResolved() {
     UUID pool = provision("0.10");
     var service = service(jdbc, accounting);
@@ -501,6 +549,165 @@ class CreditMarketChannelIT {
     reconciles();
   }
 
+  @Test
+  void exactlyOnePackageIsEnforcedAndMarketCannotDefineOrRedefineIt() {
+    UUID pool = provisionLegacy("0.20");
+    var service = service(jdbc, accounting);
+    expect(Code.PACKAGE_NOT_CONFIGURED, () -> service.link(caller(), new MarketChannelCommands.PoolLink(course, OFFER, PACKAGE)));
+    expect(Code.PACKAGE_NOT_CONFIGURED, () -> service.reserve(caller(), reservation(UUID.randomUUID().toString(), pool, student, PACKAGE)));
+    assertThat(count("credit_market_orders")).isZero();
+    var definition = binding(pool, PACKAGE);
+    UUID command = core(jdbc).bindPackage(definition);
+    assertThat(core(database()).bindPackage(definition)).isEqualTo(command);
+    core(jdbc).bindPackage(binding(pool, PACKAGE));
+    long commands = count("credit_commands");
+    for (long size : new long[]{7000, 10000}) {
+      expect(Code.PACKAGE_MISMATCH, () -> service.link(caller(), new MarketChannelCommands.PoolLink(course, OFFER, size)));
+      expect(Code.PACKAGE_MISMATCH, () -> service.reserve(caller(), reservation(UUID.randomUUID().toString(), pool, student, size)));
+      assertThatThrownBy(() -> core(jdbc).bindPackage(binding(pool, size)))
+          .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.consumption.IdempotencyConflictException.class);
+    }
+    for (long size : new long[]{0, -10, 1, 5001, Long.MAX_VALUE, 10000000000000L}) {
+      expect(Code.INVALID_REQUEST, () -> service.reserve(caller(), reservation(UUID.randomUUID().toString(), pool, student, size)));
+      assertThatThrownBy(() -> binding(pool, size)).isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionAmountException.class);
+    }
+    assertThat(count("credit_commands")).isEqualTo(commands);
+    assertThat(count("credit_market_orders")).isZero();
+    assertThat(poolReserved(pool)).isZero();
+    var order = reservation(UUID.randomUUID().toString(), pool, student, PACKAGE);
+    assertThat(service.reserve(caller(), order).state()).isEqualTo("RESERVED");
+    expect(Code.IDEMPOTENCY_CONFLICT, () -> service.reserve(caller(),
+        new Reservation(course, order.order(), "5678", pool, student, PACKAGE)));
+    assertThat(service.link(caller(), new MarketChannelCommands.PoolLink(course, OFFER, PACKAGE)).packageCredits()).isEqualTo(PACKAGE);
+    assertThatThrownBy(() -> jdbc.update("update llm.credit_market_caps set package_credits=10000 where id=?", pool))
+        .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    reconciles();
+  }
+
+  @Test
+  void concurrentDefinitionsAndReservationSerializeWithTheSameCohortLock() throws Exception {
+    UUID pool = provisionLegacy("0.05");
+    long before = count("credit_commands");
+    var definition = binding(pool, PACKAGE);
+    var outcomes = race(() -> core(jdbc).bindPackage(definition).toString(),
+        () -> core(database()).bindPackage(definition).toString());
+    assertThat(outcomes.getFirst()).isEqualTo(outcomes.getLast());
+    assertThat(count("credit_commands")).isEqualTo(before + 1);
+    var service = service(jdbc, accounting);
+    var replay = race(() -> { core(jdbc).bindPackage(binding(pool, PACKAGE)); return "ok"; },
+        () -> service.reserve(caller(), reservation(UUID.randomUUID().toString(), pool, student, PACKAGE)).state());
+    assertThat(replay).containsExactly("ok", "RESERVED");
+    assertThatThrownBy(() -> core(database()).bindPackage(binding(pool, 10000)))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.consumption.IdempotencyConflictException.class);
+    reconciles();
+  }
+
+  @Test
+  void differentConcurrentFirstDefinitionsHaveOnlyOneWinner() throws Exception {
+    UUID pool = provisionLegacy("0.10");
+    var outcomes = race(() -> bindOutcome(pool, PACKAGE), () -> bindOutcome(pool, 10000));
+    assertThat(outcomes).containsExactlyInAnyOrder("bound", "conflict");
+    assertThat(new JdbcMarketChannel(jdbc, manager(jdbc)).packageCredits(caller().scope(course), pool))
+        .hasValueSatisfying(size -> assertThat(size).isIn(PACKAGE, 10000L));
+    assertThat(count("credit_market_orders")).isZero();
+    reconciles();
+  }
+
+  private String bindOutcome(UUID pool, long size) {
+    try {
+      core(database()).bindPackage(binding(pool, size));
+      return "bound";
+    } catch (ar.edu.utn.frc.tup.piv.llm.domain.consumption.IdempotencyConflictException conflict) {
+      return "conflict";
+    }
+  }
+
+  @Test
+  void firstBindingRacingReservationOrClosureCannotSellAnUndefinedPackage() throws Exception {
+    UUID pool = provisionLegacy("0.05");
+    var service = service(jdbc, accounting);
+    var outcomes = race(() -> { core(database()).bindPackage(binding(pool, PACKAGE)); return "bound"; },
+        () -> service.reserve(caller(), reservation(UUID.randomUUID().toString(), pool, student, PACKAGE)).state());
+    assertThat(outcomes.getFirst()).isEqualTo("bound");
+    assertThat(outcomes.getLast()).isIn("RESERVED", Code.PACKAGE_NOT_CONFIGURED.name());
+    var closed = race(() -> { core(database()).bindPackage(binding(pool, PACKAGE)); return "bound"; },
+        () -> service.close(caller(), course, pool).state());
+    assertThat(closed.getFirst()).isEqualTo("bound");
+    assertThat(closed.getLast()).isIn("CLOSING", "CLOSED");
+    reconciles();
+  }
+
+  @Test
+  void frozenBeforeReservationCannotSellAndSubstitutionClosesRestrictedFreeCapacity() {
+    UUID source = teacherSource();
+    UUID pool = provision("0.05");
+    var service = service(jdbc, accounting);
+    backing().change(new FundingBackingPort.Change(context(), source, "FROZEN", null, 2, 2));
+    assertThat(service.reserve(caller(), reservation(UUID.randomUUID().toString(), pool, student, PACKAGE)).state()).isEqualTo("REJECTED");
+    assertThat(service.close(caller(), course, pool).state()).isEqualTo("CLOSING");
+    backing().substitute(new FundingBackingPort.Substitution(context(), source, new BigDecimal("0.10"), 3, 2));
+    assertThat(service.close(caller(), course, pool).state()).isEqualTo("CLOSED");
+    assertThat(allocations()).isZero();
+    reconciles();
+  }
+
+  @Test
+  void cancellationRacingDeliveryNeverReleasesAndDeliversTheSameCapacity() throws Exception {
+    UUID pool = provision("0.05");
+    var service = service(jdbc, accounting);
+    var other = service(database(), accounting);
+    String order = UUID.randomUUID().toString();
+    service.reserve(caller(), reservation(order, pool, student, PACKAGE));
+    accounting.commit("terminal-commit", order, student);
+    var outcomes = race(() -> service.cancel(caller(), settlement(order, "terminal-commit")).state(),
+        () -> other.credit(caller(), settlement(order, "terminal-commit")).state());
+    assertThat(outcomes.getFirst()).isIn(Code.PAYMENT_COMMITTED.name(), Code.ALREADY_DELIVERED.name());
+    assertThat(outcomes.getLast()).isEqualTo("DELIVERED");
+    assertThat(allocations()).isEqualTo(1);
+    reconciles();
+  }
+
+  @Test
+  void firstDefinitionRacingClosureCannotReopenOrFundTheClosedPool() throws Exception {
+    UUID pool = provisionLegacy("0.05");
+    var service = service(jdbc, accounting);
+    var outcomes = race(() -> { core(database()).bindPackage(binding(pool, PACKAGE)); return "bound"; },
+        () -> service.close(caller(), course, pool).state());
+    assertThat(outcomes.getFirst()).isIn("bound", Code.CAPACITY_POOL_CLOSED.name());
+    assertThat(outcomes.getLast()).isEqualTo("CLOSED");
+    assertThat(service.pool(caller(), course, pool).amounts().allocatedUsd()).isZero();
+    assertThat(count("credit_market_orders")).isZero();
+    reconciles();
+  }
+
+  @Test
+  void orderLockProtectsAgainstContradictoryFakeEvidenceDuringCancellationAndDelivery() throws Exception {
+    UUID pool = provision("0.05");
+    var service = service(jdbc, accounting);
+    var other = service(database(), accounting);
+    String order = UUID.randomUUID().toString();
+    service.reserve(caller(), reservation(order, pool, student, PACKAGE));
+    // Deliberately inconsistent test authority, NOT a valid Accounting saga:
+    // even if both checks pass, the durable order lock must allow only one effect.
+    accounting.commit("fake-conflicting-commit", order, student);
+    accounting.release("fake-conflicting-release", order, student);
+    var outcomes = race(() -> service.cancel(caller(), settlement(order, "fake-conflicting-release")).state(),
+        () -> other.credit(caller(), settlement(order, "fake-conflicting-commit")).state());
+    String finalState = service.order(caller(), course, order).state();
+    assertThat(finalState).isIn("CANCELLED", "DELIVERED");
+    assertThat(poolReserved(pool)).isZero();
+    if ("DELIVERED".equals(finalState)) {
+      assertThat(outcomes).containsExactly(Code.ALREADY_DELIVERED.name(), "DELIVERED");
+      assertThat(allocations()).isEqualTo(1);
+      assertThat(service.pool(caller(), course, pool).amounts().availableUsd()).isZero();
+    } else {
+      assertThat(outcomes).containsExactly("CANCELLED", Code.ORDER_STATE_CONFLICT.name());
+      assertThat(allocations()).isZero();
+      assertThat(service.pool(caller(), course, pool).amounts().availableUsd()).isEqualByComparingTo("0.05");
+    }
+    reconciles();
+  }
+
   // ---------------------------------------------------------------- fixtures
 
   private MarketCreditChannelService service(JdbcTemplate database, MonetaryDebitVerificationPort verifier) {
@@ -513,7 +720,59 @@ class CreditMarketChannelIT {
   private UUID provision(String usd) {
     // Pool provisioning stays a human G03 command on the B7 core.
     var core = new JdbcMarketCapacity(jdbc, manager(jdbc), new ObjectMapper(), Optional.empty());
-    return core.configureCap(new MarketCapacityPort.Cap(context(), OFFER, "DIRECT_PURCHASE", new BigDecimal(usd), 0));
+    UUID pool = provisionLegacy(usd);
+    core.bindPackage(new MarketCapacityPort.PackageBinding(context(), pool, OFFER, PACKAGE, 1));
+    return pool;
+  }
+
+  private void seedHistoricalReservation() {
+    // Simulates a durable pre-V211 7000-credit reservation, before fixed packages existed.
+    new TransactionTemplate(manager(jdbc)).executeWithoutResult(status -> {
+      UUID command = UUID.randomUUID();
+      UUID order = UUID.randomUUID();
+      UUID lot = jdbc.queryForObject("select id from llm.credit_lots where cap_id=?", UUID.class, legacyPool);
+      jdbc.update("insert into llm.credit_commands(id,course_cohort_id,organization_id,operation,caller_service,"
+          + "idempotency_key,fingerprint,request_id,traceparent,result) values (?,?,?,'legacy-reservation','tpi-market',?,'legacy','r',?,'{}')",
+          command, course, organization, command, TRACE);
+      jdbc.update("insert into llm.credit_market_orders(id,course_cohort_id,organization_id,cap_id,caller_service,"
+          + "order_reference,student_id,amount_usd,acquisition,state,evidence_reference)"
+          + " values (?,?,?,?,'tpi-market',?,?,0.07,'DIRECT_PURCHASE','RESERVED','b8:reservation')",
+          order, course, organization, legacyPool, legacyOrder, student);
+      jdbc.update("insert into llm.credit_postings(command_id,course_cohort_id,lot_id,dimension,delta_usd,reference_type,reference_id)"
+          + " values (?,?,?,'RESERVATION',0.07,'MARKET_ORDER',?)", command, course, lot, order);
+    });
+  }
+
+  @Test
+  void migrationFrom209PreservesHistoricalFundsAndOrdersWithoutInventingAPackage() {
+    var previous = legacyUpgrade;
+    var service = previous.service(previous.jdbc, previous.accounting);
+    var caller = previous.caller();
+    assertThat(previous.jdbc.queryForObject("select package_credits from llm.credit_market_caps where id=?",
+        Long.class, legacyPool)).isNull();
+    assertThat(previous.poolReserved(legacyPool)).isEqualByComparingTo("0.07");
+    var oldTerms = previous.reservation(legacyOrder, legacyPool, previous.student, 7000);
+    assertThat(service.reserve(caller, oldTerms).state()).isEqualTo("RESERVED");
+    expect(Code.PACKAGE_NOT_CONFIGURED, () -> service.reserve(caller,
+        previous.reservation(UUID.randomUUID().toString(), legacyPool, previous.student, PACKAGE)));
+    previous.core(previous.jdbc).bindPackage(previous.binding(legacyPool, PACKAGE));
+    assertThat(service.reserve(caller, oldTerms).amountUsd()).isEqualByComparingTo("0.07");
+    previous.accounting.commitFor("legacy-committed", legacyOrder, previous.student, OFFER, 7000);
+    assertThat(service.credit(caller, previous.settlement(legacyOrder, "legacy-committed")).state()).isEqualTo("DELIVERED");
+    assertThat(previous.allocations()).isEqualTo(1);
+    previous.reconciles();
+  }
+
+  private UUID provisionLegacy(String usd) {
+    return core(jdbc).configureCap(new MarketCapacityPort.Cap(context(), OFFER, "DIRECT_PURCHASE", new BigDecimal(usd), 0));
+  }
+
+  private JdbcMarketCapacity core(JdbcTemplate database) {
+    return new JdbcMarketCapacity(database, manager(database), new ObjectMapper(), Optional.empty());
+  }
+
+  private MarketCapacityPort.PackageBinding binding(UUID pool, long credits) {
+    return new MarketCapacityPort.PackageBinding(context(), pool, OFFER, credits, 1);
   }
 
   private UUID teacherSource() {

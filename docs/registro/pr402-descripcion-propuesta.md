@@ -1,7 +1,8 @@
 # Propuesta local para PR #402
 
-No aplicada a GitHub. Misma rama y base; conservar como draft durante la integración
-pendiente y hasta ejecutar los gates completos del árbol resultante.
+No aplicada a GitHub. Misma rama y base; develop integrado localmente el 2026-11-04
+(7ce0f9727, incluye #396). Conservar como draft hasta ejecutar los gates completos
+del árbol resultante.
 
 Título: `fix(credits): cerrar laboratorio económico y preparar precios y bindings de ENFORCE`
 
@@ -43,7 +44,7 @@ aprobación comercial/operativa. El laboratorio no acredita el servidor comparti
   efímero, todos aprobados sin fallos/errores/skips.
 - Overlay Compose validado offline con datos sintéticos; sin .env ni servicios levantados.
 - Gates completos, Checkstyle/PMD y cobertura del árbol ampliado **pendientes**, postergados
-  expresamente hasta integrar la otra PR. El gate del cierre original no acredita esta revisión.
+  por instrucción humana; develop ya está integrado localmente y falta ejecutar el gate final. El gate del cierre original no acredita esta revisión.
 - Evidencia detallada: docs/registro/2026-11-03-creditos-pr402-ampliacion.md.
 
 ## Checklist
@@ -51,7 +52,8 @@ aprobación comercial/operativa. El laboratorio no acredita el servidor comparti
 - [x] Revisión propia del alcance y documentación actualizada.
 - [x] Pruebas focalizadas y laboratorio reproducible; sin proveedores pagos.
 - [x] Sin cambios de contratos, esquema, dependencias o reglas de calidad.
-- [ ] Integrar la otra PR y revisar compatibilidad del árbol resultante.
+- [x] Integrar develop con #396 sin conflictos de Git ni archivos modificados en ambos lados.
+- [ ] Verificar compatibilidad funcional del árbol integrado con las pruebas pendientes.
 - [ ] Ejecutar gate completo y acreditar Checkstyle, PMD y cobertura mínima del 90%.
 - [ ] Completar checklist vigente del repositorio y revisión humana para merge.
 - [ ] Validar frontend real con sesiones autorizadas cuando confirme el equipo.

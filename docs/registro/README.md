@@ -10,6 +10,7 @@ Product Owner.
 
 | Fecha | Registro | Qué decidió |
 |---|---|---|
+| 2026-11-02 | [b8-cierre-interno](2026-11-02-b8-cierre-interno.md) | Una orden = un paquete autorizado G03, binding inmutable V211, compatibilidad de caps históricos, runbook de recuperación B7 y candidato 2 apagado; Accounting/Identity pendientes. |
 | 2026-11-03 | [g03-corrector-sin-ia-por-pregunta](2026-11-03-g03-corrector-sin-ia-por-pregunta.md) | El pedido de corrección acepta `ai_correction` opcional (OpenAPI 4.48.0, aditivo): con `false` corrige solo sin IA, sin consultar el modo del curso ni llamar a modelos o embeddings. Teóricos lo manda cuando el docente apagó la IA en la pregunta, en lugar de dejarla `NO_ORIGIN` sin sugerencia |
 | 2026-11-02 | [par14-plataforma-sin-organizacion](2026-11-02-par14-plataforma-sin-organizacion.md) | La lectura de PAR-14 de plataforma pide `/parameters/{key}` en lugar de `/{key}/effective`, que exige organización: el Gateway respondía 403 y toda calibración institucional fallaba con `SERVICE_UNAVAILABLE`; una lectura fallida deja un WARN con el HTTP |
 | 2026-11-02 | [rag-ingesta-uploader-y-costo-local](2026-11-02-rag-ingesta-uploader-y-costo-local.md) | La ingesta RAG guarda quién subió el material (`uploaded_by`, V210) sin imputarle el costo; `STAGING_EXPIRED` sale de la observación de resultados; el cómputo local certificado cuesta 0 sin aviso. |

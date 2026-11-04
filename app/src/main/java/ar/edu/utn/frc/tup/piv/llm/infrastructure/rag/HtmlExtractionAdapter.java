@@ -4,20 +4,25 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlExtractionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlNestingTooDeepException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.OutboundUrlGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.UrlExtractionPort;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import org.jsoup.Connection;
+import java.util.Locale;
+import java.util.concurrent.TimeUnit;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-/** Adaptador Jsoup de {@link UrlExtractionPort} (HU 4477, T4481): descarga el
- * DOM de una URL con timeout estricto y extrae solo el contenido principal,
- * descartando menús, publicidad y pie de página. Profundidad 0: nunca sigue
- * enlaces hacia otras páginas (CA1). */
+/** Adaptador de {@link UrlExtractionPort} (HU 4477, T4481): descarga el HTML de
+ * una URL con un tope de tiempo TOTAL y extrae solo el contenido principal con
+ * Jsoup, descartando menús, publicidad y pie de página. Profundidad 0: nunca
+ * sigue enlaces hacia otras páginas (CA1). */
 @Component
 public class HtmlExtractionAdapter implements UrlExtractionPort {
+
+  /** Cuántos timeouts de red como máximo dura toda la cadena de redirects y lecturas. */
+  private static final int TOTAL_BUDGET_FACTOR = 3;
 
   /** Único status aceptado como éxito para una página enlazada. */
   private static final int HTTP_OK = 200;
@@ -25,20 +30,17 @@ public class HtmlExtractionAdapter implements UrlExtractionPort {
   /** Status usado para señalar una URL con esquema no soportado (error permanente). */
   private static final int HTTP_BAD_REQUEST = 400;
 
-  /** Header con la location del siguiente salto. */
-  private static final String LOCATION_HEADER = "Location";
-
-  /** User-Agent usado en la petición externa. */
-  private static final String USER_AGENT = "llm-service-rag/1.0";
+  /** Marca del charset dentro del Content-Type. */
+  private static final String CHARSET_PARAM = "charset=";
 
   /** Timeout aplicado a la descarga de la URL. */
   private final int timeoutMs;
 
-  /** Tope de bytes aceptado para el cuerpo descargado (evita OOM). */
-  private final int maxBodyBytes;
-
   /** Destinos admitidos al descargar. En producción siempre pública. */
   private final OutboundUrlGuard.DestinationPolicy destinationPolicy;
+
+  /** Transporte acotado en bytes y tiempo. */
+  private final BoundedPageFetcher fetcher;
 
   /** @param timeoutMsParam timeout de red en milisegundos
    * @param maxBodyBytesParam tope de bytes del cuerpo descargado */
@@ -58,8 +60,8 @@ public class HtmlExtractionAdapter implements UrlExtractionPort {
       int maxBodyBytesParam,
       OutboundUrlGuard.DestinationPolicy destinationPolicyParam) {
     this.timeoutMs = timeoutMsParam;
-    this.maxBodyBytes = maxBodyBytesParam;
     this.destinationPolicy = destinationPolicyParam;
+    this.fetcher = new BoundedPageFetcher(timeoutMsParam, maxBodyBytesParam);
   }
 
   /** @param url URL pública a extraer
@@ -81,53 +83,33 @@ public class HtmlExtractionAdapter implements UrlExtractionPort {
     return text;
   }
 
-  /** Descarga el documento; un 4xx o 5xx se traduce a
-   * {@link HtmlExtractionException} con su status. Los redirects se siguen a
-   * mano y cada salto se revalida con {@link OutboundUrlGuard}.
-   *
+  /** Descarga el documento siguiendo los redirects a mano: cada salto se
+   * revalida con {@link OutboundUrlGuard} y todo el recorrido comparte un plazo.
    * @param url URL a descargar
    * @return el DOM de la página */
   private Document fetch(String url) {
     String current = url;
+    long deadlineNanos =
+        System.nanoTime() + TimeUnit.MILLISECONDS.toNanos((long) timeoutMs * TOTAL_BUDGET_FACTOR);
     for (int hop = 0; hop <= OutboundUrlGuard.MAX_REDIRECTS; hop++) {
       requirePublicUrl(current);
-      Connection.Response response = requestOnce(current);
-      if (response.statusCode() == HTTP_OK) {
-        return parseBody(response, current);
+      BoundedPageFetcher.Page page = fetcher.get(current, deadlineNanos);
+      if (page.status() == HTTP_OK) {
+        return parseBody(page, current);
       }
-      if (!OutboundUrlGuard.isRedirect(response.statusCode())) {
-        throw new HtmlExtractionException(current, response.statusCode());
+      if (!OutboundUrlGuard.isRedirect(page.status())) {
+        throw new HtmlExtractionException(current, page.status());
       }
-      current = nextHop(current, response);
+      current = nextHop(current, page.location());
     }
     throw new HtmlExtractionException(
         url, HTTP_BAD_REQUEST, new IllegalStateException("Se superó el máximo de redirects"));
   }
 
-  /** Emite una sola petición, sin seguir redirects.
-   * @param url destino ya validado
-   * @return la respuesta cruda del origen */
-  private Connection.Response requestOnce(String url) {
-    try {
-      return Jsoup.connect(url)
-          .userAgent(USER_AGENT)
-          .timeout(timeoutMs)
-          .maxBodySize(maxBodyBytes)
-          .ignoreHttpErrors(true)
-          .followRedirects(false)
-          .execute();
-    } catch (IOException networkFailure) {
-      // Timeout, DNS o conexión rechazada: status 0 para que el clasificador lo
-      // trate como transitorio.
-      throw new HtmlExtractionException(url, 0, networkFailure);
-    }
-  }
-
-  /** @param response respuesta 3xx
-   * @param current URL que la originó
+  /** @param current URL que originó el redirect
+   * @param location cabecera Location, aún sin validar
    * @return URL del siguiente salto, aún sin validar */
-  private String nextHop(String current, Connection.Response response) {
-    String location = response.header(LOCATION_HEADER);
+  private String nextHop(String current, String location) {
     if (location == null || location.isBlank()) {
       throw new HtmlExtractionException(
           current, HTTP_BAD_REQUEST, new IllegalStateException("Redirección sin Location"));
@@ -139,17 +121,35 @@ public class HtmlExtractionAdapter implements UrlExtractionPort {
     }
   }
 
-  private Document parseBody(Connection.Response response, String url) {
+  /** @param page respuesta 200 con su cuerpo
+   * @param url URL de la página
+   * @return el DOM; un tipo que no es texto/XML falla como antes lo hacía Jsoup */
+  private Document parseBody(BoundedPageFetcher.Page page, String url) {
+    String type = page.contentType() == null ? "" : page.contentType().toLowerCase(Locale.ROOT);
+    if (!type.isEmpty() && !type.startsWith("text/") && !type.contains("xml")) {
+      throw new HtmlExtractionException(
+          url, HTTP_OK, new IllegalStateException("Tipo de contenido no soportado: " + type));
+    }
     try {
-      return response.parse();
+      return Jsoup.parse(new ByteArrayInputStream(page.body()), charsetOf(type), url);
     } catch (IOException parseFailure) {
       throw new HtmlExtractionException(url, HTTP_OK, parseFailure);
     }
   }
 
-  /** Exige una URL pública: descarta `file:`, `ftp:` y destinos internos
-   * (loopback, redes privadas, link-local). Un destino no público es error
-   * permanente (400), no se reintenta.
+  /** @param contentType Content-Type en minúsculas
+   * @return el charset declarado, o {@code null} para que Jsoup lo detecte */
+  private static String charsetOf(String contentType) {
+    int index = contentType.indexOf(CHARSET_PARAM);
+    if (index < 0) {
+      return null;
+    }
+    String value = contentType.substring(index + CHARSET_PARAM.length());
+    int end = value.indexOf(';');
+    return (end < 0 ? value : value.substring(0, end)).replace("\"", "").trim();
+  }
+
+  /** Exige una URL pública: un destino no público es error permanente (400).
    * @param url URL a validar
    * @return la URL normalizada */
   private String requirePublicUrl(String url) {
@@ -159,5 +159,4 @@ public class HtmlExtractionAdapter implements UrlExtractionPort {
       throw new HtmlExtractionException(url, HTTP_BAD_REQUEST, rejectedUrl);
     }
   }
-
 }
