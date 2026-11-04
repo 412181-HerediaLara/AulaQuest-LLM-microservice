@@ -1,0 +1,38 @@
+# PROPUESTA INCOMPLETA: no aplicar. IDs de precio reservados localmente, no existen en BD.
+llm:
+  gateway:
+    economy:
+      individual:
+        prices:
+          - deployment-id: 11ccfc6a-fc05-4c31-b3fc-49d02e0bc75f
+            credential-id: 4d7e25d9-3d79-4194-a082-72eac3381458
+            configuration-sha256: 13c308d3be4266b2febbdb819e827ac7c51ed4fcd17bf14d9eabf6be5a7e6c2b
+            price-source: ai_model_price:42006824-ee2a-4ffe-a8d8-4d3fb47260b8
+            limits:
+              max-input-tokens: "<PENDIENTE_COTA_CERTIFICADA>"
+              max-output-tokens: 512
+              token-bound: "<PENDIENTE_CERTIFICACION_BYTE_BPE>"
+          - deployment-id: a8adb41b-1427-4fba-91db-f822e9c8d34a
+            credential-id: 073d9bf2-cd3a-4f07-99a8-8981f968a4e6
+            configuration-sha256: 13c308d3be4266b2febbdb819e827ac7c51ed4fcd17bf14d9eabf6be5a7e6c2b
+            price-source: ai_model_price:42006824-ee2a-4ffe-a8d8-4d3fb47260b8
+            limits:
+              max-input-tokens: "<PENDIENTE_COTA_CERTIFICADA>"
+              max-output-tokens: 512
+              token-bound: "<PENDIENTE_CERTIFICACION_BYTE_BPE>"
+          - deployment-id: 973dbe03-3ce4-4f3a-9dfd-42c258dad6cd
+            credential-id: 30dad84e-7492-4d8c-9464-46225bc079f5
+            configuration-sha256: 13c308d3be4266b2febbdb819e827ac7c51ed4fcd17bf14d9eabf6be5a7e6c2b
+            price-source: ai_model_price:6e1ae4fa-c987-4b3d-bed1-91ff3b261f53
+            limits:
+              max-input-tokens: "<PENDIENTE_COTA_CERTIFICADA>"
+              max-output-tokens: 512
+              token-bound: "<PENDIENTE_CERTIFICACION_BYTE_BPE>"
+          - deployment-id: 5bb9f6f1-7f04-4278-aead-805cd9114fee
+            credential-id: a6d76268-c259-4d98-a575-1f2a66a50adf
+            configuration-sha256: 13c308d3be4266b2febbdb819e827ac7c51ed4fcd17bf14d9eabf6be5a7e6c2b
+            price-source: ai_model_price:42006824-ee2a-4ffe-a8d8-4d3fb47260b8
+            limits:
+              max-input-tokens: "<PENDIENTE_COTA_CERTIFICADA>"
+              max-output-tokens: 512
+              token-bound: "<PENDIENTE_CERTIFICACION_BYTE_BPE>"

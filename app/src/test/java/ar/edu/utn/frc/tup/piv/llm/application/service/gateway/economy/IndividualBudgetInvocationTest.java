@@ -70,6 +70,63 @@ class IndividualBudgetInvocationTest {
   }
 
   @Test
+  void invalidTutorPricingDoesNotInitializeOrReserveCredit() {
+    when(quotes.envelope(course, List.of(ModelFunction.TUTOR)))
+        .thenThrow(new EconomicFailure(EconomicFailure.Reason.MISSING_CONFIGURATION));
+    var calls = new AtomicInteger();
+    var rejected = assertThrows(StudentBudgetRejected.class,
+        () -> invocation.invoke(request, Duration.ofSeconds(1), List.of(ModelFunction.TUTOR), calls::incrementAndGet));
+    assertEquals(StudentBudgetRejected.Code.AI_PRICING_UNAVAILABLE, rejected.code());
+    assertEquals(0, calls.get());
+    verify(budgets, org.mockito.Mockito.never()).initializeForInvocation(any(), any(), any());
+    verifyNoInteractions(ledger);
+  }
+
+  @Test
+  void invalidMultidomainPricingDoesNotInitializeOrReserveCredit() {
+    when(quotes.multidomainEnvelope(course, List.of(ModelFunction.TUTOR)))
+        .thenThrow(new EconomicFailure(EconomicFailure.Reason.MISSING_CONFIGURATION));
+    var calls = new AtomicInteger();
+    var rejected = assertThrows(StudentBudgetRejected.class,
+        () -> invocation.invokeMultidomain(request, Duration.ofSeconds(1), List.of(ModelFunction.TUTOR), calls::incrementAndGet));
+    assertEquals(StudentBudgetRejected.Code.AI_PRICING_UNAVAILABLE, rejected.code());
+    assertEquals(0, calls.get());
+    verify(budgets, org.mockito.Mockito.never()).initializeForInvocation(any(), any(), any());
+    verifyNoInteractions(ledger);
+  }
+
+  @Test
+  void multidomainPricesAreValidatedBeforeInitializationAndReselectedWithTheAvailableBalance() {
+    var stages = List.of(ModelFunction.TUTOR);
+    when(quotes.multidomainEnvelope(course, stages)).thenReturn(new BigDecimal("0.75"));
+    when(ledger.balance(any())).thenReturn(new ProviderCostLedgerPort.Balance(
+        BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, true));
+    var spendable = BigDecimal.ONE.setScale(8);
+    when(quotes.multidomainEnvelope(course, stages, spendable)).thenReturn(new BigDecimal("0.20"));
+    assertEquals("reply", invocation.invokeMultidomain(request, Duration.ofSeconds(1), stages, () -> "reply"));
+    var order = org.mockito.Mockito.inOrder(quotes, budgets, ledger);
+    order.verify(quotes).multidomainEnvelope(course, stages);
+    order.verify(budgets).initializeForInvocation(course, student, actor);
+    order.verify(ledger).balance(any());
+    order.verify(quotes).multidomainEnvelope(course, stages, spendable);
+    var admitted = org.mockito.ArgumentCaptor.forClass(ProviderCostLedgerPort.Request.class);
+    order.verify(ledger).begin(admitted.capture());
+    assertEquals(new BigDecimal("0.20000000"), admitted.getValue().terms().maximumUsd());
+    verify(ledger).finish(claim);
+  }
+
+  @Test
+  void multidomainPriceDependencyFailureDoesNotInitializeCredit() {
+    when(quotes.multidomainEnvelope(course, List.of(ModelFunction.TUTOR)))
+        .thenThrow(new org.springframework.dao.DataAccessResourceFailureException("synthetic price outage"));
+    var rejected = assertThrows(StudentBudgetRejected.class,
+        () -> invocation.invokeMultidomain(request, Duration.ofSeconds(1), List.of(ModelFunction.TUTOR), () -> "must not run"));
+    assertEquals(StudentBudgetRejected.Code.DEPENDENCY_UNAVAILABLE, rejected.code());
+    verify(budgets, org.mockito.Mockito.never()).initializeForInvocation(any(), any(), any());
+    verifyNoInteractions(ledger);
+  }
+
+  @Test
   void offPreservesBehaviorWithoutAnyFinancialAccess() {
     when(budgets.settings()).thenReturn(new IndividualBudgetSettings(
         null,

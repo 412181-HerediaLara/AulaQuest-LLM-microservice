@@ -1,0 +1,26 @@
+name: Credit offline tooling
+
+on:
+  pull_request:
+    branches: [develop, main, 'release/**']
+    paths:
+      - 'labs/credits/*.py'
+      - 'labs/credits/*.yaml'
+      - 'compose.server.yaml'
+      - '.github/workflows/credits-lab.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  offline-tooling:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Offline proposals, Compose preservation and ephemeral PostgreSQL
+        run: python3 -B -m unittest discover -s labs/credits -p 'test_*.py' -v

@@ -123,6 +123,28 @@ class DeploymentCapabilityServiceTest {
   }
 
   @Test
+  void aDifferentTokenizerChangesOnlyTheNewCertificationChecksum() {
+    credentialIsActive();
+    catalogPublishes(CONTEXT_WINDOW);
+    when(estimator.tokenizerIdFor(MODEL_ID))
+        .thenReturn("jtokkit:cl100k_base", "jtokkit:o200k_base:ordinary");
+
+    service.certifyAll(List.of(deployment));
+    service.certifyAll(List.of(deployment));
+
+    var captor = ArgumentCaptor.forClass(Map.class);
+    verify(deployments, org.mockito.Mockito.times(2)).mergeSnapshot(eq(deployment.id()), captor.capture());
+    var oldSnapshot = captor.getAllValues().get(0);
+    var newSnapshot = captor.getAllValues().get(1);
+    assertThat(oldSnapshot.get("tokenizer_id")).isEqualTo("jtokkit:cl100k_base");
+    assertThat(newSnapshot.get("tokenizer_id")).isEqualTo("jtokkit:o200k_base:ordinary");
+    assertThat(newSnapshot.get("signature")).isNotEqualTo(oldSnapshot.get("signature"));
+    assertThat(newSnapshot.get("snapshot_version")).isEqualTo(oldSnapshot.get("snapshot_version"));
+    assertThat(newSnapshot.get("context_window_tokens")).isEqualTo(oldSnapshot.get("context_window_tokens"));
+    assertThat(newSnapshot.get("observed_at")).isEqualTo(oldSnapshot.get("observed_at"));
+  }
+
+  @Test
   void discoversTheCatalogOncePerCredential() {
     credentialIsActive();
     catalogPublishes(CONTEXT_WINDOW);
