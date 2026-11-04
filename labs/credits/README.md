@@ -24,7 +24,8 @@ bash labs/credits/run.sh
 Both runners select the complete TutorEconomicBudgetIT class, accept additional test cases
 and require a fresh report with executed tests, zero failures/errors/skips. They do not
 match method names or enforce a fixed count. They do not replace the full Maven verify gate.
-The POSIX runner is also executed by the economic-laboratory GitHub Actions job.
+Java integration tests run once through the existing verify workflow, including PRs to develop.
+The auxiliary workflow runs only tooling; the POSIX runner remains available for focused local runs.
 
 Coverage includes administrative assignment/recharge, reserve before dispatch, positive
 settlement, replay without duplicate credit or inference, personal-key exemption and fallback,
@@ -44,6 +45,12 @@ The independent offline-tooling CI job runs this standard-library-only suite on 
 to develop/main/release. It covers immutable SQL proposals in its own isolated PostgreSQL,
 Compose import preservation, rejection and confidentiality, without starting llm-service.
 Python is operator/test tooling, not a microservice or production JAR dependency.
+[ADR-005](../../docs/00-gobierno-y-evolucion/02-decisiones-y-pendientes.md#adr-005--java-spring-boot-para-nuestro-servicio)
+chooses Java/Spring for the service; it does not prohibit offline validation scripts.
+This distinction does not invoke its conditional Python embedding-component exception:
+there is no inference component, process attached to production, runtime package or service.
+Existing scripts/openapi-gaps.py and scripts/test_quality_scripts.py also provide repository
+tooling outside the service. No language migration or extension of the production stack is needed.
 
 catalog.py cannot execute SQL or connect to Docker/BD. The proposal reference does not
 authorize writes. [OPERATIONS.md](OPERATIONS.md) defines human review and approval boundaries.
