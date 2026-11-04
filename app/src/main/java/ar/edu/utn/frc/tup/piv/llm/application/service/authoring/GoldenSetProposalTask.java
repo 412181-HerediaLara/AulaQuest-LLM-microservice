@@ -66,7 +66,7 @@ public class GoldenSetProposalTask implements AuthoringTask {
       modelId = reply.model();
     }
     return json.write(new GoldenSetProposalResult(request.challengeStatement(), request.externalChallengeId(),
-        cases, new GoldenSetProposalResult.Provenance(GENERATOR_VERSION, modelId)));
+        cases, new GoldenSetProposalResult.Provenance(GENERATOR_VERSION, modelId), request.rubricVersionId()));
   }
 
   // El generador no puntúa: las notas las pone el evaluador del curso.

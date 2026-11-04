@@ -1,14 +1,18 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.49.0
+  version: 4.50.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
 
-    ## Cambios de la 4.49.0 (aditivo)
+    ## Cambios de la 4.50.0 (aditivo)
 
     `GET /rag/documents/{id}/chunks` pagina la lista de fragmentos indexados de un documento mediante los parámetros opcionales `page` (default 0) y `size` (default 50, máx 200), retornando un envelope con `content`, `page`, `size`, `total_elements` y `total_pages`.
+
+    ## Cambios de la 4.49.0 (aditivo)
+
+    Casos de prueba nuevos con IA para una rúbrica publicada del curso, sin reenviar la rúbrica (sale de la ruta): `POST /courses/{courseId}/rubric-packs/{versionId}/golden-set-authoring/prompt-previews`, `/external-templates`, `/external-validations` y `/proposals` (202 + `GET /proposals/{proposalId}`). `POST /courses/{courseId}/rubric-packs/{versionId}/golden-set-confirmations` acepta `origin` `AI_ASSISTED` y `EXTERNAL_AI` además de `MANUAL` (nuevo esquema `CourseGoldenSetConfirmationInput`; la rúbrica institucional del admin sigue solo `MANUAL`). Esquemas nuevos: `GoldenCasesBundle`, `GoldenCasesPromptPreviewInput`, `GoldenCasesExternalTemplateInput`, `GoldenCasesExternalTemplate`, `GoldenCasesExternalValidationInput`, `GoldenCasesExternalValidation`, `GoldenCasesProposalInput` y `GoldenCasesProposalJob`. Sin cambios de eventos.
 
     ## Cambios de la 4.48.1 (solo descripción)
 
@@ -4630,7 +4634,7 @@ paths:
       summary: Casos de prueba nuevos para una rúbrica publicada - publica el golden set y encola la calibración
       description: >
         Síncrona y en una sola transacción. Crea un golden set preparado para las claves del pack, carga los casos,
-        lo publica y lanza la calibración. Por ahora solo `origin` MANUAL (otro origen responde 422). Valida los
+        lo publica y lanza la calibración. `origin` MANUAL, AI_ASSISTED (casos de `golden-set-authoring/proposals`) o EXTERNAL_AI (casos de `golden-set-authoring/external-validations`); otro valor responde 422. El origen queda en la metadata de cada caso. Valida los
         casos con las reglas del bundle (422 `RUBRIC_BUNDLE_INVALID`, un error por ruta en `errors`); 404 si el pack
         no es del curso, 409 `LLM_VERSION_SOURCE_NOT_PUBLISHED` si no está publicado y 409
         `LLM_GOLDEN_SET_NAME_TAKEN` si el nombre ya existe. Exige `llm.rubric.write` y `llm.golden-set.write`.
@@ -4639,8 +4643,51 @@ paths:
       operationId: confirmGoldenSetForCourseRubricPack
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: versionId, in: path, required: true, schema: {type: string, format: uuid}}, {$ref: '#/components/parameters/IdempotencyKey'}]
-      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenSetConfirmationInput'}}}}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CourseGoldenSetConfirmationInput'}}}}
       responses: {'201': {description: Golden set publicado y corrida encolada, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenSetConfirmation'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/rubric-packs/{versionId}/golden-set-authoring/prompt-previews:
+    post:
+      summary: Casos de prueba nuevos - arma, sin IA, el user prompt con la rúbrica publicada ya cargada
+      description: Detrás de `llm.evaluation.detailed-prompt.enabled`. Solo personas docentes del curso con escritura. Las dimensiones, los pesos y los tres niveles salen de la rúbrica de la ruta; el cuerpo es opcional. 404 si la rúbrica no es del curso y 409 `LLM_VERSION_SOURCE_NOT_PUBLISHED` si no está publicada. No guarda nada.
+      operationId: previewGoldenCasesUserPrompt
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: versionId, in: path, required: true, schema: {type: string, format: uuid}}]
+      requestBody: {required: false, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenCasesPromptPreviewInput'}}}}
+      responses: {'200': {description: User prompt sugerido, content: {application/json: {schema: {$ref: '#/components/schemas/RubricPromptPreview'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/rubric-packs/{versionId}/golden-set-authoring/external-templates:
+    post:
+      summary: Casos de prueba nuevos - instrucciones y plantilla JSON solo de casos para la IA externa del docente
+      description: No gasta IA de la plataforma ni guarda nada. La plantilla lleva `golden_cases` con las claves de la rúbrica de la ruta y no incluye dimensiones, ids, versiones, estados ni el system prompt.
+      operationId: getGoldenCasesExternalTemplate
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: versionId, in: path, required: true, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenCasesExternalTemplateInput'}}}}
+      responses: {'200': {description: Instrucciones y plantilla, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenCasesExternalTemplate'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/rubric-packs/{versionId}/golden-set-authoring/external-validations:
+    post:
+      summary: Casos de prueba nuevos - valida sin guardar el JSON de casos que devolvió la IA externa
+      description: Mismas reglas que el armado completo, contra las claves de la rúbrica de la ruta. Un texto que trae `dimensions` se rechaza (`$.dimensions`, `UNKNOWN_FIELD`). Siempre 200 si la rúbrica es válida; los errores van con su ruta.
+      operationId: validateGoldenCasesExternal
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: versionId, in: path, required: true, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenCasesExternalValidationInput'}}}}
+      responses: {'200': {description: Resultado de la validación, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenCasesExternalValidation'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/rubric-packs/{versionId}/golden-set-authoring/proposals:
+    post:
+      summary: Casos de prueba nuevos - encola la propuesta con la IA de la plataforma (202 + consulta)
+      description: Sin validación previa, porque la rúbrica ya está publicada. Las dimensiones salen de la rúbrica de la ruta; el generador escribe las conversaciones y la nota sugerida la pone el evaluador del curso. Las llamadas pasan por el AI Gateway (guarda de IA del curso al encolar, 409/403 según el modo, y consumo registrado). Un pedido activo por persona y curso (409 `AUTHORING_JOB_ACTIVE`, salvo repetir la misma `Idempotency-Key`). Se confirman con `golden-set-confirmations` y `origin` AI_ASSISTED.
+      operationId: requestGoldenCasesProposal
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: versionId, in: path, required: true, schema: {type: string, format: uuid}}, {$ref: '#/components/parameters/OptionalIdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenCasesProposalInput'}}}}
+      responses: {'202': {description: Pedido encolado, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenCasesProposalJob'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/rubric-packs/{versionId}/golden-set-authoring/proposals/{proposalId}:
+    get:
+      summary: Casos de prueba nuevos - estado de una propuesta propia y, si terminó, los casos propuestos
+      operationId: getGoldenCasesProposal
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: versionId, in: path, required: true, schema: {type: string, format: uuid}}, {name: proposalId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: Estado del pedido, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenCasesProposalJob'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/rubric-packs/{versionId}/next-version:
     post:
       summary: Create the next draft version of a configurable rubric pack
@@ -7614,6 +7661,15 @@ components:
     RubricBundleConfirmationInput: {type: object, required: [origin, bundle], description: 'rubric_name es obligatorio sin base_rubric_version_id; user_prompt es obligatorio salvo con origin MANUAL', properties: {origin: {type: string, enum: [AI_ASSISTED, EXTERNAL_AI, MANUAL]}, rubric_name: {type: string, minLength: 1, maxLength: 160, description: 'Con base_rubric_version_id es optativo y, si viene, debe ser el de la familia'}, user_prompt: {type: string, minLength: 1, maxLength: 4000, description: 'Queda como prompt detallado: GENERATED si es el de la plantilla, EDITED si no'}, bundle: {$ref: '#/components/schemas/RubricBundle'}, base_rubric_version_id: {type: string, format: uuid, description: 'Versión publicada del curso; la rúbrica se guarda como su versión siguiente'}}}
     GoldenSetConfirmationInput: {type: object, required: [origin, name, golden_cases], properties: {origin: {type: string, enum: [MANUAL]}, name: {type: string, minLength: 1, maxLength: 160}, golden_cases: {type: array, minItems: 3, maxItems: 5, items: {$ref: '#/components/schemas/RubricBundleCase'}}}}
     GoldenSetConfirmation: {type: object, required: [golden_set_version_id, calibration_run_id, state, links], properties: {golden_set_version_id: {type: string, format: uuid}, calibration_run_id: {type: string, format: uuid}, state: {type: string}, links: {type: object, properties: {calibration_run: {type: string}}}}}
+    CourseGoldenSetConfirmationInput: {type: object, required: [origin, name, golden_cases], description: 'Casos de prueba nuevos de una rúbrica publicada del curso. AI_ASSISTED y EXTERNAL_AI llevan los casos de golden-set-authoring tal como se devolvieron', properties: {origin: {type: string, enum: [MANUAL, AI_ASSISTED, EXTERNAL_AI]}, name: {type: string, minLength: 1, maxLength: 160}, golden_cases: {type: array, minItems: 3, maxItems: 5, items: {$ref: '#/components/schemas/RubricBundleCase'}}}}
+    GoldenCasesBundle: {type: object, required: [schema_version, golden_cases], description: 'Casos de prueba de una rúbrica publicada, sin la rúbrica ni ids internos, revisiones, estados ni checksums', properties: {schema_version: {type: integer, enum: [1]}, golden_cases: {type: array, minItems: 3, maxItems: 5, items: {$ref: '#/components/schemas/RubricBundleCase'}}, provenance: {type: object, properties: {origin: {type: string, enum: [AI_ASSISTED, EXTERNAL_AI, MANUAL]}, generator_version: {type: string}, model: {type: string, description: Solo informativo}}}}}
+    GoldenCasesPromptPreviewInput: {type: object, properties: {case_count: {type: integer, minimum: 3, maximum: 5, description: 'Por defecto llm.evaluation.rubric-authoring.default-case-count (3)'}}}
+    GoldenCasesExternalTemplateInput: {type: object, required: [user_prompt], properties: {user_prompt: {type: string, minLength: 1, maxLength: 4000}, case_count: {type: integer, minimum: 3, maximum: 5}}}
+    GoldenCasesExternalTemplate: {type: object, required: [schema_version, instructions_text, json_template], properties: {schema_version: {type: integer, enum: [1]}, instructions_text: {type: string}, json_template: {$ref: '#/components/schemas/GoldenCasesBundle'}}}
+    GoldenCasesExternalValidationInput: {type: object, required: [pasted_text], properties: {pasted_text: {type: string, maxLength: 100000, description: 'Lo que devolvió la IA externa; puede venir envuelto en Markdown'}}}
+    GoldenCasesExternalValidation: {type: object, required: [valid, errors], properties: {valid: {type: boolean}, errors: {type: array, items: {$ref: '#/components/schemas/RubricBundleError'}}, bundle: {$ref: '#/components/schemas/GoldenCasesBundle'}}}
+    GoldenCasesProposalInput: {type: object, required: [user_prompt], properties: {user_prompt: {type: string, minLength: 1, maxLength: 4000, description: 'Al menos llm.evaluation.rubric-authoring.min-prompt-chars caracteres'}, case_count: {type: integer, minimum: 3, maximum: 5}, challenge_context: {type: object, required: [statement], description: 'Optativo; sin él, el enunciado es el user_prompt', properties: {statement: {type: string, maxLength: 4000, description: 'Enunciado del desafío, sin la solución'}}}}}
+    GoldenCasesProposalJob: {type: object, required: [id, status, attempts], description: 'result solo con COMPLETED: un GoldenCasesBundle con origin AI_ASSISTED', properties: {id: {type: string, format: uuid}, status: {type: string, enum: [QUEUED, RUNNING, COMPLETED, FAILED]}, attempts: {type: integer}, failure_code: {type: string, enum: [AI_DISABLED, BUDGET_EXHAUSTED, INVALID_MODEL_OUTPUT, AUTHORING_FAILED]}, result: {$ref: '#/components/schemas/GoldenCasesBundle'}}}
     RubricBundleConfirmation: {type: object, required: [rubric_version_id, golden_set_version_id, calibration_run_id, state, links], properties: {rubric_version_id: {type: string, format: uuid}, golden_set_version_id: {type: string, format: uuid}, calibration_run_id: {type: string, format: uuid}, state: {type: string}, links: {type: object, properties: {calibration_run: {type: string}}}}}
     RubricDimensionInput: {type: object, required: [key, name, weight, description, anchors], properties: {key: {type: string, pattern: '^[a-z0-9_]{1,40}$'}, name: {type: string, maxLength: 120}, weight: {type: number, exclusiveMinimum: 0, maximum: 100}, description: {type: string, maxLength: 1000}, anchors: {type: object, required: [low, medium, high], properties: {low: {$ref: '#/components/schemas/RubricAnchorInput'}, medium: {$ref: '#/components/schemas/RubricAnchorInput'}, high: {$ref: '#/components/schemas/RubricAnchorInput'}}}}}
     RubricAnchorInput: {type: object, required: [behavior, reference_score], properties: {behavior: {type: string, maxLength: 1000}, reference_score: {type: integer, minimum: 0, maximum: 100}, example: {type: string, maxLength: 1000}}}

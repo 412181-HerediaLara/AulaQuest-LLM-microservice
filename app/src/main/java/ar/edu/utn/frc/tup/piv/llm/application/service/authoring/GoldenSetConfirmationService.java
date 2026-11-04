@@ -21,8 +21,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Casos de prueba nuevos para un pack publicado: crea el golden set preparado
- * para sus claves, lo publica y lanza la calibración en una transacción. Por
- * ahora solo a mano; con IA queda para otra etapa. */
+ * para sus claves, lo publica y lanza la calibración en una transacción. Los
+ * casos vienen a mano, de la IA de la plataforma o de una IA externa. */
 @Service
 @DetailedPromptEnabled
 public class GoldenSetConfirmationService {
@@ -30,6 +30,8 @@ public class GoldenSetConfirmationService {
   static final String BASELINE = "{\"source\":\"rubric-authoring\",\"operation\":\"golden-set\"}";
   /** Largo máximo del nombre, el del golden set. */
   private static final int MAX_NAME = 160;
+  /** Orígenes que admite la confirmación, para el mensaje de rechazo. */
+  private static final String ALLOWED_ORIGINS = "MANUAL, AI_ASSISTED, EXTERNAL_AI";
 
   /** Packs de rúbrica del curso. */
   private final CourseRubricPackService packs;
@@ -75,7 +77,7 @@ public class GoldenSetConfirmationService {
       }
       return new Confirmed(run.goldenSetVersionId(), run.runId(), run.state());
     }
-    String name = checked(request);
+    String name = checkedForCourse(request);
     var pack = packs.get(courseId, request.rubricVersionId());
     if (!"PUBLISHED".equals(pack.state())) {
       throw CatalogCodes.resourceConflict(CatalogCodes.LLM_VERSION_SOURCE_NOT_PUBLISHED,
@@ -90,7 +92,7 @@ public class GoldenSetConfirmationService {
     aiGuard.requireCalibration(courseId, AiCallDomain.PLATFORM);
     var goldenSet = goldenSets.createPreparedDraft(courseId, name,
         new CourseGoldenSetService.PreparedFor(pack.id(), keys), actor);
-    BundleResources.cases(cases, keys, RubricAuthoringOrigin.MANUAL.name())
+    BundleResources.cases(cases, keys, origin(request.origin()).name())
         .forEach(c -> goldenSets.addCase(courseId, goldenSet.id(), c, actor));
     goldenSets.publish(courseId, goldenSet.id(), actor);
     var draft = calibrations.create(courseId, null, BASELINE,
@@ -99,11 +101,32 @@ public class GoldenSetConfirmationService {
     return new Confirmed(goldenSet.id(), run.id(), run.state());
   }
 
+  static RubricAuthoringOrigin origin(String value) {
+    for (RubricAuthoringOrigin known : RubricAuthoringOrigin.values()) {
+      if (known.name().equals(value)) {
+        return known;
+      }
+    }
+    throw CatalogCodes.unprocessable("El origen de los casos de prueba no es válido", "origin",
+        CatalogCodes.VALIDATION_INVALID_VALUE, Map.of("allowed", ALLOWED_ORIGINS));
+  }
+
+  // El curso admite los tres orígenes; el nombre se valida igual en ambos flujos.
+  private static String checkedForCourse(Confirmation request) {
+    origin(request.origin());
+    return named(request);
+  }
+
+  // La rúbrica institucional del admin sigue solo a mano (MANUAL).
   static String checked(Confirmation request) {
     if (!RubricAuthoringOrigin.MANUAL.name().equals(request.origin())) {
       throw CatalogCodes.unprocessable("Por ahora los casos de prueba nuevos se cargan a mano", "origin",
           CatalogCodes.VALIDATION_INVALID_VALUE, Map.of("allowed", RubricAuthoringOrigin.MANUAL.name()));
     }
+    return named(request);
+  }
+
+  private static String named(Confirmation request) {
     String name = request.name() == null ? "" : request.name().trim();
     if (name.isEmpty() || name.length() > MAX_NAME) {
       throw CatalogCodes.unprocessable("El nombre de los casos de prueba es obligatorio", "name",
@@ -115,7 +138,7 @@ public class GoldenSetConfirmationService {
 
   /** @param courseId curso, de la ruta
    * @param rubricVersionId pack publicado, de la ruta
-   * @param origin por ahora solo MANUAL
+   * @param origin MANUAL, AI_ASSISTED o EXTERNAL_AI (el admin, solo MANUAL)
    * @param name nombre del golden set
    * @param goldenCases casos sin validar
    * @param idempotencyKey clave del pedido */
