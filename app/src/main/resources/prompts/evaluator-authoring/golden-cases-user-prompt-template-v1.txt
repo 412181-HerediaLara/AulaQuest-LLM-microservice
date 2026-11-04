@@ -1,0 +1,8 @@
+Quiero armar casos de prueba para calibrar la rúbrica ya publicada de mi curso. La rúbrica evalúa las
+conversaciones de mis alumnos con el tutor de IA según estas dimensiones y niveles:
+{{DIMENSIONES}}
+Armá {{CASOS}} casos de prueba coherentes con esos niveles: conversaciones breves entre un alumno y el
+tutor, con datos inventados, donde se vean los niveles bajo, medio y alto. Para cada caso poné la nota
+de cada dimensión según el nivel que muestra la conversación, y una justificación corta.
+Cuando una conversación quede entre dos niveles, decidí por la conducta que más se repite y ubicá la
+nota entre las de esos dos niveles.

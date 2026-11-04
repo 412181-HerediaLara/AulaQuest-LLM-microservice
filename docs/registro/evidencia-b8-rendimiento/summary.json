@@ -1,0 +1,87 @@
+{
+  "postgres": "PostgreSQL 16.15 (Debian 16.15-1.pgdg12+2) on x86_64-pc-linux-gnu, compiled by gcc (Debian 12.2.0-14+deb12u1) 12.2.0, 64-bit\n",
+  "results": [
+    {
+      "cohorts": 10,
+      "students": 2500,
+      "orders": 10000,
+      "lots": 50000,
+      "postings": 400000,
+      "buyer-order": [
+        {
+          "ms": 0.927,
+          "hit": 71,
+          "read": 0
+        },
+        {
+          "ms": 0.832,
+          "hit": 71,
+          "read": 0
+        },
+        {
+          "ms": 1.28,
+          "hit": 71,
+          "read": 0
+        }
+      ],
+      "global": [
+        {
+          "ms": 821.297,
+          "hit": 452566,
+          "read": 0
+        },
+        {
+          "ms": 782.176,
+          "hit": 452566,
+          "read": 0
+        },
+        {
+          "ms": 782.951,
+          "hit": 452566,
+          "read": 0
+        }
+      ]
+    },
+    {
+      "cohorts": 40,
+      "students": 10000,
+      "orders": 40000,
+      "lots": 200000,
+      "postings": 1600000,
+      "buyer-order": [
+        {
+          "ms": 0.969,
+          "hit": 60,
+          "read": 11
+        },
+        {
+          "ms": 0.83,
+          "hit": 71,
+          "read": 0
+        },
+        {
+          "ms": 0.914,
+          "hit": 71,
+          "read": 0
+        }
+      ],
+      "global": [
+        {
+          "ms": 2477.815,
+          "hit": 1288015,
+          "read": 81310
+        },
+        {
+          "ms": 2432.393,
+          "hit": 1288093,
+          "read": 81232
+        },
+        {
+          "ms": 2303.294,
+          "hit": 1288095,
+          "read": 81230
+        }
+      ]
+    }
+  ]
+}

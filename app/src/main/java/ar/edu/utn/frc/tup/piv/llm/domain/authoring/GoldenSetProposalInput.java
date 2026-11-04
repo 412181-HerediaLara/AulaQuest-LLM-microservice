@@ -1,20 +1,33 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.authoring;
 
 import java.util.List;
+import java.util.UUID;
 
 /** @param teacherPrompt prompt del docente para el golden set asistido, opcional
  * @param challengeStatement enunciado del desafío, sin la solución
  * @param externalChallengeId identificador del desafío, opcional
  * @param dimensions rúbrica 1..N con pesos que suman 100
- * @param count cuántos casos proponer, de 1 a 5 */
+ * @param count cuántos casos proponer, de 1 a 5
+ * @param rubricVersionId rúbrica de origen, o {@code null} */
 public record GoldenSetProposalInput(String teacherPrompt, String challengeStatement, String externalChallengeId,
-    List<RubricDimensionSpec> dimensions, int count) {
+    List<RubricDimensionSpec> dimensions, int count, UUID rubricVersionId) {
   /** Casos máximos: los mismos que admite una versión de golden set. */
   public static final int MAX_CASES = 5;
   /** Largo máximo de los textos del docente. */
   private static final int MAX_TEXT = 4000;
   /** Largo máximo del identificador del desafío. */
   private static final int MAX_ID = 120;
+
+  /** Sin rúbrica de origen.
+   * @param teacherPromptParam prompt del docente
+   * @param challengeStatementParam enunciado
+   * @param externalChallengeIdParam desafío
+   * @param dimensionsParam rúbrica
+   * @param countParam casos */
+  public GoldenSetProposalInput(String teacherPromptParam, String challengeStatementParam,
+      String externalChallengeIdParam, List<RubricDimensionSpec> dimensionsParam, int countParam) {
+    this(teacherPromptParam, challengeStatementParam, externalChallengeIdParam, dimensionsParam, countParam, null);
+  }
 
   /** Exige enunciado, rúbrica válida y de 1 a 5 casos. */
   public GoldenSetProposalInput {

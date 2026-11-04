@@ -48,9 +48,14 @@ public class MarketCreditChannelService {
   public PoolView link(Caller caller, PoolLink link) {
     MarketChannelCommands.usd(link.packageCredits());
     Scope scope = managed(caller, link.cohort());
-    UUID pool = channel.directPool(scope, MarketChannelCommands.reference(link.offer()))
+    UUID pool = channel.directPool(scope, MarketChannelCommands.offer(link.offer()))
         .orElseThrow(() -> new MarketChannelException(Code.CAPACITY_POOL_NOT_FOUND));
-    return view(scope, pool, link.packageCredits(), null);
+    long authorized = channel.packageCredits(scope, pool)
+        .orElseThrow(() -> new MarketChannelException(Code.PACKAGE_NOT_CONFIGURED));
+    if (authorized != link.packageCredits()) {
+      throw new MarketChannelException(Code.PACKAGE_MISMATCH);
+    }
+    return view(scope, pool, authorized, null);
   }
 
   /** Operation 2.
@@ -73,11 +78,16 @@ public class MarketCreditChannelService {
     BigDecimal amount = MarketChannelCommands.usd(reservation.credits());
     String reference = MarketChannelCommands.reference(reservation.order());
     Scope scope = managed(caller, reservation.cohort());
+    String offer = MarketChannelCommands.offer(reservation.offer());
     var known = channel.order(caller.organization(), caller.service(), reference);
     if (known.isPresent()) {
-      return sameTerms(known.get(), reservation, amount);
+      var replay = sameTerms(known.get(), reservation, amount);
+      if (channel.offer(scope, replay.pool()).filter(offer::equals).isEmpty()) {
+        throw new MarketChannelException(Code.IDEMPOTENCY_CONFLICT);
+      }
+      return replay;
     }
-    UUID pool = channel.directPool(scope, MarketChannelCommands.reference(reservation.offer()))
+    UUID pool = channel.directPool(scope, offer)
         .filter(value -> value.equals(reservation.pool()))
         .orElseThrow(() -> new MarketChannelException(Code.CAPACITY_POOL_NOT_FOUND));
     var order = new MarketCapacityPort.Order(scope, caller.identity(), key("RESERVE", reference), pool, reference,

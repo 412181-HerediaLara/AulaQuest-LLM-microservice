@@ -5,7 +5,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -14,6 +16,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.MarketCapacityPort.CapAmounts;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.MarketCapacityPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.MarketCapacityPort.CapSnapshot;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.MarketChannelPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.MarketChannelPort.Closure;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.MarketChannelPort.OrderView;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.MarketChannelPort.Position;
@@ -24,6 +29,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.credits.market.MarketCredi
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.IdempotencyConflictException;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -68,7 +74,7 @@ class MarketCreditChannelControllerTest {
     when(service.reserve(any(), any())).thenReturn(view("RESERVED", BigDecimal.ZERO));
     mvc.perform(service(put(BASE + "/orders/" + order + "/reservation")).content(reserveBody(organization)))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.contract_version").value("b8-candidate-1"))
+        .andExpect(jsonPath("$.contract_version").value("b8-candidate-2"))
         .andExpect(jsonPath("$.order_id").value(order.toString()))
         .andExpect(jsonPath("$.organization_id").value(organization.toString()))
         .andExpect(jsonPath("$.cohort_id").value(cohort.toString()))
@@ -77,6 +83,35 @@ class MarketCreditChannelControllerTest {
         .andExpect(jsonPath("$.delivery_status").value("NOT_DELIVERED"))
         .andExpect(jsonPath("$.delivery").doesNotExist())
         .andExpect(jsonPath("$.rejection_code").doesNotExist());
+  }
+
+  @Test
+  void candidateOneLinkPayloadNeedsNoPackageCreditsFieldAndKeepsExplicitRejections() throws Exception {
+    var channel = mock(MarketChannelPort.class);
+    var capacity = mock(MarketCapacityPort.class);
+    service = new MarketCreditChannelService(capacity, channel);
+    mvc = mvc(new MarketChannelAuthorization("tpi-market", PURCHASE, POOL));
+    when(channel.managed(any())).thenReturn(true);
+    when(channel.directPool(any(), eq("1234"))).thenReturn(Optional.of(pool));
+    when(channel.packageCredits(any(), eq(pool))).thenReturn(Optional.of(5000L));
+    var amounts = new CapAmounts(new BigDecimal("0.10"), new BigDecimal("0.10"),
+        BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+    when(capacity.inspect(any(), eq(pool))).thenReturn(new CapSnapshot(pool, "OPEN", 1, amounts));
+    String legacy = "{\"organization_id\":\"" + organization + "\",\"cohort_id\":\"" + cohort
+        + "\",\"offer_id\":\"1234\",\"credits_quantity\":5000}";
+    mvc.perform(service(post(BASE + "/pools/link")).content(legacy)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.contract_version").value("b8-candidate-2"))
+        .andExpect(jsonPath("$.package_credits").value(5000))
+        .andExpect(jsonPath("$.packages_available").value(2));
+    mvc.perform(service(post(BASE + "/pools/link")).content(legacy.replace(",\"credits_quantity\":5000", "")))
+        .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("invalid_request"));
+    mvc.perform(service(post(BASE + "/pools/link")).content(legacy.replace("5000", "10000")))
+        .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("package_mismatch"));
+    when(channel.packageCredits(any(), eq(pool))).thenReturn(Optional.empty());
+    mvc.perform(service(post(BASE + "/pools/link")).content(legacy))
+        .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("package_not_configured"));
+    verify(capacity).inspect(any(), eq(pool));
+    verifyNoMoreInteractions(capacity);
   }
 
   @Test
@@ -159,6 +194,20 @@ class MarketCreditChannelControllerTest {
         .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("invalid_request"));
     var unconfigured = mvc(new MarketChannelAuthorization("", "", ""));
     unconfigured.perform(service(put(url)).content(body)).andExpect(status().isForbidden());
+    verifyNoInteractions(service);
+  }
+
+  @Test
+  void fractionalTextualAndOverflowCreditsAreRejectedBeforeTheApplication() throws Exception {
+    for (String quantity : new String[]{"5000.5", "5000.0", "5e3", "\"5000\"", "9223372036854775808"}) {
+      String body = reserveBody(organization).replace("5000", quantity);
+      mvc.perform(service(put(BASE + "/orders/" + order + "/reservation")).content(body))
+          .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("invalid_request"));
+      String link = "{\"organization_id\":\"" + organization + "\",\"cohort_id\":\"" + cohort
+          + "\",\"offer_id\":\"1234\",\"credits_quantity\":" + quantity + "}";
+      mvc.perform(service(post(BASE + "/pools/link")).content(link))
+          .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("invalid_request"));
+    }
     verifyNoInteractions(service);
   }
 

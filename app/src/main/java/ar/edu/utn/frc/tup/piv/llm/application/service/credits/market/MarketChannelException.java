@@ -38,6 +38,10 @@ public class MarketChannelException extends RuntimeException {
     CAPACITY_POOL_NOT_FOUND(false),
     /** Pool exists but no longer accepts new reservations. */
     CAPACITY_POOL_CLOSED(false),
+    /** Historical pool has no G03-authorized package definition. */
+    PACKAGE_NOT_CONFIGURED(false),
+    /** Exactly one authorized package is required. */
+    PACKAGE_MISMATCH(false),
     /** No order with this reference for this caller and tenant. */
     ORDER_NOT_FOUND(false),
     /** Same order identity with different immutable terms. */

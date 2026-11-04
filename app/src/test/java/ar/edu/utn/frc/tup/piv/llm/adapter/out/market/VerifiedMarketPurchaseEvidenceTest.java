@@ -68,6 +68,14 @@ class VerifiedMarketPurchaseEvidenceTest {
   }
 
   @Test
+  void currentAccountingShapeCannotCertifyADebitWithoutTheMissingBindings() {
+    // Test-only answer modeled on Mercado's report, not a real Accounting adapter.
+    var incomplete = new VerifiedMarketPurchaseEvidence(channel, Optional.of(claim ->
+        new Verification(Status.COMMITTED, null, null, reference, null, 0, "h")));
+    expect(Code.PAYMENT_EVIDENCE_MISMATCH, () -> incomplete.requireEvidence(order(MarketEvidence.hold("h")), "DELIVER"));
+  }
+
+  @Test
   void reservationCarriesNoMonetaryClaimAndOnlyTheAgreedMarker() {
     var evidence = new VerifiedMarketPurchaseEvidence(channel, Optional.empty());
     assertThatCode(() -> evidence.requireEvidence(order(MarketEvidence.RESERVATION), "RESERVE")).doesNotThrowAnyException();
