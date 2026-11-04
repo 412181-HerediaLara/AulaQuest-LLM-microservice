@@ -9,11 +9,15 @@ ni sistema paralelo de aprobaciones. No se cambian contratos ni esquema persiste
 
 ## Autorización del alcance y de la propuesta SQL
 
-Autorización explícita del usuario/G03 para esta revisión: «Autorizo expresamente
-mantener el laboratorio E2E y la preparación económica dentro de la PR #402. No quiero
-dividirla en más PRs». Para la herramienta: «Autorizo conservar catalog.py únicamente
-como herramienta offline para validar propuestas y emitir SQL para revisión humana.
-No autorizo ejecutar DML ni modificar bases compartidas».
+El responsable de G03 autoriza expresamente mantener en la misma PR #402 la corrección de
+cotización, las pruebas y laboratorio E2E, las herramientas operativas auxiliares, la matriz
+de precios/bindings, la preparación de configuración ENFORCE y la documentación necesaria.
+Esta autorización cubre únicamente desarrollo y documentación; no requiere dividir la PR.
+
+Para catalog.py --emit-sql autoriza conservar la generación offline de SQL propuesto para
+revisión humana. **No autoriza ejecutar DML, modificar bases compartidas, cargar precios
+reales ni activar ENFORCE.** Los datos de fixtures de tests son sintéticos y efímeros;
+no se interpretan como una carga operativa de catálogo o una autorización de producción.
 
 Esto autoriza el alcance y la emisión offline. No acredita que la persona operadora sea
 dueña de datos ni autoriza ejecutar la propuesta en el servidor; esa aprobación continúa

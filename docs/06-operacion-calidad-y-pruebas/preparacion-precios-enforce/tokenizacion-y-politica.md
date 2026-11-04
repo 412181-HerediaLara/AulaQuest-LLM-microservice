@@ -47,6 +47,9 @@ sea aceptado por Groq: el framing/sistema/historial no suministrados no están e
 SkillContextBudget calcula total <= limit; ContextBudgetEstimateResponse solo lo proyecta.
 El backend no usa ese booleano para aprobar/rechazar creación de skills o inferencia.
 EvaluatorSkillDirectives conserva sus topes independientes en codepoints, sin cambios.
+CalibrationBudgetService consume la ventana del snapshot y la política institucional; no
+compara tokenizer_id ni checksum con el estimador. Sus límites de cantidad/bytes de skills
+y su validación del total recibido siguen independientes de este endpoint consultivo.
 El workbench sí condiciona el avance de su wizard a withinLimit; esta corrección evita
 sus falsos bloqueos por bytes. No hay consumidor interno que exija exact_tokenizer=true.
 La compatibilidad con el frontend compartido sigue sin verificar por falta de checkout.
