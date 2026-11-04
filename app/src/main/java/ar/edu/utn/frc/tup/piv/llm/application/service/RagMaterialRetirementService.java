@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -44,12 +45,11 @@ public class RagMaterialRetirementService {
    * @param jobsParam cola de ingesta
    * @param versionsParam retiro auditado de versiones
    * @param versionGuardParam guardián de versión monotónica */
-  @org.springframework.beans.factory.annotation.Autowired
+  @Autowired
   public RagMaterialRetirementService(
       RagDocumentRetirementPort documentsParam,
       RagMaterialRetirementQueuePort jobsParam,
       RagVersionActivationService versionsParam,
-      @org.springframework.beans.factory.annotation.Autowired(required = false)
       RagMaterialVersionGuard versionGuardParam) {
     this.documents = documentsParam;
     this.jobs = jobsParam;

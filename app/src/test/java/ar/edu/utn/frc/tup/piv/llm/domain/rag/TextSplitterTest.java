@@ -56,4 +56,13 @@ class TextSplitterTest {
     assertThat(pieces.get(0)).isEqualTo(prose);
     assertThat(pieces.get(1)).isEqualTo(table);
   }
+
+  @Test
+  void tableWithOnlyHeaderAndSeparatorDoesNotDropContent() {
+    String headerOnlyTable = "| Encabezado Largo A | Encabezado Largo B | Encabezado Largo C |\n| --- | --- | --- |";
+    List<String> pieces = TextSplitter.splitPage(headerOnlyTable, 30, 5);
+
+    assertThat(pieces).isNotEmpty();
+    assertThat(pieces.get(0)).contains("Encabezado Largo A");
+  }
 }

@@ -54,6 +54,9 @@ final class TableSplitter {
     if (currentChunk.length() > header.length()) {
       chunks.add(currentChunk.toString().trim());
     }
+    if (chunks.isEmpty()) {
+      return List.of(header.trim());
+    }
     return chunks;
   }
 

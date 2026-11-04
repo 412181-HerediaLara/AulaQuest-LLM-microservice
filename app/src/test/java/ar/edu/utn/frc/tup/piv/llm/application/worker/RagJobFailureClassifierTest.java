@@ -170,5 +170,27 @@ class RagJobFailureClassifierTest {
         .isEqualTo("SIZE_LIMIT_EXCEEDED");
     assertThat(RagJobFailureClassifier.diagnosticFromDetails("UNSUPPORTED_MEDIA_TYPE", null).subReason())
         .isEqualTo("UNSUPPORTED_MEDIA_TYPE");
+    assertThat(RagJobFailureClassifier.diagnosticFromDetails("DIAGRAM_WITHOUT_TEXT", null).subReason())
+        .isEqualTo("DIAGRAM_WITHOUT_TEXT");
+    assertThat(RagJobFailureClassifier.diagnosticFromDetails("VIDEO_DISABLED", null).subReason())
+        .isEqualTo("VIDEO_DISABLED");
+    assertThat(RagJobFailureClassifier.diagnosticFromDetails(null, null).subReason())
+        .isEqualTo("EMBEDDING_UNAVAILABLE");
+    assertThat(RagJobFailureClassifier.diagnosticFromDetails("UNKNOWN_CUSTOM", "Mensaje custom").humanHint())
+        .isEqualTo("Mensaje custom");
+  }
+
+  @Test
+  void nullAndEmbeddingFailureDiagnostics() {
+    assertThat(RagJobFailureClassifier.diagnosticFor(null).subReason())
+        .isEqualTo("UNKNOWN_ERROR");
+
+    var embConfig = new ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingConfigurationException("Servicio caido");
+    assertThat(RagJobFailureClassifier.diagnosticFor(embConfig).subReason())
+        .isEqualTo("EMBEDDING_UNAVAILABLE");
+
+    var simpleRejection = new MaterialRejectionException("SIZE_LIMIT_EXCEEDED", "Archivo demasiado grande");
+    assertThat(RagJobFailureClassifier.diagnosticFor(simpleRejection).subReason())
+        .isEqualTo("SIZE_LIMIT_EXCEEDED");
   }
 }
