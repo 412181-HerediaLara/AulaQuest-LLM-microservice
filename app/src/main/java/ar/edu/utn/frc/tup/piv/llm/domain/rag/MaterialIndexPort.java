@@ -46,9 +46,30 @@ public interface MaterialIndexPort {
   /** @param documentId documento cuyos fragmentos se eliminan */
   void deleteChunks(UUID documentId);
 
+  /** Lista los fragmentos indexados de un documento de forma paginada.
+   * @param documentId documento cuyos fragmentos se consultan
+   * @param page número de página (base 0)
+   * @param size tamaño de página
+   * @return página de fragmentos */
+  default DocumentChunkPage getChunks(UUID documentId, int page, int size) {
+    List<DocumentChunk> all = getChunks(documentId);
+    if (all == null || all.isEmpty() || size <= 0) {
+      return DocumentChunkPage.of(List.of(), page, size, all != null ? all.size() : 0);
+    }
+    long start = (long) page * size;
+    if (start >= all.size()) {
+      return DocumentChunkPage.of(List.of(), page, size, all.size());
+    }
+    int fromIndex = (int) start;
+    int toIndex = (int) Math.min((long) (page + 1) * size, all.size());
+    return DocumentChunkPage.of(all.subList(fromIndex, toIndex), page, size, all.size());
+  }
+
   /** @param documentId documento cuyos fragmentos se listan
    * @return todos los fragmentos indexados de ese documento */
-  List<DocumentChunk> getChunks(UUID documentId);
+  default List<DocumentChunk> getChunks(UUID documentId) {
+    return getChunks(documentId, 0, Integer.MAX_VALUE).content();
+  }
 
   /** Facade solo-vectores para contextos sin selector de modalidad (pruebas y
    * wiring acotado): delega todas las escrituras en {@code store} y reporta
@@ -85,6 +106,11 @@ public interface MaterialIndexPort {
       @Override
       public void deleteChunks(UUID documentId) {
         store.deleteChunks(documentId);
+      }
+
+      @Override
+      public DocumentChunkPage getChunks(UUID documentId, int page, int size) {
+        return store.getChunks(documentId, page, size);
       }
 
       @Override

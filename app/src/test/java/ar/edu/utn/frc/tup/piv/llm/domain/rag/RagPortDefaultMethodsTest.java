@@ -141,4 +141,71 @@ class RagPortDefaultMethodsTest {
     assertThat(facade.vectorsEnabled()).isTrue();
     assertThat(calls).containsExactly("delete");
   }
+
+  @Test
+  void vectorStoreDefaultGetChunksPaginatesInFlightList() {
+    VectorStorePort store = new VectorStorePort() {
+      @Override
+      public void indexChunks(UUID documentId, List<DocumentChunk> chunks, List<EmbeddingResult> embeddings) {}
+
+      @Override
+      public void addChunk(DocumentChunk chunk, EmbeddingResult embedding) {}
+
+      @Override
+      public List<DocumentChunk> searchTopK(UUID courseCohortId, List<UUID> documentIds, float[] queryVector, int topK) {
+        return List.of();
+      }
+
+      @Override
+      public List<DocumentChunk> getChunks(UUID documentId) {
+        return List.of(
+            DocumentChunk.nuevo(ID, ID, "d.pdf", 1, 0, "c0"),
+            DocumentChunk.nuevo(ID, ID, "d.pdf", 1, 1, "c1"),
+            DocumentChunk.nuevo(ID, ID, "d.pdf", 1, 2, "c2"));
+      }
+
+      @Override
+      public void deleteChunks(UUID documentId) {}
+    };
+
+    DocumentChunkPage page = store.getChunks(ID, 0, 2);
+    assertThat(page.totalElements()).isEqualTo(3L);
+    assertThat(page.totalPages()).isEqualTo(2);
+    assertThat(page.content()).hasSize(2);
+
+    DocumentChunkPage pageOutOfRange = store.getChunks(ID, 2, 2);
+    assertThat(pageOutOfRange.content()).isEmpty();
+    assertThat(pageOutOfRange.totalElements()).isEqualTo(3L);
+  }
+
+  @Test
+  void materialIndexDefaultGetChunksPaginatesInFlightList() {
+    MaterialIndexPort index = new MaterialIndexPort() {
+      @Override
+      public boolean vectorsEnabled() {
+        return true;
+      }
+
+      @Override
+      public void indexChunks(UUID documentId, List<DocumentChunk> chunks, List<EmbeddingResult> embeddings) {}
+
+      @Override
+      public void addChunk(DocumentChunk chunk, EmbeddingResult embedding) {}
+
+      @Override
+      public void deleteChunks(UUID documentId) {}
+
+      @Override
+      public List<DocumentChunk> getChunks(UUID documentId) {
+        return List.of(
+            DocumentChunk.nuevo(ID, ID, "d.pdf", 1, 0, "c0"),
+            DocumentChunk.nuevo(ID, ID, "d.pdf", 1, 1, "c1"));
+      }
+    };
+
+    DocumentChunkPage page = index.getChunks(ID, 0, 1);
+    assertThat(page.totalElements()).isEqualTo(2L);
+    assertThat(page.totalPages()).isEqualTo(2);
+    assertThat(page.content()).hasSize(1);
+  }
 }
