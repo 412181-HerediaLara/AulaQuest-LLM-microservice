@@ -1,39 +1,21 @@
 /* PostgreSQL efímero, datos sintéticos. Ejecutar desde la raíz con Node y Docker.
  * No conecta a bases existentes; no requiere dependencias npm ni modifica verify.
  * Proyección de las cuatro tablas leídas, con los índices de producción relevantes.
- * Extrae la consulta EXACTA del adaptador para evitar una copia divergente.
+ * Lee queries.sql; JdbcMarketChannelQueryTest comprueba igualdad con el SQL real.
  */
 const {execFileSync} = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const {loadQueries, bindSynthetic} = require('./b8-benchmark-queries.cjs');
 const name = `b8-order-bench-${process.pid}`;
 const docker = (...args) => execFileSync('docker', args, {encoding: 'utf8', maxBuffer: 32 * 1024 * 1024});
 const sql = text => execFileSync('docker', ['exec', '-i', name, 'psql', '-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres'],
   {input: text, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024});
-const source = fs.readFileSync('app/src/main/java/ar/edu/utn/frc/tup/piv/llm/adapter/out/persistence/economy/credits/JdbcMarketChannel.java', 'utf8');
-const query = source.match(/return jdbc.query\("""([\s\S]*?)"""/)[1];
-let index = 0;
-const parameters = ["md5('org')::uuid", "'synthetic-market'", "'order:1'"];
-const local = query.replace(/\?/g, () => parameters[index++]);
+const queries = loadQueries(path.join(__dirname, '../docs/registro/evidencia-b8-rendimiento/queries.sql'));
+const local = bindSynthetic(queries['buyer-order']);
 // Same result and same per-lot dimensions; global aggregation deliberately
 // materializes ALL cohorts before selecting this buyer/order.
-const global = `with positions as materialized (
- select l.id,l.course_cohort_id,l.student_id,l.order_id,l.source_id,
- coalesce(sum(x.delta_usd) filter(where x.dimension='ALLOCATION'),0) allocated,
- coalesce(sum(x.delta_usd) filter(where x.dimension='CONSUMPTION'),0) consumed,
- coalesce(sum(x.delta_usd) filter(where x.dimension='RESERVATION'),0) reserved,
- coalesce(sum(x.delta_usd) filter(where x.dimension='CONSUMPTION_COVERAGE'),0) consumption_coverage,
- coalesce(sum(x.delta_usd) filter(where x.dimension='RESERVATION_COVERAGE'),0) reservation_coverage
- from llm.credit_lots l left join llm.credit_postings x on x.lot_id=l.id group by l.id
- ) select o.id,o.course_cohort_id,o.cap_id,o.student_id,o.amount_usd,o.state,o.version,
- coalesce(sum(p.allocated),0),coalesce(sum(p.consumed+p.consumption_coverage),0),
- coalesce(sum(p.reserved+p.reservation_coverage),0),
- coalesce(sum(greatest(p.allocated-p.consumed-p.consumption_coverage-p.reserved-p.reservation_coverage,0)),0),
- coalesce(bool_or(p.allocated>0 and (s.backing<>'ACTIVE' or s.approval<>'APPROVED')),false)
- from llm.credit_market_orders o left join positions p on p.course_cohort_id=o.course_cohort_id
- and p.student_id=o.student_id and p.order_id=o.id
- left join llm.credit_funding_sources s on s.id=p.source_id
- where o.organization_id=md5('org')::uuid and o.caller_service='synthetic-market' and o.order_reference='order:1' group by o.id`;
+const global = bindSynthetic(queries.global);
 const ddl = `create schema llm;
  create table llm.credit_market_orders(id uuid primary key,course_cohort_id uuid not null,organization_id uuid not null,
  cap_id uuid not null,caller_service varchar(120) not null,order_reference varchar(200) not null,student_id uuid not null,
@@ -96,6 +78,6 @@ let created = false;
       console.log(JSON.stringify(row));
     }
     fs.writeFileSync(path.join(output, 'summary.json'), JSON.stringify({postgres: sql('select version()'), results}, null, 2));
-    fs.writeFileSync(path.join(output, 'queries.sql'), `${local};\n${global};\n`);
+    fs.writeFileSync(path.join(output, 'executed-queries.sql'), `${local};\n${global};\n`);
   } finally { if (created) docker('rm', '-f', name); }
 })().catch(error => { console.error(error.message); process.exitCode = 1; });

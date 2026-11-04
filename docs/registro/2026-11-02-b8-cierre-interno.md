@@ -14,7 +14,7 @@ históricas no reemplazan la autorización del usuario ni aprueban contratos de 
 Fetch inicial: `origin/develop = 6a8bd7ffc`, merge de PR #386, contiene `b1d19cb62`.
 La implementación B8 anterior está integrada; no se reutiliza su rama ni se reabre la PR.
 Incremento: `feature/g03-b8-cierre-interno`, worktree
-`C:/Users/frant/Desktop/tpi-LLM/tpi-llm-b8-closure`, creado desde ese origin/develop.
+`<worktree-b8-closure>`, creado desde ese origin/develop.
 El checkout principal y su trabajo sin seguimiento, las ramas de otras personas, AGENTS.md,
 CLAUDE.md, reglas de calidad, secretos y bases persistentes quedan fuera de este incremento.
 No se ejecutan push, PR, merge ni despliegue.
@@ -117,11 +117,12 @@ Los 3 skips Failsafe son el benchmark opcional de overhead y dos calibraciones q
 modelo ONNX local. Los 12 skips Surefire corresponden a corpus/calibración o grabación opcional,
 modelo ONNX local y reglas Promtool. Las variables de grabación de proveedores reales se quitaron
 solo del proceso de Maven; `LLM_REAL_PROVIDER_SMOKE=false` y `MODERATION_REPLAY_GENERATE=false`.
-No hubo pruebas saltadas de B8, B7, la migración de paquete (entonces V210) ni contratos. Ninguna regla, supresión,
+No hubo pruebas saltadas de B8, B7, la migración de paquete (antes V210; actualmente V211) ni contratos. Ninguna regla, supresión,
 exclusión ni umbral se modificó; no se ejecutó Maven en paralelo.
 
 ## Inventario exacto de archivos
 
+Inventario histórico del incremento; la migración se muestra con su nombre vigente V211 (antes V210).
 Estado antes del commit: 31 archivos staged, ninguno unstaged ni untracked en este worktree.
 Tras el commit, `git status` queda limpio.
 
@@ -136,7 +137,7 @@ M	app/src/main/java/ar/edu/utn/frc/tup/piv/llm/application/port/out/MarketChanne
 M	app/src/main/java/ar/edu/utn/frc/tup/piv/llm/application/service/credits/market/MarketChannelCommands.java
 M	app/src/main/java/ar/edu/utn/frc/tup/piv/llm/application/service/credits/market/MarketChannelException.java
 M	app/src/main/java/ar/edu/utn/frc/tup/piv/llm/application/service/credits/market/MarketCreditChannelService.java
-A	app/src/main/resources/db/migration/V210__credit_market_fixed_package.sql
+A	app/src/main/resources/db/migration/V211__credit_market_fixed_package.sql
 M	app/src/test/java/ar/edu/utn/frc/tup/piv/llm/adapter/in/web/market/MarketCreditChannelControllerTest.java
 M	app/src/test/java/ar/edu/utn/frc/tup/piv/llm/adapter/out/market/VerifiedMarketPurchaseEvidenceTest.java
 M	app/src/test/java/ar/edu/utn/frc/tup/piv/llm/application/service/credits/market/MarketCreditChannelServiceTest.java

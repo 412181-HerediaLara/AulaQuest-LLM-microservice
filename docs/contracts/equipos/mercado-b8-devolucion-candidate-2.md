@@ -17,6 +17,26 @@ El cierre preserva reservas y capacidad restringida. G03 documentó reactivació
 reintento de entrega y cierre efectivo. Si no se recupera el respaldo ni existe compensación
 ratificada, el caso permanece bloqueado sin cancelar derechos ni liberar fondos ajenos.
 
+## Compatibilidad con pedidos del candidato 1
+
+`package_credits` y `packages_available` son campos de **respuesta** del vínculo. No se exige
+agregar `package_credits` a ningún pedido: el tamaño sigue viajando en `credits_quantity`.
+Un cliente debe aceptar `contract_version=b8-candidate-2` y coordinar su interpretación antes
+de activar el canal; no se promete compatibilidad semántica para compras de cantidad libre.
+
+| Pedido a `/pools/link` | Respuesta del candidato 2 |
+|---|---|
+| Payload anterior sin `package_credits`, con `credits_quantity` entero igual al paquete durable y oferta decimal válida | 200, `package_credits` y `packages_available` en la respuesta |
+| Sin `credits_quantity` (campo ya requerido en candidato 1) | 400 `invalid_request`, sin efectos |
+| Cantidad válida pero distinta del paquete durable | 409 `package_mismatch`, sin efectos |
+| Cupo histórico sin definición autorizada | 409 `package_not_configured`, sin efectos |
+
+`MarketCreditChannelControllerTest.candidateOneLinkPayloadNeedsNoPackageCreditsFieldAndKeepsExplicitRejections`
+ejercita HTTP y el servicio real, con puertos de persistencia simulados, y verifica que no se
+ejecuten comandos económicos. `CreditMarketChannelIT` prueba las restricciones de cantidades
+de reserva y el replay histórico con PostgreSQL. El cierre/reemplazo de un paquete equivocado
+está en el runbook; la definición no cambia aunque aún no existan reservas.
+
 | Asunto | Confirmado por Mercado | Implementado / decisión G03 | Pendiente externo |
 |---|---|---|---|
 | Cohorte | course_id identifica cohorte lógica | UUID exigido en frontera LLM | Cursos garantiza UUID |

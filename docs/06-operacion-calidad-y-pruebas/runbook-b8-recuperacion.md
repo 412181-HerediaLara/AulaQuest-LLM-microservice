@@ -21,6 +21,40 @@ Mercado controla la saga y la matrícula; Accounting certifica el estado monetar
 inferirlo desde `hold_id` o `paid=true`. Sin verificador aprobado, entrega/cancelación responden
 503 y no mutan fondos. El procedimiento queda preparado, no probado entre equipos reales.
 
+## Corregir una definición de paquete equivocada
+
+La definición la autoriza G03: Mercado solo compara `credits_quantity` con el paquete guardado.
+`package_credits` permanece inmutable incluso en un pool OPEN sin órdenes ni reservas. No se
+edita ni elimina el cupo, se reutiliza su oferta ni se cambia el trigger V211 para corregirlo.
+
+1. Coordinar con Mercado la suspensión de ventas de la oferta equivocada. El operador G03
+   inspecciona estado, versión, órdenes, reservas y respaldo en la organización/cohorte correctas;
+   registra la incidencia y la definición aprobada, sin asumir que OPEN significa «sin compromisos».
+2. Solicitar el cierre mediante la operación B8 existente
+   `POST /api/llm/internal/v1/credit-market/pools/{capacity_pool_id}/closure-requests`
+   (o el comando interno correspondiente, si el transporte sigue deshabilitado). No habilitar
+   el canal para ejecutar este procedimiento. Con capacidad activa y sin compromisos, el cierre
+   devuelve CLOSED y libera la capacidad una sola vez; repetirlo no vuelve a liberarla.
+3. Si queda CLOSING, capacidad restringida u órdenes pendientes, seguir «Recuperar y reintentar»
+   antes de dar el cierre por efectivo. No forzar estados, borrar reservas ni reasignar el mismo
+   respaldo comprometido a otro cupo. Conservar versiones, referencias y liberación confirmada.
+4. Tras confirmar CLOSED, G03 autoriza un **nuevo cupo con una nueva oferta estable de Mercado**:
+   `MarketCapacityPort.configureCap` con la nueva referencia y versión inicial de creación, seguido
+   de `bindPackage` con el nuevo tamaño aprobado y la versión vigente del nuevo cupo. Revalidar
+   fondos disponibles y aprobación; el cierre no autoriza financiamiento adicional. Son los
+   mecanismos internos existentes, no una nueva ruta de administración ni SQL manual.
+5. Mercado valida el nuevo vínculo con `/pools/link`, enviando el tamaño aprobado en
+   `credits_quantity`. Verificar nuevo pool OPEN, paquete y capacidad, conservar la relación
+   entre incidencia, cupo cerrado y reemplazo. El cupo anterior mantiene identidad y paquete,
+   queda CLOSED y rechaza reservas nuevas. No redirigir órdenes históricas al reemplazo.
+
+Si el reemplazo también resulta incorrecto, cerrar ese cupo y repetir el procedimiento con
+nuevas identidades; nunca reabrir, renombrar o eliminar el anterior. El IT
+`anIncorrectPackageOnAnEmptyOpenPoolIsRecoveredByClosureAndANewOffer` fija esta decisión con
+PostgreSQL: rebinding rechazado aun vacío, cierre/liberación idempotentes, nueva oferta/paquete,
+reserva válida en el reemplazo y conciliación sin duplicar fondos. No prueba coordinación real
+con Mercado ni certifica un actor administrativo provisionado.
+
 ## Recuperar y reintentar
 
 1. Suspender nuevas confirmaciones de débito desde Mercado si hay restricción. Si se solicita

@@ -1,5 +1,5 @@
-
-        select o.id,o.course_cohort_id,o.cap_id,o.student_id,o.amount_usd,o.state,o.version,
+-- name: buyer-order
+select o.id,o.course_cohort_id,o.cap_id,o.student_id,o.amount_usd,o.state,o.version,
           coalesce(sum(p.allocated_usd),0) delivered,
           coalesce(sum(p.consumed_usd+p.consumption_coverage_usd),0) applied,
           coalesce(sum(p.reserved_usd+p.reservation_coverage_usd),0) reserved,
@@ -20,9 +20,11 @@
           group by l.id
         ) p on true
         left join llm.credit_funding_sources s on s.id=p.source_id
-        where o.organization_id=md5('org')::uuid and o.caller_service='synthetic-market' and o.order_reference='order:1'
+        where o.organization_id=? and o.caller_service=? and o.order_reference=?
         group by o.id
         ;
+
+-- name: global
 with positions as materialized (
  select l.id,l.course_cohort_id,l.student_id,l.order_id,l.source_id,
  coalesce(sum(x.delta_usd) filter(where x.dimension='ALLOCATION'),0) allocated,
@@ -39,4 +41,4 @@ with positions as materialized (
  from llm.credit_market_orders o left join positions p on p.course_cohort_id=o.course_cohort_id
  and p.student_id=o.student_id and p.order_id=o.id
  left join llm.credit_funding_sources s on s.id=p.source_id
- where o.organization_id=md5('org')::uuid and o.caller_service='synthetic-market' and o.order_reference='order:1' group by o.id;
+ where o.organization_id=? and o.caller_service=? and o.order_reference=? group by o.id;

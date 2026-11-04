@@ -412,6 +412,42 @@ class CreditMarketChannelIT {
   // ---------------------------------------------------------------- closure
 
   @Test
+  void anIncorrectPackageOnAnEmptyOpenPoolIsRecoveredByClosureAndANewOffer() {
+    UUID pool = provision("0.10");
+    var service = service(jdbc, accounting);
+    assertThat(service.pool(caller(), course, pool).state()).isEqualTo("OPEN");
+    assertThat(count("credit_market_orders")).isZero();
+    assertThat(poolReserved(pool)).isZero();
+    assertThatThrownBy(() -> core(jdbc).bindPackage(binding(pool, 10000)))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.consumption.IdempotencyConflictException.class);
+
+    var closed = service.close(caller(), course, pool);
+    assertThat(closed.state()).isEqualTo("CLOSED");
+    assertThat(closed.closure().pending()).isFalse();
+    assertThat(closed.closure().releasedUsd()).isEqualByComparingTo("0.10");
+    assertThat(service.close(caller(), course, pool).closure().releasedUsd()).isZero();
+    expect(Code.CAPACITY_POOL_CLOSED, () -> service.reserve(caller(),
+        reservation(UUID.randomUUID().toString(), pool, student, PACKAGE)));
+
+    String correctedOffer = "5678";
+    UUID replacement = core(jdbc).configureCap(new MarketCapacityPort.Cap(
+        context(), correctedOffer, "DIRECT_PURCHASE", new BigDecimal("0.10"), 0));
+    core(jdbc).bindPackage(new MarketCapacityPort.PackageBinding(context(), replacement, correctedOffer, 10000, 1));
+    var linked = service.link(caller(), new MarketChannelCommands.PoolLink(course, correctedOffer, 10000));
+    assertThat(linked.pool()).isNotEqualTo(pool);
+    assertThat(linked.state()).isEqualTo("OPEN");
+    assertThat(linked.packageCredits()).isEqualTo(10000);
+    assertThat(linked.packagesAvailable()).isEqualTo(1);
+    assertThat(service.link(caller(), new MarketChannelCommands.PoolLink(course, OFFER, PACKAGE)).state())
+        .isEqualTo("CLOSED");
+    assertThat(service.reserve(caller(), new Reservation(course, UUID.randomUUID().toString(),
+        correctedOffer, replacement, student, 10000)).state()).isEqualTo("RESERVED");
+    assertThat(count("credit_market_orders")).isEqualTo(1);
+    assertThat(allocations()).isZero();
+    reconciles();
+  }
+
+  @Test
   void closureStopsSalesKeepsCommitmentsAndBecomesEffectiveOnlyWhenResolved() {
     UUID pool = provision("0.10");
     var service = service(jdbc, accounting);
