@@ -14,9 +14,9 @@ try {
         throw 'Laboratory report is stale'
     }
     [xml]$results = Get-Content -Raw -LiteralPath $report.FullName
-    if ([int]$results.testsuite.tests -ne 3 -or [int]$results.testsuite.failures -ne 0 `
+    if ([int]$results.testsuite.tests -ne 4 -or [int]$results.testsuite.failures -ne 0 `
         -or [int]$results.testsuite.errors -ne 0 -or [int]$results.testsuite.skipped -ne 0) {
-        throw 'Expected three executed laboratory scenarios with no failures, errors or skips'
+        throw 'Expected four executed laboratory scenarios with no failures, errors or skips'
     }
 } finally {
     Pop-Location

@@ -1,5 +1,10 @@
 # Cierre ejecutable de Créditos: evidencia y límites
 
+> Registro histórico anterior a la ampliación de #402. Sus gates y snapshots no
+> acreditan el árbol ampliado o el servidor posterior. Ver la
+> [actualización](2026-11-03-creditos-pr402-ampliacion.md).
+
+
 Rama local `fix/g03-credit-e2e-closure`, base `origin/develop`
 `d260f873528bee8a5b8aa66724e4eb52a2464f15`. Sin commit, push, PR, merge ni despliegue.
 No se tocaron worktrees de otros integrantes, AGENTS.md, CLAUDE.md, contratos, migraciones,

@@ -44,8 +44,8 @@ Scenarios:
    its delayed HTTP classifier response, three stages settle 50 exact test Credits,
    holds release, final balance is 100950 and replay does not dispatch again. The
    pre-existing allocation is preserved instead of adding AUTO_INITIAL.
-2. `invalidTutorPriceDoesNotOpenAnAccountOrGrantBeforeRejecting`, with missing and
-   stale price snapshots: 503 `ai_pricing_unavailable`, no financial account/grant
+2. `invalidTutorPriceDoesNotOpenAnAccountOrGrantBeforeRejecting`, with missing, stale-reference and
+   future-effective price snapshots: 503 `ai_pricing_unavailable`, no financial account/grant
    and no inference HTTP request.
 
 Results are written to `app/target/failsafe-reports`. A completed Maven invocation
@@ -63,3 +63,7 @@ are absent from the JAR. No production flag can enable this test-only fixture.
 
 Testcontainers performs infrastructure cleanup; no `docker compose down`, volume
 deletion, shared database cleanup or SSH command belongs to this runner.
+
+For the reviewed price-import mechanism, opt-in Compose overlay and rollback, see
+[OPERATIONS.md](OPERATIONS.md). The expanded runner requires four scenarios; the
+three-scenario counts above describe the original dated run, not the expanded tree.

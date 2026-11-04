@@ -2,23 +2,20 @@
 
 ## Base y estado acreditado
 
-Preparado para Agostina el 2026-11-03. Código examinado: `d260f873528bee8a5b8aa66724e4eb52a2464f15`
-(origin/develop, merge #399). La imagen compartida se basa en `280a93975bf3cc284e2b7e561ed332fcd617cd9c`,
-head de la PR #397 todavía abierta: servidor desplegado y develop no son equivalentes. Las rutas de
-`CourseBudgetController` e `IndividualBudgetController` no cambian entre esos dos commits.
+Actualización de la ampliación #402, 2026-11-03. Último inventario acreditado:
+`2026-11-03T21:56:01Z`, imagen `ghcr.io/2026-p4-be/tpi-llm:develop-bb6c0db`,
+JAR `aaa9194ce4116a4681163feefa3b14069ec03056ae08248c16175b9db4cc7c28`.
+OFF, flags económicos deshabilitados y catálogo vacío. Reemplaza como fotografía del
+servidor el inventario previo fix-280a939. Las rutas/DTO de los cuatro archivos
+referenciados abajo no tienen diferencias entre ac3b44d y origin/develop bb6c0db.
+Ver [matriz y bindings](preparacion-precios-enforce/matriz.md).
+No se hizo escritura ni recreación ni se atribuye una prueba positiva de frontend.
 
-Revalidación SSH de este cierre, 2026-11-03 17:25:16 UTC: imagen `ghcr.io/2026-p4-be/tpi-llm:fix-280a939`,
-JAR SHA-256 `3aecfa99aebe94a6662e885822cfb88cca1a5a76dcc17630390a61b5a3d3a2ca`, tres contenedores healthy,
-health UP, Flyway V210 sin errores; una bolsa y cero precios, asignaciones, cuentas, inicializaciones,
-operaciones y cohortes de partidas. Modo individual OFF, flags económicos false. Las rutas consultadas
-sin sesión responden 401: acredita autenticación, no un resultado positivo de un usuario.
-No se hizo escritura ni recreación del servidor. Ningún resultado de laboratorio prueba una sesión de frontend allí.
-
-El cierre local terminó con clean compile, verify completo y jacoco:report aprobados.
-El laboratorio focalizado pasó 3 escenarios y TutorEconomicBudgetIT completo pasó 18;
-EconomicLedgerIT pasó 75, sin skips en esas clases. Ver [evidencia final](../registro/2026-11-03-creditos-e2e-cierre.md).
-Frontend confirmó que URL, cohorte y cuentas todavía están en coordinación: no se intentó
-crearlas ni se usó esa dependencia para detener el laboratorio G03.
+El [informe original](../registro/2026-11-03-creditos-e2e-cierre.md) conserva el gate
+del árbol anterior. El [cierre de ampliación](../registro/2026-11-03-creditos-pr402-ampliacion.md)
+distingue los tests focalizados nuevos de los gates completos, postergados expresamente
+hasta integrar la otra PR. Frontend sigue coordinando URL, cohorte y sesiones reales;
+no se intentó crear usuarios ni cohortes.
 
 | Pendiente | Dueño | Cambio/prueba concreta | Estado al preparar esta guía |
 |---|---|---|---|
