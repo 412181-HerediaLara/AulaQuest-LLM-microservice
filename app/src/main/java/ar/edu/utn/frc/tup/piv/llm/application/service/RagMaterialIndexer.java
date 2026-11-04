@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.RagActiveVersionCollision;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityEvaluator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialAlreadyIndexedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialVersionState;
@@ -15,6 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryMetadata;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialFileName;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.QualityReport;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportedMediaTypes;
@@ -53,6 +55,8 @@ public class RagMaterialIndexer {
   private static final Logger LOG = LoggerFactory.getLogger(RagMaterialIndexer.class);
   /** Longitud del extracto de preview guardado con el documento. */
   private static final int PREVIEW_LENGTH = 250;
+  /** Regla incumplida cuando el material no produce ningún fragmento. */
+  private static final String NO_INDEXABLE_CHUNKS = "NO_INDEXABLE_CHUNKS";
 
   /** Almacén de indexación configurable (vectores y/o léxico). */
   private final MaterialIndexPort materialIndex;
@@ -203,6 +207,7 @@ public class RagMaterialIndexer {
     List<RagPage> classified = pageClassification.classify(classifiedPages);
     boolean ocrTruncated =
         appendOcrChunks(courseCohortId, documentId, fileName, pdf, classified, chunks);
+    requireChunks(job, pages, chunks);
     String text =
         classifiedPages.stream().map(ExtractedPage::text).collect(Collectors.joining("\n\n"));
     String preview =
@@ -266,6 +271,23 @@ public class RagMaterialIndexer {
           return toWrite;
         });
     return writeOrYield(job, write, document, metadata);
+  }
+
+  /** Un material que no produjo ningún fragmento no sirve al RAG: se rechaza
+   * como fallo de calidad en lugar de darlo por indexado.
+   * @param job trabajo de ingesta
+   * @param pages páginas extraídas
+   * @param chunks fragmentos generados */
+  private static void requireChunks(
+      RagIngestionJob job, List<ExtractedPage> pages, List<DocumentChunk> chunks) {
+    if (!chunks.isEmpty()) {
+      return;
+    }
+    QualityReport empty =
+        new QualityReport(
+            null, job.courseCohortId(), job.contentId(), job.version(), pages.size(), 0.0, 0.0,
+            pages.size(), 0, false, null);
+    throw new IngestionQualityBelowThresholdException(empty, List.of(NO_INDEXABLE_CHUNKS));
   }
 
   /** Escribe la versión o la rehace si otra entró activa (V75).

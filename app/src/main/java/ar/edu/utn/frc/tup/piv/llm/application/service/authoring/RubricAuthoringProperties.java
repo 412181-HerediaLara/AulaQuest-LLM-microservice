@@ -24,7 +24,7 @@ public class RubricAuthoringProperties {
   /** Caracteres máximos del JSON pegado (modo C), por defecto. */
   private static final int DEFAULT_MAX_PASTE_CHARS = 100_000;
   /** Tokens de salida de la validación previa, por defecto. */
-  private static final int DEFAULT_PREFLIGHT_MAX_OUTPUT_TOKENS = 400;
+  private static final int DEFAULT_PREFLIGHT_MAX_OUTPUT_TOKENS = 2048;
 
   /** Validaciones previas insuficientes seguidas que bloquean. */
   private int maxAttempts;

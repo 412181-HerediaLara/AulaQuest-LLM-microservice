@@ -34,7 +34,7 @@ final class InferenceResponses {
     String waiting = operation.status() == InferenceStatus.WAITING && detail.waitReason() != null
         ? detail.waitReason().name() : null;
     var failure = operation.status() == InferenceStatus.FAILED
-        ? new InferenceResponse.Failure(detail.failureReason().name(), detail.failureReason().detail()) : null;
+        ? new InferenceResponse.Failure(detail.failureReason().name(), detail.failureMessage()) : null;
     var timeline = view.timeline();
     return new InferenceResponse(identity, waiting, failure, output(operation), run(operation),
         new InferenceResponse.Timeline(timeline.createdAt(), timeline.dispatchedAt(), timeline.completedAt(),

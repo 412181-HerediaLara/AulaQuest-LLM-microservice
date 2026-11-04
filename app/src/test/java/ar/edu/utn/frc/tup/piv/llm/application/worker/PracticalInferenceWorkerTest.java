@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -48,6 +49,18 @@ class PracticalInferenceWorkerTest {
     worker.dispatch();
 
     verify(execute).execute(fine);
+  }
+
+  @Test
+  void anOperationWaitingForTheProviderIsExecutedAgainOnEveryTurnItIsClaimed() {
+    var waiting = key();
+    when(operations.claimRunnable(5, Duration.ofSeconds(60))).thenReturn(List.of(waiting));
+    when(execute.execute(waiting)).thenReturn(Optional.empty());
+
+    worker.dispatch();
+    worker.dispatch();
+
+    verify(execute, times(2)).execute(waiting);
   }
 
   @Test

@@ -17,6 +17,8 @@ final class FakeEvaluatorReplyFactory {
       Pattern.compile("(?m)^([\\p{Ll}\\p{Nd}_]+) \\([^\\n]*, peso [^)\\n]*\\):");
   /** Hash del perfil que activa el contrato WP10-B. */
   private static final Pattern PROFILE_HASH = Pattern.compile("\\\"profileHash\\\":\\\"([0-9a-f]{64})\\\"");
+  /** Pedido del envelope WP10-B sin hash (calibración de curso). */
+  private static final String STRUCTURED_MARKER = "schemaVersion=\"1.0\"";
   /** Campo que señala que se debe incluir justificación y confianza. */
   private static final String EXPLAINED_MARKER = "\"justification\"";
   /** Confianza fija declarada por el proveedor de prueba. */
@@ -69,10 +71,13 @@ final class FakeEvaluatorReplyFactory {
       structuredScores.add(Map.of("unitId", keys.get(index), "score", value));
     }
     Matcher profileMatcher = PROFILE_HASH.matcher(prompt);
-    if (profileMatcher.find()) {
+    boolean withHash = profileMatcher.find();
+    if (withHash || prompt.contains(STRUCTURED_MARKER)) {
       Map<String, Object> envelope = new LinkedHashMap<>();
       envelope.put("schemaVersion", "1.0");
-      envelope.put("profileHash", profileMatcher.group(1));
+      if (withHash) {
+        envelope.put("profileHash", profileMatcher.group(1));
+      }
       envelope.put("scores", structuredScores);
       if (prompt.contains(EXPLAINED_MARKER)) {
         envelope.put("metadata", evaluatorMetadata(keys));

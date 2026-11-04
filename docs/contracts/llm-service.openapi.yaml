@@ -1,10 +1,18 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.47.0
+  version: 4.48.1
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.48.1 (solo descripción)
+
+    `InferenceOutput.raw_text` y `parsed` reflejan la eliminación de la clave de metadatos `$schema` copiada por el modelo en la raíz, cuando la salida solo cumple el esquema sin ella.
+
+    ## Cambios de la 4.48.0 (aditivo)
+
+    `POST /v1/courses/{courseCohortId}/open-answer-corrections` acepta `ai_correction`, opcional. Con `false` (el docente apagó la IA en la pregunta) la corrección es solo sin IA: no se consulta el modo del curso, no se llama a ningún modelo ni a embeddings (la búsqueda por enunciado es léxica) y la respuesta sale con `correction_path` `NO_AI`, `ai_outcome` `NOT_APPLIED` y `needs_review: true`, y se guarda bajo la clave como cualquier resultado. Ausente o `true` se corrige igual que antes: decide el modo del curso. Un valor que no es booleano es 400.
 
     ## Cambios de la 4.47.0 (aditivo)
 
@@ -8312,6 +8320,9 @@ components:
           maxItems: 10
           items: { $ref: '#/components/schemas/OpenAnswerGradingCriterion' }
           description: "4.36.0. Criterios de la rúbrica (criterion.criteria del ítem), de la versión de la pregunta que vio el alumno. Los pesos suman exactamente 100 y las claves no se repiten. Los nombres, descripciones y grading_instructions juntos no pasan de 4000 caracteres (code points). Solo los usa el camino con IA; con criterios, grading_instructions es una instrucción general. Un criterio inválido es 400 con una violación por ruta."
+        ai_correction:
+          type: boolean
+          description: "4.48.0. Marca de la pregunta (ai_correction del ítem). false: solo corrección sin IA, sin consultar el modo del curso ni llamar a modelos o embeddings; la respuesta sale NO_AI con ai_outcome NOT_APPLIED. Ausente o true: decide el modo del curso, como antes."
     OpenAnswerGradingCriterion:
       type: object
       description: Criterio de la rúbrica del docente, como una dimensión de prácticos. Es criterio del docente, nunca llega al alumno.
@@ -10036,7 +10047,7 @@ components:
       type: object
       required: [raw_text, schema_valid]
       properties:
-        raw_text: { type: string, description: 'Texto del modelo, sin reparar. Única excepción: si toda la salida es un solo bloque markdown (```json o ```) cuyo JSON cumple el esquema, va sin la envoltura.' }
+        raw_text: { type: string, description: 'Texto del modelo, sin reparar, con dos excepciones: si toda la salida es un solo bloque markdown (```json o ```) cuyo JSON cumple el esquema, va sin la envoltura; si el modelo copió la clave de metadatos de JSON Schema "$schema" a la raíz del objeto y la salida solo cumple el esquema sin ella, se elimina esa clave.' }
         parsed: { type: object, nullable: true, additionalProperties: true }
         schema_valid: { type: boolean }
         schema_errors: { type: array, items: { $ref: '#/components/schemas/InferenceSchemaError' } }

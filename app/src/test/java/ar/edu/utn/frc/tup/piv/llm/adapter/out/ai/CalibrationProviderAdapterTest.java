@@ -155,6 +155,17 @@ class CalibrationProviderAdapterTest {
   }
 
   @Test
+  void aProviderBrieflyOverCapacityIsRetriedLikeARateLimit() {
+    var adapter = retrying(3);
+    when(gateway.invoke(eq(DEPLOYMENT), any(), any()))
+        .thenThrow(new ProviderException("PROVIDER_HTTP_503", "over capacity", null, ProviderFailure.http(503)))
+        .thenReturn(new ProviderReply("{}", 3, 2, "fp"));
+
+    assertThat(adapter.invoke(DEPLOYMENT, copy(), call()).inputTokens()).isEqualTo(3);
+    assertThat(waits).containsExactly(15_000L);
+  }
+
+  @Test
   void otherFailuresAreNotRetried() {
     var adapter = retrying(3);
     when(gateway.invoke(eq(DEPLOYMENT), any(), any()))

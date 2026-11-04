@@ -3,9 +3,11 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseCalibrationPermissionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.BundleFixtures;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
@@ -20,6 +22,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
@@ -35,6 +38,7 @@ class RubricAuthoringConfirmationIT extends AbstractIntegrationIT {
        {"key":"claridad","name":"Claridad","weight":40,"description":"Explica con claridad"}]""";
 
   @MockitoBean CourseCalibrationPermissionPort calibrationPermissions;
+  @Autowired CalibrationRunRepository runs;
 
   /** Courses no está levantado: el permiso de calibración se resuelve como ALLOWED. */
   @BeforeEach
@@ -131,11 +135,45 @@ class RubricAuthoringConfirmationIT extends AbstractIntegrationIT {
         + " where id = ?", UUID.class, golden)).isEqualTo(rubric);
     assertThat(jdbc.queryForObject("select idempotency_key from llm.calibration_runs where id = ?", UUID.class,
         run)).isEqualTo(key);
+    // Como "Lanzar calibración": un grupo de estabilidad de 3 corridas, visible en el historial.
+    UUID group = jdbc.queryForObject("select stability_group_id from llm.calibration_runs where id = ?",
+        UUID.class, run);
+    assertThat(group).isNotNull();
+    assertThat(count("select count(*) from llm.calibration_runs where stability_group_id = ?"
+        + " and calibration_seed is not null", group)).isEqualTo(3);
+    var history = body(mvc.perform(asHumanTeacher(
+        get("/api/llm/courses/" + course + "/calibrations/stability-groups"), course))
+        .andExpect(status().isOk()));
+    assertThat(history.path("items").get(0).path("id").asText()).isEqualTo(group.toString());
+    assertThat(history.path("items").get(0).path("runs").get(0).path("id").asText())
+        .isEqualTo(run.toString());
 
     var again = body(confirm(course, key, body).andExpect(status().isCreated()));
     assertThat(again.path("calibration_run_id").asText()).isEqualTo(run.toString());
     assertThat(count("select count(*) from llm.rubric_families where course_id = ?", course)).isEqualTo(1);
     assertThat(count("select count(*) from llm.golden_set_families where course_id = ?", course)).isEqualTo(1);
+  }
+
+  @Test
+  void aFailedRunCancelsTheRunsStillQueuedInItsGroup() throws Exception {
+    seedCertifiedCalibrationTarget();
+    UUID course = UUID.randomUUID();
+    var created = body(confirm(course, UUID.randomUUID(), confirmation("EXTERNAL_AI", BundleFixtures.bundle(3)))
+        .andExpect(status().isCreated()));
+    UUID run = UUID.fromString(created.path("calibration_run_id").asText());
+    UUID group = jdbc.queryForObject("select stability_group_id from llm.calibration_runs where id = ?",
+        UUID.class, run);
+
+    jdbc.update("update llm.calibration_runs set state = 'FAILED', started_at = now(), finished_at = now()"
+        + " where id = ?", run);
+    runs.refreshStability(run);
+
+    assertThat(count("select count(*) from llm.calibration_runs where stability_group_id = ?"
+        + " and state = 'CANCELLED' and finished_at is not null", group)).isEqualTo(2);
+    assertThat(jdbc.queryForObject("select state::text from llm.calibration_stability_groups where id = ?",
+        String.class, group)).isEqualTo("FAILED");
+    assertThat(jdbc.queryForObject("select finished_at is not null from llm.calibration_stability_groups"
+        + " where id = ?", Boolean.class, group)).isTrue();
   }
 
   @Test
@@ -162,7 +200,9 @@ class RubricAuthoringConfirmationIT extends AbstractIntegrationIT {
       pool.shutdownNow();
     }
     assertThat(count("select count(*) from llm.rubric_families where course_id = ?", course)).isEqualTo(1);
-    assertThat(count("select count(*) from llm.calibration_runs where course_id = ?", course)).isEqualTo(1);
+    assertThat(count("select count(*) from llm.calibration_stability_groups where course_id = ?", course))
+        .isEqualTo(1);
+    assertThat(count("select count(*) from llm.calibration_runs where course_id = ?", course)).isEqualTo(3);
   }
 
   @Test

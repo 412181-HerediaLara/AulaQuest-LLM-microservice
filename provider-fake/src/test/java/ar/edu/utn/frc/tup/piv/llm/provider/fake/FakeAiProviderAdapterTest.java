@@ -39,6 +39,16 @@ class FakeAiProviderAdapterTest {
   }
 
   @Test
+  void theGraderFailsLikeAProviderAnsweringTheStatusOfItsModeMarker() {
+    var failing = invocation(FakeProviderAdapter.PRACTICAL_GRADER_MODEL_ID, "evidencia MODO:HTTP_502");
+
+    assertThatThrownBy(() -> adapter.invoke(credential, failing)).isInstanceOfSatisfying(ProviderException.class,
+        failure -> assertThat(failure.metadata().httpStatus()).isEqualTo(502));
+    assertThat(adapter.invoke(credential, invocation(FakeProviderAdapter.PRACTICAL_GRADER_MODEL_ID, "evidencia"))
+        .text()).isEqualTo("{\"score\":80}");
+  }
+
+  @Test
   void validTutorModelIsDeterministic() {
     var invocation = invocation(FakeProviderAdapter.TUTOR_VALID_MODEL_ID, "system\n\n¿Cómo empiezo?");
 
@@ -462,6 +472,19 @@ class FakeAiProviderAdapterTest {
     assertThat(response.path("metadata").path("justification").path("clarity").asText())
         .isNotBlank();
     assertThat(response.path("metadata").path("confidence").asDouble()).isEqualTo(0.8);
+  }
+
+  @Test
+  void evaluatorAskedForTheEnvelopeWithoutHashReturnsItWithoutHash() throws Exception {
+    String prompt = "autonomia (Autonomía, peso 100): criterio\n"
+        + "Respondé exclusivamente JSON, sin Markdown, con schemaVersion=\"1.0\" y scores como array.";
+
+    JsonNode response = mapper.readTree(adapter.invoke(credential,
+        invocation(FakeProviderAdapter.EVALUATOR_VALID_MODEL_ID, prompt)).text());
+
+    assertThat(response.path("schemaVersion").asText()).isEqualTo("1.0");
+    assertThat(response.has("profileHash")).isFalse();
+    assertThat(response.path("scores").get(0).path("unitId").asText()).isEqualTo("autonomia");
   }
 
   @Test

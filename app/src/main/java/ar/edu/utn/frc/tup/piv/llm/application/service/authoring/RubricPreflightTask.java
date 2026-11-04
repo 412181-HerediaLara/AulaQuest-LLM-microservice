@@ -19,7 +19,7 @@ import org.springframework.stereotype.Component;
 @DetailedPromptEnabled
 public class RubricPreflightTask implements AuthoringTask {
   /** Plantilla de sistema. */
-  private static final String SYSTEM = AuthoringPrompts.load("rubric-preflight-system-v1.txt");
+  private static final String SYSTEM = AuthoringPrompts.load("rubric-preflight-system-v2.txt");
   /** Largo máximo de un motivo. */
   private static final int MAX_REASON = 400;
 

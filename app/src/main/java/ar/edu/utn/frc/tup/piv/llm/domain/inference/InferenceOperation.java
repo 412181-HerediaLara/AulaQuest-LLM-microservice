@@ -122,9 +122,23 @@ public record InferenceOperation(InferenceKey key, String requestHash, Inference
    * @param failureReason por qué falló, o {@code null}
    * @param output salida original del modelo, sin reparar, o {@code null}
    * @param violations errores de validación por ruta
-   * @param run modelo, uso y fin de la generación, o {@code null} */
+   * @param run modelo, uso y fin de la generación, o {@code null}
+   * @param failureDetail qué falló, sin secretos ni contenido, o {@code null} */
   public record Detail(WaitReason waitReason, FailureReason failureReason, String output,
-      List<SchemaViolation> violations, ModelRun run) {
+      List<SchemaViolation> violations, ModelRun run, String failureDetail) {
+    /** Tope de la columna {@code failure_detail}. */
+    private static final int MAX_FAILURE_DETAIL = 500;
+
+    /** Sin detalle propio del fallo: rige el texto fijo del motivo.
+     * @param waitParam por qué espera
+     * @param failureParam por qué falló
+     * @param outputParam salida original
+     * @param violationsParam errores por ruta
+     * @param runParam modelo, uso y fin de la generación */
+    public Detail(WaitReason waitParam, FailureReason failureParam, String outputParam,
+        List<SchemaViolation> violationsParam, ModelRun runParam) {
+      this(waitParam, failureParam, outputParam, violationsParam, runParam, null);
+    }
 
     /** Sin datos de la llamada.
      * @param waitParam por qué espera
@@ -139,6 +153,18 @@ public record InferenceOperation(InferenceKey key, String requestHash, Inference
     /** Copia inmutable de los errores. */
     public Detail {
       violations = List.copyOf(Objects.requireNonNullElse(violations, List.of()));
+      if (failureDetail != null && failureDetail.length() > MAX_FAILURE_DETAIL) {
+        failureDetail = failureDetail.substring(0, MAX_FAILURE_DETAIL);
+      }
+    }
+
+    /** @return el detalle propio del fallo o, sin él, el texto fijo del motivo;
+     * {@code null} si no hay fallo */
+    public String failureMessage() {
+      if (failureReason == null) {
+        return null;
+      }
+      return failureDetail != null ? failureDetail : failureReason.detail();
     }
   }
 
