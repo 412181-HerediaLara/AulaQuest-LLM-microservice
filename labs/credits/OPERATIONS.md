@@ -9,13 +9,15 @@ ni sistema paralelo de aprobaciones. No se cambian contratos ni esquema persiste
 
 ## Autorización del alcance y de la propuesta SQL
 
-El alcance está autorizado por los pedidos explícitos del usuario en esta sesión:
-«No quiero abrir otra rama ni otra PR para estos cambios» y «Prepará el mecanismo de
-carga de precios para que pueda ejecutarse posteriormente con autorización explícita,
-de forma segura, idempotente y verificable. No ejecutes escrituras en la BD compartida».
-Esto autoriza laboratorio y preparación offline dentro de #402; no acredita que la persona
-operadora sea dueña de datos ni autoriza ejecutar DML en el servidor. No se necesita
-inventar otra aprobación para conservar el alcance solicitado por G03.
+Autorización explícita del usuario/G03 para esta revisión: «Autorizo expresamente
+mantener el laboratorio E2E y la preparación económica dentro de la PR #402. No quiero
+dividirla en más PRs». Para la herramienta: «Autorizo conservar catalog.py únicamente
+como herramienta offline para validar propuestas y emitir SQL para revisión humana.
+No autorizo ejecutar DML ni modificar bases compartidas».
+
+Esto autoriza el alcance y la emisión offline. No acredita que la persona operadora sea
+dueña de datos ni autoriza ejecutar la propuesta en el servidor; esa aprobación continúa
+siendo independiente, específica, humana y revisada.
 
 El DML de --emit-sql se prepara solo como artefacto revisable y se prueba únicamente en
 PostgreSQL efímero. La ejecución real sigue siendo humana, revisada y con autorización
