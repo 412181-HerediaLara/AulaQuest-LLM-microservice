@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.credits.market.MarketChann
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.CreditPresentationPolicy;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import java.util.UUID;
 
 /** Candidate v1 wire records (PROPUESTO, NO APROBADO): snake_case,
@@ -63,12 +64,14 @@ public final class MarketChannelDtos {
    * @param offer Mercado offer reference
    * @param credits fixed package size */
   public record LinkPoolRequest(@JsonProperty(ORGANIZATION) UUID organization, @JsonProperty(COHORT) UUID cohort,
-      @JsonProperty(OFFER) String offer, @JsonProperty(CREDITS) long credits) { }
+      @JsonProperty(OFFER) String offer,
+      @JsonProperty(CREDITS) @JsonDeserialize(using = WholeCreditsDeserializer.class) long credits) { }
 
   // Immutable order terms; the order_id travels in the path.
   public record ReserveRequest(@JsonProperty(ORGANIZATION) UUID organization, @JsonProperty(COHORT) UUID cohort,
       @JsonProperty(OFFER) String offer, @JsonProperty(POOL_FIELD) UUID pool,
-      @JsonProperty("student_id") UUID student, @JsonProperty(CREDITS) long credits) { }
+      @JsonProperty("student_id") UUID student,
+      @JsonProperty(CREDITS) @JsonDeserialize(using = WholeCreditsDeserializer.class) long credits) { }
 
   /** @param organization declared tenant, equal to the signed one
    * @param cohort buyer cohort

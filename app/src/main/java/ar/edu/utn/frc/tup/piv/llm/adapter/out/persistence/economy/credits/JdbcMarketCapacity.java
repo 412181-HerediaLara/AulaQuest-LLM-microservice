@@ -2,6 +2,9 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.credits;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.MarketCapacityPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.MarketPurchaseEvidencePort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.credits.market.MarketChannelException;
+import ar.edu.utn.frc.tup.piv.llm.application.service.credits.market.MarketChannelException.Code;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.CreditPresentationPolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.credits.CreditLotAllocator;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.IdempotencyConflictException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -20,6 +23,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 /** Financial command boundary. */
 @Component
 public final class JdbcMarketCapacity implements MarketCapacityPort {
+  /** Optimistic version column and audit key. */
+  private static final String VERSION = "version";
+  /** Durable state column. */
+  private static final String STATE = "state";
   /** Accounting dimension or reference. */
   private static final String MARKET_ORDER = "MARKET_ORDER";
   /** Accounting dimension or reference. */
@@ -62,12 +69,12 @@ public final class JdbcMarketCapacity implements MarketCapacityPort {
     UUID[] result = new UUID[1];
     UUID command = journal.execute(cap.context(), "market.cap.set", Map.of("offer", cap.offerReference(),
         "acquisition", cap.acquisition(), "amount", cap.amountUsd().toPlainString(),
-        "version", Long.toString(cap.expectedVersion())), id -> {
+        VERSION, Long.toString(cap.expectedVersion())), id -> {
           UUID course = cap.context().checkpoint().scope().courseCohortId();
           lock(cap.context().checkpoint().scope().organizationId(), course);
           var current = jdbc.query("select id,version,kind,state from llm.credit_market_caps"
               + " where organization_id=? and course_cohort_id=? and offer_reference=?",
-              (rs, row) -> new CapState(rs.getObject("id", UUID.class), rs.getLong("version"), rs.getString("kind"), rs.getString("state")),
+              (rs, row) -> new CapState(rs.getObject("id", UUID.class), rs.getLong(VERSION), rs.getString("kind"), rs.getString(STATE)),
               cap.context().checkpoint().scope().organizationId(), course, cap.offerReference());
           String kind = AUCTION.equals(cap.acquisition()) ? AUCTION : "DIRECT";
           if (current.isEmpty()) {
@@ -117,6 +124,35 @@ public final class JdbcMarketCapacity implements MarketCapacityPort {
         journal.post(command, course, fragment.lotId(), ALLOCATION, fragment.amountUsd().negate(), capId);
       }
     }
+  }
+
+  @Override
+  public UUID bindPackage(PackageBinding binding) {
+    return journal.execute(binding.context(), "market.cap.package", Map.of("cap", binding.cap().toString(),
+        "offer", binding.offerReference(), "package_credits", Long.toString(binding.packageCredits()),
+        VERSION, Long.toString(binding.expectedVersion())), command -> {
+          var scope = binding.context().checkpoint().scope();
+          lock(scope.organizationId(), scope.courseCohortId());
+          var rows = jdbc.queryForList("select package_credits,version,state from llm.credit_market_caps"
+              + " where id=? and organization_id=? and course_cohort_id=? and offer_reference=? and kind='DIRECT' for update",
+              binding.cap(), scope.organizationId(), scope.courseCohortId(), binding.offerReference());
+          if (rows.isEmpty()) {
+            throw new MarketChannelException(Code.CAPACITY_POOL_NOT_FOUND);
+          }
+          var previous = rows.getFirst();
+          if (previous.get("package_credits") != null) {
+            if (((Number) previous.get("package_credits")).longValue() != binding.packageCredits()) {
+              throw new IdempotencyConflictException("Package definition cannot change", null);
+            }
+          } else {
+            if (!"OPEN".equals(previous.get(STATE))
+                || ((Number) previous.get(VERSION)).longValue() != binding.expectedVersion()) {
+              throw new MarketChannelException(Code.CAPACITY_POOL_CLOSED);
+            }
+            jdbc.update("update llm.credit_market_caps set package_credits=?,version=version+1 where id=?",
+                binding.packageCredits(), binding.cap());
+          }
+        });
   }
 
   @Override
@@ -210,7 +246,7 @@ public final class JdbcMarketCapacity implements MarketCapacityPort {
     }
     var row = rows.getFirst();
     requireTerms(order, row);
-    return new OrderSnapshot((UUID) row.get("id"), (String) row.get("state"), ((Number) row.get("version")).longValue());
+    return new OrderSnapshot((UUID) row.get("id"), (String) row.get(STATE), ((Number) row.get(VERSION)).longValue());
   }
 
   private boolean availableAward(Order order) {
@@ -248,7 +284,7 @@ public final class JdbcMarketCapacity implements MarketCapacityPort {
       var row = rows.getFirst();
       UUID id = (UUID) row.get("id");
       requireTerms(order, row);
-      String state = (String) row.get("state");
+      String state = (String) row.get(STATE);
       boolean replay = commands.register(order, action, id);
       if (replay || "RESERVE".equals(action) || "DELIVER".equals(action) && "DELIVERED".equals(state)
           || "CANCEL".equals(action) && "CANCELLED".equals(state)
@@ -285,6 +321,17 @@ public final class JdbcMarketCapacity implements MarketCapacityPort {
         + " and course_cohort_id=? and organization_id=? and state='OPEN' and kind=?)", Boolean.class, order.cap(),
         order.scope().courseCohortId(), order.scope().organizationId(), AUCTION.equals(order.acquisition()) ? AUCTION : "DIRECT"))) {
       throw new IllegalStateException("Unavailable financial cap");
+    }
+    if (!AUCTION.equals(order.acquisition())) {
+      // Called only for a NEW order, under the same cohort lock as binding
+      // and closure. Legacy replays/delivery keep their original quantity.
+      Long size = jdbc.queryForObject("select package_credits from llm.credit_market_caps where id=?", Long.class, order.cap());
+      if (size == null) {
+        throw new MarketChannelException(Code.PACKAGE_NOT_CONFIGURED);
+      }
+      if (order.amountUsd().compareTo(new BigDecimal(CreditPresentationPolicy.usdForWholeCredits(size.toString()))) != 0) {
+        throw new MarketChannelException(Code.PACKAGE_MISMATCH);
+      }
     }
   }
 

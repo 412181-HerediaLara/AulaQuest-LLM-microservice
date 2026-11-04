@@ -2,15 +2,15 @@
   "openapi": "3.0.3",
   "info": {
     "title": "B8 Mercado ↔ LLM credit market (CANDIDATO)",
-    "description": "PROPUESTO — NO APROBADO — DESHABILITADO. Contrato técnico candidato b8-candidate-1; ningún equipo lo ratificó. Fuente narrativa: mercado-b8-creditos-ia-contrato-candidato.md. Las rutas solo existen con llm.credits.market.enabled=true y aun así deniegan toda llamada hasta que Identity/Gateway apruebe la identidad técnica de Mercado y los nombres de las capacidades compra y cupos. Solo servicios técnicos: usuarios humanos y delegados siempre reciben 403. Cantidades en créditos enteros CREDITS_V1 (100000 por USD); el precio en monedas nunca viaja a LLM. Este documento existe para que ContractCoherenceTest compare los DTOs con el contrato candidato; no publica ni aprueba la API.",
-    "version": "b8-candidate-1",
+    "description": "PROPUESTO — NO APROBADO — DESHABILITADO. Contrato técnico candidato b8-candidate-2; ningún equipo lo ratificó. Fuente narrativa: mercado-b8-creditos-ia-contrato-candidato.md. Las rutas solo existen con llm.credits.market.enabled=true y aun así deniegan toda llamada hasta que Identity/Gateway apruebe la identidad técnica de Mercado y los nombres de las capacidades compra y cupos. Solo servicios técnicos: usuarios humanos y delegados siempre reciben 403. Cantidades en créditos enteros CREDITS_V1 (100000 por USD); el precio en monedas nunca viaja a LLM. Este documento existe para que ContractCoherenceTest compare los DTOs con el contrato candidato; no publica ni aprueba la API. Revisión 2: una orden compra exactamente un paquete autorizado e inmutable por G03; link comprueba sin escribir. course_id de Mercado representa la cohorte (UUID exigido); order_id en LLM es siempre order_ref UUID.",
+    "version": "b8-candidate-2",
     "x-contract-status": "candidate-not-approved"
   },
   "paths": {
     "/api/llm/internal/v1/credit-market/pools/link": {
       "post": {
         "operationId": "credit_market_link_pool",
-        "description": "Vincula una oferta con el cupo que G03 ya aprovisionó. No crea cupos ni escribe estado: es una consulta idempotente por oferta. Capacidad cupos.",
+        "description": "Consulta inocua del cupo ya aprovisionado y del paquete ya definido por G03. credits_quantity solo comprueba igualdad con package_credits; nunca establece ni cambia el tamaño. Sin definición: 409 package_not_configured; distinto: 409 package_mismatch. Capacidad cupos.",
         "security": [{"gatewayService": []}],
         "parameters": [{"$ref": "#/components/parameters/RequestId"}, {"$ref": "#/components/parameters/Traceparent"}],
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LinkPoolRequest"}}}},
@@ -53,7 +53,7 @@
     "/api/llm/internal/v1/credit-market/orders/{order_id}/reservation": {
       "put": {
         "operationId": "credit_market_reserve",
-        "description": "Reserva atómica y durable para una orden estable. Capacidad insuficiente es 200 REJECTED. Capacidad compra.",
+        "description": "Reserva atómica y durable para una orden estable. Capacidad insuficiente es 200 REJECTED. Capacidad compra. Una orden = un paquete: credits_quantity debe ser exactamente package_credits; un múltiplo mayor tampoco es válido. Cupo histórico sin paquete: 409 package_not_configured. Tamaño diferente: 409 package_mismatch. Órdenes preexistentes conservan sus cantidades originales.",
         "security": [{"gatewayService": []}],
         "parameters": [{"$ref": "#/components/parameters/OrderId"}, {"$ref": "#/components/parameters/RequestId"}, {"$ref": "#/components/parameters/Traceparent"}],
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReserveRequest"}}}},
@@ -129,8 +129,8 @@
         "properties": {
           "organization_id": {"type": "string", "format": "uuid", "description": "Igual a la organización firmada; ausente 400, distinta 403 context_mismatch."},
           "cohort_id": {"type": "string", "format": "uuid"},
-          "offer_id": {"type": "string", "maxLength": 200},
-          "credits_quantity": {"type": "integer", "format": "int64", "minimum": 10, "description": "Tamaño del paquete; múltiplo de 10."}
+          "offer_id": {"type":"string","maxLength":19,"pattern":"^[1-9][0-9]{0,18}$","description":"Long positivo canónico en decimal, como string; máximo 9223372036854775807. Nueva oferta = nueva identidad, sin transferencia de cupo."},
+          "credits_quantity": {"type":"integer","format":"int64","minimum":10,"description":"Comprueba el paquete G03 almacenado; no lo define.","maximum":9999999999990,"multipleOf":10}
         }
       },
       "ReserveRequest": {
@@ -140,10 +140,10 @@
         "properties": {
           "organization_id": {"type": "string", "format": "uuid"},
           "cohort_id": {"type": "string", "format": "uuid"},
-          "offer_id": {"type": "string", "maxLength": 200},
+          "offer_id": {"type":"string","maxLength":19,"pattern":"^[1-9][0-9]{0,18}$","description":"Long positivo canónico en decimal, como string; máximo 9223372036854775807. Nueva oferta = nueva identidad, sin transferencia de cupo."},
           "capacity_pool_id": {"type": "string", "format": "uuid"},
           "student_id": {"type": "string", "format": "uuid"},
-          "credits_quantity": {"type": "integer", "format": "int64", "minimum": 10, "description": "Múltiplo de 10; inmutable para la orden."}
+          "credits_quantity": {"type":"integer","format":"int64","minimum":10,"description":"Exactamente un paquete G03 para una orden nueva; inmutable para la orden.","maximum":9999999999990,"multipleOf":10}
         }
       },
       "SettlementRequest": {
@@ -171,7 +171,7 @@
         "required": ["contract_version", "capacity_pool_id", "state", "version", "credits_policy", "allocated_credits",
           "available_credits", "reserved_credits", "restricted_credits", "delivered_credits"],
         "properties": {
-          "contract_version": {"type": "string", "enum": ["b8-candidate-1"]},
+          "contract_version": {"type": "string", "enum": ["b8-candidate-2"]},
           "capacity_pool_id": {"type": "string", "format": "uuid"},
           "state": {"type": "string", "enum": ["OPEN", "CLOSING", "CLOSED"]},
           "version": {"type": "integer", "format": "int64"},
@@ -181,7 +181,7 @@
           "reserved_credits": {"type": "integer", "format": "int64"},
           "restricted_credits": {"type": "integer", "format": "int64"},
           "delivered_credits": {"type": "integer", "format": "int64"},
-          "package_credits": {"type": "integer", "format": "int64", "description": "Solo en la respuesta de vincular."},
+          "package_credits": {"type": "integer", "format": "int64", "description": "Valor duradero autorizado por G03, solo en respuesta de vinculación; nunca eco no validado del caller."},
           "packages_available": {"type": "integer", "format": "int64", "description": "Solo en la respuesta de vincular."},
           "released_credits": {"type": "integer", "format": "int64", "description": "Solo en la respuesta de cierre."},
           "commitments_pending": {"type": "boolean", "description": "Solo en la respuesta de cierre."}
@@ -192,7 +192,7 @@
         "required": ["contract_version", "order_id", "reservation_id", "capacity_pool_id", "organization_id", "cohort_id",
           "student_id", "credits_quantity", "reservation_status", "delivery_status", "version"],
         "properties": {
-          "contract_version": {"type": "string", "enum": ["b8-candidate-1"]},
+          "contract_version": {"type": "string", "enum": ["b8-candidate-2"]},
           "order_id": {"type": "string", "format": "uuid"},
           "reservation_id": {"type": "string", "format": "uuid"},
           "capacity_pool_id": {"type": "string", "format": "uuid"},

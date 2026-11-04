@@ -187,6 +187,12 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
         }
       }
     }
+    UUID first = insertDraftRuns(course, draftId, target, key, actor, group);
+    return byId(first).orElseThrow();
+  }
+
+  private UUID insertDraftRuns(
+      UUID course, UUID draftId, CalibrationTarget target, UUID key, UUID actor, UUID group) {
     UUID first = null;
     for (int i = 0; i < DRAFT_GROUP_RUNS; i++) {
       UUID id = UUID.randomUUID();
@@ -210,7 +216,7 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
         first = id;
       }
     }
-    return byId(first).orElseThrow();
+    return first;
   }
 
   /** @param course course owning the draft

@@ -6,8 +6,15 @@
 > sin beans), y aun encendidas deniegan toda llamada hasta que Identity/Gateway apruebe identidad y
 > permisos. No hay verificador monetario de producción: **ninguna entrega es posible hoy**.
 
-**Fecha:** 2026-11-02 · **Contrato:** `b8-candidate-1` · **Rama de implementación:**
-`feature/g03-b8-mercado-credit-packages` (sin push, sin PR).
+**Fecha:** 2026-11-02 · **Contrato:** `b8-candidate-2` · **Rama de incremento:**
+`feature/g03-b8-cierre-interno`. B8 base ya integrado en `origin/develop`:
+`6a8bd7ffc`, merge PR #386. Las menciones históricas «sin push/sin PR» de los adjuntos
+no describen ese baseline. La publicación de la rama no habilita el canal ni aprueba el contrato.
+
+Revisión 2 reemplaza al candidato 1: igualdad exacta del paquete autorizado por G03,
+rechazo seguro de caps sin definición y formato decimal de oferta. La semántica cambia;
+por eso responde una versión nueva aunque conserve nombres y rutas. **Aprobación funcional
+G03 no equivale a ratificación HTTP, monetaria o M2M.**
 
 ## 1. Alcance aceptado y fronteras
 
@@ -26,13 +33,13 @@ El precio en monedas **nunca** viaja a LLM ni modifica `CREDITS_V1` (USD 1 = 100
 | Campo | Tipo en LLM | Origen / regla |
 |---|---|---|
 | `order_id` | UUID (texto canónico) | `order_ref` externo de Mercado. Identidad estable de toda la compra. LLM lo guarda como `order_reference` junto con el servicio llamador. |
-| `offer_id` | string ≤ 200 | Referencia comercial de Mercado. **Formato pendiente** de Mercado. Debe coincidir con la referencia con la que G03 aprovisionó el cupo. |
+| `offer_id` | string decimal de Long positivo (1–9223372036854775807), sin ceros iniciales | Confirmado por Mercado como propuesta de frontera y aceptado G03. Identidad igual a la del cupo. Republicar con otro ID exige otro cupo; estabilidad al reactivar pendiente. |
 | `capacity_pool_id` | UUID opaco | Emitido por LLM (`credit_market_caps.id`). |
 | `reservation_id` | UUID opaco | Emitido por LLM (`credit_market_orders.id`). Opcional en los comandos posteriores: si se perdió, se recupera por `order_id`. |
 | `organization_id` | UUID | Obligatorio en todo cuerpo de comando (ausente → 400 `invalid_request`). Debe ser igual a la organización del token técnico firmado (`X-Organization-Id` inyectado por el Gateway); distinto → 403 `context_mismatch`. |
-| `cohort_id` | UUID | Es el `course_cohort_id` de LLM. **Mercado usa `course_id`; G03 no lo convierte.** Mercado debe confirmar que su `course_id` es exactamente esa cohorte (mismo UUID) o enviar la cohorte canónica. |
+| `cohort_id` | UUID | Mercado confirmó que su `course_id` identifica la cohorte lógica. LLM exige UUID; falta garantía de formato de Cursos. |
 | `student_id` | UUID | Usuario de Identity. Mercado verifica pertenencia del comprador a la cohorte; LLM no consulta matrícula (pendiente acordar si debe hacerlo). |
-| `credits_quantity` | entero > 0, múltiplo de 10 | Tamaño del paquete; inmutable para la orden y atado a la verificación de pago (§4.5). Múltiplo de 10 porque el núcleo guarda USD con 4 decimales. **Hoy LLM no exige que coincida con el paquete vinculado**: ese tamaño no se persiste (§10). |
+| `credits_quantity` | entero positivo, múltiplo de 10, máximo 9999999999990 | Una orden nueva compra **exactamente un paquete** autorizado por G03: igualdad con `package_credits`, no múltiplo. Paquete de 5000: 5000 válido, 7000 y 10000 rechazados. Dos paquetes requieren dos órdenes con `order_ref` distintos. |
 | `hold_id` | string opaco ≤ 120 | Emitido por Accounting. **Es un puntero, nunca una prueba.** |
 
 ## 3. Transporte y seguridad
@@ -90,20 +97,29 @@ Mapeo ruta → autoridad exigida:
 | 6 | Cancelar reserva | `POST /orders/{order_id}/cancellation` | compra |
 | 7 | Solicitar cierre | `POST /pools/{capacity_pool_id}/closure-requests` | cupos |
 
-Todas las respuestas llevan `contract_version: "b8-candidate-1"` y cantidades en **créditos
+Todas las respuestas llevan `contract_version: "b8-candidate-2"` y cantidades en **créditos
 enteros** (`credits_policy: "CREDITS_V1"`), redondeadas hacia abajo para no sobrestimar capacidad.
 
 ### 4.1 Vincular cupo (decisión: vincular, no crear)
 
-`POST /pools/link` es una **consulta idempotente por oferta**: no crea ni modifica nada (tampoco
-guarda `credits_quantity`, que solo sirve para calcular `packages_available`). Es `POST` porque
-lleva `organization_id` en el cuerpo, como el resto de los comandos. Ver §10 sobre el paquete fijo.
+`POST /pools/link` es una **consulta inocua por oferta**: no crea ni modifica nada.
+Comprueba que `credits_quantity == package_credits` ya autorizado en PostgreSQL y
+responde el valor almacenado. Cupo sin definición → 409 `package_not_configured`;
+valor distinto → 409 `package_mismatch`. Nunca guarda el primer valor de Mercado.
 
 **Mercado no crea cupos.** Un actor G03 facultado aprovisiona el cupo sobre el núcleo
 (`MarketCapacityPort.configureCap`, comando humano con contexto financiero, versión optimista y
 financiación elegible) usando el `offer_id` de Mercado. Mercado solo lo **vincula** y lee.
 Motivo verificable: crear un cupo compromete financiación real que solo una persona autorizada
 puede apartar; dar ese poder a una identidad comercial sería entregarle autoridad económica.
+El comando interno `MarketCapacityPort.bindPackage(PackageBinding)` define el tamaño
+sobre un cupo DIRECT existente, con contexto humano G03 previamente autorizado, evidencia,
+Idempotency-Key y versión. Journal `market.cap.package` y lock de cohorte compartido con
+reserva/cierre. No es una ruta Mercado ni una nueva API humana. La definición es única e
+inmutable: replays iguales no cambian el cupo; otra cantidad produce conflicto sin efectos.
+La primera definición requiere OPEN y versión vigente; no reinterpreta órdenes antiguas,
+aun si contienen otra cantidad. No crea fondos, no aumenta capacidad, no transfiere ofertas.
+
 Hoy no existe ruta humana publicada para aprovisionar (la capacidad `llm.market-capacity.write` no
 existe en Identity): exponerla es una decisión G03 separada.
 
@@ -111,10 +127,10 @@ existe en Identity): exponerla es una decisión G03 separada.
 POST /api/llm/internal/v1/credit-market/pools/link
 { "organization_id": "c577a9d8-f534-4f84-80ef-402d543af742",
   "cohort_id": "8d1c2a7e-5b1f-4c36-9b7e-2f0e7a0c9a11",
-  "offer_id": "offer-reference", "credits_quantity": 5000 }
+  "offer_id": "1234", "credits_quantity": 5000 }
 ```
 ```json
-{ "contract_version": "b8-candidate-1", "capacity_pool_id": "3f0b…", "state": "OPEN", "version": 1,
+{ "contract_version": "b8-candidate-2", "capacity_pool_id": "3f0b…", "state": "OPEN", "version": 2,
   "credits_policy": "CREDITS_V1", "allocated_credits": 10000, "available_credits": 10000,
   "reserved_credits": 0, "restricted_credits": 0, "delivered_credits": 0,
   "package_credits": 5000, "packages_available": 2 }
@@ -141,11 +157,11 @@ Mismo cuerpo de respuesta sin `package_*`. Significado de cada monto:
 
 ```http
 PUT /api/llm/internal/v1/credit-market/orders/2a736bb0-4d28-4b29-8cbd-b71c4c0c3301/reservation
-{ "organization_id": "c577a9d8-…", "cohort_id": "8d1c2a7e-…", "offer_id": "offer-reference",
+{ "organization_id": "c577a9d8-…", "cohort_id": "8d1c2a7e-…", "offer_id": "1234",
   "capacity_pool_id": "3f0b…", "student_id": "5e2d…", "credits_quantity": 5000 }
 ```
 ```json
-{ "contract_version": "b8-candidate-1", "order_id": "2a736bb0-…", "reservation_id": "9a41…",
+{ "contract_version": "b8-candidate-2", "order_id": "2a736bb0-…", "reservation_id": "9a41…",
   "capacity_pool_id": "3f0b…", "organization_id": "c577a9d8-…", "cohort_id": "8d1c2a7e-…",
   "student_id": "5e2d…", "credits_quantity": 5000, "reservation_status": "RESERVED",
   "delivery_status": "NOT_DELIVERED", "version": 1 }
@@ -157,6 +173,12 @@ PUT /api/llm/internal/v1/credit-market/orders/2a736bb0-4d28-4b29-8cbd-b71c4c0c33
   `REJECTED`; para reintentar se crea otra orden. Mercado **no debe cobrar** una orden `REJECTED`.
 - Cupo en `CLOSING`/`CLOSED` → 409 `capacity_pool_closed`. `offer_id` que no corresponde al
   `capacity_pool_id` → 404 `capacity_pool_not_found`.
+- Cupo sin paquete autorizado → 409 `package_not_configured`; cantidad distinta → 409
+  `package_mismatch`, antes de registrar orden/comando/postings. La validación del núcleo
+  ocurre bajo el lock, también ante una carrera con definición/cierre.
+- Caps históricos quedan con NULL en V211, sin backfill supuesto. No venden órdenes nuevas.
+  Replays, consulta, cancelación y entrega conservan la cantidad original sin exigir igualdad
+  retroactiva. G03 puede definir un paquete para ventas futuras sin reescribir compromisos.
 - **No hay TTL ni vencimiento automático** de reservas en LLM.
 
 ### 4.4 Consultar por orden
@@ -297,7 +319,7 @@ internos, SQL ni stack traces.
 | 400 | `invalid_request` | no |
 | 403 | `caller_not_authorized`, `context_mismatch` | no |
 | 404 | `context_not_found`, `capacity_pool_not_found`, `order_not_found` | no |
-| 409 | `capacity_pool_closed`, `idempotency_conflict`, `order_state_conflict`, `already_delivered`, `payment_committed` | no |
+| 409 | `capacity_pool_closed`, `package_not_configured`, `package_mismatch`, `idempotency_conflict`, `order_state_conflict`, `already_delivered`, `payment_committed` | no |
 | 409 | `delivery_blocked` | sí |
 | 422 | `payment_held` (sí), `payment_released`, `payment_evidence_mismatch` (no) | — |
 | 503 | `payment_unverifiable` | sí |
@@ -313,23 +335,23 @@ repetir el mismo `PUT` (idempotente) es la forma segura de resolverlo.
 |---|---|---|---|
 | 1 | Prueba de `COMMITTED` | Accounting + Mercado + seguridad | ¿Qué endpoint/evento autenticado puede consultar **LLM directamente** (identidad técnica `llm-service`, no reenviada por Mercado) que devuelva, para un `hold_id`, estado, `organization_id`, `student_id`, `order_ref` correlacionado, `offer_id` y cantidad de créditos cobrada (LLM los compara con la reserva; el precio en monedas no)? ¿Es `GET /holds/{holdId}` con esos campos? |
 | 2 | Hold sin ID | Accounting | ¿Existe o existirá búsqueda de hold por `order_ref` (para cancelar cuando Mercado perdió la respuesta de creación)? Sin ella, cancelar sin `hold_id` responde 503. |
-| 3 | Entrega imposible tras débito | Accounting + Mercado | Liberar un hold no revierte un `COMMITTED`. ¿Qué compensación real existe (reversión de hold confirmado / crédito de monedas) y quién la dispara si `delivery_blocked` persiste más allá de un umbral? Hoy `COINS_REVERSAL` solo cubre desafíos. |
-| 4 | TTL | Accounting + Mercado | ¿Cuál es el TTL de `DIRECT_PURCHASE` y qué pasa al vencer durante la saga? LLM no vence reservas: el vencimiento debe terminar en una cancelación explícita con `RELEASED` verificable. |
-| 5 | Identidad M2M | Identity/Gateway | Alta efectiva de la identidad técnica `market-service`, audience `llm-service` y los scopes `llm.credit-purchase.manage` / `llm.credit-pool.manage` (propuestos). Mientras tanto, lista vacía y 403 siempre. |
-| 6 | `course_id` vs `cohort_id` | Mercado | Confirmar que el `course_id` de Mercado es el UUID de la cohorte (`course_cohort_id`) o enviar la canónica. |
-| 7 | Formato de `offer_id` | Mercado | Formato y estabilidad del `offer_id` (G03 lo usa al aprovisionar el cupo). |
+| 3 | Entrega imposible tras débito | Accounting + Mercado | Liberar un hold no revierte un `COMMITTED`. ¿Qué compensación real existe (reversión de hold confirmado / crédito de monedas) y quién la dispara si `delivery_blocked` persiste más allá de un umbral? La cobertura de `COINS_REVERSAL` para compras directas no fue verificada por Mercado. |
+| 4 | TTL | Accounting + Mercado | Mercado informa DIRECT_PURCHASE: 300 s por defecto, configurable 60–86400. Ratificar semántica terminal y recuperación al expirar; LLM no vence reservas y requiere cancelación explícita con RELEASED verificable. |
+| 5 | Identidad M2M | Identity/Gateway | Alta efectiva de `market-service`, audience `llm-service` y scopes candidatos acordados con Mercado (`llm.credit-purchase.manage` / `llm.credit-pool.manage`). Mientras tanto, lista y autoridades vacías, 403 siempre. |
+| 6 | `course_id` vs `cohort_id` | Cursos + Mercado | Semántica de cohorte confirmada por Mercado; falta garantía de UUID por Cursos. |
+| 7 | Estabilidad de `offer_id` | Mercado | Formato decimal positivo aceptado; ¿reactivar/republicar conserva el ID? Un ID nuevo nunca hereda cupo automáticamente. |
 
 ## 10. Estado
 
 | Estado | Contenido |
 |---|---|
 | **Implementado en LLM** (rama local, apagado) | Puertos, adaptadores, siete operaciones, autorización fail-closed, errores tipados, pruebas PostgreSQL. |
-| **Pendiente de decisión G03** | Paquete fijo: persistir el tamaño del paquete al vincular y exigir en la reserva que `credits_quantity` sea múltiplo de él. Requiere una migración Flyway nueva, todavía no aprobada; hasta entonces `POST /pools/link` no escribe nada. |
-| **Pendiente de decisión G03** | Respaldo retirado para siempre: un cupo con capacidad congelada queda `CLOSING` hasta que G03 la reactive o la sustituya (§7). No hay vía para cerrarlo sin una de las dos; G03 debe definir el procedimiento antes de habilitar. |
-| **Verificado solo en forma** | `GET /orders/{order_id}`: `EXPLAIN` sobre PostgreSQL 16 (Testcontainers, sin volumen) muestra Nested Loop con `credit_lots_fifo` (`course_cohort_id`, `student_id`) y `credit_postings_position` (`lot_id`), sin agregar el ledger completo. Falta `EXPLAIN (ANALYZE, BUFFERS)` con volumen realista antes de habilitar. |
+| **Decisión G03 implementada en este incremento** | Paquete inmutable en `credit_market_caps.package_credits`, binding interno G03 y reserva de exactamente una unidad. V211 aditiva autorizada, sin alterar V201–V210. |
+| **Procedimiento G03** | Recuperar con reactivación o sustitución B7 autorizada y reintentar entrega/cierre. Sin respaldo recuperable ni compensación ratificada, queda CLOSING o RESERVED sin efectos destructivos. Ver runbook. |
+| **Rendimiento aislado** | Script `scripts/benchmark-b8-order.cjs`: SQL exacto del adaptador, PostgreSQL 16 efímero y datos sintéticos. Planes y límites en el informe de rendimiento B8. No acredita SLA productivo. |
 | **Contrato acordado** | Ninguno. Este documento es candidato. |
 | **E2E validado** | No. Los tests usan un Accounting falso **solo en tests**; no prueban pagos reales. |
-| **Habilitación productiva** | No. Requiere §9, aprobación de contrato, las dos decisiones G03 de esta tabla, el plan con volumen, pruebas conjuntas y decisión explícita. |
+| **Habilitación productiva** | No. Requiere §9, aprobación de contrato, procedimiento operativo autorizado y ratificado, pruebas conjuntas y decisión explícita. |
 
 ## 11. Versionado
 
@@ -340,3 +362,20 @@ se publica en `docs/contracts/*.openapi.json` a propósito. El espejo
 [`mercado-b8-credit-market.candidate.openapi.json`](mercado-b8-credit-market.candidate.openapi.json)
 está marcado `x-contract-status: candidate-not-approved` y existe solo para que
 `ContractCoherenceTest` compare los DTOs con este contrato.
+
+## 12. Acuerdos, unidades y referencias del incremento
+
+La respuesta de Mercado del 2026-11-02 se refiere a una iteración anterior; **no aprueba**
+Accounting ni Identity. Mercado informó que puede preparar la saga apagada, no que ya la integró.
+Matrícula y cabeceras X-Request-Id/traceparent están confirmadas por Mercado como responsabilidad.
+
+Accounting, según la evidencia comunicada por Mercado, expone GET /api/accounting/holds/{holdId}
+con hold_id, order_id, order_type, amount **en monedas**, status, expires_at y release_reason.
+No devuelve organización, alumno, oferta ni créditos. Crear el hold tampoco guarda todos los
+vínculos necesarios. Esa respuesta es insuficiente; no hay adapter real nuevo ni degradación de
+controles. USD del ledger, Créditos IA y monedas son tres unidades distintas. LLM no convierte
+monedas a créditos ni toma paid=true como prueba.
+
+Ver [matriz/devolución a Mercado](mercado-b8-devolucion-candidate-2.md),
+[runbook G03](../../06-operacion-calidad-y-pruebas/runbook-b8-recuperacion.md) e
+[inventario y evidencia](../../registro/2026-11-02-b8-cierre-interno.md).
