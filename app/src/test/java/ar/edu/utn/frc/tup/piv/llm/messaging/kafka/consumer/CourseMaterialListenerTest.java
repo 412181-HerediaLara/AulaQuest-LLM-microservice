@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobReposit
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIngestionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialRetirementService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialVersionGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagVersionActivationService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
@@ -71,13 +72,15 @@ class CourseMaterialListenerTest {
 
   private CourseMaterialListener newListener(
       boolean linkEnabled, boolean videoEnabled, boolean repositoryEnabled) {
+    RagMaterialVersionGuard versionGuard = new RagMaterialVersionGuard(documents);
     return new CourseMaterialListener(
         materialIngestion,
-        new RagMaterialRetirementService(documents, ingestionJobs, versions),
+        new RagMaterialRetirementService(documents, ingestionJobs, versions, versionGuard),
         new InboundEventGate(consumedEvents, ownership, new OrganizationScopeContext()),
         deadLetterPublisher,
         new ObjectMapper(),
-        new RagSourceProperties(linkEnabled, videoEnabled, repositoryEnabled));
+        new RagSourceProperties(linkEnabled, videoEnabled, repositoryEnabled),
+        null);
   }
 
   private Map<String, Object> headers() {
@@ -1267,6 +1270,41 @@ class CourseMaterialListenerTest {
   void aiToggleIsIgnoredWithoutReservationOrDeadLetter() {
     listener.onMessage(envelope("COURSE_COHORT_AI_TOGGLED", "{}"), "key", headers());
     verify(consumedEvents, never()).tryReserve(any(), any(), any(), any());
+    verifyNoInteractions(deadLetterPublisher);
+  }
+
+  @Test
+  void publishedEventIsDiscardedWhenOutdatedVersion() {
+    UUID cohort = UUID.randomUUID();
+    UUID materialId = UUID.randomUUID();
+    when(documents.activeVersion(cohort, materialId.toString())).thenReturn(Optional.of(2));
+
+    // Evento de publicación para versión 1 cuando ya la versión 2 está activa
+    String payload = publishedPayload(cohort, materialId); // versión 1
+    listener.onMessage(envelope("COURSE_MATERIAL_PUBLISHED", payload), cohort.toString(), headers());
+
+    // Se descarta y no se encola
+    verify(materialIngestion, never()).enqueue(any(), any());
+    verifyNoInteractions(deadLetterPublisher);
+  }
+
+  @Test
+  void retiredEventIsDiscardedWhenOutdatedVersion() {
+    UUID cohort = UUID.randomUUID();
+    UUID materialId = UUID.randomUUID();
+    when(documents.activeVersion(cohort, materialId.toString())).thenReturn(Optional.of(2));
+
+    // Evento desordenado de retiro para versión 1
+    String retiredPayload =
+        "{\"course_cohort_id\":\"" + cohort + "\",\"material_id\":\"" + materialId + "\","
+            + "\"retired_by\":\"" + UUID.randomUUID() + "\",\"version\":1,"
+            + "\"retired_at\":\"2026-10-20T10:00:00Z\"}";
+
+    listener.onMessage(envelope("COURSE_MATERIAL_RETIRED", retiredPayload), cohort.toString(), headers());
+
+    // No debe retirar el material ni ir a DLQ
+    verify(documents, never()).findRetireableByContent(any(), any());
+    verify(versions, never()).retireAll(any(), any(), any(), any());
     verifyNoInteractions(deadLetterPublisher);
   }
 }

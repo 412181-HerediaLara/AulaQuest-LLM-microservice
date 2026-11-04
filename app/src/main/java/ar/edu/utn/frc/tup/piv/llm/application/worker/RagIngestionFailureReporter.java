@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionWorkerQueuePo
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialMetricContext;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialFailureDiagnostic;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialIndexingFailureReason;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
@@ -244,8 +245,10 @@ public class RagIngestionFailureReporter {
     // Key materialId, igual que MATERIAL_INDEXED (contrato con Tema 02): los
     // dos
     // resultados de un material quedan en la misma partición.
+    MaterialFailureDiagnostic diagnostic =
+        RagJobFailureClassifier.diagnosticFromDetails(details, null);
     MaterialIndexingFailureReason failureReason =
-        MaterialIndexingFailureReason.fromDetails(details);
+        MaterialIndexingFailureReason.fromDetails(diagnostic.reason());
     boolean queued =
         withJobCorrelation(
             job,
@@ -258,7 +261,9 @@ public class RagIngestionFailureReporter {
                         job.contentId(),
                         job.version(),
                         job.courseCohortId(),
-                        failureReason),
+                        failureReason,
+                        diagnostic.subReason(),
+                        diagnostic.humanHint()),
                     job.courseCohortId()));
     if (queued) {
       RagCommittedObservation.record(() -> metrics.recordMaterialResult("failed", failureReason.name()));

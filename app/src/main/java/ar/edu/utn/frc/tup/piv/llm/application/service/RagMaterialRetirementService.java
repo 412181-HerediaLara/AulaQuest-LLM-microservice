@@ -27,6 +27,8 @@ public class RagMaterialRetirementService {
   private final RagMaterialRetirementQueuePort jobs;
   /** Retiro auditado de cada versión. */
   private final RagVersionActivationService versions;
+  /** Guardián de versión monotónica para descarte causal de retiros obsoletos. */
+  private final RagMaterialVersionGuard guard;
 
   /** @param documentsParam repositorio de documentos RAG
    * @param jobsParam cola de ingesta
@@ -35,9 +37,29 @@ public class RagMaterialRetirementService {
       RagDocumentRetirementPort documentsParam,
       RagMaterialRetirementQueuePort jobsParam,
       RagVersionActivationService versionsParam) {
+    this(documentsParam, jobsParam, versionsParam, null);
+  }
+
+  /** @param documentsParam repositorio de documentos RAG
+   * @param jobsParam cola de ingesta
+   * @param versionsParam retiro auditado de versiones
+   * @param versionGuardParam guardián de versión monotónica */
+  @org.springframework.beans.factory.annotation.Autowired
+  public RagMaterialRetirementService(
+      RagDocumentRetirementPort documentsParam,
+      RagMaterialRetirementQueuePort jobsParam,
+      RagVersionActivationService versionsParam,
+      @org.springframework.beans.factory.annotation.Autowired(required = false)
+      RagMaterialVersionGuard versionGuardParam) {
     this.documents = documentsParam;
     this.jobs = jobsParam;
     this.versions = versionsParam;
+    this.guard = versionGuardParam;
+  }
+
+  /** @return el guardián de versión monotónica */
+  public RagMaterialVersionGuard versionGuard() {
+    return guard != null ? guard : new RagMaterialVersionGuard(null);
   }
 
   /**
@@ -50,6 +72,10 @@ public class RagMaterialRetirementService {
   @Transactional
   public int retireMaterial(UUID cohort, String material, int version,
       RagVersionAuditPort.Actor actor, String reason) {
+    if (guard != null && guard.isRetirementOutdated(cohort, material, version)) {
+      LOG.info("Retiro omitido para material {} versión {}: versión activa es superior", material, version);
+      return 0;
+    }
     jobs.recordRetirement(cohort, material, version);
     return retireMaterial(cohort, material, actor, reason);
   }

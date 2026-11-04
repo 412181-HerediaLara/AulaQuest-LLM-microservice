@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIndexer;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialMetricContext;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagVersionActivationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
@@ -157,6 +158,9 @@ public class RagIngestionJobWorker {
   /** Métricas de observabilidad RAG (gauge de trabajos en ejecución, #4009). */
   private final RagMetrics metrics;
 
+  /** Activación atómica de versiones de material (Shadow Indexing). */
+  private final RagVersionActivationService activation;
+
   /** Espera antes de cada reintento, indexada por número de reintento. */
   private final List<Duration> backoff;
 
@@ -205,6 +209,7 @@ public class RagIngestionJobWorker {
         : new RepositoryMaterialExtractor(repository.extraction(), repository.limits());
     this.failures = dependencies.failures();
     this.metrics = dependencies.metrics();
+    this.activation = dependencies.activation();
     this.videoEnabled = options.videoEnabled();
     this.clock = options.clock();
     this.maxAttempts = maxAttemptsParam;
@@ -335,18 +340,51 @@ public class RagIngestionJobWorker {
     }
   }
 
-  /** Colaboradores de extracción, indexado y reporte de fallos del worker.
+  /** Colaboradores de ciclo de vida del material.
+   * @param metrics métricas de observabilidad RAG
+   * @param activation activación atómica de versiones */
+  public record Lifecycle(
+      RagMetrics metrics,
+      RagVersionActivationService activation) { }
+
+  /** Colaboradores de extracción, indexado y reporte del worker.
    * @param jobs cola interna de trabajos
    * @param ingestion servicio de indexado
    * @param extractors extractores por tipo de material
    * @param failures descarte transaccional con su evento de aviso
-   * @param metrics métricas de observabilidad RAG */
+   * @param lifecycle métricas y activación de versión */
   public record Dependencies(
       RagIngestionWorkerQueuePort jobs,
       RagMaterialIndexer ingestion,
       Extractors extractors,
       RagIngestionFailureReporter failures,
-      RagMetrics metrics) { }
+      Lifecycle lifecycle) {
+
+    /** Compatibilidad para llamadores y pruebas.
+     * @param jobsParam cola interna de trabajos
+     * @param ingestionParam servicio de indexado
+     * @param extractorsParam extractores por tipo
+     * @param failuresParam descarte transaccional
+     * @param metricsParam métricas de observabilidad */
+    public Dependencies(
+        RagIngestionWorkerQueuePort jobsParam,
+        RagMaterialIndexer ingestionParam,
+        Extractors extractorsParam,
+        RagIngestionFailureReporter failuresParam,
+        RagMetrics metricsParam) {
+      this(jobsParam, ingestionParam, extractorsParam, failuresParam, new Lifecycle(metricsParam, null));
+    }
+
+    /** @return métricas del ciclo de vida */
+    public RagMetrics metrics() {
+      return lifecycle != null ? lifecycle.metrics() : null;
+    }
+
+    /** @return servicio de activación del ciclo de vida */
+    public RagVersionActivationService activation() {
+      return lifecycle != null ? lifecycle.activation() : null;
+    }
+  }
 
   /** Opciones de ejecución del worker.
    * @param videoEnabled extracción de video habilitada
@@ -452,6 +490,9 @@ public class RagIngestionJobWorker {
                 return ingestion.ingestText(job, extracted.pages(), extracted.bytes());
               });
       RagDocument document = indexed.document();
+      if (!document.active() && activation != null) {
+        document = activation.activate(document.id(), job.courseCohortId());
+      }
       if (!failures.completeAndReport(job, document, indexed.reportedVersion())) {
         // Retirado mientras se indexaba: el listener ya cerró el trabajo.
         LOG.info("Ingesta terminada sobre un trabajo ya cerrado, sin resultado [jobId={}]",

@@ -37,6 +37,12 @@ public class RagDocumentRepository
   /** Índice de V75: como mucho una versión activa por material y cohorte. */
   private static final String ONE_ACTIVE_VERSION_INDEX = "rag_documents_one_active_version_idx";
 
+  /** Nombre de columna version. */
+  private static final String COLUMN_VERSION = "version";
+
+  /** Retención de versiones N-1 (se purgan versiones <= N - 2). */
+  private static final int RETENTION_VERSIONS_COUNT = 2;
+
   /** Cantidad de enlaces activos a partir de la cual el documento está compartido. */
   private static final long SHARED_ACTIVE_LINKS = 2;
 
@@ -216,7 +222,7 @@ public class RagDocumentRepository
                 + " llm.rag_material_documents l where l.document_id = d.id and l.active and"
                 + " l.course_cohort_id = d.course_cohort_id and l.content_id = ?))"
                 + " order by d.version desc limit 1",
-            (rs, rowNum) -> rs.getInt("version"),
+            (rs, rowNum) -> rs.getInt(COLUMN_VERSION),
             courseCohortId,
             contentId,
             contentId)
@@ -586,6 +592,22 @@ public class RagDocumentRepository
         courseCohortId,
         contentId);
     jdbc.update("update llm.rag_documents set active = true where id = ?", newDocumentId);
+    Integer newVersion =
+        jdbc.queryForList(
+            "select version from llm.rag_documents where id = ?",
+            Integer.class,
+            newDocumentId)
+            .stream()
+            .findFirst()
+            .orElse(null);
+    if (newVersion != null && newVersion >= RETENTION_VERSIONS_COUNT) {
+      jdbc.update(
+          "delete from llm.rag_chunks c using llm.rag_documents d where c.document_id = d.id"
+              + " and d.course_cohort_id = ? and d.content_id = ? and d.version <= ?",
+          courseCohortId,
+          contentId,
+          newVersion - RETENTION_VERSIONS_COUNT);
+    }
   }
 
   /** Activa una versión de documento en la cohorte; si posee content_id reemplaza la
@@ -607,7 +629,7 @@ public class RagDocumentRepository
               }
               return new Target(
                   rs.getString("content_id"),
-                  rs.getInt("version"),
+                  rs.getInt(COLUMN_VERSION),
                   rs.getInt("chunk_count"),
                   rs.getTimestamp("retired_at") != null);
             },
@@ -663,7 +685,7 @@ public class RagDocumentRepository
             rs.getInt("chunk_count"),
             rs.getString("preview_text"),
             rs.getString("source_type"),
-            rs.getInt("version"),
+            rs.getInt(COLUMN_VERSION),
             rs.getString("content_id")),
         new RagDocument.Lifecycle(rs.getBoolean("active")));
   }

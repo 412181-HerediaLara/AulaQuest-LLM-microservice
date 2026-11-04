@@ -78,6 +78,16 @@ public class HtmlExtractionAdapter implements UrlExtractionPort {
       throw new HtmlExtractionException(url, HTTP_BAD_REQUEST, tooDeep);
     }
     if (text.isBlank()) {
+      boolean hasSpaMount =
+          document.select("#root, #app, #__next, app-root, div[id*='react'], div[id*='app']").first() != null
+              || !document.select("script").isEmpty();
+      if (hasSpaMount) {
+        throw new HtmlExtractionException(
+            url,
+            HTTP_OK,
+            new IllegalStateException(
+                "SPA_REQUIRES_JAVASCRIPT: El enlace requiere ejecucion de JavaScript para mostrar contenido."));
+      }
       throw new HtmlExtractionException(url, HTTP_OK, new IllegalStateException("Sin texto"));
     }
     return text;

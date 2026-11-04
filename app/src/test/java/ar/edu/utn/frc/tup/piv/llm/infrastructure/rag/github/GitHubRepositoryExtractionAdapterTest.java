@@ -268,6 +268,36 @@ class GitHubRepositoryExtractionAdapterTest {
         .contains("docs/02-roto.pdf:UNREADABLE_FILE");
   }
 
+  @Test
+  void minifiedCodeFilesAreExcludedWithCodeFileMinified() {
+    RepositoryProperties properties = new RepositoryProperties();
+    properties.setApiBaseUrl(wireMock.baseUrl());
+    properties.setTimeout(Duration.ofSeconds(5));
+    properties.setIndexSourceCode(true);
+    GitHubRepositoryExtractionAdapter codeAdapter = new GitHubRepositoryExtractionAdapter(
+        properties, new MarkdownExtractionAdapter(), mock(DocumentExtractionPort.class),
+        new ObjectMapper());
+
+    stubTree("""
+        {"sha":"%s","truncated":false,"tree":[
+          {"type":"blob","path":"src/index.js","sha":"b1","size":2500},
+          {"type":"blob","path":"src/app.js","sha":"b2","size":100}
+        ]}
+        """.formatted(SHA));
+    String minifiedContent = "var a=1;" + "x".repeat(2005) + "var b=2;";
+    stubContent("src/index.js", minifiedContent);
+    stubContent("src/app.js", "console.log('normal');\n");
+
+    RepositorySnapshot snapshot = codeAdapter.extract(
+        "https://github.com/utn-frc/apuntes", "main", "", RepositoryLimits.DEFAULTS);
+
+    assertThat(snapshot.pages()).extracting(page -> page.sourcePath())
+        .containsOnly("src/app.js");
+    assertThat(snapshot.files())
+        .extracting(file -> file.path() + ":" + file.exclusionReason())
+        .contains("src/index.js:CODE_FILE_MINIFIED", "src/app.js:null");
+  }
+
   private static void stubRepo() {
     wireMock.stubFor(get(urlPathEqualTo("/repos/utn-frc/apuntes"))
         .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")

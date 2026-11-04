@@ -239,6 +239,21 @@ class HtmlExtractionAdapterTest {
   }
 
   @Test
+  void anEmptySpaPageIsRejectedWithSpaRequiresJavascript() {
+    wireMock.stubFor(
+        get(urlEqualTo("/spa"))
+            .willReturn(
+                aResponse()
+                    .withStatus(200)
+                    .withHeader("Content-Type", "text/html; charset=UTF-8")
+                    .withBody("<html><body><div id=\"root\"></div><script src=\"app.js\"></script></body></html>")));
+
+    assertThatThrownBy(() -> adapter.extractMainText(wireMock.baseUrl() + "/spa"))
+        .isInstanceOf(HtmlExtractionException.class)
+        .hasRootCauseMessage("SPA_REQUIRES_JAVASCRIPT: El enlace requiere ejecucion de JavaScript para mostrar contenido.");
+  }
+
+  @Test
   void aServerThatDripsBytesIsCutAtTheTotalDeadlineAsATransientFailure() {
     HtmlExtractionAdapter impatient =
         new HtmlExtractionAdapter(

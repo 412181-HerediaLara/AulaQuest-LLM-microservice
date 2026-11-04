@@ -38,11 +38,14 @@ class MaterialIngestionEventWireTest {
         JSON.readTree(
             JSON.writeValueAsString(
                 new MaterialIndexingFailedPayload(
-                    "m-1", 2, UUID.randomUUID(), MaterialIndexingFailureReason.OBJECT_NOT_FOUND)));
+                    "m-1", 2, UUID.randomUUID(), MaterialIndexingFailureReason.OBJECT_NOT_FOUND,
+                    "DOCUMENT_PASSWORD_PROTECTED", "Archivo cifrado")));
 
     assertThat(fieldNames(json))
         .containsExactlyInAnyOrder(
-            "material_id", "version", "course_cohort_id", "failure_reason");
+            "material_id", "version", "course_cohort_id", "failure_reason", "sub_reason", "human_hint");
+    assertThat(json.path("sub_reason").asText()).isEqualTo("DOCUMENT_PASSWORD_PROTECTED");
+    assertThat(json.path("human_hint").asText()).isEqualTo("Archivo cifrado");
   }
 
   private static Set<String> fieldNames(JsonNode json) {
