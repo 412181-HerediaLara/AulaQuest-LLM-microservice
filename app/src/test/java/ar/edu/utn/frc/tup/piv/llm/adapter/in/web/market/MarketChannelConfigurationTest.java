@@ -186,7 +186,7 @@ class MarketChannelConfigurationTest {
 
   private String linkBody(UUID tenant) {
     return "{\"organization_id\":\"" + tenant + "\",\"cohort_id\":\"" + cohort
-        + "\",\"offer_id\":\"offer\",\"credits_quantity\":5000}";
+        + "\",\"offer_id\":\"1234\",\"credits_quantity\":5000}";
   }
 
   private String closeBody(UUID tenant) {
@@ -194,7 +194,7 @@ class MarketChannelConfigurationTest {
   }
 
   private String reserveBody(UUID tenant) {
-    return "{\"organization_id\":\"" + tenant + "\",\"cohort_id\":\"" + cohort + "\",\"offer_id\":\"offer\","
+    return "{\"organization_id\":\"" + tenant + "\",\"cohort_id\":\"" + cohort + "\",\"offer_id\":\"1234\","
         + "\"capacity_pool_id\":\"" + pool + "\",\"student_id\":\"" + student + "\",\"credits_quantity\":5000}";
   }
 

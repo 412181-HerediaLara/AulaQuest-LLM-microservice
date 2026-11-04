@@ -46,6 +46,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -105,6 +106,8 @@ class TutorPrivateReferenceTest {
     tutorAnswers(SOCRATIC);
     previousLevel = serviceLogger.getLevel();
     serviceLogger.setLevel(Level.ALL);
+    // Otros hilos pueden emitir logs mientras verificamos que no filtren la referencia.
+    logs.list = new CopyOnWriteArrayList<>();
     logs.start();
     serviceLogger.addAppender(logs);
   }
