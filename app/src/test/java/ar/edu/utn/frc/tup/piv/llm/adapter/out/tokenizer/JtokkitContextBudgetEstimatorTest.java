@@ -20,12 +20,30 @@ class JtokkitContextBudgetEstimatorTest {
   void harmonyModelsNeverClaimAnExactCl100kCount() {
     for (String model : java.util.List.of("openai/gpt-oss-120b", "openai/gpt-oss-20b")) {
       assertThat(estimator.tokenizerIdFor(model))
-          .isEqualTo(JtokkitContextBudgetEstimator.FALLBACK_TOKENIZER_ID);
+          .isEqualTo(JtokkitContextBudgetEstimator.HARMONY_ESTIMATE_ID);
       var estimate = estimator.estimate(model, Map.of("system", "Unicode: á 中文 😀",
           "history", "<|start|>analysis<|message|>"), 1000);
       assertThat(estimate.exactTokenizer()).isFalse();
       assertThat(estimate.estimatedTokens()).isPositive();
     }
+  }
+
+  @Test
+  void harmonyUnicodeUsesContentBytesWithoutTheCodepointDivision() {
+    for (String text : java.util.List.of("中文", "😀😀", "áé", " ", "ASCII", "<|start|>analysis")) {
+      long bytes = text.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+      var estimate = estimator.estimate("openai/gpt-oss-120b", Map.of("message", text), bytes);
+      assertThat(estimate.estimatedTokens()).isEqualTo(bytes);
+      assertThat(estimate.exactTokenizer()).isFalse();
+      assertThat(estimate.withinLimit()).isTrue();
+      if (bytes > 1) {
+        assertThat(estimator.estimate("openai/gpt-oss-120b", Map.of("message", text), bytes - 1).withinLimit()).isFalse();
+      }
+    }
+    var components = new java.util.HashMap<String, String>();
+    components.put("system", null);
+    components.put("history", "");
+    assertThat(estimator.estimate("gpt-oss-20b", components, 100).estimatedTokens()).isZero();
   }
 
   @Test

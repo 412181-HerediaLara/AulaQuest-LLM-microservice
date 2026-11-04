@@ -10,8 +10,9 @@ El [tokenizer oficial de GPT-OSS](https://github.com/openai/gpt-oss/blob/main/gp
 construye `o200k_harmony` con los ranks y patrón de `o200k_base`, agregando tokens de
 control Harmony. `JtokkitContextBudgetEstimator` usa CL100K. Incluir `gpt-oss` en su
 lista de modelos exactos era incorrecto. Se quita exclusivamente ese reconocimiento:
-GPT-OSS queda como estimación aproximada, `exactTokenizer=false`, sin atribuirle un
-encoder Harmony inexistente en esta implementación. No se cambian modelos, credenciales
+GPT-OSS usa una estimación conservadora por bytes UTF-8, `exactTokenizer=false`,
+sin dividir por cuatro CJK/emojis ni atribuirle un encoder Harmony inexistente.
+No hay margen extra en SkillContextBudgetService: el límite configurado se conserva. No se cambian modelos, credenciales
 ni snapshots persistidos. La estimación aproximada NO sirve como cota financiera.
 
 `DeploymentCapabilityService` publica el identificador del estimador al descubrir

@@ -6,6 +6,7 @@ import com.knuddels.jtokkit.Encodings;
 import com.knuddels.jtokkit.api.Encoding;
 import com.knuddels.jtokkit.api.EncodingRegistry;
 import com.knuddels.jtokkit.api.EncodingType;
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
@@ -24,6 +25,8 @@ public final class JtokkitContextBudgetEstimator implements ContextBudgetEstimat
   static final String EXACT_TOKENIZER_ID = "jtokkit:cl100k_base";
   /** Identifier of the deterministic fallback used for the remaining models. */
   static final String FALLBACK_TOKENIZER_ID = "utf8-codepoint/4";
+  /** Conservative content estimate, not an implementation of Harmony framing. */
+  static final String HARMONY_ESTIMATE_ID = "utf8-bytes/conservative";
   /** Model name fragments the exact BPE encoding actually covers. */
   private static final Set<String> EXACT_MODEL_FRAGMENTS = Set.of("gpt-4", "gpt-3.5");
 
@@ -42,7 +45,7 @@ public final class JtokkitContextBudgetEstimator implements ContextBudgetEstimat
     long total = 0;
     for (Map.Entry<String, String> component : components.entrySet()) {
       long count = exact ? encoding.encode(component.getValue()).size()
-          : fallback(component.getValue());
+          : harmony(model) ? bytes(component.getValue()) : fallback(component.getValue());
       counts.put(component.getKey(), count);
       total += count;
     }
@@ -52,11 +55,20 @@ public final class JtokkitContextBudgetEstimator implements ContextBudgetEstimat
   /** {@inheritDoc} */
   @Override
   public String tokenizerIdFor(String model) {
-    return countsExactly(model) ? EXACT_TOKENIZER_ID : FALLBACK_TOKENIZER_ID;
+    return countsExactly(model) ? EXACT_TOKENIZER_ID
+        : harmony(model) ? HARMONY_ESTIMATE_ID : FALLBACK_TOKENIZER_ID;
   }
 
   private static boolean countsExactly(String model) {
     return model != null && EXACT_MODEL_FRAGMENTS.stream().anyMatch(model::contains);
+  }
+
+  private static boolean harmony(String model) {
+    return model != null && model.contains("gpt-oss");
+  }
+
+  private static long bytes(String value) {
+    return value == null ? 0 : value.getBytes(StandardCharsets.UTF_8).length;
   }
 
   private long fallback(String value) {

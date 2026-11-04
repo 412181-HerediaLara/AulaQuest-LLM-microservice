@@ -31,8 +31,8 @@ mensaje accionable.
 ```
 
 `tokenizer_id` identifica al tokenizer que realmente cuenta (`ContextBudgetEstimator`):
-`jtokkit:cl100k_base` para los modelos que el estimador cuenta exacto y `utf8-codepoint/4` para el
-resto. `model_version` no se modifica nunca.
+`jtokkit:cl100k_base` para los modelos que el estimador cuenta exacto,
+`utf8-bytes/conservative` para GPT-OSS y `utf8-codepoint/4` para el resto. `model_version` no se modifica nunca.
 
 `signature` es un **checksum de integridad reproducible**, no una firma criptográfica: se calcula con
 SHA-256 sobre campos que están en la misma fila, sin clave, así que cualquiera con escritura en
@@ -110,9 +110,16 @@ calibración" sobre el mismo draft debe responder `202`.
   de los deployments `skipped`, y un reinicio borra el backoff. Con lote 5 cada 5 min no es grave,
   pero no hay estado compartido.
 - **Tokenizer aproximado en la ventana certificada:** para todo lo que no es `gpt-4*`, `gpt-3.5*` ni
-  `gpt-oss*` el conteo es `utf8-codepoint/4`, una aproximación, mientras que la ventana sí es exacta.
+  `gpt-oss*` el conteo es `utf8-bytes/conservative`, una estimación conservadora del contenido, mientras que la ventana sí es exacta.
   Con prompts cerca del límite la admisión puede dar OK y el proveedor rechazar; hoy el presupuesto
   institucional de contexto es el amortiguador, no hay margen propio del tokenizer de respaldo.
 - **`signature` no es seguridad:** ver el apartado de diseño.
 - **Sin cambios de esquema, contratos OpenAPI ni DTOs**; los dos `code` de `409` quedaron
   documentados como cambio aditivo del contrato 4.8.0.
+
+
+Nota de compatibilidad: GPT-OSS devuelve exact_tokenizer=false. El estimador local
+usa bytes UTF-8 para no aplicar la división por cuatro a CJK/emojis; no cambia el límite
+configurado, no implementa Harmony ni acredita el framing remoto para ENFORCE. Los demás
+modelos sin tokenizer exacto conservan su fallback previo. No hay un margen extra en
+SkillContextBudgetService que permita certificar el heurístico anterior.

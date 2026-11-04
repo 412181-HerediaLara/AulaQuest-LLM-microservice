@@ -9854,6 +9854,13 @@ components:
         execution_order: {type: integer}
         tags: {type: array, items: {type: string}}
     ContextBudgetEstimate:
+      description: |
+        Advisory content estimate; it never authorizes a financial reservation.
+        GPT-OSS reports exact_tokenizer=false: Harmony is not implemented by CL100K.
+        Its content estimate uses UTF-8 bytes conservatively instead of codepoints/4,
+        including CJK, emoji and whitespace. This does not certify provider framing
+        or BYTE_BPE for ENFORCE. The configured limit is unchanged; within_limit
+        compares only the supplied components and is not a remote context guarantee.
       type: object
       required: [model, estimated_tokens, limit_tokens, components, exact_tokenizer, within_limit]
       properties:
@@ -9861,7 +9868,7 @@ components:
         estimated_tokens: {type: integer, format: int64}
         limit_tokens: {type: integer, format: int64}
         components: {type: object, additionalProperties: {type: integer, format: int64}}
-        exact_tokenizer: {type: boolean}
+        exact_tokenizer: {type: boolean, description: "Whether the model encoding is counted exactly; clients must support false."}
         within_limit: {type: boolean}
     SkillVersionResponse:
       type: object

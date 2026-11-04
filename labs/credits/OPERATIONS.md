@@ -7,6 +7,22 @@ La carga real corresponde al propietario de datos/Operaciones mediante su proced
 aprobado, permisos efectivos y registro de cambio. No se incorpora un endpoint, rol nuevo
 ni sistema paralelo de aprobaciones. No se cambian contratos ni esquema persistente.
 
+## Autorización del alcance y de la propuesta SQL
+
+El alcance está autorizado por los pedidos explícitos del usuario en esta sesión:
+«No quiero abrir otra rama ni otra PR para estos cambios» y «Prepará el mecanismo de
+carga de precios para que pueda ejecutarse posteriormente con autorización explícita,
+de forma segura, idempotente y verificable. No ejecutes escrituras en la BD compartida».
+Esto autoriza laboratorio y preparación offline dentro de #402; no acredita que la persona
+operadora sea dueña de datos ni autoriza ejecutar DML en el servidor. No se necesita
+inventar otra aprobación para conservar el alcance solicitado por G03.
+
+El DML de --emit-sql se prepara solo como artefacto revisable y se prueba únicamente en
+PostgreSQL efímero. La ejecución real sigue siendo humana, revisada y con autorización
+específica del propietario de datos/Operaciones sobre catálogo, hash, fecha, entorno y
+ventana; conservar ticket, aprobador e identidad de ejecución. La referencia CLI no
+sustituye ninguna de esas evidencias. Sin esa autorización, no se ejecuta la propuesta.
+
 ## Catálogo: validar y preparar, sin ejecutar
 
 1. Copiar la propuesta a un archivo externo. Aprobar por el proceso humano aplicable las

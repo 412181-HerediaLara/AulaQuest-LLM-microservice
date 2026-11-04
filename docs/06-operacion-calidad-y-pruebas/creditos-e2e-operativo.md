@@ -11,11 +11,9 @@ referenciados abajo no tienen diferencias entre ac3b44d y origin/develop bb6c0db
 Ver [matriz y bindings](preparacion-precios-enforce/matriz.md).
 No se hizo escritura ni recreación ni se atribuye una prueba positiva de frontend.
 
-El [informe original](../registro/2026-11-03-creditos-e2e-cierre.md) conserva el gate
-del árbol anterior. El [cierre de ampliación](../registro/2026-11-03-creditos-pr402-ampliacion.md)
-conserva los cortes históricos. La [revisión posterior](../registro/2026-11-04-pr402-revision.md)
-identifica el árbol comprobado y sus gates, sin atribuir resultados anteriores al actual. Frontend sigue coordinando URL, cohorte y sesiones reales;
-no se intentó crear usuarios ni cohortes.
+El [registro único de cierre](../registro/2026-11-04-pr402-revision.md) identifica el
+código probado, sus gates y los límites de esa evidencia. Frontend sigue coordinando
+URL, cohorte y sesiones reales; no se intentó crear usuarios ni cohortes.
 
 | Pendiente | Dueño | Cambio/prueba concreta | Estado al preparar esta guía |
 |---|---|---|---|
@@ -23,7 +21,7 @@ no se intentó crear usuarios ni cohortes.
 | Cohorte/usuarios exclusivos | Cursos + Identity | Pedido acotado abajo; sin SQL ni permisos elevados | Dependencia externa, datos no recibidos |
 | Inicio económico ante configuración inválida | G03 | Cotizar antes de inicializar; pruebas del cambio en esta rama | Ver evidencia de pruebas del cierre; no desplegado |
 | Laboratorio real de admisión/ledger/transporte | G03 | PostgreSQL efímero y endpoint OpenAI-compatible simulado | Ver informe de pruebas del cierre; no confundir con servidor |
-| Archivo de bindings montable | G03 + operador | Patch propuesto, validación y aprobación humana | Preparado; no aplicado ni activado |
+| Archivo de bindings montable | G03 + operador | Preflight de imports y montaje opt-in, con aprobación humana | Preparado; no aplicado ni activado |
 | Tarifas de proveedor real y cotas | Dueño de cuenta/proveedor + G03 | Evidencia aplicable al modelo/cuenta, snapshot y huella | No inventadas; requiere decisión documentada |
 | Activación compartida | Usuario/operador | Diff de flags con cohorte/importe/corte aprobados y ventana | No autorizada; no ejecutada |
 

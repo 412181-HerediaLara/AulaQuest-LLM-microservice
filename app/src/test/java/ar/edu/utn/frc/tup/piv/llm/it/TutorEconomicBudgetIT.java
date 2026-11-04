@@ -484,13 +484,7 @@ class TutorEconomicBudgetIT extends AbstractIntegrationIT {
   @ParameterizedTest
   @org.junit.jupiter.params.provider.ValueSource(ints = {0, 1, 2})
   void invalidTutorPriceDoesNotOpenAnAccountOrGrantBeforeRejecting(int invalidPrice) throws Exception {
-    if (invalidPrice == 2) {
-      jdbc.update("update llm.ai_model_price set effective_from='3000-01-01T00:00:00Z' where id=?", PRICE);
-    } else if (invalidPrice == 1) {
-      jdbc.update("update llm.ai_model_price set id=? where id=?", UUID.randomUUID(), PRICE);
-    } else {
-      jdbc.update("delete from llm.ai_model_price where id=?", PRICE);
-    }
+    invalidateTutorPrice(invalidPrice);
     UUID student = UUID.randomUUID();
     try {
       var response = mvc.perform(economicAs(student, post("/api/llm/tutor/interactions"))
@@ -503,6 +497,39 @@ class TutorEconomicBudgetIT extends AbstractIntegrationIT {
       assertThat(PROVIDER.getAllServeEvents()).isEmpty();
     } finally {
       jdbc.update("delete from llm.ai_model_price where provider='openai-compatible' and model='gpt-4o-mini'");
+    }
+  }
+
+
+  /** Multidomain admission must reject before auto-initializing a real SQL account. */
+  @ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(ints = {0, 1, 2})
+  void invalidMultidomainPriceDoesNotOpenAnAccountOrGrantBeforeRejecting(int invalidPrice) throws Exception {
+    invalidateTutorPrice(invalidPrice);
+    UUID student = UUID.randomUUID();
+    UUID document = documents.findActiveByCourse(COURSE).getFirst().id();
+    try {
+      var response = mvc.perform(ragAs(student, post("/api/llm/rag/chat"))
+          .header("Idempotency-Key", UUID.randomUUID()).content(ragInput(student, document))).andReturn().getResponse();
+      assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(503);
+      assertThat(json.readTree(response.getContentAsString()).path("error").asText()).isEqualTo("ai_pricing_unavailable");
+      for (String table : List.of("gateway_economic_accounts", "student_ai_allocation")) {
+        assertThat(jdbc.queryForObject("select count(*) from llm." + table + " where student_id=?", Long.class, student)).isZero();
+      }
+      assertThat(attemptCount(student)).isZero();
+      assertThat(PROVIDER.getAllServeEvents()).isEmpty();
+    } finally {
+      jdbc.update("delete from llm.ai_model_price where provider='openai-compatible' and model='gpt-4o-mini'");
+    }
+  }
+
+  private void invalidateTutorPrice(int invalidPrice) {
+    if (invalidPrice == 2) {
+      jdbc.update("update llm.ai_model_price set effective_from='3000-01-01T00:00:00Z' where id=?", PRICE);
+    } else if (invalidPrice == 1) {
+      jdbc.update("update llm.ai_model_price set id=? where id=?", UUID.randomUUID(), PRICE);
+    } else {
+      jdbc.update("delete from llm.ai_model_price where id=?", PRICE);
     }
   }
 
