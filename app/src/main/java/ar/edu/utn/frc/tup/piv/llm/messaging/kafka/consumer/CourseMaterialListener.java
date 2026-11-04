@@ -78,9 +78,20 @@ public class CourseMaterialListener {
 
   /** Campo del payload con la cohorte (clave de partición). */
   private static final String COURSE_COHORT_ID_FIELD = "course_cohort_id";
+  /** Campo de material_id en el payload. */
+  private static final String FIELD_MATERIAL_ID = "material_id";
+  /** Campo de version en el payload. */
+  private static final String FIELD_VERSION = "version";
+  /** Campo de uploaded_by en el payload. */
+  private static final String FIELD_UPLOADED_BY = "uploaded_by";
+  /** Campo de language en el payload. */
+  private static final String FIELD_LANGUAGE = "language";
 
   /** Versión mínima admitida del material (contrato §5.2). */
   private static final int MIN_VERSION = 1;
+
+  /** Longitud máxima del texto de una sección teórica (100.000 caracteres, SDD 10). */
+  private static final int MAX_SECTION_TEXT_LENGTH = 100_000;
 
   /** Tamaño mínimo declarado del material, en bytes. */
   private static final long MIN_SIZE_BYTES = 1L;
@@ -288,6 +299,10 @@ public class CourseMaterialListener {
       enqueueFile(payload, correlation, key, rawValue);
       return;
     }
+    if (sourceType == SourceType.SECTION) {
+      enqueueSection(payload, correlation, key, rawValue);
+      return;
+    }
     if (!externalEnabled(sourceType)) {
       // LINK, VIDEO y REPOSITORY se habilitan por configuración. Con el flag
       // apagado el listener los manda a dead-letter en vez de ignorarlos.
@@ -308,8 +323,8 @@ public class CourseMaterialListener {
    * @param rawValue cuerpo crudo, para dead-letter */
   private void enqueueFile(JsonNode payload, Correlation correlation, String key, String rawValue) {
     String courseCohortId = text(payload, COURSE_COHORT_ID_FIELD);
-    String materialId = text(payload, "material_id");
-    int version = payload.path("version").asInt(0);
+    String materialId = text(payload, FIELD_MATERIAL_ID);
+    int version = payload.path(FIELD_VERSION).asInt(0);
     JsonNode object = payload.path("object");
     String bucket = text(object, "bucket");
     String objectKey = text(object, "key");
@@ -321,10 +336,10 @@ public class CourseMaterialListener {
     String mediaType = normalizeMediaType(text(payload, "media_type"));
     String fileName = text(payload, "file_name");
     JsonNode ownershipNode = payload.path("ownership");
-    String uploadedBy = text(ownershipNode, "uploaded_by");
+    String uploadedBy = text(ownershipNode, FIELD_UPLOADED_BY);
     String ownerService = text(ownershipNode, "owner_service");
     String publishedAt = text(payload, "published_at");
-    String language = text(payload, "language");
+    String language = text(payload, FIELD_LANGUAGE);
 
     String rejection =
         rejectPublished(
@@ -390,8 +405,8 @@ public class CourseMaterialListener {
       String key,
       String rawValue) {
     String courseCohortId = text(payload, COURSE_COHORT_ID_FIELD);
-    String materialId = text(payload, "material_id");
-    int version = payload.path("version").asInt(0);
+    String materialId = text(payload, FIELD_MATERIAL_ID);
+    int version = payload.path(FIELD_VERSION).asInt(0);
     String url = text(payload, "url");
     String transcriptUrl = text(payload, "transcript_url");
     JsonNode repository = payload.path("repository");
@@ -412,10 +427,10 @@ public class CourseMaterialListener {
                 materialId,
                 version,
                 url,
-                text(ownershipNode, "uploaded_by"),
+                text(ownershipNode, FIELD_UPLOADED_BY),
                 text(ownershipNode, "owner_service"),
                 text(payload, "published_at"),
-                text(payload, "language"),
+                text(payload, FIELD_LANGUAGE),
                 provider,
                 owner,
                 repo,
@@ -443,7 +458,7 @@ public class CourseMaterialListener {
       canonicalUrl = RepositoryUrl.canonical(new RepositoryRef(
           parsed.owner(), parsed.repo(), sourceRef, sourcePath));
     }
-    String uploadedBy = text(ownershipNode, "uploaded_by");
+    String uploadedBy = text(ownershipNode, FIELD_UPLOADED_BY);
     UUID uploader = isUuid(uploadedBy) ? UUID.fromString(uploadedBy) : null;
     RagIngestionJob.Source source =
         new RagIngestionJob.Source(
@@ -462,7 +477,7 @@ public class CourseMaterialListener {
             // RAG.
             null,
             null,
-            text(payload, "language"),
+            text(payload, FIELD_LANGUAGE),
             sourceRef,
             sourcePath,
             sourceLicense,
@@ -482,6 +497,129 @@ public class CourseMaterialListener {
                     "Material ya encolado, evento ignorado [materialId={}, version={}]",
                     materialId,
                     version));
+  }
+
+  /** Encola un material SECTION con texto inline (HTML o MARKDOWN, SDD 10).
+   * @param payload nodo `payload` de un {@code COURSE_MATERIAL_PUBLISHED}
+   * @param correlation headers de correlación del evento
+   * @param key clave del mensaje Kafka
+   * @param rawValue cuerpo crudo, para dead-letter */
+  private void enqueueSection(
+      JsonNode payload,
+      Correlation correlation,
+      String key,
+      String rawValue) {
+    String courseCohortId = text(payload, COURSE_COHORT_ID_FIELD);
+    String materialId = text(payload, FIELD_MATERIAL_ID);
+    int version = payload.path(FIELD_VERSION).asInt(0);
+    JsonNode contentNode = payload.path("section_content");
+    String format = text(contentNode, "format");
+    String sectionText = text(contentNode, "text");
+    JsonNode ownershipNode = payload.path("ownership");
+    String uploadedBy = text(ownershipNode, FIELD_UPLOADED_BY);
+    String ownerService = text(ownershipNode, "owner_service");
+    String publishedAt = text(payload, "published_at");
+    String language = text(payload, FIELD_LANGUAGE);
+
+    String rejection =
+        rejectSection(
+            new SectionPublished(
+                courseCohortId, materialId, version, format, sectionText, uploadedBy,
+                ownerService, publishedAt, language));
+    if (rejection != null) {
+      deadLetter(key, rawValue, rejection, "invalid_published");
+      return;
+    }
+
+    sections.record(payload, courseCohortId, materialId);
+
+    UUID uploader = isUuid(uploadedBy) ? UUID.fromString(uploadedBy) : null;
+    String normalizedFormat = format.trim().toUpperCase(Locale.ROOT);
+    String title = text(payload, "title");
+    String unit = text(payload, "unit");
+    String topic = text(payload, "topic");
+    RagIngestionJob.Source source =
+        new RagIngestionJob.Source(
+            materialId,
+            SourceType.SECTION,
+            null,
+            null,
+            version,
+            new RagIngestionJob.Correlation(correlation.traceparent(), correlation.requestId()),
+            null,
+            null,
+            null,
+            title != null ? title : materialId,
+            (long) sectionText.length(),
+            unit,
+            topic,
+            language,
+            null,
+            null,
+            null,
+            null,
+            uploader);
+
+    ar.edu.utn.frc.tup.piv.llm.domain.rag.SectionContent section =
+        ar.edu.utn.frc.tup.piv.llm.domain.rag.SectionContent.of(sectionText, normalizedFormat);
+
+    materialIngestion
+        .enqueue(UUID.fromString(courseCohortId), source, section)
+        .ifPresentOrElse(
+            enqueued ->
+                LOG.info(
+                    "Material SECTION encolado [materialId={}, version={}]",
+                    materialId,
+                    version),
+            () ->
+                LOG.info(
+                    "Material ya encolado, evento ignorado [materialId={}, version={}]",
+                    materialId,
+                    version));
+  }
+
+  // Campos del descriptor de sección ya parseados (SDD 10).
+  private record SectionPublished(
+      String courseCohortId,
+      String materialId,
+      int version,
+      String format,
+      String text,
+      String uploadedBy,
+      String ownerService,
+      String publishedAt,
+      String language) { }
+
+  /** Valida un descriptor de sección teórica (SDD 10).
+   * @param section campos de la sección ya parseados
+   * @return el motivo de rechazo, o {@code null} si es válido */
+  private static String rejectSection(SectionPublished section) {
+    if (!isUuid(section.courseCohortId()) || !isUuid(section.materialId())) {
+      return "COURSE_MATERIAL_PUBLISHED sin course_cohort_id o material_id válidos";
+    }
+    if (section.version() < MIN_VERSION) {
+      return "COURSE_MATERIAL_PUBLISHED sin version válida";
+    }
+    if (isBlank(section.format())
+        || (!"HTML".equalsIgnoreCase(section.format()) && !"MARKDOWN".equalsIgnoreCase(section.format()))) {
+      return "COURSE_MATERIAL_PUBLISHED con section_content.format no reconocido (se espera HTML o MARKDOWN)";
+    }
+    if (isBlank(section.text())) {
+      return "COURSE_MATERIAL_PUBLISHED con section_content.text vacío";
+    }
+    if (section.text().length() > MAX_SECTION_TEXT_LENGTH) {
+      return "COURSE_MATERIAL_PUBLISHED con section_content.text supera el límite de caracteres";
+    }
+    if (!isUuid(section.uploadedBy()) || !OWNER_SERVICE.equals(section.ownerService())) {
+      return "COURSE_MATERIAL_PUBLISHED sin ownership válido";
+    }
+    if (!isIsoZ(section.publishedAt())) {
+      return "COURSE_MATERIAL_PUBLISHED sin published_at válido";
+    }
+    if (!isBlank(section.language()) && !LANGUAGE.matcher(section.language()).matches()) {
+      return "COURSE_MATERIAL_PUBLISHED con language fuera de ISO 639-1";
+    }
+    return null;
   }
 
   /** Valida un descriptor LINK, VIDEO o REPOSITORY.
@@ -581,7 +719,7 @@ public class CourseMaterialListener {
       case LINK -> sources.linkEnabled();
       case VIDEO -> sources.videoEnabled();
       case REPOSITORY -> sources.repositoryEnabled();
-      case FILE -> true;
+      case FILE, SECTION -> true;
     };
   }
 
@@ -703,9 +841,9 @@ public class CourseMaterialListener {
    * @param rawValue cuerpo crudo, para dead-letter */
   private void retire(JsonNode payload, Correlation correlation, String key, String rawValue) {
     String courseCohortId = text(payload, COURSE_COHORT_ID_FIELD);
-    String materialId = text(payload, "material_id");
+    String materialId = text(payload, FIELD_MATERIAL_ID);
     String retiredBy = text(payload, "retired_by");
-    int version = payload.path("version").asInt(0);
+    int version = payload.path(FIELD_VERSION).asInt(0);
     String retiredAt = text(payload, "retired_at");
     if (!isUuid(courseCohortId)
         || !isUuid(materialId)

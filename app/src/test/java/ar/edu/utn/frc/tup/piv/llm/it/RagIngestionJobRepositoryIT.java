@@ -836,4 +836,44 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
     assertThat(removal.orTimeout(5, TimeUnit.SECONDS).join()).isEqualTo(1);
     assertThat(repository.isRunning(job.id())).isFalse();
   }
+
+  @Test
+  void enqueuingAndClaimingSectionPreservesInlineContentAndFormat() {
+    String contentId = "sec-" + UUID.randomUUID();
+    String inlineContent = "<h2>Título</h2><p>Contenido teórico</p>";
+    String inlineFormat = "HTML";
+    RagIngestionJob.Source source =
+        new RagIngestionJob.Source(
+            contentId,
+            SourceType.SECTION,
+            null,
+            null,
+            1,
+            new RagIngestionJob.Correlation("tp-sec", "req-sec"),
+            null,
+            null,
+            null,
+            "Sección 1",
+            (long) inlineContent.length(),
+            "Unidad 1",
+            "Tema 1",
+            "es",
+            null,
+            null,
+            null,
+            null,
+            UUID.randomUUID());
+
+    Optional<RagIngestionJob> enqueued =
+        repository.enqueue(cohort, source, ar.edu.utn.frc.tup.piv.llm.domain.rag.SectionContent.of(inlineContent, inlineFormat));
+    assertThat(enqueued).isPresent();
+    assertThat(enqueued.get().inlineContent()).isEqualTo(inlineContent);
+    assertThat(enqueued.get().inlineFormat()).isEqualTo(inlineFormat);
+
+    Optional<RagIngestionJob> claimed = repository.claimNextQueued();
+    assertThat(claimed).isPresent();
+    assertThat(claimed.get().sourceType()).isEqualTo(SourceType.SECTION);
+    assertThat(claimed.get().inlineContent()).isEqualTo(inlineContent);
+    assertThat(claimed.get().inlineFormat()).isEqualTo(inlineFormat);
+  }
 }

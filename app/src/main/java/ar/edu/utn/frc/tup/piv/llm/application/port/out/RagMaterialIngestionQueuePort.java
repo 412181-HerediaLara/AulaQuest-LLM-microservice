@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SectionContent;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -11,6 +12,16 @@ public interface RagMaterialIngestionQueuePort {
    * @return queued job, or empty when one is already pending
    */
   Optional<RagIngestionJob> enqueue(UUID courseCohortId, RagIngestionJob.Source source);
+
+  /** @param courseCohortId owning cohort
+   * @param source source material and trace context
+   * @param section inline section content, or {@code null}
+   * @return queued job, or empty when one is already pending
+   */
+  default Optional<RagIngestionJob> enqueue(
+      UUID courseCohortId, RagIngestionJob.Source source, SectionContent section) {
+    return enqueue(courseCohortId, source);
+  }
 
   /** @param jobId job identifier
    * @return matching job when present

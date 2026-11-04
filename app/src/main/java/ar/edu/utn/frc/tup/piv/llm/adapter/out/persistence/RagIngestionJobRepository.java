@@ -47,7 +47,7 @@ public class RagIngestionJobRepository
       "id, course_cohort_id, content_id, source_type, url, transcript_url, version, state,"
           + " attempts, document_id, last_error, traceparent, request_id, created_at, updated_at,"
           + " object_ref, content_hash, media_type, size_bytes, file_name, unit, topic,"
-          + " source_ref, source_path, license, next_attempt_at, uploaded_by";
+          + " source_ref, source_path, license, next_attempt_at, uploaded_by, inline_content, inline_format";
 
   /** Prefijo común de las consultas de lectura de trabajos. */
   private static final String SELECT_COLUMNS = "select " + COLUMNS;
@@ -97,6 +97,20 @@ public class RagIngestionJobRepository
   @Override
   public Optional<RagIngestionJob> enqueue(
       UUID courseCohortId, RagIngestionJob.Source source) {
+    return enqueue(courseCohortId, source, null);
+  }
+
+  /** Encola un trabajo con contenido inline de sección.
+   * @param courseCohortId cohorte propietaria
+   * @param source descriptor de origen del material
+   * @param section contenido inline de la sección
+   * @return el trabajo encolado, o vacío si ya había uno pendiente */
+  @Transactional
+  @Override
+  public Optional<RagIngestionJob> enqueue(
+      UUID courseCohortId,
+      RagIngestionJob.Source source,
+      ar.edu.utn.frc.tup.piv.llm.domain.rag.SectionContent section) {
     UUID id = UUID.randomUUID();
     // Serializa solo a los encolados del mismo material de esa cohorte, y hace
     // que
@@ -114,8 +128,9 @@ public class RagIngestionJobRepository
         jdbc.update(
             "insert into llm.rag_ingestion_jobs (id, course_cohort_id, content_id, source_type, url,"
                 + " transcript_url, version, traceparent, request_id, object_ref, content_hash,"
-                + " media_type, size_bytes, file_name, unit, topic, source_ref, source_path, license, uploaded_by)"
-                + " select ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? where not exists (select 1 from"
+                + " media_type, size_bytes, file_name, unit, topic, source_ref, source_path, license,"
+                + " uploaded_by, inline_content, inline_format)"
+                + " select ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? where not exists (select 1 from"
                 + " llm.rag_ingestion_jobs where course_cohort_id = ? and content_id = ?"
                 + " and version = ? and state in ('QUEUED', 'RUNNING', 'DEFERRED_NO_AI'))",
             id,
@@ -138,6 +153,8 @@ public class RagIngestionJobRepository
             source.sourcePath(),
             source.license(),
             source.uploadedBy(),
+            section == null ? null : section.text(),
+            section == null ? null : section.format().name(),
             courseCohortId,
             source.contentId(),
             source.version());
@@ -148,7 +165,8 @@ public class RagIngestionJobRepository
         new RagIngestionJob(
             new RagIngestionJob.Identity(id, courseCohortId),
             source,
-            new RagIngestionJob.Progress(RagJobState.QUEUED, 0, null, null)));
+            new RagIngestionJob.Progress(RagJobState.QUEUED, 0, null, null),
+            section));
   }
 
   /** Reclama el próximo trabajo listo con {@code FOR UPDATE SKIP LOCKED}, de
@@ -694,6 +712,8 @@ public class RagIngestionJobRepository
             rs.getString("last_error"),
             rs.getObject("created_at", OffsetDateTime.class),
             rs.getObject("updated_at", OffsetDateTime.class),
-            rs.getObject("next_attempt_at", OffsetDateTime.class)));
+            rs.getObject("next_attempt_at", OffsetDateTime.class)),
+        ar.edu.utn.frc.tup.piv.llm.domain.rag.SectionContent.of(
+            rs.getString("inline_content"), rs.getString("inline_format")));
   }
 }
