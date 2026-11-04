@@ -1,87 +1,102 @@
-# Operación opt-in del catálogo y bindings
+# Preparación offline de catálogo y configuración
 
-Herramientas de operador, sin dependencia runtime de Python en llm-service. Requieren Python 3
-y Docker Compose en el host del proyecto; no agregan endpoints ni migraciones. Por defecto no
-conectan a Docker ni escriben BD. Los archivos aprobados viven FUERA del checkout y no contienen
-claves. La matriz versionada es una fotografía, nunca una configuración universal.
+Esta PR entrega artefactos de revisión, sin un ejecutor de cargas sobre la BD compartida.
+`catalog.py` no importa subprocess, no se conecta a Docker/BD y no acepta `--apply`,
+`--expected-image` ni `--approval-reference`. Una etiqueta CLI no acredita autorización.
+La carga real corresponde al propietario de datos/Operaciones mediante su procedimiento
+aprobado, permisos efectivos y registro de cambio. No se incorpora un endpoint, rol nuevo
+ni sistema paralelo de aprobaciones. No se cambian contratos ni esquema persistente.
 
-## Preparación y validación offline
+## Catálogo: validar y preparar, sin ejecutar
 
-1. Copiar el catálogo propuesto a un archivo externo. Aprobar política, importes USD/1000 e instante
-   efectivo con zona horaria. No sustituir effective_from=null por now() automáticamente.
-2. `python3 -B /ruta/repo/labs/credits/catalog.py /ruta/externa/catalogo-aprobado.json`
-   valida campos, escala exacta NUMERIC(12,6), UUID y versiones sin conectar a Docker.
-   La propuesta incompleta debe fallar. No redondea precios: 0.00007500 equivale exactamente
-   a 0.000075; 0.0000001 se rechaza. No carga descuentos ni precios por credencial.
-3. Revalidar en solo lectura imagen/JAR, modelos efectivos, credenciales, huellas canónicas,
-   snapshots y filas existentes con la matriz. Repetir si cambió un modelo, key o cohorte.
-4. `python3 -B /ruta/repo/labs/credits/catalog.py /ruta/externa/catalogo-aprobado.json --emit-sql --approval-reference REFERENCIA`
-   muestra una transacción concreta para revisión, sin ejecutarla. Guardar su hash y aprobación
-   por el canal operativo. No añadir este resultado con datos de entorno al repositorio.
-
-## Carga futura: solo con autorización explícita
-
-Dentro de `~/llm-service`, con el archivo aprobado y la imagen revalidada:
+1. Copiar la propuesta a un archivo externo. Aprobar por el proceso humano aplicable las
+   tarifas USD/1000, política de caché/razonamiento, UUID e instante efectivo con zona horaria.
+   No convertir `effective_from=null` en now() automáticamente.
+2. Validar sin conexión:
 
 ```bash
-python3 -B /ruta/repo/labs/credits/catalog.py /ruta/externa/catalogo-aprobado.json \
-  --apply --approval-reference REFERENCIA_APROBADA --expected-image IMAGEN_APROBADA
+python3 -B /ruta/repo/labs/credits/catalog.py /ruta/externa/catalogo-propuesto.json
 ```
 
-Este comando NO fue ejecutado sobre el servidor compartido. Exige el directorio exacto y la
-imagen running aprobada, utiliza solamente `docker compose -p llm-service -f compose.server.yaml`,
-psql sin archivos de inicio y ON_ERROR_STOP. Usa transacción SERIALIZABLE y lock asesor exclusivo
-del importador, timeout de locks 5s y de sentencias 30s. Inserta únicamente filas nuevas; no
-UPDATE/DELETE/repair, ni cambio de asignaciones, cuentas o saldos. Crea solo una tabla temporal
-de trabajo que desaparece al cerrar la transacción, sin modificar el esquema persistente.
+Rechaza datos incompletos, UUID/versiones duplicados y precios no representables exactamente
+como NUMERIC(12,6). No redondea: 0.00007500 equivale a 0.000075; 0.0000001 falla.
+No representa descuentos de caché ni condiciones distintas por credencial.
 
-Repetir el mismo contenido y UUID no duplica. UUID con contenido distinto, misma pareja/modelo
-y fecha con otro UUID, o una revisión posterior ya existente abortan todo el lote. Una carrera
-serializable puede requerir reintento del mismo archivo después de revisar el error. Un replay de
-una revisión antigua tampoco se fuerza si ahora hay otra posterior. Nunca ajustar timestamps/UUID
-para eludir conflictos. La salida devuelve las filas persistidas y la referencia de aprobación;
-el operador conserva esa evidencia sin secretos (no se agrega una autoridad de auditoría nueva).
-La tabla ya tiene índice único provider/model/effective_from desde V82.
-
-La referencia CLI identifica una autorización humana; no la sustituye ni certifica tarifas.
-No ejecutar en una cuenta de proveedor ni llamar a inferencia para probar el catálogo. Un fallo
-de permisos/conexión/SQL aborta con error. La comprobación de imagen no evita un despliegue
-concurrente externo: la ventana sin otros operadores sigue siendo requisito.
-
-## Binding y configuración externa
-
-La carga del catálogo NO habilita ENFORCE. Confirmar mediante SELECT que cada UUID de precio
-es el seleccionado por effective_from para ese provider/model. No reemplazar por fallback plano.
-Completar exactamente un binding por deployment facturable con huella de la credencial efectiva,
-price-source, máximo de salida y cota de entrada CERTIFICADA. No hay certificación Groq aprobada
-en esta entrega: los placeholders de bindings-propuestos.yaml deben impedir su uso.
-No usar la ventana 131072 ni el estimador de contexto como sustituto de esa cota.
-
-Para la configuración externa, usar `compose.economy.yaml` en lugar de aplicar el patch histórico
-server-prices.proposed.patch. El override no cambia imagen/perfil/flags y no se carga por defecto.
-El archivo externo debe contener exclusivamente llm.gateway.economy.individual.prices y debe
-revisarse antes de importar: Spring puede leer otras propiedades si alguien las agrega allí.
-
-Después de aprobación humana, desde el proyecto servidor, establecer LLM_ECONOMY_PRICES_FILE
-al archivo externo aprobado, con permisos mínimos, y validar (no imprime valores resueltos):
+3. Generar una propuesta SQL para revisión, sin conexión ni ejecución:
 
 ```bash
-docker compose -p llm-service -f compose.server.yaml -f /ruta/repo/labs/credits/compose.economy.yaml config --quiet
+python3 -B /ruta/repo/labs/credits/catalog.py /ruta/externa/catalogo-propuesto.json \
+  --emit-sql --proposal-reference REFERENCIA_DE_PROPUESTA
 ```
 
-No usar optional:file:; un archivo faltante o directorio creado accidentalmente debe fallar.
-El montaje usa read_only y create_host_path=false. Rechazar si ya existe SPRING_CONFIG_IMPORT
-aprobado que este override sobrescribiría; combinarlo requiere revisar un diff específico.
+La referencia identifica la propuesta, NO una autorización ni una auditoría de cambios.
+La transacción propuesta es append-only y SERIALIZABLE, con lock asesor, timeout de locks
+5s y sentencias 30s. Un replay idéntico no duplica; UUID con contenido distinto, misma
+versión con otro UUID o revisión posterior existente abortan el lote. No elimina ni corrige
+filas históricas, saldos o cuentas. Su tabla de trabajo es temporal y desaparece al cerrar.
+Estas propiedades se probaron exclusivamente sobre PostgreSQL efímero usando el esquema V82.
 
-Con catálogo y cotas acreditados, aprobar un diff de flags coherente: modo ENFORCE,
-observation/charging/protection/recovery=true, functions=TUTOR, solo una cohorte de prueba,
-importe inicial respaldado, mínimo aprobado, corte UTC no retroactivo y referencia estable.
-No introducir B8, TRACKING, MANAGED, v2 ni multidomain.
+No hay comando de ejecución compartida en esta herramienta. El operador autorizado debe
+revalidar el SQL, imagen/JAR, candidatos, snapshots actuales, fechas y las condiciones del
+entorno antes de una carga por su canal aprobado. Conservar el hash de los artefactos, ticket,
+aprobación del dueño de datos, identidad del ejecutor y filas verificadas después. El texto
+`proposal_reference` no sustituye ese registro. No encadenar el generador directamente a psql.
 
-Diff de valores no sensibles que debe concretarse para autorización, contra la fotografía OFF
-de la matriz (no es un archivo importable; los símbolos pendientes impiden su aplicación):
+## Preflight de imports de Spring sin reemplazar los anteriores
 
-| Variable | Antes | Propuesta a aprobar |
+`compose.economy.yaml` contiene únicamente un montaje de solo lectura, con
+`create_host_path=false`; no define environment ni activa bindings por sí solo.
+Se retiró el patch histórico que reemplazaba SPRING_CONFIG_IMPORT. Para componer el import
+se utiliza `config_overlay.py`, herramienta offline sin acciones Docker ni recreaciones.
+
+El preflight recibe JSON RESUELTO de la composición actualmente aprobada y preserva en orden
+el valor completo de SPRING_CONFIG_IMPORT. Agrega obligatoriamente
+`file:/etc/llm/economy-prices.yaml`. Si ya está presente una vez, conserva el valor. Rechaza
+imports heredados/null, ubicaciones vacías, rutas económicas incompatibles/optional/duplicadas,
+URLs con credenciales o parámetros y overrides Spring en JVM/command/SPRING_APPLICATION_JSON.
+No copia otras variables ni sus valores privados al archivo generado, no imprime el JSON y
+no sobrescribe archivos existentes. El destino debe estar fuera del repositorio.
+
+Comandos PROPUESTOS, únicamente después de autorizar esta lectura y los artefactos locales,
+desde `~/llm-service` (incluir todos los `-f` vigentes si existe otro overlay aprobado):
+
+```bash
+umask 077
+docker compose -p llm-service -f compose.server.yaml config --format json | \
+  python3 -B /ruta/repo/labs/credits/config_overlay.py --output /ruta/externa/imports-aprobables.json
+```
+
+El JSON resuelto circula solo por stdin: no usar tee, transcript ni imprimirlo, porque puede
+contener secretos ajenos a los imports. El script solo conserva el import revisable. Un error
+falla antes de generar un overlay utilizable; no se omite manualmente la validación para
+hacer pasar una configuración incompatible. Revisar también propiedades efectivas al arrancar
+si hay fuentes superiores que Compose no representa. El preflight no inventaría ese estado.
+
+El archivo externo de bindings debe contener exclusivamente
+`llm.gateway.economy.individual.prices`, nunca claves. Revalidar los cuatro deployments,
+credenciales, huellas, sources y cotas; los placeholders de la matriz no son utilizables.
+Establecer LLM_ECONOMY_PRICES_FILE por el procedimiento aprobado y validar sin imprimir secretos:
+
+```bash
+docker compose -p llm-service -f compose.server.yaml \
+  -f /ruta/repo/labs/credits/compose.economy.yaml \
+  -f /ruta/externa/imports-aprobables.json config --quiet
+```
+
+Usar la misma composición en cualquier operación posteriormente autorizada; no aplicar solo
+un overlay generado sobre una base diferente. Repetir preflight si cambian los archivos,
+variables o fuentes de configuración. El montaje aislado no cambia los imports previos.
+Las pruebas de regresión realizan esta combinación con Compose real y datos sintéticos.
+
+## Paquete de activación para autorización operativa separada
+
+La PR no activa ENFORCE ni ejecuta recreaciones. Antes de aprobar el diff final se requiere:
+catálogo verificado por el propietario de datos, política económica aprobada, BYTE_BPE y
+framing certificados por etapa, cuatro bindings exactos, imagen/JAR revalidados, cohorte
+única, asignación inicial respaldada, reservas/saldos coherentes y sin incertidumbres abandonadas.
+La evidencia de framing Groq sigue insuficiente; no se usa 131072 como cota financiera.
+
+| Variable | Fotografía previa | Valor a concretar y aprobar |
 |---|---|---|
 | LLM_GATEWAY_ECONOMY_INDIVIDUAL_MODE | OFF | ENFORCE |
 | LLM_GATEWAY_ECONOMY_OBSERVATION_ENABLED | false | true |
@@ -89,56 +104,37 @@ de la matriz (no es un archivo importable; los símbolos pendientes impiden su a
 | LLM_GATEWAY_ECONOMY_BALANCE_PROTECTION_ENABLED | false | true |
 | LLM_GATEWAY_ECONOMY_RECOVERY_ENABLED | false | true |
 | LLM_GATEWAY_ECONOMY_ENABLED_FUNCTIONS | vacío | TUTOR |
-| LLM_GATEWAY_ECONOMY_INDIVIDUAL_COHORTS | vacío | C única aprobada |
+| LLM_GATEWAY_ECONOMY_INDIVIDUAL_COHORTS | vacío | una C aprobada |
 | LLM_GATEWAY_ECONOMY_INDIVIDUAL_INITIAL_ALLOCATION_USD | vacío | importe respaldado aprobado |
-| LLM_GATEWAY_ECONOMY_INDIVIDUAL_MINIMUM_AVAILABLE_USD | 0 | mínimo aprobado, sin inventar importe |
+| LLM_GATEWAY_ECONOMY_INDIVIDUAL_MINIMUM_AVAILABLE_USD | 0 | mínimo aprobado |
 | LLM_GATEWAY_ECONOMY_INDIVIDUAL_ACTIVATION_CUTOFF | vacío | T UTC aprobado |
 | LLM_GATEWAY_ECONOMY_INDIVIDUAL_ACTIVATION_REFERENCE | vacío | referencia estable aprobada |
-| SPRING_CONFIG_IMPORT | ausente, revalidar | file:/etc/llm/economy-prices.yaml |
+| SPRING_CONFIG_IMPORT | valor efectivo previo | mismo valor + import obligatorio, generado por preflight |
 
-La lista multidomain y credential-availability permanecen con su baseline; no se activa otro
-resolver fijo. Conservar los flags de B8/v2 deshabilitados. La asignación automática positiva
-debe estar respaldada por la bolsa; no usar los importes sintéticos del laboratorio.
-Para el corte: detener entradas de prueba, registrar T prospectivo y baseline del ledger,
-esperar T y arrancar con T ya alcanzado (readiness rechaza un corte futuro). Usar una
-referencia estable en reintentos. No reprocesar llamadas anteriores ni rellenar movimientos
-históricos. Revisar operaciones previas/pendientes antes de autorizar el corte.
+Mantener B8/v2 apagados, multidomain vacío y credential-availability en su baseline.
+Detener entradas de prueba, registrar T prospectivo y baseline del ledger, esperar T y
+arrancar con T ya alcanzado. No reconstruir cargos de llamadas anteriores. Health UP no
+acredita el preflight ni las invariantes financieras. Observación/recovery/recreación son
+globales al proceso aunque la admisión ENFORCE quede limitada a una cohorte.
 
-Preflight pendiente antes de cualquier recreación: verificar cuatro bindings y dos snapshots
-vigentes, evidencia BYTE_BPE por etapa, misma imagen/JAR aprobados, cohorte única y cuenta de
-control fuera de ella, ausencia de overrides/activaciones personales nuevos, saldo y reservas
-coherentes, sin incertidumbres abandonadas. Health UP no acredita esos requisitos.
+## Rollback para incluir en el cambio autorizado
 
-Únicamente después de autorización sobre ese diff y ventana, el comando de recreación sería:
+Detener tráfico de prueba y aprobar modo OFF, charging=false y funciones vacías. Recrear
+solo llm-service con la misma imagen y composición aprobadas, sin afectar postgres/mesh.
+Preservar observation/protection/recovery, catálogo y bindings mientras existan EXPOSED,
+retenciones o liquidaciones inciertas. No apagar reconciliación ni borrar precios/movimientos.
+Solo después de demostrar el cierre de obligaciones puede restaurarse el baseline completo
+sin overlays. El rollback apaga nuevas admisiones; no devuelve gastos ni asignaciones.
+Una tarifa errónea requiere tratamiento prospectivo autorizado, nunca UPDATE retroactivo.
+
+## Validación local
 
 ```bash
-docker compose -p llm-service -f compose.server.yaml -f /ruta/repo/labs/credits/compose.economy.yaml \
-  up -d --no-deps --no-build --pull never --force-recreate llm-service
+python -B -m unittest discover -s labs/credits -p 'test_*.py' -v
 ```
 
-No se ejecutó. Comprobar misma imagen/JAR, health, métricas y coherencia financiera; distinguir
-cohorte seleccionada de control. Observación/recovery/recreación afectan al proceso global.
-
-## Rollback
-
-Parar tráfico de prueba y aprobar conjuntamente modo OFF, charging=false y funciones vacías;
-recrear solo la app con la misma composición. Mantener observation/protection/recovery mientras
-existan EXPOSED, retenciones o liquidaciones inciertas. No apagar reconciliación para borrar deuda.
-Después del cierre demostrado, restaurar el baseline sin overlay y sus flags originales.
-Durante la primera etapa del rollback conservar también el montaje de bindings: no quitar
-el archivo o sus snapshots mientras una recuperación pueda necesitarlos. Repetir el mismo
-comando de recreación anterior después de revisar el diff OFF/charging=false/functions vacío;
-solo tras cerrar las obligaciones usar la composición original sin el segundo `-f`.
-No borrar filas de precio aplicadas ni movimientos: los snapshots históricos deben conservarse.
-Si una tarifa fue errónea, no corregirla retroactivamente; revisar una nueva versión autorizada
-y el tratamiento de operaciones pendientes antes de aplicarla. El rollback no devuelve gastos
-ni asignaciones: solo apaga nuevas admisiones. No usar down ni recrear postgres/mesh.
-
-## Pruebas locales
-
-`python -B -m unittest discover -s labs/credits -p test_catalog.py -v` valida el importador y crea
-su propio PostgreSQL desechable sin red ni puertos. Usa V82 sin modificarla. No usa el proyecto
-compartido ni credenciales reales. `./labs/credits/run.ps1` ejecuta el laboratorio económico
-MockMvc + HTTP loopback + ledger real: ahora son cuatro casos focalizados, incluidos precios
-ausentes, referencia distinta y vigencia futura. Los precios de test siguen separados de los
-valores públicos propuestos; no constituyen aprobación productiva.
+Los tests de catálogo ejecutan únicamente SQL propuesto en su propio PostgreSQL descartable,
+sin red ni puertos. Los de imports comprueban preservación, rechazo, confidencialidad y merge
+real de Compose sin levantar servicios. Esta suite Python es separada del gate Maven; la PR
+no atribuye su cobertura a JaCoCo. El laboratorio económico de `run.ps1` continúa en Failsafe,
+fuera del JAR y sin proveedor pago. Los gates completos Java se acreditan por separado.

@@ -1,62 +1,71 @@
-# Propuesta local para PR #402
-
-No aplicada a GitHub. Misma rama y base; develop integrado localmente el 2026-11-04
-(7ce0f9727, incluye #396). Conservar como draft hasta ejecutar los gates completos
-del árbol resultante.
-
-Título: `fix(credits): cerrar laboratorio económico y preparar precios y bindings de ENFORCE`
-
 ## Description
 
-Tutor podía inicializar una cuenta y conceder el crédito inicial antes de rechazar una
-cotización inválida. La prevalidación económica ahora ocurre antes de esos efectos;
-precios ausentes, referencias inválidas y vigencias futuras rechazan la operación sin
-cuenta/grant ni despacho. Se incorpora un laboratorio reproducible con PostgreSQL real
-y proveedor HTTP OpenAI-compatible simulado para reserva, consumo, liquidación y replay.
+Tutor valida ahora el sobre económico antes de inicializar la cuenta o conceder crédito.
+Precios ausentes, referencias desalineadas y vigencias futuras rechazan la operación sin
+cuenta/grant ni despacho. El laboratorio reproduce ADMIN → PROFESOR → ALUMNO → reserva →
+consumo → liquidación → replay con PostgreSQL efímero y un proveedor HTTP simulado.
 
-La ampliación corrige la afirmación de tokenización exacta CL100K para GPT-OSS, documenta
-la evidencia Harmony y mantiene bloqueada la certificación BYTE_BPE de Groq hasta acreditar
-su framing. Agrega matriz de principal, dos respaldos, clasificador y embedding local;
-dos filas de precios estándar propuestas, cuatro bindings pendientes de cotas y política
-de caché/razonamiento para aprobación explícita. No presenta precios de test como tarifas.
+La rama corrige la declaración de exactitud CL100K para GPT-OSS y prepara la matriz de
+principal, dos respaldos, clasificador y embedding local. Incluye dos filas de precios
+estándar propuestas y cuatro bindings pendientes de cotas y aprobación económica.
+BYTE_BPE de Groq continúa bloqueado por evidencia insuficiente del framing; no se inventan
+límites ni se usan tarifas sintéticas como valores productivos.
 
-El tooling operativo valida el catálogo offline y permite una carga futura transaccional,
-append-only e idempotente con aprobación e imagen esperada explícitas. Un override Compose
-opt-in importa bindings externos con montaje de solo lectura, sin cambiar flags ni imagen.
-La guía incluye preflight, cohorte única, corte prospectivo y rollback que conserva recuperación.
-No hay contratos/migraciones/dependencias nuevas, ni cambios del servidor, ni B8/Mercado.
+Correcciones de revisión:
+
+- El overlay estático solo monta el archivo. El preflight offline genera un overlay que
+  preserva los imports previos y agrega el obligatorio, rechazando fuentes incompatibles.
+  Se retiró el patch antiguo que sobrescribía SPRING_CONFIG_IMPORT.
+- Se retiró el ejecutor contra la BD compartida: no existen --apply, --expected-image ni
+  --approval-reference. La herramienta únicamente valida y genera SQL propuesto offline.
+  Una referencia de propuesta no acredita aprobación ni auditoría. La carga real queda en
+  el procedimiento autorizado del propietario de datos/Operaciones.
+- La evidencia identifica el commit probado y distingue los gates actuales de los registros
+  históricos. No se presenta el resultado del árbol original como prueba de este código.
+
+Sin cambios de contratos, esquema, dependencias o reglas de calidad. No se activa ENFORCE,
+B8/Mercado, TRACKING, MANAGED, v2 ni multidomain; el servidor permanece sin cambios.
 
 ## Related Issue
 
-Conserva la vinculación existente de #402 con el cierre de economía estudiantil G03.
-No añade ni cierra issues por esta preparación local.
+Conservar la referencia de la issue de economía estudiantil G03 cuando la confirme el equipo.
+Esta preparación no crea ni cierra issues ni inventa una vinculación.
 
 ## Motivation and Context
 
-Concentrar las correcciones económicas en una sola revisión y dejar preparado el E2E
-administrativo OFF y el mecanismo de activación posterior. El E2E de frontend real sigue
-pendiente de sesiones/cohorte confirmadas; ENFORCE Groq requiere evidencia del sobre y
-aprobación comercial/operativa. El laboratorio no acredita el servidor compartido.
+Consolidar el cierre técnico en #402 y preparar la operación posterior sin efectos
+financieros ante una configuración inválida. La entrada de laboratorio es MockMvc con
+fixtures de identidad/pertenencia: no acredita sesiones reales del frontend, Gateway,
+Courses o Identity. La ejecución administrativa OFF queda a cargo de las sesiones autorizadas.
 
 ## How Has This Been Tested?
 
-- 50 unitarios focalizados, 4 IT del laboratorio y 5 tests del importador con PostgreSQL
-  efímero, todos aprobados sin fallos/errores/skips.
-- Overlay Compose validado offline con datos sintéticos; sin .env ni servicios levantados.
-- Gates completos, Checkstyle/PMD y cobertura del árbol ampliado **pendientes**, postergados
-  por instrucción humana; develop ya está integrado localmente y falta ejecutar el gate final. El gate del cierre original no acredita esta revisión.
-- Evidencia detallada: docs/registro/2026-11-03-creditos-pr402-ampliacion.md.
+Evidencia vigente: [cierre de revisión](https://github.com/2026-P4-BE/tpi-llm/blob/fix/g03-credit-e2e-closure/docs/registro/2026-11-04-pr402-revision.md).
+
+Código probado: `d7dddbca35c90e36f3a6b62bf312a11c592408c7`. El commit documental posterior no modifica el código ejecutado.
+
+- `git diff --check`, `clean compile`, `verify` y `jacoco:report`: aprobados, exit 0.
+- Maven: 12.225 tests ejecutados, 0 fallos y 0 errores; 49 omisiones existentes enumeradas
+  en la evidencia. Verify completo terminó en 32 min 34 s, sin exclusiones nuevas.
+- Checkstyle/PMD y umbrales JaCoCo aprobados. App: 96,078% líneas, 96,414% instrucciones
+  y 85,961% ramas.
+- TutorEconomicBudgetIT 19/19, EconomicLedgerIT 75/75, CreditMarketChannelIT 31/31 y
+  CreditProvenanceIT 66/66, sin fallos/errores/skips en esas clases.
+- Tooling offline: 12 tests aprobados, incluidos PostgreSQL efímero y merge real de Compose.
+- JAR inspeccionado: scripts y clases del laboratorio ausentes; sin perfil/bypass nuevo.
+
+Los tests Python se ejecutan por separado: Maven/JaCoCo no los incluyen. Comprueban
+preservación real de Compose, rechazos/confidencialidad y SQL propuesto con PostgreSQL efímero.
+No hay un comando operativo que aplique ese SQL al servidor compartido.
 
 ## Checklist
 
-- [x] Revisión propia del alcance y documentación actualizada.
-- [x] Pruebas focalizadas y laboratorio reproducible; sin proveedores pagos.
-- [x] Sin cambios de contratos, esquema, dependencias o reglas de calidad.
-- [x] Integrar develop con #396 sin conflictos de Git ni archivos modificados en ambos lados.
-- [ ] Verificar compatibilidad funcional del árbol integrado con las pruebas pendientes.
-- [ ] Ejecutar gate completo y acreditar Checkstyle, PMD y cobertura mínima del 90%.
-- [ ] Completar checklist vigente del repositorio y revisión humana para merge.
-- [ ] Validar frontend real con sesiones autorizadas cuando confirme el equipo.
-
-La activación productiva no forma parte del merge: requiere aprobación independiente
-sobre catálogo, cotas, bindings, fondos, cohorte, corte, diff y ventana de recreación.
+- [x] Revisión propia y pruebas focalizadas de los cambios.
+- [x] Documentación operativa actualizada y separación explícita de autorizaciones.
+- [x] Sin cambios de contratos, esquema, dependencias o quality gates.
+- [x] Develop con #396 integrado; los cambios de Mercado se conservan.
+- [x] Gate completo del código corregido acreditado con contadores, omisiones y hashes.
+- [ ] Vinculación de issue confirmada por el equipo.
+- [ ] Sesiones/cohorte y aceptación frontend reales.
+- [ ] Autorización independiente de catálogo, cotas, fondos, corte, diff y ventana operativa.
+- [ ] mvn javadoc:javadoc ejecutado.

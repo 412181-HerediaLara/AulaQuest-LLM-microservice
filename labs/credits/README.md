@@ -64,6 +64,12 @@ are absent from the JAR. No production flag can enable this test-only fixture.
 Testcontainers performs infrastructure cleanup; no `docker compose down`, volume
 deletion, shared database cleanup or SSH command belongs to this runner.
 
-For the reviewed price-import mechanism, opt-in Compose overlay and rollback, see
+For offline SQL proposals, import-preserving Compose preflight and the operational review, see
 [OPERATIONS.md](OPERATIONS.md). The expanded runner requires four scenarios; the
 three-scenario counts above describe the original dated run, not the expanded tree.
+
+The catalogue CLI has no shared execution mode. Its proposal reference does not authorize
+financial writes. Run `python -B -m unittest discover -s labs/credits -p 'test_*.py' -v`
+for its separate offline/ephemeral-PostgreSQL suite and the Compose preservation tests.
+Maven verify does not execute those Python tests. Current review evidence is recorded in
+[the review closure](../../docs/registro/2026-11-04-pr402-revision.md).

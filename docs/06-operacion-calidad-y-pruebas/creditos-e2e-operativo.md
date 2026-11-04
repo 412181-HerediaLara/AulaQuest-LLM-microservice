@@ -13,8 +13,8 @@ No se hizo escritura ni recreación ni se atribuye una prueba positiva de fronte
 
 El [informe original](../registro/2026-11-03-creditos-e2e-cierre.md) conserva el gate
 del árbol anterior. El [cierre de ampliación](../registro/2026-11-03-creditos-pr402-ampliacion.md)
-distingue los tests focalizados nuevos de los gates completos, postergados expresamente
-hasta integrar la otra PR. Frontend sigue coordinando URL, cohorte y sesiones reales;
+conserva los cortes históricos. La [revisión posterior](../registro/2026-11-04-pr402-revision.md)
+identifica el árbol comprobado y sus gates, sin atribuir resultados anteriores al actual. Frontend sigue coordinando URL, cohorte y sesiones reales;
 no se intentó crear usuarios ni cohortes.
 
 | Pendiente | Dueño | Cambio/prueba concreta | Estado al preparar esta guía |
@@ -142,20 +142,22 @@ Lista única de decisiones restantes: (1) confirmar C/P/S y B/A/R para el ensayo
 laboratorio aislado sin gasto externo o, para el proveedor real, aprobar cuenta/modalidad/tarifas,
 tratamiento de cached input, carga autorizada del catálogo, cotas y máximo de gasto/solicitudes;
 (3) aprobar el diff remoto final y la ventana solo cuando lo anterior esté acreditado. La corrección
-de cotizar antes de inicializar pertenece a esta rama; no está en fix-280a939 del servidor.
+de cotizar antes de inicializar pertenece a esta rama; comprobar su presencia en la imagen
+efectiva usando la matriz, sin asumir que un snapshot anterior sigue vigente.
 
-Propuesta de conexión del archivo de bindings:
-[patch no aplicado](../../labs/credits/server-prices.proposed.patch) y
+Preparación vigente del archivo de bindings:
+[montaje opt-in](../../labs/credits/compose.economy.yaml),
+[preflight que conserva imports](../../labs/credits/config_overlay.py) y
 [template intencionalmente incompleto](../../labs/credits/economy-prices.template.yaml).
-El patch añade solo un import Spring obligatorio y un bind mount de archivo read-only sin creación
-automática del host. No cambia flags, imagen o credenciales. Si falta archivo, falla cerrado. El archivo
-completo contendrá solo la lista prices y UUID/huellas/cotas aprobados; no claves ni valores de auth.
-No aplicar si existe SPRING_CONFIG_IMPORT previo sin componer y revisar ambos imports.
-El patch está basado en compose de d260f8735: contrastar contra el archivo remoto y aprobar diff final.
-Validación local de propuesta: `git apply --check` pasó; se aplicó solo sobre una copia temporal y
-`docker compose -p llm-credit-config-review -f <copia>/compose.server.yaml config --quiet` pasó con
-placeholders locales, sin iniciar contenedores ni leer secretos reales. Esto valida estructura Compose,
-no los bindings incompletos ni un arranque Java.
+El patch histórico se retiró por la revisión. El montaje aislado no reemplaza environment;
+el preflight genera un overlay externo con la lista completa de imports previos más el
+obligatorio. Rechaza fuentes incompatibles en vez de omitirlas. No cambia flags, imagen
+o credenciales. El archivo de bindings contendrá solo prices y UUID/huellas/cotas aprobados.
+
+Seguir [OPERATIONS.md](../../labs/credits/OPERATIONS.md) para generar y revisar ese overlay,
+validar la misma composición aprobada y preparar el catálogo offline. No hay ejecutor de
+carga compartida ni autorización inferida de una referencia CLI. Las pruebas Compose usan
+datos sintéticos, sin iniciar servicios: no prueban bindings incompletos ni arranque productivo.
 
 T se elige durante la ventana sin tráfico de C, después del uso excluido y no futuro para JVM/BD.
 La apertura estudiantil prospectiva usa historicalDebitUsd=0; no convierte consumos físicos anteriores
@@ -187,8 +189,12 @@ admisión estudiantil. Si esos efectos globales no son aceptables, no usar el se
 Solo después de autorización sobre diff final y ventana, los comandos serían:
 
 ```bash
-docker compose -p llm-service -f compose.server.yaml config --quiet
-docker compose -p llm-service -f compose.server.yaml up -d \
+docker compose -p llm-service -f compose.server.yaml \
+  -f /ruta/repo/labs/credits/compose.economy.yaml \
+  -f /ruta/externa/imports-aprobables.json config --quiet
+docker compose -p llm-service -f compose.server.yaml \
+  -f /ruta/repo/labs/credits/compose.economy.yaml \
+  -f /ruta/externa/imports-aprobables.json up -d \
   --no-deps --no-build --pull never --force-recreate llm-service
 ```
 

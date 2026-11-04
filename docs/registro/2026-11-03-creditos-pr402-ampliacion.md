@@ -1,5 +1,9 @@
 # Ampliación local de #402: implementación y pruebas focalizadas
 
+> Registro histórico de la ampliación y la integración inicial. Los gates pendientes o
+> interrumpidos indicados abajo corresponden a esos cortes anteriores; no son el estado
+> final de revisión. Ver [correcciones y evidencia vigente](2026-11-04-pr402-revision.md).
+
 Rama `fix/g03-credit-e2e-closure`, PR existente #402, base develop. Al comenzar,
 HEAD y origin/fix/g03-credit-e2e-closure coincidían en ac3b44d89b2dea229976a5af8be5ae13ed33956d.
 origin/develop era bb6c0db15; divergencia 1 commit propio / 41 commits de develop.
