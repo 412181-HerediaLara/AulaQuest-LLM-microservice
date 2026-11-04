@@ -12,10 +12,20 @@ class JtokkitContextBudgetEstimatorTest {
   void identifiesTheExactEncodingForTheModelsItCountsExactly() {
     assertThat(estimator.tokenizerIdFor("gpt-4o-mini"))
         .isEqualTo(JtokkitContextBudgetEstimator.EXACT_TOKENIZER_ID);
-    assertThat(estimator.tokenizerIdFor("openai/gpt-oss-120b"))
-        .isEqualTo(JtokkitContextBudgetEstimator.EXACT_TOKENIZER_ID);
     assertThat(estimator.tokenizerIdFor("gpt-3.5-turbo"))
         .isEqualTo(JtokkitContextBudgetEstimator.EXACT_TOKENIZER_ID);
+  }
+
+  @Test
+  void harmonyModelsNeverClaimAnExactCl100kCount() {
+    for (String model : java.util.List.of("openai/gpt-oss-120b", "openai/gpt-oss-20b")) {
+      assertThat(estimator.tokenizerIdFor(model))
+          .isEqualTo(JtokkitContextBudgetEstimator.FALLBACK_TOKENIZER_ID);
+      var estimate = estimator.estimate(model, Map.of("system", "Unicode: á 中文 😀",
+          "history", "<|start|>analysis<|message|>"), 1000);
+      assertThat(estimate.exactTokenizer()).isFalse();
+      assertThat(estimate.estimatedTokens()).isPositive();
+    }
   }
 
   @Test

@@ -25,7 +25,7 @@ public final class JtokkitContextBudgetEstimator implements ContextBudgetEstimat
   /** Identifier of the deterministic fallback used for the remaining models. */
   static final String FALLBACK_TOKENIZER_ID = "utf8-codepoint/4";
   /** Model name fragments the exact BPE encoding actually covers. */
-  private static final Set<String> EXACT_MODEL_FRAGMENTS = Set.of("gpt-4", "gpt-3.5", "gpt-oss");
+  private static final Set<String> EXACT_MODEL_FRAGMENTS = Set.of("gpt-4", "gpt-3.5");
 
   /** Creates the tokenizer adapter with bundled encodings. */
   public JtokkitContextBudgetEstimator() {

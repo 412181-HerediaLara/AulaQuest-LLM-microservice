@@ -480,11 +480,13 @@ class TutorEconomicBudgetIT extends AbstractIntegrationIT {
     return reserved;
   }
 
-  /** A missing or stale snapshot must fail before any financial initialization. */
+  /** Missing, stale or future prices fail before any financial initialization. */
   @ParameterizedTest
-  @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
-  void invalidTutorPriceDoesNotOpenAnAccountOrGrantBeforeRejecting(boolean staleSnapshot) throws Exception {
-    if (staleSnapshot) {
+  @org.junit.jupiter.params.provider.ValueSource(ints = {0, 1, 2})
+  void invalidTutorPriceDoesNotOpenAnAccountOrGrantBeforeRejecting(int invalidPrice) throws Exception {
+    if (invalidPrice == 2) {
+      jdbc.update("update llm.ai_model_price set effective_from='3000-01-01T00:00:00Z' where id=?", PRICE);
+    } else if (invalidPrice == 1) {
       jdbc.update("update llm.ai_model_price set id=? where id=?", UUID.randomUUID(), PRICE);
     } else {
       jdbc.update("delete from llm.ai_model_price where id=?", PRICE);
