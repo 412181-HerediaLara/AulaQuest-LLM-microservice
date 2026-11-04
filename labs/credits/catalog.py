@@ -1,14 +1,13 @@
-"""Offline validation and explicitly authorized append-only price import.
+"""Offline catalog validation and SQL proposal generation; no execution mode.
 
 Operational tooling only; not a Python microservice or a runtime dependency.
-The default operation never connects to Docker or writes to a database.
+No operation connects to Docker, a provider or a database. SQL is a proposal only.
 """
 import argparse
 import datetime as dt
 import decimal
 import json
 import pathlib
-import subprocess
 import uuid
 
 
@@ -53,7 +52,7 @@ def validate(rows):
     return result
 
 
-def transaction(rows, approval):
+def transaction(rows, proposal):
     """Atomic immutable replay; reject conflicting identities and same-time prices."""
     values = ',\n'.join('(' + ','.join(literal(v) for v in row) + ')' for row in rows)
     return f"""BEGIN ISOLATION LEVEL SERIALIZABLE;
@@ -79,7 +78,7 @@ INSERT INTO llm.ai_model_price(id,provider,model,usd_per_1k_input,usd_per_1k_out
  SELECT id,provider,model,input,output,effective FROM approved_prices ON CONFLICT(id) DO NOTHING;
 SELECT p.id,p.provider,p.model,p.usd_per_1k_input,p.usd_per_1k_output,p.effective_from
  FROM llm.ai_model_price p JOIN approved_prices a ON a.id=p.id ORDER BY p.id;
-SELECT {literal(approval)} AS approval_reference;
+SELECT {literal(proposal)} AS proposal_reference;
 COMMIT;
 """
 
@@ -87,44 +86,21 @@ COMMIT;
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('catalog', type=pathlib.Path)
-    action = parser.add_mutually_exclusive_group()
-    action.add_argument('--emit-sql', action='store_true')
-    action.add_argument('--apply', action='store_true')
-    parser.add_argument('--approval-reference')
-    parser.add_argument('--expected-image')
+    parser.add_argument('--emit-sql', action='store_true')
+    parser.add_argument('--proposal-reference')
     args = parser.parse_args()
     try:
         rows = validate(json.loads(args.catalog.read_text(encoding='utf-8-sig')))
     except (ValueError, TypeError, KeyError, decimal.InvalidOperation):
         parser.error('invalid or incomplete catalog: check UUID, model, exact prices and effective timestamp')
-    if not args.apply and not args.emit_sql:
+    if not args.emit_sql:
         print(json.dumps({'validated_rows': len(rows), 'writes': False}))
         return
-    if not args.approval_reference or not args.approval_reference.strip():
-        parser.error('explicit approval-reference required')
-    if len(args.approval_reference) > 200 or any(ord(c) < 32 for c in args.approval_reference):
-        parser.error('invalid approval reference')
-    sql = transaction(rows, args.approval_reference)
-    if args.emit_sql and not args.apply:
-        print(sql)
-        return
-    if not args.expected_image:
-        parser.error('apply requires expected-image and execution from ~/llm-service')
-    project = pathlib.Path.home() / 'llm-service'
-    if pathlib.Path.cwd().resolve() != project.resolve():
-        parser.error('apply only from ~/llm-service')
-    if any(dt.datetime.fromisoformat(r[-1]) > dt.datetime.now(dt.timezone.utc) for r in rows):
-        parser.error('apply requires already-effective approved timestamps')
-    compose = ['docker', 'compose', '-p', 'llm-service', '-f', 'compose.server.yaml']
-    status = subprocess.run(compose + ['ps', '--format', 'json'], check=True,
-                            capture_output=True, text=True).stdout
-    services = json.loads(status) if status.lstrip().startswith('[') else [json.loads(s) for s in status.splitlines() if s]
-    app = [s for s in services if s.get('Service') == 'llm-service']
-    if len(app) != 1 or app[0].get('Image') != args.expected_image or app[0].get('State') != 'running':
-        parser.error('deployed image/state differs from approved snapshot')
-    subprocess.run(compose + ['exec', '-T', 'postgres', 'sh', '-c',
-                   'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'],
-                   input=sql, text=True, check=True)
+    if not args.proposal_reference or not args.proposal_reference.strip():
+        parser.error('proposal-reference required; it does not authorize execution')
+    if len(args.proposal_reference) > 200 or any(ord(c) < 32 for c in args.proposal_reference):
+        parser.error('invalid proposal reference')
+    print(transaction(rows, args.proposal_reference))
 
 
 if __name__ == '__main__':

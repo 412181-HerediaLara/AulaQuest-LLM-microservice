@@ -43,7 +43,7 @@ class CatalogTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             source = pathlib.Path(directory) / 'approved.json'
             source.write_text(json.dumps(fixture()), encoding='utf-8')
-            with patch('sys.argv', ['catalog.py', str(source)]), patch.object(catalog.subprocess, 'run') as run:
+            with patch('sys.argv', ['catalog.py', str(source)]), patch.object(subprocess, 'run') as run:
                 with contextlib.redirect_stdout(io.StringIO()) as output:
                     catalog.main()
                 self.assertEqual(json.loads(output.getvalue()), {'validated_rows': 1, 'writes': False})
@@ -51,11 +51,26 @@ class CatalogTest(unittest.TestCase):
             rows = fixture()
             rows[0]['effective_from'] = None
             source.write_text(json.dumps(rows), encoding='utf-8')
-            with patch('sys.argv', ['catalog.py', str(source), '--apply']), patch.object(catalog.subprocess, 'run') as run:
+            with patch('sys.argv', ['catalog.py', str(source)]), patch.object(subprocess, 'run') as run:
                 with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as failure:
                     catalog.main()
                 self.assertEqual(failure.exception.code, 2)
                 run.assert_not_called()
+
+    def test_sql_proposal_is_offline_and_execution_options_are_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = pathlib.Path(directory) / 'proposal.json'
+            source.write_text(json.dumps(fixture()), encoding='utf-8')
+            with patch('sys.argv', ['catalog.py', str(source), '--emit-sql', '--proposal-reference', 'review-only']), patch.object(subprocess, 'run') as run:
+                with contextlib.redirect_stdout(io.StringIO()) as output:
+                    catalog.main()
+                self.assertIn('AS proposal_reference', output.getvalue())
+                run.assert_not_called()
+            for option in ['--apply', '--expected-image', '--approval-reference']:
+                with patch('sys.argv', ['catalog.py', str(source), option]), contextlib.redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit) as failure:
+                        catalog.main()
+                    self.assertEqual(failure.exception.code, 2)
 
 
 class PostgreSqlCatalogTest(unittest.TestCase):

@@ -1,9 +1,8 @@
 # Opt-in only: use AFTER approval alongside compose.server.yaml, project llm-service.
-# No image, profile, economic flag or secret is supplied here.
+# Mount only. Generate the required import override with config_overlay.py after preflight.
+# This file alone does not replace environment or activate bindings.
 services:
   llm-service:
-    environment:
-      SPRING_CONFIG_IMPORT: file:/etc/llm/economy-prices.yaml
     volumes:
       - type: bind
         source: ${LLM_ECONOMY_PRICES_FILE:?Set an approved external absolute path}
