@@ -32,7 +32,7 @@ mensaje accionable.
 
 `tokenizer_id` identifica al tokenizer que realmente cuenta (`ContextBudgetEstimator`):
 `jtokkit:cl100k_base` para los modelos que el estimador cuenta exacto,
-`utf8-bytes/conservative` para GPT-OSS y `utf8-codepoint/4` para el resto. `model_version` no se modifica nunca.
+`jtokkit:o200k_base:ordinary` para GPT-OSS y `utf8-codepoint/4` para el resto. `model_version` no se modifica nunca.
 
 `signature` es un **checksum de integridad reproducible**, no una firma criptográfica: se calcula con
 SHA-256 sobre campos que están en la misma fila, sin clave, así que cualquiera con escritura en
@@ -109,8 +109,9 @@ calibración" sobre el mismo draft debe responder `202`.
 - **Backoff en memoria por instancia:** con varias réplicas, cada una vuelve a consultar el catálogo
   de los deployments `skipped`, y un reinicio borra el backoff. Con lote 5 cada 5 min no es grave,
   pero no hay estado compartido.
-- **Tokenizer aproximado en la ventana certificada:** para todo lo que no es `gpt-4*`, `gpt-3.5*` ni
-  `gpt-oss*` el conteo es `utf8-bytes/conservative`, una estimación conservadora del contenido, mientras que la ventana sí es exacta.
+- **Tokenizer aproximado en la ventana certificada:** los modelos sin encoder identificado
+  conservan `utf8-codepoint/4`; GPT-OSS cuenta contenido O200K ordinario, sin certificar Harmony.
+  La ventana es la publicada por el catálogo, independiente de la exactitud del conteo local.
   Con prompts cerca del límite la admisión puede dar OK y el proveedor rechazar; hoy el presupuesto
   institucional de contexto es el amortiguador, no hay margen propio del tokenizer de respaldo.
 - **`signature` no es seguridad:** ver el apartado de diseño.
@@ -119,7 +120,12 @@ calibración" sobre el mismo draft debe responder `202`.
 
 
 Nota de compatibilidad: GPT-OSS devuelve exact_tokenizer=false. El estimador local
-usa bytes UTF-8 para no aplicar la división por cuatro a CJK/emojis; no cambia el límite
-configurado, no implementa Harmony ni acredita el framing remoto para ENFORCE. Los demás
+usa O200K_BASE ordinario para evitar tanto el subconteo /4 como el exceso por bytes;
+no cambia el límite configurado, no implementa Harmony ni acredita el framing remoto para ENFORCE. Los demás
 modelos sin tokenizer exacto conservan su fallback previo. No hay un margen extra en
 SkillContextBudgetService que permita certificar el heurístico anterior.
+
+Para compatibilidad de IDs históricos, checksums y ventana de recertificación autorizada, ver
+[procedimiento e impacto](../../06-operacion-calidad-y-pruebas/preparacion-precios-enforce/tokenizacion-y-politica.md#snapshots-y-recertificación-controlada).
+No se reescriben snapshots al leer o estimar. El refresh periódico existente sí puede producir
+un snapshot nuevo después del redeploy; no se debe confundir con una migración automática añadida por esta PR.

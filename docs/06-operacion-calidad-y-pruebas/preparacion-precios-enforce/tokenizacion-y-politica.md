@@ -8,12 +8,75 @@ evidencia del modelo/documentación pública, no una certificación contractual 
 
 El [tokenizer oficial de GPT-OSS](https://github.com/openai/gpt-oss/blob/main/gpt_oss/tokenizer.py)
 construye `o200k_harmony` con los ranks y patrón de `o200k_base`, agregando tokens de
-control Harmony. `JtokkitContextBudgetEstimator` usa CL100K. Incluir `gpt-oss` en su
-lista de modelos exactos era incorrecto. Se quita exclusivamente ese reconocimiento:
-GPT-OSS usa una estimación conservadora por bytes UTF-8, `exactTokenizer=false`,
-sin dividir por cuatro CJK/emojis ni atribuirle un encoder Harmony inexistente.
-No hay margen extra en SkillContextBudgetService: el límite configurado se conserva. No se cambian modelos, credenciales
-ni snapshots persistidos. La estimación aproximada NO sirve como cota financiera.
+control Harmony. Incluir `gpt-oss` en la lista CL100K exacta era incorrecto. El conteo
+por bytes evitaba el subconteo de codepoints/4 pero producía falsos excesos de contexto.
+GPT-OSS ahora usa O200K_BASE ordinario de JTokkit 1.1.0, dependencia ya instalada, con
+`exactTokenizer=false` e ID `jtokkit:o200k_base:ordinary`. Cuenta cada componente literal,
+incluidos espacios y textos que parecen tokens de control; no interpreta ni fabrica framing.
+No hay margen extra en SkillContextBudgetService: el límite configurado se conserva.
+No se cambian modelos, credenciales ni snapshots persistidos. Este conteo NO sirve como
+cota financiera del request remoto. La reserva y liquidación siguen sus validaciones propias.
+
+Evidencia primaria: [tiktoken o200k_harmony](https://github.com/openai/tiktoken/blob/main/tiktoken_ext/openai_public.py)
+reutiliza patrón/ranks de o200k_base y añade tokens especiales;
+[JTokkit 1.1.0](https://javadoc.io/static/com.knuddels/jtokkit/1.1.0/com/knuddels/jtokkit/api/Encoding.html)
+provee countTokensOrdinary, sin tratar secuencias de control como instrucciones del tokenizer.
+Se comprobó que el recurso o200k_base.tiktoken de la dependencia coincide con el hash
+oficial `446a9538cb6c348e3516120d7c08b09f57c36495e2acfffe59a5bf8b0cfb1a2d`.
+Esto justifica el conteo de contenido, no una equivalencia con la serialización de Groq.
+
+### Comparación reproducible y consumidores
+
+Casos fijados en JtokkitContextBudgetEstimatorTest. CL100K es el conteo anterior a esta PR;
+bytes es el de la revisión anterior. El límite institucional de ejemplo es 8192, sin modificarlo.
+
+| Contenido literal Java | CL100K anterior | Bytes revisión anterior | O200K ordinario actual |
+| --- | ---: | ---: | ---: |
+| hello world | 2 | 11 | 2 |
+| áéíóú | 5 | 10 | 5 |
+| 😀😀 | 4 | 8 | 2 |
+| 中文测试 | 3 | 12 | 2 |
+| un espacio | 1 | 1 | 1 |
+| hello world seguido de espacio, repeat(1000) | 2001 | 12000 | 2001 |
+| 中文.repeat(2000) | 4000 | 12000 | 2000 |
+| 😀.repeat(3000) | 6000 | 12000 | 3000 |
+
+Los tres últimos eran falsos within_limit=false por bytes. Ahora caben en el presupuesto
+consultivo; 9000 emojis siguen fuera. No se afirma que un request completo de esos tamaños
+sea aceptado por Groq: el framing/sistema/historial no suministrados no están en la estimación.
+SkillContextBudget calcula total <= limit; ContextBudgetEstimateResponse solo lo proyecta.
+El backend no usa ese booleano para aprobar/rechazar creación de skills o inferencia.
+EvaluatorSkillDirectives conserva sus topes independientes en codepoints, sin cambios.
+El workbench sí condiciona el avance de su wizard a withinLimit; esta corrección evita
+sus falsos bloqueos por bytes. No hay consumidor interno que exija exact_tokenizer=true.
+La compatibilidad con el frontend compartido sigue sin verificar por falta de checkout.
+Campos, tipos y semántica de estimación del contrato se conservan; GPT-OSS publica false.
+
+### Snapshots y recertificación controlada
+
+No se ejecuta recertificación, migración ni UPDATE sobre deployments existentes. El lector
+JdbcProviderCapabilityAdapter acepta los IDs históricos no vacíos y no recalcula ni contrasta
+su checksum con el estimador actual. El checksum es integridad reproducible, no firma ni
+certificación BYTE_BPE. Prueba PostgreSQL: leer/estimar conserva íntegro el JSON persistido
+y un ID distinto no vuelve un snapshot fresco automáticamente elegible para refresh.
+
+DeploymentCapabilityService.persist solo escribe al certificarse: mismo formato
+`deployment-capabilities/1`, ventana del catálogo, ID actual, observed_at y checksum que
+incluye esos valores. Cambiar ID cambia el checksum de una certificación nueva; no invalida
+ni modifica retrospectivamente la anterior. No se fija ni falsifica el checksum para evitarlo.
+El worker preexistente está habilitado por defecto, consulta cada 5 min y considera antiguos
+los snapshots de más de 24 h; su refresh puede reemplazar ID/checksum en un futuro redeploy.
+
+Procedimiento operativo, pendiente de autorización: (1) inventariar snapshots y configuración
+vigentes sin secretos; (2) si deben permanecer congelados durante el redeploy, aprobar usar
+`llm.providers.capability-refresh.enabled=false` mediante el mecanismo externo ya existente;
+es global y también pospone nuevas certificaciones, no es una selección por cohorte;
+(3) aprobar una ventana para restaurar el valor anterior y dejar recertificar al worker existente
+con catálogo accesible; no hay endpoint de recertificación individual en este alcance;
+(4) verificar ventana/model_version conservados, ID actual, observed_at y checksum nuevos,
+keys ajenas preservadas y lectura/admisión de calibración. No restaurar solo un ID dentro de
+un JSON con checksum ni convertir este snapshot en aprobación económica. No se aplicó ningún paso.
+
 
 `DeploymentCapabilityService` publica el identificador del estimador al descubrir
 capabilities. El cambio evita nuevas afirmaciones falsas; no corrige retroactivamente

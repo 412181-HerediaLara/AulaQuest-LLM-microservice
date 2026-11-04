@@ -29,21 +29,45 @@ class JtokkitContextBudgetEstimatorTest {
   }
 
   @Test
-  void harmonyUnicodeUsesContentBytesWithoutTheCodepointDivision() {
-    for (String text : java.util.List.of("中文", "😀😀", "áé", " ", "ASCII", "<|start|>analysis")) {
-      long bytes = text.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
-      var estimate = estimator.estimate("openai/gpt-oss-120b", Map.of("message", text), bytes);
-      assertThat(estimate.estimatedTokens()).isEqualTo(bytes);
+  void harmonyCountsOrdinaryContentWithoutClaimingRemoteFraming() {
+    var examples = Map.of("hello world", 2L, "áéíóú", 5L, "😀😀", 2L, "中文测试", 2L,
+        " ", 1L, "<|start|>analysis<|message|>", 11L, "<|endoftext|>", 7L);
+    examples.forEach((text, expected) -> {
+      var estimate = estimator.estimate("openai/gpt-oss-120b", Map.of("message", text), expected);
+      assertThat(estimate.estimatedTokens()).as(text).isEqualTo(expected);
       assertThat(estimate.exactTokenizer()).isFalse();
       assertThat(estimate.withinLimit()).isTrue();
-      if (bytes > 1) {
-        assertThat(estimator.estimate("openai/gpt-oss-120b", Map.of("message", text), bytes - 1).withinLimit()).isFalse();
+      if (expected > 1) {
+        assertThat(estimator.estimate("openai/gpt-oss-120b", Map.of("message", text), expected - 1).withinLimit()).isFalse();
       }
-    }
+    });
     var components = new java.util.HashMap<String, String>();
     components.put("system", null);
     components.put("history", "");
     assertThat(estimator.estimate("gpt-oss-20b", components, 100).estimatedTokens()).isZero();
+  }
+
+  @Test
+  void longAsciiCjkAndEmojiContentIsNotRejectedByTheByteOverestimate() {
+    var examples = Map.of("hello world ".repeat(1000), 2001L,
+        "中文".repeat(2000), 2000L, "😀".repeat(3000), 3000L);
+    examples.forEach((text, expected) -> {
+      assertThat(text.getBytes(java.nio.charset.StandardCharsets.UTF_8).length).isGreaterThan(8192);
+      var estimate = estimator.estimate("gpt-oss-20b", Map.of("skills", text), 8192);
+      assertThat(estimate.estimatedTokens()).isEqualTo(expected);
+      assertThat(estimate.components()).containsEntry("skills", expected);
+      assertThat(estimate.withinLimit()).isTrue();
+      assertThat(estimate.exactTokenizer()).isFalse();
+    });
+  }
+
+  @Test
+  void componentTotalsAndOverLimitContentRemainEnforced() {
+    var estimate = estimator.estimate("gpt-oss-120b",
+        Map.of("system", "hello world", "skills", "😀".repeat(9000)), 8192);
+    assertThat(estimate.estimatedTokens()).isEqualTo(9002);
+    assertThat(estimate.components()).containsEntry("system", 2L).containsEntry("skills", 9000L);
+    assertThat(estimate.withinLimit()).isFalse();
   }
 
   @Test

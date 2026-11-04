@@ -9857,8 +9857,9 @@ components:
       description: |
         Advisory content estimate; it never authorizes a financial reservation.
         GPT-OSS reports exact_tokenizer=false: Harmony is not implemented by CL100K.
-        Its content estimate uses UTF-8 bytes conservatively instead of codepoints/4,
-        including CJK, emoji and whitespace. This does not certify provider framing
+        Its supplied content is counted with O200K_BASE ordinary BPE, including
+        CJK, emoji, whitespace and control-token text treated literally. This avoids
+        the excessive byte estimate but does not implement Harmony or certify framing
         or BYTE_BPE for ENFORCE. The configured limit is unchanged; within_limit
         compares only the supplied components and is not a remote context guarantee.
       type: object
