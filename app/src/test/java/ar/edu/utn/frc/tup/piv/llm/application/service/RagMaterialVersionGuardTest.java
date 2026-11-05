@@ -24,7 +24,7 @@ class RagMaterialVersionGuardTest {
 
   @Test
   void publishedEventIsAllowedWhenNoActiveVersionExists() {
-    when(documents.activeVersion(cohort, materialId)).thenReturn(Optional.empty());
+    when(documents.ownedActiveVersion(cohort, materialId)).thenReturn(Optional.empty());
 
     assertThat(guard.isPublicationOutdated(cohort, materialId, 1)).isFalse();
     assertThat(guard.isPublicationOutdated(cohort, materialId, 2)).isFalse();
@@ -32,7 +32,7 @@ class RagMaterialVersionGuardTest {
 
   @Test
   void publishedEventIsOutdatedWhenVersionIsLowerOrEqualToActive() {
-    when(documents.activeVersion(cohort, materialId)).thenReturn(Optional.of(2));
+    when(documents.ownedActiveVersion(cohort, materialId)).thenReturn(Optional.of(2));
 
     // Versión 1 y 2 son obsoletas si la 2 ya está activa
     assertThat(guard.isPublicationOutdated(cohort, materialId, 1)).isTrue();
@@ -44,7 +44,7 @@ class RagMaterialVersionGuardTest {
 
   @Test
   void retiredEventIsAllowedWhenVersionMatchesOrExceedsActive() {
-    when(documents.activeVersion(cohort, materialId)).thenReturn(Optional.of(2));
+    when(documents.ownedActiveVersion(cohort, materialId)).thenReturn(Optional.of(2));
 
     // Retirar versión 2 (la activa) o superior es permitido
     assertThat(guard.isRetirementOutdated(cohort, materialId, 2)).isFalse();
@@ -53,7 +53,7 @@ class RagMaterialVersionGuardTest {
 
   @Test
   void retiredEventIsOutdatedWhenVersionIsStrictlyLowerThanActive() {
-    when(documents.activeVersion(cohort, materialId)).thenReturn(Optional.of(2));
+    when(documents.ownedActiveVersion(cohort, materialId)).thenReturn(Optional.of(2));
 
     // Un evento retrasado para retirar versión 1 no debe retirar la versión 2 activa
     assertThat(guard.isRetirementOutdated(cohort, materialId, 1)).isTrue();

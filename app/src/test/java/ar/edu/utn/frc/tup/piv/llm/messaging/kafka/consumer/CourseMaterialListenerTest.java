@@ -1277,7 +1277,7 @@ class CourseMaterialListenerTest {
   void publishedEventIsDiscardedWhenOutdatedVersion() {
     UUID cohort = UUID.randomUUID();
     UUID materialId = UUID.randomUUID();
-    when(documents.activeVersion(cohort, materialId.toString())).thenReturn(Optional.of(2));
+    when(documents.ownedActiveVersion(cohort, materialId.toString())).thenReturn(Optional.of(2));
 
     // Evento de publicación para versión 1 cuando ya la versión 2 está activa
     String payload = publishedPayload(cohort, materialId); // versión 1
@@ -1292,7 +1292,7 @@ class CourseMaterialListenerTest {
   void retiredEventIsDiscardedWhenOutdatedVersion() {
     UUID cohort = UUID.randomUUID();
     UUID materialId = UUID.randomUUID();
-    when(documents.activeVersion(cohort, materialId.toString())).thenReturn(Optional.of(2));
+    when(documents.ownedActiveVersion(cohort, materialId.toString())).thenReturn(Optional.of(2));
 
     // Evento desordenado de retiro para versión 1
     String retiredPayload =

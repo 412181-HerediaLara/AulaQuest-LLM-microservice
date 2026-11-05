@@ -36,7 +36,7 @@ public class RagMaterialVersionGuard {
     if (documents == null || cohort == null || materialId == null) {
       return false;
     }
-    Optional<Integer> activeOpt = documents.activeVersion(cohort, materialId);
+    Optional<Integer> activeOpt = documents.ownedActiveVersion(cohort, materialId);
     if (activeOpt.isPresent()) {
       int active = activeOpt.get();
       if (incomingVersion <= active) {
@@ -62,7 +62,7 @@ public class RagMaterialVersionGuard {
     if (documents == null || cohort == null || materialId == null) {
       return false;
     }
-    Optional<Integer> activeOpt = documents.activeVersion(cohort, materialId);
+    Optional<Integer> activeOpt = documents.ownedActiveVersion(cohort, materialId);
     if (activeOpt.isPresent()) {
       int active = activeOpt.get();
       if (incomingVersion < active) {

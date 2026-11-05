@@ -230,6 +230,18 @@ public class RagDocumentRepository
         .findFirst();
   }
 
+  /** @param courseCohortId cohorte propietaria
+   * @param contentId identidad del material propietario
+   * @return versi?n activa propia del material */
+  @Override
+  public Optional<Integer> ownedActiveVersion(UUID courseCohortId, String contentId) {
+    return jdbc.query(
+        "select version from llm.rag_documents where course_cohort_id = ?"
+            + " and content_id = ? and active = true order by version desc limit 1",
+        (rs, rowNum) -> rs.getInt(COLUMN_VERSION), courseCohortId, contentId)
+        .stream().findFirst();
+  }
+
   /** Busca los documentos activos servidos por un material: los de su
    * `content_id` o los que sirve por un enlace activo (dedup de contenido).
    * @param courseCohortId cohorte propietaria.
