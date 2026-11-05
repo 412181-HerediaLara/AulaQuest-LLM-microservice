@@ -1,10 +1,10 @@
 # SDD 11 — Reemplazo Atómico de Materiales, Versión Monotónica y Diagnósticos Granulares de Ingesta RAG
 
-> **Tipo de documento:** Specification-Driven Development (SDD) — especificación, arquitectura y plan de implementación.  
-> **Objeto:** Resolver integralmente la resiliencia en el ciclo de vida de materiales en `llm-service`: soporte de reemplazo atómico sin tiempo de indisponibilidad (*Shadow Indexing* / *Zero-Downtime*), descarte seguro de eventos desordenados mediante versión monotónica, y enriquecimiento del evento `MATERIAL_INDEXING_FAILED` con sub-códigos de diagnóstico precisos para el docente en Cursos.  
-> **Rama de trabajo propuesta:** `feature/rag-atomic-replacement-and-diagnostics`  
-> **Fecha:** 2026-11-04.  
-> **Estado:** **Propuesto** (documento de diseño para revisión del equipo).  
+> **Tipo de documento:** Specification-Driven Development (SDD) — especificación, arquitectura y plan de implementación.
+> **Objeto:** Resolver integralmente la resiliencia en el ciclo de vida de materiales en `llm-service`: soporte de reemplazo atómico sin tiempo de indisponibilidad (*Shadow Indexing* / *Zero-Downtime*), descarte seguro de eventos desordenados mediante versión monotónica, y enriquecimiento del evento `MATERIAL_INDEXING_FAILED` con sub-códigos de diagnóstico precisos para el docente en Cursos.
+> **Rama de trabajo propuesta:** `feature/rag-atomic-replacement-and-diagnostics`
+> **Fecha:** 2026-11-04.
+> **Estado:** **Propuesto** (documento de diseño para revisión del equipo).
 > **Regla de oro:** Este documento **no ejecuta** DDL ni crea migraciones Flyway sin aprobación directa; las propone formalmente en el gate G0 si fueran necesarias.
 
 ---
@@ -239,7 +239,7 @@ El diseño contempla y mitiga de forma explícita los 8 escenarios de borde más
   * Dado que todos los chunks de la nueva versión se insertan con `is_active = false`, los fragmentos a medio escribir son **completamente invisibles** para el tutor y nunca contaminan las búsquedas semánticas.
   * Al reiniciarse el job tras expirar el lock de worker huérfano (umbral de 15 min), el worker ejecuta un paso previo idempotente:
     ```sql
-    DELETE FROM llm.rag_document_chunks 
+    DELETE FROM llm.rag_document_chunks
     WHERE material_id = :id AND material_version = :version AND is_active = false;
     ```
   * Luego recomienza la inserción limpia desde cero.
@@ -262,7 +262,7 @@ El diseño contempla y mitiga de forma explícita los 8 escenarios de borde más
 * **Comportamiento defensivo:**
   * **Retención N-1:** Al activarse la versión `N`, la transacción conserva la versión inmediata anterior `N-1` para auditoría y borra definitivamente cualquier chunk con `version <= N-2`:
     ```sql
-    DELETE FROM llm.rag_document_chunks 
+    DELETE FROM llm.rag_document_chunks
     WHERE material_id = :id AND material_version <= (:newVersion - 2);
     ```
 

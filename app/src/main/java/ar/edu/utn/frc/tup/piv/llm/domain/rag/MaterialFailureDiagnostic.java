@@ -13,4 +13,3 @@ public record MaterialFailureDiagnostic(
     String subReason,
     String humanHint) {
 }
-
