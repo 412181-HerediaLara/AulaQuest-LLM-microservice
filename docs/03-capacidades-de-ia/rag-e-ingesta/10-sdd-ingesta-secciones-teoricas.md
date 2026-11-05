@@ -1,11 +1,11 @@
 # SDD 10 — Ingesta RAG de Secciones Teóricas (HTML / Markdown)
 
-> **Tipo de documento:** Specification-Driven Development (SDD) — especificación, arquitectura y plan de implementación.  
-> **Objeto:** Diseñar la ingesta, procesamiento, tokenización y vectorización del material teórico editorial provisto directamente en las secciones del curso (`source_type = "SECTION"`) hacia la base de datos vectorial de `llm-service` (RAG / `pgvector`).  
-> **Rama de trabajo:** `feature/rag-sections`.  
-> **Fecha:** 2026-11-04.  
-> **Estado:** **Propuesto — bloqueado por el gate G0** (aprobación de migración Flyway y confirmación de contrato con Cursos).  
-> **Formato:** Sigue el estándar de SDD del repositorio (`07-sdd-implementacion-ingesta-repositorio-github.md`): hechos verificados, restricciones duras, alcance funcional, arquitectura hexagonal, persistencia defensiva, unidades de trabajo (DAG), trazabilidad y quality gates.  
+> **Tipo de documento:** Specification-Driven Development (SDD) — especificación, arquitectura y plan de implementación.
+> **Objeto:** Diseñar la ingesta, procesamiento, tokenización y vectorización del material teórico editorial provisto directamente en las secciones del curso (`source_type = "SECTION"`) hacia la base de datos vectorial de `llm-service` (RAG / `pgvector`).
+> **Rama de trabajo:** `feature/rag-sections`.
+> **Fecha:** 2026-11-04.
+> **Estado:** **Propuesto — bloqueado por el gate G0** (aprobación de migración Flyway y confirmación de contrato con Cursos).
+> **Formato:** Sigue el estándar de SDD del repositorio (`07-sdd-implementacion-ingesta-repositorio-github.md`): hechos verificados, restricciones duras, alcance funcional, arquitectura hexagonal, persistencia defensiva, unidades de trabajo (DAG), trazabilidad y quality gates.
 > **Regla de oro:** Este documento **no ejecuta** DDL ni crea migraciones Flyway sin aprobación directa; las propone formalmente en el gate G0.
 
 ---
