@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.49.0
+  version: 4.50.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.50.0 (aditivo)
+
+    `GET /rag/documents/{id}/chunks` pagina la lista de fragmentos indexados de un documento mediante los parámetros opcionales `page` (default 0) y `size` (default 50, máx 200), retornando un envelope con `content`, `page`, `size`, `total_elements` y `total_pages`.
 
     ## Cambios de la 4.49.0 (aditivo)
 
@@ -5634,8 +5638,38 @@ paths:
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters:
         - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: page, in: query, required: false, schema: {type: integer, default: 0, minimum: 0}, description: 'Índice de página (base 0)'}
+        - {name: size, in: query, required: false, schema: {type: integer, default: 50, minimum: 1, maximum: 200}, description: 'Tamaño de página (default 50, máx 200)'}
       responses:
-        '200': {description: Indexed document chunks, content: {application/json: {schema: {type: array, items: {type: object, required: [id, course_cohort_id, document_id, document_name, page_number, chunk_index, content, similarity_score], properties: {id: {type: string, format: uuid}, course_cohort_id: {type: string, format: uuid}, document_id: {type: string, format: uuid}, document_name: {type: string}, page_number: {type: integer}, chunk_index: {type: integer}, content: {type: string}, similarity_score: {type: number}, section_title: {type: string, nullable: true}, source_path: {type: string, nullable: true, description: 'Ruta del archivo dentro del repositorio'}, source_revision: {type: string, nullable: true, description: 'Commit SHA indexado'}}}}}}}
+        '200':
+          description: Indexed document chunks
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [content, page, size, total_elements, total_pages]
+                properties:
+                  content:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, course_cohort_id, document_id, document_name, page_number, chunk_index, content, similarity_score]
+                      properties:
+                        id: {type: string, format: uuid}
+                        course_cohort_id: {type: string, format: uuid}
+                        document_id: {type: string, format: uuid}
+                        document_name: {type: string}
+                        page_number: {type: integer}
+                        chunk_index: {type: integer}
+                        content: {type: string}
+                        similarity_score: {type: number}
+                        section_title: {type: string, nullable: true}
+                        source_path: {type: string, nullable: true, description: 'Ruta del archivo dentro del repositorio'}
+                        source_revision: {type: string, nullable: true, description: 'Commit SHA indexado'}
+                  page: {type: integer, minimum: 0}
+                  size: {type: integer, minimum: 1, maximum: 200}
+                  total_elements: {type: integer, format: int64, minimum: 0}
+                  total_pages: {type: integer, minimum: 0}
         '403': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
   /rag/documents/{id}/images:

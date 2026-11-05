@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunkPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.LexicalIndexPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialIndexPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIndexMode;
@@ -107,6 +108,11 @@ public final class ConfigurableMaterialIndexer implements MaterialIndexPort {
     if (properties.resolvedMode().indexesLexical()) {
       lexicalIndex.deleteChunks(documentId);
     }
+  }
+
+  @Override
+  public DocumentChunkPage getChunks(UUID documentId, int page, int size) {
+    return vectorStore.getChunks(documentId, page, size);
   }
 
   @Override

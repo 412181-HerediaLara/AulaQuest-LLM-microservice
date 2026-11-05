@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.InputGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDecodeResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunkPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ImageDetection;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentUploadValidator;
@@ -554,6 +555,15 @@ public class RagIngestionService {
    * @return el reporte de calidad, si existe */
   public Optional<QualityReport> getQualityReport(UUID documentId) {
     return quality.latest(documentId);
+  }
+
+  /** Lista los fragmentos indexados de un documento de forma paginada.
+   * @param id id del documento
+   * @param page número de página (base 0)
+   * @param size tamaño de página
+   * @return página de fragmentos */
+  public DocumentChunkPage getChunks(UUID id, int page, int size) {
+    return materialIndex.getChunks(id, page, size);
   }
 
   /** @param id id del documento

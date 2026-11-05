@@ -31,6 +31,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.RagReindexService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagVersionActivationService;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDecodeResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunkPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ImageDetection;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.QualityReport;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
@@ -292,7 +293,7 @@ class RagControllerTest {
             mock(CourseAuthorization.class),
             new RagController.MaterialManagement(mock(RagReindexService.class), mock(RagIngestionJobService.class), mock(RagVersionActivationService.class)));
 
-    assertThatThrownBy(() -> controller.chunks(id))
+    assertThatThrownBy(() -> controller.chunks(id, 0, 50))
         .isInstanceOf(CodedException.class);
     assertThatThrownBy(() -> controller.images(id))
         .isInstanceOf(CodedException.class);
@@ -307,7 +308,6 @@ class RagControllerTest {
   void returnsChunksOfADocument() {
     var ingestion = mock(RagIngestionService.class);
     var authorization = mock(RagGatewayAuthorization.class);
-    var headers = new HttpHeaders();
     when(authorization.requirePermittedMaterialManager()).thenReturn(actor);
     UUID id = UUID.randomUUID();
     when(ingestion.get(id)).thenReturn(Optional.of(document(id)));
@@ -317,7 +317,7 @@ class RagControllerTest {
                 new DocumentChunk.Identity(UUID.randomUUID(), UUID.randomUUID(), id),
                 new DocumentChunk.Location("doc.pdf", 1, 0),
                 new DocumentChunk.Content("contenido", 0.0)));
-    when(ingestion.getChunks(id)).thenReturn(expected);
+    when(ingestion.getChunks(id, 0, 50)).thenReturn(DocumentChunkPage.of(expected, 0, 50, 1));
     RagController controller =
         new RagController(
             ingestion,
@@ -326,14 +326,65 @@ class RagControllerTest {
             mock(CourseAuthorization.class),
             new RagController.MaterialManagement(mock(RagReindexService.class), mock(RagIngestionJobService.class), mock(RagVersionActivationService.class)));
 
-    var result = controller.chunks(id);
+    var result = controller.chunks(id, 0, 50);
 
-    assertThat(result).hasSize(1);
-    assertThat(result.get(0).documentId()).isEqualTo(id);
-    assertThat(result.get(0).documentName()).isEqualTo("doc.pdf");
-    assertThat(result.get(0).pageNumber()).isEqualTo(1);
-    assertThat(result.get(0).content()).isEqualTo("contenido");
-    assertThat(result.get(0).similarityScore()).isZero();
+    assertThat(result.page()).isZero();
+    assertThat(result.size()).isEqualTo(50);
+    assertThat(result.totalElements()).isEqualTo(1);
+    assertThat(result.totalPages()).isEqualTo(1);
+    assertThat(result.content()).hasSize(1);
+    assertThat(result.content().get(0).documentId()).isEqualTo(id);
+    assertThat(result.content().get(0).documentName()).isEqualTo("doc.pdf");
+    assertThat(result.content().get(0).pageNumber()).isEqualTo(1);
+    assertThat(result.content().get(0).content()).isEqualTo("contenido");
+    assertThat(result.content().get(0).similarityScore()).isZero();
+  }
+
+  @Test
+  void chunksNormalizesNegativePageAndClampsSize() {
+    var ingestion = mock(RagIngestionService.class);
+    var authorization = mock(RagGatewayAuthorization.class);
+    when(authorization.requirePermittedMaterialManager()).thenReturn(actor);
+    UUID id = UUID.randomUUID();
+    when(ingestion.get(id)).thenReturn(Optional.of(document(id)));
+    when(ingestion.getChunks(id, 0, 200)).thenReturn(DocumentChunkPage.of(List.of(), 0, 200, 0));
+    RagController controller =
+        new RagController(
+            ingestion,
+            mock(RagChatService.class),
+            authorization,
+            mock(CourseAuthorization.class),
+            new RagController.MaterialManagement(mock(RagReindexService.class), mock(RagIngestionJobService.class), mock(RagVersionActivationService.class)));
+
+    var result = controller.chunks(id, -3, 500);
+
+    verify(ingestion).getChunks(id, 0, 200);
+    assertThat(result.page()).isZero();
+    assertThat(result.size()).isEqualTo(200);
+    assertThat(result.content()).isEmpty();
+  }
+
+  @Test
+  void chunksEnforcesMinimumSizeOfOne() {
+    var ingestion = mock(RagIngestionService.class);
+    var authorization = mock(RagGatewayAuthorization.class);
+    when(authorization.requirePermittedMaterialManager()).thenReturn(actor);
+    UUID id = UUID.randomUUID();
+    when(ingestion.get(id)).thenReturn(Optional.of(document(id)));
+    when(ingestion.getChunks(id, 2, 1)).thenReturn(DocumentChunkPage.of(List.of(), 2, 1, 0));
+    RagController controller =
+        new RagController(
+            ingestion,
+            mock(RagChatService.class),
+            authorization,
+            mock(CourseAuthorization.class),
+            new RagController.MaterialManagement(mock(RagReindexService.class), mock(RagIngestionJobService.class), mock(RagVersionActivationService.class)));
+
+    var result = controller.chunks(id, 2, 0);
+
+    verify(ingestion).getChunks(id, 2, 1);
+    assertThat(result.page()).isEqualTo(2);
+    assertThat(result.size()).isEqualTo(1);
   }
 
   @Test
