@@ -204,6 +204,31 @@ class RagIngestionJobWorkerTest {
   }
 
   @Test
+  void lostClaimSkipsActivationAndCompletion() {
+    var activation = mock(ar.edu.utn.frc.tup.piv.llm.application.service.RagVersionActivationService.class);
+    var deps = dependencies();
+    worker = new RagIngestionJobWorker(
+        new RagIngestionJobWorker.Dependencies(
+            jobs, ingestion, deps.extractors(), failures,
+            new RagIngestionJobWorker.Lifecycle(metrics, activation)),
+        options(true, BACKOFF), Duration.ofMinutes(15), 4);
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x")).thenReturn("text");
+    RagDocument inactive = new RagDocument(
+        new RagDocument.Identity(UUID.randomUUID(), cohort, OffsetDateTime.now()),
+        new RagDocument.Metadata("f", 1, 1, 1, "p"), new RagDocument.Lifecycle(false));
+    when(ingestion.ingestText(eq(job), anyList(), any()))
+        .thenReturn(new RagMaterialIndexer.Indexed(inactive, 1));
+    when(failures.activateOwned(eq(job), any())).thenReturn(Optional.empty());
+
+    worker.processNext();
+
+    verify(activation, never()).activate(any(), any());
+    verify(failures, never()).completeAndReport(any(), any(), anyInt());
+  }
+
+  @Test
   void tabularQualityFailureReachesThePublishedDiagnostic() {
     var producer = mock(ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer.class);
     failures = new RagIngestionFailureReporter(jobs, producer, metrics);
