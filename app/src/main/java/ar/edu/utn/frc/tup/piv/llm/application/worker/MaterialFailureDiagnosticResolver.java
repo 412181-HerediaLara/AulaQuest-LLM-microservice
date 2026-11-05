@@ -134,7 +134,10 @@ final class MaterialFailureDiagnosticResolver {
           SUB_TRANSCRIPT_UNAVAILABLE,
           "El video no posee subtítulos o transcripción accesible.");
     }
-    if (cause instanceof IngestionQualityBelowThresholdException) {
+    if (cause instanceof IngestionQualityBelowThresholdException quality) {
+      if (quality.failedRules().contains("TABULAR_DATA_NO_TEXT")) {
+        return DIAGNOSTICS.get("TABULAR_DATA_NO_TEXT");
+      }
       return new MaterialFailureDiagnostic(
           MaterialIndexingFailureReason.QUALITY_CHECK_FAILED.name(),
           "IMAGE_WITHOUT_TEXT",
@@ -167,6 +170,10 @@ final class MaterialFailureDiagnosticResolver {
       return HttpExtractionErrorResolver.diagnosticForDownload(download);
     }
     if (cause instanceof HtmlExtractionException html) {
+      if (html.getCause() != null && html.getCause().getMessage() != null
+          && html.getCause().getMessage().startsWith("SPA_REQUIRES_JAVASCRIPT:")) {
+        return DIAGNOSTICS.get("SPA_REQUIRES_JAVASCRIPT");
+      }
       return HttpExtractionErrorResolver.diagnosticForHtml(html);
     }
     if (cause instanceof RepositoryExtractionException repository) {

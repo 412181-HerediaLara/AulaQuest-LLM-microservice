@@ -204,6 +204,57 @@ class RagIngestionJobWorkerTest {
   }
 
   @Test
+  void tabularQualityFailureReachesThePublishedDiagnostic() {
+    var producer = mock(ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer.class);
+    failures = new RagIngestionFailureReporter(jobs, producer, metrics);
+    when(jobs.recoverStaleRunning(any(), anyInt(), any())).thenReturn(
+        new ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionFailurePort.RecoveredJobs(
+            List.of(), List.of()));
+    worker = newWorker(true);
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(jobs.markFailed(any(), anyInt(), any())).thenReturn(true);
+    when(urlExtraction.extractMainText("https://x")).thenReturn("text");
+    var report = new ar.edu.utn.frc.tup.piv.llm.domain.rag.QualityReport(
+        null, cohort, "c1", 1, 1, 0, 0, 1, 10, false, null);
+    when(ingestion.ingestText(any(), anyList(), any())).thenThrow(
+        new ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException(
+            report, List.of("TABULAR_DATA_NO_TEXT")));
+
+    worker.processNext();
+
+    var payload = ArgumentCaptor.forClass(
+        ar.edu.utn.frc.tup.piv.llm.messaging.kafka.MaterialIndexingFailedPayload.class);
+    verify(producer).enqueueResultForCourse(any(), any(), any(), payload.capture(), any());
+    assertThat(payload.getValue().subReason()).isEqualTo("TABULAR_DATA_NO_TEXT");
+    assertThat(payload.getValue().humanHint()).isNotBlank();
+  }
+
+  @Test
+  void spaFailureReachesThePublishedDiagnostic() {
+    var producer = mock(ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer.class);
+    failures = new RagIngestionFailureReporter(jobs, producer, metrics);
+    when(jobs.recoverStaleRunning(any(), anyInt(), any())).thenReturn(
+        new ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionFailurePort.RecoveredJobs(
+            List.of(), List.of()));
+    worker = newWorker(true);
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(jobs.markDeadLetter(any(), anyInt(), any())).thenReturn(true);
+    when(urlExtraction.extractMainText("https://x")).thenThrow(
+        new HtmlExtractionException("https://x", 200,
+            new IllegalStateException("SPA_REQUIRES_JAVASCRIPT: no static content")));
+
+    worker.processNext();
+
+    var payload = ArgumentCaptor.forClass(
+        ar.edu.utn.frc.tup.piv.llm.messaging.kafka.MaterialIndexingFailedPayload.class);
+    verify(producer).enqueueResultForCourse(any(), any(), any(), payload.capture(), any());
+    assertThat(payload.getValue().subReason()).isEqualTo("SPA_REQUIRES_JAVASCRIPT");
+    assertThat(payload.getValue().humanHint()).isNotBlank();
+  }
+
+  @Test
   void aWorkerWithNoBackoffConfiguredRefusesToStart() {
     // Sin la guarda del constructor, backoffFor() indexaría una lista vacía en el
     // primer reintento: revienta con el job ya RUNNING y la ingesta a medias.
