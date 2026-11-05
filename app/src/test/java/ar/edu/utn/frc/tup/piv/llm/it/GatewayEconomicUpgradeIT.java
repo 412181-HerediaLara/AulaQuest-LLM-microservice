@@ -59,7 +59,7 @@ class GatewayEconomicUpgradeIT {
       assertEquals(expected, Arrays.stream(combined.info().pending()).map(info -> info.getVersion().toString()).toList());
       assertEquals(expected.size(), combined.migrate().migrationsExecuted);
       combined.validate();
-      assertEquals("211", combined.info().current().getVersion().toString());
+      assertEquals("212", combined.info().current().getVersion().toString());
       // V204 los crea NOT VALID, V206 construye el índice y V207 valida los CHECK.
       assertEquals(List.of(true, true), jdbc.queryForList("select convalidated from pg_constraint"
           + " where conname in ('student_ai_allocation_source_check','student_ai_allocation_actor')"

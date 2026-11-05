@@ -88,7 +88,7 @@ class CreditMarketChannelIT {
     legacyUpgrade.seedHistoricalReservation();
     var upgrade = Flyway.configure().dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
         .schemas("llm").defaultSchema("llm").load();
-    assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(2);
+    assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(3);
     assertThat(upgrade.migrate().migrationsExecuted).isZero();
   }
 
