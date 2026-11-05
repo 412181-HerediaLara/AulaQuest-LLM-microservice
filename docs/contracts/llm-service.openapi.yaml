@@ -1174,8 +1174,9 @@ paths:
         Sin `base_rubric_version_id` crea una rúbrica nueva (versión 1): 409 `LLM_RUBRIC_NAME_TAKEN` si el nombre
         ya existe y, solo con `origin` MANUAL, 409 `LLM_RUBRIC_DUPLICATE_CONTENT` (con `family_id`, `rubric_version_id`,
         `name` y `version` en `params`) si criterios y niveles son iguales a los de otra rúbrica guardada del curso.
-        Con `base_rubric_version_id` guarda la versión siguiente de esa familia, con su nombre actual, aunque no cambie
-        nada: 404 si la versión no es del curso y 409 `LLM_VERSION_SOURCE_NOT_PUBLISHED` si no está publicada; su
+        Con `base_rubric_version_id` guarda la versión siguiente de esa familia, con su nombre actual; si criterios,
+        niveles y casos son iguales a los de la base responde 409 `LLM_RUBRIC_VERSION_UNCHANGED` y no crea nada: 404
+        si la versión no es del curso y 409 `LLM_VERSION_SOURCE_NOT_PUBLISHED` si no está publicada; su
         golden set se llama «rúbrica · vN». La versión siguiente no hereda el prompt detallado de la base: sin
         `user_prompt` queda sin prompt aprobado. Un golden set con el mismo nombre responde 409 `LLM_GOLDEN_SET_NAME_TAKEN`.
         La rúbrica 1..N calibrada no se usa en la evaluación de intentos reales mientras
@@ -1297,8 +1298,9 @@ paths:
         Sin `base_rubric_version_id` crea una rúbrica nueva (versión 1): 409 `LLM_RUBRIC_NAME_TAKEN` si el nombre
         ya existe y, solo con `origin` MANUAL, 409 `LLM_RUBRIC_DUPLICATE_CONTENT` (con `family_id`, `rubric_version_id`,
         `name` y `version` en `params`) si criterios y niveles son iguales a los de otra rúbrica guardada del curso.
-        Con `base_rubric_version_id` guarda la versión siguiente de esa familia, con su nombre actual, aunque no cambie
-        nada: 404 si la versión no es del curso y 409 `LLM_VERSION_SOURCE_NOT_PUBLISHED` si no está publicada; su
+        Con `base_rubric_version_id` guarda la versión siguiente de esa familia, con su nombre actual; si criterios,
+        niveles y casos son iguales a los de la base responde 409 `LLM_RUBRIC_VERSION_UNCHANGED` y no crea nada: 404
+        si la versión no es del curso y 409 `LLM_VERSION_SOURCE_NOT_PUBLISHED` si no está publicada; su
         golden set se llama «rúbrica · vN». La versión siguiente no hereda el prompt detallado de la base: sin
         `user_prompt` queda sin prompt aprobado. Un golden set con el mismo nombre responde 409 `LLM_GOLDEN_SET_NAME_TAKEN`.
         La rúbrica 1..N calibrada no se usa en la evaluación de intentos reales mientras
@@ -7143,6 +7145,7 @@ components:
         - LLM_VERSION_SOURCE_NOT_PUBLISHED
         - LLM_RUBRIC_NAME_TAKEN
         - LLM_RUBRIC_DUPLICATE_CONTENT
+        - LLM_RUBRIC_VERSION_UNCHANGED
         - LLM_PLATFORM_BUDGET_EXCEEDED
         - LLM_INSTITUTIONAL_OFFER_STALE
         - LLM_GOLDEN_SET_NAME_TAKEN
