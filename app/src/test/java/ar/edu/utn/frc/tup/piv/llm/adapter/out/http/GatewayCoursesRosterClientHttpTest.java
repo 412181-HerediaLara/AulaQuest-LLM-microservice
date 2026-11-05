@@ -437,4 +437,23 @@ class GatewayCoursesRosterClientHttpTest {
       return now;
     }
   }
+
+  @Test
+  void theGroupsOfEachStudentComeFromTheSameCachedRead() {
+    UUID student = UUID.randomUUID();
+    UUID alone = UUID.randomUUID();
+    UUID main = UUID.randomUUID();
+    UUID extra = UUID.randomUUID();
+    String withGroups = participant(student, "STUDENT").replace("\"status\":\"VALIDATED\"}",
+        "\"status\":\"VALIDATED\",\"group_id\":\"" + main + "\",\"groups\":[{\"id\":\"" + main
+            + "\"},{\"id\":\"" + extra + "\"},{\"name\":\"sin id\"}]}");
+    String noRole = "{\"user_id\":\"" + alone + "\",\"groups\":[{\"id\":\"" + extra + "\"}]}";
+    pages = p -> page(1, withGroups, noRole);
+
+    assertThat(client.groupsOf(COHORT, student, CALLER)).containsExactlyInAnyOrder(main, extra);
+    assertThat(client.groupsOf(COHORT, alone, CALLER)).containsExactly(extra);
+    assertThat(client.groupsOf(COHORT, UUID.randomUUID(), CALLER)).isEmpty();
+    assertThat(client.rolesOf(COHORT, CALLER)).containsOnlyKeys(student);
+    assertThat(requests).hasSize(1);
+  }
 }

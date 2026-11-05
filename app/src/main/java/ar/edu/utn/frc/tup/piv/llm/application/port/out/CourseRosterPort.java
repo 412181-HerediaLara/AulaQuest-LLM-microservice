@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /** Boundary owned by courses-service: el rol de todos los participantes de una
@@ -12,4 +13,15 @@ public interface CourseRosterPort {
    * @param caller identidad del llamador, para propagar trazabilidad
    * @return rol de cada usuario según Cursos; vacío si la cohorte no está activa */
   Map<UUID, String> rolesOf(UUID courseCohortId, CallerIdentity caller);
+
+  // Sin implementación no pertenece a ningún grupo: una sección restringida
+  // por grupo le queda cerrada.
+  /** Grupos del usuario en la cohorte, de la misma lectura de participantes.
+   * @param courseCohortId cohorte a consultar
+   * @param userId usuario
+   * @param caller identidad del llamador, para propagar trazabilidad
+   * @return ids de sus grupos; vacío si no tiene o no es participante */
+  default Set<UUID> groupsOf(UUID courseCohortId, UUID userId, CallerIdentity caller) {
+    return Set.of();
+  }
 }

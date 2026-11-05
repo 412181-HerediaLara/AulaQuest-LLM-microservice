@@ -211,6 +211,9 @@ public enum LlmErrorCode {
   LLM_AGENT_GUARDRAIL_BLOCKED(HttpStatus.BAD_REQUEST),
   /** Mención idempotente todavía en curso. */
   LLM_AGENT_MENTION_IN_PROGRESS(HttpStatus.CONFLICT),
+  /** El chat del agente no está disponible en el curso: el docente lo apagó,
+   * el curso no tiene IA o el chat está desactivado. */
+  LLM_AGENT_CHAT_UNAVAILABLE(HttpStatus.CONFLICT),
 
   // Skills ------------------------------------------------------------------
 

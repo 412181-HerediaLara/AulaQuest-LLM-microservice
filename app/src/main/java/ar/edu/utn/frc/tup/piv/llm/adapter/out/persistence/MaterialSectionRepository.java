@@ -61,6 +61,22 @@ public class MaterialSectionRepository implements MaterialSectionPort {
           + "   where l.document_id = d.id and l.active = true"
           + "   and (s.course_section_id is null or s.course_section_id = any(?))))";
 
+  /** Documentos activos que un alumno tiene disponibles: solo material de
+   * Cursos con sección conocida, de una sección disponible o de la cohorte
+   * (sección nula), por un enlace activo o por el content_id del documento.
+   * Lo subido directo a llm y el material sin sección conocida quedan afuera. */
+  private static final String STUDENT_DOCUMENTS =
+      "select d.id from llm.rag_documents d where d.course_cohort_id = ? and d.active = true and ("
+          + " exists (select 1 from llm.rag_material_documents l"
+          + "   join llm.rag_material_sections s on s.course_cohort_id = l.course_cohort_id"
+          + "   and s.content_id = l.content_id"
+          + "   where l.document_id = d.id and l.active = true"
+          + "   and (s.course_section_id is null or s.course_section_id = any(?)))"
+          + " or (not exists (select 1 from llm.rag_material_documents l where l.document_id = d.id)"
+          + "   and exists (select 1 from llm.rag_material_sections s"
+          + "   where s.course_cohort_id = d.course_cohort_id and s.content_id = d.content_id"
+          + "   and (s.course_section_id is null or s.course_section_id = any(?)))))";
+
   /** Secciones directas o de enlaces activos de los documentos de la cohorte. */
   private static final String DOCUMENT_SECTIONS =
       "select d.id, s.course_section_id from llm.rag_documents d"
@@ -83,6 +99,9 @@ public class MaterialSectionRepository implements MaterialSectionPort {
       "select distinct l.course_cohort_id from llm.rag_material_documents l"
           + " where l.active = true and not exists (select 1 from llm.rag_material_sections s"
           + " where s.course_cohort_id = l.course_cohort_id and s.content_id = l.content_id)";
+
+  /** Tipo de los arreglos de secciones que recibe Postgres. */
+  private static final String UUID_ARRAY = "uuid";
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
@@ -113,7 +132,22 @@ public class MaterialSectionRepository implements MaterialSectionPort {
         PUBLIC_DOCUMENTS,
         statement -> {
           statement.setObject(1, courseCohortId);
-          statement.setArray(2, statement.getConnection().createArrayOf("uuid", sections));
+          statement.setArray(2, statement.getConnection().createArrayOf(UUID_ARRAY, sections));
+        },
+        (rs, n) -> rs.getObject("id", UUID.class)));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Set<UUID> studentDocuments(UUID courseCohortId, Set<UUID> availableSections) {
+    Object[] sections = availableSections.toArray();
+    return new HashSet<>(jdbc.query(
+        STUDENT_DOCUMENTS,
+        statement -> {
+          statement.setObject(1, courseCohortId);
+          statement.setArray(2, statement.getConnection().createArrayOf(UUID_ARRAY, sections));
+          statement.setArray(
+              LINKED_SECTIONS_PARAMETER, statement.getConnection().createArrayOf(UUID_ARRAY, sections));
         },
         (rs, n) -> rs.getObject("id", UUID.class)));
   }
@@ -126,9 +160,9 @@ public class MaterialSectionRepository implements MaterialSectionPort {
         UNIT_SCOPE_DOCUMENTS,
         statement -> {
           statement.setObject(1, courseCohortId);
-          statement.setArray(2, statement.getConnection().createArrayOf("uuid", sectionsArray));
+          statement.setArray(2, statement.getConnection().createArrayOf(UUID_ARRAY, sectionsArray));
           statement.setArray(
-              LINKED_SECTIONS_PARAMETER, statement.getConnection().createArrayOf("uuid", sectionsArray));
+              LINKED_SECTIONS_PARAMETER, statement.getConnection().createArrayOf(UUID_ARRAY, sectionsArray));
         },
         (rs, n) -> rs.getObject("id", UUID.class)));
   }

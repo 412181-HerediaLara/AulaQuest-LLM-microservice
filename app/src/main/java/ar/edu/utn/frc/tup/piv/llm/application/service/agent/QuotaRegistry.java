@@ -21,6 +21,10 @@ public class QuotaRegistry {
   public static final String FUNCTION_AGENT = "agent";
   /** Clave de función para el tutor conversacional. */
   public static final String FUNCTION_TUTOR = "tutor";
+  /** Clave de función para el chat 1 a 1 del agente con cada alumno. */
+  public static final String FUNCTION_AGENT_CHAT = "agent_chat";
+  /** Límite diario por defecto de preguntas al chat del agente. */
+  static final int DEFAULT_AGENT_CHAT_DAILY_LIMIT = 30;
   /** Límite diario por defecto de menciones al @agente. */
   private static final int DEFAULT_AGENT_DAILY_LIMIT = 20;
   /** Límite diario por defecto de consultas al tutor conversacional. */
@@ -75,6 +79,16 @@ public class QuotaRegistry {
     this.lastResetDate = LocalDate.now(clockParam.withZone(ZoneOffset.UTC));
     registerFunction(FUNCTION_AGENT, DEFAULT_AGENT_DAILY_LIMIT);
     registerFunction(FUNCTION_TUTOR, tutorDailyQuota);
+    registerFunction(FUNCTION_AGENT_CHAT, DEFAULT_AGENT_CHAT_DAILY_LIMIT);
+  }
+
+  /** Cuota diaria configurable del chat del agente.
+   * @param agentChatDailyQuota preguntas por alumno y día */
+  @Autowired(required = false)
+  public void setAgentChatDailyQuota(
+      @org.springframework.beans.factory.annotation.Value(
+          "${llm.agent.chat.daily-quota:30}") int agentChatDailyQuota) {
+    registerFunction(FUNCTION_AGENT_CHAT, agentChatDailyQuota);
   }
 
   /** @param function clave de la función a registrar
@@ -182,6 +196,11 @@ public class QuotaRegistry {
   private static String exceededMessage(String function, long retryAfter) {
     if (FUNCTION_AGENT.equals(function)) {
       return "Agotaste las consultas diarias del agente. Podés reintentar en "
+          + retryAfter
+          + " segundos.";
+    }
+    if (FUNCTION_AGENT_CHAT.equals(function)) {
+      return "Llegaste al límite de preguntas de hoy al agente del curso. Podés volver a preguntar en "
           + retryAfter
           + " segundos.";
     }

@@ -1,0 +1,151 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.ActiveStudentAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentChatPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentEnablementPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
+import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentEnablementService;
+import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+
+/** El chat del agente lo abre solo el alumno activo del curso, por sí mismo,
+ * y responde solo donde el agente está disponible. */
+class AgentChatControllerTest {
+  private static final UUID COURSE = UUID.randomUUID();
+  private static final UUID STUDENT = UUID.randomUUID();
+  private static final OffsetDateTime AT = OffsetDateTime.parse("2026-11-05T12:00:00Z");
+
+  private final AgentChatService chat = mock(AgentChatService.class);
+  private final ActiveStudentAuthorization courses = mock(ActiveStudentAuthorization.class);
+  private final AgentEnablementPort enablementPort = mock(AgentEnablementPort.class);
+  private final CourseAiGuard guard = mock(CourseAiGuard.class);
+  private AgentChatController controller;
+
+  @BeforeEach
+  void setUp() {
+    controller = controller(true);
+    when(courses.require(eq(COURSE), any())).thenAnswer(call -> call.getArgument(1));
+    when(enablementPort.setting(COURSE)).thenReturn(Optional.empty());
+    when(guard.allows(COURSE)).thenReturn(true);
+  }
+
+  private AgentChatController controller(boolean enabled) {
+    return new AgentChatController(chat, courses, new AgentEnablementService(enablementPort, "all"), guard, enabled);
+  }
+
+  @AfterEach
+  void clearSecurity() {
+    SecurityContextHolder.clearContext();
+  }
+
+  private static void signIn() {
+    var token = UsernamePasswordAuthenticationToken.authenticated(STUDENT.toString(), null, List.of());
+    token.setDetails(new GatewayCallerDetails(STUDENT.toString(), "req-1", null, Set.of(), Set.of("STUDENT")));
+    SecurityContextHolder.getContext().setAuthentication(token);
+  }
+
+  private static AgentChatPort.Message message(String role, String text, String kind) {
+    var citations = kind == null ? List.<AgentChatPort.Citation>of()
+        : List.of(new AgentChatPort.Citation(UUID.randomUUID(), "Apunte.pdf", 2, "extracto"));
+    return new AgentChatPort.Message(UUID.randomUUID(), role, text, kind, citations, AT);
+  }
+
+  @Test
+  void theStudentReadsTheChatWithAvailabilityRemainingQuestionsAndHistory() {
+    signIn();
+    when(chat.remainingQuestions(STUDENT)).thenReturn(29);
+    when(chat.history(COURSE, STUDENT)).thenReturn(List.of(
+        message(AgentChatPort.STUDENT, "¿Qué es una pila?", null),
+        message(AgentChatPort.AGENT, "Es LIFO.", "material")));
+
+    var view = controller.get(COURSE);
+
+    assertThat(view.available()).isTrue();
+    assertThat(view.remainingQuestions()).isEqualTo(29);
+    assertThat(view.messages()).extracting(AgentChatController.MessageView::text)
+        .containsExactly("¿Qué es una pila?", "Es LIFO.");
+    var reply = view.messages().get(1);
+    assertThat(reply.kind()).isEqualTo("material");
+    assertThat(reply.createdAt()).isEqualTo(AT);
+    assertThat(reply.citations()).singleElement()
+        .satisfies(citation -> {
+          assertThat(citation.documentName()).isEqualTo("Apunte.pdf");
+          assertThat(citation.pageNumber()).isEqualTo(2);
+          assertThat(citation.excerpt()).isEqualTo("extracto");
+        });
+    verify(courses).require(eq(COURSE), any(CallerIdentity.class));
+  }
+
+  @Test
+  void theStudentAsksAndGetsTheSavedTurn() {
+    signIn();
+    UUID key = UUID.randomUUID();
+    when(chat.ask(eq(COURSE), any(), eq("¿Qué es una cola?"), eq(key))).thenReturn(new AgentChatPort.Turn(
+        message(AgentChatPort.STUDENT, "¿Qué es una cola?", null),
+        message(AgentChatPort.AGENT, "Es FIFO.", "material")));
+
+    var turn = controller.ask(COURSE, key, new AgentChatController.Question("¿Qué es una cola?"));
+
+    assertThat(turn.question().role()).isEqualTo("student");
+    assertThat(turn.reply().text()).isEqualTo("Es FIFO.");
+  }
+
+  @Test
+  void theChatDoesNotAnswerWhenTheAgentIsOffTheCourseHasNoAiOrTheChatIsOff() {
+    signIn();
+    var question = new AgentChatController.Question("hola");
+    when(guard.allows(COURSE)).thenReturn(false);
+    assertThatThrownBy(() -> controller.ask(COURSE, null, question))
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo(LlmErrorCode.LLM_AGENT_CHAT_UNAVAILABLE.name()));
+    assertThat(controller.get(COURSE).available()).isFalse();
+
+    when(guard.allows(COURSE)).thenReturn(true);
+    when(enablementPort.setting(COURSE)).thenReturn(Optional.of(new AgentEnablementPort.Setting(false, AT, "d")));
+    assertThat(controller.get(COURSE).available()).isFalse();
+
+    when(enablementPort.setting(COURSE)).thenReturn(Optional.empty());
+    assertThat(controller(false).get(COURSE).available()).isFalse();
+    verify(chat, never()).ask(any(), any(), any(), any());
+  }
+
+  @Test
+  void onlyAPersonOpensTheChat() {
+    var question = new AgentChatController.Question("hola");
+    assertThatThrownBy(() -> controller.get(COURSE)).isInstanceOf(CodedException.class);
+    assertThatThrownBy(() -> controller.ask(COURSE, null, question)).isInstanceOf(CodedException.class);
+    verify(chat, never()).history(any(), any());
+  }
+
+  @Test
+  void aPersonWhoIsNotAnActiveStudentIsRejected() {
+    signIn();
+    when(courses.require(eq(COURSE), any()))
+        .thenThrow(LlmErrorCode.LLM_STUDENT_NOT_ACTIVE.exception("no es alumno"));
+
+    assertThatThrownBy(() -> controller.get(COURSE)).isInstanceOf(CodedException.class);
+    verify(chat, never()).history(any(), any());
+  }
+}
