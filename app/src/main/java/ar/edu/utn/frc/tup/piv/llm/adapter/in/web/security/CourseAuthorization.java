@@ -167,12 +167,14 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
     if (courseId != null && isGatewayAdmin(actor)) {
       return;
     }
-    if (courseId == null
-        || actor == null
-        || actor.delegatedUserId() == null
-        || !memberships.membership(courseId, actor.delegatedUserId(), actor).canMutate()) {
+    if (courseId == null || actor == null || actor.delegatedUserId() == null) {
       throw LlmErrorCode.FORBIDDEN.exception(
           "El actor no tiene permisos de escritura en este curso", courseParams(courseId));
+    }
+
+    var membership = memberships.membership(courseId, actor.delegatedUserId(), actor);
+    if (membership == null || !membership.canMutate()) {
+      CourseMutationDiagnostic.reject(courseId, actor.delegatedUserId(), membership);
     }
   }
 

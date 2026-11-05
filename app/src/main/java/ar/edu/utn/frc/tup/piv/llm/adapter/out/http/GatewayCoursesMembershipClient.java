@@ -30,12 +30,14 @@ import org.springframework.web.client.RestClientResponseException;
  */
 @Component
 public class GatewayCoursesMembershipClient implements CourseMembershipPort {
-  /** Registro de diagnóstico; nunca incluye el token ni el cuerpo. */
+  /** Registro de diagnóstico; nunca incluye el token de autorización. */
   private static final Logger LOG = LoggerFactory.getLogger(GatewayCoursesMembershipClient.class);
   /** Dependencia consultada, para {@code params.dependency}. */
   private static final String COURSES = "courses";
   /** Detalle cuando Courses no responde. */
   private static final String COURSES_UNAVAILABLE = "Courses no está disponible";
+  /** Longitud máxima del cuerpo de error para registro de diagnóstico. */
+  private static final int MAX_LOG_BODY_LENGTH = 512;
 
   /** Cliente HTTP hacia courses-service, vía el API Gateway. */
   private final RestClient client;
@@ -98,8 +100,15 @@ public class GatewayCoursesMembershipClient implements CourseMembershipPort {
               .accept(MediaType.APPLICATION_JSON)
               .retrieve()
               .body(MembershipResponse.class);
+      if (response != null) {
+        LOG.debug(
+            "Membresía obtenida de Cursos: cohorte={}, usuario={}, rol={}, status={}, canRead={}, canWrite={}",
+            courseCohortId, userId, response.role(), response.status(), response.canRead(), response.canWrite());
+      } else {
+        LOG.debug("Membresía obtenida de Cursos vacía: cohorte={}, usuario={}", courseCohortId, userId);
+      }
     } catch (RestClientResponseException exception) {
-      throw mapFailure(exception, courseCohortId);
+      throw mapFailure(exception, courseCohortId, userId);
     } catch (RuntimeException exception) {
       throw CatalogCodes.unavailable(COURSES_UNAVAILABLE, COURSES, exception);
     }
@@ -110,11 +119,12 @@ public class GatewayCoursesMembershipClient implements CourseMembershipPort {
   }
 
   private static CodedException mapFailure(
-      RestClientResponseException exception, UUID courseCohortId) {
+      RestClientResponseException exception, UUID courseCohortId, UUID userId) {
     int status = exception.getStatusCode().value();
     if (status == HttpStatus.UNAUTHORIZED.value() || status == HttpStatus.FORBIDDEN.value()) {
       // Courses rechazó al servicio: es de configuración, no del docente.
-      LOG.warn("Courses rechazó al servicio en la consulta de membresía: status={}", status);
+      LOG.warn("Courses rechazó al servicio en la consulta de membresía: cohorte={}, status={}",
+          courseCohortId, status);
       // Se conserva el 503 histórico aunque el código del catálogo sea
       // BAD_GATEWAY.
       return CatalogCodes.badGateway("Courses no autorizó al servicio", COURSES, exception)
@@ -124,14 +134,27 @@ public class GatewayCoursesMembershipClient implements CourseMembershipPort {
         status == HttpStatus.REQUEST_TIMEOUT.value()
             || status == HttpStatus.TOO_MANY_REQUESTS.value();
     if (exception.getStatusCode().is4xxClientError() && !transientRejection) {
+      LOG.warn("Courses rechazó la membresía del actor: cohorte={}, usuario={}, httpStatus={}, body={}",
+          courseCohortId, userId, status, sanitizeBody(exception.getResponseBodyAsString()));
       return new CodedException(
           CatalogCodes.FORBIDDEN,
           "El actor no pertenece a la cohorte",
-          Map.of("courseId", String.valueOf(courseCohortId)),
+          Map.of("courseId", String.valueOf(courseCohortId), "httpStatus", status),
           List.of(),
           exception);
     }
     return CatalogCodes.unavailable(COURSES_UNAVAILABLE, COURSES, exception);
+  }
+
+  private static String sanitizeBody(String body) {
+    if (body == null) {
+      return "";
+    }
+    String sanitized = body.replace('\r', ' ').replace('\n', ' ').trim();
+    if (sanitized.length() > MAX_LOG_BODY_LENGTH) {
+      return sanitized.substring(0, MAX_LOG_BODY_LENGTH) + "... [truncated]";
+    }
+    return sanitized;
   }
 
   private void propagateCorrelation(

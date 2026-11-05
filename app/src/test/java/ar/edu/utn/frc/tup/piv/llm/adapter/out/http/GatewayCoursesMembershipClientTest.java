@@ -224,11 +224,19 @@ class GatewayCoursesMembershipClientTest {
     Chain chain = chain();
     doThrow(
             new RestClientResponseException(
-                "missing", 404, "Not Found", new HttpHeaders(), new byte[0], StandardCharsets.UTF_8))
+                "missing", 404, "Not Found", new HttpHeaders(),
+                "{\"error\":\"not_found\"}".getBytes(StandardCharsets.UTF_8), StandardCharsets.UTF_8))
         .when(chain.responseSpec())
         .body(any(Class.class));
 
-    assertForbidden(() -> chain.client().membership(COURSE, USER, CALLER));
+    assertThatThrownBy(() -> chain.client().membership(COURSE, USER, CALLER))
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            exception -> {
+              assertThat(LlmErrorCode.statusOf(exception)).isEqualTo(HttpStatus.FORBIDDEN);
+              assertThat(exception.params()).containsEntry("courseId", COURSE.toString());
+              assertThat(exception.params()).containsEntry("httpStatus", 404);
+            });
   }
 
   @Test
@@ -250,11 +258,39 @@ class GatewayCoursesMembershipClientTest {
     Chain chain = chain();
     doThrow(
             new RestClientResponseException(
-                "bad", 400, "Bad Request", new HttpHeaders(), new byte[0], StandardCharsets.UTF_8))
+                "bad", 400, "Bad Request", new HttpHeaders(),
+                "{\"error\":\"bad_request\"}".getBytes(StandardCharsets.UTF_8), StandardCharsets.UTF_8))
         .when(chain.responseSpec())
         .body(any(Class.class));
 
-    assertForbidden(() -> chain.client().membership(COURSE, USER, CALLER));
+    assertThatThrownBy(() -> chain.client().membership(COURSE, USER, CALLER))
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            exception -> {
+              assertThat(LlmErrorCode.statusOf(exception)).isEqualTo(HttpStatus.FORBIDDEN);
+              assertThat(exception.params()).containsEntry("courseId", COURSE.toString());
+              assertThat(exception.params()).containsEntry("httpStatus", 400);
+            });
+  }
+
+  @Test
+  void membershipMapsClientErrorWithLongBodyTruncatingInLog() {
+    Chain chain = chain();
+    String longBody = "{\"error\":\"" + "a".repeat(600) + "\"}";
+    doThrow(
+            new RestClientResponseException(
+                "bad", 422, "Unprocessable", new HttpHeaders(),
+                longBody.getBytes(StandardCharsets.UTF_8), StandardCharsets.UTF_8))
+        .when(chain.responseSpec())
+        .body(any(Class.class));
+
+    assertThatThrownBy(() -> chain.client().membership(COURSE, USER, CALLER))
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            exception -> {
+              assertThat(LlmErrorCode.statusOf(exception)).isEqualTo(HttpStatus.FORBIDDEN);
+              assertThat(exception.params()).containsEntry("httpStatus", 422);
+            });
   }
 
   @Test

@@ -137,7 +137,7 @@ class GatewayCoursesMembershipClientHttpTest {
 
   @Test
   void aMissingCohortIsForbidden() {
-    respond(404, null);
+    respond(404, "{\"error\":\"cohort_not_found\"}");
 
     assertThatThrownBy(() -> client.membership(COHORT, USER, CALLER))
         .isInstanceOfSatisfying(
@@ -146,6 +146,7 @@ class GatewayCoursesMembershipClientHttpTest {
               assertThat(LlmErrorCode.statusOf(e)).isEqualTo(HttpStatus.FORBIDDEN);
               assertThat(e.code()).isEqualTo("FORBIDDEN");
               assertThat(e.params()).containsEntry("courseId", COHORT.toString());
+              assertThat(e.params()).containsEntry("httpStatus", 404);
             });
   }
 

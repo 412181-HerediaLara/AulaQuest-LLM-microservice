@@ -73,6 +73,20 @@ inventar retries: el Gateway conserva su política por categoría y decide sus c
 Un 429 aislado no prueba fondos agotados. La suspensión económica utiliza evidencia
 estructurada y afecta la credencial/revisión, no todas las keys de un proveedor.
 
+### Diagnóstico de denegación de mutación y membresía
+
+En endpoints de mutación sobre cursos/cohortes (`/api/llm/...`), cuando el actor no cuenta con permisos de escritura, la respuesta HTTP `403 Forbidden` (`ProblemDetail`) incorpora en su mapa `params` el motivo de rechazo (`reason`):
+
+| `params.reason` | Diagnóstico del rechazo |
+|---|---|
+| `SIN_ROL_EN_COHORTE` | El actor no posee rol registrado en la cohorte dentro de Courses (o la membresía es nula/vacía). |
+| `ESTADO_COHORTE_NO_ACTIVA` | La cohorte no está en estado activo o borrador (`ACTIVE`, `ACTIVO` o `DRAFT`). |
+| `SIN_PERMISO_LECTURA` | Courses informa explícitamente `can_read = false`. |
+| `SOLO_LECTURA_SIN_ESCRITURA` | El usuario posee rol docente pero Courses restringe la mutación con `can_write = false` (o `null`). |
+| `ROL_NO_AUTORIZADO` | El rol del actor no pertenece a los roles con permiso de mutación (`TEACHER`, `DOCENTE`, `PROFESSOR`, `GESTOR`). |
+
+Asimismo, cuando la consulta a Courses ante una membresía ausente o rechazada por cliente devuelve un error 4xx no transitorio (ej. 404 Not Found o 400 Bad Request), el mapa `params` de la excepción 403 refleja el código de estado devuelto por la dependencia mediante `params.httpStatus`.
+
 ## Inferencia práctica
 
 Se preservan los códigos históricos `error` de inferencia y sus estados de operación.
