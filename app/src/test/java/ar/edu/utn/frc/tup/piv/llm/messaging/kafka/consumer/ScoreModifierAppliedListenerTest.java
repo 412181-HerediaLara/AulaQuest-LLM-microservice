@@ -68,9 +68,7 @@ class ScoreModifierAppliedListenerTest {
         new ScoreModifierAppliedListener(true, deadLetter, mapper);
 
     listener.onMessage(
-        "{\"event_id\":\""
-            + UUID.randomUUID()
-            + "\",\"event_type\":\"SCORE_CALCULATED\",\"payload\":{}}",
+        "{\"event_id\":\"invalid\",\"event_type\":\"SCORE_CALCULATED\",\"payload\":{}}",
         "key");
 
     verify(deadLetter, never()).deadLetter(anyString(), any(), anyString(), anyString());

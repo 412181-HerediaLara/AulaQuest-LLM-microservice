@@ -107,13 +107,17 @@ public class IncidentNotificationListener {
       return;
     }
 
+    String eventType = envelope.path("event_type").asText(null);
+    if (!EVALUATOR_UNAVAILABLE.equals(eventType) && !EVALUATOR_RECOVERED.equals(eventType)) {
+      return;
+    }
+
     UUID eventId = uuid(envelope.get("event_id"));
     if (eventId == null) {
       deadLetter(rawValue, key, EVENT_ID_INVALID);
       return;
     }
 
-    String eventType = envelope.path("event_type").asText(null);
     JsonNode payload = envelope.path("payload");
     CorrelationFactory.Correlation resolved =
         correlationFactory.resolve(requestId, traceparent, eventId);

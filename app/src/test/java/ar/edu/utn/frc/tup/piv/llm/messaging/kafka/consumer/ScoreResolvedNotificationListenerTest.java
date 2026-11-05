@@ -85,7 +85,7 @@ class ScoreResolvedNotificationListenerTest {
   void anotherEventTypeIsIgnored() {
     enabledListener()
         .onMessage(
-            "{\"event_id\":\"" + eventId + "\",\"event_type\":\"SCORE_DEFERRED\",\"payload\":{}}",
+            "{\"event_id\":\"invalid\",\"event_type\":\"SCORE_DEFERRED\",\"payload\":{}}",
             "key");
 
     verify(deadLetter, never()).deadLetter(anyString(), any(), anyString(), anyString());

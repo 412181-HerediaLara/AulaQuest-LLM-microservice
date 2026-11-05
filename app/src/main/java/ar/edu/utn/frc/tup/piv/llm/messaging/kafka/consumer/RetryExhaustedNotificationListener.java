@@ -108,13 +108,17 @@ public class RetryExhaustedNotificationListener {
       return;
     }
 
+    String eventType = envelope.path("event_type").asText(null);
+    if (!SCORE_DEFERRED_RETRY_EXHAUSTED.equals(eventType)) {
+      return;
+    }
+
     UUID eventId = uuid(envelope.get("event_id"));
     if (eventId == null) {
       deadLetter(key, EVENT_ID_INVALID, rawValue);
       return;
     }
 
-    String eventType = envelope.path("event_type").asText(null);
     if (!SCORE_DEFERRED_RETRY_EXHAUSTED.equals(eventType)) {
       LOG.debug(
           "Evento ignorado por el consumidor de reintentos [eventId={}, eventType={}]",

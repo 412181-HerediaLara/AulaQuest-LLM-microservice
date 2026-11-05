@@ -223,7 +223,7 @@ class IncidentNotificationListenerTest {
   @Test
   void anotherEventTypeOnTheSameTopicIsIgnored() {
     listener.onMessage(
-        "{\"event_id\":\"" + eventId + "\",\"event_type\":\"SCORE_DEFERRED\",\"payload\":{}}",
+        "{\"event_id\":\"invalid\",\"event_type\":\"SCORE_DEFERRED\",\"payload\":{}}",
         "key",
         REQUEST_ID,
         TRACEPARENT);

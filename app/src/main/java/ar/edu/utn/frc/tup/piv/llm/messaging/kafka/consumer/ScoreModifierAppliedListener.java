@@ -79,12 +79,16 @@ public class ScoreModifierAppliedListener {
       deadLetter(key, EVENT_JSON_INVALID, rawValue);
       return;
     }
+    String eventType = envelope.path("event_type").asText(null);
+    if (!SCORE_MODIFIER_APPLIED.equals(eventType)) {
+      return;
+    }
+
     UUID eventId = uuid(envelope.get("event_id"));
     if (eventId == null) {
       deadLetter(key, EVENT_ID_INVALID, rawValue);
       return;
     }
-    String eventType = envelope.path("event_type").asText(null);
     if (!SCORE_MODIFIER_APPLIED.equals(eventType)) {
       LOG.debug(
           "Evento ignorado por el consumer de modificador aplicado [eventId={}, eventType={}]",

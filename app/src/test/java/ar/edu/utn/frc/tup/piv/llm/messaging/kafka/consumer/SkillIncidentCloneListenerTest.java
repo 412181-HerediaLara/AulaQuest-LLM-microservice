@@ -149,7 +149,7 @@ class SkillIncidentCloneListenerTest {
   @Test
   void otherEventTypesOnTheSameTopicAreIgnored() {
     listener.onMessage(
-        "{\"event_id\":\"" + eventId + "\",\"event_type\":\"SCORE_CALCULATED\",\"payload\":{}}", "key",
+        "{\"event_id\":\"invalid\",\"event_type\":\"SCORE_CALCULATED\",\"payload\":{}}", "key",
         "req-1", VALID_TRACEPARENT);
 
     verify(clones, never()).findDescendants(any());
