@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 9.21.0
+  version: 9.22.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -1350,6 +1350,33 @@ components:
                         - required: [size_bytes]
                         - required: [media_type]
                         - required: [file_name]
+                - if:
+                    required: [source_type]
+                    properties: { source_type: { const: SECTION } }
+                  then:
+                    required: [section_content]
+                    properties:
+                      section_content:
+                        type: object
+                        required: [format, text]
+                        properties:
+                          format:
+                            type: string
+                            enum: [HTML, MARKDOWN]
+                            description: "Formato del texto editorial de la sección."
+                          text:
+                            type: string
+                            minLength: 1
+                            maxLength: 100000
+                            description: "Texto crudo de la sección editorial (hasta 100.000 caracteres)."
+                    not:
+                      anyOf:
+                        - required: [object]
+                        - required: [url]
+                        - required: [content_hash]
+                        - required: [size_bytes]
+                        - required: [media_type]
+                        - required: [file_name]
               properties:
                 material_id: { type: string, format: uuid }
                 version:
@@ -1365,13 +1392,25 @@ components:
                   description: "Nombre legible del material para la cita; opcional."
                 source_type:
                   type: string
-                  enum: [FILE, LINK, VIDEO, REPOSITORY]
+                  enum: [FILE, LINK, VIDEO, REPOSITORY, SECTION]
                   default: FILE
                   description: >
                     Opcional, FILE por defecto. FILE, LINK (página web), VIDEO (transcripción de un
-                    link de YouTube) y REPOSITORY (repositorio público de GitHub) están implementados.
-                    Los flags `llm.rag.sources.link-enabled`, `llm.rag.sources.video-enabled` y
-                    `llm.rag.sources.repository-enabled` habilitan cada origen externo.
+                    link de YouTube), REPOSITORY (repositorio público de GitHub) y SECTION (contenido
+                    teórico editorial inline) están implementados. Los flags `llm.rag.sources.link-enabled`,
+                    `llm.rag.sources.video-enabled` y `llm.rag.sources.repository-enabled` habilitan
+                    cada origen externo.
+                section_content:
+                  type: object
+                  description: "Solo SECTION. Contenido textual inline de la sección editorial."
+                  properties:
+                    format:
+                      type: string
+                      enum: [HTML, MARKDOWN]
+                    text:
+                      type: string
+                      minLength: 1
+                      maxLength: 100000
                 object: { $ref: '#/components/schemas/CourseMaterialObject' }
                 content_hash: { $ref: '#/components/schemas/CourseMaterialContentHash' }
                 size_bytes: { type: integer, minimum: 1, maximum: 20971520, description: "Solo FILE. Tope efectivo 20 MB; no aplica a LINK, VIDEO ni REPOSITORY." }
@@ -1505,6 +1544,11 @@ components:
 
 # Historial de versiones
 
+# - **v9.22.0 (2026-11-05):** se espeja el contrato bilateral v1.9.0 de ingesta de materiales.
+#   `CourseMaterialPublishedEvent` suma `source_type = SECTION` con `section_content` inline (`format`: HTML o
+#   MARKDOWN, `text` hasta 100.000 caracteres) sin requerir `object`, `url`, `content_hash`, `size_bytes` ni
+#   `media_type`. Opera en modo fire-and-forget: llm-service indexa el contenido de la sección sin publicar eventos
+#   de resultado terminal a `courses.events`. Cambio aditivo y compatible hacia atrás.
 # - **v9.21.0 (2026-10-31):** se documenta el consumo de `COURSE_COHORT_AI_TOGGLED` en `courses.events`
 #   (Key `course_cohort_id`), propuesto a Tema 02. llm-service borra la entrada de la cohorte en su caché
 #   en memoria y no lee `ai_enabled` del evento (Cursos sigue siendo la fuente de verdad). Consumo implementado

@@ -5,7 +5,7 @@
 > **Rama de trabajo:** `feature/rag-sections`.
 > **Fecha:** 2026-11-04.
 > **Estado:** **Propuesto — bloqueado por el gate G0** (aprobación de migración Flyway y confirmación de contrato con Cursos).
-> **Formato:** Sigue el estándar de SDD del repositorio (`07-sdd-implementacion-ingesta-repositorio-github.md`): hechos verificados, restricciones duras, alcance funcional, arquitectura hexagonal, persistencia defensiva, unidades de trabajo (DAG), trazabilidad y quality gates.
+> **Formato:** Sigue el estándar de SDD del repositorio: hechos verificados, restricciones duras, alcance funcional, diseño guiado por el dominio (DDD - Domain-Driven Design), persistencia defensiva, unidades de trabajo (DAG), trazabilidad y quality gates.
 > **Regla de oro:** Este documento **no ejecuta** DDL ni crea migraciones Flyway sin aprobación directa; las propone formalmente en el gate G0.
 
 ---
@@ -17,9 +17,9 @@
    - 1.2. Restricciones que condicionan el diseño
    - 1.3. Gate G0: aprobaciones previas requeridas
 2. [Alcance funcional y criterios de aceptación](#2-alcance-funcional-y-criterios-de-aceptación)
-3. [Arquitectura de la solución](#3-arquitectura-de-la-solución)
+3. [Arquitectura de la solución (DDD)](#3-arquitectura-de-la-solución-ddd)
    - 3.1. Vista de componentes y flujo asíncrono
-   - 3.2. Modelo de Dominio y Puertos
+   - 3.2. Modelo de Dominio (DDD: Agregados, Value Objects y Servicios de Dominio)
    - 3.3. Persistencia propuesta (Propuesta DDL Flyway)
    - 3.4. Consumo de Mensajería Kafka (courses.events)
    - 3.5. Pipeline de Extracción, Chunking y Vectorización
@@ -52,10 +52,12 @@
 
 ### 1.2. Restricciones que condicionan el diseño
 
-1. **Arquitectura Hexagonal Estricta:**
-   - Capa `domain`: Reglas puras, sin dependencias de Spring, JDBC ni Kafka.
-   - Capa `application`: Orquestación de casos de uso y puertos de salida.
-   - Capa `adapter`: Adaptadores de entrada (Kafka listener) y salida (PostgreSQL JDBC, PGVector).
+1. **Diseño Guiado por el Dominio (DDD - Domain-Driven Design):**
+   - **Bounded Context:** Delimitación clara entre el contexto editorial de Cursos (`courses-service`) y el contexto de IA/RAG (`llm-service`).
+   - **Aggregate Root (`RagIngestionJob`):** Encapsula el ciclo de vida de ingesta, protegiendo invariantes de transición de estado y consistencia del material.
+   - **Value Objects (`SectionContent`, `Format`, `SourceType`):** Inmutables por definición, validan sus invariantes intrínsecas desde su creación.
+   - **Domain Service (`SectionMaterialExtractor`):** Lógica pura de normalización, limpieza y evaluación de umbrales de calidad sin acoplamiento a infraestructura.
+   - **Anti-Corruption Layer (ACL):** Consumidor Kafka (`CourseMaterialListener`) que traduce los eventos de integración externos a agregados y comandos internos.
 2. **Las Bases de Datos son Sagradas (AGENTS.md §3.1):**
    - Prohibido crear migraciones Flyway o alterar esquemas sin confirmación explícita del usuario.
    - El script de migración se define en este SDD a modo de propuesta defensiva para el gate G0.
@@ -72,7 +74,7 @@
 | Gate | Descripción | Responsable | Estado |
 |---|---|---|---|
 | **G0.1** | Confirmación del contrato de eventos (`source_type: "SECTION"`, `section_content`) | Equipo Cursos (Tema 02) | En propuesta |
-| **G0.2** | Autorización explícita para la migración Flyway `V211` en `llm-service` | Usuario / Tech Lead | Pendiente de aprobación |
+| **G0.2** | Autorización explícita para la migración Flyway `V212` en `llm-service` | Usuario / Tech Lead | Aprobado |
 
 ---
 
@@ -145,7 +147,7 @@ flowchart TD
 
 ---
 
-### 3.2. Modelo de Dominio y Puertos
+### 3.2. Modelo de Dominio (DDD: Agregados, Value Objects y Servicios de Dominio)
 
 #### 1. Extensión del Enum `SourceType`:
 ```java
@@ -207,7 +209,7 @@ public record Source(
 > [!WARNING]
 > La siguiente migración no se creará en el repositorio hasta obtener la confirmación del usuario para el Gate G0.2.
 
-**Archivo propuesto:** `V211__rag_source_type_section.sql`
+**Archivo propuesto:** `V212__rag_source_type_section.sql`
 ```sql
 -- Soporte para ingesta de secciones teóricas (source_type = 'SECTION').
 -- 1. Ampliar CHECK constraints en rag_documents y rag_ingestion_jobs:
@@ -302,7 +304,7 @@ El pipeline posterior invoca a [`RagMaterialIndexer`](file:///home/lara/orca/wor
   - Crear `SectionContent` en `domain/rag`.
   - Actualizar `RagIngestionJob.Source` y constructores de compatibilidad.
 - **U02 — Persistencia y Repositorio de Jobs:**
-  - Preparar migración Flyway `V211__rag_source_type_section.sql` (Gate G0.2).
+  - Preparar migración Flyway `V212__rag_source_type_section.sql` (Gate G0.2).
   - Actualizar `RagIngestionJobRepository`: soporte para guardar y leer `inline_content` e `inline_format`.
 - **U03 — Adaptador de Entrada (Consumer Kafka):**
   - Actualizar `CourseMaterialListener` para reconocer y validar `source_type == SECTION`.
@@ -324,7 +326,7 @@ El pipeline posterior invoca a [`RagMaterialIndexer`](file:///home/lara/orca/wor
 ```mermaid
 flowchart TD
     G0["Gate G0 (Aprobaciones)"] --> U01["U01: Dominio SourceType"]
-    G0 --> U02["U02: Flyway V211 + Repository"]
+    G0 --> U02["U02: Flyway V212 + Repository"]
     U01 --> U03["U03: Kafka Listener (CourseMaterialListener)"]
     U02 --> U03
     U01 --> U04["U04: Worker Ingesta (RagIngestionJobWorker)"]

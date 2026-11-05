@@ -42,11 +42,11 @@ final class SectionMaterialExtractor {
    * @return lista de páginas extraídas
    */
   List<ExtractedPage> extract(RagIngestionJob job) {
-    String content = job.inlineContent();
-    String format = job.inlineFormat();
-    if (content == null || content.isBlank()) {
+    if (!job.hasSectionContent()) {
       throw qualityFailure(job);
     }
+    String content = job.inlineContent();
+    String format = job.inlineFormat();
     List<ExtractedPage> pages;
     if (SectionContent.Format.HTML.name().equalsIgnoreCase(format)) {
       if (htmlExtractor == null) {

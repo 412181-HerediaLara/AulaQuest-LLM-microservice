@@ -11,6 +11,19 @@ import java.util.UUID;
 public record RagIngestionJob(
     Identity identity, Source source, Progress progress, SectionContent section) {
 
+  /** Constructor compacto que valida invariantes básicas del agregado. */
+  public RagIngestionJob {
+    if (identity == null) {
+      throw new IllegalArgumentException("identity no puede ser nula");
+    }
+    if (source == null) {
+      throw new IllegalArgumentException("source no puede ser nula");
+    }
+    if (progress == null) {
+      throw new IllegalArgumentException("progress no puede ser nula");
+    }
+  }
+
   /** Constructor compatible sin contenido inline de sección.
    * @param identityArg identidad y cohorte del trabajo
    * @param sourceArg datos del material a procesar
@@ -120,6 +133,11 @@ public record RagIngestionJob(
     return source.sourceType();
   }
 
+  /** @return verdadero si el material corresponde a una sección editorial */
+  public boolean isSection() {
+    return sourceType() == SourceType.SECTION;
+  }
+
   /** @return URL externa a procesar */
   public String url() {
     return source.url();
@@ -208,5 +226,10 @@ public record RagIngestionJob(
   /** @return formato del contenido inline (HTML, MARKDOWN), o {@code null} */
   public String inlineFormat() {
     return section == null ? null : section.format().name();
+  }
+
+  /** @return verdadero si el trabajo de sección contiene contenido no nulo ni vacío */
+  public boolean hasSectionContent() {
+    return section != null && section.text() != null && !section.text().isBlank();
   }
 }

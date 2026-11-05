@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.rag;
 
+import java.util.Locale;
+
 /**
  * Contenido de una sección editorial provisto directamente en el evento (SDD 10).
  *
@@ -7,6 +9,15 @@ package ar.edu.utn.frc.tup.piv.llm.domain.rag;
  * @param text contenido textual no nulo
  */
 public record SectionContent(Format format, String text) {
+
+  /**
+   * Constructor compacto para validar invariantes del Value Object.
+   */
+  public SectionContent {
+    if (format == null) {
+      throw new IllegalArgumentException("El formato de sección no puede ser nulo");
+    }
+  }
 
   /**
    * Construye una instancia a partir del texto y la cadena de formato.
@@ -19,7 +30,7 @@ public record SectionContent(Format format, String text) {
     if (text == null || format == null) {
       return null;
     }
-    Format parsedFormat = Format.HTML.name().equalsIgnoreCase(format) ? Format.HTML : Format.MARKDOWN;
+    Format parsedFormat = Format.fromString(format);
     return new SectionContent(parsedFormat, text);
   }
 
@@ -30,6 +41,26 @@ public record SectionContent(Format format, String text) {
     /** Documento HTML. */
     HTML,
     /** Documento Markdown. */
-    MARKDOWN
+    MARKDOWN;
+
+    /**
+     * Resuelve el formato a partir de una cadena o lanza excepción si no es soportado.
+     *
+     * @param format cadena de formato
+     * @return formato correspondiente
+     * @throws IllegalArgumentException si el formato es nulo, en blanco o desconocido
+     */
+    public static Format fromString(String format) {
+      if (format == null || format.isBlank()) {
+        throw new IllegalArgumentException("El formato de sección no puede ser nulo ni vacío");
+      }
+      String normalized = format.trim().toUpperCase(Locale.ROOT);
+      for (Format f : values()) {
+        if (f.name().equals(normalized)) {
+          return f;
+        }
+      }
+      throw new IllegalArgumentException("Formato de sección no soportado: " + format);
+    }
   }
 }
