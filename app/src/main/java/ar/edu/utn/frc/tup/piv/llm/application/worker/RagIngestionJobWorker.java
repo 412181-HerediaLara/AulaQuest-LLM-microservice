@@ -601,12 +601,7 @@ public class RagIngestionJobWorker {
       // por referencia es terminal y el reporter publica QUALITY_CHECK_FAILED
       // (#7610); si es anterior al contrato se reintenta por la API.
       LOG.warn("Ingesta RAG: material bajo umbral de calidad, queda FAILED [jobId={}]", job.id());
-      var diagnostic = RagJobFailureClassifier.diagnosticFor(failure);
-      if ("TABULAR_DATA_NO_TEXT".equals(diagnostic.subReason())) {
-        failures.reportFailed(job, attempts, errorCode, QUALITY_BELOW_THRESHOLD, diagnostic);
-      } else {
-        failures.reportFailed(job, attempts, errorCode, QUALITY_BELOW_THRESHOLD);
-      }
+      RagJobFailureClassifier.reportQualityFailure(failures, job, attempts, errorCode, failure);
       return false;
     }
     if (failureClassifier.isPermanentEmbeddingFailure(failure)) {
@@ -638,18 +633,12 @@ public class RagIngestionJobWorker {
           RagMaterialMetricContext.from(job).orElse(null), RagJobState.QUEUED);
       return true;
     }
-    var diagnostic = RagJobFailureClassifier.diagnosticFor(failure);
-    if ("SPA_REQUIRES_JAVASCRIPT".equals(diagnostic.subReason())) {
-      failures.discardAndReport(job, attempts, errorCode, INVALID_SOURCE, diagnostic);
-      return false;
-    }
-    discardPermanently(
-        job,
-        attempts,
-        errorCode,
+    RagJobFailureClassifier.reportTerminalFailure(
+        failures, job, attempts, errorCode,
         transientFailure
             ? RagJobFailureClassifier.exhaustedDetails(failure)
-            : RagJobFailureClassifier.stableDetails(failure));
+            : RagJobFailureClassifier.stableDetails(failure),
+        failure);
     return false;
   }
 

@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialFailureDiagnostic;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialRejectionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagErrorClassifier;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryExtractionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TranscriptBlockedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TranscriptNotFoundException;
@@ -187,4 +188,35 @@ final class RagJobFailureClassifier {
   static MaterialFailureDiagnostic diagnosticFromDetails(String details, String message) {
     return MaterialFailureDiagnosticResolver.diagnosticFromDetails(details, message);
   }
+  static void reportQualityFailure(
+      RagIngestionFailureReporter reporter, RagIngestionJob job, int attempts,
+      String errorCode, RuntimeException failure) {
+    MaterialFailureDiagnostic diagnostic = diagnosticFor(failure);
+    String details = RagIngestionJobWorker.QUALITY_BELOW_THRESHOLD;
+    if (isTabularDiagnostic(diagnostic)) {
+      reporter.reportFailed(job, attempts, errorCode, details, diagnostic);
+    } else {
+      reporter.reportFailed(job, attempts, errorCode, details);
+    }
+  }
+
+  static void reportTerminalFailure(
+      RagIngestionFailureReporter reporter, RagIngestionJob job, int attempts,
+      String errorCode, String details, RuntimeException failure) {
+    MaterialFailureDiagnostic diagnostic = diagnosticFor(failure);
+    if (isSpaDiagnostic(diagnostic)) {
+      reporter.discardAndReport(job, attempts, errorCode, details, diagnostic);
+    } else {
+      reporter.discardAndReport(job, attempts, errorCode, details);
+    }
+  }
+
+  private static boolean isTabularDiagnostic(MaterialFailureDiagnostic diagnostic) {
+    return "TABULAR_DATA_NO_TEXT".equals(diagnostic.subReason());
+  }
+
+  private static boolean isSpaDiagnostic(MaterialFailureDiagnostic diagnostic) {
+    return "SPA_REQUIRES_JAVASCRIPT".equals(diagnostic.subReason());
+  }
+
 }
